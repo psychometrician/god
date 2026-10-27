@@ -161,8 +161,8 @@ impl Backend for Dplyr {
                     let pairs: Vec<String> = values
                         .iter()
                         .map(|v| match &v.value {
-                            Expr::Column(from) => format!("{} = {}", v.name.text, from.text),
-                            other => format!("{} = {}", v.name.text, expr(other)),
+                            Expr::Column(from) => format!("{} = {}", name(&v.name.text), name(&from.text)),
+                            other => format!("{} = {}", name(&v.name.text), expr(other)),
                         })
                         .collect();
                     format!("rename({})", pairs.join(", "))
@@ -184,8 +184,8 @@ impl Backend for Dplyr {
                         .map(|v| {
                             format!(
                                 "{} = coalesce({}, {})",
-                                v.name.text,
-                                v.name.text,
+                                name(&v.name.text),
+                                name(&v.name.text),
                                 expr(&v.value)
                             )
                         })
@@ -749,9 +749,9 @@ fn join_by(keys: &[JoinKey]) -> String {
     keys.iter()
         .map(|k| {
             if k.is_same() {
-                k.this.text.clone()
+                name(&k.this.text)
             } else {
-                format!("{} == {}", k.this.text, k.other.text)
+                format!("{} == {}", name(&k.this.text), name(&k.other.text))
             }
         })
         .collect::<Vec<_>>()

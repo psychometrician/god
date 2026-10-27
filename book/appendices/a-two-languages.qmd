@@ -51,6 +51,41 @@ orders <- god_table("orders")
 orders |> keep(`order date` > "2026-01-03")
 ```
 
+A space inside a name needs nothing in the text form, `[order date]`. A comma
+does, and so does a space at either end, because a bracket reads a comma as the
+start of the next name and trims the spaces around one. The text form writes
+such a name in quotes inside the bracket. In R and in Python you spell the name
+as you always would, and god writes the quotes:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('orders then add ["total, with tax"] as [total] * 1.2', orders = orders)
+```
+
+### R
+
+```{r}
+orders |> add(`total, with tax` = total * 1.2)
+```
+
+### Python
+
+```{python}
+orders >> add(**{"total, with tax": col.total * 1.2})
+```
+
+:::
+
+Python's keyword arguments cannot hold a comma, so the new name goes in a
+dictionary, and `**` hands it over as a keyword. That is Python's own way of
+passing a name it cannot write bare. A double quote is the one character a
+quoted name cannot hold, as a text value cannot, so a name that needs the
+quotes and also holds a double quote is renamed in R or Python before the
+pipeline.
+
 ## Three rules Python adds
 
 None of them comes from the grammar, and this book states them here rather

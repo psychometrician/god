@@ -12,6 +12,7 @@
 
 use super::Backend;
 use crate::check::Schema;
+use crate::parse::piece;
 use crate::plan::*;
 
 pub struct God;
@@ -59,7 +60,7 @@ pub(crate) fn step_text(step: &Step) -> String {
                 .map(|k| {
                     format!(
                         "[{}]{}",
-                        k.column.text,
+                        piece(&k.column.text),
                         if k.descending { " descending" } else { "" }
                     )
                 })
@@ -122,7 +123,7 @@ pub(crate) fn step_text(step: &Step) -> String {
                 said.push(format!("name {}", name.text()));
             }
             if let Some(v) = value {
-                said.push(format!("value [{}]", v.text));
+                said.push(format!("value [{}]", piece(&v.text)));
             }
             if said.is_empty() {
                 format!("lengthen {chosen}")
@@ -172,7 +173,7 @@ pub(crate) fn step_text(step: &Step) -> String {
 fn columns(names: &[Name]) -> String {
     format!(
         "[{}]",
-        names.iter().map(|n| n.text.clone()).collect::<Vec<_>>().join(", ")
+        names.iter().map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ")
     )
 }
 
@@ -193,10 +194,10 @@ fn join_keys(keys: &[JoinKey]) -> String {
     };
     for key in keys {
         if key.is_same() {
-            same.push(key.this.text.clone());
+            same.push(piece(&key.this.text));
         } else {
             flush(&mut same, &mut parts);
-            parts.push(format!("[{}] is [{}]", key.this.text, key.other.text));
+            parts.push(format!("[{}] is [{}]", piece(&key.this.text), piece(&key.other.text)));
         }
     }
     flush(&mut same, &mut parts);
@@ -206,7 +207,7 @@ fn join_keys(keys: &[JoinKey]) -> String {
 fn assignments(values: &[Named]) -> String {
     values
         .iter()
-        .map(|v| format!("[{}] as {}", v.name.text, expr(&v.value)))
+        .map(|v| format!("[{}] as {}", piece(&v.name.text), expr(&v.value)))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -221,7 +222,7 @@ fn grouping(by: &[Name]) -> String {
 
 fn expr(e: &Expr) -> String {
     match e {
-        Expr::Column(n) => format!("[{}]", n.text),
+        Expr::Column(n) => format!("[{}]", piece(&n.text)),
         Expr::Text { value, .. } => format!("\"{value}\""),
         Expr::Whole { value, .. } => value.to_string(),
         Expr::Decimal { value, .. } => {
@@ -288,7 +289,7 @@ fn expr(e: &Expr) -> String {
             Some(k) => format!(
                 "{}([{}]{})",
                 kind.word(),
-                k.column.text,
+                piece(&k.column.text),
                 if k.descending { " descending" } else { "" }
             ),
             None => format!("{}()", kind.word()),

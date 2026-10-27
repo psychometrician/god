@@ -568,7 +568,9 @@ orders then sort [sort] descending
 
 No backticks, no escape word, and no list of names you are not allowed to use.
 This grammar does not restrict what your columns are called; it marks where a
-name is being used.
+name is being used. A bracket separates names with commas, so a name with a
+comma in it goes in quotes inside the bracket, `["price (USD, net)"]`, and so
+does a name with a space at either end.
 
 The two quote marks divide the same way: double quotes belong to the grammar,
 for a text value, and single ones to the host, around a sentence. The chapter

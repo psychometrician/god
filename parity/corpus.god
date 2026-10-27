@@ -224,3 +224,5 @@ sales then summarize [n] as row_count() by [region] then take 1
 sales then sort [ordered_on] then add [sold] as join_rows([product], ", "), [kinds] as unique_count([product]) by [region] then pick [region, ordered_on, sold, kinds]
 ---
 sales then sort [ordered_on] then add [share] as [revenue] / total([revenue]) by [region] then pick [region, ordered_on, share]
+---
+sales then add ["net, after"] as [revenue] - [cost] then rename ["gross, before"] as [revenue] then sort ["net, after"] descending, [ordered_on] then pick [region, "gross, before", "net, after"]

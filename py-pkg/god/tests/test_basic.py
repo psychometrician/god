@@ -127,9 +127,22 @@ check("and names holding = and : can be named",
       (len(god.collect(odd >> god.keep(god.col["a=b"] == 1))),
        len(god.collect(odd >> god.keep(god.col["x:y"] > 3)))),
       (1, 1))
-check_error("a name the sentence would trim is refused at the check",
+check_error("a misspelling near a name that needs quotes suggests the quotes",
             lambda: god.collect(odd >> god.keep(god.col.revenue > 15)),
-            "rename the column in R or Python")
+            'Did you mean `[" revenue"]`?')
+# **And every one of them can be named** (§2.3), the R suite's same checks.
+check("a name with a space at its start, or a comma, is written in quotes",
+      (odd >> god.keep(god.col[" revenue"] > 15) >> god.pick(god.col["price (USD, net)"])).written(),
+      'odd\n  then keep where ([" revenue"] > 15)\n  then pick ["price (USD, net)"]')
+check("and the pipeline runs on them",
+      god.collect(odd >> god.keep(god.col[" revenue"] > 15)
+                  >> god.pick(god.col["price (USD, net)"])).iloc[0, 0],
+      7)
+check("a new column's name is quoted the same way",
+      list(god.collect(odd >> god.add(**{"net, after": god.col["price (USD, net)"] * 2})
+                       >> god.rename(**{"gross, before": god.col[" revenue"]})
+                       >> god.pick(god.col["gross, before"], god.col["net, after"])).columns),
+      ["gross, before", "net, after"])
 check_error("two columns with one name are refused",
             lambda: god.collect(pd.DataFrame([[1, 2]], columns=["x", "x"]) >> god.take(1)),
             "two columns called `x`")

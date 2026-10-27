@@ -265,3 +265,5 @@ sales |> summarize(n = row_count(), by = region) |> take(1)
 sales |> sort(ordered_on) |> add(sold = join_rows(product, ", "), kinds = unique_count(product), by = region) |> pick(region, ordered_on, sold, kinds)
 ---
 sales |> sort(ordered_on) |> add(share = revenue / total(revenue), by = region) |> pick(region, ordered_on, share)
+---
+sales |> add(`net, after` = revenue - cost) |> rename(`gross, before` = revenue) |> sort(descending(`net, after`), ordered_on) |> pick(region, `gross, before`, `net, after`)

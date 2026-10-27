@@ -669,7 +669,7 @@ rename <- function(.data, ...) {
     stop("`rename` takes `new = old` pairs: rename(margin = profit)", call. = FALSE)
   }
   written <- vapply(seq_along(pairs), function(i) {
-    sprintf("[%s] as [%s]", names[[i]], god_name(pairs[[i]], "rename"))
+    sprintf("[%s] as [%s]", god_piece(names[[i]]), god_name(pairs[[i]], "rename"))
   }, character(1))
   god_step(pipeline, sprintf("rename %s", paste(written, collapse = ", ")))
 }
@@ -996,7 +996,7 @@ god_assignments <- function(values, verb) {
   paste(
     vapply(
       seq_along(values),
-      function(i) sprintf("[%s] as %s", names[[i]], god_expr(values[[i]])),
+      function(i) sprintf("[%s] as %s", god_piece(names[[i]]), god_expr(values[[i]])),
       character(1)
     ),
     collapse = ", "

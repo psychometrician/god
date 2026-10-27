@@ -115,6 +115,48 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             let mut closed = false;
             while i < bytes.len() {
                 match bytes[i] {
+                    // **A quoted piece is a name exactly as written** (§2.3):
+                    // spaces, commas and brackets inside the quotes are the
+                    // name's own, so `["price (USD, net)"]` is one column.
+                    // Only a piece that *begins* with a quote is one, which
+                    // leaves `[say "hi"]` the column it always was.
+                    '"' if bytes[piece_start..i].iter().all(|c| c.is_whitespace()) => {
+                        let quote = i;
+                        i += 1;
+                        while i < bytes.len() && bytes[i] != '"' {
+                            i += 1;
+                        }
+                        if i == bytes.len() {
+                            return Err(Diagnostic::illegal(
+                                "this quoted name is never closed. Add a `\"` after the column's name, before the `]`",
+                                Span::new(byte_at(quote), 1),
+                            ));
+                        }
+                        let text = source[byte_at(quote + 1)..byte_at(i)].to_string();
+                        let span = Span::new(byte_at(quote), byte_at(i + 1) - byte_at(quote));
+                        i += 1;
+                        while i < bytes.len() && bytes[i].is_whitespace() {
+                            i += 1;
+                        }
+                        match bytes.get(i) {
+                            Some(',') | Some(']') => {}
+                            Some(_) => {
+                                return Err(Diagnostic::illegal(
+                                    "a quoted name is the whole of its place in the bracket. Follow it with `]`, or with `,` and the next name",
+                                    Span::new(byte_at(i), 1),
+                                ));
+                            }
+                            None => break,
+                        }
+                        names.push(Name { text, span });
+                        let last = bytes[i] == ']';
+                        i += 1;
+                        if last {
+                            closed = true;
+                            break;
+                        }
+                        piece_start = i;
+                    }
                     ']' => {
                         push_name(&bytes, &offsets, source, piece_start, i, &mut names);
                         closed = true;
@@ -328,6 +370,26 @@ fn push_name(
     into.push(Name { text, span: Span::new(byte_at(a), byte_at(b) - byte_at(a)) });
 }
 
+/// Whether a bare piece of a bracket would read `name` back as something else.
+///
+/// A bare piece is trimmed, ends at a `,` or a `]`, refuses a `[`, and is a
+/// quoted name when it begins with `"`, so a name that meets any of those has
+/// to be written in quotes (§2.3).
+pub fn needs_quotes(name: &str) -> bool {
+    name != name.trim() || name.contains([',', '[', ']']) || name.starts_with('"')
+}
+
+/// A name as one piece of a bracket: bare where that reads back as the name,
+/// quoted where it does not. Every place the engine writes a column goes
+/// through this, so a sentence it prints is one it can read.
+pub fn piece(name: &str) -> String {
+    if needs_quotes(name) {
+        format!("\"{name}\"")
+    } else {
+        name.to_string()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Sentences
 // ---------------------------------------------------------------------------
@@ -494,7 +556,7 @@ impl<'a> Parser<'a> {
         let names = self.expect_columns(why)?;
         if names.len() != 1 {
             let listed: Vec<String> =
-                names.iter().map(|n| format!("[{}]", n.text)).collect();
+                names.iter().map(|n| format!("[{}]", piece(&n.text))).collect();
             return Err(Diagnostic::illegal(
                 format!(
                     "each key gets its own brackets here, so that each can have its own direction. Write `{}`",

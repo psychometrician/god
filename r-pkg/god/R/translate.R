@@ -376,7 +376,17 @@ god_ungroup <- function(e) {
 }
 
 # Inside brackets it is a column, always (§2.3).
-god_column <- function(name) sprintf("[%s]", name)
+god_column <- function(name) sprintf("[%s]", god_piece(name))
+
+# A name as one piece of a bracket. A bare piece is trimmed, ends at `,` or
+# `]`, and is a quoted name when it begins with `"`, so a name that meets any
+# of those is written in quotes: `["price (USD, net)"]` (§2.3). The engine's
+# own printer follows the same rule, so the two write one sentence.
+god_piece <- function(name) {
+  needs <- name != trimws(name, whitespace = "[\\s]") |
+    grepl("[],[]", name) | startsWith(name, "\"")
+  ifelse(needs, sprintf("\"%s\"", name), name)
+}
 
 god_text <- function(value) {
   if (length(value) != 1L) {
@@ -466,10 +476,10 @@ god_refuse_node <- function(e) {
 # an error from further in.
 god_name <- function(e, where) {
   if (is.symbol(e)) {
-    return(as.character(e))
+    return(god_piece(as.character(e)))
   }
   if (is.character(e) && length(e) == 1L) {
-    return(e)
+    return(god_piece(e))
   }
   # **The verb was named twice**: `sort` names a column in sort. `where` is
   # already the verb, so saying it once is the whole fix.

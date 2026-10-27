@@ -747,7 +747,7 @@ impl Pattern {
     pub fn text(&self) -> String {
         if !self.quoted {
             if let [PatternPart::Named(one)] = self.parts.as_slice() {
-                return format!("[{one}]");
+                return format!("[{}]", crate::parse::piece(one));
             }
         }
         let mut out = String::from("\"");

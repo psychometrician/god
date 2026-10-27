@@ -14,7 +14,7 @@
 //! `summarize` replaces the whole thing with the grouping columns and the values
 //! it made.
 
-use crate::diagnostic::{list, nearest, Diagnostic};
+use crate::diagnostic::{list, list_columns, nearest, Diagnostic};
 use crate::plan::*;
 use crate::vocabulary;
 
@@ -354,7 +354,7 @@ fn expand_across(step: &mut Step, schema: &Schema) -> Result<(), Diagnostic> {
         return Err(Diagnostic::illegal(
             format!(
                 "no column's name matches that, so this would make nothing. The table has: {}",
-                list(&schema.names())
+                list_columns(&schema.names())
             ),
             span,
         ));
@@ -395,7 +395,7 @@ fn expand_quantified(condition: &mut Expr, schema: &Schema) -> Result<(), Diagno
         return Err(Diagnostic::illegal(
             format!(
                 "no column's name matches that, so there is nothing to ask. The table has: {}",
-                list(&schema.names())
+                list_columns(&schema.names())
             ),
             span,
         ));
@@ -780,7 +780,7 @@ fn check_step(
                 return Err(Diagnostic::illegal(
                     format!(
                         "no column's name matches that, so this would leave the table with no columns. It has: {}",
-                        list(&schema.names())
+                        list_columns(&schema.names())
                     ),
                     *span,
                 ));
@@ -846,7 +846,7 @@ fn check_step(
                     assumptions.push(Diagnostic::assumption(
                         format!(
                             "`[{}]` does not ask anything about a group, so `by` changes nothing for it. Remove `by`, or use a value like `total(...)` that spans the group",
-                            name.text
+                            crate::parse::piece(&name.text)
                         ),
                         value.span(),
                     ));
@@ -874,7 +874,7 @@ fn check_step(
                     return Err(Diagnostic::illegal(
                         format!(
                             "`summarize` returns one row for each group, and a place is worked out for every row, so `[{}]` has nowhere to go. Add it before the summarize, or ask for the value you want here: `largest(...)`, `first(...)`, `row_count()`",
-                            name.text
+                            crate::parse::piece(&name.text)
                         ),
                         value.span(),
                     ));
@@ -886,7 +886,7 @@ fn check_step(
                     return Err(Diagnostic::illegal(
                         format!(
                             "`summarize` returns one row for each group, so `[{}]` has to be a value that spans the group. Wrap it: `total(...)`, `average(...)`, `first(...)`, or count the rows with `row_count()`",
-                            name.text
+                            crate::parse::piece(&name.text)
                         ),
                         value.span(),
                     ));
@@ -966,6 +966,7 @@ fn check_step(
             for (name, kind) in &schema.columns {
                 let theirs = right.get(name).unwrap_or(Type::Unknown);
                 if !kind.agrees_with(theirs) {
+                    let name = crate::parse::piece(name);
                     return Err(Diagnostic::illegal(
                         format!(
                             "`[{name}]` is {} here and {} in `{}`, so the two columns cannot be stacked. Convert one of them first, or drop it from both with `pick all_but [{name}]`",
@@ -1037,7 +1038,7 @@ fn check_step(
                         format!(
                             "`[{}]` is {} and this fills it with {}, which would change what the column holds. Fill it with {} instead, or convert the column first",
                             
-                            name.text,
+                            crate::parse::piece(&name.text),
                             kind.name(),
                             filler.name(),
                             kind.name()
@@ -1109,7 +1110,7 @@ fn check_lengthen(
             return Err(Diagnostic::illegal(
                 format!(
                     "no column's name matches that, so there would be nothing to stack. The table has: {}",
-                    list(&schema.names())
+                    list_columns(&schema.names())
                 ),
                 span,
             ));
@@ -1150,6 +1151,7 @@ fn check_lengthen(
         match &settled {
             None => settled = Some((column.clone(), kind)),
             Some((first, agreed)) if !agreed.agrees_with(kind) => {
+                let (first, column) = (crate::parse::piece(first), crate::parse::piece(&column));
                 return Err(Diagnostic::illegal(
                     format!(
                         "`[{first}]` is {} and `[{column}]` is {}, so stacking them would put two kinds of thing in one column. Convert one of them first, or lengthen them separately",
@@ -1309,7 +1311,7 @@ fn check_widen(
         Diagnostic::illegal(
             format!(
                 "`widen` reads the new column names out of `[{text}]` unless it is told otherwise, and this table has no such column. Say where they come from: `widen name [question], value [answer]`. The table has: {}",
-                list(&schema.names())
+                list_columns(&schema.names())
             ),
             span,
         )
@@ -1376,7 +1378,7 @@ fn check_widen(
                 return Err(Diagnostic::illegal(
                     format!(
                         "`[{}]` is already being used for the names or the values, so it cannot also say which rows go together",
-                        name.text
+                        crate::parse::piece(&name.text)
                     ),
                     name.span,
                 ));
@@ -1586,7 +1588,8 @@ fn keys_agree(
             let pair = if key.is_same() {
                 format!(
                     " If `{}` calls it something else, say both: `by [{}] is [their_name]`.",
-                    other.text, key.this.text
+                    other.text,
+                    crate::parse::piece(&key.this.text)
                 )
             } else {
                 String::new()
@@ -1606,9 +1609,9 @@ fn keys_agree(
             // columns the reader can see rather than at one name they would
             // then have to map back to two.
             let named = if key.is_same() {
-                format!("`[{}]`", key.this.text)
+                format!("`[{}]`", crate::parse::piece(&key.this.text))
             } else {
-                format!("`[{}]` against `[{}]`", key.this.text, key.other.text)
+                format!("`[{}]` against `[{}]`", crate::parse::piece(&key.this.text), crate::parse::piece(&key.other.text))
             };
             return Err(Diagnostic::illegal(
                 format!(
@@ -1756,6 +1759,7 @@ fn made_here_is_not_visible(
         });
 
         if let Some((name, span)) = found {
+            let name = crate::parse::piece(&name);
             return Err(Diagnostic::illegal(
                 format!(
                     "`[{name}]` is made by this same `{verb}`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `then {verb} [{name}] as ... then {verb} ...`"
@@ -1819,7 +1823,7 @@ fn check_add_combinations(
             return Err(Diagnostic::illegal(
                 format!(
                     "`[{}]` is being crossed and held fixed at once, and it can only be one. Take it out of `by` to cross it, or out of the brackets to keep it as the group",
-                    name.text
+                    crate::parse::piece(&name.text)
                 ),
                 name.span,
             ));
@@ -1837,7 +1841,7 @@ fn repeated_column(names: &[Name], where_: &str) -> Result<(), Diagnostic> {
     for (i, a) in names.iter().enumerate() {
         if names[..i].iter().any(|b| b.text == a.text) {
             return Err(Diagnostic::illegal(
-                format!("`[{}]` is named twice in {where_}", a.text),
+                format!("`[{}]` is named twice in {where_}", crate::parse::piece(&a.text)),
                 a.span,
             ));
         }
@@ -1856,18 +1860,20 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     }
     let names = schema.names();
     // **A suggestion the reader can write.** A column whose name begins or ends
-    // with a space, or holds a comma or a bracket, arrives whole now, and a
-    // bracket cannot hold it: `[ revenue]` reads as `revenue` and
-    // `[price (USD, net)]` as two columns. Pointing at it without saying so
-    // sends someone round in a circle, so the message says to rename it in
-    // the host, which is the one place it can still be named.
+    // with a space, or holds a comma or a bracket, is written in quotes inside
+    // the bracket (§2.3): `[revenue]` misses ` revenue`, and the message that
+    // says only "did you mean ` revenue`" sends someone round in a circle,
+    // because the bare spelling of it is the one they already wrote. A name
+    // that also holds a double quote cannot be quoted, and the host is the one
+    // place it can still be renamed.
     let suggestion = nearest(&name.text, names.iter().map(|s| s.as_str()))
         .map(|s| {
-            let unwritable = s != s.trim() || s.contains([',', '[', ']']);
-            if unwritable {
-                format!(" Did you mean `{s}`? A bracket cannot hold that name, because it begins or ends with a space or holds a comma or a bracket, so rename the column in R or Python before the pipeline.")
-            } else {
+            if !crate::parse::needs_quotes(s) {
                 format!(" Did you mean `{s}`?")
+            } else if s.contains('"') {
+                format!(" Did you mean `{s}`? A bracket cannot hold that name, because it would need quotes and it holds a double quote, so rename the column in R or Python before the pipeline.")
+            } else {
+                format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes inside the bracket.")
             }
         })
         .unwrap_or_default();
@@ -1875,7 +1881,7 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
         format!(
             "there is no column called `{}`.{suggestion} The table has: {}",
             name.text,
-            list(&names)
+            list_columns(&names)
         ),
         name.span,
     ))
@@ -1888,7 +1894,7 @@ fn duplicate_names(values: &[Named]) -> Result<(), Diagnostic> {
             return Err(Diagnostic::illegal(
                 format!(
                     "`[{}]` is made twice in one step, so one of the two would be thrown away. Give them different names, or make the second one in a step of its own",
-                    a.name.text
+                    crate::parse::piece(&a.name.text)
                 ),
                 a.name.span,
             ));

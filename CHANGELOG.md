@@ -6,6 +6,27 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A name with a comma in it is written in quotes inside the bracket
+
+A bracket trims the spaces around a name, splits at a comma and ends at `]`, so
+a column called `price (USD, net)` or ` revenue` reached the engine whole and
+could not be named in any sentence. Such a name is now written in quotes inside
+the bracket, `["price (USD, net)"]`, and `[region, "price (USD, net)"]` is a
+list of two. R and Python write the quotes themselves, so `` `price (USD,
+net)` `` and `col["price (USD, net)"]` work in every verb, and so does a new
+column given such a name. A misspelling near one suggests the quoted spelling,
+and every message that lists a table's columns quotes them the same way. A name
+that would need the quotes and also holds a double quote still cannot be
+named, and the message says to rename it. The parity corpus carries a sentence
+for it, and the two-languages appendix shows it live.
+
+### Printed dplyr backticks the names in `rename`, `fill_missing` and a join
+
+`show_as(..., "dplyr")` wrote the new name in a `rename`, the column in a
+`fill_missing` and the keys of a `join_by` as they were, so a name with a space
+or a comma in it broke the printed code. They are in backticks now, as every
+other name it prints already was.
+
 ## 0.2.3 — 2026-10-26
 
 ### `widen` with no `giving` runs on DuckDB 2.0

@@ -148,8 +148,20 @@ local({
         rows(odd |> take(2)), 2L)
   check("and names holding = and : can be named",
         c(rows(odd |> keep(`a=b` == 1)), rows(odd |> keep(`x:y` > 3))), c(1L, 1L))
-  check_error("a name the sentence would trim is refused at the check",
-              collect(odd |> keep(revenue > 15)), "rename the column in R or Python")
+  check_error("a misspelling near a name that needs quotes suggests the quotes",
+              collect(odd |> keep(revenue > 15)), 'Did you mean `[" revenue"]`?')
+  # **And every one of them can be named** (§2.3): a bare bracket trims and
+  # splits at `,`, so the sentence writes these in quotes inside it.
+  check("a name with a space at its start, or a comma, is written in quotes",
+        format(odd |> keep(` revenue` > 15) |> pick(`price (USD, net)`)),
+        'odd\n  then keep where ([" revenue"] > 15)\n  then pick ["price (USD, net)"]')
+  check("and the pipeline runs on them",
+        collect(odd |> keep(` revenue` > 15) |> pick(`price (USD, net)`))[[1L]], 7)
+  check("a new column's name is quoted the same way",
+        names(collect(odd |> add(`net, after` = `price (USD, net)` * 2) |>
+                        rename(`gross, before` = ` revenue`) |>
+                        pick(`gross, before`, `net, after`))),
+        c("gross, before", "net, after"))
   dup <- data.frame(x = 1, x = 2, check.names = FALSE)
   check_error("two columns with one name are refused", collect(dup |> take(1)),
               "two columns called `x`")
@@ -1490,7 +1502,20 @@ cat("\ndplyr masks god, and the sentence still runs\n")
 # `.onLoad` with `requireNamespace` would load dplyr for everyone who has it
 # installed, in every session that never mentions it. The hook god leaves
 # instead costs a session nothing until dplyr actually arrives.
-check("loading god does not load dplyr", isNamespaceLoaded("dplyr"), FALSE)
+#
+# **And asked in a fresh session**, because the book's guards above run pages
+# in this one, and a page that calls `dplyr::summarize` loads dplyr whatever god
+# does. The two-languages appendix is one, and the day it gained a tabset the
+# agreement guard ran it and this check answered for the page rather than god.
+fresh <- system2(
+  file.path(R.home("bin"), "Rscript"),
+  c("-e", shQuote(sprintf(paste0(
+    'suppressMessages(if (dir.exists("%1$s") && requireNamespace("pkgload", quietly = TRUE)) ',
+    'pkgload::load_all("%1$s", export_all = FALSE, quiet = TRUE) else library(god)); ',
+    'cat(isNamespaceLoaded("dplyr"))'), pkg_src))),
+  stdout = TRUE, stderr = FALSE
+)
+check("loading god does not load dplyr", tail(fresh, 1L), "FALSE")
 
 if (!requireNamespace("dplyr", quietly = TRUE)) {
   cat("  dplyr is not installed, so the rest of these are skipped\n")

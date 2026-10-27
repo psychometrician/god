@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import inspect
 
-from .columns import Expr, GodExpressionError, is_frame as _is_frame, name_of, _value
+from .columns import Expr, GodExpressionError, is_frame as _is_frame, name_of, piece, _value
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -525,7 +525,7 @@ def _join_keys(by):
         pair = getattr(one, "_pair", None)
         if pair is not None:
             flush()
-            written.append(f"[{pair[0]}] is [{pair[1]}]")
+            written.append(f"[{piece(pair[0])}] is [{piece(pair[1])}]")
         else:
             shared.append(name_of(one, "by"))
     flush()
@@ -686,7 +686,7 @@ def rename(**pairs):
             "`rename` takes `new = old` pairs: rename(margin = col.profit)"
         )
     written = ", ".join(
-        f"[{new}] as [{name_of(old, 'rename')}]" for new, old in pairs.items()
+        f"[{piece(new)}] as [{name_of(old, 'rename')}]" for new, old in pairs.items()
     )
     return _Verb("rename", lambda: f"rename {written}")
 
@@ -1979,7 +1979,7 @@ def _assignments(values: dict, verb: str) -> str:
     parts = []
     for name, value in values.items():
         written = value._text if isinstance(value, Expr) else _value(value)
-        parts.append(f"[{name}] as {written}")
+        parts.append(f"[{piece(name)}] as {written}")
     return ", ".join(parts)
 
 

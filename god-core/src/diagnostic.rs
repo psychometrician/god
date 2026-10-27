@@ -168,3 +168,10 @@ fn edit_distance(a: &str, b: &str) -> usize {
 pub fn list(names: &[String]) -> String {
     names.join(", ")
 }
+
+/// A table's columns, listed for a message, each spelled the way a bracket
+/// would hold it: a name with a space at an end, a comma or a bracket in it is
+/// quoted, so the list cannot be read as more columns, or fewer, than it holds.
+pub fn list_columns(names: &[String]) -> String {
+    names.iter().map(|n| crate::parse::piece(n)).collect::<Vec<_>>().join(", ")
+}

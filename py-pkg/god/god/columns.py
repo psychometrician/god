@@ -311,11 +311,11 @@ class _Columns:
         # works.
         if name.startswith("__") or name.startswith(("_ipython_", "_repr_")):
             raise AttributeError(name)
-        return Expr(f"[{name}]", column=name)
+        return Expr(f"[{piece(name)}]", column=name)
 
     def __getitem__(self, name: str) -> Expr:
         """For a column whose name is not a Python identifier: `col["order date"]`."""
-        return Expr(f"[{name}]", column=str(name))
+        return Expr(f"[{piece(str(name))}]", column=str(name))
 
     def __repr__(self) -> str:
         return "col: write col.name for a column"
@@ -472,17 +472,30 @@ def is_frame(table) -> bool:
     return hasattr(table, "__len__") or hasattr(table, "dtypes")
 
 
+def piece(name: str) -> str:
+    """A name as one piece of a bracket, quoted where a bare piece cannot hold it.
+
+    A bare piece is trimmed, ends at `,` or `]`, and is a quoted name when it
+    begins with `"`, so a name that meets any of those is written in quotes:
+    `["price (USD, net)"]` (§2.3). The engine's own printer follows the same
+    rule, so the two write one sentence.
+    """
+    if name != name.strip() or any(c in name for c in ",[]") or name.startswith('"'):
+        return f'"{name}"'
+    return name
+
+
 def name_of(value, where: str) -> str:
-    """The column a name-taking position was given.
+    """The column a name-taking position was given, spelled for a bracket.
 
     `pick`, `by` and `sort` take columns rather than values, so being handed an
     expression is a mistake worth naming at the point it is made rather than
     letting it arrive at the grammar as something stranger.
     """
     if isinstance(value, Expr) and value._column is not None:
-        return value._column
+        return piece(value._column)
     if isinstance(value, str):
-        return value
+        return piece(value)
     # **What it was handed is named rather than printed**, and the case that
     # forced this is a whole table: `repr` of a DataFrame is the frame, so the
     # message arrived with rows and columns in the middle of it and the reader

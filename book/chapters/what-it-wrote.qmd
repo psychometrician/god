@@ -350,7 +350,9 @@ Three seats, one rule each:
   string, and that stays true here. The grammar receives the value, never
   the marks around it.
 - **Inside a sentence.** Double quotes only: `[region] is "West"`. The
-  sentence is the grammar's, and the grammar has one spelling.
+  sentence is the grammar's, and the grammar has one spelling. Inside a
+  bracket, the same quotes hold a column's name exactly, for a name a bare
+  bracket would cut at a comma or trim: `["price (USD, net)"]`.
 - **Around a sentence.** Single quotes, by convention: the double quotes
   inside need no escape, in a shell, in R, or in Python.
 

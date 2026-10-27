@@ -922,3 +922,16 @@ sales                                   region:text  product:text  revenue:numbe
 └ pick [region, ordered_on, share]      region  ordered_on  share
                                         -product  -revenue  -cost
 ---
+sales then add ["net, after"] as [revenue] - [cost] then rename ["gross, before"] as [revenue] then sort ["net, after"] descending, [ordered_on] then pick [region, "gross, before", "net, after"]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add ["net, after"] as ([revenue] - [cost])
+│                                       region  product  revenue  cost  ordered_on  +net, after:number
+├ rename ["gross, before"] as [revenue]
+│                                       region  product  +gross, before:number  cost  ordered_on  net, after
+│                                       -revenue
+├ sort ["net, after"] descending, [ordered_on]
+│                                       region  product  gross, before  cost  ordered_on  net, after
+└ pick [region, "gross, before", "net, after"]
+                                        region  gross, before  net, after
+                                        -product  -cost  -ordered_on
+---
