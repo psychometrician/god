@@ -6,6 +6,22 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The R package is checked the way the package farm checks it
+
+A new CI job builds the R package and checks it from outside the checkout,
+with no engine path and the farm's own options, and fails on a warning. What it
+would have caught was already on the farm: 0.2.3's tests named `reticulate`,
+the book's bridge to Python, which `DESCRIPTION` does not declare, and the
+check warned on all seven binary targets. The book's tab guard now says itself
+whether it can run, so the tests no longer name the bridge.
+
+### The R package is built from a `release` branch
+
+The package farm builds god from a `release` branch now, rather than from
+`main`, so a change can land on `main` and in the book without rebuilding the
+released R package under its number. An R release is a push to `release` and
+a request to sync.
+
 ### A name with a comma in it is written in quotes inside the bracket
 
 A bracket trims the spaces around a name, splits at a comma and ends at `]`, so

@@ -1132,10 +1132,17 @@ book_guard("every tab of an example answers with the same table",
            "book/check_agreement.R", "check_agreement")
 # It is handed two pages built for it: one whose tabs agree, which must pass,
 # and one whose tabs hold the same rows in a different order, which must not.
-if (file.exists("book/check_agreement.R") && dir.exists("book/.venv") &&
-    requireNamespace("reticulate", quietly = TRUE)) local({
+#
+# **The guard is asked whether it can run, rather than this file asking for
+# its Python bridge by name.** `R CMD check` reads every package a test names
+# and warns when `DESCRIPTION` does not declare it, and the bridge is the book's
+# dependency, never the package's. Named here, it warned on all seven binary
+# targets of 0.2.3 on the package farm, from code an installed check never
+# reaches.
+if (file.exists("book/check_agreement.R")) local({
   guard <- new.env(parent = globalenv())
   source("book/check_agreement.R", local = guard)
+  if (!get("agreement_can_run", envir = guard)("book")) return(invisible(NULL))
   page <- function(python_rows) {
     book <- tempfile("agreement-book-")
     dir.create(book)

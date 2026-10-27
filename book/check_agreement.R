@@ -32,10 +32,19 @@
 # there is none, as in the CI job that runs the package suites, it says so and
 # grades nothing; a skip is not a pass. The book workflow runs it with one.
 
+# Whether the Python tabs can run here. Its own function so the package suite
+# can ask it before handing the guard its two test pages: a `reticulate` named
+# in the suite itself is one `R CMD check` reads as an undeclared dependency of
+# the tests, and warns about on every platform, though that code never runs in
+# an installed check.
+agreement_can_run <- function(book = "book") {
+  requireNamespace("reticulate", quietly = TRUE) && dir.exists(file.path(book, ".venv"))
+}
+
 check_agreement <- function(dirs = "book") {
   book <- dirs[[1]]
   venv <- file.path(book, ".venv")
-  if (!requireNamespace("reticulate", quietly = TRUE) || !dir.exists(venv)) {
+  if (!agreement_can_run(book)) {
     cat("SKIP: check_agreement needs reticulate and", venv,
         "to run the Python tabs, so nothing was compared\n")
     return(invisible(TRUE))
