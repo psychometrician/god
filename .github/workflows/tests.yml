@@ -138,6 +138,13 @@ jobs:
         with:
           working-directory: r-pkg/god
 
+      # `R CMD check` typesets the reference manual as a PDF, and a runner has
+      # no LaTeX. The farm checks with `--no-manual`, so this is the one place
+      # the job asks more than the farm does, deliberately: a help page that
+      # cannot be typeset is a real defect, and two of god's were one until
+      # 2026-10-27, pasting the ladder's box-drawing characters into examples.
+      - uses: r-lib/actions/setup-tinytex@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+
       # `.prepare` stages the crate sources into `tools/rust/`, which is how a
       # subdirectory build reaches them, and the farm runs it the same way.
       - name: Stage the engine sources
@@ -145,15 +152,15 @@ jobs:
 
       # Built and checked from a directory with no `target/` above it, so a path
       # that only exists in a checkout cannot resolve, and with `GOD_CLI` unset
-      # rather than merely absent. The options are the farm's own, read from its
-      # check logs: it builds no PDF manual and no vignettes.
+      # rather than merely absent. `--no-vignettes` is the farm's own option,
+      # read from its check logs; god has no vignettes, so it changes nothing.
       - name: Build and check with no engine path
         run: |
           unset GOD_CLI
           mkdir -p "$RUNNER_TEMP/rcheck"
           cd "$RUNNER_TEMP/rcheck"
           R CMD build "$GITHUB_WORKSPACE/r-pkg/god"
-          R CMD check --no-manual --no-vignettes god_*.tar.gz
+          R CMD check --no-vignettes god_*.tar.gz
 
       # `R CMD check` exits 0 on a WARNING, so the status line is the assertion.
       - name: A warning is a failure here

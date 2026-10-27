@@ -225,12 +225,13 @@ show_as <- function(pipeline, as = "dplyr", ...) {
 #'   revenue = c(100, 120, 150)
 #' )
 #' show_steps(sales |> keep(region == "West") |> take(1))
-#' #> sales                              region:text  revenue:number
-#' #> ├ keep where ([region] is "West")  region  revenue
-#' #> └ take 1                           region  revenue
-#' #>     at most 1 rows
+#' # The table's columns, then one rung for each step with the columns it leaves.
 #' @export
 show_steps <- function(pipeline, ...) {
+  # **Neither example on these two pages pastes the ladder it prints.** Its
+  # rungs are box-drawing characters, and pdflatex cannot set them, so a pasted
+  # ladder stopped `R CMD check` at the PDF manual. A comment says what it
+  # prints instead; the suite compares `#>` lines, and a comment claims nothing.
   structure(
     god_asking(pipeline, list(...), parent.frame()),
     class = "god_steps"
@@ -260,7 +261,7 @@ print.god_steps <- function(x, ...) {
 #'   revenue = c(100, 120, 150)
 #' )
 #' format(show_steps(sales |> take(1)))
-#' #> [1] "sales     region:text  revenue:number\n└ take 1  region  revenue\n    at most 1 rows"
+#' # The same ladder as one string, its lines joined by newlines.
 #' @export
 format.god_steps <- function(x, as = "text", ...) {
   # The engine says which ways of drawing there are, and refuses the rest. A

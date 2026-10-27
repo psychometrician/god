@@ -6,6 +6,14 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The R reference manual can be built as a PDF
+
+Two help pages, `show_steps` and the `format` that turns its ladder into text,
+pasted the ladder into their examples, and its box-drawing characters stopped
+the PDF manual from being typeset. The examples now say what they print rather
+than pasting it, and the package check in CI builds the manual, so a page that
+cannot be typeset fails there.
+
 ### The R package is checked the way the package farm checks it
 
 A new CI job builds the R package and checks it from outside the checkout,
