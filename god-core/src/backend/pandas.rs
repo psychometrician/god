@@ -392,7 +392,7 @@ impl Backend for Pandas {
                     calls.push(format!("sort_values({})", strings(&lengthen_order(shape))));
                 }
 
-                Step::Widen { name: pattern, value, by, missing, .. } => {
+                Step::Widen { name: pattern, value, by, missing, giving, .. } => {
                     let pieces = pattern.named_parts();
                     let columns = if pieces.len() == 1 {
                         text(pieces[0])
@@ -439,6 +439,15 @@ impl Backend for Pandas {
                     // Both are put back.
                     calls.push("reset_index()".to_string());
                     calls.push("rename_axis(columns=None)".to_string());
+                    // **And then the column order `giving` sets.** The query writes the
+                    // grouping columns and then the listed ones in that order;
+                    // this one met them sorted, or in the order the data held
+                    // them, so the printed answer agreed with the query only
+                    // when the data happened to fall in `giving`'s order.
+                    if !giving.is_empty() {
+                        let order: Vec<Name> = by.iter().chain(giving.iter()).cloned().collect();
+                        calls.push(format!("loc[:, {}]", list(&order)));
+                    }
                 }
             }
         }
@@ -1240,9 +1249,10 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         "day" => format!("{}.dt.day", arg(0)),
         "hour" => format!("{}.dt.hour", arg(0)),
         // **pandas counts Monday as 0 and the grammar counts it as 1**, so this
-        // is shifted rather than passed through. `dayofweek` is already the ISO
-        // order; only the origin differs.
-        "weekday" => format!("({}.dt.dayofweek + 1)", arg(0)),
+        // is shifted rather than passed through. `day_of_week` is already the
+        // ISO order; only the origin differs. It was `dayofweek`, the older
+        // spelling, which pandas warns is removed in pandas 4.
+        "weekday" => format!("({}.dt.day_of_week + 1)", arg(0)),
         "running_total" => windowed("cumsum()"),
         // Python's `%` is floored, which is the convention the grammar names.
         "remainder" => format!("({} % {})", arg(0), arg(1)),

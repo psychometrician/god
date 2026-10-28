@@ -70,13 +70,28 @@ impl Backend for PySpark {
             super::entering(entering.get(i));
             match step {
                 Step::Keep { condition, .. } => match filtering_join(condition) {
-                    Some((other, by, negated)) => calls.push(format!(
-                        "join({}{}, on={}, how=\"{}\")",
-                        frame_of(&other.text),
-                        renames(by),
-                        list(&by.iter().map(|k| k.this.clone()).collect::<Vec<_>>()),
-                        if negated { "anti" } else { "semi" }
-                    )),
+                    Some((other, by, negated)) => {
+                        let keys: Vec<Name> = by.iter().map(|k| k.this.clone()).collect();
+                        calls.push(format!(
+                            "join({}{}, on={}, how=\"{}\")",
+                            frame_of(&other.text),
+                            renames(by),
+                            list(&keys),
+                            if negated { "anti" } else { "semi" }
+                        ));
+                        // **A join on names puts its keys first, and a `keep`
+                        // moves no column.** So where the keys were not
+                        // already first, the table's own order is put back.
+                        // Found when the printed-code harness began comparing
+                        // the columns in their order, 2026-10-28.
+                        let held: Vec<&str> = entering[i].columns.iter().map(|(n, _)| n.as_str()).collect();
+                        let mut joined: Vec<&str> = keys.iter().map(|k| k.text.as_str()).collect();
+                        joined.extend(held.iter().filter(|n| !keys.iter().any(|k| k.text == **n)));
+                        if joined != held {
+                            let order: Vec<String> = held.iter().map(|n| text(n)).collect();
+                            calls.push(format!("select({})", order.join(", ")));
+                        }
+                    }
                     None => calls.push(format!("filter({})", expr(condition))),
                 },
 

@@ -232,9 +232,9 @@ fn an_aggregate_of_nothing_answers_as_the_query_does() {
 
     let dplyr = printed(summary, "dplyr");
     for wanted in [
-        "t = if (all(is.na(revenue))) NA else sum(revenue, na.rm = TRUE)",
-        "lo = if (all(is.na(revenue))) NA else min(revenue, na.rm = TRUE)",
-        "j = if (all(is.na(product))) NA else paste(product[!is.na(product)], collapse = \", \")",
+        "t = if (all(is.na(revenue))) revenue[NA_integer_] else sum(revenue, na.rm = TRUE)",
+        "lo = if (all(is.na(revenue))) revenue[NA_integer_] else min(revenue, na.rm = TRUE)",
+        "j = if (all(is.na(product))) NA_character_ else paste(product[!is.na(product)], collapse = \", \")",
         "u = n_distinct(product, na.rm = TRUE)",
     ] {
         assert!(dplyr.contains(wanted), "wanted {wanted}\n{dplyr}");

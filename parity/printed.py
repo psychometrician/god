@@ -158,13 +158,18 @@ def cell(v) -> str:
 
 
 def as_rows(frame, ordered: bool = False) -> tuple[list[tuple[str, ...]], list[str]]:
-    """A table as comparable text: columns sorted, and rows sorted unless the
-    order is part of the answer."""
+    """A table as comparable text: columns in their order, and rows sorted
+    unless the order is part of the answer.
+
+    **The columns' order is part of every answer.** This sorted them until
+    2026-10-28, so it agreed with every printed program while three moved a
+    remade column or ignored `giving`'s order; the test bed, which compared
+    columns as they came, found all of them.
+    """
     frame = frame.copy()
     frame.columns = [str(c) for c in frame.columns]
-    frame = frame[sorted(frame.columns)]
     rows = [tuple(cell(v) for v in row) for row in frame.itertuples(index=False)]
-    return (rows if ordered else sorted(rows)), sorted(frame.columns)
+    return (rows if ordered else sorted(rows)), list(frame.columns)
 
 
 def query_answer(query: str, frames: dict):

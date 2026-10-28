@@ -292,7 +292,7 @@ impl Backend for Polars {
                     calls.push(format!("sort({}, nulls_last=True)", strings(&lengthen_order(shape))));
                 }
 
-                Step::Widen { name: pattern, value, by, missing, .. } => {
+                Step::Widen { name: pattern, value, by, missing, giving, .. } => {
                     let pieces: Vec<String> =
                         pattern.named_parts().into_iter().map(|p| text(&p)).collect();
                     let on = if pieces.len() == 1 {
@@ -332,6 +332,15 @@ impl Backend for Polars {
                     }
                     if !by.is_empty() {
                         calls.push(ordered(by));
+                    }
+                    // **And then the column order `giving` sets.** The query writes the
+                    // grouping columns and then the listed ones in that order;
+                    // this one met them sorted, or in the order the data held
+                    // them, so the printed answer agreed with the query only
+                    // when the data happened to fall in `giving`'s order.
+                    if !giving.is_empty() {
+                        let order: Vec<Name> = by.iter().chain(giving.iter()).cloned().collect();
+                        calls.push(format!("select({})", list(&order)));
                     }
                 }
             }

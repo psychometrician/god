@@ -223,6 +223,31 @@ fn a_widen_with_no_value_list_names_no_step_outside_its_pivot() {
     assert!(inside.contains("(WITH step0 AS"), "the steps before it are inside the pivot:\n{sql}");
 }
 
+/// The printed code puts the columns in the order `giving` names them, as the
+/// query does. pandas' `unstack` sorts them and dplyr and polars take the order
+/// they meet them in, so each printed answer agreed with the query only when the
+/// data happened to fall in `giving`'s order. The test bed found it on corpus
+/// sentences 48 to 50 and 105.
+#[test]
+fn printed_code_follows_the_column_order_giving_sets() {
+    let schema = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("revenue", Type::Number),
+    ]);
+    let sentence = "sales then widen name [product], value [revenue] by [region] giving [Widget, Gadget]";
+    let printed = |backend: &str| compile(sentence, &schema, backend).expect("the sentence checks").text;
+    assert!(printed("dplyr").contains("select(region, Widget, Gadget)"), "{}", printed("dplyr"));
+    assert!(printed("pandas").contains(".loc[:, [\"region\", \"Widget\", \"Gadget\"]]"), "{}", printed("pandas"));
+    assert!(printed("polars").contains(".select([\"region\", \"Widget\", \"Gadget\"])"), "{}", printed("polars"));
+
+    // And with no `giving` the order is the data's, so nothing is added.
+    let open = compile("sales then widen name [product], value [revenue] by [region]", &schema, "dplyr")
+        .expect("the sentence checks")
+        .text;
+    assert!(!open.contains("select("), "{open}");
+}
+
 #[test]
 fn a_pattern_splits_one_name_into_two_columns() {
     let conn = Connection::open_in_memory().expect("a database");

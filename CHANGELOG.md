@@ -6,6 +6,21 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The printed code answers with the query's columns, in the query's order
+
+- After `widen … giving [...]`, printed dplyr, pandas and polars put the
+  columns in the order `giving` names them, as the query does. pandas sorted
+  them, and dplyr and polars took the order the data happened to hold.
+- Printed PySpark puts a table's columns back in their order after `keep
+  where matching(...)`, which moved the key to the front.
+- Printed dplyr's `total`, `smallest`, `largest` and `join_rows` over no rows
+  answer a missing value of the column's own type. They answered R's logical
+  `NA`, so a total came back as a column of truths.
+- Printed pandas writes `dt.day_of_week`, since `dt.dayofweek` is removed in
+  pandas 4.
+- The printed-code harness compares the columns in their order. It sorted
+  them, which is why it agreed with all of the above.
+
 ### A misspelled argument in R is refused by its own name
 
 R gathers an argument it does not know into `...`, and `sort`, `pick`,

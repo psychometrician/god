@@ -245,7 +245,7 @@ impl Backend for Dplyr {
                     format!("pivot_longer({})", args.join(", "))
                 }
 
-                Step::Widen { name: pattern, value, by, missing, .. } => {
+                Step::Widen { name: pattern, value, by, missing, giving, .. } => {
                     let mut args = Vec::new();
                     if !by.is_empty() {
                         args.push(format!("id_cols = {}", columns(by)));
@@ -299,7 +299,19 @@ impl Backend for Dplyr {
                     } else if let Some(filler) = missing {
                         args.push(format!("values_fill = {}", expr(filler)));
                     }
-                    format!("pivot_wider({})", args.join(", "))
+                    let wide = format!("pivot_wider({})", args.join(", "));
+                    // **And then the column order `giving` sets.** The query writes the
+                    // grouping columns and then the listed ones in that order;
+                    // this one met them sorted, or in the order the data held
+                    // them, so the printed answer agreed with the query only
+                    // when the data happened to fall in `giving`'s order.
+                    if giving.is_empty() {
+                        wide
+                    } else {
+                        let order: Vec<String> =
+                            by.iter().chain(giving.iter()).map(|n| name(&n.text)).collect();
+                        format!("{wide} |>\n  select({})", order.join(", "))
+                    }
                 }
 
                 Step::Join { other, by, unmatched, .. } => {
@@ -785,11 +797,16 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // `Inf` and `-Inf` with a warning, so each is asked only where there
         // is a value. `mean` of nothing is `NaN`, which R already treats as
         // missing; `median` and `sd` answer `NA` on their own.
-        "total" => format!("if (all(is.na({0}))) NA else sum({0}, na.rm = TRUE)", arg(0)),
+        //
+        // **The missing answer is the column's own kind**, `x[NA_integer_]`.
+        // A bare `NA` is R's logical one, so a total over no rows came back a
+        // column of truths where the query's is a number, and a date's
+        // `smallest` would have been one too.
+        "total" => format!("if (all(is.na({0}))) {0}[NA_integer_] else sum({0}, na.rm = TRUE)", arg(0)),
         "average" => format!("mean({}, na.rm = TRUE)", arg(0)),
         "median" => format!("median({}, na.rm = TRUE)", arg(0)),
-        "smallest" => format!("if (all(is.na({0}))) NA else min({0}, na.rm = TRUE)", arg(0)),
-        "largest" => format!("if (all(is.na({0}))) NA else max({0}, na.rm = TRUE)", arg(0)),
+        "smallest" => format!("if (all(is.na({0}))) {0}[NA_integer_] else min({0}, na.rm = TRUE)", arg(0)),
+        "largest" => format!("if (all(is.na({0}))) {0}[NA_integer_] else max({0}, na.rm = TRUE)", arg(0)),
         // R's own `sd` is the sample deviation, which is what the grammar's
         // word means — measured against all five engines rather than assumed.
         "standard_deviation" => format!("sd({}, na.rm = TRUE)", arg(0)),
@@ -821,9 +838,10 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // R says that. `str_c(collapse = )` would propagate instead, which is
         // the other word's rule and not this one's.
         // Nothing to join answers missing, as `total` does: `paste` of no
-        // values is an empty text, which is a value.
+        // values is an empty text, which is a value. The missing answer is
+        // text, as the joined one is.
         "join_rows" => format!(
-            "if (all(is.na({0}))) NA else paste({0}[!is.na({0})], collapse = {1})",
+            "if (all(is.na({0}))) NA_character_ else paste({0}[!is.na({0})], collapse = {1})",
             arg(0),
             arg(1)
         ),
