@@ -308,6 +308,32 @@ check_error("sort names the misspelled word",
 check_error("and so does a grammar function",
             lambda: add(x=god.join_rows(col.product, seperator=", ")), "'seperator'")
 
+print("\na pipeline answers no question a table answers, and says so")
+plan = sales >> keep(col.region == "West")
+check_error("a column asked of a plan points at collect",
+            lambda: plan.region, "`collect(pipeline).region` asks the table it makes")
+check_error("so does subsetting one", lambda: plan["region"], "`[...]` asks the plan")
+check_error("and counting its rows", lambda: len(plan), "`len(collect(pipeline))`")
+check("hasattr still answers as Python expects", hasattr(plan, "shape"), False)
+check("and a plan is still true in an if", bool(plan), True)
+
+print("\nhelp shows what an argument means, not where it lives")
+check("look_up's required otherwise reads as required",
+      str(inspect.signature(god.look_up).parameters["otherwise"].default), "<required>")
+
+print("\ngod_table lists a table's names as a bracket writes them")
+here = os.getcwd()
+with tempfile.TemporaryDirectory() as scratch:
+    (Path(scratch) / "data").mkdir()
+    (Path(scratch) / "data" / "invoices.csv").write_text('id,"amount, net"\n1,2\n')
+    os.chdir(scratch)
+    try:
+        check_error("a name with a comma is quoted in the list, so it reads as one name",
+                    lambda: god.god_table("invoices", text=["cdoe"]),
+                    'The table has: id, "amount, net"')
+    finally:
+        os.chdir(here)
+
 print("\na replaced column keeps its place")
 check("add over an existing column leaves it where it stood",
       list(god.run("sales then add [revenue] as [revenue] * 2 then add [n] as 1").columns),
@@ -780,14 +806,13 @@ check_error("matching cannot be half of a bigger question",
 check_error("matching needs a table rather than a value",
             lambda: keep(matching("catalog")), "needs another table")
 
-# **A pipeline refuses a table's questions before collect.** Python does this
-# of its own accord — a Pipeline has no len, no [] and no iteration — and the
-# suite pins it because R had to build the same loudness by hand: there, the
-# language's own answer was NULL, silently.
-check_error("a plan has no length", lambda: len(sales >> take(1)), "Pipeline")
+# **A pipeline refuses a table's questions before collect**, in the grammar's
+# words. Python refused them of its own accord with `TypeError`s that never
+# mentioned `collect`; since 2026-10-28 they say what R's methods say.
+check_error("a plan has no length", lambda: len(sales >> take(1)), "a plan has no rows to count")
 check_error("a plan cannot be subscripted",
-            lambda: (sales >> take(1))["revenue"], "Pipeline")
-check_error("a plan does not iterate", lambda: list(sales >> take(1)), "Pipeline")
+            lambda: (sales >> take(1))["revenue"], "`[...]` asks the plan")
+check_error("a plan does not iterate", lambda: list(sales >> take(1)), "no rows to go through")
 
 print("\nafter a join, the rows are in the order the engine matched them")
 

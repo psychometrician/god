@@ -38,6 +38,8 @@ field and `NA` are missing, a date stays the text it was written as until
 rather than guessed at.
 }
 \examples{
+# Not run by the package check: with no `data/sales.csv` here or above,
+# this fetches the manual's copy, and a check must not need the network.
 \dontrun{
 sales <- god_table("sales")
 sales |> keep(region == "West") |> take(3)

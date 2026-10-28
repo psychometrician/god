@@ -102,30 +102,35 @@ god_register_with_dplyr <- function(...) {
   invisible(NULL)
 }
 
-.onLoad <- function(libname, pkgname) {
-  # Registered here rather than declared in `NAMESPACE`, because knitr is a
-  # suggested package and not a required one: somebody who has never installed it
-  # still has to be able to load god. `NAMESPACE` cannot express that, and an
-  # `S3method(knit_print, god_pipeline)` line there would make knitr a hard
-  # dependency of a package that does not otherwise need it.
-  if (requireNamespace("knitr", quietly = TRUE)) {
-    registerS3method(
-      "knit_print", "god_pipeline", knit_print.god_pipeline,
-      envir = asNamespace("knitr")
-    )
-    registerS3method(
-      "knit_print", "god_steps", knit_print.god_steps,
-      envir = asNamespace("knitr")
-    )
+# Registered rather than declared in `NAMESPACE`, because knitr is a suggested
+# package and not a required one: somebody who has never installed it still has
+# to be able to load god, and an `S3method(knit_print, god_pipeline)` line there
+# would make knitr a hard dependency of a package that does not otherwise need
+# it.
+god_register_with_knitr <- function(...) {
+  if (!isNamespaceLoaded("knitr")) {
+    return(invisible(NULL))
   }
+  registerS3method("knit_print", "god_pipeline", knit_print.god_pipeline,
+                   envir = asNamespace("knitr"))
+  registerS3method("knit_print", "god_steps", knit_print.god_steps,
+                   envir = asNamespace("knitr"))
+  invisible(NULL)
+}
 
-  # **Deliberately not `requireNamespace`, which is what the lines above use.**
-  # Asking for knitr is fair: a document that prints a pipeline has loaded knitr
-  # already. Asking for dplyr would *load* dplyr — for every user who happens to
-  # have it installed, in every session that never mentions it, at the cost of
-  # loading its dependency tree. So: register now if dplyr is already here, and
-  # otherwise leave a hook that fires if it ever arrives. Either order works, and
-  # neither pulls dplyr in.
+.onLoad <- function(libname, pkgname) {
+  # **Neither knitr nor dplyr is asked for; each is waited for.** Asking would
+  # *load* it, for every user who happens to have it installed, in every
+  # session that never mentions it, at the cost of its dependency tree. So each
+  # is registered now if it is already here, and otherwise a hook fires if it
+  # ever arrives; either order works, and neither is pulled in. dplyr was
+  # always done this way. knitr was asked for with `requireNamespace` until
+  # 2026-10-28, on the reasoning that a document printing a pipeline has loaded
+  # it already, and that cost every session with knitr installed 55 of the 58
+  # ms `library(god)` took, measured by the test bed. A document loads knitr
+  # before it runs a chunk, so the hook is always in time.
+  god_register_with_knitr()
+  setHook(packageEvent("knitr", "onLoad"), god_register_with_knitr)
   god_register_with_dplyr()
   setHook(packageEvent("dplyr", "onLoad"), god_register_with_dplyr)
 }

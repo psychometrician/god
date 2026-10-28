@@ -33,6 +33,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .columns import piece
 from .run import GodError, _call, _connection
 
 GOD_BOOK_DATA_URL = "https://psychometrician.github.io/god-book/data/"
@@ -150,7 +151,9 @@ def _read_csv(name: str, path: Path, columns: list):
         if absent:
             raise GodError(
                 f"god: `{name}` has no column called `{absent[0]}` to keep as text. "
-                f"The table has: {', '.join(map(str, have))}"
+                # Each name as a bracket writes it, so `amount, net` reads as
+                # one name in the list and not two.
+                f"The table has: {', '.join(piece(str(c)) for c in have)}"
             )
     return frame(query(columns))
 

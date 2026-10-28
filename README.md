@@ -85,6 +85,10 @@ differences, both learnable in one sentence:**
 | pipe | `\|>` | `>>` |
 | column | bare `revenue` | `col.revenue` |
 
+A few operators follow each language's own spelling as well: `!` and `~` for
+not, `%in% c(...)` and `.is_in([...])` for one of several values, `c(a, b)` and
+`[a, b]` for a list. The words are the same.
+
 ### And where there is no language to bind into
 
 A Databricks SQL cell, a config file, a pipeline you stored or generated. The
@@ -93,7 +97,10 @@ same grammar, written as text:
 ```
 sales
   then keep where [region] is "West"
-  then summarize [margin] as total([margin]) by [product]
+  then add [margin] as [revenue] - [cost]
+  then summarize [margin] as total([margin]), [orders] as row_count() by [product]
+  then sort [margin] descending
+  then take 10
 ```
 
 Both spellings above produce exactly this, so a pipeline can move between a

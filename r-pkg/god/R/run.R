@@ -133,16 +133,14 @@ god_warn_unread <- function(given, sources) {
 #'   and Databricks.
 #' @return The connection that was in use before, invisibly.
 #' @examples
-#' \dontrun{
-#' 
 #' # By default a pipeline runs on DuckDB, in this session.
 #' # Point it somewhere else with a DBI connection:
 #' con <- DBI::dbConnect(duckdb::duckdb())
 #' use_engine(con)
-#' 
+#'
 #' # And back again:
 #' use_engine(NULL)
-#' }
+#' DBI::dbDisconnect(con, shutdown = TRUE)
 #' @export
 use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
   dialect <- match.arg(dialect)

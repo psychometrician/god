@@ -15,6 +15,14 @@ license = "Apache-2.0"
 authors = [{ name = "psychometrician" }]
 dependencies = ["duckdb>=1.0", "pandas>=2.0"]
 
+# **PyPI's page linked nowhere** until these were written: no repository, no
+# issue tracker, no manual, so the only way off the page was the README's last
+# line. R's DESCRIPTION has carried `URL` and `BugReports` all along.
+[project.urls]
+Homepage = "https://github.com/psychometrician/god"
+Documentation = "https://psychometrician.github.io/god-book/"
+Issues = "https://github.com/psychometrician/god/issues"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["god*"]

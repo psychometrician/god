@@ -6,6 +6,42 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A Python pipeline answers a table's questions as R's does
+
+`.region`, `["region"]`, `.shape`, `len()` and iterating, asked of a pipeline
+that has not run, are refused in the grammar's words and point at `collect`,
+as R's methods have. Python answered with its own `AttributeError` and
+`TypeError`. `hasattr` and a notebook's display still work.
+
+### `library(god)` no longer loads knitr
+
+It asked for knitr at load wherever knitr was installed, which was most of the
+time `library(god)` took. It now waits for knitr to arrive, the way it already
+waited for dplyr.
+
+### The README pages describe the package that ships
+
+- Both packages' first example reads the manual's own table with
+  `god_table("sales")`, makes the `margin` it totals, and shows the table it
+  answers. It totalled a `margin` column no shipped table has.
+- Both name `god_table` and how it reads a file of your own.
+- R's page no longer says the install is always a binary: an R that installs
+  from source, as Homebrew's and most Linux builds do, needs Rust.
+- R's page no longer says every function has a help page; the verbs do, and
+  the manual explains the functions.
+- Python's page and the repository's no longer say the spelling differs in two
+  places only, and the repository's text-form example is the sentence its R and
+  Python examples write.
+- PyPI's page links to the repository, the manual and the issue tracker.
+
+### Help pages
+
+- `help(look_up)` shows its required `otherwise` as `<required>`, not as an
+  address that changes every session.
+- `use_engine`'s example runs; `god_table`'s says why it does not.
+- `god_table`'s refusal of an unknown `text =` column quotes a name holding a
+  comma in its list of the table's names, so it reads as one name.
+
 ### The printed code answers with the query's columns, in the query's order
 
 - After `widen … giving [...]`, printed dplyr, pandas and polars put the

@@ -290,6 +290,19 @@ check_error("and so is a where's",
             sales |> add(where(startsWith(name, "r"), valu = value * 2)),
             "`where` takes no argument called `valu`")
 
+cat("\ngod_table lists a table's names as a bracket writes them\n")
+local({
+  here <- getwd()
+  on.exit(setwd(here))
+  scratch <- tempfile("god-table-")
+  dir.create(file.path(scratch, "data"), recursive = TRUE)
+  writeLines(c('id,"amount, net"', "1,2"), file.path(scratch, "data", "invoices.csv"))
+  setwd(scratch)
+  check_error("a name with a comma is quoted in the list, so it reads as one name",
+              god_table("invoices", text = "cdoe"),
+              'The table has: id, "amount, net"')
+})
+
 cat("\na replaced column keeps its place\n")
 check("add over an existing column leaves it where it stood",
       names(run("sales then add [revenue] as [revenue] * 2 then add [n] as 1")),
@@ -1635,10 +1648,13 @@ fresh <- system2(
   c("-e", shQuote(sprintf(paste0(
     'suppressMessages(if (dir.exists("%1$s") && requireNamespace("pkgload", quietly = TRUE)) ',
     'pkgload::load_all("%1$s", export_all = FALSE, quiet = TRUE) else library(god)); ',
-    'cat(isNamespaceLoaded("dplyr"))'), pkg_src))),
+    'cat(isNamespaceLoaded("dplyr"), isNamespaceLoaded("knitr"))'), pkg_src))),
   stdout = TRUE, stderr = FALSE
 )
-check("loading god does not load dplyr", tail(fresh, 1L), "FALSE")
+check("loading god does not load dplyr", strsplit(tail(fresh, 1L), " ")[[1]][[1]], "FALSE")
+# **Nor knitr**, since 2026-10-28. It was asked for at load, and that was 55 of
+# the 58 ms `library(god)` took wherever knitr was installed.
+check("nor knitr", strsplit(tail(fresh, 1L), " ")[[1]][[2]], "FALSE")
 
 if (!requireNamespace("dplyr", quietly = TRUE)) {
   cat("  dplyr is not installed, so the rest of these are skipped\n")

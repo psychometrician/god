@@ -119,8 +119,10 @@ god_read_csv <- function(name, path, text) {
     have <- names(frame(sprintf("SELECT * FROM (%s) LIMIT 0", query(character()))))
     absent <- setdiff(text, have)
     if (length(absent)) {
+      # Each name as a bracket writes it, so `amount, net` reads as one name in
+      # the list and not two.
       stop("god: `", name, "` has no column called `", absent[[1L]], "` to keep ",
-           "as text. The table has: ", paste(have, collapse = ", "), call. = FALSE)
+           "as text. The table has: ", paste(god_piece(have), collapse = ", "), call. = FALSE)
     }
   }
   frame(query(text))
@@ -153,6 +155,8 @@ god_read_csv <- function(name, path, text) {
 #'   not have is refused.
 #' @return A data frame.
 #' @examples
+#' # Not run by the package check: with no `data/sales.csv` here or above,
+#' # this fetches the manual's copy, and a check must not need the network.
 #' \dontrun{
 #' sales <- god_table("sales")
 #' sales |> keep(region == "West") |> take(3)

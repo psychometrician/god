@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import inspect
 
-from .columns import Expr, GodExpressionError, is_frame as _is_frame, name_of, piece, _value
+from .columns import Expr, GodError, GodExpressionError, is_frame as _is_frame, name_of, piece, _value
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -75,6 +75,43 @@ class Pipeline:
         """The pipeline as the grammar's own text, which is what gets handed over."""
         return "\n".join([self.source, *(f"  then {s}" for s in self.steps)])
 
+    # **A plan answers no question a table answers**, and says so in the
+    # grammar's words, as R's methods do. Python stopped the same misuse with
+    # `AttributeError: 'Pipeline' object has no attribute 'columns'` or "is not
+    # subscriptable", which never mention `collect`. The refusal is an
+    # `AttributeError` too, so `hasattr` and a notebook's probing for display
+    # hooks still get the answer they expect, and a name beginning `_` is never
+    # refused in words at all.
+    def __getattr__(self, name):
+        if name.startswith("_") or name in Pipeline.__slots__:
+            raise AttributeError(name)
+        raise _NotYetATable(
+            f"`.{name}` asks the plan for what the table has",
+            f"`collect(pipeline).{name}` asks the table it makes",
+        )
+
+    def __getitem__(self, key):
+        raise _NotYetATable(
+            "`[...]` asks the plan for rows or columns",
+            "collect the pipeline first, then take them from the table",
+        )
+
+    def __len__(self):
+        raise _NotYetATable(
+            "a plan has no rows to count",
+            "`len(collect(pipeline))` counts the table it makes",
+        )
+
+    def __iter__(self):
+        raise _NotYetATable(
+            "a plan has no rows to go through",
+            "iterate over `collect(pipeline)`, the table it makes",
+        )
+
+    def __bool__(self) -> bool:
+        # Defined so that `if pipeline:` does not fall back to `__len__`.
+        return True
+
     # Materialize on first use, which is printing or converting. A person at a
     # prompt should never have to think about this.
     def __repr__(self) -> str:
@@ -97,6 +134,15 @@ class Pipeline:
         does not show them either.
         """
         return collect(self).to_html(index=False, border=0, classes="table")
+
+
+class _NotYetATable(GodError, AttributeError):
+    """A question only a table can answer, asked of a plan for one."""
+
+    def __init__(self, asked: str, repair: str):
+        super().__init__(
+            f"a pipeline is a plan for a table, and {asked}. Nothing has run yet: {repair}"
+        )
 
 
 class _Verb:
@@ -1409,7 +1455,18 @@ def when(*pairs, otherwise=None):
 # Python writes `missing` and `otherwise=None` is a real sentence — the strict
 # lookup. Left out entirely, the clause is left out of the text and the engine
 # says what is owed.
-_UNSAID = object()
+#
+# **It shows as what it means.** A bare `object()` printed in `help(look_up)` as
+# `otherwise=<object object at 0x1008a8bd0>`, an address that tells a reader
+# nothing and changes every session.
+class _Unsaid:
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "<required>"
+
+
+_UNSAID = _Unsaid()
 
 
 def look_up(subject, *pairs, otherwise=_UNSAID):
