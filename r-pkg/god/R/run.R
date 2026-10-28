@@ -33,37 +33,87 @@
 #' @export
 run <- function(pipeline, ...) {
   tables <- list(...)
-  # A pipeline can name more than one table, which is what `join` brought. The
-  # grammar says which, in the order it names them, and the first is the head.
-  sources <- god_needs(pipeline)
-  here <- parent.frame()
+  resolved <- god_resolve(pipeline, tables, parent.frame(), "run")
+  god_query(pipeline, resolved$tables, resolved$sources[[1]])
+}
 
-  for (source in sources) {
-    if (!source %in% names(tables)) {
-      found <- mget(source, envir = here, ifnotfound = list(NULL))[[1]]
-      if (is.null(found)) {
-        found <- god_in_engine(source)
-      }
-      if (is.null(found)) {
-        stop(
-          sprintf(
-            "the pipeline reads a table called `%s`, and there is no such table here.\n  Pass it by name: run(pipeline, %s = your_data)",
-            source, source
-          ),
-          call. = FALSE
-        )
-      }
+# Find every table a pipeline reads, and say so when one cannot be.
+#
+# A pipeline can name more than one table, which is what `join` brought. The
+# grammar says which, in the order it names them, and the first is the head.
+#
+# **Only the head is refused here.** A second table nobody passed is left for
+# the grammar, which refuses it with the tables it was given and the nearest of
+# their names: `prodcts` is answered "Did you mean `products`?". This used to
+# refuse first, in words of its own that never mentioned the table one letter
+# away, so the engine's better message could not reach anybody.
+#
+# `own` names the caller's own arguments, which arrive among the tables when
+# misspelled: `show_as(p, ass = "sql")` passes a table called `ass`.
+god_resolve <- function(pipeline, tables, here, called, own = character()) {
+  sources <- god_needs(pipeline)
+  god_check_tables(tables, own)
+  for (position in seq_along(sources)) {
+    source <- sources[[position]]
+    if (source %in% names(tables)) next
+    found <- mget(source, envir = here, ifnotfound = list(NULL))[[1]]
+    if (is.null(found)) {
+      found <- god_in_engine(source)
+    }
+    if (!is.null(found)) {
       tables[[source]] <- found
+    } else if (position == 1L) {
+      stop(
+        sprintf(
+          "the pipeline reads a table called `%s`, and there is no such table here.\n  Pass it by name: %s(pipeline, %s = your_data)",
+          source, called, source
+        ),
+        call. = FALSE
+      )
     }
   }
+  # Said only when every table the pipeline reads was found. When one is
+  # missing, the grammar's refusal already lists what was given, with the
+  # nearest name, and a warning beside it would say the same thing twice.
+  if (all(sources %in% names(tables))) god_warn_unread(names(tables), sources)
+  list(tables = tables, sources = sources)
+}
 
+# Everything passed by name is a table, and a table passed is read.
+#
+# **A name that is not a table is refused, by name**, so `show_as(p, ass =
+# "sql")` is not drawn as dplyr, the default, with the misspelled argument
+# taken for a table and never read. **A table that is passed and never read is
+# said out loud**, as a warning rather than a refusal: `run(p, slaes = sales)`
+# answered from the `sales` in scope and said nothing about `slaes`.
+god_check_tables <- function(tables, own = character()) {
   for (name in names(tables)) {
     if (!is.data.frame(tables[[name]])) {
-      stop(sprintf("`%s` is not a table", name), call. = FALSE)
+      besides <- if (length(own)) {
+        sprintf(" Apart from %s, everything named here is a table the pipeline reads.",
+                paste0("`", own, "`", collapse = ", "))
+      } else ""
+      stop(sprintf("`%s` is not a table.%s", name, besides), call. = FALSE)
     }
   }
+  invisible(NULL)
+}
 
-  god_query(pipeline, tables, sources[[1]])
+god_warn_unread <- function(given, sources) {
+  unread <- setdiff(given, sources)
+  if (length(unread)) {
+    warning(
+      sprintf(
+        "god: %s %s given, and the pipeline never reads %s. It reads: %s",
+        paste0("`", unread, "`", collapse = ", "),
+        if (length(unread) == 1L) "was" else "were",
+        if (length(unread) == 1L) "it" else "them",
+        paste(sources, collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
 }
 
 #' Run pipelines somewhere other than this machine
@@ -131,7 +181,28 @@ god_query <- function(text, tables, source) {
     for (name in names(tables)) try(duckdb::duckdb_unregister(con, name), silent = TRUE),
     add = TRUE
   )
-  DBI::dbGetQuery(con, sql)
+  # One refusal fires from inside the query rather than before it, `widen` on a
+  # name it cannot place, so it arrives as the driver's error with the
+  # grammar's words inside. It leaves here as the grammar's words alone.
+  tryCatch(
+    DBI::dbGetQuery(con, sql),
+    error = function(e) stop(god_refusal_inside(conditionMessage(e)), call. = FALSE)
+  )
+}
+
+# A refusal the query raised as it ran, in the grammar's words only.
+#
+# The engine begins every such refusal `illegal: `, and the driver puts words
+# of its own around it: `Invalid Error: Invalid Input Error:` above it, and a
+# context line, an error type and a pointer to `rlang::last_trace()` below it,
+# each changing with the driver's version. Python's driver wraps it more
+# lightly. The reader is shown the refusal from that word to the end of its
+# line in both. An error with no such word is the driver's own, passed on whole.
+god_refusal_inside <- function(said) {
+  at <- regexpr("illegal: ", said, fixed = TRUE)
+  if (at < 0) return(said)
+  line <- strsplit(substring(said, at), "\n", fixed = TRUE)[[1]][[1]]
+  sub("[[:space:]]*SQLSTATE: [[:alnum:]]+[[:space:]]*$", "", line)
 }
 
 # A table the given engine already holds, described rather than fetched.
@@ -165,6 +236,10 @@ god_in_engine <- function(source) {
 
 god_connection <- function() {
   if (is.null(.god$con) || !DBI::dbIsValid(.god$con)) {
+    # Times come back in UTC here, as the driver hands every POSIXct back,
+    # and Python's connection is set to answer the same way. Setting the zone
+    # here too would need DuckDB's time-zone extension, which R's driver does
+    # not carry: the `SET` tried to download it, and failed without a network.
     .god$con <- DBI::dbConnect(duckdb::duckdb())
   }
   .god$con
@@ -195,7 +270,7 @@ god_connection <- function() {
 #' #> SELECT * FROM step1
 #' @export
 show_as <- function(pipeline, as = "dplyr", ...) {
-  asked <- god_asking(pipeline, list(...), parent.frame())
+  asked <- god_asking(pipeline, list(...), parent.frame(), "show_as", "as")
   text <- god_call(c(asked$args, "--as", as), asked$sentence)
   cat(text)
   invisible(text)
@@ -233,7 +308,7 @@ show_steps <- function(pipeline, ...) {
   # ladder stopped `R CMD check` at the PDF manual. A comment says what it
   # prints instead; the suite compares `#>` lines, and a comment claims nothing.
   structure(
-    god_asking(pipeline, list(...), parent.frame()),
+    god_asking(pipeline, list(...), parent.frame(), "show_steps"),
     class = "god_steps"
   )
 }
@@ -264,6 +339,15 @@ print.god_steps <- function(x, ...) {
 #' # The same ladder as one string, its lines joined by newlines.
 #' @export
 format.god_steps <- function(x, as = "text", ...) {
+  # `...` is the generic's, and nothing arrives in it on purpose: a misspelled
+  # `as` landed here and the text ladder was drawn as though it were not there.
+  extra <- list(...)
+  if (length(extra)) {
+    named <- names(extra)
+    named[!nzchar(named)] <- "(unnamed)"
+    stop(sprintf("`format` on a drawing takes `as` and nothing else, and was also given %s",
+                 paste0("`", named, "`", collapse = ", ")), call. = FALSE)
+  }
   # The engine says which ways of drawing there are, and refuses the rest. A
   # list here would be a second copy of one, and the second copy is the one that
   # goes stale.
@@ -276,10 +360,12 @@ format.god_steps <- function(x, as = "text", ...) {
 # **Shared by everything that asks the grammar about a pipeline rather than
 # running it.** The two callers used to carry a copy each, and a copy of a lookup
 # is how one of them ends up resolving a table the other does not.
-god_asking <- function(pipeline, tables, here) {
+god_asking <- function(pipeline, tables, here, called, own = character()) {
   # A pipeline built from the native verbs already carries its tables and knows
   # what they are called, so there is nothing to look up.
   if (inherits(pipeline, "god_pipeline")) {
+    god_check_tables(tables, own)
+    god_warn_unread(names(tables), names(.subset2(pipeline, "tables")))
     return(list(
       args = columns_args(.subset2(pipeline, "tables"), .subset2(pipeline, "source")),
       sentence = god_written(pipeline)
@@ -289,23 +375,8 @@ god_asking <- function(pipeline, tables, here) {
   # The same lookup `run` does, and for the same reason: since `join`, a
   # sentence can name more than one table, so every name the grammar reports
   # is resolved rather than only the head.
-  sources <- god_needs(pipeline)
-  for (source in sources) {
-    if (!source %in% names(tables)) {
-      found <- mget(source, envir = here, ifnotfound = list(NULL))[[1]]
-      if (is.null(found)) {
-        found <- god_in_engine(source)
-      }
-      if (is.null(found)) {
-        stop(
-          sprintf("the pipeline reads a table called `%s`, and there is no such table here", source),
-          call. = FALSE
-        )
-      }
-      tables[[source]] <- found
-    }
-  }
-  list(args = columns_args(tables, sources[[1]]), sentence = pipeline)
+  resolved <- god_resolve(pipeline, tables, here, called, own)
+  list(args = columns_args(resolved$tables, resolved$sources[[1]]), sentence = pipeline)
 }
 
 #' The query a pipeline becomes
@@ -362,6 +433,20 @@ god_call <- function(args, pipeline) {
   err <- tempfile()
   on.exit(unlink(c(out, err)), add = TRUE)
 
+  # **A table too wide for the command line sends its column lists in a
+  # file.** macOS allows a megabyte of arguments and environment together, and
+  # a table of sixty thousand columns passed it: the engine never started, and
+  # the reader was shown R's own error about a temporary file. One list per
+  # line, which is what `--columns-from` reads; a newline in a name is written
+  # `%0A`, so a name cannot break a line.
+  if (sum(nchar(args, type = "bytes")) > 100000L) {
+    at <- which(args == "--columns")
+    listing <- tempfile(fileext = ".columns")
+    on.exit(unlink(listing), add = TRUE)
+    writeLines(enc2utf8(args[at + 1L]), listing, useBytes = TRUE)
+    args <- c("--columns-from", listing, args[-c(at, at + 1L)])
+  }
+
   # `system2` pastes its arguments into a command line without quoting, so a
   # column called `order date` used to split the schema at the space and the
   # engine answered with its usage text. Quoted, a name may hold anything a
@@ -372,8 +457,13 @@ god_call <- function(args, pipeline) {
     input = pipeline
   )
 
-  messages <- readLines(err, warn = FALSE)
+  # The status first: an engine that never started wrote no stderr, and
+  # reading it first answered with R's error about a missing temporary file.
+  messages <- if (file.exists(err)) readLines(err, warn = FALSE) else character()
   if (status != 0) {
+    if (!length(messages)) {
+      stop(sprintf("the engine at %s could not be started", binary), call. = FALSE)
+    }
     stop("\n", paste(messages, collapse = "\n"), call. = FALSE)
   }
   # An assumption is not a failure and never stops anything, but it is never
@@ -408,7 +498,25 @@ god_binary <- function() {
   # `cargo build --release`**, and a message that names a fix the code then
   # ignores is worse than no message.
   named <- Sys.getenv("GOD_CLI", "")
-  if (nzchar(named) && file.exists(named)) return(named)
+  if (nzchar(named)) {
+    # **A `GOD_CLI` that names no engine is refused, never passed over.** It
+    # was skipped in silence until 0.2.4, so a reader who mistyped it got the
+    # bundled engine and was never told the variable did nothing; and a folder,
+    # which exists, was started and failed in the shell's words.
+    if (dir.exists(named)) {
+      stop(sprintf(
+        "GOD_CLI is set to `%s`, which is a folder, not the engine. Point it at the god-cli file inside, or unset it to use the engine this package carries",
+        named
+      ), call. = FALSE)
+    }
+    if (!file.exists(named)) {
+      stop(sprintf(
+        "GOD_CLI is set to `%s`, and no file is there. Point it at a god-cli, or unset it to use the engine this package carries",
+        named
+      ), call. = FALSE)
+    }
+    return(named)
+  }
 
   beside_source <- god_walk_up(dirname(god_source_dir()))
   if (!is.null(beside_source)) return(beside_source)

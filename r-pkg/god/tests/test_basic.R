@@ -216,6 +216,93 @@ check_error("a window cannot fill a hole, and the repair is named",
             run("sales then fill_missing [revenue] as previous([revenue])"),
             "latest")
 
+# -- what the test round of 2026-10-27 found ----------------------------------
+#
+# The bed drove installed copies through every refusal the engine can give, and
+# these are the ones that read differently in the two languages or arrived in
+# another program's words. Python's suite asks the same of its own spelling.
+cat("\na refusal arrives in the grammar's words, whoever raised it\n")
+
+holed <- data.frame(region = c("West", NA), product = c("a", "b"), revenue = c(1, 2),
+                    stringsAsFactors = FALSE)
+guard <- tryCatch(run("holed then widen name [region], value [revenue] by [product]"),
+                  error = function(e) conditionMessage(e))
+check("a refusal the query raises begins as every refusal does",
+      startsWith(guard, "illegal: a row has no `region`"), TRUE)
+check("and carries none of the driver's words around it",
+      grepl("Invalid|Context|rapi|last_trace", guard), FALSE)
+check_error("a table with no columns is refused by name, not with the usage",
+            run("nocols then take 1", nocols = data.frame(row.names = 1:2)),
+            "the table `nocols` has no columns")
+check_error("an empty sentence is refused by the parser",
+            run("   "),
+            "this one is empty")
+empty <- tryCatch(run(""), error = function(e) conditionMessage(e))
+check("and the engine's usage text is not shown", grepl("Options", empty), FALSE)
+check_error("a join to a misspelled table names the table one letter away",
+            run("sales then join prodcts by [product]",
+                sales = sales, products = data.frame(product = "Widget")),
+            "Did you mean `products`?")
+# R writes its input with a newline after it and Python does not; the caret of
+# a refusal at the end of a sentence put one column further right in R.
+caret <- tryCatch(run("sales then pick"), error = function(e) conditionMessage(e))
+check("the caret at the end of a sentence stands where Python's does",
+      tail(strsplit(caret, "\n", fixed = TRUE)[[1]], 1), paste0("  |", strrep(" ", 15), "^"))
+check_error("a summarize over its own name on a table without it is a missing column",
+            run("sales then summarize [margin] as total([margin]) by [product]"),
+            "there is no column called `margin`")
+check_error("a brace inside a piece of a name pattern is refused",
+            run('sales then lengthen [revenue] as name "{a_{b}", value [v]'),
+            "opens inside another piece")
+check_error("a column picked twice is refused",
+            run("sales then pick [region, region]"),
+            "is named twice in `pick`")
+check_error("a quantifier outside a keep's whole condition says where it stands",
+            collect(sales |> keep(!where_any(startsWith(name, "r"), value > 1))),
+            "is the whole question a `keep` asks")
+check_error("a name test's number stays a number, for the engine to refuse",
+            collect(sales |> pick(where(startsWith(name, 3)))),
+            "this compares a name against text")
+
+cat("\na replaced column keeps its place\n")
+check("add over an existing column leaves it where it stood",
+      names(run("sales then add [revenue] as [revenue] * 2 then add [n] as 1")),
+      c("region", "product", "revenue", "cost", "n"))
+
+cat("\nwhat is passed by name is a table, and is read\n")
+check_error("a name that is not a table is refused, by name",
+            run("sales then take 1", sales = 3),
+            "`sales` is not a table")
+check_error("a misspelled argument to show_as is not taken for a table",
+            show_as(sales |> take(1), ass = "sql"),
+            "`ass` is not a table. Apart from `as`")
+check_error("format on a drawing refuses an argument it does not take",
+            format(show_steps(sales |> take(1)), ass = "svg"),
+            "takes `as` and nothing else")
+unread <- tryCatch({ run("sales then take 1", slaes = sales); "no warning" },
+                   warning = function(w) conditionMessage(w))
+check("a table passed and never read is warned about, by name",
+      unread, "god: `slaes` was given, and the pipeline never reads it. It reads: sales")
+
+cat("\nthe engine is the one GOD_CLI names, or GOD_CLI is refused\n")
+local({
+  on.exit(Sys.unsetenv("GOD_CLI"))
+  Sys.setenv(GOD_CLI = file.path(tempdir(), "no-engine-here"))
+  check_error("a GOD_CLI naming no file is refused, not passed over",
+              run("sales then take 1"), "and no file is there")
+  Sys.setenv(GOD_CLI = tempdir())
+  check_error("a GOD_CLI naming a folder says so",
+              run("sales then take 1"), "which is a folder, not the engine")
+})
+version <- system2(god:::god_binary(), "--version", stdout = TRUE)
+check("the engine says its version, and it is this package's",
+      version, paste("god-cli", as.character(packageVersion("god"))))
+
+wide <- as.data.frame(matrix(1, nrow = 1, ncol = 60000))
+names(wide) <- sprintf("gene_%06d", seq_len(60000))
+check("a table too wide for the command line still answers",
+      ncol(run("wide then take 1", wide = wide)), 60000L)
+
 cat("\nthe same pipeline, written as dplyr\n")
 
 check("show_as returns the translation",
@@ -431,9 +518,12 @@ survey <- data.frame(
 check("add writes the pattern and the value",
       format(survey |> add(where(startsWith(name, "q"), value * 2))),
       "survey\n  then add where (name starts \"q\") as (value * 2)")
-check("the matched columns keep their names",
+# **And their places**, since 2026-10-27: a remade column stays where it stood,
+# as `mutate` and the code god prints for it both leave it. This answered
+# `respondent, region, q1_score, q2_score` until then.
+check("the matched columns keep their names and their places",
       names(collect(survey |> add(where(startsWith(name, "q"), value * 2)))),
-      c("respondent", "region", "q1_score", "q2_score"))
+      c("respondent", "q1_score", "q2_score", "region"))
 check("and every one of them was doubled",
       collect(survey |> add(where(startsWith(name, "q"), value * 2)))$q1_score,
       c(8, 10))

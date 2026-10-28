@@ -102,7 +102,11 @@ if (mode == "sql") {
   # build a sentence and this prints it.
   cat(format(eval(parse(text = pipeline))))
 } else {
-  answer <- run(pipeline, sales = sales, products = products, regions = regions)
+  # Only the tables the sentence reads: one passed and never read is warned
+  # about, and three tables for every sentence would warn on most of them.
+  wanted <- god:::god_needs(pipeline)
+  have <- list(sales = sales, products = products, regions = regions)[wanted]
+  answer <- do.call(run, c(list(pipeline), have))
   write.csv(answer, row.names = FALSE, na = "<missing>")
 }
 """
@@ -139,7 +143,12 @@ def py(pipeline: str, mode: str) -> str:
         from god.run import _call
 
         return _call(_columns_args({k: tables[k] for k in wanted}, wanted[0]), pipeline).strip()
-    answer = god.run(pipeline, sales=sales, products=products, regions=regions)
+    from god.run import _needs
+
+    # Only the tables the sentence reads, as R's driver passes them: one passed
+    # and never read is warned about.
+    tables = {"sales": sales, "products": products, "regions": regions}
+    answer = god.run(pipeline, **{k: tables[k] for k in _needs(pipeline)})
     return answer.to_csv(index=False, na_rep="<missing>").strip()
 
 
@@ -284,6 +293,18 @@ def _main() -> int:
     return 1 if disagreed else 0
 
 
+def refusal_of(error: Exception) -> str:
+    """What a reader is shown, without each language's word for an error.
+
+    R reports `Error: ` and the message, then `Execution halted`; Python's
+    harness holds the exception's own message. What is left is compared whole.
+    """
+    text = str(error)
+    if "Error: " in text and "Execution halted" in text:
+        text = text.split("Error: ", 1)[1].rsplit("Execution halted", 1)[0]
+    return text.strip()
+
+
 def witness(i: int, pipeline: str, native: str, native_py: str, holed: bool) -> tuple[int, int, int]:
     """One sentence, every witness: (agreed, disagreed, refused alike)."""
     one_line = " ".join(pipeline.split())
@@ -304,11 +325,12 @@ def witness(i: int, pipeline: str, native: str, native_py: str, holed: bool) -> 
     except Exception as e:
         py_table = e
     if isinstance(r_table, Exception) or isinstance(py_table, Exception):
-        said = [str(t).splitlines()[-1] if isinstance(t, Exception) else None for t in (r_table, py_table)]
-        # R ends its report with "Execution halted", so the engine's words are
-        # looked for anywhere in it rather than on its last line.
-        words = said[1].split("Error: ", 1)[-1][:60] if said[1] else ""
-        if holed and all(said) and words and words in str(r_table):
+        said = [refusal_of(t) if isinstance(t, Exception) else None for t in (r_table, py_table)]
+        # **The whole refusal, word for word.** This compared the first sixty
+        # characters, found anywhere in R's report, and so counted the `widen`
+        # guard alike while R wrapped it in three of its driver's lines and
+        # Python in one. The test bed saw it on 2026-10-27; this could not.
+        if holed and all(said) and said[0] == said[1]:
             print(f"  refused alike {i:2}. {label}")
             return 0, 0, 1
         print(f"  ERROR  {i:2}. {label}\n         R: {said[0]}\n         Py: {said[1]}")

@@ -203,6 +203,88 @@ fn help_exits_zero_and_shows_an_example() {
     assert!(out(&o).contains("then keep where"), "the help shows a real pipeline");
 }
 
+/// A launcher asks which engine it found before bundling it, because an engine
+/// of another version answers with another grammar. Until 0.2.4 it could not
+/// ask, and a 0.0.1 engine went into a 0.2.3 package.
+#[test]
+fn the_engine_says_its_version() {
+    let o = god(&["--version"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), format!("god-cli {}\n", env!("CARGO_PKG_VERSION")));
+}
+
+/// A table with no columns is refused by name, never answered with the usage
+/// text, which told a reader of R to write `name:type` and quote for a shell.
+#[test]
+fn a_table_with_no_columns_is_refused_by_name() {
+    let o = god_stdin(&["--columns", ""], "nocols then take 1");
+    assert_eq!(o.status.code(), Some(2), "{}", err(&o));
+    assert!(err(&o).contains("the table `nocols` has no columns"), "{}", err(&o));
+    assert!(!err(&o).contains("Options"), "no usage text:\n{}", err(&o));
+
+    let o = god_stdin(&["--columns", COLUMNS, "--columns", "products="], "sales then join products by [product]");
+    assert_eq!(o.status.code(), Some(2), "{}", err(&o));
+    assert!(err(&o).contains("the table `products` has no columns"), "{}", err(&o));
+}
+
+/// A launcher that sends an empty sentence is refused by the parser; only a
+/// person at a terminal who gave nothing at all is shown the usage.
+#[test]
+fn an_empty_pipeline_from_a_launcher_is_refused_not_answered_with_the_usage() {
+    for asked in [vec!["--needs"], vec!["--columns", COLUMNS]] {
+        for empty in ["", "   ", "\n"] {
+            let o = god_stdin(&asked, empty);
+            assert_eq!(o.status.code(), Some(2), "{asked:?} {empty:?}: {}", err(&o));
+            assert!(err(&o).contains("this one is empty"), "{}", err(&o));
+            assert!(!err(&o).contains("Options"), "no usage text:\n{}", err(&o));
+        }
+    }
+    let o = god_stdin(&[], "");
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains("no pipeline was given"), "{}", err(&o));
+}
+
+/// R writes its input with a line ending after it and Python does not. The
+/// caret of a refusal at the end of the sentence stands in the same column
+/// either way.
+#[test]
+fn one_line_ending_after_the_sentence_moves_no_caret() {
+    let bare = god_stdin(&["--columns", COLUMNS], "sales then pick");
+    for ending in ["\n", "\r\n"] {
+        let ended = god_stdin(&["--columns", COLUMNS], &format!("sales then pick{ending}"));
+        assert_eq!(err(&ended), err(&bare), "with {ending:?}");
+    }
+}
+
+/// A table too wide for the command line arrives from a file, one description
+/// per line, and means what the same flags would.
+#[test]
+fn column_lists_from_a_file_mean_what_the_flags_mean() {
+    let dir = std::env::temp_dir().join(format!("god-columns-from-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let file = dir.join("columns.txt");
+    let wide: Vec<String> = (0..60_000).map(|i| format!("gene_{i:06}:number")).collect();
+    std::fs::write(&file, format!("{},region:text\nproducts=product:text,price:number\n", wide.join(","))).expect("written");
+    let o = god_stdin(
+        &["--columns-from", file.to_str().expect("a path")],
+        "sales then join products by [product]",
+    );
+    // `product` is on the products table and not on sales, so the join is
+    // refused for the key; what matters is that both tables arrived.
+    assert_eq!(o.status.code(), Some(2), "{}", err(&o));
+    assert!(err(&o).contains("product"), "{}", err(&o));
+
+    std::fs::write(&file, "region:text,product:text\nproducts=product:text,price:number\n").expect("written");
+    let from_file = god_stdin(&["--columns-from", file.to_str().expect("a path")], "sales then join products by [product]");
+    let from_flags = god_stdin(
+        &["--columns", "region:text,product:text", "--columns", "products=product:text,price:number"],
+        "sales then join products by [product]",
+    );
+    assert_eq!(from_file.status.code(), Some(0), "{}", err(&from_file));
+    assert_eq!(out(&from_file), out(&from_flags));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 // -- the guard has to be able to fail --------------------------------------
 
 /// Proof that these assertions read the process rather than merely starting it.

@@ -148,14 +148,14 @@ god_pick_condition <- function(e) {
   if (op %in% c("startsWith", "endsWith") && length(args) == 2L &&
       !is.null(subject(args[[1L]]))) {
     word <- if (identical(op, "startsWith")) "starts" else "ends"
-    return(sprintf("(%s %s %s)", subject(args[[1L]]), word, god_text(args[[2L]])))
+    return(sprintf("(%s %s %s)", subject(args[[1L]]), word, god_expr(args[[2L]])))
   }
   if (identical(op, "grepl") && length(args) >= 2L && !is.null(subject(args[[2L]]))) {
-    return(sprintf("(%s contains %s)", subject(args[[2L]]), god_text(args[[1L]])))
+    return(sprintf("(%s contains %s)", subject(args[[2L]]), god_expr(args[[1L]])))
   }
   if (op %in% c("==", "!=") && length(args) == 2L && !is.null(subject(args[[1L]]))) {
     return(sprintf(
-      "(%s %s %s)", subject(args[[1L]]), god_comparisons[[op]], god_text(args[[2L]])
+      "(%s %s %s)", subject(args[[1L]]), god_comparisons[[op]], god_expr(args[[2L]])
     ))
   }
 
@@ -185,6 +185,14 @@ god_call_expr <- function(e) {
   # in the position this would have to appear in.
   if (identical(op, ".god_value")) {
     return("value")
+  }
+
+  # **A quantifier anywhere but a `keep`'s whole condition is written out
+  # anyway**, so the grammar can say where it stands. Read only there, R called
+  # `keep(!where_any(…))` a function the grammar has no word for, while the
+  # same sentence in Python reached the grammar's own refusal.
+  if (op %in% c("where_any", "where_every")) {
+    return(sprintf("(%s)", god_keep_condition(e)))
   }
 
   if (op %in% names(god_comparisons) && length(args) == 2L) {

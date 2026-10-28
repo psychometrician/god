@@ -52,26 +52,114 @@ def run(pipeline: str, **tables):
     0   West      100
     1   West      150
     """
-    # A pipeline can name more than one table, which is what `join` brought. The
-    # grammar says which, in the order it names them, and the first is the head.
-    sources = _needs(pipeline)
-
-    for source in sources:
-        if source not in tables:
-            found = _look_up(source, _asked_from())
-            if found is None:
-                found = _in_catalog(source)
-            if found is None:
-                raise GodError(
-                    f"the pipeline reads a table called `{source}`, and there is no "
-                    f"such table here.\n  Pass it by name: run(pipeline, {source}=your_data)"
-                )
-            tables[source] = found
-
     try:
+        sources = _resolve(pipeline, tables, _asked_from(), "run")
         return _query(pipeline, tables, sources[0])
     except GodError as refusal:
         raise _surface(refusal) from None
+
+
+def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) -> list[str]:
+    """Find every table a pipeline reads, and say so when one cannot be.
+
+    A pipeline can name more than one table, which is what ``join`` brought. The
+    grammar says which, in the order it names them, and the first is the head.
+
+    **Only the head is refused here.** A second table nobody passed is left for
+    the grammar, which refuses it with the tables it was given and the nearest
+    of their names: `prodcts` is answered "Did you mean `products`?". This used
+    to refuse first, in words of its own that never mentioned the table one
+    letter away, so the engine's better message could not reach anybody.
+
+    ``own`` names the caller's own arguments, which arrive among the tables when
+    misspelled: ``show_as(p, ass="sql")`` passes a table called ``ass``.
+    """
+    sources = _needs(pipeline)
+    _check_tables(tables, own)
+    for position, source in enumerate(sources):
+        if source in tables:
+            continue
+        found = _look_up(source, caller)
+        if found is None:
+            found = _in_catalog(source)
+        if found is not None:
+            tables[source] = found
+        elif position == 0:
+            raise GodError(
+                f"the pipeline reads a table called `{source}`, and there is no "
+                f"such table here.\n  Pass it by name: {called}(pipeline, {source}=your_data)"
+            )
+    # Said only when every table the pipeline reads was found. When one is
+    # missing, the grammar's refusal already lists what was given, with the
+    # nearest name, and a warning beside it would say the same thing twice.
+    if all(source in tables for source in sources):
+        _warn_unread(list(tables), sources)
+    return sources
+
+
+def _check_tables(tables: dict, own: tuple) -> None:
+    """Everything passed by name is a table.
+
+    **A name that is not a table is refused, by name.** ``run(p, sales=3)``
+    reached the describing code and raised Python's own ``AttributeError``
+    through five frames, where R said "`sales` is not a table". And
+    ``show_as(p, ass="sql")`` drew the pipeline as dplyr, the default, with
+    the misspelled argument taken for a table and never read.
+    """
+    for name, frame in tables.items():
+        if not _is_table(frame):
+            besides = (" Apart from " + ", ".join(f"`{o}`" for o in own)
+                       + ", everything named here is a table the pipeline reads.") if own else ""
+            raise GodError(f"`{name}` is not a table.{besides}")
+
+
+def _warn_unread(given: list[str], sources: list[str]) -> None:
+    """A table that is passed and never read is said out loud.
+
+    A warning rather than a refusal, so passing a whole dictionary of tables
+    keeps working. ``run(p, slaes=sales)`` answered from the ``sales`` in scope
+    and said nothing about ``slaes``.
+    """
+    import warnings
+
+    unread = [name for name in given if name not in sources]
+    if unread:
+        warnings.warn(
+            "god: " + ", ".join(f"`{n}`" for n in unread)
+            + (" was" if len(unread) == 1 else " were")
+            + " given, and the pipeline never reads "
+            + ("it" if len(unread) == 1 else "them")
+            + ". It reads: " + ", ".join(sources),
+            stacklevel=_outside(),
+        )
+
+
+def _outside() -> int:
+    """How far up the stack the reader's own line is, for a warning to point at.
+
+    Counted rather than written down, because three public functions reach the
+    check through different depths, and a fixed number points the warning at
+    this package's own lines for two of them.
+    """
+    # This frame is counted on the way out, and `warnings.warn` counts from the
+    # one that calls it, so the count starts below one.
+    level = 0
+    frame = inspect.currentframe()
+    try:
+        while frame is not None and (
+            frame.f_globals.get("__name__", "") == "god"
+            or frame.f_globals.get("__name__", "").startswith("god.")
+        ):
+            frame = frame.f_back
+            level += 1
+        return level
+    finally:
+        del frame
+
+
+def _is_table(frame) -> bool:
+    """Whether this is something the grammar can describe and the engine read."""
+    return hasattr(frame, "columns") and not isinstance(frame, (str, bytes))
 
 
 def _scannable(frame):
@@ -139,7 +227,7 @@ def _query(pipeline: str, tables: dict, source: str):
         # error with the grammar's words inside. It leaves here as a
         # `GodError` like every other refusal: a caller gets one exception
         # surface, not a tour of the drivers underneath.
-        raise GodError(str(e)) from None
+        raise GodError(_refusal_inside(str(e))) from None
     finally:
         # A name in one pipeline must not be findable by the next. A connection
         # that quietly remembers is one where a typo resolves to last week's data.
@@ -245,8 +333,8 @@ def show_as(pipeline: str, as_: str = "dplyr", **tables) -> _Written:
     sales |>
       filter((region == "West"))
     """
-    args, sentence = _asking(pipeline, tables, _asked_from())
     try:
+        args, sentence = _asking(pipeline, tables, _asked_from(), "show_as", ("as_",))
         return _Written(_call(args + ["--as", as_], sentence))
     except GodError as refusal:
         raise _surface(refusal) from None
@@ -329,11 +417,14 @@ def show_steps(pipeline, **tables) -> _Steps:
     └ take 1                           region  revenue
         at most 1 rows
     """
-    args, sentence = _asking(pipeline, tables, _asked_from())
+    try:
+        args, sentence = _asking(pipeline, tables, _asked_from(), "show_steps")
+    except GodError as refusal:
+        raise _surface(refusal) from None
     return _Steps(args, sentence)
 
 
-def _asking(pipeline, tables: dict, caller) -> tuple[list[str], str]:
+def _asking(pipeline, tables: dict, caller, called: str, own: tuple = ()) -> tuple[list[str], str]:
     """Which tables does this pipeline read, and how are they described?
 
     **Shared by everything that asks the grammar about a pipeline rather than
@@ -345,22 +436,14 @@ def _asking(pipeline, tables: dict, caller) -> tuple[list[str], str]:
     from .verbs import Pipeline
 
     if isinstance(pipeline, Pipeline):
+        _check_tables(tables, own)
+        _warn_unread(list(tables), list(pipeline.tables))
         return _columns_args(pipeline.tables, pipeline.source), pipeline.written()
 
     # The same lookup ``run`` does, and for the same reason: since ``join``, a
     # sentence can name more than one table, so every name the grammar reports
     # is resolved rather than only the head.
-    sources = _needs(pipeline)
-    for source in sources:
-        if source not in tables:
-            found = _look_up(source, caller)
-            if found is None:
-                found = _in_catalog(source)
-            if found is None:
-                raise GodError(
-                    f"the pipeline reads a table called `{source}`, and there is no such table here"
-                )
-            tables[source] = found
+    sources = _resolve(pipeline, tables, caller, called, own)
     return _columns_args(tables, sources[0]), pipeline
 
 
@@ -427,14 +510,49 @@ def _surface(refusal: "GodError") -> "GodError":
     return refusal.with_traceback(None)
 
 
+def _refusal_inside(said: str) -> str:
+    """A refusal the query raised as it ran, in the grammar's words only.
+
+    The engine begins every such refusal ``illegal: ``, and the driver puts
+    words of its own around it: ``Invalid Input Error:`` here, more of them in
+    R, and on Spark a code after it. The reader is shown the refusal from that
+    word to the end of its line, which is what R shows too. An error with no
+    such word is the driver's own, and is passed on whole.
+    """
+    import re
+
+    at = said.find("illegal: ")
+    if at < 0:
+        return said
+    line = said[at:].splitlines()[0]
+    return re.sub(r"\s*SQLSTATE: \w+\s*$", "", line).rstrip()
+
+
+# Past this many bytes of arguments the column lists go in a file instead:
+# macOS allows a megabyte of arguments and environment together, and a table
+# of sixty thousand columns passed it, failing in `subprocess` with "Argument
+# list too long" before the engine saw a byte.
+_WIDE = 100_000
+
+
 def _call(args: list[str], pipeline: str) -> str:
     """The one place a process is started."""
-    result = subprocess.run(
-        [_binary(), *args],
-        input=pipeline,
-        capture_output=True,
-        text=True,
-    )
+    binary = _binary()
+    listing = None
+    if sum(len(a.encode("utf-8")) for a in args) > _WIDE:
+        args, listing = _columns_in_a_file(args)
+    try:
+        result = subprocess.run(
+            [binary, *args],
+            input=pipeline,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as e:
+        raise GodError(f"the engine at {binary} could not be started: {e.strerror}") from None
+    finally:
+        if listing is not None:
+            os.unlink(listing)
     if result.returncode != 0:
         raise GodError("\n" + result.stderr.rstrip())
     # An assumption is not a failure and never stops anything, but it is never
@@ -442,6 +560,28 @@ def _call(args: list[str], pipeline: str) -> str:
     if result.stderr.strip():
         print(result.stderr.rstrip())
     return result.stdout
+
+
+def _columns_in_a_file(args: list[str]) -> tuple[list[str], str]:
+    """The same arguments, with every column list moved into a file.
+
+    One list per line, which is what ``--columns-from`` reads. A name cannot
+    break a line, because ``_column_name`` writes a newline in a name as
+    ``%0A``.
+    """
+    import tempfile
+
+    lists, rest = [], []
+    items = iter(args)
+    for arg in items:
+        if arg == "--columns":
+            lists.append(next(items))
+        else:
+            rest.append(arg)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".columns",
+                                     delete=False) as listing:
+        listing.write("".join(f"{line}\n" for line in lists))
+    return ["--columns-from", listing.name, *rest], listing.name
 
 
 # What the engine is called on this machine.
@@ -467,7 +607,22 @@ def _binary() -> str:
     # `cargo build --release`**, and a message that names a fix the code then
     # ignores is worse than no message.
     named = os.environ.get("GOD_CLI", "")
-    if named and Path(named).exists():
+    if named:
+        # **A `GOD_CLI` that names no engine is refused, never passed over.** It
+        # was skipped in silence until 0.2.4, so a reader who mistyped it got
+        # the bundled engine and was never told the variable did nothing; and a
+        # folder, which exists, was started and failed in Python's own words.
+        if Path(named).is_dir():
+            raise GodError(
+                f"GOD_CLI is set to `{named}`, which is a folder, not the engine. "
+                "Point it at the god-cli file inside, or unset it to use the engine "
+                "this package carries"
+            )
+        if not Path(named).exists():
+            raise GodError(
+                f"GOD_CLI is set to `{named}`, and no file is there. Point it at a "
+                "god-cli, or unset it to use the engine this package carries"
+            )
         return named
 
     beside_source = _walk_up(Path(__file__).resolve().parent)
@@ -572,8 +727,9 @@ def _columns_of(frame) -> str:
     pairs = []
     for name, kind in zip(_names(frame), _kinds(frame)):
         pairs.append(f"{_column_name(name)}:{kind}")
-    if not pairs:
-        raise GodError("that table has no columns")
+    # A table with no columns is described as one, and the grammar refuses it
+    # by name. This refused it in words of its own, and R sent it on and got
+    # the engine's usage text, so the two languages disagreed about one table.
     return ",".join(pairs)
 
 
@@ -636,9 +792,9 @@ def _god_type_named(kind: str) -> str:
 
 def _god_type(column) -> str:
     kind = str(getattr(column, "dtype", "")).lower()
-    # pandas spells a timestamp column `datetime64[...]`; a column of plain
-    # `datetime.date` objects arrives as `object` and is not caught here, the
-    # same as before.
+    if kind == "object":
+        return _held(column)
+    # pandas spells a timestamp column `datetime64[...]`.
     if "datetime" in kind or "timestamp" in kind:
         return "timestamp"
     if "date" in kind:
@@ -650,6 +806,31 @@ def _god_type(column) -> str:
     if any(k in kind for k in ("str", "object", "category", "utf8")):
         return "text"
     return "unknown"
+
+
+def _held(column) -> str:
+    """What a column of Python objects holds, read from its values.
+
+    **pandas has no date type, and a column of `datetime.date` is how a pandas
+    reader holds plain dates.** It arrives as `object`, which this described as
+    text, while DuckDB read the same values as dates: so `year()` was refused
+    on a column the query would have answered, and `kind is "date"` matched
+    nothing, where R's `Date` answered both. pandas' own inference reads the
+    values the way DuckDB does, kind for kind, measured 2026-10-27, so the
+    grammar is told what the engine will see.
+    """
+    from pandas.api.types import infer_dtype
+
+    held = infer_dtype(column, skipna=True)
+    if held == "date":
+        return "date"
+    if held in ("datetime", "datetime64"):
+        return "timestamp"
+    if held == "boolean":
+        return "truth"
+    if held in ("integer", "floating", "mixed-integer-float", "decimal"):
+        return "number"
+    return "text"
 
 
 # -- one connection, reused -------------------------------------------------
@@ -668,5 +849,17 @@ def _connection():
     import duckdb
 
     if "connection" not in _state:
-        _state["connection"] = duckdb.connect()
+        connection = duckdb.connect()
+        # **A time comes back in UTC, whatever the machine is set to**, as it
+        # does in R. The driver answers a zoned timestamp in the connection's
+        # zone, which defaults to the machine's, so one sentence over one
+        # table printed a different wall clock on every machine and a
+        # different one again in R. Ruled 2026-10-27. The setting needs the
+        # driver's time-zone extension, which Python's driver carries and R's
+        # does not; R's answers in UTC without it.
+        try:
+            connection.execute("SET TimeZone = 'UTC'")
+        except Exception:
+            pass
+        _state["connection"] = connection
     return _state["connection"]

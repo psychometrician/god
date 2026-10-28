@@ -51,6 +51,10 @@ Options
                        A name holding `,` `=` `:` `%` or a space writes it as
                        %XX (`%2C`, `%3D`, `%3A`, `%25`, `%20`), which is how
                        the bindings send any name whole.
+    --columns-from <path>
+                       the same descriptions, read from a file, one per line.
+                       A table wide enough to pass the command line's limit
+                       arrives this way.
     --as <backend>     what to write out. Default: sql
     --draw <way>       draw what the pipeline does to the table, step by step,
                        and run nothing. `text` for a terminal, `svg` for a page.
@@ -71,6 +75,9 @@ Options
                        one table in either language.
     --text <column>    with `--read-csv`, a column to keep as text, so `01`
                        stays `01`. Give it once per column.
+    --version          print this engine's version, and stop. A launcher asks
+                       it before bundling an engine, because an engine of
+                       another version answers with another grammar.
     --help             this
 
 Examples
@@ -109,6 +116,10 @@ fn main() -> ExitCode {
             print!("{}", seats());
             ExitCode::SUCCESS
         }
+        Err(Failure::Version) => {
+            println!("god-cli {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
     }
 }
 
@@ -121,6 +132,10 @@ enum Failure {
     Vocabulary,
     /// The composition table, the same way: where each kind can stand.
     Seats,
+    /// Which engine this is. **Until 0.2.4 nothing could ask**: an engine on
+    /// `PATH` was bundled by its path alone, and a 0.0.1 engine went into a
+    /// 0.2.3 package without a word.
+    Version,
 }
 
 /// Where each kind of function can stand, cell by cell, from the table the
@@ -193,6 +208,7 @@ fn run() -> Result<String, Failure> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => return Err(Failure::Help),
+            "--version" | "-V" => return Err(Failure::Version),
             "--read-csv" => {
                 if reading.is_some() {
                     return Err(Failure::Usage(
@@ -226,30 +242,24 @@ fn run() -> Result<String, Failure> {
                 let value = args.next().ok_or_else(|| {
                     Failure::Usage("`--columns` needs a list, like \"region:text,revenue:number\"".into())
                 })?;
-                // `--columns products=id:number,name:text` describes a table by
-                // name, for a pipeline that joins. Without a name it is the
-                // table at the head, which is the only one most pipelines have.
-                //
-                // Given twice is refused rather than last-one-wins: a flag this
-                // tool quietly dropped would be the same defect as a clause the
-                // grammar quietly dropped, and the grammar refuses those.
-                match split_named(&value) {
-                    Some((table, list)) => {
-                        if named.iter().any(|(t, _)| *t == table) {
-                            return Err(Failure::Usage(format!(
-                                "`--columns` described `{table}` twice, and a table takes one description"
-                            )));
-                        }
-                        named.push((table, list))
-                    }
-                    None => {
-                        if columns.is_some() {
-                            return Err(Failure::Usage(
-                                "`--columns` described the head table twice, and it takes one description".into(),
-                            ));
-                        }
-                        columns = Some(value)
-                    }
+                describe(value, &mut columns, &mut named)?;
+            }
+            // **The command line has a limit and a table's width does not.**
+            // Sixty thousand columns of eleven-letter names pass macOS's
+            // megabyte of arguments, and a launcher that sent them as flags
+            // failed in its own plumbing before this saw a byte. So the same
+            // descriptions can come from a file, one per line: a column's name
+            // cannot break a line, because the launchers write a newline in a
+            // name as `%0A`.
+            "--columns-from" => {
+                let path = args.next().ok_or_else(|| {
+                    Failure::Usage("`--columns-from` needs the path of a file of column lists".into())
+                })?;
+                let text = std::fs::read_to_string(&path).map_err(|e| {
+                    Failure::Usage(format!("could not read the column lists in `{path}`: {e}"))
+                })?;
+                for line in text.split_terminator('\n') {
+                    describe(line.trim_end_matches('\r').to_string(), &mut columns, &mut named)?;
                 }
             }
             "--as" => {
@@ -307,8 +317,26 @@ fn run() -> Result<String, Failure> {
             std::io::stdin()
                 .read_to_string(&mut buffer)
                 .map_err(|e| Failure::Usage(format!("could not read the pipeline from stdin: {e}")))?;
-            if buffer.trim().is_empty() {
+            // **A person at a terminal who typed nothing wants the usage; a
+            // launcher that sent nothing wants a refusal.** Both bindings send
+            // every sentence this way, and `run("")` used to answer with the
+            // whole usage text, options and shell quoting included, to a reader
+            // who has never seen a shell. Anything that described a table or
+            // asked what a pipeline needs is a launcher, and the parser has a
+            // message for an empty pipeline.
+            let launched = needs_only || columns.is_some() || !named.is_empty();
+            if buffer.trim().is_empty() && !launched {
                 return Err(Failure::Usage("no pipeline was given".into()));
+            }
+            // R writes its input with a newline after it and Python does not,
+            // so a refusal at the end of a sentence put its caret one column
+            // further right in R. One line ending is the writer's, not the
+            // sentence's.
+            if buffer.ends_with('\n') {
+                buffer.pop();
+                if buffer.ends_with('\r') {
+                    buffer.pop();
+                }
             }
             buffer
         }
@@ -330,11 +358,34 @@ fn run() -> Result<String, Failure> {
             "`--columns` is required. The grammar checks a pipeline against the table it will run on, and it cannot do that without knowing the columns".into(),
         )
     })?;
+    // **A table with no columns is refused by name, in the grammar's words.**
+    // It reached here as an empty `--columns` and was answered with the usage
+    // text, which told an R reader to write `name:type` and to quote for a
+    // shell. Python's binding refused it in words of its own; now neither does,
+    // and both say this.
+    let no_columns = |table: &str| {
+        Failure::Refused(format!(
+            "god: the table `{table}` has no columns, so a pipeline has nothing to read from it. Give it a column first"
+        ))
+    };
     let schema = read_schema(&columns)?;
+    if schema.names().is_empty() {
+        let head = god_core::parse::parse(&pipeline)
+            .map_err(|d| Failure::Refused(d.render(&pipeline)))?
+            .tables()
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        return Err(no_columns(&head));
+    }
 
     let mut others = Vec::new();
     for (table, list) in &named {
-        others.push((table.clone(), read_schema(list)?));
+        let described = read_schema(list)?;
+        if described.names().is_empty() {
+            return Err(no_columns(table));
+        }
+        others.push((table.clone(), described));
     }
     let others = god_core::check::Tables::new(others);
 
@@ -467,12 +518,42 @@ fn read_schema(list: &str) -> Result<Schema, Failure> {
         };
         columns.push((name.to_string(), kind));
     }
-    if columns.is_empty() {
-        return Err(Failure::Usage(
-            "`--columns` was empty. Write the table's columns as name:type, separated by commas".into(),
-        ));
-    }
     Ok(Schema::new(columns))
+}
+
+/// One table's description, from `--columns` or a line of `--columns-from`.
+///
+/// `products=id:number,name:text` describes a table by name, for a pipeline that
+/// joins. Without a name it is the table at the head, which is the only one most
+/// pipelines have.
+///
+/// Given twice is refused rather than last-one-wins: a flag this tool quietly
+/// dropped would be the same defect as a clause the grammar quietly dropped, and
+/// the grammar refuses those.
+fn describe(
+    value: String,
+    columns: &mut Option<String>,
+    named: &mut Vec<(String, String)>,
+) -> Result<(), Failure> {
+    match split_named(&value) {
+        Some((table, list)) => {
+            if named.iter().any(|(t, _)| *t == table) {
+                return Err(Failure::Usage(format!(
+                    "`--columns` described `{table}` twice, and a table takes one description"
+                )));
+            }
+            named.push((table, list));
+        }
+        None => {
+            if columns.is_some() {
+                return Err(Failure::Usage(
+                    "`--columns` described the head table twice, and it takes one description".into(),
+                ));
+            }
+            *columns = Some(value);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

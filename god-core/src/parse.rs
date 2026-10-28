@@ -401,6 +401,25 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+    /// An operand's span as the reader wrote it.
+    ///
+    /// **A column's own span is its name, inside the brackets**, which is what
+    /// a refusal about the column itself underlines. An expression built from
+    /// it starts at its `[`: `[n] is "a"` was underlined from the `n`, which
+    /// read as one character late beside a text operand underlined quotes and
+    /// all.
+    fn written(&self, e: &Expr) -> Span {
+        let span = e.span();
+        if let Expr::Column(_) = e {
+            let bytes = self.source.as_bytes();
+            let end = span.start + span.len;
+            if span.start > 0 && bytes.get(span.start - 1) == Some(&b'[') && bytes.get(end) == Some(&b']') {
+                return Span::new(span.start - 1, span.len + 2);
+            }
+        }
+        span
+    }
+
     fn peek(&self) -> Option<&Tok> {
         self.tokens.get(self.at).map(|t| &t.tok)
     }
@@ -740,21 +759,7 @@ impl<'a> Parser<'a> {
                 // shape `add where ... as ...` takes, not the shape an ordinary
                 // condition takes.
                 let condition = if self.at_word("any") || self.at_word("every") {
-                    let at = self.peek_span();
-                    let every = self.at_word("every");
-                    self.at += 1;
-                    let selector = self.expression()?;
-                    self.expect_word(
-                        "as",
-                        "a question asked of many columns needs the question after `as`: `keep where any name starts \"q\" as value > 3`",
-                    )?;
-                    let test = self.expression()?;
-                    Expr::Quantified {
-                        every,
-                        span: at.to(test.span()),
-                        selector: Box::new(selector),
-                        test: Box::new(test),
-                    }
+                    self.quantified()?
                 } else {
                     self.expression()?
                 };
@@ -1333,7 +1338,7 @@ impl<'a> Parser<'a> {
         while self.at_word("or") {
             self.at += 1;
             let right = self.and()?;
-            let span = left.span().to(right.span());
+            let span = self.written(&left).to(self.written(&right));
             left = Expr::Logic { op: Logic::Or, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
@@ -1344,7 +1349,7 @@ impl<'a> Parser<'a> {
         while self.at_word("and") {
             self.at += 1;
             let right = self.negation()?;
-            let span = left.span().to(right.span());
+            let span = self.written(&left).to(self.written(&right));
             left = Expr::Logic { op: Logic::And, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
@@ -1371,11 +1376,11 @@ impl<'a> Parser<'a> {
             if self.at_word("missing") {
                 let end = self.peek_span();
                 self.at += 1;
-                let span = left.span().to(end);
+                let span = self.written(&left).to(end);
                 return Ok(Expr::IsMissing { inner: Box::new(left), negated, span });
             }
             let right = self.additive()?;
-            let span = left.span().to(right.span());
+            let span = self.written(&left).to(self.written(&right));
             let op = if negated { Compare::IsNot } else { Compare::Is };
             return Ok(Expr::Compare { op, left: Box::new(left), right: Box::new(right), span });
         }
@@ -1392,7 +1397,7 @@ impl<'a> Parser<'a> {
         if self.at_word("in") {
             self.at += 1;
             let (set, end) = self.value_set()?;
-            let span = left.span().to(end);
+            let span = self.written(&left).to(end);
             return Ok(Expr::In { left: Box::new(left), set, negated: negated_in, span });
         }
 
@@ -1404,7 +1409,7 @@ impl<'a> Parser<'a> {
             if self.at_word(word) {
                 self.at += 1;
                 let value = self.additive()?;
-                let span = left.span().to(value.span());
+                let span = self.written(&left).to(self.written(&value));
                 return Ok(Expr::TextTest {
                     op,
                     left: Box::new(left),
@@ -1423,7 +1428,7 @@ impl<'a> Parser<'a> {
         };
         self.at += 1;
         let right = self.additive()?;
-        let span = left.span().to(right.span());
+        let span = self.written(&left).to(self.written(&right));
         Ok(Expr::Compare { op, left: Box::new(left), right: Box::new(right), span })
     }
 
@@ -1475,7 +1480,7 @@ impl<'a> Parser<'a> {
             };
             self.at += 1;
             let right = self.multiplicative()?;
-            let span = left.span().to(right.span());
+            let span = self.written(&left).to(self.written(&right));
             left = Expr::Arithmetic { op, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
@@ -1491,14 +1496,41 @@ impl<'a> Parser<'a> {
             };
             self.at += 1;
             let right = self.primary()?;
-            let span = left.span().to(right.span());
+            let span = self.written(&left).to(self.written(&right));
             left = Expr::Arithmetic { op, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
     }
 
+    /// `any … as …` or `every … as …`, from its first word.
+    fn quantified(&mut self) -> Result<Expr, Diagnostic> {
+        let at = self.peek_span();
+        let every = self.at_word("every");
+        self.at += 1;
+        let selector = self.expression()?;
+        self.expect_word(
+            "as",
+            "a question asked of many columns needs the question after `as`: `keep where any name starts \"q\" as value > 3`",
+        )?;
+        let test = self.expression()?;
+        Ok(Expr::Quantified {
+            every,
+            span: at.to(test.span()),
+            selector: Box::new(selector),
+            test: Box::new(test),
+        })
+    }
+
     fn primary(&mut self) -> Result<Expr, Diagnostic> {
         let span = self.peek_span();
+        // **A quantifier anywhere else is read, and then refused by the
+        // checker** in words about where it may stand. Read only at the head of
+        // a `keep`, `keep where not any …` fell through to the parser's general
+        // shapes, and the reader was told to close a parenthesis that was
+        // already closed.
+        if self.at_word("any") || self.at_word("every") {
+            return self.quantified();
+        }
         match self.peek().cloned() {
             Some(Tok::Columns(names)) => {
                 self.at += 1;
@@ -2032,6 +2064,15 @@ fn read_pattern(text: &str, span: Span) -> Result<Pattern, Diagnostic> {
                     if c == '}' {
                         closed = true;
                         break;
+                    }
+                    // **A brace inside a piece is refused, not kept.**
+                    // `"{question_{year}"` was read as one piece called
+                    // `question_{year`, a column nobody meant to make.
+                    if c == '{' {
+                        return Err(Diagnostic::illegal(
+                            "a `{` opens inside another piece, so the first is never closed. Close each piece before the next begins: `\"{question}_{year}\"`",
+                            span,
+                        ));
                     }
                     inner.push(c);
                 }

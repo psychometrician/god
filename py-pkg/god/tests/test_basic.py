@@ -218,6 +218,141 @@ check_error(
     "latest",
 )
 
+# -- what the test round of 2026-10-27 found ----------------------------------
+#
+# The bed drove installed copies through every refusal the engine can give, and
+# these are the ones that read differently in the two languages or arrived in
+# another program's words. R's suite asks the same of its own spelling.
+print("\na refusal arrives in the grammar's words, whoever raised it")
+
+import datetime  # noqa: E402
+import tempfile  # noqa: E402
+import warnings  # noqa: E402
+
+from god import (  # noqa: E402
+    add, col, collect, keep, name, pick, previous, show_as, show_steps, sort,
+    summarize, take, total, row_count, value, where, where_any,
+)
+
+holed = pd.DataFrame({"region": ["West", None], "product": ["a", "b"], "revenue": [1.0, 2.0]})
+try:
+    god.run("holed then widen name [region], value [revenue] by [product]", holed=holed)
+    guard = "answered"
+except GodError as e:
+    guard = str(e)
+check("a refusal the query raises begins as every refusal does",
+      guard.startswith("illegal: a row has no `region`"), True)
+check("and carries none of the driver's words around it",
+      "Invalid" in guard or "Error:" in guard, False)
+check_error(
+    "a table with no columns is refused by name, in the engine's words",
+    lambda: god.run("nocols then take 1", nocols=pd.DataFrame(index=[0, 1])),
+    "the table `nocols` has no columns",
+)
+check_error("an empty sentence is refused by the parser",
+            lambda: god.run("   "), "this one is empty")
+try:
+    god.run("")
+    empty = ""
+except GodError as e:
+    empty = str(e)
+check("and the engine's usage text is not shown", "Options" in empty, False)
+check_error(
+    "a join to a misspelled table names the table one letter away",
+    lambda: god.run("sales then join prodcts by [product]",
+                    sales=sales, products=pd.DataFrame({"product": ["Widget"]})),
+    "Did you mean `products`?",
+)
+try:
+    god.run("sales then pick")
+except GodError as e:
+    caret = str(e).splitlines()[-1]
+check("the caret at the end of a sentence stands where R's does",
+      caret, "  |" + " " * 15 + "^")
+check_error(
+    "a summarize over its own name on a table without it is a missing column",
+    lambda: god.run("sales then summarize [margin] as total([margin]) by [product]"),
+    "there is no column called `margin`",
+)
+check_error(
+    "a brace inside a piece of a name pattern is refused",
+    lambda: god.run('sales then lengthen [revenue] as name "{a_{b}", value [v]'),
+    "opens inside another piece",
+)
+check_error("a column picked twice is refused",
+            lambda: god.run("sales then pick [region, region]"),
+            "is named twice in `pick`")
+check_error(
+    "a quantifier outside a keep's whole condition says where it stands",
+    lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
+    "is the whole question a `keep` asks",
+)
+check_error(
+    "previous given a column for its count is answered about previous",
+    lambda: collect(sales >> sort(col.region) >> add(x=previous(col.revenue, col.cost))),
+    "the second thing `previous` takes is how many rows to look",
+)
+check_error(
+    "a table that is not one is refused by name, not with AttributeError",
+    lambda: god.run("sales then take 1", sales=3),
+    "`sales` is not a table",
+)
+check("a notebook shows a refusal as its message alone",
+      GodError("\nillegal: x")._render_traceback_(), ["GodError: \nillegal: x"])
+
+print("\na replaced column keeps its place")
+check("add over an existing column leaves it where it stood",
+      list(god.run("sales then add [revenue] as [revenue] * 2 then add [n] as 1").columns),
+      ["region", "product", "revenue", "cost", "n"])
+
+print("\nwhat is passed by name is a table, and is read")
+check_error("a misspelled argument to show_as is not taken for a table",
+            lambda: show_as(sales >> take(1), ass="sql"),
+            "`ass` is not a table. Apart from `as_`")
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    god.run("sales then take 1", slaes=sales)
+check("a table passed and never read is warned about, by name",
+      [str(w.message) for w in caught],
+      ["god: `slaes` was given, and the pipeline never reads it. It reads: sales"])
+check("and the warning points at the reader's own line",
+      [Path(w.filename).name for w in caught], [Path(__file__).name])
+
+print("\na pipeline answers from its table as it was built")
+built = sales.copy()
+plan = built >> keep(col.region == "West") >> summarize(t=total(col.revenue), n=row_count())
+built.loc[0, "revenue"] = 10_000.0
+built.loc[len(built)] = ["West", "Widget", 1.0, 1.0]
+check("a change made in place after building is not read",
+      collect(plan).to_dict("records"), [{"t": 750.0, "n": 4}])
+
+print("\na time comes back in UTC, and a column of dates is dates")
+zoned = pd.DataFrame({"x": pd.to_datetime(["2026-01-02 03:04:05"]).tz_localize("UTC")})
+check("a zoned time is answered in UTC, whatever the machine is set to",
+      str(god.run("zoned then take 1", zoned=zoned).x.dtype), "datetime64[us, UTC]")
+dates = pd.DataFrame({"x": pd.Series([datetime.date(2026, 1, 2), None], dtype=object)})
+check("a column of datetime.date is a date to the grammar",
+      god.run("dates then add [y] as year([x])", dates=dates).y.tolist()[0], 2026)
+
+print("\nthe engine is the one GOD_CLI names, or GOD_CLI is refused")
+try:
+    os.environ["GOD_CLI"] = str(Path(tempfile.gettempdir()) / "no-engine-here")
+    check_error("a GOD_CLI naming no file is refused, not passed over",
+                lambda: god.run("sales then take 1"), "and no file is there")
+    os.environ["GOD_CLI"] = tempfile.gettempdir()
+    check_error("a GOD_CLI naming a folder says so",
+                lambda: god.run("sales then take 1"), "which is a folder, not the engine")
+finally:
+    os.environ.pop("GOD_CLI", None)
+import subprocess  # noqa: E402
+from god.run import _binary  # noqa: E402
+check("the engine says its version, and it is this package's",
+      subprocess.run([_binary(), "--version"], capture_output=True, text=True).stdout.strip(),
+      f"god-cli {god.__version__}")
+wide = pd.DataFrame([[1] * 60000], columns=[f"gene_{i:06d}" for i in range(60000)])
+check("a table too wide for the command line still answers",
+      god.run("wide then take 1", wide=wide).shape[1], 60000)
+
 print("\nthe same pipeline, written as dplyr")
 
 check(
@@ -442,9 +577,12 @@ survey = pd.DataFrame({
 check("add writes the pattern and the value",
       (survey >> add(where(name.starts("q"), value * 2))).written(),
       'survey\n  then add where (name starts "q") as (value * 2)')
-check("the matched columns keep their names",
+# **And their places**, since 2026-10-27: a remade column stays where it stood,
+# as `assign` and the code god prints for it both leave it. This answered
+# `respondent, region, q1_score, q2_score` until then.
+check("the matched columns keep their names and their places",
       list(collect(survey >> add(where(name.starts("q"), value * 2))).columns),
-      ["respondent", "region", "q1_score", "q2_score"])
+      ["respondent", "q1_score", "q2_score", "region"])
 check("and every one of them was doubled",
       list(collect(survey >> add(where(name.starts("q"), value * 2)))["q1_score"]),
       [8, 10])

@@ -404,10 +404,30 @@ impl Dialect {
                         .filter(|v| held.contains(&v.name.text))
                         .map(|v| self.name(&v.name.text))
                         .collect();
-                    let keep = if replaced.is_empty() {
-                        "*".to_string()
+                    // **A column remade keeps its place.** It was excluded and
+                    // written again at the end, so `add [revenue] as
+                    // [revenue] * 2` moved `revenue` after every other
+                    // column, while dplyr's `mutate`, pandas' `assign` and
+                    // polars' `with_columns`, and the code this grammar prints
+                    // for each, all leave it where it stood. Ruled 2026-10-27:
+                    // the columns arriving, in their order, each remade one in
+                    // its own place, and the new ones after them.
+                    let projection = if replaced.is_empty() {
+                        format!("*, {}", added.join(", "))
                     } else {
-                        format!("* {} ({})", self.exclude, replaced.join(", "))
+                        let mut list: Vec<String> = held
+                            .iter()
+                            .map(|name| match values.iter().position(|v| &v.name.text == name) {
+                                Some(k) => added[k].clone(),
+                                None => self.name(name),
+                            })
+                            .collect();
+                        for (k, v) in values.iter().enumerate() {
+                            if !held.contains(&v.name.text) {
+                                list.push(added[k].clone());
+                            }
+                        }
+                        list.join(", ")
                     };
                     // **A window makes the row order the engine's choice, so
                     // the sort has to be said again.** Computing one groups
@@ -447,7 +467,7 @@ impl Dialect {
                     } else {
                         String::new()
                     };
-                    format!("SELECT {keep}, {} FROM {from}{ordered}", added.join(", "))
+                    format!("SELECT {projection} FROM {from}{ordered}")
                 }
                 Step::Summarize { values, by, .. } => {
                     let mut selected: Vec<String> = by.iter().map(|n| self.name(&n.text)).collect();
@@ -800,7 +820,7 @@ impl Dialect {
                         "WHEN {} THEN {}({})",
                         unnamed.join(" OR "),
                         self.raise,
-                        self.text(&format!("a row has no `{first}`, and a missing value cannot name a column, so widening would drop that row without saying so. Drop it first with `then drop_missing [{first}]`, or {fill}"))
+                        self.refusal(&format!("a row has no `{first}`, and a missing value cannot name a column, so widening would drop that row without saying so. Drop it first with `then drop_missing [{first}]`, or {fill}"))
                     ));
                     if !giving.is_empty() {
                         let known: Vec<String> = giving
@@ -811,7 +831,7 @@ impl Dialect {
                                 "WHEN NOT ({}) THEN {}({})",
                                 known.join(" OR "),
                                 self.raise,
-                                self.text("this holds a value that `giving` does not list, so widening would drop those rows without saying so. Add it to `giving`, or keep only the rows you meant first")
+                                self.refusal("this holds a value that `giving` does not list, so widening would drop those rows without saying so. Add it to `giving`, or keep only the rows you meant first")
                             ));
                     }
                     if !value.aggregates() {
@@ -821,7 +841,7 @@ impl Dialect {
                                 self.raise,
                                 // No em dash: this text is printed in the manual, so
                                 // it is the book's prose as much as the engine's.
-                                self.text("two rows want the same cell, and nothing here says which of them wins. Say what to do about that with `value average(...)` or `value first(...)`, or summarize before widening")
+                                self.refusal("two rows want the same cell, and nothing here says which of them wins. Say what to do about that with `value average(...)` or `value first(...)`, or summarize before widening")
                             ));
                     }
 
@@ -1169,6 +1189,19 @@ impl Dialect {
             out = out.replace('\\', "\\\\");
         }
         format!("'{}'", out.replace('\'', "''"))
+    }
+
+    /// A refusal the query raises as it runs, worded as every other refusal is.
+    ///
+    /// **It begins `illegal: ` because that is where a launcher finds it.** The
+    /// driver wraps it in words of its own (`Invalid Input Error:` in Python;
+    /// `Invalid Error:`, a context line and a pointer to a traceback in R, each
+    /// changing with the driver's version), and both bindings show the reader
+    /// the refusal from this word to the end of its line and nothing else. It
+    /// was the one refusal in the corpus that read differently in the two
+    /// languages.
+    fn refusal(&self, message: &str) -> String {
+        self.text(&format!("illegal: {message}"))
     }
 
     fn name(&self, text: &str) -> String {

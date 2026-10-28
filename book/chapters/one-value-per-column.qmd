@@ -37,8 +37,8 @@ survey >> add(where(name.starts("q"), value * 10))
 
 *`survey then add where (name starts "q") as (value * 10)`*
 
-The matched columns keep their names. That is not a rule `add where` had to
-invent: `add` already covers making a column and replacing one, so replacing
+The matched columns keep their names and their places. That is not a rule
+`add where` had to invent: `add` already covers making a column and replacing one, so replacing
 `q1_score` with a new `q1_score` is the ordinary case.
 
 `name` and `value` are a pair. One is what the column is called, the other is

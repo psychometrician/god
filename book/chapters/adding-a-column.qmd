@@ -123,26 +123,28 @@ because the old value is on the table when the step begins:
 run('
   sales
     then add [revenue] as ([revenue] * 2)
-    then pick [product, revenue]
+    then take 3
 ')
 ```
 
 ### R
 
 ```{r}
-sales |> add(revenue = revenue * 2) |> pick(product, revenue)
+sales |> add(revenue = revenue * 2) |> take(3)
 ```
 
 ### Python
 
 ```{python}
-sales >> add(revenue = col.revenue * 2) >> pick(col.product, col.revenue)
+sales >> add(revenue = col.revenue * 2) >> take(3)
 ```
 
 :::
 
-The doubled `revenue` exists only in the pipeline's answer. The `sales` your
-session holds is unchanged, the way every verb leaves its table.
+A replaced column keeps its place, so `revenue` is still the fifth column, and
+a new column goes after all of them. The doubled `revenue` exists only in the
+pipeline's answer. The `sales` your session holds is unchanged, the way every
+verb leaves its table.
 
 ## What is left over
 

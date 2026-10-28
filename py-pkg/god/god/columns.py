@@ -266,6 +266,15 @@ class GodError(Exception):
     `pick` names a column, and this is a whole table. A column of it is written `col.name`
     """
 
+    def _render_traceback_(self):
+        # **A notebook shows the refusal and nothing else.** IPython and Jupyter
+        # print what this returns in place of a traceback, so a refused cell
+        # reads as R's `Error:` and the message, where it used to put a frame
+        # from inside this package above the words. A plain prompt has no such
+        # hook and still shows the one frame of the public function a reader
+        # called.
+        return [f"{type(self).__name__}: {self}"]
+
 
 class GodExpressionError(GodError):
     """Something in an expression the grammar cannot be given.

@@ -6,6 +6,96 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A replaced column keeps its place
+
+`add [revenue] as [revenue] * 2` used to move `revenue` after every other
+column. It now stays where it stood, and a new column goes after all of them,
+which is what dplyr's `mutate`, pandas' `assign` and polars' `with_columns` do,
+and what the code `show_as` prints for each of them always did.
+
+### A pipeline answers from its table as it was built
+
+A Python pipeline built over a pandas frame now holds the frame as it was, so a
+change made to it in place before `collect` no longer reaches the answer. R's
+pipelines already worked this way, and the two languages gave different
+answers to one sentence collected at one moment.
+
+### Times come back in UTC in both languages
+
+Python answered a time with a zone in the machine's own zone, so one sentence
+showed a different clock on every machine and another in R. Both answer in UTC
+now; the instant was always kept. A Python column of `datetime.date` values is
+now a date to the grammar, as an R `Date` is, so `year()` answers it.
+
+### Refusals arrive in the grammar's words
+
+- A refusal raised while the query runs, such as `widen` meeting a missing name,
+  begins `illegal:` like every other, and both languages show it without the
+  database driver's own labels around it. R added three lines of them, which
+  changed with the driver's version.
+- A table with no columns is refused by name. In R it printed the engine's
+  usage text, about command-line flags and shell quoting.
+- An empty sentence is refused by the parser instead of the usage text.
+- A join to a misspelled table now gets the engine's message, which names the
+  tables that were given and the nearest one: "Did you mean `products`?".
+- The caret under a refusal at the very end of a sentence stood one column
+  further right in R than in Python.
+- `summarize [margin] as total([margin])` on a table with no `margin` said the
+  column was made by the same step. It now says there is no such column, and
+  lists the ones there are.
+- A quantifier anywhere but a `keep`'s whole condition gets the message about
+  where it may stand. Python told the reader to close a parenthesis, and R that
+  `where_any` was not a word.
+- In Python, `previous(col.revenue, col.cost)` is answered about `previous`, and
+  a table that is not one is refused by name instead of with `AttributeError`.
+  A notebook shows a refusal as its message alone.
+- In R, `startsWith(name, 3)` is no longer rewritten as text, so the grammar
+  refuses the number itself.
+- A comparison's caret starts at the column's `[`, not one character inside it.
+
+### Two sentences that answered are refused
+
+- `pick [region, region]` came back with a second column called `region_1`. A
+  column named twice in `pick` is refused, as `add_combinations` already
+  refused it.
+- A name pattern with a brace inside a piece, `"{question_{year}"`, made a
+  column called `question_{year`. It is refused.
+
+### What is passed by name is a table, and is read
+
+A name passed to `run`, `show_as` or `show_steps` that is not a table is
+refused by name, so `show_as(p, ass = "sql")` no longer draws the default,
+dplyr. A table passed and never read is warned about. `format` on a drawing
+refuses an argument it does not take.
+
+### The engine says its version, and the install checks it
+
+`god-cli --version` prints the engine's version. The R package's install uses it:
+an engine of another version found on `PATH` or above the source is passed
+over out loud, and `GOD_CLI` naming one is refused. A `GOD_CLI` that names no
+file, or a folder, is refused at install and at run time in both languages,
+where it used to be skipped in silence.
+
+### An install that fails says why
+
+The R package's install names the cause it met: no Rust, a Rust older than the
+engine needs (it is now checked before building), or a compiler the system
+stopped, which almost always means memory ran out (the build is tried again
+with one job first). Each comes with a fix a reader holding the package file
+can use. Two of the three fixes it used to name needed the repository.
+
+### A table of any width answers
+
+A table whose column names passed the command line's limit, about sixty
+thousand columns on macOS, failed in each language's process plumbing. The
+column lists now go to the engine in a file when they are that long, through a
+new `--columns-from`.
+
+### The parity harness compares a refusal whole
+
+It compared the first sixty characters, which is why it counted the `widen`
+refusals alike while the two languages printed them differently.
+
 ### The R reference manual can be built as a PDF
 
 Two help pages, `show_steps` and the `format` that turns its ladder into text,

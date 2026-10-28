@@ -42,14 +42,18 @@ class Pipeline:
     the frame itself with ``collect``.
     """
 
-    __slots__ = ("source", "tables", "steps")
+    __slots__ = ("source", "tables", "steps", "origins")
 
-    def __init__(self, source: str, tables: dict, steps: tuple[str, ...] = ()):
+    def __init__(self, source: str, tables: dict, steps: tuple[str, ...] = (),
+                 origins: dict | None = None):
         self.source = source
         # Every table the sentence reads, not one: `join` names a second, and
-        # the grammar has to be told about all of them.
+        # the grammar has to be told about all of them. Each is held as it was
+        # when the pipeline was built (`_as_built`).
         self.tables = tables
         self.steps = steps
+        # The frames themselves, which is what "the same table" is asked of.
+        self.origins = dict(origins) if origins is not None else dict(tables)
 
     @property
     def table(self):
@@ -65,7 +69,7 @@ class Pipeline:
         return verb._apply(self)
 
     def _then(self, step: str) -> "Pipeline":
-        return Pipeline(self.source, dict(self.tables), self.steps + (step,))
+        return Pipeline(self.source, dict(self.tables), self.steps + (step,), self.origins)
 
     def written(self) -> str:
         """The pipeline as the grammar's own text, which is what gets handed over."""
@@ -110,12 +114,14 @@ class _Verb:
         out = pipeline._then(self._write())
         if self._brings is not None:
             name, frame = self._brings
-            existing = out.tables.get(name)
+            existing = out.origins.get(name)
             if existing is not None and existing is not frame:
                 raise GodExpressionError(
                     f"this pipeline already reads a different table called `{name}`"
                 )
-            out.tables[name] = frame
+            if existing is None:
+                out.origins[name] = frame
+                out.tables[name] = _as_built(frame)
         return out
 
     def __rrshift__(self, other):
@@ -156,7 +162,35 @@ def _open(table, verb: str) -> Pipeline:
         )
 
     name = _name_in_caller(table)
-    return Pipeline(name, {name: table})
+    return Pipeline(name, {name: _as_built(table)}, origins={name: table})
+
+
+def _as_built(frame):
+    """The frame as it stands now, so that a change made to it later is not read.
+
+    **A pipeline answers from the table it was built from**, in both languages.
+    Ruled 2026-10-27, on the test round's finding that the two disagreed: R's
+    data frames are values, so a pipeline built over `sales` held that value,
+    and a change to `sales` before collecting made a new one the pipeline never
+    saw. pandas' frames are changed in place, so the same pipeline answered
+    from the changed table, and one sentence collected at one moment gave two
+    answers.
+
+    Under pandas' copy-on-write, which pandas 3 always has, a shallow copy is
+    what keeps the old values: the first change to either side copies the
+    part it changes. Without it, as pandas 2 runs by default, only a full copy
+    does. polars, Arrow and Spark frames cannot be changed in place, and are
+    held as they are.
+    """
+    try:
+        import pandas
+    except ImportError:
+        return frame
+    if not isinstance(frame, pandas.DataFrame):
+        return frame
+    major = int(pandas.__version__.split(".")[0])
+    on_write = major >= 3 or getattr(pandas.options.mode, "copy_on_write", False) is True
+    return frame.copy(deep=not on_write)
 
 
 def _name_in_caller(table) -> str:
@@ -1690,7 +1724,14 @@ def _how_far(how_far):
     never a column — is the engine's question and is answered there, once, for
     both languages (Law 7). This passes the value along and does not judge it.
     """
-    return "" if how_far == 1 else f", {_value(how_far)}"
+    # **Asked as a type first, and only then compared.** `how_far == 1` on a
+    # column is a column expression, and asking whether that is true raised
+    # the message about combining conditions with `&`, which says nothing
+    # about `previous`. A column goes on to the engine, which says what this
+    # argument has to be.
+    if isinstance(how_far, int) and not isinstance(how_far, bool) and how_far == 1:
+        return ""
+    return f", {_value(how_far)}"
 
 
 def rank(column):

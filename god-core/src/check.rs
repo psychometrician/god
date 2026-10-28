@@ -803,6 +803,11 @@ fn check_step(
             for name in names.iter() {
                 known(name, schema)?;
             }
+            // **A column chosen twice is refused, not answered twice.** The
+            // second copy came back as `region_1`, a name the engine invented
+            // and nobody wrote, which a later step could then not have known
+            // to ask for. Ruled 2026-10-27, as `add_combinations` already did.
+            repeated_column(names, if *all_but { "`all_but`" } else { "`pick`" })?;
             let chosen: Vec<String> = names.iter().map(|n| n.text.clone()).collect();
             let columns = if *all_but {
                 schema
@@ -1742,14 +1747,23 @@ fn made_here_is_not_visible(
 ) -> Result<(), Diagnostic> {
     let made: Vec<&str> = values.iter().map(|v| v.name.text.as_str()).collect();
 
-    for Named { value, .. } in values {
+    for Named { name: own, value } in values {
         let mut found: Option<(String, Span)> = None;
         value.walk(&mut |e| {
             if let Expr::Column(n) = e {
                 // A name already on the table is visible however this step uses
                 // it: `add [revenue] as [revenue] * 2` reads the old value and
                 // replaces it, which is the ordinary case and not this one.
+                //
+                // **A value reading its own name means a column on the table**,
+                // never itself: `summarize [margin] as total([margin])` totals
+                // the arriving `margin` and names the answer after it. On a
+                // table with no `margin` that is a missing column, and this
+                // message told the reader it was made by the same step and to
+                // make it first, which cannot work. It is left to the ordinary
+                // "there is no column called" with its list of what there is.
                 if found.is_none()
+                    && n.text != own.text
                     && schema.get(&n.text).is_none()
                     && made.contains(&n.text.as_str())
                 {
