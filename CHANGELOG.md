@@ -6,6 +6,23 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A misspelled argument in R is refused by its own name
+
+R gathers an argument it does not know into `...`, and `sort`, `pick`,
+`drop_missing`, `add_combinations` and `lengthen` read `...` as columns. So
+`sort(revenue, desending = TRUE)` was refused as "`TRUE` is not a column name",
+`sort(revenue, mising = "first")` sorted by a column called `first`, and
+`add_combinations(region, product, bye = cost)` crossed three columns and
+answered. Each is now refused by the misspelled name, with the nearest real
+one.
+
+R also read the grammar's functions by position, so a misspelled argument
+name was dropped and names given in another order were swapped without a
+word: `replace_text(product, put_there = "w", look_for = "W")` replaced
+nothing. R now matches them by name, as Python does, and refuses a name a
+function does not take. The vocabulary harness holds R's argument names to
+Python's, function by function.
+
 ### A replaced column keeps its place
 
 `add [revenue] as [revenue] * 2` used to move `revenue` after every other

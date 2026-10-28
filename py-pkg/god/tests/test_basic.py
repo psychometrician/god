@@ -300,6 +300,14 @@ check_error(
 check("a notebook shows a refusal as its message alone",
       GodError("\nillegal: x")._render_traceback_(), ["GodError: \nillegal: x"])
 
+print("\na misspelled argument is refused by its own name")
+# Python's own `TypeError` names the word, because the functions declare their
+# arguments. R's verbs take `...`, and its suite asks the same of its own check.
+check_error("sort names the misspelled word",
+            lambda: sales >> sort(col.revenue, desending=True), "'desending'")
+check_error("and so does a grammar function",
+            lambda: add(x=god.join_rows(col.product, seperator=", ")), "'seperator'")
+
 print("\na replaced column keeps its place")
 check("add over an existing column leaves it where it stood",
       list(god.run("sales then add [revenue] as [revenue] * 2 then add [n] as 1").columns),

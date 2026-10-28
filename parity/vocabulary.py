@@ -115,6 +115,33 @@ def python_exports() -> set[str]:
     return set(god.__all__)
 
 
+def python_argument_names(word: str) -> list[str]:
+    """The names a Python function takes its arguments by, in order."""
+    import inspect
+
+    import god
+
+    takes = inspect.signature(getattr(god, word)).parameters.values()
+    return [p.name for p in takes if p.kind is p.POSITIONAL_OR_KEYWORD]
+
+
+def r_argument_names() -> dict[str, list[str]]:
+    """R's `god_arguments`, read from the source the way the suite loads it."""
+    probe = (
+        'suppressMessages(pkgload::load_all("r-pkg/god", quiet = TRUE)); '
+        'a <- god:::god_arguments; '
+        'for (n in names(a)) cat(n, paste(a[[n]], collapse = ","), "\\n", sep = "\\t")'
+    )
+    out = subprocess.run(["Rscript", "-e", probe], capture_output=True, text=True,
+                         check=True, cwd=ROOT).stdout
+    names: dict[str, list[str]] = {}
+    for line in out.splitlines():
+        if line.strip():
+            word, takes = line.split("\t")[:2]
+            names[word] = takes.split(",") if takes else []
+    return names
+
+
 def main() -> int:
     engine = engine_vocabulary()
     verbs = engine.get("verb", set())
@@ -174,6 +201,21 @@ def main() -> int:
     # evaluates expressions and cannot read one out of a tree.
     for missing in sorted(functions - py):
         problems.append(f"Python does not export the function `{missing}`")
+
+    # **Every function takes its arguments by the same names in both.** Python
+    # declares them; R reads the call unevaluated and keeps a list,
+    # `god_arguments`, to match them by. A list is the thing that drifts, so it
+    # is held to Python's signatures here, for every function the engine has
+    # and for the three column choosers.
+    r_names = r_argument_names()
+    for word in sorted(functions | {"where", "where_any", "where_every"}):
+        said_py = python_argument_names(word)
+        said_r = r_names.get(word, [])
+        if said_py != said_r:
+            problems.append(
+                f"`{word}` takes {said_py or 'no names'} in Python and "
+                f"{said_r or 'no names'} in R"
+            )
 
     if problems:
         for p in problems:

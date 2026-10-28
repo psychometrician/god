@@ -78,7 +78,7 @@ god_keep_condition <- function(e) {
   if (is.call(e)) {
     word <- as.character(e[[1L]])
     if (identical(word, "where_any") || identical(word, "where_every")) {
-      parts <- as.list(e)[-1L]
+      parts <- god_match_arguments(word, as.list(e)[-1L])
       if (length(parts) != 2L) {
         stop(
           sprintf(
@@ -117,7 +117,7 @@ god_across <- function(given, verb) {
       call. = FALSE
     )
   }
-  parts <- as.list(first)[-1L]
+  parts <- god_match_arguments("where", as.list(first)[-1L])
   if (length(parts) != 2L) {
     stop(
       sprintf(
@@ -204,6 +204,7 @@ god_tables_named <- function(e) {
 pick <- function(.data, ...) {
   pipeline <- god_head(.data, substitute(.data), "pick")
   chosen <- as.list(substitute(list(...)))[-1L]
+  god_columns_only(chosen, "pick")
 
   if (!length(chosen)) {
     stop("`pick` needs at least one column", call. = FALSE)
@@ -353,6 +354,9 @@ summarize <- function(.data, ..., by) {
 sort <- function(.data, ..., missing = "last") {
   pipeline <- god_head(.data, substitute(.data), "sort")
   keys <- as.list(substitute(list(...)))[-1L]
+  god_columns_only(keys, "sort", "missing", list(
+    descending = "A column is sorted the other way by writing `descending()` around it: sort(descending(revenue))."
+  ))
 
   if (!length(keys)) {
     stop("`sort` needs at least one column to order by", call. = FALSE)
@@ -602,6 +606,7 @@ add_rows <- function(.data, other) {
 add_combinations <- function(.data, ..., by) {
   pipeline <- god_head(.data, substitute(.data), "add_combinations")
   chosen <- as.list(substitute(list(...)))[-1L]
+  god_columns_only(chosen, "add_combinations", "by")
   if (!length(chosen)) {
     stop(
       "`add_combinations` needs the columns whose combinations to make: add_combinations(region, product)",
@@ -692,6 +697,7 @@ rename <- function(.data, ...) {
 drop_missing <- function(.data, ...) {
   pipeline <- god_head(.data, substitute(.data), "drop_missing")
   chosen <- as.list(substitute(list(...)))[-1L]
+  god_columns_only(chosen, "drop_missing")
   if (!length(chosen)) {
     return(god_step(pipeline, "drop_missing"))
   }
@@ -754,6 +760,7 @@ fill_missing <- function(.data, ...) {
 lengthen <- function(.data, ..., name, value) {
   pipeline <- god_head(.data, substitute(.data), "lengthen")
   chosen <- as.list(substitute(list(...)))[-1L]
+  god_columns_only(chosen, "lengthen", c("name", "value"))
 
   if (!length(chosen)) {
     stop(
@@ -892,6 +899,45 @@ god_sentence_name <- function(name) {
   said <- gsub("[^[:alnum:]_]", "_", name)
   if (!grepl("^[[:alpha:]_]", said)) said <- paste0("_", said)
   said
+}
+
+# A verb whose `...` holds columns refuses a named argument there, by its name.
+#
+# **R matches a named argument it does not know into `...`**, and these verbs
+# read `...` as columns. So `sort(revenue, desending = TRUE)` was refused as
+# "`TRUE` is not a column name", never naming the word that was wrong;
+# `sort(revenue, mising = "first")` built `sort [revenue], [first]`; and
+# `add_combinations(region, product, bye = cost)` crossed three columns and
+# answered. Python refuses each of these itself, naming the word, because its
+# functions declare their arguments.
+#
+# `takes` is the verb's own named arguments; `hints` maps a name a reader
+# might be reaching for to how it is written instead.
+god_columns_only <- function(chosen, verb, takes = character(), hints = list()) {
+  given <- names(chosen)
+  if (is.null(given) || !any(nzchar(given))) return(invisible(NULL))
+  wrong <- given[nzchar(given)][[1L]]
+  near <- c(takes, names(hints))
+  suggestion <- ""
+  if (length(near)) {
+    distance <- utils::adist(wrong, near, ignore.case = TRUE)[1L, ]
+    closest <- near[which.min(distance)]
+    if (min(distance) <= 2L) {
+      suggestion <- if (closest %in% names(hints)) {
+        sprintf(" %s", hints[[closest]])
+      } else {
+        sprintf(" Did you mean `%s`?", closest)
+      }
+    }
+  }
+  own <- if (length(takes)) {
+    sprintf(" Its columns go in unnamed, and it takes %s by name.",
+            paste0("`", takes, "`", collapse = " and "))
+  } else {
+    " Its columns go in unnamed."
+  }
+  stop(sprintf("`%s` takes no argument called `%s`.%s%s", verb, wrong, own, suggestion),
+       call. = FALSE)
 }
 
 god_head <- function(data, expr, verb) {

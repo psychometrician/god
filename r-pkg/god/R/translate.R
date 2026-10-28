@@ -275,7 +275,92 @@ god_call_expr <- function(e) {
   # Anything else is a function in the grammar's own vocabulary. Whether it is
   # one is the grammar's question, not this file's: guessing here would mean a
   # list of function names maintained in three places that could drift apart.
+  args <- god_match_arguments(op, args)
   sprintf("%s(%s)", op, paste(vapply(args, god_expr, character(1)), collapse = ", "))
+}
+
+# The names the grammar's functions take their arguments by, in order.
+#
+# **R read every argument by position and dropped its name**, so a misspelled
+# name answered as if spelled right, and names given in another order swapped
+# in silence: `replace_text(product, put_there = "w", look_for = "W")` was
+# written `replace_text([product], "w", "W")` and replaced nothing. Python
+# declares these as functions and refuses both itself. R reads the call
+# unevaluated, so it needs the names written down; `parity/vocabulary.py` holds
+# this list to Python's signatures, function by function, so the two cannot
+# drift. A function not listed takes no argument by name: `row_count()` takes
+# none, and `first_present` and `join_text` take any number.
+god_arguments <- c(
+  list(
+    replace_text = c("column", "look_for", "put_there"),
+    split_text   = c("column", "cut_on", "piece"),
+    join_rows    = c("column", "separator"),
+    between      = c("column", "low", "high"),
+    previous     = c("column", "how_far"),
+    following    = c("column", "how_far"),
+    rolling      = c("value", "rows"),
+    remainder    = c("column", "divisor"),
+    where        = c("condition", "value"),
+    where_any    = c("condition", "test"),
+    where_every  = c("condition", "test")
+  ),
+  # The rest take one column, and call it that.
+  stats::setNames(
+    rep(list("column"), 26L),
+    c("total", "average", "median", "smallest", "largest", "standard_deviation",
+      "first", "last", "unique_count", "rank", "lower", "upper", "to_number",
+      "to_text", "to_date", "round_below", "round_above", "trim", "characters",
+      "year", "month", "day", "weekday", "hour", "running_total", "latest")
+  )
+)
+
+# A call's arguments in the order the function takes them, the way R matches
+# its own: exact names first, then the unnamed ones into the slots left, in
+# order. An unknown name is refused by name, with the nearest real one.
+god_match_arguments <- function(op, args) {
+  given <- names(args)
+  if (is.null(given) || !any(nzchar(given))) return(args)
+  takes <- god_arguments[[op]]
+  if (is.null(takes)) {
+    stop(sprintf("`%s` takes its arguments by position, and was given `%s` by name",
+                 op, given[nzchar(given)][[1L]]), call. = FALSE)
+  }
+  for (name in given[nzchar(given)]) {
+    if (!name %in% takes) {
+      distance <- utils::adist(name, takes, ignore.case = TRUE)[1L, ]
+      near <- if (min(distance) <= 2L) sprintf(" Did you mean `%s`?", takes[which.min(distance)]) else ""
+      stop(sprintf("`%s` takes no argument called `%s`. It takes %s.%s",
+                   op, name, paste0("`", takes, "`", collapse = ", "), near), call. = FALSE)
+    }
+    if (sum(given == name) > 1L) {
+      stop(sprintf("`%s` was given `%s` twice", op, name), call. = FALSE)
+    }
+  }
+  slots <- vector("list", length(takes))
+  filled <- rep(FALSE, length(takes))
+  for (k in which(nzchar(given))) {
+    at <- match(given[[k]], takes)
+    slots[at] <- list(args[[k]])
+    filled[at] <- TRUE
+  }
+  extra <- list()
+  for (k in which(!nzchar(given))) {
+    open <- which(!filled)
+    if (length(open)) {
+      slots[open[[1L]]] <- list(args[[k]])
+      filled[open[[1L]]] <- TRUE
+    } else {
+      extra <- c(extra, list(args[[k]]))
+    }
+  }
+  last <- max(c(0L, which(filled)))
+  gap <- which(!filled[seq_len(last)])
+  if (length(gap)) {
+    stop(sprintf("`%s` needs `%s`, which comes before `%s`",
+                 op, takes[[gap[[1L]]]], takes[[last]]), call. = FALSE)
+  }
+  # More than the function takes is the grammar's to refuse, so it is passed on.
+  c(slots[seq_len(last)], extra)
 }
 
 god_lookup <- function(e) {
@@ -504,6 +589,7 @@ god_name <- function(e, where) {
 # One column, and `descending` marks it the same way it marks a sort key,
 # because a column in an ordering position is one idea however it is reached.
 god_rank <- function(args) {
+  args <- god_match_arguments("rank", args)
   shape <- "`rank` ranks by one column: rank(revenue), or rank(descending(revenue))"
   if (length(args) != 1L) {
     stop(shape, call. = FALSE)

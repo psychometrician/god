@@ -264,6 +264,32 @@ check_error("a name test's number stays a number, for the engine to refuse",
             collect(sales |> pick(where(startsWith(name, 3)))),
             "this compares a name against text")
 
+cat("\na misspelled argument is refused by its own name\n")
+check_error("sort names the word, not the value it was given",
+            sales |> sort(revenue, desending = TRUE),
+            "`sort` takes no argument called `desending`")
+check_error("and points at descending()",
+            sales |> sort(revenue, desending = TRUE),
+            "sort(descending(revenue))")
+check_error("a near miss of sort's own argument suggests it",
+            sales |> sort(revenue, mising = "first"),
+            "Did you mean `missing`?")
+check_error("add_combinations does not take a misspelled by for a column",
+            sales |> add_combinations(region, product, bye = cost),
+            "Did you mean `by`?")
+check_error("lengthen does not take a misspelled name for a column",
+            sales |> lengthen(revenue, cost, nme = measure),
+            "Did you mean `name`?")
+check("a function's arguments given by name, in another order, are put in order",
+      format(sales |> add(x = replace_text(product, put_there = "w", look_for = "W"))),
+      "sales\n  then add [x] as replace_text([product], \"W\", \"w\")")
+check_error("a function's misspelled argument is refused, with the real one",
+            sales |> add(x = join_rows(product, seperator = ", ")),
+            "Did you mean `separator`?")
+check_error("and so is a where's",
+            sales |> add(where(startsWith(name, "r"), valu = value * 2)),
+            "`where` takes no argument called `valu`")
+
 cat("\na replaced column keeps its place\n")
 check("add over an existing column leaves it where it stood",
       names(run("sales then add [revenue] as [revenue] * 2 then add [n] as 1")),
