@@ -34,7 +34,20 @@ __all__ = ["run", "show_as", "show_steps", "god_sql", "GodError"]
 from .columns import GodError  # noqa: F401  (re-exported for callers)
 
 
-def run(pipeline: str, **tables):
+class _Unsaid:
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "<required>"
+
+
+# The pipeline is required, and it has a default so that a misspelled
+# `pipelne=` reaches the check below instead of Python's own refusal, which
+# names `pipeline` rather than the word that was written.
+_NO_PIPELINE = _Unsaid()
+
+
+def run(pipeline: str = _NO_PIPELINE, **tables):
     """Run a pipeline and return a frame.
 
     The table named at the head of the pipeline is looked up where you are
@@ -52,6 +65,12 @@ def run(pipeline: str, **tables):
     0   West      100
     1   West      150
     """
+    if pipeline is _NO_PIPELINE:
+        near = [n for n in tables if _near(n, "pipeline")]
+        raise GodError(
+            "`run` takes the pipeline first, and was given none."
+            + (f" `{near[0]}` was taken for a table. Did you mean `pipeline`?" if near else "")
+        )
     try:
         sources = _resolve(pipeline, tables, _asked_from(), "run")
         return _query(pipeline, tables, sources[0])
@@ -85,9 +104,16 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
         if found is not None:
             tables[source] = found
         elif position == 0:
+            # **A table passed under another name is named here**, because it is
+            # almost always this one misspelled. The warning about it is said
+            # only once every table is found, so without this the reader was
+            # told to pass a table they had passed.
+            unread = [name for name in tables if name not in sources]
+            given = (" It was given " + ", ".join(f"`{n}`" for n in unread)
+                     + ", which it does not read.") if unread else ""
             raise GodError(
                 f"the pipeline reads a table called `{source}`, and there is no "
-                f"such table here.\n  Pass it by name: {called}(pipeline, {source}=your_data)"
+                f"such table here.{given}\n  Pass it by name: {called}(pipeline, {source}=your_data)"
             )
     # Said only when every table the pipeline reads was found. When one is
     # missing, the grammar's refusal already lists what was given, with the
@@ -157,6 +183,19 @@ def _outside() -> int:
         del frame
 
 
+def _near(word: str, target: str) -> bool:
+    """Within two edits of `target`, the distance R's `adist` measures."""
+    if word == target:
+        return True
+    previous = list(range(len(target) + 1))
+    for i, a in enumerate(word, 1):
+        current = [i]
+        for j, b in enumerate(target, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a != b)))
+        previous = current
+    return previous[-1] <= 2
+
+
 def _is_table(frame) -> bool:
     """Whether this is something the grammar can describe and the engine read."""
     return hasattr(frame, "columns") and not isinstance(frame, (str, bytes))
@@ -189,6 +228,7 @@ def _scannable(frame):
     nowhere would change what a sentence means. A frame Arrow cannot convert,
     a column of mixed junk, keeps the old road, because slower is not wrong.
     """
+    frame = _whole_numbers_as_64_bit(frame)
     try:
         import pandas
         import pyarrow
@@ -199,6 +239,32 @@ def _scannable(frame):
             return pyarrow.Table.from_pandas(frame, preserve_index=False)
     except Exception:
         pass
+    return frame
+
+
+def _whole_numbers_as_64_bit(frame):
+    """A column of Python whole numbers, handed over as pandas' own.
+
+    **DuckDB reads an `object` column of ints as a 32-bit integer**, so one with
+    a hole came back `Int32` while every other whole number in a table came
+    back 64-bit, measured by the test bed on 2026-10-28. Handed over as
+    `Int64`, which is what pandas itself makes of whole numbers with a hole,
+    it comes back as it went in. A frame with no such column is not copied.
+    """
+    try:
+        import pandas
+        from pandas.api.types import infer_dtype
+    except ImportError:
+        return frame
+    if not isinstance(frame, pandas.DataFrame):
+        return frame
+    whole = [c for c in frame.columns
+             if frame[c].dtype == object and infer_dtype(frame[c], skipna=True) == "integer"]
+    if not whole:
+        return frame
+    frame = frame.copy(deep=False)
+    for c in whole:
+        frame[c] = frame[c].astype("Int64")
     return frame
 
 
@@ -525,7 +591,8 @@ def _refusal_inside(said: str) -> str:
     if at < 0:
         return said
     line = said[at:].splitlines()[0]
-    return re.sub(r"\s*SQLSTATE: \w+\s*$", "", line).rstrip()
+    # On a line of its own, as every refusal the engine writes arrives.
+    return "\n" + re.sub(r"\s*SQLSTATE: \w+\s*$", "", line).rstrip()
 
 
 # Past this many bytes of arguments the column lists go in a file instead:
@@ -623,6 +690,7 @@ def _binary() -> str:
                 f"GOD_CLI is set to `{named}`, and no file is there. Point it at a "
                 "god-cli, or unset it to use the engine this package carries"
             )
+        _say_named_version(named)
         return named
 
     beside_source = _walk_up(Path(__file__).resolve().parent)
@@ -644,6 +712,36 @@ def _binary() -> str:
     raise GodError(
         "the god engine was not found. Build it with `cargo build --release`, "
         "or point GOD_CLI at it"
+    )
+
+
+def _say_named_version(named: str) -> None:
+    """An engine `GOD_CLI` names is used, and said once if it is another version.
+
+    The install refuses one; at run time it is the reader's own choice, so it
+    is honored, and a reader who set it a release ago is told once a session,
+    not once a pipeline. Ruled 2026-10-28.
+    """
+    import warnings
+
+    from . import __version__
+
+    if _state.get("named_checked"):
+        return
+    _state["named_checked"] = True
+    try:
+        said = subprocess.run([named, "--version"], capture_output=True, text=True).stdout
+    except OSError:
+        said = ""
+    version = said.strip().removeprefix("god-cli").strip() if said.startswith("god-cli") else ""
+    if version == __version__:
+        return
+    which = f"god-cli {version}" if version else "an engine too old to say its version"
+    warnings.warn(
+        f"god: GOD_CLI is set to `{named}`, which is {which}, and this package is "
+        f"{__version__}. It is used, as asked; an engine of another version answers "
+        "with another grammar",
+        stacklevel=_outside(),
     )
 
 

@@ -285,6 +285,18 @@ fn column_lists_from_a_file_mean_what_the_flags_mean() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A refusal on a very wide table lists fifty of its columns and says how many
+/// more there are, rather than all of them: at sixty thousand it was 780,192
+/// characters, and R cut its copy at 8,190 without a mark.
+#[test]
+fn a_wide_table_is_listed_in_part_in_a_refusal() {
+    let wide: Vec<String> = (0..1000).map(|i| format!("c{i}:number")).collect();
+    let o = god_stdin(&["--columns", &wide.join(",")], "t then keep where [nope] > 1");
+    assert_eq!(o.status.code(), Some(2));
+    assert!(err(&o).contains("c49, and 950 more"), "{}", err(&o));
+    assert!(!err(&o).contains("c50,"), "{}", err(&o));
+}
+
 // -- the guard has to be able to fail --------------------------------------
 
 /// Proof that these assertions read the process rather than merely starting it.

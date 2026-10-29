@@ -240,8 +240,8 @@ try:
     guard = "answered"
 except GodError as e:
     guard = str(e)
-check("a refusal the query raises begins as every refusal does",
-      guard.startswith("illegal: a row has no `region`"), True)
+check("a refusal the query raises begins as every refusal does, on its own line",
+      guard.startswith("\nillegal: a row has no `region`"), True)
 check("and carries none of the driver's words around it",
       "Invalid" in guard or "Error:" in guard, False)
 check_error(
@@ -287,6 +287,14 @@ check_error(
     lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
     "is the whole question a `keep` asks",
 )
+# Round 2: written bare beside `&`, the quantifier took the `and` into its own
+# test and answered, where R wrote it as a group and the grammar refused.
+check("a quantifier beside & is written as a group, as R writes it",
+      (sales >> keep(where_any(name.starts("r"), value > 1) & (col.cost > 1))).written(),
+      'sales\n  then keep where ((any (name starts "r") as (value > 1)) and ([cost] > 1))')
+check_error("and is refused, as it is in R, saying to ask it on its own",
+            lambda: collect(sales >> keep(where_any(name.starts("r"), value > 1) & (col.cost > 1))),
+            "Ask it in a `keep` of its own")
 check_error(
     "previous given a column for its count is answered about previous",
     lambda: collect(sales >> sort(col.region) >> add(x=previous(col.revenue, col.cost))),
@@ -352,6 +360,13 @@ check("a table passed and never read is warned about, by name",
 check("and the warning points at the reader's own line",
       [Path(w.filename).name for w in caught], [Path(__file__).name])
 
+check_error("a missing head table names the table that was passed under another name",
+            lambda: god.run("no_such then take 3", slaes=sales),
+            "It was given `slaes`, which it does not read.")
+check_error("a misspelled pipeline argument is named",
+            lambda: god.run(pipelne="sales then take 1"),
+            "`pipelne` was taken for a table. Did you mean `pipeline`?")
+
 print("\na pipeline answers from its table as it was built")
 built = sales.copy()
 plan = built >> keep(col.region == "West") >> summarize(t=total(col.revenue), n=row_count())
@@ -379,7 +394,49 @@ try:
 finally:
     os.environ.pop("GOD_CLI", None)
 import subprocess  # noqa: E402
-from god.run import _binary  # noqa: E402
+import traceback  # noqa: E402
+from god.run import _binary, _state  # noqa: E402
+
+with tempfile.TemporaryDirectory() as scratch:
+    # An engine of another version that GOD_CLI names is used, and said once a
+    # session. The flag is cleared first, since an earlier check may have named
+    # the right engine.
+    stand_in = Path(scratch) / "old-god-cli"
+    stand_in.write_text('#!/bin/sh\n[ "$1" = "--version" ] && { echo "god-cli 0.0.9"; exit 0; }\n'
+                        f'exec "{_binary()}" "$@"\n')
+    stand_in.chmod(0o755)
+    _state.pop("named_checked", None)
+    os.environ["GOD_CLI"] = str(stand_in)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            god.run("sales then take 1")
+            god.run("sales then take 1")
+        check("a GOD_CLI engine of another version is used, and said once a session",
+              sum("which is god-cli 0.0.9, and this package is" in str(w.message) for w in caught), 1)
+    finally:
+        os.environ.pop("GOD_CLI", None)
+        _state.pop("named_checked", None)
+
+check_error("add_rows to a misspelled table suggests the one it meant",
+            lambda: god.run("sales then add_rows salse"), "Did you mean `sales`?")
+try:
+    repr(sales >> keep(col.reveune > 1))
+except GodError as e:
+    package = str(Path(god.__file__).parent)
+    inside = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.startswith(package)]
+check("a refused pipeline shown at a prompt carries one of god's frames",
+      [f.name for f in inside], ["__repr__"])
+try:
+    (sales >> take(1)).shape
+except GodError as e:
+    shown = f"{type(e).__module__}.{type(e).__qualname__}"
+check("a table question asked of a plan is shown as god's one error", shown, "god.GodError")
+whole = pd.DataFrame({"x": pd.Series([1, None, 3], dtype=object)})
+check("object whole numbers with a hole come back 64-bit",
+      str(god.run("whole then take 3", whole=whole).x.dtype), "Int64")
+check("help(name) opens a page about name",
+      god.name.__doc__.splitlines()[0], "`name`: the name of the column being considered, inside `where(...)`.")
 check("the engine says its version, and it is this package's",
       subprocess.run([_binary(), "--version"], capture_output=True, text=True).stdout.strip(),
       f"god-cli {god.__version__}")

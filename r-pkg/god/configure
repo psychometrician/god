@@ -132,6 +132,13 @@ engine_version() {
   "$1" --version 2>/dev/null | sed -n 's/^god-cli[[:space:]]*//p' | head -n 1
 }
 
+# How an engine is named in a message: by its version, or, for one too old to
+# be asked, by saying so. "god-cli from before 0.2.4" read as a contradiction
+# beside a released 0.2.3 engine, which it describes.
+engine_named() {
+  if [ -n "$1" ]; then echo "god-cli $1"; else echo "an engine too old to say its version"; fi
+}
+
 say() {
   echo "$1" >&2
 }
@@ -145,7 +152,7 @@ take_if_this_version() {
   if [ "${_version}" = "${VERSION}" ]; then
     FOUND="$1"
   else
-    say "* god: passing over $1, which is god-cli ${_version:-from before 0.2.4}, not ${VERSION}."
+    say "* god: passing over $1, which is $(engine_named "${_version}"), not god-cli ${VERSION}."
   fi
 }
 
@@ -275,7 +282,7 @@ if [ -n "${GOD_CLI}" ]; then
   fi
   _named_version="$(engine_version "${GOD_CLI}")"
   if [ "${_named_version}" != "${VERSION}" ]; then
-    say "god: GOD_CLI is set to ${GOD_CLI}, which is god-cli ${_named_version:-from before 0.2.4},"
+    say "god: GOD_CLI is set to ${GOD_CLI}, which is $(engine_named "${_named_version}"),"
     say "  and this package is ${VERSION}. An engine of another version answers"
     say "  with another grammar. Point GOD_CLI at a ${VERSION} engine, or unset it"
     say "  to build one from the sources this package carries."

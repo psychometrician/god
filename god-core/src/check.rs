@@ -927,13 +927,17 @@ fn check_step(
         Step::AddRows { other, span } => {
             let Some(right) = others.get(&other.text) else {
                 let known = others.names();
+                // The nearest name, as `join` and `matching` give it.
+                let suggestion = nearest(&other.text, known.iter().map(|s| s.as_str()))
+                    .map(|s| format!(" Did you mean `{s}`?"))
+                    .unwrap_or_default();
                 let have = if known.is_empty() {
                     "no other table was described".to_string()
                 } else {
                     format!("the tables described are: {}", list(&known))
                 };
                 return Err(Diagnostic::illegal(
-                    format!("this adds rows from a table called `{}`, and {have}.", other.text),
+                    format!("this adds rows from a table called `{}`, and {have}.{suggestion}", other.text),
                     other.span,
                 ));
             };
@@ -1940,7 +1944,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         // related reason.
         Expr::Quantified { every, span, .. } => Err(Diagnostic::illegal(
             format!(
-                "`{}` asks a question of many columns, so it is the whole question a `keep` asks and cannot stand here: `keep where {} name starts \"q\" as value > 3`",
+                "`{}` asks a question of many columns, so it is the whole question a `keep` asks and cannot stand here. Ask it in a `keep` of its own, and anything else in the next: `then keep where {} name starts \"q\" as value > 3 then keep where ...`",
                 if *every { "every" } else { "any" },
                 if *every { "every" } else { "any" }
             ),

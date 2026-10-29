@@ -32,6 +32,17 @@
 #' #> 2   West     150
 #' @export
 run <- function(pipeline, ...) {
+  # A misspelled `pipeline` lands among the tables, and R's own refusal names
+  # `pipeline` rather than the word that was written.
+  if (missing(pipeline)) {
+    given <- names(list(...))
+    near <- given[nzchar(given) & utils::adist(given, "pipeline")[, 1] <= 2]
+    stop(
+      "`run` takes the pipeline first, and was given none.",
+      if (length(near)) sprintf(" `%s` was taken for a table. Did you mean `pipeline`?", near[[1L]]),
+      call. = FALSE
+    )
+  }
   tables <- list(...)
   resolved <- god_resolve(pipeline, tables, parent.frame(), "run")
   god_query(pipeline, resolved$tables, resolved$sources[[1]])
@@ -63,10 +74,18 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
     if (!is.null(found)) {
       tables[[source]] <- found
     } else if (position == 1L) {
+      # **A table passed under another name is named here**, because it is
+      # almost always this one misspelled. The warning about it is said only
+      # once every table is found, so without this the reader was told to pass
+      # a table they had passed.
+      unread <- setdiff(names(tables), sources)
       stop(
         sprintf(
-          "the pipeline reads a table called `%s`, and there is no such table here.\n  Pass it by name: %s(pipeline, %s = your_data)",
-          source, called, source
+          "the pipeline reads a table called `%s`, and there is no such table here.%s\n  Pass it by name: %s(pipeline, %s = your_data)",
+          source,
+          if (length(unread)) sprintf(" It was given %s, which it does not read.",
+                                      paste0("`", unread, "`", collapse = ", ")) else "",
+          called, source
         ),
         call. = FALSE
       )
@@ -200,7 +219,9 @@ god_refusal_inside <- function(said) {
   at <- regexpr("illegal: ", said, fixed = TRUE)
   if (at < 0) return(said)
   line <- strsplit(substring(said, at), "\n", fixed = TRUE)[[1]][[1]]
-  sub("[[:space:]]*SQLSTATE: [[:alnum:]]+[[:space:]]*$", "", line)
+  # On a line of its own, as every refusal the engine writes arrives, so R's
+  # `Error:` stands above it rather than in front of it.
+  paste0("\n", sub("[[:space:]]*SQLSTATE: [[:alnum:]]+[[:space:]]*$", "", line))
 }
 
 # A table the given engine already holds, described rather than fetched.
@@ -513,6 +534,7 @@ god_binary <- function() {
         named
       ), call. = FALSE)
     }
+    god_say_named_version(named)
     return(named)
   }
 
@@ -532,6 +554,27 @@ god_binary <- function() {
     "the god engine was not found. Build it with `cargo build --release`, or point GOD_CLI at it",
     call. = FALSE
   )
+}
+
+# **An engine `GOD_CLI` names is used, and said once if it is another
+# version.** The install refuses one; at run time it is the reader's own
+# choice, so it is honored, and a reader who set it a release ago is told once
+# a session, not once a pipeline. Ruled 2026-10-28.
+god_say_named_version <- function(named) {
+  if (isTRUE(.god$named_checked)) return(invisible(NULL))
+  .god$named_checked <- TRUE
+  said <- tryCatch(suppressWarnings(system2(named, "--version", stdout = TRUE, stderr = FALSE)),
+                   error = function(e) character())
+  version <- if (length(said) && startsWith(said[[1L]], "god-cli")) {
+    trimws(sub("^god-cli", "", said[[1L]]))
+  } else ""
+  if (identical(version, as.character(utils::packageVersion("god")))) return(invisible(NULL))
+  which <- if (nzchar(version)) paste("god-cli", version) else "an engine too old to say its version"
+  warning(sprintf(
+    "god: GOD_CLI is set to `%s`, which is %s, and this package is %s. It is used, as asked; an engine of another version answers with another grammar",
+    named, which, as.character(utils::packageVersion("god"))
+  ), call. = FALSE)
+  invisible(NULL)
 }
 
 # `target/release/god-cli`, in this directory or any above it.

@@ -114,8 +114,18 @@ class Pipeline:
 
     # Materialize on first use, which is printing or converting. A person at a
     # prompt should never have to think about this.
+    #
+    # **The query is run here rather than through `collect`**, so that a
+    # refusal shown at a prompt carries one of this package's frames and not
+    # two: the reader never called `collect`, and its frame read as a fault
+    # inside god.
     def __repr__(self) -> str:
-        return repr(collect(self))
+        from .run import _query, _surface
+
+        try:
+            return repr(_query(self.written(), self.tables, self.source))
+        except GodError as refusal:
+            raise _surface(refusal) from None
 
     def __str__(self) -> str:
         return str(collect(self))
@@ -138,6 +148,11 @@ class Pipeline:
 
 class _NotYetATable(GodError, AttributeError):
     """A question only a table can answer, asked of a plan for one."""
+
+    # Shown at a prompt as the one error a reader is told about, rather than as
+    # a private name they never wrote. It is a `GodError`, so it says so.
+    __module__ = "god"
+    __qualname__ = "GodError"
 
     def __init__(self, asked: str, repair: str):
         super().__init__(
@@ -841,28 +856,81 @@ def descending(column):
     return _Descending(name_of(column, "sort"))
 
 
-#: The column being worked on, for `add(where(..., value * 2))`.
-#:
-#: `name` and `value` are the pair the reshaping verbs already use for what a
-#: column is called and what it holds, so neither is new to the vocabulary.
-value = Expr("value")
+# **Each of the three is an instance of a class of its own**, so that
+# `help(name)` opens a page about `name`. As plain `Expr`s, all three opened the
+# page for every piece of a sentence, whose examples showed none of them. The
+# classes add nothing else: every operator still builds an ordinary `Expr`.
 
 
-#: What the column being considered holds, for `pick(where(kind == "number"))`.
-#:
-#: One of ``"text"``, ``"number"``, ``"truth"`` or ``"date"``, written as text
-#: the way `unmatched` is. This is dplyr's `where(is.numeric)` and pandas'
-#: `select_dtypes`, and it joins with a name test: ``(kind == "number") &
-#: name.starts("q")``.
-kind = Expr("kind")
+class _Value(Expr):
+    """`value`: the column being worked on, inside `where(...)`.
+
+    `add(where(name.starts("q"), value * 10))` makes each matched column ten
+    times what it was. `name` and `value` are the pair the reshaping verbs
+    already use for what a column is called and what it holds, so neither is
+    new to the vocabulary.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> survey = pd.DataFrame({"who": ["ana", "ben"], "q1": [4, 1], "q2": [1, 2]})
+    >>> collect(survey >> add(where(name.starts("q"), value * 10)))
+       who  q1  q2
+    0  ana  40  10
+    1  ben  10  20
+    """
+
+    __slots__ = ()
 
 
-#: The name of the column being considered, for `pick(where(...))`.
-#:
-#: The one place a column's own name is a value. Writing it means `starts` never
-#: quietly changes what it is testing: `col.region.starts("W")` asks about what
-#: is in the column and `name.starts("q")` asks about what the column is called.
-name = Expr("name")
+class _Kind(Expr):
+    """`kind`: what the column being considered holds, inside `where(...)`.
+
+    One of ``"text"``, ``"number"``, ``"truth"`` or ``"date"``, written as text
+    the way `unmatched` is. This is dplyr's `where(is.numeric)` and pandas'
+    `select_dtypes`, and it joins with a name test: ``(kind == "number") &
+    name.starts("q")``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> survey = pd.DataFrame({"who": ["ana", "ben"], "q1": [4, 1], "q2": [1, 2]})
+    >>> collect(survey >> pick(where(kind == "number")))
+       q1  q2
+    0   4   1
+    1   1   2
+    """
+
+    __slots__ = ()
+
+
+class _Name(Expr):
+    """`name`: the name of the column being considered, inside `where(...)`.
+
+    The one place a column's own name is a value. Writing it means `starts`
+    never quietly changes what it is testing: `col.region.starts("W")` asks
+    about what is in the column and `name.starts("q")` asks about what the
+    column is called.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> survey = pd.DataFrame({"who": ["ana", "ben"], "q1": [4, 1], "q2": [1, 2]})
+    >>> collect(survey >> pick(where(name.starts("q"))))
+       q1  q2
+    0   4   1
+    1   1   2
+    """
+
+    __slots__ = ()
+
+
+value = _Value("value")
+kind = _Kind("kind")
+name = _Name("name")
 
 
 class _Where:

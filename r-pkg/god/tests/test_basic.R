@@ -227,8 +227,8 @@ holed <- data.frame(region = c("West", NA), product = c("a", "b"), revenue = c(1
                     stringsAsFactors = FALSE)
 guard <- tryCatch(run("holed then widen name [region], value [revenue] by [product]"),
                   error = function(e) conditionMessage(e))
-check("a refusal the query raises begins as every refusal does",
-      startsWith(guard, "illegal: a row has no `region`"), TRUE)
+check("a refusal the query raises begins as every refusal does, on its own line",
+      startsWith(guard, "\nillegal: a row has no `region`"), TRUE)
 check("and carries none of the driver's words around it",
       grepl("Invalid|Context|rapi|last_trace", guard), FALSE)
 check_error("a table with no columns is refused by name, not with the usage",
@@ -323,6 +323,13 @@ unread <- tryCatch({ run("sales then take 1", slaes = sales); "no warning" },
 check("a table passed and never read is warned about, by name",
       unread, "god: `slaes` was given, and the pipeline never reads it. It reads: sales")
 
+check_error("a missing head table names the table that was passed under another name",
+            local({ s2 <- sales; run("no_such then take 3", slaes = s2) }),
+            "It was given `slaes`, which it does not read.")
+check_error("a misspelled pipeline argument is named",
+            run(pipelne = "sales then take 1"),
+            "`pipelne` was taken for a table. Did you mean `pipeline`?")
+
 cat("\nthe engine is the one GOD_CLI names, or GOD_CLI is refused\n")
 local({
   on.exit(Sys.unsetenv("GOD_CLI"))
@@ -333,6 +340,27 @@ local({
   check_error("a GOD_CLI naming a folder says so",
               run("sales then take 1"), "which is a folder, not the engine")
 })
+local({
+  # An engine of another version that GOD_CLI names is used, and said once a
+  # session. The flag is cleared first, since an earlier check may have named
+  # the right engine.
+  stand_in <- tempfile("old-god-cli-")
+  writeLines(c("#!/bin/sh", '[ "$1" = "--version" ] && { echo "god-cli 0.0.9"; exit 0; }',
+               sprintf('exec "%s" "$@"', god:::god_binary())), stand_in)
+  Sys.chmod(stand_in, "755")
+  state <- god:::.god
+  state$named_checked <- NULL
+  on.exit({ Sys.unsetenv("GOD_CLI"); state$named_checked <- NULL })
+  Sys.setenv(GOD_CLI = stand_in)
+  said <- character()
+  withCallingHandlers({ run("sales then take 1", sales = sales); run("sales then take 1", sales = sales) },
+                      warning = function(w) { said <<- c(said, conditionMessage(w)); invokeRestart("muffleWarning") })
+  check("a GOD_CLI engine of another version is used, and said once a session",
+        length(grep("which is god-cli 0.0.9, and this package is", said, fixed = TRUE)), 1L)
+})
+check_error("add_rows to a misspelled table suggests the one it meant",
+            run("sales then add_rows salse"), "Did you mean `sales`?")
+
 version <- system2(god:::god_binary(), "--version", stdout = TRUE)
 check("the engine says its version, and it is this package's",
       version, paste("god-cli", as.character(packageVersion("god"))))

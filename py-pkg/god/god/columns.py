@@ -34,10 +34,6 @@ class Expr:
     exists and whether `total` may appear where it was written are the grammar's
     questions, answered once, in one place, for both languages.
 
-    **This is also what `help()` reaches for `name`, `value` and `kind`**, which
-    are instances rather than functions. All three stand inside `where(...)`
-    and `help(god.where)` shows each one working.
-
     Examples
     --------
     >>> import pandas as pd
@@ -158,7 +154,7 @@ class Expr:
             return Expr(self._negation, brings=self._brings)
         # The table travels through the negation, because an anti join reads the
         # other table exactly as much as a semi join does.
-        return Expr(f"(not {self._text})", brings=self._brings)
+        return Expr(f"(not {_grouped(self._text)})", brings=self._brings)
 
     # -- arithmetic ----------------------------------------------------------
 
@@ -356,7 +352,21 @@ def _infix(left, word: str, right) -> Expr:
 
 
 def _operand(value) -> str:
-    return value._text if isinstance(value, Expr) else _value(value)
+    return _grouped(value._text) if isinstance(value, Expr) else _value(value)
+
+
+def _grouped(text: str) -> str:
+    """A quantifier in parentheses, wherever it is a part and not the whole.
+
+    **`any … as …` ends where the sentence ends**, so written bare beside `&`
+    it took the `and` into its own test: `where_any(…) & (col.cost > 1)`
+    became one quantifier asking both questions, and answered, where R wrote
+    the quantifier as a group and the grammar refused it. Only a quantifier's
+    text begins with the word `any` or `every`, because a column is in
+    brackets and a function ends in `(`. At the head of a `keep` it is the
+    whole condition and stays bare, which is the sentence R writes.
+    """
+    return f"({text})" if text.startswith(("any ", "every ")) else text
 
 
 def _value(value) -> str:

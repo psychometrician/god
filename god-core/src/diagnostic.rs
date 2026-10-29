@@ -173,5 +173,16 @@ pub fn list(names: &[String]) -> String {
 /// would hold it: a name with a space at an end, a comma or a bracket in it is
 /// quoted, so the list cannot be read as more columns, or fewer, than it holds.
 pub fn list_columns(names: &[String]) -> String {
-    names.iter().map(|n| crate::parse::piece(n)).collect::<Vec<_>>().join(", ")
+    // **A table of sixty thousand columns is not listed whole.** "The table
+    // has:" followed by every name was 780,192 characters at that width, which
+    // no reader reads and R cut at 8,190 without a mark, so the two languages'
+    // messages differed and R's lost its caret. Past this many the list says
+    // how many more there are; a table a person can read is listed in full.
+    const SHOWN: usize = 50;
+    let pieces: Vec<String> = names.iter().take(SHOWN).map(|n| crate::parse::piece(n)).collect();
+    if names.len() > SHOWN {
+        format!("{}, and {} more", pieces.join(", "), names.len() - SHOWN)
+    } else {
+        pieces.join(", ")
+    }
 }

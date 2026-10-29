@@ -6,6 +6,33 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the second test round found
+
+- **A quantifier beside `&` is refused in Python too.** Written without
+  parentheses, Python's `where_any(…) & (col.cost > 1)` took the `and` into its
+  own question and answered, where R refused it. Both now write it as a group,
+  and the refusal says to ask it in a `keep` of its own.
+- **A table passed under another name is named** when the pipeline's table is
+  missing: "It was given `slaes`, which it does not read." A misspelled
+  `pipeline` argument to `run` is named too.
+- **A very wide table is listed in part.** A refusal lists fifty of its columns
+  and says how many more, where it listed all sixty thousand and R cut its
+  copy short. The engine's check of a wide table no longer slows with the
+  square of its width: 0.1 s at sixty thousand columns, where it was 2.7.
+- **A refused pipeline shown at a Python prompt carries one of god's frames**,
+  not two, and a question only a table can answer is shown as `GodError`.
+- **Python whole numbers held as objects come back 64-bit**, as every other
+  whole number does. A column of them with a hole came back `Int32`.
+- `add_rows` from a misspelled table suggests the nearest, as `join` does.
+- `help(name)`, `help(value)` and `help(kind)` each open a page of their own.
+- A refusal raised while the query runs starts on its own line, as every
+  refusal does, so R's `Error:` stands above it.
+- An engine `GOD_CLI` names that is of another version is used, as asked, and
+  said once a session. The install's message calls an engine too old to say
+  its version just that.
+- A date comes back to Python as pandas' `datetime64` at midnight, as before,
+  since pandas has no date type; R keeps its `Date`.
+
 ### A Python pipeline answers a table's questions as R's does
 
 `.region`, `["region"]`, `.shape`, `len()` and iterating, asked of a pipeline
