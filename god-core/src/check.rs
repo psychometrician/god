@@ -2053,7 +2053,20 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             Ok(Type::Truth)
         }
 
-        Expr::Not { inner, .. } => {
+        Expr::Not { inner, span } => {
+            // **A quantifier turned around is the other quantifier with its
+            // test turned**, and that is the one direction that helps here: the
+            // general message's "a `keep` of its own" fits `and` and `or`, and
+            // no sequence of `keep`s can say a `not`.
+            if let Expr::Quantified { every, .. } = &**inner {
+                let (this, other) = if *every { ("every", "any") } else { ("any", "every") };
+                return Err(Diagnostic::illegal(
+                    format!(
+                        "`not` cannot turn `{this}` around, because `{this}` is the whole question a `keep` asks. Say it the other way round, with `{other}` and the test turned: `then keep where {other} name starts \"q\" as not (value > 3)`"
+                    ),
+                    *span,
+                ));
+            }
             let kind = check_expr(inner, schema)?;
             if !kind.agrees_with(Type::Truth) {
                 return Err(Diagnostic::illegal(

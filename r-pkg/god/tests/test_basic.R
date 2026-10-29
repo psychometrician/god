@@ -163,8 +163,8 @@ local({
                         pick(`gross, before`, `net, after`))),
         c("gross, before", "net, after"))
   dup <- data.frame(x = 1, x = 2, check.names = FALSE)
-  check_error("two columns with one name are refused", collect(dup |> take(1)),
-              "two columns called `x`")
+  check_error("two columns with one name are refused, naming the table", collect(dup |> take(1)),
+              "the table `dup` has two columns called `x`")
 })
 
 cat("\nR's own types reach the grammar\n")
@@ -257,9 +257,12 @@ check_error("a brace inside a piece of a name pattern is refused",
 check_error("a column picked twice is refused",
             run("sales then pick [region, region]"),
             "is named twice in `pick`")
-check_error("a quantifier outside a keep's whole condition says where it stands",
+check_error("a quoted table name says quotes are for text",
+            run('"sales" then take 1', sales = sales),
+            "Quotes are for text: `sales then take 10`")
+check_error("a quantifier under ! is pointed at the other quantifier",
             collect(sales |> keep(!where_any(startsWith(name, "r"), value > 1))),
-            "is the whole question a `keep` asks")
+            "Say it the other way round, with `every` and the test turned")
 check_error("a name test's number stays a number, for the engine to refuse",
             collect(sales |> pick(where(startsWith(name, 3)))),
             "this compares a name against text")
@@ -326,6 +329,9 @@ check("a table passed and never read is warned about, by name",
 check_error("a missing head table names the table that was passed under another name",
             local({ s2 <- sales; run("no_such then take 3", slaes = s2) }),
             "It was given `slaes`, which it does not read.")
+check_error("a missing head table suggests a table one letter away in scope",
+            local({ ledgr <- sales; run("ledger then take 3") }),
+            "there is no such table here. Did you mean `ledgr`?")
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -357,6 +363,14 @@ local({
                       warning = function(w) { said <<- c(said, conditionMessage(w)); invokeRestart("muffleWarning") })
   check("a GOD_CLI engine of another version is used, and said once a session",
         length(grep("which is god-cli 0.0.9, and this package is", said, fixed = TRUE)), 1L)
+  other <- tempfile("older-god-cli-")
+  writeLines(sub("0.0.9", "0.0.8", readLines(stand_in), fixed = TRUE), other)
+  Sys.chmod(other, "755")
+  Sys.setenv(GOD_CLI = other)
+  withCallingHandlers(run("sales then take 1", sales = sales),
+                      warning = function(w) { said <<- c(said, conditionMessage(w)); invokeRestart("muffleWarning") })
+  check("and a second engine named partway through is said too",
+        length(grep("which is god-cli 0.0.8, and this package is", said, fixed = TRUE)), 1L)
 })
 check_error("add_rows to a misspelled table suggests the one it meant",
             run("sales then add_rows salse"), "Did you mean `sales`?")

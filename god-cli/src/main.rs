@@ -368,20 +368,23 @@ fn run() -> Result<String, Failure> {
             "god: the table `{table}` has no columns, so a pipeline has nothing to read from it. Give it a column first"
         ))
     };
-    let schema = read_schema(&columns)?;
-    if schema.names().is_empty() {
-        let head = god_core::parse::parse(&pipeline)
+    // The head table's name is asked of the pipeline only when a refusal needs it.
+    let head = || -> Result<String, Failure> {
+        Ok(god_core::parse::parse(&pipeline)
             .map_err(|d| Failure::Refused(d.render(&pipeline)))?
             .tables()
             .first()
             .cloned()
-            .unwrap_or_default();
-        return Err(no_columns(&head));
+            .unwrap_or_default())
+    };
+    let schema = read_schema(&columns, head)?;
+    if schema.names().is_empty() {
+        return Err(no_columns(&head()?));
     }
 
     let mut others = Vec::new();
     for (table, list) in &named {
-        let described = read_schema(list)?;
+        let described = read_schema(list, || Ok(table.clone()))?;
         if described.names().is_empty() {
             return Err(no_columns(table));
         }
@@ -467,7 +470,7 @@ fn split_named(value: &str) -> Option<(String, String)> {
 /// rather than refused. The host knows its own type system and this list does
 /// not, so refusing an unfamiliar word would refuse working pipelines over
 /// columns the grammar has simply never met.
-fn read_schema(list: &str) -> Result<Schema, Failure> {
+fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Result<Schema, Failure> {
     let mut columns: Vec<(String, Type)> = Vec::new();
     // Asked of a set, not of the list: each column was compared with every one
     // before it, which is the square of the width, 2.7 s at sixty thousand
@@ -498,15 +501,17 @@ fn read_schema(list: &str) -> Result<Schema, Failure> {
         // space as `%XX`, and the name is decoded after the trimming.
         let name = decode(name);
         if name.is_empty() {
-            return Err(Failure::Refused(
-                "god: one of the table's columns has no name, so no sentence can name it. Give it one first".into(),
-            ));
+            return Err(Failure::Refused(format!(
+                "god: the table `{}` has a column with no name, so no sentence can name it. Give it one first",
+                table()?
+            )));
         }
         // One name, one column: a sentence naming `x` over a table with two
         // columns called `x` would mean whichever the engine found first.
         if !seen.insert(name.clone()) {
             return Err(Failure::Refused(format!(
-                "god: the table has two columns called `{name}`, so a sentence naming `{name}` could mean either. Rename one first"
+                "god: the table `{}` has two columns called `{name}`, so a sentence naming `{name}` could mean either. Rename one first",
+                table()?
             )));
         }
         let kind = match kind.to_ascii_lowercase().as_str() {
@@ -580,9 +585,9 @@ mod tests {
     /// and refuses an empty name and a name given twice.
     #[test]
     fn a_column_list_keeps_names_and_refuses_the_two_it_cannot_use() {
-        let schema = read_schema("id:number, %20revenue:number ,a%2Cb:text").ok().expect("a schema");
+        let schema = read_schema("id:number, %20revenue:number ,a%2Cb:text", || Ok("t".into())).ok().expect("a schema");
         assert_eq!(schema.names(), ["id", " revenue", "a,b"]);
-        assert!(matches!(read_schema("x:number,x:text"), Err(Failure::Refused(m)) if m.contains("two columns called `x`")));
-        assert!(matches!(read_schema("id:number,:text"), Err(Failure::Refused(m)) if m.contains("has no name")));
+        assert!(matches!(read_schema("x:number,x:text", || Ok("t".into())), Err(Failure::Refused(m)) if m.contains("the table `t` has two columns called `x`")));
+        assert!(matches!(read_schema("id:number,:text", || Ok("t".into())), Err(Failure::Refused(m)) if m.contains("the table `t` has a column with no name")));
     }
 }

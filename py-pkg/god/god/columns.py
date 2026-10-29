@@ -262,6 +262,11 @@ class GodError(Exception):
     `pick` names a column, and this is a whole table. A column of it is written `col.name`
     """
 
+    # Shown as `god.GodError`, the name a reader imports, wherever it is raised.
+    # A question only a table can answer already said so and every other refusal
+    # said `god.columns.GodError`, two names at one prompt for one exception.
+    __module__ = "god"
+
     def _render_traceback_(self):
         # **A notebook shows the refusal and nothing else.** IPython and Jupyter
         # print what this returns in place of a traceback, so a refused cell

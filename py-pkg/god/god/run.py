@@ -111,9 +111,11 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
             unread = [name for name in tables if name not in sources]
             given = (" It was given " + ", ".join(f"`{n}`" for n in unread)
                      + ", which it does not read.") if unread else ""
+            near = "" if unread else _table_near(source, caller)
+            near = f" Did you mean `{near}`?" if near else ""
             raise GodError(
                 f"the pipeline reads a table called `{source}`, and there is no "
-                f"such table here.{given}\n  Pass it by name: {called}(pipeline, {source}=your_data)"
+                f"such table here.{given}{near}\n  Pass it by name: {called}(pipeline, {source}=your_data)"
             )
     # Said only when every table the pipeline reads was found. When one is
     # missing, the grammar's refusal already lists what was given, with the
@@ -720,15 +722,18 @@ def _say_named_version(named: str) -> None:
 
     The install refuses one; at run time it is the reader's own choice, so it
     is honored, and a reader who set it a release ago is told once a session,
-    not once a pipeline. Ruled 2026-10-28.
+    not once a pipeline. Ruled 2026-10-28. **Once for each engine named**, not
+    once for the session: a reader who points it somewhere else partway through
+    is asked about the new one too.
     """
     import warnings
 
     from . import __version__
 
-    if _state.get("named_checked"):
+    checked = _state.setdefault("named_checked", set())
+    if named in checked:
         return
-    _state["named_checked"] = True
+    checked.add(named)
     try:
         said = subprocess.run([named, "--version"], capture_output=True, text=True).stdout
     except OSError:
@@ -774,6 +779,22 @@ def _look_up(name: str, caller):
     if caller is None:
         return None
     return caller.f_locals.get(name, caller.f_globals.get(name))
+
+
+def _table_near(name: str, caller) -> str:
+    """A table in the asking scope within two edits of `name`, or nothing.
+
+    **The head table is looked up here, not by the engine**, so the engine's
+    "Did you mean" never reaches it: `salse` was refused with `sales` one
+    letter away in the same scope, and the reader was told to pass `salse`.
+    """
+    if caller is None:
+        return ""
+    for scope in (caller.f_locals, caller.f_globals):
+        for other, value in list(scope.items()):
+            if other != name and not other.startswith("_") and _near(other, name) and _is_table(value):
+                return other
+    return ""
 
 
 def _asked_from():

@@ -683,6 +683,15 @@ impl<'a> Parser<'a> {
                     span,
                 ));
             }
+            // Quotes make a piece of text, and a table is named, not quoted.
+            Some(Token { tok: Tok::Text(name), span }) => {
+                let plain = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+                let example = if plain { name.as_str() } else { "sales" };
+                return Err(Diagnostic::illegal(
+                    format!("a pipeline starts with the name of a table, written plainly. Quotes are for text: `{example} then take 10`"),
+                    span,
+                ));
+            }
             Some(Token { span, .. }) => {
                 return Err(Diagnostic::illegal(
                     "a pipeline starts with the name of a table, then what happens to it: `sales then take 10`",

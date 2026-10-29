@@ -146,6 +146,9 @@ check("a new column's name is quoted the same way",
 check_error("two columns with one name are refused",
             lambda: god.collect(pd.DataFrame([[1, 2]], columns=["x", "x"]) >> god.take(1)),
             "two columns called `x`")
+check_error("and a table passed by name is named in the refusal",
+            lambda: god.run("dup then take 1", dup=pd.DataFrame([[1, 2]], columns=["x", "x"])),
+            "the table `dup` has two columns called `x`")
 
 print("\npandas' own types reach the grammar")
 
@@ -282,10 +285,13 @@ check_error(
 check_error("a column picked twice is refused",
             lambda: god.run("sales then pick [region, region]"),
             "is named twice in `pick`")
+check_error("a quoted table name says quotes are for text",
+            lambda: god.run('"sales" then take 1', sales=sales),
+            "Quotes are for text: `sales then take 10`")
 check_error(
-    "a quantifier outside a keep's whole condition says where it stands",
+    "a quantifier under ~ is pointed at the other quantifier",
     lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
-    "is the whole question a `keep` asks",
+    "Say it the other way round, with `every` and the test turned",
 )
 # Round 2: written bare beside `&`, the quantifier took the `and` into its own
 # test and answered, where R wrote it as a group and the grammar refused.
@@ -363,6 +369,15 @@ check("and the warning points at the reader's own line",
 check_error("a missing head table names the table that was passed under another name",
             lambda: god.run("no_such then take 3", slaes=sales),
             "It was given `slaes`, which it does not read.")
+
+
+def _ledger_misspelled():
+    ledgr = sales  # noqa: F841, found by the binding in this frame
+    return god.run("ledger then take 3")
+
+
+check_error("a missing head table suggests a table one letter away in scope",
+            _ledger_misspelled, "there is no such table here. Did you mean `ledgr`?")
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -414,6 +429,15 @@ with tempfile.TemporaryDirectory() as scratch:
             god.run("sales then take 1")
         check("a GOD_CLI engine of another version is used, and said once a session",
               sum("which is god-cli 0.0.9, and this package is" in str(w.message) for w in caught), 1)
+        other = Path(scratch) / "older-god-cli"
+        other.write_text(stand_in.read_text().replace("0.0.9", "0.0.8"))
+        other.chmod(0o755)
+        os.environ["GOD_CLI"] = str(other)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            god.run("sales then take 1")
+        check("and a second engine named partway through is said too",
+              sum("which is god-cli 0.0.8, and this package is" in str(w.message) for w in caught), 1)
     finally:
         os.environ.pop("GOD_CLI", None)
         _state.pop("named_checked", None)
@@ -432,6 +456,11 @@ try:
 except GodError as e:
     shown = f"{type(e).__module__}.{type(e).__qualname__}"
 check("a table question asked of a plan is shown as god's one error", shown, "god.GodError")
+try:
+    collect(sales >> keep(col.reveune > 1))
+except GodError as e:
+    shown = f"{type(e).__module__}.{type(e).__qualname__}"
+check("and so is every other refusal, under the one name", shown, "god.GodError")
 whole = pd.DataFrame({"x": pd.Series([1, None, 3], dtype=object)})
 check("object whole numbers with a hole come back 64-bit",
       str(god.run("whole then take 3", whole=whole).x.dtype), "Int64")

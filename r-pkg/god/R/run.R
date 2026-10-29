@@ -48,6 +48,23 @@ run <- function(pipeline, ...) {
   god_query(pipeline, resolved$tables, resolved$sources[[1]])
 }
 
+# A table in the asking scope within two edits of `name`, or nothing.
+#
+# **The head table is looked up here, not by the engine**, so the engine's "Did
+# you mean" never reaches it: `salse` was refused with `sales` one letter away
+# in the same scope, and the reader was told to pass `salse`. The distance is
+# measured before anything is fetched, so a promise is forced only when its
+# name is already near.
+god_table_near <- function(name, here) {
+  others <- setdiff(ls(here), name)
+  if (!length(others)) return(character())
+  others <- others[utils::adist(name, others)[1L, ] <= 2L]
+  for (other in others) {
+    if (is.data.frame(get(other, envir = here))) return(other)
+  }
+  character()
+}
+
 # Find every table a pipeline reads, and say so when one cannot be.
 #
 # A pipeline can name more than one table, which is what `join` brought. The
@@ -81,10 +98,12 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
       unread <- setdiff(names(tables), sources)
       stop(
         sprintf(
-          "the pipeline reads a table called `%s`, and there is no such table here.%s\n  Pass it by name: %s(pipeline, %s = your_data)",
+          "the pipeline reads a table called `%s`, and there is no such table here.%s%s\n  Pass it by name: %s(pipeline, %s = your_data)",
           source,
           if (length(unread)) sprintf(" It was given %s, which it does not read.",
                                       paste0("`", unread, "`", collapse = ", ")) else "",
+          if (!length(unread) && length(near <- god_table_near(source, here)))
+            sprintf(" Did you mean `%s`?", near) else "",
           called, source
         ),
         call. = FALSE
@@ -559,10 +578,12 @@ god_binary <- function() {
 # **An engine `GOD_CLI` names is used, and said once if it is another
 # version.** The install refuses one; at run time it is the reader's own
 # choice, so it is honored, and a reader who set it a release ago is told once
-# a session, not once a pipeline. Ruled 2026-10-28.
+# a session, not once a pipeline. Ruled 2026-10-28. **Once for each engine
+# named**, not once for the session: a reader who points it somewhere else
+# partway through is asked about the new one too.
 god_say_named_version <- function(named) {
-  if (isTRUE(.god$named_checked)) return(invisible(NULL))
-  .god$named_checked <- TRUE
+  if (named %in% .god$named_checked) return(invisible(NULL))
+  .god$named_checked <- c(.god$named_checked, named)
   said <- tryCatch(suppressWarnings(system2(named, "--version", stdout = TRUE, stderr = FALSE)),
                    error = function(e) character())
   version <- if (length(said) && startsWith(said[[1L]], "god-cli")) {

@@ -6,6 +6,24 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the third test round found
+
+- **A quantifier under `not` is pointed at the other one.** `not (any …)` was
+  told to ask it in a `keep` of its own, which cannot say a negation. It is now
+  told to turn it round: `every name … as not (…)`, and the other way for
+  `every`.
+- **A misspelled table is suggested from the reader's own scope.**
+  `run("salse then take 3")` with `sales` defined says "Did you mean
+  `sales`?", in R and Python alike.
+- **A table with a nameless column, or two columns of one name, is named in
+  the refusal**, so a reader passing several tables knows which to fix.
+- **A quoted table name is told the quotes are the trouble**:
+  `"sales" then take 1` says "Quotes are for text: `sales then take 10`".
+- **Every refusal in Python is shown as `god.GodError`**, the name a reader
+  imports. Most said `god.columns.GodError`.
+- **An engine named by `GOD_CLI` is checked once for each path**, so pointing
+  it at another engine partway through a session is said too.
+
 ### What the second test round found
 
 - **A quantifier beside `&` is refused in Python too.** Written without

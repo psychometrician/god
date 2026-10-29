@@ -333,6 +333,16 @@ fn a_table_named_in_parts_is_found() {
 ///
 /// The four positions that read a table accept one. Everywhere else the dot
 /// means what it always meant, which is nothing, and the grammar says so.
+/// A quoted table name is told the quotes are the trouble, and shown unquoted.
+#[test]
+fn a_quoted_table_name_says_quotes_are_for_text() {
+    let columns = Schema::new([("a", Type::Number)]);
+    let refused = compile(r#""sales" then take 1"#, &columns, "sql").err().expect("refused");
+    assert!(refused.message.contains("Quotes are for text: `sales then take 10`"), "{}", refused.message);
+    let refused = compile(r#""my sales" then take 1"#, &columns, "sql").err().expect("refused");
+    assert!(refused.message.contains("`sales then take 10`"), "{}", refused.message);
+}
+
 #[test]
 fn a_dot_outside_a_table_name_is_still_refused() {
     let columns = Schema::new([("a", Type::Number)]);
@@ -543,6 +553,31 @@ fn a_quantified_condition_expands_into_ordinary_ones() {
     assert!(printed.contains("[revenue] > 250"), "{printed}");
     assert!(printed.contains("[cost] > 250"), "{printed}");
     assert!(printed.contains(" or "), "any joins with or: {printed}");
+}
+
+/// A quantifier under `not` is pointed at the other quantifier, because the
+/// general advice, a `keep` of its own, cannot say a negation.
+#[test]
+fn a_quantifier_turned_around_names_the_other_one() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    for (written, other) in [("any", "every"), ("every", "any")] {
+        let refused = compile(
+            &format!(r#"sales then keep where not ({written} name is "revenue" as value > 100)"#),
+            &schema,
+            "sql",
+        )
+        .err()
+        .expect("a quantifier under not is refused");
+        assert!(
+            refused.message.contains(&format!("with `{other}` and the test turned")),
+            "{}",
+            refused.message
+        );
+    }
+    // And what it points at answers.
+    compile(r#"sales then keep where every name is "revenue" as not (value > 100)"#, &schema, "sql")
+        .expect("the turned-round sentence is legal");
 }
 
 #[test]
