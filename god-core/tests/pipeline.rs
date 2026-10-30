@@ -346,7 +346,10 @@ fn a_quoted_table_name_says_quotes_are_for_text() {
     assert!(refused.message.contains("`my_sales then take 1`"), "{}", refused.message);
     let refused = compile(r#""2024" then take 1"#, &columns, "sql").err().expect("refused");
     assert!(refused.message.contains("`table_2024 then take 1`"), "{}", refused.message);
-    for followed in ["my_sales then take 1", "table_2024 then take 1"] {
+    // A number unquoted is told the same, where it was given `take 10`.
+    let refused = compile("3 then take 1", &columns, "sql").err().expect("refused");
+    assert!(refused.message.ends_with("`table_3 then take 1`"), "{}", refused.message);
+    for followed in ["my_sales then take 1", "table_2024 then take 1", "table_3 then take 1"] {
         compile(followed, &columns, "sql").expect("the name it offers is a name");
     }
 }
@@ -614,24 +617,95 @@ fn a_quantifier_outside_a_keep_is_told_to_name_the_columns() {
     // them instead. Only a `keep` gets the `keep` advice, `not` or no `not`.
     let conn = sales();
     let schema = schema_of(&conn, "sales");
-    for (written, joiner) in [
-        (r#"sales then add [x] as when((any name is "revenue" as value > 100), 1, otherwise 0)"#, "or"),
-        (r#"sales then add [x] as not (every name is "revenue" as value > 100)"#, "and"),
+    // Written over the reader's own columns: the example was `[q1] > 3`, and
+    // copied it was refused for a `q1` the table never had.
+    for (written, joiner, each) in [
+        (
+            r#"sales then add [x] as when((any name is "revenue" or name is "cost" as value > 100), 1, otherwise 0)"#,
+            "or",
+            "[revenue] > 100 or [cost] > 100",
+        ),
+        (
+            r#"sales then add [x] as not (every name is "revenue" or name is "cost" as value > 100)"#,
+            "and",
+            "[revenue] > 100 and [cost] > 100",
+        ),
     ] {
         let refused = compile(written, &schema, "sql").err().expect("refused");
         assert!(refused.message.contains("only a `keep` can ask one"), "{}", refused.message);
-        assert!(refused.message.contains(&format!("join them with `{joiner}`")), "{}", refused.message);
+        assert!(
+            refused.message.ends_with(&format!("join them with `{joiner}`: `{each}`")),
+            "{}",
+            refused.message
+        );
     }
-    let refused = compile(
-        r#"sales then keep where (any name is "revenue" as value > 100) and [cost] > 1"#,
-        &schema,
-        "sql",
-    )
-    .err()
-    .expect("refused");
-    assert!(refused.message.contains("Ask it in a `keep` of its own"), "{}", refused.message);
-    compile("sales then add [x] as when([revenue] > 100, 1, otherwise 0)", &schema, "sql")
+    let refused = compile(r#"sales then add [x] as any name is "revenue" as value > 100"#, &schema, "sql")
+        .err()
+        .expect("refused");
+    assert!(refused.message.ends_with("name the column: `[revenue] > 100`"), "{}", refused.message);
+    compile("sales then add [x] as when([revenue] > 100 or [cost] > 100, 1, otherwise 0)", &schema, "sql")
         .expect("the condition written out is legal");
+}
+
+#[test]
+fn a_quantifier_in_a_keep_is_told_the_fix_that_asks_the_same_question() {
+    // Beside `or`, two `keep`s asked both questions where the reader asked
+    // either, and answered with 6 rows of 7.
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    for (written, told, followed) in [
+        (
+            r#"sales then keep where (any name is "revenue" or name is "cost" as value > 100) and [cost] > 1"#,
+            "Ask it in a `keep` of its own",
+            r#"sales then keep where any name is "revenue" or name is "cost" as value > 100 then keep where [cost] > 1"#,
+        ),
+        (
+            r#"sales then keep where (any name is "revenue" or name is "cost" as value > 100) or [cost] > 1"#,
+            "Beside `or`",
+            "sales then keep where [revenue] > 100 or [cost] > 100 or [cost] > 1",
+        ),
+        (
+            r#"sales then keep where not (any name is "revenue" or name is "cost" as value > 100) and [cost] > 1"#,
+            "Say it the other way round",
+            r#"sales then keep where every name is "revenue" or name is "cost" as not (value > 100) then keep where [cost] > 1"#,
+        ),
+        (
+            r#"sales then keep where not ((any name is "revenue" as value > 100) and [cost] > 1)"#,
+            "Under `not`",
+            "sales then keep where not ([revenue] > 100 and [cost] > 1)",
+        ),
+    ] {
+        let refused = compile(written, &schema, "sql").err().expect("refused");
+        assert!(refused.message.contains(told), "{}", refused.message);
+        let example = followed.strip_prefix("sales ").expect("a sentence");
+        assert!(refused.message.ends_with(&format!("`{example}`")), "{}", refused.message);
+        compile(followed, &schema, "sql").expect("the advice, followed, is legal");
+    }
+}
+
+#[test]
+fn names_that_differ_only_in_case_are_refused() {
+    // DuckDB took `[Revenue]` for `[revenue]`, so `pick [Revenue]` answered
+    // with the original column and said nothing.
+    let schema = Schema::new([("region", Type::Text), ("revenue", Type::Number)]);
+    let refused = compile("s then add [Revenue] as [revenue] * 2 then pick [Revenue]", &schema, "sql")
+        .err()
+        .expect("refused");
+    assert!(refused.message.contains("`[Revenue]` differs from `[revenue]` only in case"), "{}", refused.message);
+    assert!(refused.message.contains("or write `[revenue]` to replace that column"), "{}", refused.message);
+    let refused = compile("s then summarize [N] as row_count(), [n] as row_count()", &schema, "sql")
+        .err()
+        .expect("refused");
+    assert!(refused.message.contains("Give one of them a name of its own"), "{}", refused.message);
+    // A rename has nothing to replace, so it is told only the name.
+    let refused = compile("s then rename [Revenue] as [region]", &schema, "sql").err().expect("refused");
+    assert!(refused.message.ends_with("Give `[Revenue]` a name of its own"), "{}", refused.message);
+    compile("s then add [revenue] as [revenue] * 2", &schema, "sql").expect("replacing it is legal");
+
+    let both = Schema::new([("X", Type::Number), ("x", Type::Number)]);
+    let refused = compile("t then pick [x]", &both, "sql").err().expect("refused");
+    assert!(refused.message.contains("the table `t` has `[X]` and `[x]`"), "{}", refused.message);
+    assert!(refused.message.ends_with("Rename one before the table is passed in"), "{}", refused.message);
 }
 
 #[test]

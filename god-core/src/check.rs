@@ -203,6 +203,18 @@ pub fn check_tables(
     others.tables.push((plan.source.clone(), input.clone()));
     let others = &others;
 
+    if let Some((first, second)) = case_twins(&input.names()) {
+        return Err(Diagnostic::illegal(
+            format!(
+                "the table `{}` has `[{}]` and `[{}]`, names that differ only in case. {CASE_BLIND}, so the query would take the two for one. Rename one before the table is passed in",
+                plan.source,
+                crate::parse::piece(&first),
+                crate::parse::piece(&second)
+            ),
+            plan.source_span,
+        ));
+    }
+
     let mut resolved = plan.clone();
     let mut schema = input.clone();
     let mut entering = Vec::with_capacity(plan.steps.len());
@@ -305,6 +317,9 @@ pub fn check_tables(
             }
         }
         schema = check_step(step, &schema, others, &mut assumptions)?;
+        if let Some((first, second)) = case_twins(&schema.names()) {
+            return Err(case_twins_made(step, &first, &second, entering.last().expect("pushed above")));
+        }
         matched = match step {
             Step::Join { .. } => true,
             Step::Sort { .. }
@@ -331,6 +346,62 @@ pub fn check_tables(
     }
 
     Ok(Checked { plan: resolved, schema, entering, assumptions })
+}
+
+/// Why two names that differ only in case cannot both be columns.
+const CASE_BLIND: &str = "DuckDB and Spark read a name without regard to case";
+
+/// The first two names that differ only in case, in the order they come.
+///
+/// **The grammar's names are exact and the engines' are not.** `[Revenue]`
+/// beside `[revenue]` was two columns to the checker and one to DuckDB, which
+/// took the first of them wherever either was named: `add [Revenue] as
+/// [revenue] * 2 then pick [Revenue]` answered with the original column and
+/// said nothing. Refusing the pair is the one rule both engines and every
+/// printed language can keep.
+fn case_twins(names: &[String]) -> Option<(String, String)> {
+    for (at, name) in names.iter().enumerate() {
+        let folded = name.to_lowercase();
+        if let Some(twin) = names[at + 1..].iter().find(|n| n.to_lowercase() == folded) {
+            return Some((name.clone(), twin.clone()));
+        }
+    }
+    None
+}
+
+/// The refusal for a step that left two names differing only in case, said
+/// as the fix that step can take.
+fn case_twins_made(step: &Step, first: &str, second: &str, before: &Schema) -> Diagnostic {
+    let had = |n: &str| before.get(n).is_some();
+    let (first_piece, second_piece) = (crate::parse::piece(first), crate::parse::piece(second));
+    let message = match step {
+        Step::Join { other, .. } if !had(first) && !had(second) => format!(
+            "`{}` has `[{first_piece}]` and `[{second_piece}]`, names that differ only in case. {CASE_BLIND}, so the query would take the two for one. Rename one before `{}` is passed in",
+            other.text, other.text
+        ),
+        Step::Join { other, .. } => {
+            let (mine, theirs) = if had(first) { (first_piece, second_piece) } else { (second_piece, first_piece) };
+            format!(
+                "this table's `[{mine}]` and `[{theirs}]` in `{}` differ only in case. {CASE_BLIND}, so the joined table would hold two columns of one name. Rename this table's before the join: `then rename [your_{mine}] as [{mine}] then join {} ...`",
+                other.text, other.text
+            )
+        }
+        _ if !had(first) && !had(second) => format!(
+            "`[{first_piece}]` and `[{second_piece}]` differ only in case. {CASE_BLIND}, so a table cannot hold both. Give one of them a name of its own"
+        ),
+        _ => {
+            let (old, new) = if had(first) { (first_piece, second_piece) } else { (second_piece, first_piece) };
+            let replace = if matches!(step, Step::Add { .. }) {
+                format!(", or write `[{old}]` to replace that column")
+            } else {
+                String::new()
+            };
+            format!(
+                "`[{new}]` differs from `[{old}]` only in case. {CASE_BLIND}, so a table cannot hold both. Give `[{new}]` a name of its own{replace}"
+            )
+        }
+    };
+    Diagnostic::illegal(message, step.span())
 }
 
 /// Turn `add where name starts "q" as value * 2` into one value per column.
@@ -390,43 +461,227 @@ fn expand_across(step: &mut Step, schema: &Schema) -> Result<(), Diagnostic> {
 /// an `add` is marking rows: told to keep instead, the reader lost the rows
 /// they meant to mark. Outside a `keep` the general refusal in `check_expr`
 /// speaks.
-fn quantifier_in_keep(condition: &Expr) -> Option<Diagnostic> {
-    let mut turned: Vec<Span> = Vec::new();
-    let mut found: Option<Diagnostic> = None;
-    condition.walk(&mut |e| {
-        if found.is_some() {
-            return;
-        }
-        match e {
-            // **A quantifier turned around is the other quantifier with its
-            // test turned**, and that is the one direction that helps: "a
-            // `keep` of its own" fits `and` and `or`, and no sequence of
-            // `keep`s can say a `not`.
-            Expr::Not { inner, span } => {
-                if let Expr::Quantified { every, span: inside, .. } = &**inner {
-                    turned.push(*inside);
-                    let (this, other) = if *every { ("every", "any") } else { ("any", "every") };
-                    found = Some(Diagnostic::illegal(
-                        format!(
-                            "`not` cannot turn `{this}` around, because `{this}` is the whole question a `keep` asks. Say it the other way round, with `{other}` and the test turned: `then keep where {other} name starts \"q\" as not (value > 3)`"
-                        ),
-                        *span,
-                    ));
-                }
-            }
-            Expr::Quantified { every, span, .. } if !turned.contains(span) => {
-                let this = if *every { "every" } else { "any" };
-                found = Some(Diagnostic::illegal(
+///
+/// **And only where nothing but `and` stands between it and the `keep`.** Two
+/// `keep`s ask both questions, which is what `and` asks. Beside `or` they
+/// asked both where the reader asked either, and answered with 6 rows of 7;
+/// there, and under a `not` of more than the quantifier, the advice is the
+/// quantifier written out over the reader's own columns.
+fn quantifier_in_keep(condition: &Expr, schema: &Schema) -> Option<Diagnostic> {
+    if let Some(seat) = seat_of_quantifier(condition, false, false) {
+        let Expr::Quantified { every, selector, test, span } = seat.quantifier else {
+            unreachable!("a seat is found only at a quantifier")
+        };
+        let this = if *every { "every" } else { "any" };
+        let other = if *every { "any" } else { "every" };
+        if !seat.beside_or && !seat.under_not {
+            // A quantifier turned around is the other quantifier with its
+            // test turned, and that is the one direction that helps: no
+            // sequence of `keep`s can say a `not`.
+            if let Some(not) = seat.not {
+                let turned = format!("{other} {} as not ({})", written(selector), written(test));
+                let example = match without(condition, not) {
+                    Some(rest) => format!("then keep where {turned} then keep where {}", written(&rest)),
+                    None => format!("then keep where {turned}"),
+                };
+                return Some(Diagnostic::illegal(
                     format!(
-                        "`{this}` asks a question of many columns, so it is the whole question a `keep` asks and cannot stand here. Ask it in a `keep` of its own, and anything else in the next: `then keep where {this} name starts \"q\" as value > 3 then keep where ...`"
+                        "`not` cannot turn `{this}` around, because `{this}` is the whole question a `keep` asks. Say it the other way round, with `{other}` and the test turned: `{example}`"
+                    ),
+                    not,
+                ));
+            }
+            if let Some(rest) = without(condition, *span) {
+                return Some(Diagnostic::illegal(
+                    format!(
+                        "`{this}` asks a question of many columns, so it is the whole question a `keep` asks and cannot stand here. Ask it in a `keep` of its own, and the rest in the next: `then keep where {} then keep where {}`",
+                        written(seat.quantifier),
+                        written(&rest)
                     ),
                     *span,
                 ));
             }
+        }
+        let joiner = if *every { "and" } else { "or" };
+        let why = if seat.beside_or {
+            "Beside `or`, a `keep` of its own would ask both questions where this asks either"
+        } else {
+            "Under `not`, no `keep` of its own can say it"
+        };
+        let fix = match spelled_out(seat.quantifier, schema) {
+            Some((each, n)) if n <= SPELL_OUT_AT_MOST => format!(
+                "so write out the columns it asks of: `then keep where {}`",
+                written(&replaced(condition, *span, &each))
+            ),
+            Some((each, n)) => format!(
+                "so write out each of the {n} columns it asks of and join them with `{joiner}`: `{} {joiner} ...`",
+                written(&each)
+            ),
+            None => format!("so name the columns it asks of and join them with `{joiner}`"),
+        };
+        return Some(Diagnostic::illegal(
+            format!("`{this}` asks a question of many columns, so it is the whole question a `keep` asks and cannot stand here. {why}, {fix}"),
+            seat.not.unwrap_or(*span),
+        ));
+    }
+    // A quantifier inside something other than `and`, `or` and `not`, such
+    // as a `when` in the condition, is the general refusal's.
+    None
+}
+
+/// Where the first quantifier in a `keep`'s condition sits, reached through
+/// `and`, `or` and `not` only.
+struct Seat<'a> {
+    quantifier: &'a Expr,
+    /// The `not` directly around it, if one is.
+    not: Option<Span>,
+    beside_or: bool,
+    /// Under a `not` of more than the quantifier.
+    under_not: bool,
+}
+
+fn seat_of_quantifier(e: &Expr, beside_or: bool, under_not: bool) -> Option<Seat<'_>> {
+    match e {
+        Expr::Quantified { .. } => Some(Seat { quantifier: e, not: None, beside_or, under_not }),
+        Expr::Not { inner, span } => match &**inner {
+            Expr::Quantified { .. } => {
+                Some(Seat { quantifier: inner, not: Some(*span), beside_or, under_not })
+            }
+            _ => seat_of_quantifier(inner, beside_or, true),
+        },
+        Expr::Logic { op, left, right, .. } => {
+            let or = beside_or || *op == Logic::Or;
+            seat_of_quantifier(left, or, under_not).or_else(|| seat_of_quantifier(right, or, under_not))
+        }
+        _ => None,
+    }
+}
+
+/// A condition joined by `and`, without the part at `target`. `None` when the
+/// target is the whole of it.
+fn without(e: &Expr, target: Span) -> Option<Expr> {
+    if e.span() == target {
+        return None;
+    }
+    match e {
+        Expr::Logic { op: Logic::And, left, right, span } => {
+            match (without(left, target), without(right, target)) {
+                (None, rest) | (rest, None) => rest,
+                (Some(left), Some(right)) => Some(Expr::Logic {
+                    op: Logic::And,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                    span: *span,
+                }),
+            }
+        }
+        other => Some(other.clone()),
+    }
+}
+
+/// A condition with the part at `target` replaced, through `and`, `or` and
+/// `not`, which is everywhere `seat_of_quantifier` looks.
+fn replaced(e: &Expr, target: Span, with: &Expr) -> Expr {
+    if e.span() == target {
+        return with.clone();
+    }
+    match e {
+        Expr::Logic { op, left, right, span } => Expr::Logic {
+            op: *op,
+            left: Box::new(replaced(left, target, with)),
+            right: Box::new(replaced(right, target, with)),
+            span: *span,
+        },
+        Expr::Not { inner, span } => Expr::Not { inner: Box::new(replaced(inner, target, with)), span: *span },
+        other => other.clone(),
+    }
+}
+
+/// How many columns a quantifier's advice writes out in full. Past this the
+/// sentence is too long to copy, and the advice shows the pattern instead.
+const SPELL_OUT_AT_MOST: usize = 4;
+
+/// A quantifier asked of each column it matches and joined, with how many
+/// those are, for advice. `None` when it matches none.
+fn spelled_out(quantifier: &Expr, schema: &Schema) -> Option<(Expr, usize)> {
+    let Expr::Quantified { every, selector, test, span } = quantifier else {
+        return None;
+    };
+    let chosen = columns_matching(selector, schema).ok()?;
+    let n = chosen.len();
+    let shown: Vec<String> = if n <= SPELL_OUT_AT_MOST { chosen } else { chosen.into_iter().take(2).collect() };
+    (n > 0).then(|| (ask_each(*every, shown, test, *span), n))
+}
+
+/// The test asked of each column in turn, joined by `or`, or by `and` for
+/// `every`.
+fn ask_each(every: bool, chosen: Vec<String>, test: &Expr, span: Span) -> Expr {
+    let joiner = if every { Logic::And } else { Logic::Or };
+    let mut built: Option<Expr> = None;
+    for column in chosen {
+        let name = Name { text: column, span };
+        let one = substitute_value(test, &name);
+        built = Some(match built {
+            None => one,
+            Some(so_far) => Expr::Logic {
+                op: joiner,
+                left: Box::new(so_far),
+                right: Box::new(one),
+                span,
+            },
+        });
+    }
+    built.expect("asked of at least one column")
+}
+
+/// An expression as a reader would write it, for a refusal to hand back.
+///
+/// **The text-form backend brackets every part**, which is right for a
+/// sentence a machine reads back and heavy in one a reader copies:
+/// `(([revenue] > 100) or ([cost] > 100))`. This brackets only where the
+/// grammar needs it, between `and` and `or`.
+fn written(e: &Expr) -> String {
+    match e {
+        Expr::Logic { op, left, right, .. } => {
+            let word = if *op == Logic::And { "and" } else { "or" };
+            let side = |s: &Expr| match s {
+                Expr::Logic { op: inner, .. } if inner != op => format!("({})", written(s)),
+                Expr::Quantified { .. } => format!("({})", written(s)),
+                _ => written(s),
+            };
+            format!("{} {word} {}", side(left), side(right))
+        }
+        Expr::Not { inner, .. } => format!("not ({})", written(inner)),
+        Expr::Quantified { every, selector, test, .. } => format!(
+            "{} {} as {}",
+            if *every { "every" } else { "any" },
+            written(selector),
+            written(test)
+        ),
+        other => unbracketed(crate::backend::god::expr(other)),
+    }
+}
+
+/// `text` without the one pair of brackets around all of it, if it has one.
+fn unbracketed(text: String) -> String {
+    if !text.starts_with('(') {
+        return text;
+    }
+    let (mut depth, mut quoted) = (0usize, false);
+    for (at, c) in text.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => {
+                depth -= 1;
+                if depth == 0 && at + 1 < text.len() {
+                    return text;
+                }
+            }
             _ => {}
         }
-    });
-    found
+    }
+    text[1..text.len() - 1].to_string()
 }
 
 fn expand_quantified(condition: &mut Expr, schema: &Schema) -> Result<(), Diagnostic> {
@@ -447,23 +702,7 @@ fn expand_quantified(condition: &mut Expr, schema: &Schema) -> Result<(), Diagno
             span,
         ));
     }
-
-    let joiner = if every { Logic::And } else { Logic::Or };
-    let mut built: Option<Expr> = None;
-    for column in chosen {
-        let name = Name { text: column, span };
-        let one = substitute_value(&test, &name);
-        built = Some(match built {
-            None => one,
-            Some(so_far) => Expr::Logic {
-                op: joiner,
-                left: Box::new(so_far),
-                right: Box::new(one),
-                span,
-            },
-        });
-    }
-    *condition = built.expect("the empty case was refused above");
+    *condition = ask_each(every, chosen, &test, span);
     Ok(())
 }
 
@@ -785,7 +1024,7 @@ fn check_step(
                 return Ok(schema.clone());
             }
 
-            if let Some(refusal) = quantifier_in_keep(condition) {
+            if let Some(refusal) = quantifier_in_keep(condition, schema) {
                 return Err(refusal);
             }
             let kind = check_expr(condition, schema)?;
@@ -1013,10 +1252,29 @@ fn check_step(
                 if !only_there.is_empty() {
                     said.push(format!("`{}` has {} and this table does not", other.text, list(&only_there)));
                 }
+                // **The fix this sentence can make is on this table's side**:
+                // drop what only it has, and add, as missing, what only the
+                // other has. "Drop it with `pick`" offered the second half as
+                // a drop, which only the other table could make.
+                let mut steps = Vec::new();
+                if !only_here.is_empty() {
+                    let pieces: Vec<String> = only_here.iter().map(|c| crate::parse::piece(c)).collect();
+                    steps.push(format!("then pick all_but [{}]", pieces.join(", ")));
+                }
+                if !only_there.is_empty() {
+                    let adds: Vec<String> = only_there
+                        .iter()
+                        .map(|c| format!("[{}] as missing", crate::parse::piece(c)))
+                        .collect();
+                    steps.push(format!("then add {}", adds.join(", ")));
+                }
                 return Err(Diagnostic::illegal(
                     format!(
-                        "`add_rows` needs both tables to have the same columns: {}. Add what is missing, or drop it with `pick`",
-                        said.join(", and ")
+                        "`add_rows` needs both tables to have the same columns: {}. To make this table match, before the rows are added: `{} then add_rows {}`. A sentence changes only its own table, so to change `{}` instead, change it before it is passed in",
+                        said.join(", and "),
+                        steps.join(" "),
+                        other.text,
+                        other.text
                     ),
                     *span,
                 ));
@@ -1030,21 +1288,46 @@ fn check_step(
                     // changes only its own table: dropping the column here
                     // left `more` with one this table lacked, and the next
                     // refusal sent the reader back to this one.
-                    let convert = match theirs {
-                        Type::Number => Some("to_number"),
-                        Type::Text => Some("to_text"),
-                        Type::Date | Type::Timestamp => Some("to_date"),
-                        Type::Truth | Type::Unknown => None,
+                    //
+                    // **Offered only where it can work.** Any column becomes
+                    // text, and a yes or no a number. Text becomes a number or
+                    // a date only when that is how it is written, and `to_number`
+                    // on a column of names was refused by DuckDB, so that case
+                    // says so. A number never becomes a date, nor a date a
+                    // number, and `to_date` makes a date, which agrees with a
+                    // date and a time.
+                    let convert = match (*kind, theirs) {
+                        (_, Type::Text) => Some(("to_text", "text", None)),
+                        (Type::Truth, Type::Number) => Some(("to_number", "a number", None)),
+                        (Type::Text, Type::Number) => Some(("to_number", "a number", Some("numbers"))),
+                        (Type::Text, Type::Date | Type::Timestamp) => Some(("to_date", "a date", Some("dates"))),
+                        _ => None,
                     };
                     let fix = match convert {
-                        Some(convert) => format!(
-                            "Make this table's `[{name}]` {} too, before the rows are added: `then add [{name}] as {convert}([{name}]) then add_rows {}`. A sentence changes only its own table, so to change `{}` instead, change it before it is passed in",
+                        Some((convert, made, written)) => {
+                            let sentence = format!(
+                                "Make this table's `[{name}]` {made} too, before the rows are added: `then add [{name}] as {convert}([{name}]) then add_rows {}`",
+                                other.text
+                            );
+                            match written {
+                                None => format!(
+                                    "{sentence}. A sentence changes only its own table, so to change `{}` instead, change it before it is passed in",
+                                    other.text
+                                ),
+                                Some(written) => format!(
+                                    "{sentence}. That reads text written as {written}. For any other text, or to change `{}` instead, change it before it is passed in, because a sentence changes only its own table",
+                                    other.text
+                                ),
+                            }
+                        }
+                        None if matches!(theirs, Type::Truth | Type::Unknown) => format!(
+                            "No word makes a column {}, and a sentence changes only its own table, so change `[{name}]` in `{}` before it is passed in",
                             theirs.name(),
-                            other.text,
                             other.text
                         ),
                         None => format!(
-                            "No word makes a column {}, and a sentence changes only its own table, so change `[{name}]` in `{}` before it is passed in",
+                            "No word makes {} into {}, and a sentence changes only its own table, so change `[{name}]` in `{}` before it is passed in",
+                            kind.name(),
                             theirs.name(),
                             other.text
                         ),
@@ -2031,9 +2314,23 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         // the condition written out, which a `keep` would only filter by.
         Expr::Quantified { every, span, .. } => {
             let (this, joiner) = if *every { ("every", "and") } else { ("any", "or") };
+            // **Written over the reader's own columns**, which the engine
+            // knows: the example was `[q1] > 3 or [q2] > 3`, and copied it was
+            // refused for a `q1` the table never had.
+            let fix = match spelled_out(expr, schema) {
+                Some((each, 1)) => format!("name the column: `{}`", written(&each)),
+                Some((each, n)) if n <= SPELL_OUT_AT_MOST => {
+                    format!("name the columns and join them with `{joiner}`: `{}`", written(&each))
+                }
+                Some((each, n)) => format!(
+                    "name each of the {n} columns and join them with `{joiner}`: `{} {joiner} ...`",
+                    written(&each)
+                ),
+                None => format!("name the columns and join them with `{joiner}`: `[q1] > 3 {joiner} [q2] > 3`"),
+            };
             Err(Diagnostic::illegal(
                 format!(
-                    "`{this}` asks a question of many columns, and only a `keep` can ask one: it keeps the rows that answer. To ask it of each row here, name the columns and join them with `{joiner}`: `[q1] > 3 {joiner} [q2] > 3`"
+                    "`{this}` asks a question of many columns, and only a `keep` can ask one: it keeps the rows that answer. To ask it of each row here, {fix}"
                 ),
                 *span,
             ))

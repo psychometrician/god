@@ -265,7 +265,7 @@ check_error("and a name that cannot be written plainly is given one that can",
             "Pass the table under a name that is, and write that: `sales_data then take 1`")
 check_error("a quantifier outside a keep is told to name the columns, not to keep",
             collect(sales |> add(x = when(where_any(name == "revenue", value > 100), 1, otherwise = 0))),
-            "To ask it of each row here, name the columns and join them with `or`")
+            "To ask it of each row here, name the column: `[revenue] > 100`")
 check_error("a quantifier under ! is pointed at the other quantifier",
             collect(sales |> keep(!where_any(startsWith(name, "r"), value > 1))),
             "Say it the other way round, with `every` and the test turned")
@@ -352,6 +352,28 @@ rm(god_scope_sales, envir = globalenv())
 check_error("but stops at the top, so a function in a package is not a table",
             run("df then take 1"),
             "there is no such table here.")
+# Round 5: a function's argument called `sales` hides the table at the top,
+# and the vector was called "the table `sales`" with "no columns".
+assign("god_scope_sales", sales, envir = globalenv())
+check_error("the nearest name is the one read, and a vector there is not a table",
+            (function(god_scope_sales) run("god_scope_sales then take 3"))(c(1, 2, 3)),
+            "and the `god_scope_sales` nearest it is not a table.")
+check("so a name a vector hides is not suggested",
+      grepl("Did you mean", tryCatch((function(god_scope_sales) run("god_scope_sale then take 3"))(1),
+                                     error = conditionMessage)), FALSE)
+rm(god_scope_sales, envir = globalenv())
+
+# Round 5: two names that differ only in case were two columns to the grammar
+# and one to DuckDB, so `pick [Revenue]` answered with `revenue`.
+check_error("a column named like another but for case is refused",
+            run("sales then add [Revenue] as [revenue] * 2 then pick [Revenue]"),
+            "`[Revenue]` differs from `[revenue]` only in case.")
+check_error("in R's own spelling too",
+            sales |> add(Revenue = revenue * 2) |> collect(),
+            "`[Revenue]` differs from `[revenue]` only in case.")
+check_error("and a table holding two such names is refused in god's words, not DuckDB's",
+            run("cased then take 1", cased = data.frame(X = 1:2, x = 3:4)),
+            "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -1632,6 +1654,9 @@ local({
         names(god_table("indexed")), c("column0", "a"))
   check("and a name written twice is given _1 the second time",
         names(god_table("twice")), c("x", "y", "x_1"))
+  writeLines(c("Id,ID", "1,2"), file.path(dirname(dirname(nest)), "data", "cased.csv"))
+  check("and so is one that differs from an earlier name only in case",
+        names(god_table("cased")), c("Id", "ID_1"))
 
   # **`text` keeps a column as text, and is held to the file.** A CSV records
   # what a value is and never what kind of thing it is, so `01` reads as 1

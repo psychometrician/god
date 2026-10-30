@@ -381,3 +381,35 @@ spell: making one name twice in a single step. It is refused just as
 directly, because a column silently thrown away is work silently thrown
 away. If you remember that a step is one step, you will never meet either
 message again.
+
+The third refusal is about the name. `Revenue` and `revenue` are two names to
+the grammar and one to DuckDB and Spark, which read a name without regard to
+case. A table holding both would answer with whichever column the engine found
+first, and say nothing. So a new column whose name differs from an existing
+one only in case is refused:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> add(Revenue = revenue * 2) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> add(Revenue = col.revenue * 2))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The message gives both ways out: a name of its own, or the existing name,
+written as the table writes it, to replace that column. A table that arrives
+already holding two such names is refused before any step runs, and there the
+fix is outside the pipeline: rename one before the table is passed in.

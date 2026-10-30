@@ -382,7 +382,10 @@ fn add_rows_needs_both_tables_to_have_the_same_columns() {
     // and then it hands back a half-empty column and says nothing.
     let message = refusal("sales then add_rows products");
     assert!(message.contains("the same columns"), "{message}");
-    assert!(message.contains("`pick`"), "the message says what to do: {message}");
+    assert!(
+        message.contains("`then pick all_but [revenue] then add [name] as missing then add_rows products`"),
+        "the message says what to do: {message}"
+    );
 }
 
 #[test]
@@ -1022,6 +1025,38 @@ fn a_clash_is_told_both_fixes_and_each_answers_before_the_join() {
     assert_eq!(names, ["id", "your_revenue", "revenue"], "renamed, both arrive");
     let (names, _) = run(&conn, "sales then pick all_but [revenue] then join more_sales by [id]");
     assert_eq!(names, ["id", "revenue"], "dropped, the other table's arrives");
+}
+
+#[test]
+fn add_rows_of_other_columns_is_told_the_fix_on_this_side() {
+    // "Drop it with `pick`" offered a drop only the other table could make.
+    let conn = tables();
+    for (text, fix) in [
+        (r#"sales then add [note] as "x""#, "then pick all_but [note]"),
+        ("sales then pick [id]", "then add [revenue] as missing"),
+    ] {
+        let message = refusal(&format!("{text} then add_rows more_sales"));
+        assert!(message.contains(&format!("`{fix} then add_rows more_sales`")), "{message}");
+        assert!(message.contains("to change `more_sales` instead, change it before it is passed in"), "{message}");
+        let (_, rows) = run(&conn, &format!("{text} {fix} then add_rows more_sales"));
+        assert_eq!(rows.len(), 6, "followed, every row of both tables");
+    }
+    // `to_number` reads only text written as numbers, and says so.
+    let message = refusal(r#"sales then add [revenue] as "many" then add_rows more_sales"#);
+    assert!(message.contains("That reads text written as numbers. For any other text"), "{message}");
+}
+
+#[test]
+fn a_join_bringing_a_name_that_differs_only_in_case_is_refused() {
+    // Not a clash to the grammar, whose names are exact, and one name to
+    // DuckDB, which would have held two columns it could not tell apart.
+    let text = "sales then rename [Revenue] as [revenue]";
+    let message = refusal(&format!("{text} then join more_sales by [id]"));
+    assert!(message.contains("this table's `[Revenue]` and `[revenue]` in `more_sales` differ only in case"), "{message}");
+    assert!(message.contains("`then rename [your_Revenue] as [Revenue] then join more_sales ...`"), "{message}");
+    let conn = tables();
+    let (names, _) = run(&conn, &format!("{text} then rename [your_Revenue] as [Revenue] then join more_sales by [id]"));
+    assert_eq!(names, ["id", "your_Revenue", "revenue"], "followed, both arrive");
 }
 
 #[test]

@@ -99,6 +99,15 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
         if source in tables:
             continue
         found = _look_up(source, caller)
+        # **The nearest `sales` is the one read, table or not**, as Python
+        # itself resolves a name: a function's argument called `sales` hides
+        # the table among the globals. It is refused for what it is. Taken for
+        # a table, a list raised Python's own `AttributeError` from five frames.
+        if found is not None and not _is_table(found):
+            raise GodError(
+                f"the pipeline reads a table called `{source}`, and the `{source}` "
+                f"nearest it is not a table.\n  Pass the table by name: {called}(pipeline, {source}=your_data)"
+            )
         if found is None:
             found = _in_catalog(source)
         if found is not None:
@@ -790,8 +799,14 @@ def _table_near(name: str, caller) -> str:
     """
     if caller is None:
         return ""
-    for scope in (caller.f_locals, caller.f_globals):
+    # **Only a name that leads to a table is offered**, and a global a local
+    # of the same name hides leads to the local: suggesting it sent the reader
+    # to a list.
+    hidden = caller.f_locals
+    for scope in (hidden, caller.f_globals):
         for other, value in list(scope.items()):
+            if scope is not hidden and other in hidden:
+                continue
             if other != name and not other.startswith("_") and _near(other, name) and _is_table(value):
                 return other
     return ""

@@ -672,6 +672,22 @@ impl<'a> Parser<'a> {
 
     // -- the pipeline ------------------------------------------------------
 
+    /// The reader's sentence with the head at `span` written as a name a
+    /// table can have, on one line, for a refusal to hand back.
+    fn head_rewritten(&self, span: Span, name: &str) -> String {
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let mut bare: String = name.chars().map(|c| if word(c) { c } else { '_' }).collect();
+        if bare.starts_with(|c: char| c.is_ascii_digit()) {
+            bare.insert_str(0, "table_");
+        }
+        if bare.is_empty() {
+            bare.push_str("sales");
+        }
+        let end = span.start + span.len;
+        let written = format!("{}{bare}{}", &self.source[..span.start], &self.source[end..]);
+        written.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
+    }
+
     fn plan(&mut self) -> Result<Plan, Diagnostic> {
         let (source, source_span) = match self.next() {
             Some(Token { tok: Tok::Word(w), span }) if w != FLOW_WORD => {
@@ -693,16 +709,7 @@ impl<'a> Parser<'a> {
             Some(Token { tok: Tok::Text(name), span }) => {
                 let word = |c: char| c.is_alphanumeric() || c == '_';
                 let plain = name.chars().all(word) && name.chars().next().is_some_and(|c| !c.is_ascii_digit());
-                let mut bare: String = name.chars().map(|c| if word(c) { c } else { '_' }).collect();
-                if bare.starts_with(|c: char| c.is_ascii_digit()) {
-                    bare.insert_str(0, "table_");
-                }
-                if bare.is_empty() {
-                    bare.push_str("sales");
-                }
-                let end = span.start + span.len;
-                let written = format!("{}{bare}{}", &self.source[..span.start], &self.source[end..]);
-                let written = written.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+                let written = self.head_rewritten(span, &name);
                 let message = if name.is_empty() {
                     format!("a pipeline starts with the name of a table, written plainly, and these quotes hold none: `{written}`")
                 } else if plain {
@@ -711,6 +718,17 @@ impl<'a> Parser<'a> {
                     format!("a pipeline starts with the name of a table, written plainly, and `{name}` cannot be: a table's name is letters, digits and `_`, and does not start with a digit. Pass the table under a name that is, and write that: `{written}`")
                 };
                 return Err(Diagnostic::illegal(message, span));
+            }
+            // A number is told the same as a quoted name that starts with a
+            // digit, with the reader's own sentence: `3 then take 1` was given
+            // a fixed `sales then take 10`.
+            Some(Token { tok: Tok::Whole(_) | Tok::Decimal(_), span }) => {
+                let number = self.source[span.start..span.start + span.len].to_string();
+                let written = self.head_rewritten(span, &number);
+                return Err(Diagnostic::illegal(
+                    format!("a pipeline starts with the name of a table, and `{number}` cannot be one: a table's name is letters, digits and `_`, and does not start with a digit. Pass the table under a name that is, and write that: `{written}`"),
+                    span,
+                ));
             }
             Some(Token { span, .. }) => {
                 return Err(Diagnostic::illegal(

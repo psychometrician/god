@@ -183,9 +183,12 @@ def god_table(name, text=()):
     The file is read the same way in Python and in R, so one file is one table
     in either: a column name is kept exactly as the header writes it, unless it
     cannot be. A blank one is named by its place, counted from zero, so the
-    blank first header pandas writes for an index arrives as ``column0``, and a
-    name written twice arrives the second time as ``x_1``. An empty
-    field and ``NA`` are missing, a date stays the text it was written as until
+    blank first header pandas writes for an index arrives as ``column0``. A name
+    written twice, such as ``x``, arrives the second time as ``x_1``, and so does
+    a name that differs from an earlier one only in case: ``Id,ID`` arrives as
+    ``Id`` and ``ID_1``, because DuckDB and Spark read a name without regard to
+    case. A name made this way that is already taken gains another ``_1``. An
+    empty field and ``NA`` are missing, a date stays the text it was written as until
     ``to_date`` reads it, and a row with the wrong number of fields is refused
     rather than guessed at.
 

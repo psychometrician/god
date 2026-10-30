@@ -6,6 +6,39 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the fifth test round found
+
+- **Two column names that differ only in case are refused.** `Revenue` and
+  `revenue` were two columns to the grammar and one to DuckDB and Spark, so
+  `add [Revenue] as [revenue] * 2 then pick [Revenue]` answered with the
+  original `revenue` and said nothing. A step that would make such a pair is
+  refused, and so is a table that arrives holding one, in god's words in both
+  languages; R's half used to refuse it in DuckDB's. The chapter on `add`
+  shows the refusal.
+- **A name that is not a table, nearer than the table, is refused for what
+  it is.** With an argument called `sales`, `run("sales then take 3")` in a
+  function called the argument "the table `sales`" with "no columns" in R,
+  and raised Python's own `AttributeError`. Both now say the nearest `sales`
+  is not a table, and "Did you mean" offers only a name that leads to one.
+- **A refusal's advice fits where it is shown.**
+  - `any` or `every` in a `keep` beside `or`, or under a `not` of more than
+    itself, is told to write out the columns it asks of, in the reader's
+    whole condition. It was told to ask it in a `keep` of its own, which
+    asks both questions where the reader asked either.
+  - Every quantifier's advice is written over the reader's own columns and
+    sentence. The examples used a `[q1]` the table did not have.
+  - `add_rows` of a text column into a number says that `to_number` reads
+    only text written as numbers, and so for `to_date`. A conversion that
+    cannot work, a number into a date, is not offered.
+  - `add_rows` of tables with different columns is told the steps that make
+    this table match, and that a change to the other table is made before it
+    is passed in. It offered a drop only the other table could make.
+  - A table name written as a number, `3 then take 1`, is shown the reader's
+    own sentence with a name that can be one.
+- `god_table`'s help says a header that differs from an earlier one only in
+  case arrives with `_1`, and that a name made this way and already taken
+  gains another.
+
 ### What the fourth test round found
 
 - **A table defined at the prompt is found from inside a function in R**, as

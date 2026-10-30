@@ -293,7 +293,7 @@ check_error("and a name that cannot be written plainly is given one that can",
             "Pass the table under a name that is, and write that: `sales_data then take 1`")
 check_error("a quantifier outside a keep is told to name the columns, not to keep",
             lambda: collect(sales >> add(x=god.when(where_any(name == "revenue", value > 100), 1, otherwise=0))),
-            "To ask it of each row here, name the columns and join them with `or`")
+            "To ask it of each row here, name the column: `[revenue] > 100`")
 check_error(
     "a quantifier under ~ is pointed at the other quantifier",
     lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
@@ -392,6 +392,38 @@ def _sales_from_a_function():
 
 check("a function finds a table defined at the top, as R's does",
       len(_sales_from_a_function()), 3)
+
+
+# Round 5: an argument called `sales` hides the table among the globals, and a
+# list raised Python's own `AttributeError` from five frames.
+def _sales_hidden(sales):
+    return god.run("sales then take 3")
+
+
+def _sales_hidden_misspelled(sales):
+    return god.run("salse then take 3")
+
+
+check_error("the nearest name is the one read, and a list there is not a table",
+            lambda: _sales_hidden([1, 2, 3]), "and the `sales` nearest it is not a table.")
+try:
+    _sales_hidden_misspelled([1, 2])
+    _hidden_said = ""
+except god.GodError as e:
+    _hidden_said = str(e)
+check("so a name a list hides is not suggested", "Did you mean" in _hidden_said, False)
+
+# Round 5: two names that differ only in case were two columns to the grammar
+# and one to DuckDB, so `pick [Revenue]` answered with `revenue`.
+check_error("a column named like another but for case is refused",
+            lambda: god.run("sales then add [Revenue] as [revenue] * 2 then pick [Revenue]"),
+            "`[Revenue]` differs from `[revenue]` only in case.")
+check_error("in Python's own spelling too",
+            lambda: collect(sales >> add(Revenue=col.revenue * 2)),
+            "`[Revenue]` differs from `[revenue]` only in case.")
+check_error("and a table holding two such names is refused in god's words",
+            lambda: god.run("cased then take 1", cased=pd.DataFrame({"X": [1, 2], "x": [3, 4]})),
+            "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -1566,6 +1598,9 @@ with _tempfile.TemporaryDirectory() as _root:
               list(god.god_table("indexed").columns), ["column0", "a"])
         check("and a name written twice is given _1 the second time",
               list(god.god_table("twice").columns), ["x", "y", "x_1"])
+        (_top / "data" / "cased.csv").write_text("Id,ID\n1,2\n")
+        check("and so is one that differs from an earlier name only in case",
+              list(god.god_table("cased").columns), ["Id", "ID_1"])
 
         # The other direction: no `data/` anywhere above, so the published copy
         # is what it would reach for. Checked through the resolver rather than

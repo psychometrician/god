@@ -220,7 +220,7 @@ fn grouping(by: &[Name]) -> String {
     }
 }
 
-fn expr(e: &Expr) -> String {
+pub(crate) fn expr(e: &Expr) -> String {
     match e {
         Expr::Column(n) => format!("[{}]", piece(&n.text)),
         Expr::Text { value, .. } => format!("\"{value}\""),

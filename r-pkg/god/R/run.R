@@ -84,9 +84,16 @@ god_look_up <- function(name, here) {
 # in the same scope, and the reader was told to pass `salse`. The distance is
 # measured before anything is fetched, so a promise is forced only when its
 # name is already near.
+#
+# **Only a name that leads to a table is offered**, and a name leads to what
+# its nearest scope holds: a vector `sales` in the function hides the table
+# `sales` at the prompt, so suggesting it sent the reader to the vector.
 god_table_near <- function(name, here) {
+  seen <- character()
   for (scope in god_scopes(here)) {
-    others <- setdiff(ls(scope), name)
+    held <- setdiff(ls(scope), seen)
+    seen <- c(seen, held)
+    others <- setdiff(held, name)
     if (!length(others)) next
     others <- others[utils::adist(name, others)[1L, ] <= 2L]
     for (other in others) {
@@ -116,6 +123,19 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
     source <- sources[[position]]
     if (source %in% names(tables)) next
     found <- god_look_up(source, here)
+    # **The nearest `sales` is the one read, table or not**, as R itself
+    # resolves a name: a function's argument called `sales` hides the table
+    # at the prompt. It is refused for what it is. Taken for a table, a vector
+    # was called "the table `sales`" with "no columns".
+    if (!is.null(found) && !is.data.frame(found)) {
+      stop(
+        sprintf(
+          "the pipeline reads a table called `%s`, and the `%s` nearest it is not a table.\n  Pass the table by name: %s(pipeline, %s = your_data)",
+          source, source, called, source
+        ),
+        call. = FALSE
+      )
+    }
     if (is.null(found)) {
       found <- god_in_engine(source)
     }
