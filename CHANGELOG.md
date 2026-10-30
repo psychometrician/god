@@ -6,6 +6,34 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the fourth test round found
+
+- **A table defined at the prompt is found from inside a function in R**, as
+  it always was in Python. R looked only in the frame that called `run`, so
+  `f <- function() run("sales then take 3")` was refused with `sales` defined.
+  It now looks in that frame, the frames it was written inside, and the global
+  environment, and stops there, so a package's `df` is never taken for a
+  table. `matching(...)` and "Did you mean" look the same way.
+- **A refusal's advice fits where it is shown.**
+  - `any` or `every` outside a `keep`, as in an `add`, is told to name the
+    columns and join them with `or` or `and`. It was told to ask it in a
+    `keep`, which filters the rows a reader meant to mark.
+  - `add_rows` of a column of another kind is told the conversion that makes
+    this table's column match, before the rows are added. It was told to drop
+    the column from both, which a sentence cannot do to the other table.
+  - A join whose tables share a column is told both fixes, each before the
+    join: rename this table's to keep both, or drop it to keep the other's.
+  - A quoted table name is shown the reader's own sentence with the quotes
+    off. A name that cannot be written plainly, such as `"sales data"`, is
+    told so and given one that can.
+- **Every refusal in Python is shown as `god.GodError`**, a verb's own and
+  `god_table`'s included. Three said `god.columns.GodExpressionError` and two
+  `god.tables.GodTableError`.
+- The caret under `not (…)` reaches its closing parenthesis.
+- `god_table`'s help says what happens to a blank or repeated header: a blank
+  one is named by its place, as `column0`, and a name written twice arrives
+  the second time as `x_1`. It said every name was kept as written.
+
 ### What the third test round found
 
 - **A quantifier under `not` is pointed at the other one.** `not (any …)` was

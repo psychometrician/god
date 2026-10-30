@@ -382,6 +382,53 @@ fn expand_across(step: &mut Step, schema: &Schema) -> Result<(), Diagnostic> {
 /// columns is false and an `every` over no columns is true, so the same
 /// mistyped selector would silently empty the table or silently keep it whole.
 /// `across` refuses the same case for the same reason.
+/// A quantifier left in a `keep` after `expand_quantified`, which takes only
+/// the whole condition: one beside `and` or `or`, or under `not`.
+///
+/// **Asked by the `keep`, because only a `keep` can take this advice.** Both
+/// directions end in another `keep`, which filters, and the same quantifier in
+/// an `add` is marking rows: told to keep instead, the reader lost the rows
+/// they meant to mark. Outside a `keep` the general refusal in `check_expr`
+/// speaks.
+fn quantifier_in_keep(condition: &Expr) -> Option<Diagnostic> {
+    let mut turned: Vec<Span> = Vec::new();
+    let mut found: Option<Diagnostic> = None;
+    condition.walk(&mut |e| {
+        if found.is_some() {
+            return;
+        }
+        match e {
+            // **A quantifier turned around is the other quantifier with its
+            // test turned**, and that is the one direction that helps: "a
+            // `keep` of its own" fits `and` and `or`, and no sequence of
+            // `keep`s can say a `not`.
+            Expr::Not { inner, span } => {
+                if let Expr::Quantified { every, span: inside, .. } = &**inner {
+                    turned.push(*inside);
+                    let (this, other) = if *every { ("every", "any") } else { ("any", "every") };
+                    found = Some(Diagnostic::illegal(
+                        format!(
+                            "`not` cannot turn `{this}` around, because `{this}` is the whole question a `keep` asks. Say it the other way round, with `{other}` and the test turned: `then keep where {other} name starts \"q\" as not (value > 3)`"
+                        ),
+                        *span,
+                    ));
+                }
+            }
+            Expr::Quantified { every, span, .. } if !turned.contains(span) => {
+                let this = if *every { "every" } else { "any" };
+                found = Some(Diagnostic::illegal(
+                    format!(
+                        "`{this}` asks a question of many columns, so it is the whole question a `keep` asks and cannot stand here. Ask it in a `keep` of its own, and anything else in the next: `then keep where {this} name starts \"q\" as value > 3 then keep where ...`"
+                    ),
+                    *span,
+                ));
+            }
+            _ => {}
+        }
+    });
+    found
+}
+
 fn expand_quantified(condition: &mut Expr, schema: &Schema) -> Result<(), Diagnostic> {
     let (every, selector, test, span) = match condition {
         Expr::Quantified { every, selector, test, span } => {
@@ -738,6 +785,9 @@ fn check_step(
                 return Ok(schema.clone());
             }
 
+            if let Some(refusal) = quantifier_in_keep(condition) {
+                return Err(refusal);
+            }
             let kind = check_expr(condition, schema)?;
 
             // Filtering on an aggregate is the one shape people reach for that
@@ -976,9 +1026,32 @@ fn check_step(
                 let theirs = right.get(name).unwrap_or(Type::Unknown);
                 if !kind.agrees_with(theirs) {
                     let name = crate::parse::piece(name);
+                    // **The fix is on this table's side**, because a sentence
+                    // changes only its own table: dropping the column here
+                    // left `more` with one this table lacked, and the next
+                    // refusal sent the reader back to this one.
+                    let convert = match theirs {
+                        Type::Number => Some("to_number"),
+                        Type::Text => Some("to_text"),
+                        Type::Date | Type::Timestamp => Some("to_date"),
+                        Type::Truth | Type::Unknown => None,
+                    };
+                    let fix = match convert {
+                        Some(convert) => format!(
+                            "Make this table's `[{name}]` {} too, before the rows are added: `then add [{name}] as {convert}([{name}]) then add_rows {}`. A sentence changes only its own table, so to change `{}` instead, change it before it is passed in",
+                            theirs.name(),
+                            other.text,
+                            other.text
+                        ),
+                        None => format!(
+                            "No word makes a column {}, and a sentence changes only its own table, so change `[{name}]` in `{}` before it is passed in",
+                            theirs.name(),
+                            other.text
+                        ),
+                    };
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`[{name}]` is {} here and {} in `{}`, so the two columns cannot be stacked. Convert one of them first, or drop it from both with `pick all_but [{name}]`",
+                            "`[{name}]` is {} here and {} in `{}`, so the two columns cannot be stacked. {fix}",
                             kind.name(),
                             theirs.name(),
                             other.text
@@ -1543,12 +1616,24 @@ fn check_join(
         .filter(|n| schema.get(n).is_some() && !keys.iter().any(|k| &k.other.text == n))
         .collect();
     if !clashes.is_empty() {
+        // **Both fixes go before the join, and the message says which table
+        // each keeps**, because a sentence changes only its own table. Written
+        // after the join, as a bare `then pick` invited, the drop met the same
+        // refusal; written before it, it kept the other table's columns, which
+        // the reader was not told.
         let quoted: Vec<String> = clashes.iter().map(|c| format!("`{c}`")).collect();
+        let pieces: Vec<String> = clashes.iter().map(|c| crate::parse::piece(c)).collect();
+        let renames: Vec<String> = pieces.iter().map(|c| format!("[your_{c}] as [{c}]")).collect();
         return Err(Diagnostic::illegal(
             format!(
-                "both tables have {}, and a join would bring back two columns of that name. Rename one first, or drop it: `then pick all_but [{}]`",
+                "both tables have {}, and a join would bring back two columns of {}. To keep both, rename this table's before the join: `then rename {} then join {} ...`. To keep only `{}`'s, drop this table's before it: `then pick all_but [{}] then join {} ...`",
                 list(&quoted),
-                clashes.join(", ")
+                if clashes.len() == 1 { "that name" } else { "each name" },
+                renames.join(", "),
+                other.text,
+                other.text,
+                pieces.join(", "),
+                other.text
             ),
             span,
         ));
@@ -1937,19 +2022,22 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         Expr::Truth { .. } => Ok(Type::Truth),
         Expr::Missing { .. } => Ok(Type::Unknown),
 
-        // **Reaching here means it was written somewhere it is not expanded**,
-        // which is every seat but the whole condition of a `keep`. It asks one
-        // question of many columns and answers yes or no, so it is a condition
-        // and nothing else — the same restriction `matching` has, for a
-        // related reason.
-        Expr::Quantified { every, span, .. } => Err(Diagnostic::illegal(
-            format!(
-                "`{}` asks a question of many columns, so it is the whole question a `keep` asks and cannot stand here. Ask it in a `keep` of its own, and anything else in the next: `then keep where {} name starts \"q\" as value > 3 then keep where ...`",
-                if *every { "every" } else { "any" },
-                if *every { "every" } else { "any" }
-            ),
-            *span,
-        )),
+        // **Reaching here means it was written outside a `keep`**, in an
+        // `add`, a `when`, a `summarize`: a `keep` refuses its own leftovers
+        // first, in `quantifier_in_keep`. It asks one question of many columns
+        // and answers yes or no, so it is a condition and nothing else — the
+        // same restriction `matching` has, for a related reason. Here the
+        // reader is marking rows rather than keeping them, so the advice is
+        // the condition written out, which a `keep` would only filter by.
+        Expr::Quantified { every, span, .. } => {
+            let (this, joiner) = if *every { ("every", "and") } else { ("any", "or") };
+            Err(Diagnostic::illegal(
+                format!(
+                    "`{this}` asks a question of many columns, and only a `keep` can ask one: it keeps the rows that answer. To ask it of each row here, name the columns and join them with `{joiner}`: `[q1] > 3 {joiner} [q2] > 3`"
+                ),
+                *span,
+            ))
+        }
 
         // **Every test has to be a question and every value has to hold the same
         // kind of thing**, because they all end up in one column. Both are rules
@@ -2053,20 +2141,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             Ok(Type::Truth)
         }
 
-        Expr::Not { inner, span } => {
-            // **A quantifier turned around is the other quantifier with its
-            // test turned**, and that is the one direction that helps here: the
-            // general message's "a `keep` of its own" fits `and` and `or`, and
-            // no sequence of `keep`s can say a `not`.
-            if let Expr::Quantified { every, .. } = &**inner {
-                let (this, other) = if *every { ("every", "any") } else { ("any", "every") };
-                return Err(Diagnostic::illegal(
-                    format!(
-                        "`not` cannot turn `{this}` around, because `{this}` is the whole question a `keep` asks. Say it the other way round, with `{other}` and the test turned: `then keep where {other} name starts \"q\" as not (value > 3)`"
-                    ),
-                    *span,
-                ));
-            }
+        Expr::Not { inner, .. } => {
             let kind = check_expr(inner, schema)?;
             if !kind.agrees_with(Type::Truth) {
                 return Err(Diagnostic::illegal(

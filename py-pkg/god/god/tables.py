@@ -62,6 +62,13 @@ class GodTableError(GodError):
     mistaken for a refusal; once they were god's, they could.
     """
 
+    # Shown at a prompt as `god.GodError`, the one error a reader is told
+    # about, rather than as `god.tables.GodTableError`, a name they cannot
+    # import. The class stays its own for the guard, which holds it, not its
+    # name.
+    __module__ = "god"
+    __qualname__ = "GodError"
+
 
 def _walk_up_data(start: Path, name: str) -> Path | None:
     """``data/<name>.csv``, in this directory or any above it.
@@ -174,7 +181,10 @@ def god_table(name, text=()):
     letter for letter, on every operating system.
 
     The file is read the same way in Python and in R, so one file is one table
-    in either: a column name is kept exactly as the header writes it, an empty
+    in either: a column name is kept exactly as the header writes it, unless it
+    cannot be. A blank one is named by its place, counted from zero, so the
+    blank first header pandas writes for an index arrives as ``column0``, and a
+    name written twice arrives the second time as ``x_1``. An empty
     field and ``NA`` are missing, a date stays the text it was written as until
     ``to_date`` reads it, and a row with the wrong number of fields is refused
     rather than guessed at.

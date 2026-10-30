@@ -337,10 +337,18 @@ fn a_table_named_in_parts_is_found() {
 #[test]
 fn a_quoted_table_name_says_quotes_are_for_text() {
     let columns = Schema::new([("a", Type::Number)]);
+    // The reader's own sentence with the quotes off, steps and all.
     let refused = compile(r#""sales" then take 1"#, &columns, "sql").err().expect("refused");
-    assert!(refused.message.contains("Quotes are for text: `sales then take 10`"), "{}", refused.message);
+    assert!(refused.message.contains("Quotes are for text: `sales then take 1`"), "{}", refused.message);
+    // A name that cannot be written plainly is told so, with one that can.
     let refused = compile(r#""my sales" then take 1"#, &columns, "sql").err().expect("refused");
-    assert!(refused.message.contains("`sales then take 10`"), "{}", refused.message);
+    assert!(refused.message.contains("`my sales` cannot be"), "{}", refused.message);
+    assert!(refused.message.contains("`my_sales then take 1`"), "{}", refused.message);
+    let refused = compile(r#""2024" then take 1"#, &columns, "sql").err().expect("refused");
+    assert!(refused.message.contains("`table_2024 then take 1`"), "{}", refused.message);
+    for followed in ["my_sales then take 1", "table_2024 then take 1"] {
+        compile(followed, &columns, "sql").expect("the name it offers is a name");
+    }
 }
 
 #[test]
@@ -578,6 +586,37 @@ fn a_quantifier_turned_around_names_the_other_one() {
     // And what it points at answers.
     compile(r#"sales then keep where every name is "revenue" as not (value > 100)"#, &schema, "sql")
         .expect("the turned-round sentence is legal");
+    // The caret reaches the `)`, which a group's own span stops short of.
+    let written = r#"sales then keep where not (any name is "revenue" as value > 100)"#;
+    let refused = compile(written, &schema, "sql").err().expect("refused");
+    let span = refused.span.expect("a span");
+    assert_eq!(span.start + span.len, written.len(), "{refused:?}");
+}
+
+#[test]
+fn a_quantifier_outside_a_keep_is_told_to_name_the_columns() {
+    // Told to ask it in a `keep`, a reader marking rows in an `add` filtered
+    // them instead. Only a `keep` gets the `keep` advice, `not` or no `not`.
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    for (written, joiner) in [
+        (r#"sales then add [x] as when((any name is "revenue" as value > 100), 1, otherwise 0)"#, "or"),
+        (r#"sales then add [x] as not (every name is "revenue" as value > 100)"#, "and"),
+    ] {
+        let refused = compile(written, &schema, "sql").err().expect("refused");
+        assert!(refused.message.contains("only a `keep` can ask one"), "{}", refused.message);
+        assert!(refused.message.contains(&format!("join them with `{joiner}`")), "{}", refused.message);
+    }
+    let refused = compile(
+        r#"sales then keep where (any name is "revenue" as value > 100) and [cost] > 1"#,
+        &schema,
+        "sql",
+    )
+    .err()
+    .expect("refused");
+    assert!(refused.message.contains("Ask it in a `keep` of its own"), "{}", refused.message);
+    compile("sales then add [x] as when([revenue] > 100, 1, otherwise 0)", &schema, "sql")
+        .expect("the condition written out is legal");
 }
 
 #[test]

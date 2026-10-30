@@ -48,6 +48,35 @@ run <- function(pipeline, ...) {
   god_query(pipeline, resolved$tables, resolved$sources[[1]])
 }
 
+# The scopes a name in the asking code can be found in, nearest first: its own
+# frame, the frames it was written inside, and the global environment last.
+#
+# **The global environment is where it stops**, and that is the line Python
+# draws too, with its locals and then its globals. Only the asking frame was
+# searched until 2026-10-29, so `f <- function() run("sales then take 3")`
+# was refused with `sales` defined at the prompt, where Python's function
+# answered. Past the global environment are the attached packages, where
+# `stats::df` and `base::t` are functions and `datasets::mtcars` a table
+# Python cannot see, so going further would answer in R what Python refuses.
+# A package's own code reaches base's namespace on the way, which is skipped
+# for the same reason.
+god_scopes <- function(here) {
+  scopes <- list()
+  repeat {
+    if (!identical(here, .BaseNamespaceEnv)) scopes <- c(scopes, here)
+    if (identical(here, globalenv()) || identical(here, emptyenv())) return(scopes)
+    here <- parent.env(here)
+  }
+}
+
+# `name` in the asking scope, as R's own lookup finds it, or NULL.
+god_look_up <- function(name, here) {
+  for (scope in god_scopes(here)) {
+    if (exists(name, envir = scope, inherits = FALSE)) return(get(name, envir = scope, inherits = FALSE))
+  }
+  NULL
+}
+
 # A table in the asking scope within two edits of `name`, or nothing.
 #
 # **The head table is looked up here, not by the engine**, so the engine's "Did
@@ -56,11 +85,13 @@ run <- function(pipeline, ...) {
 # measured before anything is fetched, so a promise is forced only when its
 # name is already near.
 god_table_near <- function(name, here) {
-  others <- setdiff(ls(here), name)
-  if (!length(others)) return(character())
-  others <- others[utils::adist(name, others)[1L, ] <= 2L]
-  for (other in others) {
-    if (is.data.frame(get(other, envir = here))) return(other)
+  for (scope in god_scopes(here)) {
+    others <- setdiff(ls(scope), name)
+    if (!length(others)) next
+    others <- others[utils::adist(name, others)[1L, ] <= 2L]
+    for (other in others) {
+      if (is.data.frame(get(other, envir = scope, inherits = FALSE))) return(other)
+    }
   }
   character()
 }
@@ -84,7 +115,7 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
   for (position in seq_along(sources)) {
     source <- sources[[position]]
     if (source %in% names(tables)) next
-    found <- mget(source, envir = here, ifnotfound = list(NULL))[[1]]
+    found <- god_look_up(source, here)
     if (is.null(found)) {
       found <- god_in_engine(source)
     }

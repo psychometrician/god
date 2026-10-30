@@ -287,7 +287,13 @@ check_error("a column picked twice is refused",
             "is named twice in `pick`")
 check_error("a quoted table name says quotes are for text",
             lambda: god.run('"sales" then take 1', sales=sales),
-            "Quotes are for text: `sales then take 10`")
+            "Quotes are for text: `sales then take 1`")
+check_error("and a name that cannot be written plainly is given one that can",
+            lambda: god.run('"sales data" then take 1', sales=sales),
+            "Pass the table under a name that is, and write that: `sales_data then take 1`")
+check_error("a quantifier outside a keep is told to name the columns, not to keep",
+            lambda: collect(sales >> add(x=god.when(where_any(name == "revenue", value > 100), 1, otherwise=0))),
+            "To ask it of each row here, name the columns and join them with `or`")
 check_error(
     "a quantifier under ~ is pointed at the other quantifier",
     lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
@@ -378,6 +384,14 @@ def _ledger_misspelled():
 
 check_error("a missing head table suggests a table one letter away in scope",
             _ledger_misspelled, "there is no such table here. Did you mean `ledgr`?")
+
+
+def _sales_from_a_function():
+    return god.run("sales then take 3")
+
+
+check("a function finds a table defined at the top, as R's does",
+      len(_sales_from_a_function()), 3)
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -461,6 +475,19 @@ try:
 except GodError as e:
     shown = f"{type(e).__module__}.{type(e).__qualname__}"
 check("and so is every other refusal, under the one name", shown, "god.GodError")
+# Round 4: a verb's own refusal was still shown by the name of the module that
+# raised it. `god_table`'s is checked where the suite has a file to refuse.
+try:
+    god.rename(x=3)
+except GodError as e:
+    shown = traceback.format_exception_only(e)[0].split(":")[0]
+check("a verb's own refusal is shown as god.GodError too", shown, "god.GodError")
+try:
+    (sales >> take(1)).shape
+except GodError as e:
+    shown = e._render_traceback_()[0].split(":")[0]
+check("and a notebook shows a table question as GodError, not by its class's own name",
+      shown, "GodError")
 whole = pd.DataFrame({"x": pd.Series([1, None, 3], dtype=object)})
 check("object whole numbers with a hole come back 64-bit",
       str(god.run("whole then take 3", whole=whole).x.dtype), "Int64")
@@ -1522,6 +1549,23 @@ with _tempfile.TemporaryDirectory() as _root:
                     "The table has: code, product")
         check_error("a name with a newline is not a name",
                     lambda: god.god_table("zips\n"), "not a table name")
+
+        # Round 4: a file that would not read was shown as
+        # `god.tables.GodTableError`, a name nobody can import.
+        (_top / "data" / "ragged.csv").write_text("a,b\n1,2,3\n")
+        try:
+            god.god_table("ragged")
+        except GodError as e:
+            shown = traceback.format_exception_only(e)[0].split(":")[0]
+        check("a file that will not read is shown as god.GodError", shown, "god.GodError")
+
+        # What the help says of a header that cannot be kept as written.
+        (_top / "data" / "indexed.csv").write_text(",a\n0,1\n")
+        (_top / "data" / "twice.csv").write_text("x,y,x\n1,2,3\n")
+        check("a blank header is named by its place, from zero",
+              list(god.god_table("indexed").columns), ["column0", "a"])
+        check("and a name written twice is given _1 the second time",
+              list(god.god_table("twice").columns), ["x", "y", "x_1"])
 
         # The other direction: no `data/` anywhere above, so the published copy
         # is what it would reach for. Checked through the resolver rather than

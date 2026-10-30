@@ -259,7 +259,13 @@ check_error("a column picked twice is refused",
             "is named twice in `pick`")
 check_error("a quoted table name says quotes are for text",
             run('"sales" then take 1', sales = sales),
-            "Quotes are for text: `sales then take 10`")
+            "Quotes are for text: `sales then take 1`")
+check_error("and a name that cannot be written plainly is given one that can",
+            run('"sales data" then take 1', sales = sales),
+            "Pass the table under a name that is, and write that: `sales_data then take 1`")
+check_error("a quantifier outside a keep is told to name the columns, not to keep",
+            collect(sales |> add(x = when(where_any(name == "revenue", value > 100), 1, otherwise = 0))),
+            "To ask it of each row here, name the columns and join them with `or`")
 check_error("a quantifier under ! is pointed at the other quantifier",
             collect(sales |> keep(!where_any(startsWith(name, "r"), value > 1))),
             "Say it the other way round, with `every` and the test turned")
@@ -332,6 +338,20 @@ check_error("a missing head table names the table that was passed under another 
 check_error("a missing head table suggests a table one letter away in scope",
             local({ ledgr <- sales; run("ledger then take 3") }),
             "there is no such table here. Did you mean `ledgr`?")
+# Round 4: only the calling frame was searched, so a function could not see a
+# table defined at the prompt, where Python's could.
+assign("god_scope_sales", sales, envir = globalenv())
+check("a function finds a table defined at the top, as Python's does",
+      nrow((function() run("god_scope_sales then take 3"))()), 3L)
+check("and matching finds one the same way",
+      nrow(collect((function() sales |> keep(matching(god_scope_sales, by = region)))())), nrow(sales))
+check_error("and suggests one, from a function inside a function",
+            (function() (function() run("god_scope_sale then take 3"))())(),
+            "Did you mean `god_scope_sales`?")
+rm(god_scope_sales, envir = globalenv())
+check_error("but stops at the top, so a function in a package is not a table",
+            run("df then take 1"),
+            "there is no such table here.")
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -1604,6 +1624,14 @@ local({
   check("a column name with a space survives the read", names(spaced)[1], "order date")
   check("and the pipeline can name it",
         nrow(collect(spaced |> keep(`order date` > "2026-01-03"))), 1L)
+
+  # What the help says of a header that cannot be kept as written.
+  writeLines(c(",a", "0,1"), file.path(dirname(dirname(nest)), "data", "indexed.csv"))
+  writeLines(c("x,y,x", "1,2,3"), file.path(dirname(dirname(nest)), "data", "twice.csv"))
+  check("a blank header is named by its place, from zero",
+        names(god_table("indexed")), c("column0", "a"))
+  check("and a name written twice is given _1 the second time",
+        names(god_table("twice")), c("x", "y", "x_1"))
 
   # **`text` keeps a column as text, and is held to the file.** A CSV records
   # what a value is and never what kind of thing it is, so `01` reads as 1

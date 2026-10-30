@@ -684,13 +684,33 @@ impl<'a> Parser<'a> {
                 ));
             }
             // Quotes make a piece of text, and a table is named, not quoted.
+            //
+            // **The example is the reader's own sentence with the quotes off**,
+            // so following it answers what they asked: a fixed `take 10` gave
+            // ten rows to a reader who wrote `take 1`. A name that cannot be
+            // written plainly is told so, with one that can, since taking the
+            // quotes off `"sales data"` leaves two words.
             Some(Token { tok: Tok::Text(name), span }) => {
-                let plain = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
-                let example = if plain { name.as_str() } else { "sales" };
-                return Err(Diagnostic::illegal(
-                    format!("a pipeline starts with the name of a table, written plainly. Quotes are for text: `{example} then take 10`"),
-                    span,
-                ));
+                let word = |c: char| c.is_alphanumeric() || c == '_';
+                let plain = name.chars().all(word) && name.chars().next().is_some_and(|c| !c.is_ascii_digit());
+                let mut bare: String = name.chars().map(|c| if word(c) { c } else { '_' }).collect();
+                if bare.starts_with(|c: char| c.is_ascii_digit()) {
+                    bare.insert_str(0, "table_");
+                }
+                if bare.is_empty() {
+                    bare.push_str("sales");
+                }
+                let end = span.start + span.len;
+                let written = format!("{}{bare}{}", &self.source[..span.start], &self.source[end..]);
+                let written = written.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+                let message = if name.is_empty() {
+                    format!("a pipeline starts with the name of a table, written plainly, and these quotes hold none: `{written}`")
+                } else if plain {
+                    format!("a pipeline starts with the name of a table, written plainly. Quotes are for text: `{written}`")
+                } else {
+                    format!("a pipeline starts with the name of a table, written plainly, and `{name}` cannot be: a table's name is letters, digits and `_`, and does not start with a digit. Pass the table under a name that is, and write that: `{written}`")
+                };
+                return Err(Diagnostic::illegal(message, span));
             }
             Some(Token { span, .. }) => {
                 return Err(Diagnostic::illegal(
@@ -1369,7 +1389,9 @@ impl<'a> Parser<'a> {
             let start = self.peek_span();
             self.at += 1;
             let inner = self.negation()?;
-            let span = start.to(inner.span());
+            // To the last token read, so `not (…)` is underlined to its `)`:
+            // a group hands back what it holds, and that ends inside it.
+            let span = start.to(self.tokens[self.at - 1].span);
             return Ok(Expr::Not { inner: Box::new(inner), span });
         }
         self.comparison()

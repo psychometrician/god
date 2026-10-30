@@ -204,7 +204,7 @@ class Expr:
         """
         items = ", ".join(_value(v) for v in _each(values))
         if not items:
-            raise GodExpressionError("a set needs at least one value")
+            raise GodError("a set needs at least one value")
         return Expr(
             f"({self._text} in {{{items}}})",
             negation=f"({self._text} not in {{{items}}})",
@@ -273,19 +273,9 @@ class GodError(Exception):
         # reads as R's `Error:` and the message, where it used to put a frame
         # from inside this package above the words. A plain prompt has no such
         # hook and still shows the one frame of the public function a reader
-        # called.
-        return [f"{type(self).__name__}: {self}"]
-
-
-class GodExpressionError(GodError):
-    """Something in an expression the grammar cannot be given.
-
-    **A `GodError`, deliberately.** It was a bare `Exception` until 2026-08-13,
-    which meant the `except GodError` every chapter of the manual teaches did
-    not catch it: a reader who followed the book and wrote `pick(products)` got
-    an uncaught crash rather than a refusal, and could not catch it by name
-    either, since this class is not exported. One idea, one exception to catch.
-    """
+        # called. The qualified name, because a subclass of god's own shows
+        # itself as `GodError` that way, and `__name__` would undo it here.
+        return [f"{type(self).__qualname__}: {self}"]
 
 
 class _Columns:
@@ -400,7 +390,7 @@ def _value(value) -> str:
         # the problem; passing it through would end the sentence somewhere the
         # caller did not intend.
         if '"' in value:
-            raise GodExpressionError(
+            raise GodError(
                 "god cannot yet write a text value containing a double quote, "
                 "and will not guess where it ends"
             )
@@ -412,7 +402,7 @@ def _value(value) -> str:
     if isinstance(value, numbers.Real):
         return _number(value)
 
-    raise GodExpressionError(
+    raise GodError(
         f"god does not know how to write `{value!r}` in a pipeline"
     )
 
@@ -434,7 +424,7 @@ def _number(value) -> str:
         return str(int(value))
     value = float(value)
     if value != value or value in (float("inf"), float("-inf")):
-        raise GodExpressionError(f"god cannot write `{value}` as a number")
+        raise GodError(f"god cannot write `{value}` as a number")
     if value == int(value):
         return f"{int(value)}.0"
     short = _decimal(value, 15)
@@ -469,7 +459,7 @@ def _each(values):
         # Values that cannot be ordered against each other. Nothing here can make
         # them deterministic, so say so rather than emit a different sentence
         # each run.
-        raise GodExpressionError(
+        raise GodError(
             "god cannot put these values in a settled order, and the same "
             "pipeline has to read the same way every time. Write them as a "
             "list: [\"West\", \"East\"]"
@@ -526,17 +516,17 @@ def name_of(value, where: str) -> str:
     # had to find the sentence around them. Every verb that takes columns could
     # produce it.
     if is_frame(value):
-        raise GodExpressionError(
+        raise GodError(
             f"`{where}` names a column, and this is a whole table. "
             f"A column of it is written `col.name`"
         )
     if isinstance(value, (list, tuple, set)):
-        raise GodExpressionError(
+        raise GodError(
             f"`{where}` takes its columns one at a time rather than in a list: "
             f"`{where}(col.a, col.b)`"
         )
     if isinstance(value, Expr):
-        raise GodExpressionError(
+        raise GodError(
             f"`{where}` names a column, and `{value._text}` is a computed value. "
             f"Make it a column first with `add`, then name it here"
         )
@@ -545,7 +535,7 @@ def name_of(value, where: str) -> str:
     written = repr(value)
     if len(written) > 60:
         written = written[:57] + "..."
-    raise GodExpressionError(
+    raise GodError(
         f"`{where}` names a column, and `{written}` is "
         f"{type(value).__name__}, not a column name"
     )

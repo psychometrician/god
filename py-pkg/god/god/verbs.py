@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import inspect
 
-from .columns import Expr, GodError, GodExpressionError, is_frame as _is_frame, name_of, piece, _value
+from .columns import Expr, GodError, is_frame as _is_frame, name_of, piece, _value
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -177,7 +177,7 @@ class _Verb:
             name, frame = self._brings
             existing = out.origins.get(name)
             if existing is not None and existing is not frame:
-                raise GodExpressionError(
+                raise GodError(
                     f"this pipeline already reads a different table called `{name}`"
                 )
             if existing is None:
@@ -218,7 +218,7 @@ def _open(table, verb: str) -> Pipeline:
         return table
 
     if not _is_frame(table):
-        raise GodExpressionError(
+        raise GodError(
             f"`{verb}` works on a table, and this is {type(table).__name__}"
         )
 
@@ -297,7 +297,7 @@ def keep(condition):
     1   West      150
     """
     if not isinstance(condition, Expr):
-        raise GodExpressionError(
+        raise GodError(
             "`keep` takes a question about a row, like col.region == \"West\""
         )
     # A condition can name a table, which no other expression does:
@@ -331,13 +331,13 @@ def pick(*names):
     3  North      150
     """
     if not names:
-        raise GodExpressionError("`pick` needs at least one column")
+        raise GodError("`pick` needs at least one column")
 
     if len(names) == 1 and isinstance(names[0], _Where):
         condition = names[0].condition
         return _Verb("pick", lambda: f"pick where {condition}")
     if any(isinstance(n, _Where) for n in names):
-        raise GodExpressionError(
+        raise GodError(
             "`where` chooses the columns on its own, so nothing goes beside it: "
             'pick(where(name.starts("q")))'
         )
@@ -347,7 +347,7 @@ def pick(*names):
         chosen = names[0].names
     else:
         if any(isinstance(n, _AllBut) for n in names):
-            raise GodExpressionError(
+            raise GodError(
                 "write the columns inside `all_but()`, all of them: "
                 "pick(all_but(col.cost, col.region))"
             )
@@ -427,13 +427,13 @@ def _one_across(across, verb: str):
     if not across:
         return None
     if len(across) > 1 or not isinstance(across[0], _Where):
-        raise GodExpressionError(
+        raise GodError(
             f"`{verb}` takes named columns, or one `where(...)` naming a pattern "
             "and what to make of each column that matches"
         )
     rule = across[0]
     if rule.value is None:
-        raise GodExpressionError(
+        raise GodError(
             f"`{verb} where ...` has to say what to make of each column: "
             'where(name.starts("q"), value * 2)'
         )
@@ -463,9 +463,9 @@ def sort(*keys, missing="last"):
     2   West      100
     """
     if not keys:
-        raise GodExpressionError("`sort` needs at least one column to order by")
+        raise GodError("`sort` needs at least one column to order by")
     if missing not in ("last", "first"):
-        raise GodExpressionError(
+        raise GodError(
             '`sort(missing=)` takes "last" or "first", saying where the rows '
             "with no value go"
         )
@@ -506,7 +506,7 @@ def take(n, *, by=None, ties=False):
     1   East      120
     """
     if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, int):
-        raise GodExpressionError("`take` needs a whole number of rows: take(10)")
+        raise GodError("`take` needs a whole number of rows: take(10)")
     grouping = _grouping(by)
     tied = " with ties" if ties else ""
     return _Verb("take", lambda: f"take {n}{grouping}{tied}")
@@ -532,7 +532,7 @@ def take_last(n, *, by=None, ties=False):
     1   West      150
     """
     if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, int):
-        raise GodExpressionError("`take_last` needs a whole number of rows: take_last(10)")
+        raise GodError("`take_last` needs a whole number of rows: take_last(10)")
     grouping = _grouping(by)
     tied = " with ties" if ties else ""
     return _Verb("take_last", lambda: f"take_last {n}{grouping}{tied}")
@@ -573,7 +573,7 @@ def join(other, *, by=None, unmatched="this"):
     3     Widget      150    Acme
     """
     if not _is_frame(other):
-        raise GodExpressionError(
+        raise GodError(
             f"`join` needs another table, and this is {type(other).__name__}"
         )
     name = _name_in_caller(other)
@@ -659,7 +659,7 @@ def matching(other, *, by=None):
     1  Widget      150
     """
     if not _is_frame(other):
-        raise GodExpressionError(
+        raise GodError(
             f"`matching` needs another table, and this is {type(other).__name__}"
         )
     name = _name_in_caller(other)
@@ -690,7 +690,7 @@ def add_rows(other):
     3  North       80
     """
     if not _is_frame(other):
-        raise GodExpressionError(
+        raise GodError(
             f"`add_rows` needs another table, and this is {type(other).__name__}"
         )
     name = _name_in_caller(other)
@@ -728,7 +728,7 @@ def add_combinations(*names, by=None):
     3   East  Gadget        0
     """
     if not names:
-        raise GodExpressionError(
+        raise GodError(
             "`add_combinations` needs the columns whose combinations to make: "
             "add_combinations(col.region, col.product)"
         )
@@ -777,7 +777,7 @@ def rename(**pairs):
     2  West      150
     """
     if not pairs:
-        raise GodExpressionError(
+        raise GodError(
             "`rename` takes `new = old` pairs: rename(margin = col.profit)"
         )
     written = ", ".join(
@@ -992,12 +992,12 @@ def where_every(condition, test):
 
 def _quantified(condition, test, word):
     if not isinstance(condition, Expr):
-        raise GodExpressionError(
+        raise GodError(
             f"`where_{word}` takes a question about a column's name first, "
             'like name.starts("q")'
         )
     if not isinstance(test, Expr):
-        raise GodExpressionError(
+        raise GodError(
             f"`where_{word}` takes the question to ask of each column second, "
             f'with `value` standing for it: where_{word}(name.starts("q"), value > 3)'
         )
@@ -1047,12 +1047,12 @@ def where(condition, value=None):
     2      150
     """
     if not isinstance(condition, Expr):
-        raise GodExpressionError(
+        raise GodError(
             "`where` takes a question about a column's name, "
             'like name.starts("q")'
         )
     if value is not None and not isinstance(value, Expr):
-        raise GodExpressionError(
+        raise GodError(
             "`where` takes what to make of each column second, "
             "with `value` standing for it: where(name.starts(\"q\"), value * 2)"
         )
@@ -1332,7 +1332,7 @@ def join_rows(column, separator):
     1   West  Gizmo, Widget
     """
     if not isinstance(separator, str):
-        raise GodExpressionError(
+        raise GodError(
             "`join_rows` puts the same text between every pair, so its "
             'separator is written out: join_rows(col.product, ", ")'
         )
@@ -1370,7 +1370,7 @@ def join_text(*parts):
     2  West 150
     """
     if len(parts) < 2:
-        raise GodExpressionError(
+        raise GodError(
             "`join_text` joins at least two things: join_text(col.first, col.last)"
         )
     written = ", ".join(_written(p, "join_text") for p in parts)
@@ -1449,7 +1449,7 @@ def first_present(*columns):
     1  Gadget      NaN    60.0   60.0
     """
     if len(columns) < 2:
-        raise GodExpressionError(
+        raise GodError(
             "`first_present` looks in at least two columns: "
             "first_present(col.mobile, col.landline)"
         )
@@ -1491,12 +1491,12 @@ def when(*pairs, otherwise=None):
     2   West      150    big
     """
     if not pairs:
-        raise GodExpressionError(
+        raise GodError(
             "`when` needs at least one question and the answer that goes with "
             'it: when(col.score >= 90, "A", otherwise = "C")'
         )
     if len(pairs) % 2 != 0:
-        raise GodExpressionError(
+        raise GodError(
             "each question `when` asks needs the answer that goes with it, right "
             'after it: when(col.score >= 90, "A", otherwise = "C")'
         )
@@ -1505,7 +1505,7 @@ def when(*pairs, otherwise=None):
     for i in range(0, len(pairs), 2):
         test, value = pairs[i], pairs[i + 1]
         if not isinstance(test, Expr):
-            raise GodExpressionError(
+            raise GodError(
                 f"`when` asks a question first and gives an answer second, and "
                 f"`{test!r}` is not a question. Compare something: "
                 "when(col.score >= 90, \"A\")"
@@ -1935,7 +1935,7 @@ def all_but(*columns):
     1  Gadget      NaN
     """
     if not columns:
-        raise GodExpressionError("`all_but` needs at least one column")
+        raise GodError("`all_but` needs at least one column")
     return _AllBut([name_of(c, "pick") for c in columns])
 
 
@@ -2141,7 +2141,7 @@ def row_count():
 
 def _assignments(values: dict, verb: str) -> str:
     if not values:
-        raise GodExpressionError(f"`{verb}` needs at least one column")
+        raise GodError(f"`{verb}` needs at least one column")
     parts = []
     for name, value in values.items():
         written = value._text if isinstance(value, Expr) else _value(value)
@@ -2183,7 +2183,7 @@ def lengthen(*names, name=None, value=None):
     3     bob   q2      5
     """
     if not names:
-        raise GodExpressionError(
+        raise GodError(
             "`lengthen` needs the columns that become rows: "
             "lengthen(col.q1, col.q2, col.q3). all_but(col.id) names the ones to "
             "leave instead"
@@ -2191,13 +2191,13 @@ def lengthen(*names, name=None, value=None):
 
     if len(names) == 1 and isinstance(names[0], _Where):
         if names[0].value is not None:
-            raise GodExpressionError(
+            raise GodError(
                 "`where` here only chooses the columns, so it takes the question "
                 'alone: lengthen(where(name.starts("q")))'
             )
         selector = f"where {names[0].condition}"
     elif any(isinstance(n, _Where) for n in names):
-        raise GodExpressionError(
+        raise GodError(
             "`where` chooses the columns on its own, so nothing goes beside it: "
             'lengthen(where(name.starts("q")))'
         )
@@ -2207,7 +2207,7 @@ def lengthen(*names, name=None, value=None):
             chosen = names[0].names
         else:
             if any(isinstance(n, _AllBut) for n in names):
-                raise GodExpressionError(
+                raise GodError(
                     "write the columns inside `all_but()`, all of them: "
                     "lengthen(all_but(col.id, col.region))"
                 )
@@ -2258,7 +2258,7 @@ def widen(name=None, value=None, by=None, missing=None, giving=None):
     if giving is not None:
         columns = giving if isinstance(giving, (list, tuple)) else [giving]
         if not columns:
-            raise GodExpressionError(
+            raise GodError(
                 "`giving` needs the columns this makes: giving = [col.q1, col.q2]"
             )
         listed = ", ".join(name_of(c, "giving") for c in columns)
@@ -2318,7 +2318,7 @@ def collect(pipeline: Pipeline):
     1   West      150
     """
     if not isinstance(pipeline, Pipeline):
-        raise GodExpressionError("`collect` runs a god pipeline, and this is not one")
+        raise GodError("`collect` runs a god pipeline, and this is not one")
     from .run import GodError, _query, _surface
 
     try:

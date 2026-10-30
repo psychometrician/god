@@ -54,7 +54,7 @@ keep <- function(.data, condition) {
   # reports a table it was never handed.
   here <- parent.frame()
   for (name in god_tables_named(condition)) {
-    found <- mget(name, envir = here, ifnotfound = list(NULL))[[1L]]
+    found <- god_look_up(name, here)
     if (is.null(found)) {
       stop(sprintf("`matching` names a table called `%s`, and there is no such table here", name), call. = FALSE)
     }

@@ -143,7 +143,10 @@ god_read_csv <- function(name, path, text) {
 #' letter, on every operating system.
 #'
 #' The file is read the same way in R and in Python, so one file is one table
-#' in either: a column name is kept exactly as the header writes it, an empty
+#' in either: a column name is kept exactly as the header writes it, unless it
+#' cannot be. A blank one is named by its place, counted from zero, so the blank
+#' first header pandas writes for an index arrives as `column0`, and a name
+#' written twice arrives the second time as `x_1`. An empty
 #' field and `NA` are missing, a date stays the text it was written as until
 #' `to_date` reads it, and a row with the wrong number of fields is refused
 #' rather than guessed at.

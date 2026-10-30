@@ -1010,6 +1010,37 @@ fn a_pair_still_refuses_a_key_of_a_different_kind() {
 }
 
 #[test]
+fn a_clash_is_told_both_fixes_and_each_answers_before_the_join() {
+    // A sentence changes only its own table, so both fixes go before the join.
+    // The advice used to start with a bare `then pick`, which written after
+    // the join met the same refusal again.
+    let message = refusal("sales then join more_sales by [id]");
+    assert!(message.contains("`then rename [your_revenue] as [revenue] then join more_sales ...`"), "{message}");
+    assert!(message.contains("To keep only `more_sales`'s"), "{message}");
+    let conn = tables();
+    let (names, _) = run(&conn, "sales then rename [your_revenue] as [revenue] then join more_sales by [id]");
+    assert_eq!(names, ["id", "your_revenue", "revenue"], "renamed, both arrive");
+    let (names, _) = run(&conn, "sales then pick all_but [revenue] then join more_sales by [id]");
+    assert_eq!(names, ["id", "revenue"], "dropped, the other table's arrives");
+}
+
+#[test]
+fn add_rows_of_another_kind_is_told_the_conversion_on_this_side() {
+    // Dropping the column here left the other table with one this table
+    // lacked, and the next refusal sent the reader back to this one.
+    let text = "sales then add [revenue] as to_text([revenue])";
+    let message = refusal(&format!("{text} then add_rows more_sales"));
+    assert!(
+        message.contains("`then add [revenue] as to_number([revenue]) then add_rows more_sales`"),
+        "{message}"
+    );
+    assert!(!message.contains("all_but"), "{message}");
+    let conn = tables();
+    let (_, rows) = run(&conn, &format!("{text} then add [revenue] as to_number([revenue]) then add_rows more_sales"));
+    assert_eq!(rows.len(), 6, "followed, every row of both tables");
+}
+
+#[test]
 fn the_other_tables_key_is_not_counted_as_a_clash() {
     // `catalog.product_id` is not on `sales`, so nothing here is a clash; the
     // guard is against the opposite mistake, where the exemption is written too
