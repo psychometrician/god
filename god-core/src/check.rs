@@ -2657,10 +2657,18 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     Ok(Type::Number)
                 }
                 "replace_text" => {
+                    // **The text itself is told the conversion, as `trim` is.**
+                    // The shape alone sent a reader with a number column to
+                    // write it where `[name]` stands, which is this refusal again.
                     for (i, kind) in kinds.iter().enumerate() {
                         if !kind.agrees_with(Type::Text) {
+                            let fix = if i == 0 {
+                                "Convert it first with `to_text(...)`: `replace_text(to_text([name]), \"a\", \"b\")`"
+                            } else {
+                                "It takes the text, what to look for, and what to put there: `replace_text([name], \"a\", \"b\")`"
+                            };
                             return Err(Diagnostic::illegal(
-                                format!("`replace_text` works on text, and this is {}. It takes the text, what to look for, and what to put there: `replace_text([name], \"a\", \"b\")`", kind.name()),
+                                format!("`replace_text` works on text, and this is {}. {fix}", kind.name()),
                                 args[i].span(),
                             ));
                         }
@@ -2726,8 +2734,13 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 "split_text" => {
                     for i in [0usize, 1] {
                         if !kinds[i].agrees_with(Type::Text) {
+                            let fix = if i == 0 {
+                                "Convert it first with `to_text(...)`: `split_text(to_text([name]), \" \", 1)`"
+                            } else {
+                                "It takes the text, what to cut on, and which piece to keep: `split_text([name], \" \", 1)`"
+                            };
                             return Err(Diagnostic::illegal(
-                                format!("`split_text` cuts text apart, and this is {}. It takes the text, what to cut on, and which piece to keep: `split_text([name], \" \", 1)`", kinds[i].name()),
+                                format!("`split_text` cuts text apart, and this is {}. {fix}", kinds[i].name()),
                                 args[i].span(),
                             ));
                         }

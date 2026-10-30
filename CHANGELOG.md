@@ -23,6 +23,9 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
     the column from both, which a sentence cannot do to the other table.
   - A join whose tables share a column is told both fixes, each before the
     join: rename this table's to keep both, or drop it to keep the other's.
+  - A number given to `replace_text` or `split_text` is told to convert it
+    with `to_text` first, as `trim` already was. It was shown only the
+    arguments' shape, which put the number column back where it was refused.
   - A quoted table name is shown the reader's own sentence with the quotes
     off. A name that cannot be written plainly, such as `"sales data"`, is
     told so and given one that can.

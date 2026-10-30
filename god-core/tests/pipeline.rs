@@ -594,6 +594,21 @@ fn a_quantifier_turned_around_names_the_other_one() {
 }
 
 #[test]
+fn a_number_given_to_a_text_function_is_told_the_conversion() {
+    // The shape alone, `replace_text([name], ...)`, sent a reader with a
+    // number column to put it where `[name]` stands: this refusal again.
+    let columns = Schema::new([("revenue", Type::Number)]);
+    for (written, followed) in [
+        (r#"t then add [x] as replace_text([revenue], "a", "b")"#, r#"t then add [x] as replace_text(to_text([revenue]), "a", "b")"#),
+        (r#"t then add [x] as split_text([revenue], " ", 1)"#, r#"t then add [x] as split_text(to_text([revenue]), " ", 1)"#),
+    ] {
+        let refused = compile(written, &columns, "sql").err().expect("refused");
+        assert!(refused.message.contains("Convert it first with `to_text(...)`"), "{}", refused.message);
+        compile(followed, &columns, "sql").expect("followed, it answers");
+    }
+}
+
+#[test]
 fn a_quantifier_outside_a_keep_is_told_to_name_the_columns() {
     // Told to ask it in a `keep`, a reader marking rows in an `add` filtered
     // them instead. Only a `keep` gets the `keep` advice, `not` or no `not`.
