@@ -6,6 +6,37 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the sixth test round found
+
+- **A wide table answers in time again.** The check for names that differ
+  only in case compared every name with every other, on every table and after
+  every step, so 15,000 columns took 4 s where they had taken a hundredth of
+  one, and 60,000 did not answer in a minute. It reads each name once now, and
+  a test holds a 60,000-column table to a few seconds.
+- **`any` or `every` under a `not`, outside a `keep`, is told the whole value
+  written out.** `add [x] as not (any … as value > 100)` was given
+  `[revenue] > 100 or [cost] > 100`, which leaves the `not` out and, copied,
+  answers every row the other way. Where something stands around the
+  quantifier, the example is now the reader's whole value, `not ([revenue] >
+  100 or [cost] > 100)`, and the caret is under all of it.
+- **"Did you mean" offers the name a file's header arrived under.** A file
+  with `Id,ID` arrives as `Id` and `ID_1`, and `pick [ID]` was offered `Id`,
+  the file's other column. It is offered `ID_1` now, and told which column
+  `Id` is. A header ending in a space is treated the same way.
+- **`god_table`'s help says how a header is renamed**: spaces at its ends
+  dropped, a repeat numbered by how often it came before, and a name already
+  taken to its left given another `_1`, even one the file wrote itself, so
+  `x,x,x_1` arrives as `x`, `x_1` and `x_1_1`.
+- **A query DuckDB stops as it runs is shown in one line, the same in both
+  languages.** A value only the data can refuse, such as text `to_number`
+  cannot read, reached R in DuckDB's words with the generated query, a kind of
+  error of the driver's own and rlang's context lines, and Python with the
+  query. Both now say `DuckDB stopped the query as it ran:` and DuckDB's own
+  sentence.
+- **A table name in parentheses is shown the reader's sentence without
+  them**: `(sales) then take 1` is told `sales then take 1`, where it was given
+  a fixed `sales then take 10`.
+
 ### What the fifth test round found
 
 - **Two column names that differ only in case are refused.** `Revenue` and

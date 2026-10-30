@@ -349,7 +349,10 @@ fn a_quoted_table_name_says_quotes_are_for_text() {
     // A number unquoted is told the same, where it was given `take 10`.
     let refused = compile("3 then take 1", &columns, "sql").err().expect("refused");
     assert!(refused.message.ends_with("`table_3 then take 1`"), "{}", refused.message);
-    for followed in ["my_sales then take 1", "table_2024 then take 1", "table_3 then take 1"] {
+    // And a name in parentheses, without them.
+    let refused = compile("(sales) then take 1", &columns, "sql").err().expect("refused");
+    assert!(refused.message.ends_with("Parentheses group the parts of a value: `sales then take 1`"), "{}", refused.message);
+    for followed in ["my_sales then take 1", "table_2024 then take 1", "table_3 then take 1", "sales then take 1"] {
         compile(followed, &columns, "sql").expect("the name it offers is a name");
     }
 }
@@ -618,33 +621,42 @@ fn a_quantifier_outside_a_keep_is_told_to_name_the_columns() {
     let conn = sales();
     let schema = schema_of(&conn, "sales");
     // Written over the reader's own columns: the example was `[q1] > 3`, and
-    // copied it was refused for a `q1` the table never had.
-    for (written, joiner, each) in [
+    // copied it was refused for a `q1` the table never had. Where something
+    // stands around the quantifier, the example is all of the value: under
+    // `not` it was the quantifier's part alone, and copied as given it marked
+    // every row the other way.
+    for (written, advice, by_hand) in [
         (
-            r#"sales then add [x] as when((any name is "revenue" or name is "cost" as value > 100), 1, otherwise 0)"#,
-            "or",
+            r#"any name is "revenue" or name is "cost" as value > 100"#,
+            "name the columns and join them with `or`: `[revenue] > 100 or [cost] > 100`",
             "[revenue] > 100 or [cost] > 100",
         ),
         (
-            r#"sales then add [x] as not (every name is "revenue" or name is "cost" as value > 100)"#,
-            "and",
-            "[revenue] > 100 and [cost] > 100",
+            r#"any name is "revenue" as value > 100"#,
+            "name the column: `[revenue] > 100`",
+            "[revenue] > 100",
+        ),
+        (
+            r#"not (every name is "revenue" or name is "cost" as value > 100)"#,
+            "write out the columns it asks of: `not ([revenue] > 100 and [cost] > 100)`",
+            "not ([revenue] > 100 and [cost] > 100)",
+        ),
+        (
+            r#"when(not (any name is "revenue" or name is "cost" as value > 100), 1, otherwise 0)"#,
+            "write out the columns it asks of: `when(not ([revenue] > 100 or [cost] > 100), 1, otherwise 0)`",
+            "when(not ([revenue] > 100 or [cost] > 100), 1, otherwise 0)",
         ),
     ] {
-        let refused = compile(written, &schema, "sql").err().expect("refused");
+        let refused = compile(&format!("sales then add [x] as {written}"), &schema, "sql").err().expect("refused");
         assert!(refused.message.contains("only a `keep` can ask one"), "{}", refused.message);
-        assert!(
-            refused.message.ends_with(&format!("join them with `{joiner}`: `{each}`")),
-            "{}",
-            refused.message
+        assert!(refused.message.ends_with(advice), "{}", refused.message);
+        let example = advice.rsplit_once(": `").expect("an example").1.trim_end_matches('`');
+        assert_eq!(
+            run(&conn, &format!("sales then add [x] as {example} then pick [x]")),
+            run(&conn, &format!("sales then add [x] as {by_hand} then pick [x]")),
+            "followed, `{written}` answers what was asked"
         );
     }
-    let refused = compile(r#"sales then add [x] as any name is "revenue" as value > 100"#, &schema, "sql")
-        .err()
-        .expect("refused");
-    assert!(refused.message.ends_with("name the column: `[revenue] > 100`"), "{}", refused.message);
-    compile("sales then add [x] as when([revenue] > 100 or [cost] > 100, 1, otherwise 0)", &schema, "sql")
-        .expect("the condition written out is legal");
 }
 
 #[test]
@@ -706,6 +718,45 @@ fn names_that_differ_only_in_case_are_refused() {
     let refused = compile("t then pick [x]", &both, "sql").err().expect("refused");
     assert!(refused.message.contains("the table `t` has `[X]` and `[x]`"), "{}", refused.message);
     assert!(refused.message.ends_with("Rename one before the table is passed in"), "{}", refused.message);
+}
+
+/// A file's `Id,ID` arrives as `Id, ID_1`, and `pick [ID]` was offered `Id`:
+/// the file's other column, which answered with the other values.
+#[test]
+fn a_header_a_file_renamed_is_offered_under_its_new_name() {
+    for (columns, asked, offered, other) in [
+        (Schema::new([("Id", Type::Number), ("ID_1", Type::Number)]), "[ID]", "ID_1", "Id"),
+        (
+            Schema::new([("id", Type::Number), ("revenue", Type::Number), ("revenue_1", Type::Number)]),
+            r#"["revenue "]"#,
+            "revenue_1",
+            "revenue",
+        ),
+    ] {
+        let refused = compile(&format!("t then pick {asked}"), &columns, "sql").err().expect("refused");
+        assert!(refused.message.contains(&format!("Did you mean `{offered}`?")), "{}", refused.message);
+        assert!(refused.message.contains(&format!("`{other}` is the other column")), "{}", refused.message);
+    }
+    // An ordinary misspelling is offered the nearest name, as before.
+    let refused = compile("t then pick [Revenue]", &Schema::new([("revenue", Type::Number)]), "sql")
+        .err()
+        .expect("refused");
+    assert!(refused.message.contains("Did you mean `revenue`? The table has"), "{}", refused.message);
+}
+
+/// **The case check runs on every table and after every step**, and the first
+/// one written compared every name with every other: 15,000 columns took 4 s
+/// where they had taken 0.006 s. Checked in one pass, this table is a few
+/// hundredths of a second in a debug build, and the bound is wide enough that
+/// only a check growing faster than the width can reach it.
+#[test]
+fn a_wide_table_is_checked_in_time_that_grows_with_its_width() {
+    let names: Vec<String> = (0..60_000).map(|i| format!("Column_{i:05}")).collect();
+    let wide = Schema::new(names.iter().map(|n| (n.as_str(), Type::Number)));
+    let started = std::time::Instant::now();
+    compile("wide then add [z] as 1 then add [y] as 2 then take 1", &wide, "sql").expect("legal");
+    let took = started.elapsed();
+    assert!(took.as_secs_f64() < 5.0, "60,000 columns and three steps took {took:?}");
 }
 
 #[test]

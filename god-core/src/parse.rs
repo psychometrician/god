@@ -730,6 +730,26 @@ impl<'a> Parser<'a> {
                     span,
                 ));
             }
+            // A name in parentheses is told the same sentence without them:
+            // `(sales) then take 1` was given a fixed `take 10`.
+            Some(Token { tok: Tok::OpenParen, span }) => {
+                if let (Some(Token { tok: Tok::Word(name), .. }), Some(Token { tok: Tok::CloseParen, span: close })) =
+                    (self.tokens.get(self.at).filter(|t| !matches!(&t.tok, Tok::Word(w) if w == FLOW_WORD)), self.tokens.get(self.at + 1))
+                {
+                    let whole = Span::new(span.start, close.start + close.len - span.start);
+                    return Err(Diagnostic::illegal(
+                        format!(
+                            "a pipeline starts with the name of a table, written plainly. Parentheses group the parts of a value: `{}`",
+                            self.head_rewritten(whole, name)
+                        ),
+                        whole,
+                    ));
+                }
+                return Err(Diagnostic::illegal(
+                    "a pipeline starts with the name of a table, then what happens to it: `sales then take 10`",
+                    span,
+                ));
+            }
             Some(Token { span, .. }) => {
                 return Err(Diagnostic::illegal(
                     "a pipeline starts with the name of a table, then what happens to it: `sales then take 10`",

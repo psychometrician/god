@@ -287,11 +287,25 @@ god_query <- function(text, tables, source) {
 # line in both. An error with no such word is the driver's own, passed on whole.
 god_refusal_inside <- function(said) {
   at <- regexpr("illegal: ", said, fixed = TRUE)
-  if (at < 0) return(said)
+  if (at < 0) return(god_stopped(said))
   line <- strsplit(substring(said, at), "\n", fixed = TRUE)[[1]][[1]]
   # On a line of its own, as every refusal the engine writes arrives, so R's
   # `Error:` stands above it rather than in front of it.
   paste0("\n", sub("[[:space:]]*SQLSTATE: [[:alnum:]]+[[:space:]]*$", "", line))
+}
+
+# A query DuckDB stopped as it ran, in its words and nothing else.
+#
+# **What stops one is a value the checker could not see**, such as text
+# `to_number` cannot read. DuckDB's words came with the query around them,
+# which the reader never wrote, and here with rlang's `ℹ` lines and a kind of
+# error of the driver's own in front: `Invalid Error: Conversion Error: …`.
+# Both languages show the first line, from its last kind of error on.
+god_stopped <- function(said) {
+  line <- strsplit(trimws(said), "\n", fixed = TRUE)[[1]][[1]]
+  kind <- "^[A-Z][A-Za-z]*( [A-Z][A-Za-z]*)* Error: "
+  while (grepl(kind, line) && grepl(kind, sub(kind, "", line))) line <- sub(kind, "", line)
+  paste0("\nDuckDB stopped the query as it ran: ", line)
 }
 
 # A table the given engine already holds, described rather than fetched.

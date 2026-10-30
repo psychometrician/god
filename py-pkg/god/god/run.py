@@ -600,10 +600,29 @@ def _refusal_inside(said: str) -> str:
 
     at = said.find("illegal: ")
     if at < 0:
-        return said
+        return _stopped(said)
     line = said[at:].splitlines()[0]
     # On a line of its own, as every refusal the engine writes arrives.
     return "\n" + re.sub(r"\s*SQLSTATE: \w+\s*$", "", line).rstrip()
+
+
+def _stopped(said: str) -> str:
+    """A query DuckDB stopped as it ran, in its words and nothing else.
+
+    **What stops one is a value the checker could not see**, such as text
+    ``to_number`` cannot read. DuckDB's words come with the query around them,
+    which the reader never wrote, and in R with rlang's lines and a kind of
+    error of the driver's own in front: ``Invalid Error: Conversion Error: …``.
+    Both languages show the first line, from its last kind of error on.
+    """
+    import re
+
+    lines = said.strip().splitlines()
+    line = lines[0] if lines else said
+    kind = re.compile(r"[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)* Error: ")
+    while (m := kind.match(line)) and kind.match(line, m.end()):
+        line = line[m.end():]
+    return "\nDuckDB stopped the query as it ran: " + line
 
 
 # Past this many bytes of arguments the column lists go in a file instead:

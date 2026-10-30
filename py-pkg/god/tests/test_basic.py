@@ -293,7 +293,7 @@ check_error("and a name that cannot be written plainly is given one that can",
             "Pass the table under a name that is, and write that: `sales_data then take 1`")
 check_error("a quantifier outside a keep is told to name the columns, not to keep",
             lambda: collect(sales >> add(x=god.when(where_any(name == "revenue", value > 100), 1, otherwise=0))),
-            "To ask it of each row here, name the column: `[revenue] > 100`")
+            "To ask it of each row here, write out the column it asks of: `when([revenue] > 100, 1, otherwise 0)`")
 check_error(
     "a quantifier under ~ is pointed at the other quantifier",
     lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
@@ -424,6 +424,16 @@ check_error("in Python's own spelling too",
 check_error("and a table holding two such names is refused in god's words",
             lambda: god.run("cased then take 1", cased=pd.DataFrame({"X": [1, 2], "x": [3, 4]})),
             "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
+# Round 6: a value only the data can refuse, followed onto text `to_number`
+# cannot read, reached the reader in DuckDB's words with the query around them,
+# and in R with rlang's lines too. Both languages now say one line.
+try:
+    god.run("t then add [x] as to_number([product])", t=pd.DataFrame({"product": ["Widget", "Gadget"]}))
+    _stopped_said = ""
+except god.GodError as e:
+    _stopped_said = str(e)
+check("a query DuckDB stops as it runs is shown in DuckDB's words", _stopped_said,
+      "\nDuckDB stopped the query as it ran: Conversion Error: Could not convert string 'Widget' to DOUBLE when casting from source column product")
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -1601,6 +1611,15 @@ with _tempfile.TemporaryDirectory() as _root:
         (_top / "data" / "cased.csv").write_text("Id,ID\n1,2\n")
         check("and so is one that differs from an earlier name only in case",
               list(god.god_table("cased").columns), ["Id", "ID_1"])
+        check_error("and a refusal offers the name that header arrived under",
+                    lambda: god.run("cased then pick [ID]", cased=god.god_table("cased")),
+                    "Did you mean `ID_1`?")
+        (_top / "data" / "taken.csv").write_text("x,x,x_1\n1,2,3\n")
+        check("a name already taken to its left gains another _1, even the file's own",
+              list(god.god_table("taken").columns), ["x", "x_1", "x_1_1"])
+        (_top / "data" / "spaced_end.csv").write_text("revenue,revenue \n1,2\n")
+        check("and the spaces at a header's ends are dropped first",
+              list(god.god_table("spaced_end").columns), ["revenue", "revenue_1"])
 
         # The other direction: no `data/` anywhere above, so the published copy
         # is what it would reach for. Checked through the resolver rather than

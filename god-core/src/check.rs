@@ -359,11 +359,16 @@ const CASE_BLIND: &str = "DuckDB and Spark read a name without regard to case";
 /// [revenue] * 2 then pick [Revenue]` answered with the original column and
 /// said nothing. Refusing the pair is the one rule both engines and every
 /// printed language can keep.
+///
+/// **One pass, because it runs on every table and after every step.** It
+/// compared each name with every later one when it was written, and a
+/// 60,000-column table that had answered in 0.02 s stopped answering inside a
+/// minute.
 fn case_twins(names: &[String]) -> Option<(String, String)> {
-    for (at, name) in names.iter().enumerate() {
-        let folded = name.to_lowercase();
-        if let Some(twin) = names[at + 1..].iter().find(|n| n.to_lowercase() == folded) {
-            return Some((name.clone(), twin.clone()));
+    let mut seen = std::collections::HashMap::with_capacity(names.len());
+    for name in names {
+        if let Some(first) = seen.insert(name.to_lowercase(), name) {
+            return Some((first.clone(), name.clone()));
         }
     }
     None
@@ -579,22 +584,98 @@ fn without(e: &Expr, target: Span) -> Option<Expr> {
     }
 }
 
-/// A condition with the part at `target` replaced, through `and`, `or` and
-/// `not`, which is everywhere `seat_of_quantifier` looks.
+/// An expression with the part at `target` replaced, wherever inside it that
+/// part is.
 fn replaced(e: &Expr, target: Span, with: &Expr) -> Expr {
+    let mut out = e.clone();
+    replace_in(&mut out, target, with);
+    out
+}
+
+fn replace_in(e: &mut Expr, target: Span, with: &Expr) -> bool {
     if e.span() == target {
-        return with.clone();
+        *e = with.clone();
+        return true;
     }
+    let go = |inner: &mut Expr| replace_in(inner, target, with);
     match e {
-        Expr::Logic { op, left, right, span } => Expr::Logic {
-            op: *op,
-            left: Box::new(replaced(left, target, with)),
-            right: Box::new(replaced(right, target, with)),
-            span: *span,
-        },
-        Expr::Not { inner, span } => Expr::Not { inner: Box::new(replaced(inner, target, with)), span: *span },
-        other => other.clone(),
+        Expr::Arithmetic { left, right, .. }
+        | Expr::Compare { left, right, .. }
+        | Expr::Logic { left, right, .. } => go(left) || go(right),
+        Expr::Not { inner, .. } | Expr::IsMissing { inner, .. } => go(inner),
+        Expr::TextTest { left, value, .. } => go(left) || go(value),
+        Expr::In { left, set, .. } => go(left) || set.iter_mut().any(go),
+        Expr::Call { args, .. } => args.iter_mut().any(go),
+        Expr::Rolling { args, count, .. } => args.iter_mut().any(go) || go(count),
+        Expr::When { arms, otherwise, .. } => {
+            arms.iter_mut().any(|(test, value)| go(test) || go(value)) || otherwise.as_deref_mut().is_some_and(go)
+        }
+        Expr::Lookup { subject, pairs, otherwise, .. } => {
+            go(subject) || pairs.iter_mut().any(|(from, to)| go(from) || go(to)) || go(otherwise)
+        }
+        _ => false,
     }
+}
+
+/// [`check_expr`] for the whole of a value a step was given, so that a
+/// quantifier's refusal can hand back the whole of it.
+///
+/// **The example was the quantifier's part alone**, and under a `not` that
+/// is the opposite question: `add [x] as not (any … as value > 100)` was told
+/// `[revenue] > 100 or [cost] > 100`, and copied as given it marked every row
+/// the other way.
+fn check_value(value: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
+    check_expr(value, schema).map_err(|refusal| {
+        let mut quantifier = None;
+        value.walk(&mut |e| {
+            if quantifier.is_none() && matches!(e, Expr::Quantified { span, .. } if Some(*span) == refusal.span) {
+                quantifier = Some(e.clone());
+            }
+        });
+        match quantifier {
+            Some(q) => quantifier_outside_keep(value, &q, schema),
+            None => refusal,
+        }
+    })
+}
+
+/// The refusal for a quantifier outside a `keep`, where `whole` is the value
+/// it stands in.
+///
+/// **Written over the reader's own columns**, which the engine knows: the
+/// example was `[q1] > 3 or [q2] > 3`, and copied it was refused for a `q1`
+/// the table never had. And where something stands around the quantifier,
+/// the example is the whole value and the caret is under all of it, so the
+/// part to replace and the text to replace it with are the same size.
+fn quantifier_outside_keep(whole: &Expr, quantifier: &Expr, schema: &Schema) -> Diagnostic {
+    let Expr::Quantified { every, span, .. } = quantifier else {
+        unreachable!("asked only of a quantifier")
+    };
+    let (this, joiner) = if *every { ("every", "and") } else { ("any", "or") };
+    let alone = whole.span() == *span;
+    let (fix, at) = match spelled_out(quantifier, schema) {
+        Some((each, 1)) if alone => (format!("name the column: `{}`", written(&each)), *span),
+        Some((each, n)) if alone && n <= SPELL_OUT_AT_MOST => {
+            (format!("name the columns and join them with `{joiner}`: `{}`", written(&each)), *span)
+        }
+        Some((each, n)) if n <= SPELL_OUT_AT_MOST => {
+            let them = if n == 1 { "the column it asks of" } else { "the columns it asks of" };
+            (format!("write out {them}: `{}`", written(&replaced(whole, *span, &each))), whole.span())
+        }
+        Some((each, n)) => {
+            let shown = written(&each);
+            let pattern = if alone { format!("{shown} {joiner} ...") } else { format!("({shown} {joiner} ...)") };
+            let place = if alone { String::new() } else { format!(" in place of the `{this}`") };
+            (format!("name each of the {n} columns and join them with `{joiner}`{place}: `{pattern}`"), *span)
+        }
+        None => (format!("name the columns and join them with `{joiner}`: `[q1] > 3 {joiner} [q2] > 3`"), *span),
+    };
+    Diagnostic::illegal(
+        format!(
+            "`{this}` asks a question of many columns, and only a `keep` can ask one: it keeps the rows that answer. To ask it of each row here, {fix}"
+        ),
+        at,
+    )
 }
 
 /// How many columns a quantifier's advice writes out in full. Past this the
@@ -658,6 +739,18 @@ fn written(e: &Expr) -> String {
             written(selector),
             written(test)
         ),
+        // A part between commas needs no brackets of its own, so these two
+        // are written here rather than by the text form, which brackets each.
+        Expr::When { arms, otherwise, .. } => {
+            let mut parts: Vec<String> = arms.iter().flat_map(|(test, value)| [written(test), written(value)]).collect();
+            if let Some(fallback) = otherwise {
+                parts.push(format!("otherwise {}", written(fallback)));
+            }
+            format!("when({})", parts.join(", "))
+        }
+        Expr::Call { name, args, .. } => {
+            format!("{name}({})", args.iter().map(written).collect::<Vec<_>>().join(", "))
+        }
         other => unbracketed(crate::backend::god::expr(other)),
     }
 }
@@ -1027,7 +1120,7 @@ fn check_step(
             if let Some(refusal) = quantifier_in_keep(condition, schema) {
                 return Err(refusal);
             }
-            let kind = check_expr(condition, schema)?;
+            let kind = check_value(condition, schema)?;
 
             // Filtering on an aggregate is the one shape people reach for that
             // the grammar answers with a different sentence rather than a
@@ -1130,7 +1223,7 @@ fn check_step(
             made_here_is_not_visible(values, schema, "add")?;
             let mut out = schema.clone();
             for Named { name, value } in values.iter() {
-                let kind = check_expr(value, schema)?;
+                let kind = check_value(value, schema)?;
                 // **A window is the second thing `by` changes**, and it was not
                 // always: this reported that `by` did nothing for a `rank`, which
                 // is wrong, because the group is what the rank restarts inside.
@@ -1159,7 +1252,7 @@ fn check_step(
             made_here_is_not_visible(values, schema, "summarize")?;
 
             for Named { name, value } in values.iter() {
-                check_expr(value, schema)?;
+                check_value(value, schema)?;
                 // A window answers once per row and `summarize` returns one row
                 // per group, so there is nowhere for the answer to go. Its own
                 // message, because the general one below would tell someone to
@@ -1193,7 +1286,7 @@ fn check_step(
                 .map(|n| (n.text.clone(), schema.get(&n.text).unwrap_or(Type::Unknown)))
                 .collect();
             for Named { name, value } in values.iter() {
-                let kind = check_expr(value, schema)?;
+                let kind = check_value(value, schema)?;
                 columns.push((name.text.clone(), kind));
             }
             Ok(Schema { columns })
@@ -1397,7 +1490,7 @@ fn check_step(
             let mut out = schema.clone();
             for Named { name, value } in values.iter() {
                 let kind = known(name, schema)?;
-                let filler = check_expr(value, schema)?;
+                let filler = check_value(value, schema)?;
                 if !kind.agrees_with(filler) {
                     return Err(Diagnostic::illegal(
                         format!(
@@ -1698,7 +1791,7 @@ fn check_widen(
             return Err(untold("value", only.span));
         }
     }
-    let holds = check_expr(value, schema)?;
+    let holds = check_value(value, schema)?;
     if value.windows() {
         return Err(Diagnostic::illegal(
             "a place is worked out over the rows that are left, so it cannot be what fills a cell. Make it a column first: `then add [place] as rank([x] descending)`, then widen from that",
@@ -1762,7 +1855,7 @@ fn check_widen(
                 filler.span(),
             ));
         }
-        let kind = check_expr(filler, schema)?;
+        let kind = check_value(filler, schema)?;
         if !kind.agrees_with(holds) {
             return Err(Diagnostic::illegal(
                 format!(
@@ -2240,6 +2333,25 @@ fn repeated_column(names: &[Name], where_: &str) -> Result<(), Diagnostic> {
 /// The message names the nearest real column when there is one, and lists what
 /// is actually there either way, because the list is what someone needs when the
 /// name they wrote was not a typo but a memory of a different table.
+/// Where `asked` reads as a header a file repeated, the name it arrived under
+/// and the column it repeated.
+///
+/// **DuckDB reads a header that repeats an earlier one, ignoring case and the
+/// spaces at its ends, under a new name with a number added**: `Id,ID`
+/// arrives as `Id, ID_1`. Offered the nearest name, a reader who asked for
+/// `ID` was sent to `Id`, which is the file's other column.
+fn renamed_header<'a>(asked: &str, names: &'a [String]) -> Option<(&'a str, &'a str)> {
+    let stem = asked.trim();
+    let folded = stem.to_lowercase();
+    let other = names.iter().find(|n| n.to_lowercase() == folded)?;
+    let made = names.iter().find(|n| {
+        n.strip_prefix(stem)
+            .and_then(|rest| rest.strip_prefix('_'))
+            .is_some_and(|rest| rest.split('_').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+    })?;
+    Some((made, other))
+}
+
 fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     if let Some(kind) = schema.get(&name.text) {
         return Ok(kind);
@@ -2252,15 +2364,22 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     // because the bare spelling of it is the one they already wrote. A name
     // that also holds a double quote cannot be quoted, and the host is the one
     // place it can still be renamed.
-    let suggestion = nearest(&name.text, names.iter().map(|s| s.as_str()))
+    let renamed = renamed_header(&name.text, &names);
+    let suggestion = renamed
+        .map(|(made, _)| made)
+        .or_else(|| nearest(&name.text, names.iter().map(|s| s.as_str())))
         .map(|s| {
-            if !crate::parse::needs_quotes(s) {
+            let mut said = if !crate::parse::needs_quotes(s) {
                 format!(" Did you mean `{s}`?")
             } else if s.contains('"') {
                 format!(" Did you mean `{s}`? A bracket cannot hold that name, because it would need quotes and it holds a double quote, so rename the column in R or Python before the pipeline.")
             } else {
                 format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes inside the bracket.")
+            };
+            if let Some((_, other)) = renamed {
+                said.push_str(&format!(" A header that repeats an earlier one, ignoring case and the spaces at its ends, arrives from a file with a number added, and `{other}` is the other column."));
             }
+            said
         })
         .unwrap_or_default();
     Err(Diagnostic::illegal(
@@ -2312,29 +2431,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         // same restriction `matching` has, for a related reason. Here the
         // reader is marking rows rather than keeping them, so the advice is
         // the condition written out, which a `keep` would only filter by.
-        Expr::Quantified { every, span, .. } => {
-            let (this, joiner) = if *every { ("every", "and") } else { ("any", "or") };
-            // **Written over the reader's own columns**, which the engine
-            // knows: the example was `[q1] > 3 or [q2] > 3`, and copied it was
-            // refused for a `q1` the table never had.
-            let fix = match spelled_out(expr, schema) {
-                Some((each, 1)) => format!("name the column: `{}`", written(&each)),
-                Some((each, n)) if n <= SPELL_OUT_AT_MOST => {
-                    format!("name the columns and join them with `{joiner}`: `{}`", written(&each))
-                }
-                Some((each, n)) => format!(
-                    "name each of the {n} columns and join them with `{joiner}`: `{} {joiner} ...`",
-                    written(&each)
-                ),
-                None => format!("name the columns and join them with `{joiner}`: `[q1] > 3 {joiner} [q2] > 3`"),
-            };
-            Err(Diagnostic::illegal(
-                format!(
-                    "`{this}` asks a question of many columns, and only a `keep` can ask one: it keeps the rows that answer. To ask it of each row here, {fix}"
-                ),
-                *span,
-            ))
-        }
+        Expr::Quantified { .. } => Err(quantifier_outside_keep(expr, expr, schema)),
 
         // **Every test has to be a question and every value has to hold the same
         // kind of thing**, because they all end up in one column. Both are rules

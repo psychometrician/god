@@ -265,7 +265,7 @@ check_error("and a name that cannot be written plainly is given one that can",
             "Pass the table under a name that is, and write that: `sales_data then take 1`")
 check_error("a quantifier outside a keep is told to name the columns, not to keep",
             collect(sales |> add(x = when(where_any(name == "revenue", value > 100), 1, otherwise = 0))),
-            "To ask it of each row here, name the column: `[revenue] > 100`")
+            "To ask it of each row here, write out the column it asks of: `when([revenue] > 100, 1, otherwise 0)`")
 check_error("a quantifier under ! is pointed at the other quantifier",
             collect(sales |> keep(!where_any(startsWith(name, "r"), value > 1))),
             "Say it the other way round, with `every` and the test turned")
@@ -374,6 +374,12 @@ check_error("in R's own spelling too",
 check_error("and a table holding two such names is refused in god's words, not DuckDB's",
             run("cased then take 1", cased = data.frame(X = 1:2, x = 3:4)),
             "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
+# Round 6: a value only the data can refuse, followed onto text `to_number`
+# cannot read, reached R in DuckDB's words with the query and rlang's lines.
+stopped <- tryCatch(run("t then add [x] as to_number([product])", t = data.frame(product = c("Widget", "Gadget"))),
+                    error = conditionMessage)
+check("a query DuckDB stops as it runs is shown in DuckDB's words",
+      stopped, "\nDuckDB stopped the query as it ran: Conversion Error: Could not convert string 'Widget' to DOUBLE when casting from source column product")
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -1657,6 +1663,15 @@ local({
   writeLines(c("Id,ID", "1,2"), file.path(dirname(dirname(nest)), "data", "cased.csv"))
   check("and so is one that differs from an earlier name only in case",
         names(god_table("cased")), c("Id", "ID_1"))
+  check_error("and a refusal offers the name that header arrived under",
+              run("cased then pick [ID]", cased = god_table("cased")),
+              "Did you mean `ID_1`?")
+  writeLines(c("x,x,x_1", "1,2,3"), file.path(dirname(dirname(nest)), "data", "taken.csv"))
+  check("a name already taken to its left gains another _1, even the file's own",
+        names(god_table("taken")), c("x", "x_1", "x_1_1"))
+  writeLines(c("revenue,revenue ", "1,2"), file.path(dirname(dirname(nest)), "data", "spaced_end.csv"))
+  check("and the spaces at a header's ends are dropped first",
+        names(god_table("spaced_end")), c("revenue", "revenue_1"))
 
   # **`text` keeps a column as text, and is held to the file.** A CSV records
   # what a value is and never what kind of thing it is, so `01` reads as 1
