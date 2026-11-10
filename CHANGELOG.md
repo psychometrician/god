@@ -6,6 +6,67 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the ninth test round found
+
+- **An example keeps what the refusal knew.** `look_up` with a value that has
+  no answer keeps the reader's other pairs and their `otherwise`, and only the
+  missing answer is a placeholder; `when` keeps the reader's `otherwise`. Both
+  placeholders take the kind of the reader's own answers, so a `look_up` of
+  numbers is not shown text.
+- **A fix that makes a column first writes out the reader's step.** `rolling`
+  of a computed value, `join_rows` of one, a place inside `total(...)` and a
+  place in `widen` are each shown `then add [t] as …` followed by the reader's
+  own step reading the new column, where they were shown `[answer]`, `[all]`,
+  `...` or "then widen from that". `widen` writes the `by` it would have
+  assumed, so the place does not change which rows go together.
+- **Examples that were refused when followed now answer.** `rolling([cost] *
+  2, 3)` was shown `rolling(average([cost] * 2), 3)`, which is refused for
+  the computed value; `join_rows` kept a separator read from a column; an
+  unsorted `rolling` of a computed value was shown the sort alone. Each
+  example now does both halves.
+- **No `...` where the reader's step is known.** `matching` beside `and`, a
+  join that would bring back a name twice, and two values in one step that
+  read each other are shown the reader's own condition, join and values.
+- **Patterns in the manual's columns are gone.** `rank("cost")` is shown
+  `rank([cost] descending)`; `rank(3)`, `row_number` and the aside in every
+  sort message use `[when]`; `add_combinations` with no columns is shown
+  `[a, b]`; `pick where value is "x"`, `pick where 3` and `name starts 3` are
+  shown `name is "x"`, `name is "3"` and `name starts "3"`; `keep where` a
+  place is shown the reader's own place and count.
+- **A step written back in a refusal is bracketed the way a reader writes
+  it**: `average(([cost] * 2))` is `average([cost] * 2)`.
+- **A host table whose names keep a space at one end is offered every name
+  that fits**, as a file's are: `"x "` beside `x_1`, asked `[x]`, was offered
+  `"x "` alone.
+- **R's `show_as` ends its text in a newline**, as Python's does, so the two
+  return the same text and the prompt no longer comes back on the code's last
+  line.
+- **An example that begins with a verb is the reader's own step, mended**, the
+  way a `then` example is, and put in place of that step it answers.
+  `sort revenue`, `sort by [revenue]`, `sort [revenue] ascending` and
+  `missing middle` keep `[revenue]` where they were shown `[amount]` or
+  `[column]`; `join [product]` is shown `join products by [product]`;
+  `pick except [cost]` is shown `pick all_but [cost]`; `pick [region],
+  [product]` is shown `pick [region, product]` where it was shown `…`; `take
+  … with friends`, `any … as` with no `as`, a `widen` with no name and a
+  `lengthen` value written as a number or a call keep the rest of the
+  reader's step; `drop_duplicates [region]` is shown `sort [when]` where it
+  was shown `sort [...]`; a `widen` pattern holding `{value}` keeps the rest
+  of the reader's pattern. `value` outside `add where` names `any … as` as a
+  third place it works, and shows the reader's step with a column there.
+- **A conversion is shown on the reader's own value.** `trim([revenue])` and
+  the other text and date functions are shown `to_text([revenue])` or
+  `to_date([region])` under the caret on that value, where they were told
+  `to_text(...)`; a number written where text belongs is shown quoted,
+  `"1"`; `join_rows` of a number makes the converted column first. A
+  `look_up` with a computed value or answer is shown the reader's own
+  `look_up` written as a `when`, under the whole call, and `add_combinations`
+  with one column is shown the reader's step with `[b]` beside it.
+- **An example that could only answer on some tables is said in words.** A
+  bare `pick` and a bare `lengthen` no longer show `where name starts "q"`,
+  and `add_combinations` given a table names `add_rows` rather than showing it
+  with that table, since both answer only where the table fits.
+
 ### What the eighth test round found
 
 - **`show_as` takes one language, in quotes, and says so for anything else.**

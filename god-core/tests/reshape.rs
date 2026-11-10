@@ -501,8 +501,10 @@ fn making_a_column_the_table_already_has_is_refused() {
         message.contains("already has a column called `name`"),
         "the message does not name the clash: {message}"
     );
+    // Only the clause that makes the clash is renamed: the default `value`
+    // is not on the table, so the fix leaves it as it is.
     assert!(
-        message.contains("as name [question], value [answer]"),
+        message.contains("`lengthen [q1, q2] as name [question]`"),
         "the message does not name the fix: {message}"
     );
 }

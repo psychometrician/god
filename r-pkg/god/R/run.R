@@ -463,6 +463,10 @@ show_as <- function(pipeline, as = "dplyr", ...) {
   }
   asked <- god_asking(pipeline, list(...), parent.frame(), "show_as", "as")
   text <- god_call(c(asked$args, "--as", as), asked$sentence)
+  # R reads the engine a line at a time and joins the lines, which drops the
+  # last newline Python's text keeps. Put back, the two languages return the
+  # same text, and the prompt no longer comes back on the code's last line.
+  if (!endsWith(text, "\n")) text <- paste0(text, "\n")
   cat(text)
   invisible(text)
 }

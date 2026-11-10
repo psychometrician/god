@@ -344,8 +344,8 @@ fn text_functions_refuse_a_number_and_name_the_conversion() {
     ] {
         let message = refusal(&conn, "people", sentence);
         assert!(
-            message.contains("to_text(...)"),
-            "`{word}` does not name the conversion: {message}"
+            message.contains("`to_text([n])`"),
+            "`{word}` does not name the conversion of the reader's column: {message}"
         );
     }
 }
@@ -424,8 +424,8 @@ fn a_date_part_refuses_a_number_and_names_the_conversion() {
     let conn = diary();
     let message = refusal(&conn, "diary", "diary then add [y] as year([x])");
     assert!(
-        message.contains("to_date(...)"),
-        "the message does not name the conversion: {message}"
+        message.contains("`to_date([x])`"),
+        "the message does not name the conversion of the reader's column: {message}"
     );
 }
 

@@ -1018,7 +1018,9 @@ fn a_clash_is_told_both_fixes_and_each_answers_before_the_join() {
     // The advice used to start with a bare `then pick`, which written after
     // the join met the same refusal again.
     let message = refusal("sales then join more_sales by [id]");
-    assert!(message.contains("`then rename [your_revenue] as [revenue] then join more_sales ...`"), "{message}");
+    // The reader's own join, key and all, where it was `join more_sales ...`.
+    assert!(message.contains("`then rename [your_revenue] as [revenue] then join more_sales by [id]`"), "{message}");
+    assert!(message.contains("`then pick all_but [revenue] then join more_sales by [id]`"), "{message}");
     assert!(message.contains("To keep only `more_sales`'s"), "{message}");
     let conn = tables();
     let (names, _) = run(&conn, "sales then rename [your_revenue] as [revenue] then join more_sales by [id]");
@@ -1053,7 +1055,7 @@ fn a_join_bringing_a_name_that_differs_only_in_case_is_refused() {
     let text = "sales then rename [Revenue] as [revenue]";
     let message = refusal(&format!("{text} then join more_sales by [id]"));
     assert!(message.contains("this table's `[Revenue]` and `[revenue]` in `more_sales` differ only in case"), "{message}");
-    assert!(message.contains("`then rename [your_Revenue] as [Revenue] then join more_sales ...`"), "{message}");
+    assert!(message.contains("`then rename [your_Revenue] as [Revenue] then join more_sales by [id]`"), "{message}");
     let conn = tables();
     let (names, _) = run(&conn, &format!("{text} then rename [your_Revenue] as [Revenue] then join more_sales by [id]"));
     assert_eq!(names, ["id", "your_Revenue", "revenue"], "followed, both arrive");

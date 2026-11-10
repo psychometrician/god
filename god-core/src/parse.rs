@@ -394,6 +394,15 @@ pub fn piece(name: &str) -> String {
 // Sentences
 // ---------------------------------------------------------------------------
 
+/// A placeholder answer of the kind the reader's own answers are, so that an
+/// example filling one in is not refused for mixing text with numbers.
+fn answer_like(model: Option<&Expr>, text: &str, number: &str) -> String {
+    match model {
+        Some(Expr::Whole { .. } | Expr::Decimal { .. }) => number.to_string(),
+        _ => format!("\"{text}\""),
+    }
+}
+
 struct Parser<'a> {
     tokens: Vec<Token>,
     at: usize,
@@ -442,6 +451,60 @@ impl<'a> Parser<'a> {
             }
         }
         self.tokens.last().map_or(word, |t| word.to(t.span))
+    }
+
+    /// The step the parser is in, in the reader's own words, with the text at
+    /// `at` replaced by `with`: for an example that changes one part of a
+    /// step and hands back the whole of it. `None` where `at` is not inside
+    /// the step.
+    ///
+    /// `then` is only ever a word here, because a column of that name is
+    /// read whole inside its brackets, so the step runs from the last `then`
+    /// before the parser to the next one after it.
+    fn step_with(&self, at: Span, with: &str) -> Option<String> {
+        self.step_edited(&[(at, with)])
+    }
+
+    /// The same with several parts replaced, given in the order they stand.
+    fn step_edited(&self, edits: &[(Span, &str)]) -> Option<String> {
+        let (first, last) = self.step_tokens()?;
+        let start = self.tokens.get(first)?.span.start;
+        let end = self.tokens[..last].last().map(|t| t.span.start + t.span.len)?;
+        let mut out = String::new();
+        let mut from = start;
+        for (at, with) in edits {
+            if at.start < from || at.start + at.len > end {
+                return None;
+            }
+            out.push_str(&self.source[from..at.start]);
+            out.push_str(with);
+            from = at.start + at.len;
+        }
+        out.push_str(&self.source[from..end]);
+        Some(out)
+    }
+
+    /// The step with `with` where the parser stands: in place of the word
+    /// there, or after the step's last word where the step has ended, as in
+    /// `sort [revenue] missing` with nothing after it.
+    fn step_mended(&self, with: &str) -> Option<String> {
+        let (_, last) = self.step_tokens()?;
+        if self.at < last {
+            self.step_with(self.peek_span(), with)
+        } else {
+            let end = self.tokens[..last].last()?.span;
+            self.step_with(Span::new(end.start + end.len, 0), &format!(" {with}"))
+        }
+    }
+
+    /// The tokens of the step the parser is in, from the one after the last
+    /// `then` before it up to the next `then`.
+    fn step_tokens(&self) -> Option<(usize, usize)> {
+        let then = |t: &Token| matches!(&t.tok, Tok::Word(w) if w == "then");
+        let here = self.at.min(self.tokens.len());
+        let first = self.tokens[..here].iter().rposition(then)? + 1;
+        let last = self.tokens.iter().skip(here).position(then).map_or(self.tokens.len(), |i| here + i);
+        Some((first, last))
     }
 
     fn peek_span(&self) -> Span {
@@ -644,19 +707,35 @@ impl<'a> Parser<'a> {
                 if name.is_some() {
                     return Err(Diagnostic::illegal("`name` is already here once", at));
                 }
-                let p = self.pattern(verb)?;
+                let p = self.pattern(verb, value.is_some())?;
                 end = p.span;
                 name = Some(p);
             } else if self.eat_word("value") {
                 if value.is_some() {
                     return Err(Diagnostic::illegal("`value` is already here once", at));
                 }
+                // `lengthen`'s value is a column it makes, so what the reader
+                // wrote there is named as one, in their own step.
+                if !value_is_expression
+                    && !matches!(self.peek(), Some(Tok::Columns(names)) if names.len() == 1)
+                {
+                    let saved = self.at;
+                    let theirs = self.expression().ok().map(|e| e.span());
+                    self.at = saved;
+                    let (example, caret) = match theirs {
+                        Some(span) => (self.step_with(span, "[answer]"), span),
+                        None => (self.step_mended("[answer]"), self.peek_span()),
+                    };
+                    let example = example.unwrap_or_else(|| format!("{verb} ... value [answer]"));
+                    return Err(Diagnostic::illegal(
+                        format!("`value` names the column that will hold the values, in brackets: `{example}`"),
+                        caret,
+                    ));
+                }
                 let e = if value_is_expression {
                     self.expression()?
                 } else {
-                    Expr::Column(self.one_column(&format!(
-                        "`value` names the column that will hold the values, in brackets: `{verb} ... value [answer]`"
-                    ))?)
+                    Expr::Column(self.one_column("")?)
                 };
                 end = e.span();
                 value = Some(e);
@@ -697,9 +776,23 @@ impl<'a> Parser<'a> {
     /// The bracketed form is the one-part case of the quoted one rather than a
     /// second shape, so there is one idea here and a shorthand for the common
     /// use of it.
-    fn pattern(&mut self, verb: &str) -> Result<Pattern, Diagnostic> {
+    ///
+    /// Refused, the example is the reader's step with the column there, and a
+    /// `widen` the reader gave no value is given one too: its value would
+    /// otherwise be read from `[value]`, which few tables have.
+    fn pattern(&mut self, verb: &str, value_read: bool) -> Result<Pattern, Diagnostic> {
+        let (_, last) = self.step_tokens().unwrap_or((0, self.tokens.len()));
+        let value_later = self.tokens[self.at.min(last)..last]
+            .iter()
+            .any(|t| matches!(&t.tok, Tok::Word(w) if w == "value"));
+        let mended = self.step_mended(if verb == "widen" && !value_read && !value_later {
+            "[question], value [answer]"
+        } else {
+            "[question]"
+        });
         let why = format!(
-            "`name` takes the column, in brackets, or the shape of the old names in quotes: `{verb} ... name [question]` or `name \"{{question}}_{{year}}\"`"
+            "`name` takes the column, in brackets, or the shape of the old names in quotes: `{}` or `\"{{question}}_{{year}}\"`",
+            mended.unwrap_or_else(|| format!("{verb} ... name [question]"))
         );
         match self.next() {
             Some(Token { tok: Tok::Columns(names), span }) => {
@@ -913,11 +1006,18 @@ impl<'a> Parser<'a> {
                 // grammar's own until 2026-08-07, and SQL and dplyr supply the
                 // rest, so all of them reach for the same slot and all of them
                 // get told the one word that works.
+                // The example is the reader's own columns after the right word.
                 for habit in ["except", "exclude", "excluding", "drop", "omit", "without"] {
                     if self.at_word(habit) {
+                        let listed = match self.tokens.get(self.at + 1).map(|t| &t.tok) {
+                            Some(Tok::Columns(names)) => {
+                                names.iter().map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ")
+                            }
+                            _ => "a, b".to_string(),
+                        };
                         return Err(Diagnostic::illegal(
                             format!(
-                                "the grammar writes this as `all_but`, so there is one spelling rather than one per language. Write `pick all_but [a, b]` instead of `pick {habit} [a, b]`"
+                                "the grammar writes this as `all_but`, so there is one spelling rather than one per language: `pick all_but [{listed}]`"
                             ),
                             self.peek_span(),
                         ));
@@ -940,15 +1040,27 @@ impl<'a> Parser<'a> {
 
                 let all_but = self.eat_word("all_but");
                 let names = self.expect_columns(
-                    "`pick` needs the columns to choose, in brackets: `pick [a, b]`, or by the shape of the name: `pick where name starts \"q\"`",
+                    "`pick` needs the columns to choose, in brackets: `pick [a, b]`. A `where` after it chooses them by the shape of their names instead",
                 )?;
+                // Every bracket the reader wrote, and a bare name among them,
+                // goes into the one list.
                 if matches!(self.peek(), Some(Tok::Comma)) {
-                    let mut listed: Vec<String> =
-                        names.iter().map(|n| n.text.clone()).collect();
-                    listed.push("…".into());
+                    let mut listed: Vec<String> = names.iter().map(|n| piece(&n.text)).collect();
+                    let mut i = self.at;
+                    while matches!(self.tokens.get(i).map(|t| &t.tok), Some(Tok::Comma)) {
+                        match self.tokens.get(i + 1).map(|t| &t.tok) {
+                            Some(Tok::Columns(more)) => listed.extend(more.iter().map(|n| piece(&n.text))),
+                            Some(Tok::Word(w)) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => {
+                                listed.push(piece(w))
+                            }
+                            _ => break,
+                        }
+                        i += 2;
+                    }
+                    let all_but = if all_but { "all_but " } else { "" };
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`pick` takes one list of columns in one bracket. Write `pick [{}]`",
+                            "`pick` takes one list of columns in one bracket. Write `pick {all_but}[{}]`",
                             listed.join(", ")
                         ),
                         self.peek_span(),
@@ -997,9 +1109,11 @@ impl<'a> Parser<'a> {
                     let listed: Vec<String> =
                         names.iter().map(|n| n.text.clone()).collect();
                     let joined = listed.join(", ");
+                    let bracketed =
+                        names.iter().map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ");
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`drop_duplicates` takes no columns, because naming some means two different things and one of them has no answer. For the distinct values of {joined}: `pick [{joined}] then drop_duplicates`. To keep whole rows, one per group: `sort [...] then take 1 by [{joined}]`",
+                            "`drop_duplicates` takes no columns, because naming some means two different things and one of them has no answer. For the distinct values of {joined}: `pick [{bracketed}] then drop_duplicates`. To keep whole rows, one per group: `sort [when] then take 1 by [{bracketed}]`",
                         ),
                         self.peek_span(),
                     ));
@@ -1050,12 +1164,15 @@ impl<'a> Parser<'a> {
                 // the verb beside this one in the vocabulary takes one and the
                 // two words start alike. Left to the general message, a reader
                 // would be told a word was unexpected rather than that they had
-                // reached for the neighbour.
+                // reached for the neighbour. The neighbour is named and not
+                // written out: `add_rows` with their table answers only where
+                // the two tables have the same columns, which a sentence that
+                // has not been checked cannot know.
                 if let Some(Tok::Word(name)) = self.peek() {
                     if !vocabulary::GRAMMAR_WORDS.contains(&name.as_str()) {
                         return Err(Diagnostic::illegal(
                             format!(
-                                "`add_combinations` works on this table's own values, so it takes columns rather than a table: `add_combinations [region, product]`. For another table's rows underneath: `add_rows {name}`"
+                                "`add_combinations` works on this table's own values, so it takes columns rather than a table: `add_combinations [a, b]`. To put the rows of `{name}` underneath this table's, the verb is `add_rows`"
                             ),
                             self.peek_span(),
                         ));
@@ -1063,7 +1180,7 @@ impl<'a> Parser<'a> {
                 }
 
                 let names = self.expect_columns(
-                    "`add_combinations` needs the columns whose combinations to make, in brackets: `add_combinations [region, product]`",
+                    "`add_combinations` needs the columns whose combinations to make, in brackets: `add_combinations [a, b]`",
                 )?;
 
                 // `by` holds its usual meaning — the columns that say which rows
@@ -1150,22 +1267,63 @@ impl<'a> Parser<'a> {
                 // columns that say which rows go together, in `summarize` and in
                 // `add`; a sort key says nothing about which rows correspond. One
                 // word doing one job is worth more than the extra syllable.
+                //
+                // Each example below is the reader's own step mended, so it
+                // sorts on what they named.
                 if self.at_word("by") {
-                    return Err(Diagnostic::illegal(
-                        "`sort` does not take the word `by`. Write `sort [column]`, and `descending` after it to run the other way",
-                        self.peek_span(),
-                    ));
+                    let by = self.peek_span();
+                    // `by` goes, with the space after it, and a bare name
+                    // after it gets its brackets.
+                    let mut edits = Vec::new();
+                    let mut bare = String::new();
+                    if let Some(next) = self.tokens.get(self.at + 1) {
+                        edits.push((Span::new(by.start, next.span.start - by.start), ""));
+                        if let Tok::Word(w) = &next.tok {
+                            if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) {
+                                bare = format!("[{}]", piece(w));
+                            }
+                        }
+                        if !bare.is_empty() {
+                            edits.push((next.span, bare.as_str()));
+                        }
+                    }
+                    let mended = self.step_edited(&edits).filter(|s| s.contains('['));
+                    let message = match mended {
+                        Some(s) if s.contains(" descending") => format!("`sort` does not take the word `by`. Write `{s}`"),
+                        Some(s) => format!("`sort` does not take the word `by`. Write `{s}`, and `descending` after it to run the other way"),
+                        None => "`sort` does not take the word `by`. Write `sort [column]`, and `descending` after it to run the other way".to_string(),
+                    };
+                    return Err(Diagnostic::illegal(message, by));
                 }
                 let mut keys = Vec::new();
                 loop {
+                    if let Some(Tok::Word(w)) = self.peek() {
+                        if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) {
+                            let at = self.peek_span();
+                            let example = self
+                                .step_with(at, &format!("[{}]", piece(w)))
+                                .unwrap_or_else(|| "sort [when]".to_string());
+                            return Err(Diagnostic::illegal(
+                                format!("`sort` needs the column to order by, in brackets: `{example}`"),
+                                at,
+                            ));
+                        }
+                    }
                     let column = self.one_column(
-                        "`sort` needs the column to order by, in brackets: `sort [amount]`",
+                        "`sort` needs the column to order by, in brackets: `sort [when]`",
                     )?;
                     let descending = self.eat_word("descending");
                     if self.at_word("ascending") {
+                        // The word goes, with the space before it.
+                        let word = self.peek_span();
+                        let before = self.tokens[self.at - 1].span;
+                        let gap = before.start + before.len;
+                        let example = self
+                            .step_with(Span::new(gap, word.start + word.len - gap), "")
+                            .unwrap_or_else(|| "sort [column]".to_string());
                         return Err(Diagnostic::illegal(
-                            "there is no word `ascending`, because ascending is what `sort` does when nothing is asked of it. Write `sort [column]`",
-                            self.peek_span(),
+                            format!("there is no word `ascending`, because ascending is what `sort` does when nothing is asked of it. Write `{example}`"),
+                            word,
                         ));
                     }
                     keys.push(SortKey { column, descending });
@@ -1187,8 +1345,10 @@ impl<'a> Parser<'a> {
                     if self.eat_word("first") {
                         missing_first = true;
                     } else if !self.eat_word("last") {
+                        let example =
+                            self.step_mended("first").unwrap_or_else(|| "sort [when] missing first".to_string());
                         return Err(Diagnostic::illegal(
-                            "`missing` says where the rows with no value go, and takes `first` or `last`: `sort [amount] missing first`. Without it they go last",
+                            format!("`missing` says where the rows with no value go, and takes `first` or `last`: `{example}`. Without it they go last"),
                             self.peek_span(),
                         ));
                     }
@@ -1216,8 +1376,11 @@ impl<'a> Parser<'a> {
                     if self.eat_word("with") {
                         let where_ties = self.peek_span();
                         if !self.eat_word("ties") {
+                            let example = self
+                                .step_mended("ties")
+                                .unwrap_or_else(|| format!("{word} {n} with ties"));
                             return Err(Diagnostic::illegal(
-                                format!("the only thing `{word}` takes after `with` is `ties`: `{word} 3 with ties`"),
+                                format!("the only thing `{word}` takes after `with` is `ties`: `{example}`"),
                                 where_ties,
                             ));
                         }
@@ -1261,7 +1424,7 @@ impl<'a> Parser<'a> {
                     names = self.expect_columns(if all_but {
                         "`all_but` needs the columns to leave where they are, in brackets: `lengthen all_but [id]`"
                     } else {
-                        "`lengthen` needs the columns that become rows, in brackets: `lengthen [q1, q2, q3]`. `all_but [id]` names the ones to leave instead, and `where name starts \"q\"` chooses them by the shape of their name"
+                        "`lengthen` needs the columns that become rows, in brackets: `lengthen [q1, q2, q3]`. `all_but` before the brackets names the ones to leave instead, and a `where` chooses them by the shape of their names"
                     })?;
                     if let Some(last) = names.last() {
                         end = last.span;
@@ -1334,8 +1497,24 @@ impl<'a> Parser<'a> {
                     Expr::Column(Name { text: "value".into(), span: start })
                 });
                 if name.has_value() {
+                    // The example is the reader's step with the `{value}`
+                    // piece taken out of their pattern, with the text that
+                    // joined it to the piece before it, or after it where it
+                    // came first.
+                    let mut kept = name.clone();
+                    while let Some(i) = kept.parts.iter().position(|p| *p == PatternPart::Value) {
+                        kept.parts.remove(i);
+                        kept.literals.remove(if i > 0 { i } else { i + 1 });
+                    }
+                    if kept.literals.iter().all(String::is_empty) && kept.parts.len() == 1 {
+                        kept.quoted = false;
+                    }
+                    let example = Some(kept)
+                        .filter(|k| k.parts.iter().any(|p| matches!(p, PatternPart::Named(_))))
+                        .and_then(|k| self.step_with(name.span, &k.text()))
+                        .unwrap_or_else(|| "widen name [question], value [answer]".to_string());
                     return Err(Diagnostic::illegal(
-                        "`{value}` says a piece of the name picks which value column a row belongs to, which is a question for `lengthen`. Here `value` says what fills the cells, and it takes one value: `widen name \"{question}_{year}\", value [answer]`",
+                        format!("`{{value}}` says a piece of the name picks which value column a row belongs to, which is a question for `lengthen`. Here `value` says what fills the cells, and it takes one value: `{example}`"),
                         name.span,
                     ));
                 }
@@ -1392,11 +1571,24 @@ impl<'a> Parser<'a> {
                     {
                         self.qualified(name, span)?
                     }
-                    Some(Token { span, .. }) => {
+                    // Columns where the table goes are what the reader means
+                    // to join by, so they are the example's key.
+                    Some(Token { tok, span }) => {
+                        let example = match &tok {
+                            Tok::Columns(_) if self.at_word("by") => self.step_with(span, "products"),
+                            Tok::Columns(names) => {
+                                let keys = names.iter().map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ");
+                                self.step_with(span, &format!("products by [{keys}]"))
+                            }
+                            _ => None,
+                        };
                         return Err(Diagnostic::illegal(
-                            "`join` needs the table to join to, by name: `join products by [id]`",
+                            format!(
+                                "`join` needs the table to join to, by name: `{}`",
+                                example.unwrap_or_else(|| "join products by [id]".to_string())
+                            ),
                             span,
-                        ))
+                        ));
                     }
                     None => {
                         return Err(Diagnostic::illegal(
@@ -1651,10 +1843,22 @@ impl<'a> Parser<'a> {
         let every = self.at_word("every");
         self.at += 1;
         let selector = self.expression()?;
-        self.expect_word(
-            "as",
-            "a question asked of many columns needs the question after `as`: `keep where any name starts \"q\" as value > 3`",
-        )?;
+        // The example is the reader's own step with the `as` put in.
+        if !self.at_word("as") {
+            let example = match self.step_tokens() {
+                Some((_, last)) if self.at < last => {
+                    let next = self.peek_span();
+                    self.step_with(Span::new(next.start, 0), "as ")
+                }
+                _ => self.step_mended("as value > 3"),
+            }
+            .unwrap_or_else(|| "keep where any name starts \"q\" as value > 3".to_string());
+            return Err(Diagnostic::illegal(
+                format!("a question asked of many columns needs the question after `as`: `{example}`"),
+                self.peek_span(),
+            ));
+        }
+        self.at += 1;
         let test = self.expression()?;
         Ok(Expr::Quantified {
             every,
@@ -1878,14 +2082,18 @@ impl<'a> Parser<'a> {
         self.at += 1;
 
         // A question with no answer is shown the whole call, with the reader's
-        // questions and answers so far, so the caret is under the whole call.
-        let shown = |arms: &[(Expr, Expr)], test: &Expr| {
+        // questions and answers so far and their `otherwise` where they wrote
+        // one, so the caret is under the whole call. Only the answer nobody
+        // wrote is a placeholder.
+        let shown = |arms: &[(Expr, Expr)], test: &Expr, otherwise: Option<&Expr>| {
             let mut said: Vec<String> = arms
                 .iter()
                 .map(|(t, v)| format!("{}, {}", crate::check::written(t), crate::check::written(v)))
                 .collect();
-            said.push(format!("{}, \"yes\"", crate::check::written(test)));
-            format!("when({}, otherwise \"no\")", said.join(", "))
+            let model = arms.first().map(|(_, v)| v).or(otherwise);
+            said.push(format!("{}, {}", crate::check::written(test), answer_like(model, "yes", "1")));
+            let otherwise = otherwise.map_or_else(|| answer_like(model, "no", "0"), crate::check::written);
+            format!("when({}, otherwise {otherwise})", said.join(", "))
         };
         let mut arms: Vec<(Expr, Expr)> = Vec::new();
         let mut otherwise = None;
@@ -1911,17 +2119,21 @@ impl<'a> Parser<'a> {
             let test = self.expression()?;
             if !matches!(self.peek(), Some(Tok::Comma)) {
                 return Err(Diagnostic::illegal(
-                    format!("each question `when` asks needs the answer that goes with it, right after it: `{}`", shown(&arms, &test)),
+                    format!("each question `when` asks needs the answer that goes with it, right after it: `{}`", shown(&arms, &test, None)),
                     self.call_through(span, open),
                 ));
             }
             self.at += 1;
             if self.at_word("otherwise") {
+                let at = self.at;
+                self.at += 1;
+                let theirs = self.expression().ok();
+                self.at = at;
                 return Err(Diagnostic::illegal(
                     format!(
                         "`{}` has no answer beside it. Every question `when` asks is followed by what it gives: `{}`",
                         crate::check::written(&test),
-                        shown(&arms, &test)
+                        shown(&arms, &test, theirs.as_ref())
                     ),
                     self.call_through(span, open),
                 ));
@@ -1950,9 +2162,12 @@ impl<'a> Parser<'a> {
 
     fn window(&mut self, word: &str, span: Span) -> Result<Expr, Diagnostic> {
         let kind = if word == "rank" { Window::Rank } else { Window::RowNumber };
+        // `[when]` is the word no table has that every sort message uses, so
+        // the example pasted as it stands is refused: `[revenue]` ranked the
+        // manual's table by revenue whatever had been asked.
         let shape = match kind {
-            Window::Rank => "`rank` needs the column to rank by, in brackets: `rank([revenue] descending)`",
-            Window::RowNumber => "`row_number()` takes nothing, because it numbers the rows in the order they are already in. To number by a column, `rank([revenue])` says what it goes by",
+            Window::Rank => "`rank` needs the column to rank by, in brackets: `rank([when] descending)`",
+            Window::RowNumber => "`row_number()` takes nothing, because it numbers the rows in the order they are already in. To number by a column, `rank([when])` says what it goes by",
         };
 
         if !matches!(self.peek(), Some(Tok::OpenParen)) {
@@ -1962,6 +2177,13 @@ impl<'a> Parser<'a> {
         self.at += 1;
 
         let key = if kind == Window::Rank {
+            // A column written as text is the reader's column, in quotes.
+            if let Some(Tok::Text(text)) = self.peek() {
+                return Err(Diagnostic::illegal(
+                    format!("`rank` needs the column to rank by, in brackets: `rank([{}] descending)`", piece(text)),
+                    self.call_through(span, open),
+                ));
+            }
             let Ok(columns) = self.expect_columns(shape) else {
                 return Err(Diagnostic::illegal(shape, self.call_through(span, open)));
             };
@@ -2026,6 +2248,18 @@ impl<'a> Parser<'a> {
         // under the whole of it.
         let theirs = crate::check::written(&subject);
         let example = |otherwise: &str| format!("`look_up({theirs}, \"W\", \"West\", otherwise {otherwise})`");
+        // A value with no answer is shown the reader's call so far, their
+        // `otherwise` where they wrote one, and a placeholder only for the
+        // answer nobody wrote: the example dropped the other pairs and put
+        // `otherwise` back to the subject, and pasted it answered.
+        let unanswered = |pairs: &[(Expr, Expr)], from: &Expr, otherwise: Option<&Expr>| {
+            let model = pairs.first().map(|(_, to)| to).or(otherwise);
+            let mut said = vec![theirs.clone()];
+            said.extend(pairs.iter().map(|(f, t)| format!("{}, {}", crate::check::written(f), crate::check::written(t))));
+            said.push(format!("{}, {}", crate::check::written(from), answer_like(model, "answer", "0")));
+            let otherwise = otherwise.map_or_else(|| theirs.clone(), crate::check::written);
+            format!("`look_up({}, otherwise {otherwise})`", said.join(", "))
+        };
         if !matches!(self.peek(), Some(Tok::Comma)) {
             return Err(Diagnostic::illegal(
                 format!("`look_up` maps written values to written values, pairs side by side, and says where the rest go: {}", example(&theirs)),
@@ -2056,17 +2290,21 @@ impl<'a> Parser<'a> {
             let from = self.expression()?;
             if !matches!(self.peek(), Some(Tok::Comma)) {
                 return Err(Diagnostic::illegal(
-                    format!("each value `look_up` maps needs what it becomes, right after it: {}", example(&theirs)),
+                    format!("each value `look_up` maps needs what it becomes, right after it: {}", unanswered(&pairs, &from, None)),
                     self.call_through(span, open),
                 ));
             }
             self.at += 1;
             if self.at_word("otherwise") {
+                let at = self.at;
+                self.at += 1;
+                let written_otherwise = self.expression().ok();
+                self.at = at;
                 return Err(Diagnostic::illegal(
                     format!(
                         "`{}` has nothing beside it to become. Every value looked up is followed by its answer: {}",
                         crate::check::written(&from),
-                        example(&theirs)
+                        unanswered(&pairs, &from, written_otherwise.as_ref())
                     ),
                     self.call_through(span, open),
                 ));
@@ -2155,9 +2393,25 @@ impl<'a> Parser<'a> {
                 } else {
                     7
                 };
+                let call = self.call_through(span, open);
+                // **A computed value is a column first**, the ruling the
+                // checker holds `rolling` to: `rolling(average([cost] * 2), 3)`
+                // was shown here, and followed it was refused for that.
+                if !matches!(other, Expr::Column(_)) {
+                    if let Some(step) = self.step_with(call, &format!("rolling(average([v]), {count})")) {
+                        return Err(Diagnostic::illegal(
+                            format!(
+                                "`rolling` asks an aggregate of a column over the last few rows, and `{}` is worked out from one, so it is a column first: `then add [v] as {} then {step}`",
+                                crate::check::written(&other),
+                                crate::check::written(&other)
+                            ),
+                            call,
+                        ));
+                    }
+                }
                 return Err(Diagnostic::illegal(
                     format!("`rolling` asks an aggregate of the last few rows, so it takes the aggregate and how many rows: `rolling(average({}), {count})`", crate::check::written(&other)),
-                    self.call_through(span, open),
+                    call,
                 ));
             }
         };

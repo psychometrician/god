@@ -216,7 +216,7 @@ fn a_column_made_in_a_step_is_not_visible_to_the_rest_of_that_step() {
     // writing one clause to the left.
     assert_refused(
         r#"sales then add [margin] as [revenue] - [cost], [doubled] as [margin] * 2"#,
-        "`[margin]` is made by this same `add`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `then add [margin] as ... then add ...`",
+        "`[margin]` is made by this same `add`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `then add [margin] as [revenue] - [cost] then add [doubled] as [margin] * 2`",
     );
 }
 
@@ -224,7 +224,7 @@ fn a_column_made_in_a_step_is_not_visible_to_the_rest_of_that_step() {
 fn summarize_says_the_same_thing_in_its_own_words() {
     assert_refused(
         r#"sales then summarize [t] as total([revenue]), [half] as [t] / 2 by [product]"#,
-        "`[t]` is made by this same `summarize`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `then summarize [t] as ... then summarize ...`",
+        "`[t]` is made by this same `summarize`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `then summarize [t] as total([revenue]) by [product] then add [half] as [t] / 2`",
     );
 }
 
@@ -277,7 +277,17 @@ fn sort_does_not_take_the_word_by() {
     // nothing about which rows correspond, so it does not get the word.
     assert_refused(
         r#"sales then sort by [revenue]"#,
-        "`sort` does not take the word `by`. Write `sort [column]`, and `descending` after it to run the other way",
+        "`sort` does not take the word `by`. Write `sort [revenue]`, and `descending` after it to run the other way",
+    );
+    // The reader's own step, mended: a direction they gave is kept, and a
+    // bare name gets its brackets.
+    assert_refused(
+        r#"sales then sort by [revenue] descending"#,
+        "`sort` does not take the word `by`. Write `sort [revenue] descending`",
+    );
+    assert_refused(
+        r#"sales then sort by revenue"#,
+        "`sort` does not take the word `by`. Write `sort [revenue]`, and `descending` after it to run the other way",
     );
 }
 
@@ -285,7 +295,7 @@ fn sort_does_not_take_the_word_by() {
 fn there_is_no_word_for_the_default_direction() {
     assert_refused(
         r#"sales then sort [revenue] ascending"#,
-        "there is no word `ascending`, because ascending is what `sort` does when nothing is asked of it. Write `sort [column]`",
+        "there is no word `ascending`, because ascending is what `sort` does when nothing is asked of it. Write `sort [revenue]`",
     );
 }
 
@@ -358,7 +368,7 @@ fn pick_takes_one_bracket_and_the_message_shows_the_form() {
     // end of the line entirely.
     assert_refused(
         r#"sales then pick [revenue], [cost]"#,
-        "`pick` takes one list of columns in one bracket. Write `pick [revenue, …]`",
+        "`pick` takes one list of columns in one bracket. Write `pick [revenue, cost]`",
     );
 }
 
@@ -616,7 +626,8 @@ fn a_text_test_needs_text_on_both_sides() {
 #[test]
 fn value_is_only_a_word_where_a_column_is_being_worked_on() {
     let message = refusal(r#"sales then add [x] as value * 2"#);
-    assert!(message.contains("`add where` and `summarize where`"), "{message}");
+    assert!(message.contains("`add where`, `summarize where` and `any … as`"), "{message}");
+    assert!(message.contains("in brackets: `add [x] as [column] * 2`"), "{message}");
 }
 
 #[test]
@@ -677,8 +688,8 @@ fn one_column_cannot_be_crossed_with_itself() {
         "the message should say what the sentence would actually do: {message}"
     );
     assert!(
-        message.contains("[region, ...]"),
-        "the repair should be written with the column they already named: {message}"
+        message.contains("`add_combinations [region, b]`"),
+        "the repair should be written with the column they already named, and a word no table has for the second: {message}"
     );
 }
 
@@ -699,7 +710,9 @@ fn a_column_is_crossed_or_held_fixed_and_not_both() {
 fn a_table_here_points_at_the_verb_that_takes_one() {
     let message = refusal("sales then add_combinations products");
     assert!(message.contains("takes columns rather than a table"), "{message}");
-    assert!(message.contains("add_rows products"), "{message}");
+    // The neighbour is named, not written out: `add_rows products` answers
+    // only where the two tables have the same columns.
+    assert!(message.contains("the rows of `products` underneath this table's, the verb is `add_rows`"), "{message}");
 }
 
 #[test]

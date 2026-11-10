@@ -474,7 +474,13 @@ cat("\nthe same pipeline, written as dplyr\n")
 
 check("show_as returns the translation",
       show_as("sales then keep where [region] is \"West\" then take 10"),
-      "sales |>\n  filter((region == \"West\")) |>\n  head(10)")
+      "sales |>\n  filter((region == \"West\")) |>\n  head(10)\n")
+
+# **The text ends in a newline, as Python's does.** R reads the engine a line
+# at a time and joined the lines without it, so the two languages' values
+# differed by that byte and the prompt came back on the code's last line.
+check("show_as's text ends in a newline, as Python's does",
+      endsWith(show_as("sales then take 1", "sql"), "\n"), TRUE)
 
 # **Printed once and returned invisibly**, which is the pair Python matches by
 # returning a value whose repr is the query and printing nothing. Pinned on both
@@ -498,7 +504,7 @@ products <- data.frame(
 )
 check("show_as describes every table a join names",
       show_as("sales then join products by [product] then sort [revenue] then take 3"),
-      "sales |>\n  left_join(products, by = join_by(product), na_matches = \"never\") |>\n  arrange(revenue) |>\n  head(3)")
+      "sales |>\n  left_join(products, by = join_by(product), na_matches = \"never\") |>\n  arrange(revenue) |>\n  head(3)\n")
 
 cat("\nwhat a pipeline does to the table, drawn\n")
 
@@ -950,7 +956,7 @@ check("year and month read what they say", c(dated$y[1], dated$m[1]), c(2026, 1)
 check("weekday counts Monday as 1", dated$wd, c(5, 1, 2))
 
 check_error("a date part refuses a number and names the conversion",
-            collect(diary |> add(y = year(x))), "to_date(...)")
+            collect(diary |> add(y = year(x))), "`to_date([x])`")
 
 running <- collect(diary |> sort(on_) |> add(so_far = running_total(x)))
 check("the running total adds up as it goes", running$so_far, c(10, 30, 60))
@@ -1009,7 +1015,7 @@ local({
 })
 
 check_error("a text function refuses a number and names the conversion",
-            collect(messy |> add(x = trim(n))), "to_text(...)")
+            collect(messy |> add(x = trim(n))), "`to_text([n])`")
 check_error("between needs all three to be the same kind of thing",
             collect(messy |> keep(between(n, 1, "ten"))), "same kind of thing")
 

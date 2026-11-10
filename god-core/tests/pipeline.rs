@@ -603,15 +603,26 @@ fn a_quantifier_turned_around_names_the_other_one() {
 #[test]
 fn a_number_given_to_a_text_function_is_told_the_conversion() {
     // The shape alone, `replace_text([name], ...)`, sent a reader with a
-    // number column to put it where `[name]` stands: this refusal again.
-    let columns = Schema::new([("revenue", Type::Number)]);
-    for (written, followed) in [
-        (r#"t then add [x] as replace_text([revenue], "a", "b")"#, r#"t then add [x] as replace_text(to_text([revenue]), "a", "b")"#),
-        (r#"t then add [x] as split_text([revenue], " ", 1)"#, r#"t then add [x] as split_text(to_text([revenue]), " ", 1)"#),
+    // number column to put it where `[name]` stands: this refusal again. Round
+    // 9 found `to_text(...)` where the reader's own value was known, so the
+    // example is that value converted, and put where the caret is it answers.
+    let columns = Schema::new([("revenue", Type::Number), ("region", Type::Text)]);
+    for (written, example) in [
+        (r#"t then add [x] as replace_text([revenue], "a", "b")"#, "to_text([revenue])"),
+        (r#"t then add [x] as replace_text([region], 1, "b")"#, r#""1""#),
+        (r#"t then add [x] as split_text([revenue], " ", 1)"#, "to_text([revenue])"),
+        ("t then add [x] as trim([revenue])", "to_text([revenue])"),
+        ("t then add [x] as characters([revenue])", "to_text([revenue])"),
+        (r#"t then add [x] as join_text([revenue], "-")"#, "to_text([revenue])"),
+        (r#"t then keep where [revenue] contains "1""#, "to_text([revenue])"),
+        ("t then keep where [region] contains 1", r#""1""#),
+        ("t then add [x] as year([region])", "to_date([region])"),
     ] {
         let refused = compile(written, &columns, "sql").err().expect("refused");
-        assert!(refused.message.contains("Convert it first with `to_text(...)`"), "{}", refused.message);
-        compile(followed, &columns, "sql").expect("followed, it answers");
+        let span = refused.span.expect("a caret");
+        assert!(refused.message.ends_with(&format!("`{example}`")), "{written}\n  {}", refused.message);
+        let followed = format!("{}{example}{}", &written[..span.start], &written[span.start + span.len..]);
+        compile(&followed, &columns, "sql").unwrap_or_else(|e| panic!("{followed}\n  {}", e.message));
     }
 }
 
@@ -771,6 +782,14 @@ fn a_header_a_file_renamed_is_offered_under_its_new_name() {
         }
     }
 
+    // A table built in the host keeps a header's end spaces, where DuckDB
+    // drops them: pandas reads `x ,x_1` as `"x "` and `x_1`. Its own names
+    // are trimmed the way the one asked is, so both are offered, not the
+    // first alone.
+    let schema = Schema::new([("x ", Type::Number), ("x_1", Type::Number)]);
+    let refused = compile("t then pick [x]", &schema, "sql").err().expect("refused");
+    assert!(refused.message.contains(r#"Did you mean `["x "]` or `x_1`?"#), "{}", refused.message);
+
     // A name that matches only once its spaces are dropped, with no numbered
     // twin, is the nearest name and nothing is said about files.
     let refused = compile(r#"t then pick ["revenue "]"#, &Schema::new([("revenue", Type::Number)]), "sql")
@@ -797,7 +816,7 @@ fn an_example_put_where_its_caret_points_answers() {
     for sentence in [
         "sales then sort [revenue] then add [r] as rolling(average([revenue]))",
         "sales then sort [revenue] then add [r] as rolling([revenue], 3)",
-        "sales then add [r] as rank(3)",
+        r#"sales then add [r] as rank("cost")"#,
         "sales then summarize [x] as join_rows([product], [region])",
         "sales then summarize [r] as [revenue]",
         "sales then lengthen [revenue, cost] as [a], [b]",
@@ -819,6 +838,7 @@ fn an_example_put_where_its_caret_points_answers() {
         ("sales then sort [revenue] then add [x] as rolling([cost], 3)", "`rolling(average([cost]), 3)`"),
         ("sales then sort [revenue] then add [x] as rolling(total([cost]))", "`rolling(total([cost]), 7)`"),
         ("sales then add [x] as row_number([cost])", "`rank([cost])`"),
+        (r#"sales then add [x] as rank("cost")"#, "`rank([cost] descending)`"),
     ] {
         let refused = compile(sentence, &schema, "sql").err().expect("refused");
         assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
@@ -869,15 +889,175 @@ fn an_example_names_the_readers_own_columns() {
         // Filling down, never the reader's own window copied: that would
         // replace every value, not only the holes.
         ("sales then fill_missing [cost] as previous([cost])", "then add [cost] as latest([cost])`"),
-        ("sales then sort [revenue] then add [r] as rolling(average([cost] * 2), 5)", "`then add [v] as [cost] * 2 then add [answer] as rolling(average([v]), 5)`"),
-        ("sales then summarize [r] as total(rank([cost]))", "`then add [t] as rank([cost]) then"),
-        (r#"sales then summarize [r] as join_rows(to_text([cost]), "; ")"#, r#"`then add [t] as to_text([cost]) then summarize [all] as join_rows([t], "; ")`"#),
-        ("sales then keep where matching(products, by [product]) and [revenue] > 1", "`then keep where matching(products, by [product]) then"),
-        ("sales then widen name [product], value rank([revenue]) by [region]", "`then add [place] as rank([revenue])`"),
+        ("sales then sort [revenue] then add [r] as rolling(average([cost] * 2), 5)", "`then add [v] as [cost] * 2 then add [r] as rolling(average([v]), 5)`"),
+        ("sales then summarize [r] as total(rank([cost]))", "`then add [t] as rank([cost]) then summarize [r] as total([t])`"),
+        (r#"sales then summarize [r] as join_rows(to_text([cost]), "; ")"#, r#"`then add [t] as to_text([cost]) then summarize [r] as join_rows([t], "; ")`"#),
+        ("sales then keep where matching(products, by [product]) and [revenue] > 1", "`then keep where matching(products, by [product]) then keep where [revenue] > 1`"),
+        ("sales then widen name [product], value rank([revenue]) by [region]", "`then add [place] as rank([revenue]) then widen name [product], value [place] by [region]`"),
         ("sales then summarize [r] as rank([revenue] descending)", "`largest([revenue])`, `first([revenue])`"),
     ] {
         let refused = compile_tables(sentence, &schema, &others, "sql").err().expect("refused");
         assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
+    }
+}
+
+/// **Every example knows what the refusal knew.** Round 9 found examples that
+/// dropped the reader's `otherwise` and other pairs, renamed their new
+/// column, put `...` where their step was known, and fixed patterns in the
+/// manual's columns that answered on its tables. Each case here is followed
+/// as the test bed follows it: a `then` example in place of the whole step
+/// its caret is in, with `[when]` and `[g]` filled by a column, and it must
+/// answer; anything else must hold the reader's own text.
+#[test]
+fn an_example_keeps_what_the_refusal_knew() {
+    let schema = schema_of(&sales(), "sales");
+    let others = Tables::new([("products", Schema::new([("product", Type::Text), ("maker", Type::Text)]))]);
+    let followed_as_step = |sentence: &str, at: usize, example: &str| {
+        let start = sentence[..at].rfind(" then ").map(|i| i + 6).expect("a step");
+        let end = sentence[at..].find(" then ").map_or(sentence.len(), |i| at + i);
+        let example = example
+            .strip_prefix("then ")
+            .expect("a `then` example")
+            .replace("[when]", "[revenue]")
+            .replace("[g]", "[region]");
+        format!("{}{example}{}", &sentence[..start], &sentence[end..])
+    };
+    for sentence in [
+        "sales then sort [revenue] then add [r] as rolling([cost] * 2, 3)",
+        "sales then sort [revenue] then add [r] as not (rolling([cost] * 2, 3) > 1)",
+        "sales then sort [revenue] then add [r] as rolling(average([cost] * 2), 5)",
+        "sales then add [r] as rolling(average([cost] * 2), 5)",
+        "sales then summarize [x] as join_rows(upper([product]), [region])",
+        r#"sales then summarize [x] as join_rows(to_text([cost]), "; ") by [region]"#,
+        "sales then summarize [x] as total(rank([cost]))",
+        "sales then widen name [product], value rank([revenue])",
+        "sales then keep where matching(products, by [product]) and [revenue] > 1",
+        "sales then add [a] as [cost] * 2, [b] as [a] + 1",
+        "sales then summarize [t] as total([cost]), [s] as [t] / 2 by [region]",
+        "sales then keep where rank([cost] descending) <= 2",
+        r#"sales then summarize [x] as join_rows([revenue], ", ") by [region]"#,
+    ] {
+        let refused = compile_tables(sentence, &schema, &others, "sql").err().expect("refused");
+        let span = refused.span.expect("a caret");
+        // The first `then` example: where there are two, the second is an
+        // alternative.
+        let example = refused
+            .message
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .find(|e| e.starts_with("then "))
+            .unwrap_or_else(|| panic!("{sentence}\n  {}", refused.message));
+        let followed = followed_as_step(sentence, span.start, example);
+        compile_tables(&followed, &schema, &others, "sql")
+            .unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+    }
+    for (sentence, theirs) in [
+        (r#"sales then add [x] as look_up([region], "W", "West", "E", otherwise "o")"#, r#"`look_up([region], "W", "West", "E", "answer", otherwise "o")`"#),
+        ("sales then add [x] as look_up([region], 1, 2, 3, otherwise 0)", "`look_up([region], 1, 2, 3, 0, otherwise 0)`"),
+        (r#"sales then add [x] as when([cost] > 2, "a", [revenue] > 1, otherwise "o")"#, r#"`when([cost] > 2, "a", [revenue] > 1, "yes", otherwise "o")`"#),
+        ("sales then add [x] as when([cost] > 2, 1, [revenue] > 1, otherwise 0)", "`when([cost] > 2, 1, [revenue] > 1, 1, otherwise 0)`"),
+        ("sales then lengthen [revenue, cost] as name [region], value [amount]", "`lengthen [revenue, cost] as name [question], value [amount]`"),
+        (r#"sales then pick where value is "x""#, r#"`name is "x"`"#),
+        ("sales then pick where 3", r#"`name is "3"`"#),
+        ("sales then pick where name starts 3", r#"`name starts "3"`"#),
+        ("sales then keep where rank([cost] descending) <= 2", "`then sort [cost] descending then take 2 by [g]`"),
+        (r#"sales then add [x] as look_up([region], "West", [product], otherwise "o")"#, r#"`when([region] is "West", [product], otherwise "o")`"#),
+        (r#"sales then add [x] as look_up([region], "W", "x", upper([product]), "y", otherwise [region])"#, r#"`when([region] is "W", "x", [region] is upper([product]), "y", otherwise [region])`"#),
+    ] {
+        let refused = compile_tables(sentence, &schema, &others, "sql").err().expect("refused");
+        assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
+    }
+    // What the sentence cannot know is a word no table has, so the example
+    // pasted as it stands is refused rather than answering on another column.
+    for sentence in [
+        "sales then add [x] as rank(3)",
+        "sales then add [x] as row_number(3)",
+        "sales then add_combinations",
+    ] {
+        let refused = compile_tables(sentence, &schema, &others, "sql").err().expect("refused");
+        let span = refused.span.expect("a caret");
+        let example = refused.message.rsplit('`').nth(1).expect("an example");
+        let followed = format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        assert!(compile_tables(&followed, &schema, &others, "sql").is_err(), "{sentence}\n  became {followed}");
+    }
+}
+
+/// **An example led by a verb is a whole step, and is followed as one.** Round
+/// 9 found 40 that the `then` rule did not reach, and 27 of them were fixed
+/// patterns: `sort revenue` told `sort [amount]`, `join [product]` told
+/// `join products by [id]`. Each is now the reader's own step, mended, and
+/// put in place of the step its caret is in, with each word no table has
+/// filled, it answers.
+#[test]
+fn an_example_led_by_a_verb_is_followed_as_a_step() {
+    const VERBS: [&str; 16] = [
+        "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join", "add_rows",
+        "drop_duplicates", "rename", "drop_missing", "fill_missing", "add_combinations", "lengthen", "widen",
+    ];
+    let sales = schema_of(&sales(), "sales");
+    let answers = Schema::new([("student", Type::Text), ("question", Type::Text), ("answer", Type::Number)]);
+    let others = Tables::new([("products", Schema::new([("product", Type::Text), ("maker", Type::Text)]))]);
+    for sentence in [
+        "sales then widen value [revenue]",
+        "sales then widen name 3, value [revenue]",
+        "sales then widen name",
+        r#"answers then widen name "{question}_{value}", value [answer]"#,
+        "sales then sort revenue",
+        "sales then sort by [revenue]",
+        "sales then sort by [revenue] descending",
+        "sales then sort [revenue] ascending",
+        "sales then sort [revenue] missing middle",
+        "sales then sort [revenue] missing",
+        "sales then sort [revenue] then take 3 with friends",
+        "sales then pick except [cost]",
+        "sales then pick [region], [product]",
+        "sales then pick",
+        r#"sales then keep where any name starts "rev" value > 1"#,
+        "sales then drop_duplicates [region]",
+        "sales then join [product]",
+        "sales then lengthen [revenue, cost] as name [a], value 3",
+        "sales then lengthen [revenue, cost] as name [a], value average([cost])",
+        "sales then keep where value > 1",
+        r#"sales then keep where kind is "text""#,
+        "sales then rename [x] as 3",
+        "sales then take [revenue]",
+        "sales then add_combinations",
+        "sales then add_combinations [region]",
+    ] {
+        let schema = if sentence.starts_with("answers") { &answers } else { &sales };
+        let refused = compile_tables(sentence, schema, &others, "sql").err().expect("refused");
+        let at = refused.span.expect("a caret").start;
+        let start = sentence[..at].rfind(" then ").map(|i| i + 6).expect("a step");
+        let end = sentence[at..].find(" then ").map_or(sentence.len(), |i| at + i);
+        // Every backticked step but a construct named in passing, `add where`.
+        let examples: Vec<&str> = refused
+            .message
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|e| e.split_once(' ').is_some_and(|(verb, rest)| VERBS.contains(&verb) && rest != "where"))
+            .collect();
+        assert!(!examples.is_empty(), "{sentence}\n  {}", refused.message);
+        for example in examples {
+            // `answers` has a `[question]` and an `[answer]` of its own.
+            let mut filled = example.to_string();
+            if !sentence.starts_with("answers") {
+                filled = filled
+                    .replace("[when]", "[revenue]")
+                    .replace("[question]", "[region]")
+                    .replace("[a, b]", "[region, product]")
+                    .replace("[column]", "[revenue]")
+                    .replace("[old_name]", "[revenue]")
+                    .replace(", b]", ", product]");
+                if filled.starts_with("widen") {
+                    filled = filled.replace("[answer]", "[revenue]");
+                }
+            }
+            let followed = format!("{}{filled}{}", &sentence[..start], &sentence[end..]);
+            compile_tables(&followed, schema, &others, "sql")
+                .unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+        }
     }
 }
 

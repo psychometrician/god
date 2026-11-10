@@ -37,6 +37,15 @@ impl Backend for God {
 /// of its own.** Two renderings of the same step is two things to keep in step,
 /// and the one that drifts is the one nobody runs the round trip against.
 pub(crate) fn step_text(step: &Step) -> String {
+    step_written(step, expr)
+}
+
+/// [`step_text`] with each value written by `value`, so that a refusal can
+/// hand a step back bracketed the way a reader writes it, rather than around
+/// every part the way this backend must.
+pub(crate) fn step_written(step: &Step, value: fn(&Expr) -> String) -> String {
+    let expr = value;
+    let assignments = |values: &[Named]| assignments(values, value);
     match step {
         Step::Keep { condition, .. } => format!("keep where {}", expr(condition)),
 
@@ -204,7 +213,7 @@ fn join_keys(keys: &[JoinKey]) -> String {
     parts.join(", ")
 }
 
-fn assignments(values: &[Named]) -> String {
+fn assignments(values: &[Named], expr: fn(&Expr) -> String) -> String {
     values
         .iter()
         .map(|v| format!("[{}] as {}", piece(&v.name.text), expr(&v.value)))

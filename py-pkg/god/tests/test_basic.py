@@ -585,6 +585,8 @@ check(
 _written = god.show_as('sales then take 1', "sql")
 check("show_as reprs as the query itself", repr(_written), str(_written))
 check("show_as is still a string", isinstance(_written, str), True)
+# The same text R returns, last newline and all: R's dropped it until round 9.
+check("show_as's text ends in a newline, as R's does", _written.endswith("\n"), True)
 
 _out = io.StringIO()
 with contextlib.redirect_stdout(_out):
@@ -811,7 +813,7 @@ check("and it groups",
 
 check_error("value is not a word outside where",
             lambda: collect(survey >> add(x = value * 2)),
-            "only `add where` and `summarize where`")
+            "only `add where`, `summarize where` and `any … as` have one")
 check_error("a pattern matching nothing makes nothing",
             lambda: collect(survey >> add(where(name.starts("zzz"), value * 2))),
             "no column's name matches")
@@ -1028,7 +1030,7 @@ check("year and month read what they say",
 check("weekday counts Monday as 1", [int(n) for n in dated["wd"]], [5, 1, 2])
 
 check_error("a date part refuses a number and names the conversion",
-            lambda: collect(diary >> add(y = year(col.x))), "to_date(...)")
+            lambda: collect(diary >> add(y = year(col.x))), "`to_date([x])`")
 
 running = collect(diary >> sort(col.on_) >> add(so_far = running_total(col.x)))
 check("the running total adds up as it goes",
@@ -1081,7 +1083,7 @@ check("and a whole number is written whole when it is held as a float",
       (["7", "99"], [1, 2]))
 
 check_error("a text function refuses a number and names the conversion",
-            lambda: collect(messy >> add(x = trim(col.n))), "to_text(...)")
+            lambda: collect(messy >> add(x = trim(col.n))), "`to_text([n])`")
 check_error("between needs all three to be the same kind of thing",
             lambda: collect(messy >> keep(between(col.n, 1, "ten"))), "same kind of thing")
 
