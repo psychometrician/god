@@ -93,6 +93,7 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
     ``own`` names the caller's own arguments, which arrive among the tables when
     misspelled: ``show_as(p, ass="sql")`` passes a table called ``ass``.
     """
+    _check_pipeline(pipeline, called)
     sources = _needs(pipeline)
     _check_tables(tables, own)
     for position, source in enumerate(sources):
@@ -205,6 +206,28 @@ def _near(word: str, target: str) -> bool:
             current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a != b)))
         previous = current
     return previous[-1] <= 2
+
+
+def _check_pipeline(pipeline, called: str) -> None:
+    """A pipeline that is not text is refused before anything reads it.
+
+    Given a frame or a number, ``run`` failed inside the binding, in Python's
+    words about ``encode`` and a frame's truth value, which named nothing the
+    reader wrote. R's failed the same way, in its own.
+    """
+    if isinstance(pipeline, str):
+        return
+    from .verbs import Pipeline
+
+    if isinstance(pipeline, Pipeline):
+        if called != "run":
+            return
+        raise GodError("`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.")
+    run = called == "run"
+    raise GodError(
+        f"`{called}` takes the pipeline first, as text{'' if run else ' or built from the verbs'}, "
+        f"and what came first is {'a table' if _is_table(pipeline) else 'not text' if run else 'neither'}."
+    )
 
 
 def _is_table(frame) -> bool:
@@ -411,6 +434,11 @@ def show_as(pipeline: str, as_: str = "dplyr", **tables) -> _Written:
       filter((region == "West"))
     """
     try:
+        if _is_table(as_):
+            raise GodError(
+                "`show_as` takes the language to write second, and was given a table there. "
+                "A table is passed by name, under any name but `as_`, which is the language's own."
+            )
         args, sentence = _asking(pipeline, tables, _asked_from(), "show_as", ("as_",))
         return _Written(_call(args + ["--as", as_], sentence))
     except GodError as refusal:

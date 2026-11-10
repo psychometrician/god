@@ -172,7 +172,7 @@ fn filtering_on_a_group_is_answered_with_the_sentence_that_works() {
 fn a_summarized_value_that_does_not_span_the_group_is_refused_with_the_fix() {
     assert_refused(
         r#"sales then summarize [r] as [revenue] by [product]"#,
-        "`summarize` returns one row for each group, so `[r]` has to be a value that spans the group. Wrap it: `total(...)`, `average(...)`, `first(...)`, or count the rows with `row_count()`",
+        "`summarize` returns one row for each group, so `[r]` has to be a value that spans the group. Wrap it: `total([revenue])`, `average([revenue])`, `first([revenue])`, or count the rows with `row_count()`",
     );
 }
 

@@ -32,6 +32,8 @@
 #' #> 2   West     150
 #' @export
 run <- function(pipeline, ...) {
+  again <- god_whole_names(sys.call(), "pipeline", parent.frame())
+  if (!is.null(again)) return(again$value)
   # A misspelled `pipeline` lands among the tables, and R's own refusal names
   # `pipeline` rather than the word that was written.
   if (missing(pipeline)) {
@@ -46,6 +48,79 @@ run <- function(pipeline, ...) {
   tables <- list(...)
   resolved <- god_resolve(pipeline, tables, parent.frame(), "run")
   god_query(pipeline, resolved$tables, resolved$sources[[1]])
+}
+
+# **R matches an argument by the start of its name, and Python does not.**
+# `run("p then take 3", p = sales)` bound the table to `pipeline`, because `p`
+# begins it, and handed the sentence to the tables, so R's own words came back
+# from inside the binding; `show_as(…, "sql", a = sales)` took `a` for `as`
+# and then told the reader to pass the table they had passed. Python answered
+# both. So where a name written in the call begins one of the arguments listed
+# and is not the whole of it, the call is made again with each of those
+# arguments named in full, the values written without a name filling them in
+# order. Every argument is then bound by its whole name, and the short one
+# reaches the tables as the table it was in Python. An argument nothing fills
+# is passed empty, which keeps its default and stops it being matched again.
+#
+# **A table reaching `run` through another function's `...` is matched the
+# same way.** The call then shows `...` rather than the names inside it, so
+# they are read from the frame that wrote it, and each value is written in as
+# `..1`, `..2`, which that frame answers with the value it was given. Without
+# this, `f <- function(...) run("p then take 3", ...)` bound `f(p = sales)`'s
+# table to `pipeline` as before.
+god_whole_names <- function(call, before, frame) {
+  args <- as.list(call)[-1L]
+  dots <- vapply(args, identical, NA, quote(...))
+  if (any(dots)) {
+    passed <- as.list(eval(quote(substitute(list(...))), frame))[-1L]
+    through <- lapply(seq_along(passed), function(i) as.name(paste0("..", i)))
+    names(through) <- if (is.null(names(passed))) rep("", length(passed)) else names(passed)
+    at <- which(dots)[[1L]]
+    args <- c(args[seq_len(at - 1L)], through, args[-seq_len(at)])
+  }
+  written <- names(args)
+  if (is.null(written)) return(NULL)
+  open <- before[!before %in% written]
+  short <- nzchar(written) & !written %in% before &
+    vapply(written, function(w) any(startsWith(open, w)), NA)
+  if (!any(short)) return(NULL)
+  unnamed <- which(!nzchar(written))
+  filled <- seq_len(min(length(open), length(unnamed)))
+  written[unnamed[filled]] <- open[filled]
+  names(args) <- written
+  for (name in setdiff(open, written)) args[name] <- list(quote(expr = ))
+  list(value = eval(as.call(c(call[[1L]], args)), frame))
+}
+
+# A pipeline that is not text is refused before anything reads it. Given a
+# table or a number, `run` failed inside the binding with "'input' must be a
+# character vector", which named nothing the reader wrote; Python's failed
+# in its own words about `encode` and a frame's truth value.
+#
+# **A table under `pipeline` itself is R's alone.** Python refuses that call in
+# its own words, as two values for one argument. R binds the table to the
+# argument and the sentence to the tables, and that is how it is known here.
+god_check_pipeline <- function(pipeline, called, tables) {
+  if (is.character(pipeline)) return(invisible(NULL))
+  if (inherits(pipeline, "god_pipeline")) {
+    if (called != "run") return(invisible(NULL))
+    stop("`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.",
+         call. = FALSE)
+  }
+  table <- is.data.frame(pipeline)
+  unnamed <- if (is.null(names(tables))) rep(TRUE, length(tables)) else !nzchar(names(tables))
+  if (table && any(unnamed & vapply(tables, is.character, NA))) {
+    stop(sprintf(
+      "`pipeline` is the name of `%s`'s own argument, so a table passed under it is taken for the pipeline. Name the table something else, in the pipeline and in the call.",
+      called
+    ), call. = FALSE)
+  }
+  run <- called == "run"
+  stop(sprintf(
+    "`%s` takes the pipeline first, as text%s, and what came first is %s.",
+    called, if (run) "" else " or built from the verbs",
+    if (table) "a table" else if (run) "not text" else "neither"
+  ), call. = FALSE)
 }
 
 # The scopes a name in the asking code can be found in, nearest first: its own
@@ -117,6 +192,7 @@ god_table_near <- function(name, here) {
 # `own` names the caller's own arguments, which arrive among the tables when
 # misspelled: `show_as(p, ass = "sql")` passes a table called `ass`.
 god_resolve <- function(pipeline, tables, here, called, own = character()) {
+  god_check_pipeline(pipeline, called, tables)
   sources <- god_needs(pipeline)
   god_check_tables(tables, own)
   for (position in seq_along(sources)) {
@@ -373,6 +449,12 @@ god_connection <- function() {
 #' #> SELECT * FROM step1
 #' @export
 show_as <- function(pipeline, as = "dplyr", ...) {
+  again <- god_whole_names(sys.call(), c("pipeline", "as"), parent.frame())
+  if (!is.null(again)) return(invisible(again$value))
+  if (is.data.frame(as)) {
+    stop("`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as`, which is the language's own.",
+         call. = FALSE)
+  }
   asked <- god_asking(pipeline, list(...), parent.frame(), "show_as", "as")
   text <- god_call(c(asked$args, "--as", as), asked$sentence)
   cat(text)
@@ -410,6 +492,8 @@ show_steps <- function(pipeline, ...) {
   # rungs are box-drawing characters, and pdflatex cannot set them, so a pasted
   # ladder stopped `R CMD check` at the PDF manual. A comment says what it
   # prints instead; the suite compares `#>` lines, and a comment claims nothing.
+  again <- god_whole_names(sys.call(), "pipeline", parent.frame())
+  if (!is.null(again)) return(again$value)
   structure(
     god_asking(pipeline, list(...), parent.frame(), "show_steps"),
     class = "god_steps"

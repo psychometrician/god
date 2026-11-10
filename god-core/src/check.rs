@@ -893,11 +893,40 @@ fn unfold(e: &Expr) -> (&Expr, fn(&str) -> String) {
 fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Diagnostic> {
     let mut chosen = Vec::new();
     for (name, kind) in &schema.columns {
-        if holds_for(condition, name, *kind)? {
+        if holds_for(condition, name, *kind).map_err(|refusal| quoted_whole(condition, refusal))? {
             chosen.push(name.clone());
         }
     }
     Ok(chosen)
+}
+
+/// **A column written where a name or a kind is compared is the reader's text
+/// in brackets**: `pick where not (name is [region])` means `"region"`. So the
+/// example is the reader's whole condition with that one part quoted, and the
+/// caret is under the whole of it. The general example, `kind is "number"`,
+/// fitted under the part, and put over the whole condition it dropped the
+/// reader's `not` and picked the columns they had left out.
+fn quoted_whole(condition: &Expr, refusal: Diagnostic) -> Diagnostic {
+    let Some(at) = refusal.span else { return refusal };
+    let mut quoted = None;
+    condition.walk(&mut |e| {
+        if let Expr::Compare { op, left, right, span } = e {
+            if let (true, Expr::Column(c)) = (*span == at, right.as_ref()) {
+                let text = Expr::Text { value: c.text.clone(), span: c.span };
+                quoted = Some(Expr::Compare { op: *op, left: left.clone(), right: Box::new(text), span: *span });
+            }
+        }
+    });
+    match quoted {
+        Some(with) => Diagnostic::illegal(
+            format!(
+                "this compares a column against text, written in double quotes: `{}`",
+                written(&replaced(condition, at, &with))
+            ),
+            condition.span(),
+        ),
+        None => refusal,
+    }
 }
 
 /// The two things a column can be asked about without looking at a row: what it
@@ -1269,13 +1298,24 @@ fn check_step(
                 // Every value has to collapse the group, because summarize
                 // returns one row per group and a value that does not collapse
                 // has many candidates and no rule for choosing between them.
+                // **Each example is the reader's whole value wrapped**, so the
+                // caret is under the whole value, and a bare column's caret
+                // takes in its brackets: under the name alone, `row_count()`
+                // put in its place read `[row_count()]`.
                 if !value.aggregates() {
+                    let at = match value {
+                        Expr::Column(c) if !crate::parse::needs_quotes(&c.text) && c.span.start > 0 => {
+                            Span::new(c.span.start - 1, c.span.len + 2)
+                        }
+                        _ => value.span(),
+                    };
+                    let v = written(value);
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`summarize` returns one row for each group, so `[{}]` has to be a value that spans the group. Wrap it: `total(...)`, `average(...)`, `first(...)`, or count the rows with `row_count()`",
+                            "`summarize` returns one row for each group, so `[{}]` has to be a value that spans the group. Wrap it: `total({v})`, `average({v})`, `first({v})`, or count the rows with `row_count()`",
                             crate::parse::piece(&name.text)
                         ),
-                        value.span(),
+                        at,
                     ));
                 }
             }
@@ -2333,23 +2373,33 @@ fn repeated_column(names: &[Name], where_: &str) -> Result<(), Diagnostic> {
 /// The message names the nearest real column when there is one, and lists what
 /// is actually there either way, because the list is what someone needs when the
 /// name they wrote was not a typo but a memory of a different table.
-/// Where `asked` reads as a header a file repeated, the name it arrived under
-/// and the column it repeated.
+/// Where `asked` reads as a header a file repeated, every name it could have
+/// arrived under.
 ///
 /// **DuckDB reads a header that repeats an earlier one, ignoring case and the
 /// spaces at its ends, under a new name with a number added**: `Id,ID`
 /// arrives as `Id, ID_1`. Offered the nearest name, a reader who asked for
 /// `ID` was sent to `Id`, which is the file's other column.
-fn renamed_header<'a>(asked: &str, names: &'a [String]) -> Option<(&'a str, &'a str)> {
+///
+/// **The names alone do not always say which, so every name that fits is
+/// offered.** `X,x,x_1` and `X,x_1,x` both arrive as `X, x_1, x_1_1`, and the
+/// reader's `x` is `x_1` in the first file and `x_1_1` in the second; offering
+/// the first that fitted sent a reader to the wrong column 23 times in 134. A
+/// header keeps its case and loses only its spaces, so the name it arrived
+/// under is its own, trimmed, with nothing or `_` and a number after it, once
+/// or more.
+fn renamed_header<'a>(asked: &str, names: &'a [String]) -> Option<Vec<&'a str>> {
     let stem = asked.trim();
-    let folded = stem.to_lowercase();
-    let other = names.iter().find(|n| n.to_lowercase() == folded)?;
-    let made = names.iter().find(|n| {
+    let numbered = |n: &str| {
         n.strip_prefix(stem)
             .and_then(|rest| rest.strip_prefix('_'))
             .is_some_and(|rest| rest.split('_').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
-    })?;
-    Some((made, other))
+    };
+    let folded = stem.to_lowercase();
+    if !names.iter().any(|n| n.to_lowercase() == folded) || !names.iter().any(|n| numbered(n)) {
+        return None;
+    }
+    Some(names.iter().map(String::as_str).filter(|n| (*n == stem && stem != asked) || numbered(n)).collect())
 }
 
 fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
@@ -2364,9 +2414,30 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     // because the bare spelling of it is the one they already wrote. A name
     // that also holds a double quote cannot be quoted, and the host is the one
     // place it can still be renamed.
-    let renamed = renamed_header(&name.text, &names);
+    let fits = renamed_header(&name.text, &names);
+    // From a file, a header that repeats an earlier one arrives renamed. The
+    // engine sees only the names, and a table built in R or Python can hold
+    // the same ones, so what happened to the header is said as an `if`.
+    const FILE: &str = "If the table was read from a file, a header that repeats an earlier one, ignoring case and the spaces at its ends, arrives with a number added";
+    if let Some(many @ [_, _, ..]) = fits.as_deref() {
+        let written: Vec<String> = many
+            .iter()
+            .map(|s| if crate::parse::needs_quotes(s) && !s.contains('"') { format!("`[\"{s}\"]`") } else { format!("`{s}`") })
+            .collect();
+        let (last, rest) = written.split_last().expect("two or more");
+        return Err(Diagnostic::illegal(
+            format!(
+                "there is no column called `{}`. Did you mean {} or {last}? {FILE}, and the names alone cannot say which of these the file's `{}` became. The table has: {}",
+                name.text,
+                rest.join(", "),
+                name.text,
+                list_columns(&names)
+            ),
+            name.span,
+        ));
+    }
+    let renamed = fits.as_deref().and_then(<[&str]>::first).copied();
     let suggestion = renamed
-        .map(|(made, _)| made)
         .or_else(|| nearest(&name.text, names.iter().map(|s| s.as_str())))
         .map(|s| {
             let mut said = if !crate::parse::needs_quotes(s) {
@@ -2376,8 +2447,9 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
             } else {
                 format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes inside the bracket.")
             };
-            if let Some((_, other)) = renamed {
-                said.push_str(&format!(" A header that repeats an earlier one, ignoring case and the spaces at its ends, arrives from a file with a number added, and `{other}` is the other column."));
+            let folded = name.text.trim().to_lowercase();
+            if let Some(other) = renamed.and_then(|_| names.iter().find(|n| n.to_lowercase() == folded)) {
+                said.push_str(&format!(" {FILE}, and `{other}` is the column it repeats."));
             }
             said
         })
@@ -3109,10 +3181,15 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     // the rows are being collapsed into one answer, so a
                     // separator that varies by row has no reading — there is no
                     // row left to have taken it from.
+                    // The example is the whole call, in the reader's column,
+                    // so the caret is under the whole call.
                     if !matches!(args[1], Expr::Text { .. }) {
                         return Err(Diagnostic::illegal(
-                            "`join_rows` puts the same text between every pair, so its separator is written out rather than read from a column: `join_rows([product], \", \")`",
-                            args[1].span(),
+                            format!(
+                                "`join_rows` puts the same text between every pair, so its separator is written out rather than read from a column: `join_rows({}, \", \")`",
+                                written(&args[0])
+                            ),
+                            *span,
                         ));
                     }
                     for (i, kind) in kinds.iter().enumerate() {

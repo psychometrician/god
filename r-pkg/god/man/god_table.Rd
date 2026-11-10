@@ -39,9 +39,9 @@ index arrives as `column0`. A name written again arrives numbered by how often
 it came before, and so does a name that differs from an earlier one only in
 case: `x,x,x` arrives as `x`, `x_1` and `x_2`, and `Id,ID` as `Id` and `ID_1`,
 because DuckDB and Spark read a name without regard to case. Names are given
-from left to right, and one already taken by a column to its left gains another
-`_1`, even a name the file writes itself: `x,x,x_1` arrives as `x`, `x_1` and
-`x_1_1`. An empty
+from left to right, and a numbered name that is already taken is numbered again
+the same way, even one the file writes itself: `x,x,x_1` arrives as `x`, `x_1`
+and `x_1_1`, and `x,x,x_1,x_1` as `x`, `x_1`, `x_1_1` and `x_1_2`. An empty
 field and `NA` are missing, a date stays the text it was written as until
 `to_date` reads it, and a row with the wrong number of fields is refused
 rather than guessed at.

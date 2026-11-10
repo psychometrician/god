@@ -6,6 +6,42 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the seventh test round found
+
+- **"Did you mean" offers every name a file's header could have become.**
+  The names alone cannot always say which: `X,x,x_1` and `X,x_1,x` both
+  arrive as `X`, `x_1` and `x_1_1`, and the reader's `x` is a different column
+  in each, so offering the first that fitted sent 23 of 134 asks to the wrong
+  column. One name is offered alone only when it is the only one that fits,
+  and the message says what happens to a header as an `if`, because the table
+  may not have come from a file.
+- **`god_table`'s help gives DuckDB's renaming rule whole.** A numbered name
+  that is already taken is numbered again the same way, so `x,x,x_1,x_1`
+  arrives as `x`, `x_1`, `x_1_1` and `x_1_2`. The sentence it replaces said
+  another `_1`, which was wrong for 25 of 278 header orders.
+- **R matches argument names whole, as Python does.** `run("p then take 3",
+  p = sales)` bound the table to `pipeline`, because `p` begins it, and failed
+  inside the package; `show_as(…, "sql", a = sales)` took `a` for `as`. A table
+  named by the start of an argument's name is a table now, in `run`,
+  `show_steps` and `show_as`, and so is one reaching them through another
+  function's `...`.
+- **A table where the text goes is told so, in both languages.** `run(sales)`,
+  `run(3)` and a table given to `show_as` second failed inside the package, in
+  R's words about a character vector and Python's about a frame's truth value.
+  Each now says what came first and what goes there, a pipeline built from the
+  verbs given to `run` is sent to `collect`, and in R a table passed as
+  `pipeline` or `as` is told that is the argument's own name.
+- **An example that is a whole call has its caret under the whole call**:
+  `rolling` missing its count or given a column, `rank` given no column,
+  `join_rows` given a column for its separator, and `lengthen` given two bare
+  columns, which are now named in the example. A `summarize` value that does
+  not span the group is told `total([revenue])` rather than `total(...)`, with
+  its brackets under the caret. Each example, put where its caret points,
+  answers.
+- **`pick where not (name is [region])` is told `not (name is "region")`**,
+  the reader's whole condition with their word quoted, where it was told a
+  general `kind is "number"` that dropped the `not` when put over the whole.
+
 ### What the sixth test round found
 
 - **A wide table answers in time again.** The check for names that differ
@@ -22,11 +58,11 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **"Did you mean" offers the name a file's header arrived under.** A file
   with `Id,ID` arrives as `Id` and `ID_1`, and `pick [ID]` was offered `Id`,
   the file's other column. It is offered `ID_1` now, and told which column
-  `Id` is. A header ending in a space is treated the same way.
+  `Id` is.
 - **`god_table`'s help says how a header is renamed**: spaces at its ends
-  dropped, a repeat numbered by how often it came before, and a name already
-  taken to its left given another `_1`, even one the file wrote itself, so
-  `x,x,x_1` arrives as `x`, `x_1` and `x_1_1`.
+  dropped, and a repeat numbered by how often it came before, even where the
+  file wrote the numbered name itself, so `x,x,x_1` arrives as `x`, `x_1` and
+  `x_1_1`.
 - **A query DuckDB stops as it runs is shown in one line, the same in both
   languages.** A value only the data can refuse, such as text `to_number`
   cannot read, reached R in DuckDB's words with the generated query, a kind of

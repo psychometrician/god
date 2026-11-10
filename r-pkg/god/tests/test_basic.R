@@ -383,6 +383,34 @@ check("a query DuckDB stops as it runs is shown in DuckDB's words",
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
+# Round 7: R matches an argument by the start of its name, so a table called
+# `p` was bound to `pipeline` and `a` to `show_as`'s `as`. Python answered.
+check("a table named by the start of an argument is a table",
+      nrow(run("p then take 3", p = sales)), 3L)
+check("in show_steps too", inherits(show_steps("pip then take 1", pip = sales), "god_steps"), TRUE)
+check("and show_as does not take a table called `a` for `as`",
+      any(grepl('FROM "a"', capture.output(show_as("a then take 1", "sql", a = sales)), fixed = TRUE)), TRUE)
+check("while `as` named whole still means as",
+      any(grepl('FROM "p"', capture.output(show_as("p then take 1", as = "sql", p = sales)), fixed = TRUE)), TRUE)
+# Round 8's own amendment, tried before the round: the same through another
+# function's `...`, and a table under an argument's whole name, or in place of
+# the pipeline, which reached R's words about a character vector.
+through <- function(...) run("p then take 3", ...)
+check("a table through another function's `...` is a table too",
+      nrow((function(...) through(...))(p = sales)), 3L)
+check_error("a table under `pipeline` is told it is the argument's name",
+            run("pipeline then take 3", pipeline = sales),
+            "`pipeline` is the name of `run`'s own argument, so a table passed under it is taken for the pipeline. Name the table something else, in the pipeline and in the call.")
+check_error("a table under `as` is told the language goes there",
+            show_as("as then take 1", "sql", as = sales),
+            "`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as`, which is the language's own.")
+check_error("a table in place of the pipeline is told so",
+            run(sales), "`run` takes the pipeline first, as text, and what came first is a table.")
+check_error("and a number", run(3), "`run` takes the pipeline first, as text, and what came first is not text.")
+check_error("a built pipeline is sent to collect",
+            run(sales |> take(1)), "`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.")
+check_error("show_steps takes either",
+            show_steps(3), "`show_steps` takes the pipeline first, as text or built from the verbs, and what came first is neither.")
 
 cat("\nthe engine is the one GOD_CLI names, or GOD_CLI is refused\n")
 local({
@@ -1669,6 +1697,13 @@ local({
   writeLines(c("x,x,x_1", "1,2,3"), file.path(dirname(dirname(nest)), "data", "taken.csv"))
   check("a name already taken to its left gains another _1, even the file's own",
         names(god_table("taken")), c("x", "x_1", "x_1_1"))
+  writeLines(c("x,x,x_1,x_1", "1,2,3,4"), file.path(dirname(dirname(nest)), "data", "again.csv"))
+  check("and its second repeat gains _2, not a third _1",
+        names(god_table("again")), c("x", "x_1", "x_1_1", "x_1_2"))
+  writeLines(c("X,x_1,x", "1,2,3"), file.path(dirname(dirname(nest)), "data", "moved.csv"))
+  check_error("where the names cannot say which column a header became, each that fits is offered",
+              run("moved then pick [x]", moved = god_table("moved")),
+              "Did you mean `x_1` or `x_1_1`? If the table was read from a file")
   writeLines(c("revenue,revenue ", "1,2"), file.path(dirname(dirname(nest)), "data", "spaced_end.csv"))
   check("and the spaces at a header's ends are dropped first",
         names(god_table("spaced_end")), c("revenue", "revenue_1"))

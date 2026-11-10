@@ -424,6 +424,26 @@ impl<'a> Parser<'a> {
         self.tokens.get(self.at).map(|t| &t.tok)
     }
 
+    /// From a call's word to the `)` that closes the `(` at token `open`, or
+    /// to the end of the sentence when nothing does.
+    ///
+    /// **Where a refusal's example is the whole call, this is what its caret
+    /// goes under.** `rolling(average([revenue]))` was told
+    /// `rolling(average([revenue]), 7)` with the caret under the last `)`, so
+    /// the example, put where the caret pointed, was refused again.
+    fn call_through(&self, word: Span, open: usize) -> Span {
+        let mut depth = 0usize;
+        for t in self.tokens.iter().skip(open) {
+            match t.tok {
+                Tok::OpenParen => depth += 1,
+                Tok::CloseParen if depth <= 1 => return word.to(t.span),
+                Tok::CloseParen => depth -= 1,
+                _ => {}
+            }
+        }
+        self.tokens.last().map_or(word, |t| word.to(t.span))
+    }
+
     fn peek_span(&self) -> Span {
         self.tokens
             .get(self.at)
@@ -630,6 +650,22 @@ impl<'a> Parser<'a> {
                 end = e.span();
                 value = Some(e);
             } else {
+                // **Two columns written bare are the reader's two names**, so
+                // they are what the example names, and the caret covers both:
+                // `as [a], [b]` told `name [question], value [answer]` under
+                // `[a]` alone read, put in its place, as a third column.
+                let bare = |i: usize| match self.tokens.get(self.at + i).map(|t| &t.tok) {
+                    Some(Tok::Columns(names)) if names.len() == 1 => Some(piece(&names[0].text)),
+                    _ => None,
+                };
+                if let (Some(n), Some(Tok::Comma), Some(v)) =
+                    (bare(0), self.tokens.get(self.at + 1).map(|t| &t.tok), bare(2))
+                {
+                    return Err(Diagnostic::illegal(
+                        format!("`{verb}` names its two columns with `name` and `value`: `name [{n}], value [{v}]`"),
+                        at.to(self.tokens[self.at + 2].span),
+                    ));
+                }
                 return Err(Diagnostic::illegal(
                     format!(
                         "`{verb}` names its two columns with `name` and `value`: `name [question], value [answer]`"
@@ -1869,10 +1905,13 @@ impl<'a> Parser<'a> {
         if !matches!(self.peek(), Some(Tok::OpenParen)) {
             return Err(Diagnostic::illegal(shape, span));
         }
+        let open = self.at;
         self.at += 1;
 
         let key = if kind == Window::Rank {
-            let columns = self.expect_columns(shape)?;
+            let Ok(columns) = self.expect_columns(shape) else {
+                return Err(Diagnostic::illegal(shape, self.call_through(span, open)));
+            };
             if columns.len() != 1 {
                 return Err(Diagnostic::illegal(
                     "`rank` ranks by one column. Write one, and sort by the rest first if the order of ties matters",
@@ -2014,6 +2053,7 @@ impl<'a> Parser<'a> {
         if !matches!(self.peek(), Some(Tok::OpenParen)) {
             return Err(Diagnostic::illegal(SHAPE, span));
         }
+        let open = self.at;
         self.at += 1;
 
         let first = self.expression()?;
@@ -2028,13 +2068,13 @@ impl<'a> Parser<'a> {
                     span,
                 ));
             }
-            other => return Err(Diagnostic::illegal(SHAPE, other.span())),
+            _ => return Err(Diagnostic::illegal(SHAPE, self.call_through(span, open))),
         };
 
         if !matches!(self.peek(), Some(Tok::Comma)) {
             return Err(Diagnostic::illegal(
                 "`rolling` also needs how many rows the window holds, after the aggregate: `rolling(average([revenue]), 7)`",
-                self.peek_span(),
+                self.call_through(span, open),
             ));
         }
         self.at += 1;

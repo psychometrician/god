@@ -437,6 +437,27 @@ check("a query DuckDB stops as it runs is shown in DuckDB's words", _stopped_sai
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
+# Round 7: R took a table called `p` for `pipeline`; this is the half that
+# always answered, held so the two stay one.
+check("a table named by the start of an argument is a table",
+      len(god.run("p then take 3", p=sales)), 3)
+check("and show_as does not take a table called `a` for `as_`",
+      'FROM "a"' in str(god.show_as("a then take 1", "sql", a=sales)), True)
+# Round 8's own amendment, tried before the round: a table in place of the
+# pipeline or the language reached Python's words about a frame's truth value.
+check_error("a table in place of the pipeline is told so",
+            lambda: god.run(sales), "`run` takes the pipeline first, as text, and what came first is a table.")
+check_error("and a number",
+            lambda: god.run(3), "`run` takes the pipeline first, as text, and what came first is not text.")
+check_error("a built pipeline is sent to collect",
+            lambda: god.run(sales >> god.take(1)),
+            "`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.")
+check_error("show_steps takes either",
+            lambda: god.show_steps(3),
+            "`show_steps` takes the pipeline first, as text or built from the verbs, and what came first is neither.")
+check_error("a table where the language goes is told so",
+            lambda: god.show_as("sales then take 1", sales),
+            "`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as_`, which is the language's own.")
 
 print("\na pipeline answers from its table as it was built")
 built = sales.copy()
@@ -1617,6 +1638,13 @@ with _tempfile.TemporaryDirectory() as _root:
         (_top / "data" / "taken.csv").write_text("x,x,x_1\n1,2,3\n")
         check("a name already taken to its left gains another _1, even the file's own",
               list(god.god_table("taken").columns), ["x", "x_1", "x_1_1"])
+        (_top / "data" / "again.csv").write_text("x,x,x_1,x_1\n1,2,3,4\n")
+        check("and its second repeat gains _2, not a third _1",
+              list(god.god_table("again").columns), ["x", "x_1", "x_1_1", "x_1_2"])
+        (_top / "data" / "moved.csv").write_text("X,x_1,x\n1,2,3\n")
+        check_error("where the names cannot say which column a header became, each that fits is offered",
+                    lambda: god.run("moved then pick [x]", moved=god.god_table("moved")),
+                    "Did you mean `x_1` or `x_1_1`? If the table was read from a file")
         (_top / "data" / "spaced_end.csv").write_text("revenue,revenue \n1,2\n")
         check("and the spaces at a header's ends are dropped first",
               list(god.god_table("spaced_end").columns), ["revenue", "revenue_1"])

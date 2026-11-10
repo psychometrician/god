@@ -722,26 +722,79 @@ fn names_that_differ_only_in_case_are_refused() {
 
 /// A file's `Id,ID` arrives as `Id, ID_1`, and `pick [ID]` was offered `Id`:
 /// the file's other column, which answered with the other values.
+///
+/// **Where the names cannot say which column the header became, every one
+/// that fits is offered.** `X,x,x_1` and `X,x_1,x` both arrive as
+/// `X, x_1, x_1_1`, and ` revenue,revenue` and `revenue,revenue ` both as
+/// `revenue, revenue_1`. Offering the first that fitted led to the wrong
+/// column 23 times in 134 header files.
 #[test]
 fn a_header_a_file_renamed_is_offered_under_its_new_name() {
-    for (columns, asked, offered, other) in [
-        (Schema::new([("Id", Type::Number), ("ID_1", Type::Number)]), "[ID]", "ID_1", "Id"),
-        (
-            Schema::new([("id", Type::Number), ("revenue", Type::Number), ("revenue_1", Type::Number)]),
-            r#"["revenue "]"#,
-            "revenue_1",
-            "revenue",
-        ),
+    let only = compile("t then pick [ID]", &Schema::new([("Id", Type::Number), ("ID_1", Type::Number)]), "sql")
+        .err()
+        .expect("refused");
+    assert!(
+        only.message.ends_with("Did you mean `ID_1`? If the table was read from a file, a header that repeats an earlier one, ignoring case and the spaces at its ends, arrives with a number added, and `Id` is the column it repeats. The table has: Id, ID_1"),
+        "{}",
+        only.message
+    );
+
+    for (columns, asked, offered) in [
+        (vec!["X", "x_1", "x_1_1"], "[x]", "`x_1` or `x_1_1`"),
+        (vec!["X", "X_1", "x_1_1", "x_2"], "[x]", "`x_1_1` or `x_2`"),
+        (vec!["id", "revenue", "revenue_1"], r#"["revenue "]"#, "`revenue` or `revenue_1`"),
+        (vec!["revenue", "revenue_1"], r#"[" revenue"]"#, "`revenue` or `revenue_1`"),
+        (vec!["revenue", "revenue_1", "revenue_2"], r#"["revenue "]"#, "`revenue`, `revenue_1` or `revenue_2`"),
     ] {
-        let refused = compile(&format!("t then pick {asked}"), &columns, "sql").err().expect("refused");
-        assert!(refused.message.contains(&format!("Did you mean `{offered}`?")), "{}", refused.message);
-        assert!(refused.message.contains(&format!("`{other}` is the other column")), "{}", refused.message);
+        let schema = Schema::new(columns.iter().map(|n| (*n, Type::Number)));
+        let refused = compile(&format!("t then pick {asked}"), &schema, "sql").err().expect("refused");
+        assert!(
+            refused.message.contains(&format!("Did you mean {offered}? If the table was read from a file")),
+            "{}",
+            refused.message
+        );
+        assert!(refused.message.contains("the names alone cannot say which of these"), "{}", refused.message);
+        // Every name offered is a column, and the reader's is among them.
+        for name in offered.split('`').skip(1).step_by(2) {
+            compile(&format!("t then pick [{name}]"), &schema, "sql").expect("an offer is a column");
+        }
     }
+
+    // A name that matches only once its spaces are dropped, with no numbered
+    // twin, is the nearest name and nothing is said about files.
+    let refused = compile(r#"t then pick ["revenue "]"#, &Schema::new([("revenue", Type::Number)]), "sql")
+        .err()
+        .expect("refused");
+    assert!(refused.message.contains("Did you mean `revenue`? The table has"), "{}", refused.message);
     // An ordinary misspelling is offered the nearest name, as before.
     let refused = compile("t then pick [Revenue]", &Schema::new([("revenue", Type::Number)]), "sql")
         .err()
         .expect("refused");
     assert!(refused.message.contains("Did you mean `revenue`? The table has"), "{}", refused.message);
+}
+
+/// **An example that is the whole call has its caret under the whole call**,
+/// so it can be put where the caret points. Round 7 found six whose caret
+/// was under one part: the example, put there, was refused again.
+#[test]
+fn an_example_put_where_its_caret_points_answers() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    for sentence in [
+        "sales then sort [revenue] then add [r] as rolling(average([revenue]))",
+        "sales then sort [revenue] then add [r] as rolling([revenue], 3)",
+        "sales then add [r] as rank(3)",
+        "sales then summarize [x] as join_rows([product], [region])",
+        "sales then summarize [r] as [revenue]",
+        "sales then lengthen [revenue, cost] as [a], [b]",
+        "sales then pick where not (name is [region])",
+    ] {
+        let refused = compile(sentence, &schema, "sql").err().expect("refused");
+        let span = refused.span.expect("a caret");
+        let example = refused.message.rsplit('`').nth(1).expect("an example");
+        let followed = format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        compile(&followed, &schema, "sql").unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+    }
 }
 
 /// **The case check runs on every table and after every step**, and the first
