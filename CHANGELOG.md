@@ -6,6 +6,46 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the tenth test round found
+
+- **A call that has its `)` is never told to add one.** `rank([revenue],
+  [cost])` is told `rank` takes one column to rank by and two were written,
+  and shown `rank([revenue])`; `rolling(average([cost]), 3, 4)` and
+  `matching(products, by [product], 3)` are told the same of what they take,
+  keeping the reader's own call. Something else before a function's `)`, as
+  in `total([revenue] [cost])`, is named where it stands.
+- **A `lengthen` value in parentheses is replaced whole**: `value (3)` was
+  shown `value ([answer])`, and that `value ([[answer]])`.
+- **A condition or a calculation is underlined to the last thing it reads**,
+  parentheses the reader wrote around a part included, so an example put
+  under the caret replaces it whole: `name is ([region])`, shown `name is
+  "region"`, kept a stray `)` where the caret pointed.
+- **A name compared with something that is not text keeps the reader's
+  word**: `name is name` is shown `name is "name"`, and `name starts
+  [region]` is shown `name starts "region"`, as `name is [region]` already
+  was. A value worked out from the rows, and a lone `pick where name`,
+  `kind`, `missing` or number, is told the rule in words, where it was shown
+  `name is "revenue"` or `name starts "q"`, which picked columns the reader
+  never named. A lone `pick where [region]` is shown `name is "region"`.
+- **`and`, `or` and `not` given a column are shown that column made a
+  question**, `[revenue] > 10` for a number and `[region] is "value"` for
+  text, under a caret on its brackets, where they were shown `[column]`
+  under a caret inside them.
+- **`matching(3)` and `matching(products, 3)` put the caret under the whole
+  call**, which is what their example replaces.
+- **`widen name [product, region]` is told `widen`'s own job**, making each
+  new name from several columns, and shown `name "{product}_{region}"` in
+  the reader's step; `lengthen` with two name columns is shown the reader's
+  two as the pieces of its pattern.
+- **`row_number([revenue], [cost])` is shown the sort that numbers the rows
+  in that order**, `then sort [revenue], [cost] then add [x] as
+  row_number()`, where it was shown `rank([when])`.
+- **`rolling(first([cost]), 1)` is shown `[cost]`**, the row itself, where it
+  was shown the manual's window of seven.
+- **A name that differs from a column's only in its end spaces or its case is
+  offered that column**, with a numbered twin beside it or without one:
+  ` x_2` asked of `x `, ` x_1`, `x_2 ` was offered ` x_1`.
+
 ### What the ninth test round found
 
 - **An example keeps what the refusal knew.** `look_up` with a value that has

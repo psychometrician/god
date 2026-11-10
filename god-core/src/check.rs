@@ -1035,6 +1035,24 @@ fn made(text: &str) -> Expr {
 
 /// Where a caret goes under a value an example replaces. A bare column's takes
 /// in its brackets: under the name alone, `12` put in its place read `[12]`.
+/// The reader's value made a question of its own kind, for `and`, `or` and
+/// `not` to join or turn around: a number against a number, text against
+/// text, and anything else asked whether it is missing.
+///
+/// **The reader's value, not `[column]`**: `[revenue] and [cost] > 1` was told
+/// `[column] is "value"`, a text question for a number column the refusal had
+/// just named, under a caret inside the brackets.
+fn made_a_question(side: &Expr, kind: Type) -> String {
+    let theirs = written(side);
+    if kind.agrees_with(Type::Number) {
+        format!("{theirs} > 10")
+    } else if kind.agrees_with(Type::Text) {
+        format!("{theirs} is \"value\"")
+    } else {
+        format!("{theirs} is missing")
+    }
+}
+
 fn caret_of(e: &Expr) -> Span {
     match e {
         Expr::Column(c) if !crate::parse::needs_quotes(&c.text) && c.span.start > 0 => {
@@ -1060,16 +1078,26 @@ fn quoted_whole(condition: &Expr, refusal: Diagnostic) -> Diagnostic {
         return refusal;
     }
     let mut quoted = None;
+    let mut in_words = false;
     condition.walk(&mut |e| {
         if let Expr::Compare { op, left, right, span } = e {
             if *span != at {
                 return;
             }
+            // **The reader's own word where they wrote one, and the rule in
+            // words where they did not**: `name is name` and `name is
+            // when(…)` were told `name is "revenue"`, which picked a column
+            // the reader never named.
             let value = match (right.as_ref(), unfold(left.as_ref()).0) {
                 (Expr::Column(c), _) => c.text.clone(),
-                (Expr::Whole { value, .. }, Expr::ColumnName { .. }) => value.to_string(),
+                (Expr::Whole { .. } | Expr::Decimal { .. }, Expr::ColumnName { .. }) => written(right),
+                (Expr::ColumnName { .. }, Expr::ColumnName { .. }) => "name".to_string(),
+                (Expr::ColumnKind { .. }, Expr::ColumnName { .. }) => "kind".to_string(),
                 (_, Expr::ColumnKind { .. }) => "number".to_string(),
-                _ => "revenue".to_string(),
+                _ => {
+                    in_words = true;
+                    return;
+                }
             };
             let text = Expr::Text { value, span: right.span() };
             quoted = Some(Expr::Compare { op: *op, left: left.clone(), right: Box::new(text), span: *span });
@@ -1082,6 +1110,10 @@ fn quoted_whole(condition: &Expr, refusal: Diagnostic) -> Diagnostic {
                 written(&replaced(condition, at, &with))
             ),
             condition.span(),
+        ),
+        None if in_words => Diagnostic::illegal(
+            "this compares a column's name against text written in double quotes, and a value worked out from the rows cannot stand there, because the columns are chosen before any row is read",
+            at,
         ),
         None => refusal,
     }
@@ -1105,14 +1137,26 @@ fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnosti
             };
             let Expr::Text { value: text, .. } = value.as_ref() else {
                 // The reader's own value, in quotes: `name starts 3` was told
-                // `"q"`, where `name is 3` was told its own `"3"`.
-                let shown = match value.as_ref() {
-                    Expr::Whole { .. } | Expr::Decimal { .. } => {
-                        let quoted = Expr::Text { value: written(value), span: value.span() };
-                        written(&replaced(condition, value.span(), &quoted))
-                    }
-                    _ => written(&replaced(condition, value.span(), &Expr::Text { value: "q".into(), span: value.span() })),
+                // `"q"`, where `name is 3` was told its own `"3"`, and so was
+                // `name starts [region]`, where `name is [region]` was told
+                // `"region"`. A value worked out from the rows has no text to
+                // quote, so the rule is said in words: `"q"` picked every
+                // `q…` column of a table that had them.
+                let theirs = match value.as_ref() {
+                    Expr::Whole { .. } | Expr::Decimal { .. } => Some(written(value)),
+                    Expr::Column(c) => Some(c.text.clone()),
+                    Expr::ColumnName { .. } => Some("name".to_string()),
+                    Expr::ColumnKind { .. } => Some("kind".to_string()),
+                    _ => None,
                 };
+                let Some(theirs) = theirs else {
+                    return Err(Diagnostic::illegal(
+                        "this compares a name against text written in double quotes, and a value worked out from the rows cannot stand there, because the columns are chosen before any row is read",
+                        *span,
+                    ));
+                };
+                let quoted = Expr::Text { value: theirs, span: value.span() };
+                let shown = written(&replaced(condition, value.span(), &quoted));
                 return Err(Diagnostic::illegal(
                     format!("this compares a name against text, written in double quotes: `{shown}`"),
                     *span,
@@ -1196,8 +1240,19 @@ fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnosti
                 other.span(),
             ))
         }
+        // **A column alone is the reader's name for one**, quoted under a caret
+        // on its brackets. Anything else is the rule in words: `pick where
+        // name starts "q"` was shown for `name`, `kind`, `missing` and `-3`
+        // alike, and picked the manual's `q…` columns where a table had them.
+        Expr::Column(c) => Err(Diagnostic::illegal(
+            format!(
+                "the `where` that chooses columns asks about a column's name or what it holds, with `name` or `kind`: `name is \"{}\"`",
+                c.text
+            ),
+            caret_of(condition),
+        )),
         other => Err(Diagnostic::illegal(
-            "the `where` that chooses columns asks about a column's name or what it holds, with `name` or `kind`: `pick where name starts \"q\"`. Either can be joined with `and`, `or` and `not`",
+            "the `where` that chooses columns asks a question about each column's name or what it holds, with `name` or `kind`, such as whether the name starts with some text, and joins questions with `and`, `or` and `not`",
             other.span(),
         )),
     }
@@ -2802,17 +2857,34 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
             name.span,
         ));
     }
-    let suggestion = nearest(&name.text, names.iter().map(|s| s.as_str()))
-        .map(|s| {
-            if !crate::parse::needs_quotes(s) {
-                format!(" Did you mean `{s}`?")
-            } else if s.contains('"') {
-                format!(" Did you mean `{s}`? A bracket cannot hold that name, because it would need quotes and it holds a double quote, so rename the column in R or Python before the pipeline.")
-            } else {
-                format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes inside the bracket.")
-            }
-        })
-        .unwrap_or_default();
+    let one = |s: &str| {
+        if !crate::parse::needs_quotes(s) {
+            format!(" Did you mean `{s}`?")
+        } else if s.contains('"') {
+            format!(" Did you mean `{s}`? A bracket cannot hold that name, because it would need quotes and it holds a double quote, so rename the column in R or Python before the pipeline.")
+        } else {
+            format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes inside the bracket.")
+        }
+    };
+    // **A name that differs from a column's own only in the spaces at its ends
+    // or in its case is that column**, with a numbered twin beside it or not.
+    // Without one, the nearest name by edits was offered, measured on the
+    // names as they stand: a space at the other end costs two edits and a
+    // digit one, so ` x_2` asked of `x `, ` x_1`, `x_2 ` was offered ` x_1`.
+    let folded = name.text.trim().to_lowercase();
+    let fits: Vec<&str> = names.iter().map(String::as_str).filter(|n| n.trim().to_lowercase() == folded).collect();
+    let suggestion = match fits.as_slice() {
+        [] => nearest(&name.text, names.iter().map(|s| s.as_str())).map(one).unwrap_or_default(),
+        [s] => one(s),
+        many => {
+            let written: Vec<String> = many
+                .iter()
+                .map(|s| if crate::parse::needs_quotes(s) && !s.contains('"') { format!("`[\"{s}\"]`") } else { format!("`{s}`") })
+                .collect();
+            let (last, rest) = written.split_last().expect("two or more");
+            format!(" Did you mean {} or {last}?", rest.join(", "))
+        }
+    };
     Err(Diagnostic::illegal(
         format!(
             "there is no column called `{}`.{suggestion} The table has: {}",
@@ -2958,20 +3030,20 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 let kind = check_expr(side, schema)?;
                 if !kind.agrees_with(Type::Truth) {
                     return Err(Diagnostic::illegal(
-                        format!("`{word}` joins two questions, and this is {}. Make it a question first: `[column] is \"value\"`, or `[column] > 10`", kind.name()),
-                        side.span(),
+                        format!("`{word}` joins two questions, and this is {}. Make it a question first: `{}`", kind.name(), made_a_question(side, kind)),
+                        caret_of(side),
                     ));
                 }
             }
             Ok(Type::Truth)
         }
 
-        Expr::Not { inner, .. } => {
+        Expr::Not { inner, span } => {
             let kind = check_expr(inner, schema)?;
             if !kind.agrees_with(Type::Truth) {
                 return Err(Diagnostic::illegal(
-                    format!("`not` turns a question around, and this is {}. Make it a question first: `not ([column] is \"value\")`", kind.name()),
-                    inner.span(),
+                    format!("`not` turns a question around, and this is {}. Make it a question first: `not ({})`", kind.name(), made_a_question(inner, kind)),
+                    *span,
                 ));
             }
             Ok(Type::Truth)
@@ -3276,11 +3348,20 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
 
             match agg.as_str() {
                 "first" => {
+                    let column = args.first().map(written).unwrap_or_else(|| "[x]".into());
+                    // **A window of one row is the row**: `rolling(first([cost]),
+                    // 1)` was told `previous([cost], 6)`, the manual's window of
+                    // seven, which answered with the value six rows back.
+                    if matches!(**count, Expr::Whole { value: 1, .. }) {
+                        return Err(Diagnostic::illegal(
+                            format!("a window of one row holds only the row itself, so its first value is the row's own: `{column}`"),
+                            *span,
+                        ));
+                    }
                     let rows = match **count {
                         Expr::Whole { value, .. } if value > 1 => value,
                         _ => 7,
                     };
-                    let column = args.first().map(written).unwrap_or_else(|| "[x]".into());
                     return Err(Diagnostic::illegal(
                         format!("the first value of the last few rows is a value from a fixed distance back, and `previous` already says that: `previous({column}, {})` is the first of a window of {rows}", rows - 1),
                         *span,

@@ -1176,3 +1176,140 @@ fn with_takes_only_the_word_ties() {
     let message = refusal(&conn, "sales then sort [revenue] then take 2 with rows");
     assert!(message.contains("after `with` is `ties`"), "{message}");
 }
+
+/// **Round 10's findings, each held to its message and followed where its
+/// caret points.** A closed call is told what it takes rather than to add a
+/// `)` it already has; a `lengthen` value in parentheses is replaced whole; a
+/// name compared with something that is not text keeps the reader's word or
+/// is said in words; `and`, `or` and `not` are shown the reader's own column
+/// made a question of its kind, under a caret on its brackets; and `widen`,
+/// `row_number` and `rolling(first(…), 1)` keep what the refusal knew.
+#[test]
+fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
+    let schema = schema_of(&sales(), "sales");
+    let others = Tables::new([("products", Schema::new([("product", Type::Text), ("maker", Type::Text)]))]);
+    let refused = |sentence: &str| compile_tables(sentence, &schema, &others, "sql").err().unwrap_or_else(|| panic!("{sentence} answered"));
+    let last_example = |message: &str| message.rsplit('`').nth(1).expect("an example").to_string();
+
+    // Each example replaces exactly what its caret covers, and put there it
+    // answers on `sales`.
+    for (sentence, told) in [
+        ("sales then add [x] as rank([revenue], [cost])", "`rank` takes one column to rank by, and 2 were written: `rank([revenue])`"),
+        ("sales then add [x] as rank([revenue], 3)", "and 2 were written: `rank([revenue])`"),
+        ("sales then add [x] as rank([revenue] descending, [cost])", "`rank([revenue] descending)`"),
+        ("sales then add [x] as rank([revenue] 3)", "and nothing else before its `)`: `rank([revenue])`"),
+        ("sales then sort [revenue] then add [x] as rolling(average([cost]), 3, 4)", "`rolling` takes the aggregate and how many rows, and 3 were written: `rolling(average([cost]), 3)`"),
+        ("sales then keep where matching(products, by [product], 3)", "and 3 were written: `matching(products, by [product])`"),
+        ("sales then keep where matching(products 3)", "`matching(products)`"),
+        ("sales then keep where [revenue] and [cost] > 1", "Make it a question first: `[revenue] > 10`"),
+        ("sales then keep where [region] or [cost] > 1", r#"Make it a question first: `[region] is "value"`"#),
+        ("sales then keep where not [revenue]", "`not ([revenue] > 10)`"),
+        ("sales then pick where [region]", r#"`name is "region"`"#),
+        ("sales then pick where name starts [region]", r#"`name starts "region"`"#),
+        ("sales then sort [revenue] then add [x] as rolling(first([cost]), 1)", "the row's own: `[cost]`"),
+    ] {
+        let r = refused(sentence);
+        assert!(r.message.contains(told), "{sentence}\n  {}", r.message);
+        assert!(!r.message.contains("never closed"), "{sentence}\n  {}", r.message);
+        let span = r.span.expect("a caret");
+        let example = last_example(&r.message);
+        let followed = format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        compile_tables(&followed, &schema, &others, "sql")
+            .unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+    }
+
+    // A `then` example is the reader's step, put in place of its whole step.
+    let r = refused("sales then add [x] as row_number([revenue], [cost])");
+    assert!(r.message.ends_with("`then sort [revenue], [cost] then add [x] as row_number()`"), "{}", r.message);
+    compile_tables("sales then sort [revenue], [cost] then add [x] as row_number()", &schema, &others, "sql").expect("answers");
+
+    // An example that is followed and refused again for the same cause never
+    // ends: `value (3)` was told `value ([answer])`, then `value ([[answer]])`.
+    for sentence in [
+        "sales then lengthen [revenue, cost] as name [a], value (3)",
+        "sales then lengthen [revenue, cost] as name [a], value ((3))",
+    ] {
+        let r = refused(sentence);
+        let example = last_example(&r.message);
+        assert_eq!(example, "lengthen [revenue, cost] as name [a], value [answer]");
+        compile_tables(&format!("sales then {example}"), &schema, &others, "sql").expect("answers");
+    }
+
+    // **A condition's caret runs to the last token it read**, so a part the
+    // reader wrapped in parentheses is replaced whole: `name is ([region])`,
+    // told `name is "region"`, kept a stray `)` where its caret pointed.
+    for sentence in [
+        "sales then pick where name is ([region])",
+        "sales then pick where name starts ([region])",
+        "sales then keep where ([revenue]) and [cost] > 1",
+        "sales then keep where (([revenue])) and [cost] > 1",
+        "sales then keep where not ([revenue])",
+    ] {
+        let r = refused(sentence);
+        let span = r.span.expect("a caret");
+        let example = last_example(&r.message);
+        let followed = format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        compile_tables(&followed, &schema, &others, "sql")
+            .unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+    }
+
+    // `widen` makes names; `lengthen` splits them. Each is told its own job,
+    // in the reader's step, with the reader's columns as the pieces.
+    let r = refused("sales then summarize [revenue] as total([revenue]) by [region, product] then widen name [product, region], value [revenue]");
+    assert!(r.message.contains(r#"say how their values are put together: `widen name "{product}_{region}", value [revenue]`"#), "{}", r.message);
+    let r = refused("sales then lengthen [revenue, cost] as name [a, b], value [v]");
+    assert!(r.message.contains(r#"say what the old names look like: `lengthen [revenue, cost] as name "{a}_{b}", value [v]`"#), "{}", r.message);
+
+    // Where the reader wrote no text, the rule is said in words: a pattern in
+    // the manual's columns picked a column the reader never named.
+    for sentence in [
+        "sales then pick where name is name",
+        r#"sales then pick where name is when([cost] > 1, "a", otherwise "b")"#,
+        "sales then pick where name",
+        "sales then pick where kind",
+        "sales then pick where missing",
+        "sales then pick where -3",
+    ] {
+        let r = refused(sentence);
+        assert!(!r.message.contains("revenue") && !r.message.contains(r#""q""#), "{sentence}\n  {}", r.message);
+    }
+    assert!(refused("sales then pick where name is name").message.ends_with(r#"`name is "name"`"#));
+
+    // A closed call that holds something it cannot read is never told it is
+    // unclosed, whatever the function.
+    for sentence in [
+        "sales then add [x] as total([revenue] [cost])",
+        r#"sales then add [x] as when([cost] > 1, "a" "b", otherwise "c")"#,
+        r#"sales then add [x] as look_up([region], "W", "West" "x", otherwise "o")"#,
+        "sales then add [x] as row_number() 3",
+    ] {
+        let r = refused(sentence);
+        assert!(!r.message.contains("never closed"), "{sentence}\n  {}", r.message);
+    }
+}
+
+/// **A name that differs from a column's only in its end spaces or its case is
+/// offered that column, with a numbered twin beside it or without one.** The
+/// trim was applied on the renamed-header path alone, so the fallback measured
+/// the untrimmed names by edits, and ` x_2` was offered ` x_1`.
+#[test]
+fn an_end_spaced_name_is_offered_the_column_it_differs_from_by_spaces() {
+    let offered = |names: &[&str], asked: &str| {
+        let schema = Schema::new(names.iter().map(|n| (*n, Type::Number)));
+        let others = Tables::new(Vec::<(String, Schema)>::new());
+        compile_tables(&format!("t then pick [{asked}]"), &schema, &others, "sql")
+            .err()
+            .expect("refused")
+            .message
+    };
+    for (names, asked, meant) in [
+        (&["x ", " x_1", "x_2 "][..], r#"" x_2""#, r#"Did you mean `["x_2 "]`?"#),
+        (&["x ", " x_1", "x_2 "][..], r#""x_1 ""#, r#"Did you mean `[" x_1"]`?"#),
+        (&["x", "x_1 "][..], r#"" x_1""#, r#"Did you mean `["x_1 "]`?"#),
+        (&["x", "x "][..], r#"" x""#, r#"Did you mean `x` or `["x "]`?"#),
+        (&["Revenue", "cost"][..], "revenue", "Did you mean `Revenue`?"),
+    ] {
+        let message = offered(names, asked);
+        assert!(message.contains(meant), "{names:?} asked {asked}\n  {message}");
+    }
+}

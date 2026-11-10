@@ -410,24 +410,14 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    /// An operand's span as the reader wrote it.
-    ///
-    /// **A column's own span is its name, inside the brackets**, which is what
-    /// a refusal about the column itself underlines. An expression built from
-    /// it starts at its `[`: `[n] is "a"` was underlined from the `n`, which
-    /// read as one character late beside a text operand underlined quotes and
-    /// all.
-    fn written(&self, e: &Expr) -> Span {
-        let span = e.span();
-        if let Expr::Column(_) = e {
-            let bytes = self.source.as_bytes();
-            let end = span.start + span.len;
-            if span.start > 0 && bytes.get(span.start - 1) == Some(&b'[') && bytes.get(end) == Some(&b']') {
-                return Span::new(span.start - 1, span.len + 2);
-            }
-        }
-        span
-    }
+    // **An expression built from operands runs from its first token to the
+    // last token read**, in `or`, `and`, `comparison`, `additive` and
+    // `multiplicative`, as `not` already did. A column's own span is its name,
+    // inside the brackets, which is what a refusal about the column itself
+    // underlines; an expression built from it starts at its `[` (`[n] is "a"`
+    // was underlined from the `n`), and at a `(` the reader wrote around it.
+    // Built from the two operands' spans, it stopped inside the reader's
+    // parentheses, and an example put under it kept a stray `)`.
 
     fn peek(&self) -> Option<&Tok> {
         self.tokens.get(self.at).map(|t| &t.tok)
@@ -451,6 +441,75 @@ impl<'a> Parser<'a> {
             }
         }
         self.tokens.last().map_or(word, |t| word.to(t.span))
+    }
+
+    /// Whether the `(` at `open` has its `)` further on in the same step.
+    ///
+    /// **A call that is closed is never told to add a `)`.** It is told what
+    /// it takes instead: `rank([revenue], [cost])` was told "`rank(` is never
+    /// closed", and the reader looked for a parenthesis that was already there.
+    fn closes_later(&self, open: usize) -> bool {
+        let mut depth = 0usize;
+        for t in self.tokens.iter().skip(open) {
+            match &t.tok {
+                Tok::OpenParen => depth += 1,
+                Tok::CloseParen if depth <= 1 => return true,
+                Tok::CloseParen => depth -= 1,
+                Tok::Word(w) if w == FLOW_WORD => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// How many arguments the call opened at `open` holds: its commas at its
+    /// own depth, and one.
+    fn arguments_in(&self, open: usize) -> usize {
+        let mut depth = 0usize;
+        let mut commas = 0;
+        for t in self.tokens.iter().skip(open) {
+            match &t.tok {
+                Tok::OpenParen => depth += 1,
+                Tok::CloseParen if depth <= 1 => break,
+                Tok::CloseParen => depth -= 1,
+                Tok::Comma if depth == 1 => commas += 1,
+                Tok::Word(w) if w == FLOW_WORD => break,
+                _ => {}
+            }
+        }
+        commas + 1
+    }
+
+    /// The reader's call from its word through `upto`, closed: what a call
+    /// that holds more than it takes is shown, with the rest left out.
+    fn closed_through(&self, word: Span, upto: Span) -> String {
+        format!("{})", &self.source[word.start..upto.start + upto.len])
+    }
+
+    /// What a call that has its `)` but holds more than it takes is told:
+    /// what it takes, how many were written where the extra is an argument,
+    /// and the reader's call with the rest left out.
+    fn holds_more(&self, takes: &str, word: Span, open: usize, upto: Span) -> Diagnostic {
+        let counted = if matches!(self.peek(), Some(Tok::Comma)) {
+            format!(", and {} were written", self.arguments_in(open))
+        } else {
+            ", and nothing else before its `)`".to_string()
+        };
+        Diagnostic::illegal(
+            format!("{takes}{counted}: `{}`", self.closed_through(word, upto)),
+            self.call_through(word, open),
+        )
+    }
+
+    /// What a closed call is told when something stands before its `)` that
+    /// is neither an argument nor a comma.
+    fn stands_before_close(&self, word: &str) -> Diagnostic {
+        let at = self.peek_span();
+        let text = &self.source[at.start..at.start + at.len];
+        Diagnostic::illegal(
+            format!("`{word}(` has its `)`, and `{text}` stands before it where a `,` or the `)` belongs"),
+            at,
+        )
     }
 
     /// The step the parser is in, in the reader's own words, with the text at
@@ -719,8 +778,18 @@ impl<'a> Parser<'a> {
                 if !value_is_expression
                     && !matches!(self.peek(), Some(Tok::Columns(names)) if names.len() == 1)
                 {
+                    // **What the reader wrote, whole**, from the first token to
+                    // the last the value read: an expression's own span stops
+                    // inside its parentheses and its brackets, so `value (3)`
+                    // was told `value ([answer])`, and that `value
+                    // ([[answer]])`, one bracket deeper every time.
                     let saved = self.at;
-                    let theirs = self.expression().ok().map(|e| e.span());
+                    let from = self.peek_span();
+                    let theirs = self
+                        .expression()
+                        .ok()
+                        .and_then(|_| self.tokens.get(self.at.wrapping_sub(1)))
+                        .map(|t| from.to(t.span));
                     self.at = saved;
                     let (example, caret) = match theirs {
                         Some(span) => (self.step_with(span, "[answer]"), span),
@@ -797,10 +866,20 @@ impl<'a> Parser<'a> {
         match self.next() {
             Some(Token { tok: Tok::Columns(names), span }) => {
                 if names.len() != 1 {
-                    return Err(Diagnostic::illegal(
-                        "`name` takes one column. To split an old name into several, say what the old names look like: `name \"{question}_{year}\"`",
-                        span,
-                    ));
+                    // **The reader's own columns, as the pieces of the pattern,
+                    // in the reader's step**, and in the verb's own words: a
+                    // `widen` makes new names rather than splitting old ones,
+                    // and `widen name [product, region]` was told how to split
+                    // an old name, shown `"{question}_{year}"`.
+                    let pieces = names.iter().map(|n| format!("{{{}}}", n.text)).collect::<Vec<_>>().join("_");
+                    let pattern = format!("\"{pieces}\"");
+                    let example = self.step_with(span, &pattern).unwrap_or_else(|| format!("name {pattern}"));
+                    let why = if verb == "widen" {
+                        "To make each new name from several columns, say how their values are put together"
+                    } else {
+                        "To split an old name into several, say what the old names look like"
+                    };
+                    return Err(Diagnostic::illegal(format!("`name` takes one column. {why}: `{example}`"), span));
                 }
                 Ok(Pattern::single(names.into_iter().next().unwrap().text, span))
             }
@@ -1667,22 +1746,24 @@ impl<'a> Parser<'a> {
     }
 
     fn or(&mut self) -> Result<Expr, Diagnostic> {
+        let first = self.peek_span();
         let mut left = self.and()?;
         while self.at_word("or") {
             self.at += 1;
             let right = self.and()?;
-            let span = self.written(&left).to(self.written(&right));
+            let span = first.to(self.tokens[self.at - 1].span);
             left = Expr::Logic { op: Logic::Or, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
     }
 
     fn and(&mut self) -> Result<Expr, Diagnostic> {
+        let first = self.peek_span();
         let mut left = self.negation()?;
         while self.at_word("and") {
             self.at += 1;
             let right = self.negation()?;
-            let span = self.written(&left).to(self.written(&right));
+            let span = first.to(self.tokens[self.at - 1].span);
             left = Expr::Logic { op: Logic::And, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
@@ -1702,6 +1783,11 @@ impl<'a> Parser<'a> {
     }
 
     fn comparison(&mut self) -> Result<Expr, Diagnostic> {
+        // **From the first token to the last token read**, as `not` is: a
+        // group hands back what it holds, so a span built from the two sides
+        // stopped inside the reader's parentheses, and `name is ([region])`,
+        // told `name is "region"` under it, kept a stray `)` when followed.
+        let first = self.peek_span();
         let left = self.additive()?;
 
         // `is`, and everything that can follow it: a value, `not`, or `missing`.
@@ -1711,11 +1797,11 @@ impl<'a> Parser<'a> {
             if self.at_word("missing") {
                 let end = self.peek_span();
                 self.at += 1;
-                let span = self.written(&left).to(end);
+                let span = first.to(end);
                 return Ok(Expr::IsMissing { inner: Box::new(left), negated, span });
             }
             let right = self.additive()?;
-            let span = self.written(&left).to(self.written(&right));
+            let span = first.to(self.tokens[self.at - 1].span);
             let op = if negated { Compare::IsNot } else { Compare::Is };
             return Ok(Expr::Compare { op, left: Box::new(left), right: Box::new(right), span });
         }
@@ -1732,7 +1818,7 @@ impl<'a> Parser<'a> {
         if self.at_word("in") {
             self.at += 1;
             let (set, end) = self.value_set()?;
-            let span = self.written(&left).to(end);
+            let span = first.to(end);
             return Ok(Expr::In { left: Box::new(left), set, negated: negated_in, span });
         }
 
@@ -1744,7 +1830,7 @@ impl<'a> Parser<'a> {
             if self.at_word(word) {
                 self.at += 1;
                 let value = self.additive()?;
-                let span = self.written(&left).to(self.written(&value));
+                let span = first.to(self.tokens[self.at - 1].span);
                 return Ok(Expr::TextTest {
                     op,
                     left: Box::new(left),
@@ -1763,7 +1849,7 @@ impl<'a> Parser<'a> {
         };
         self.at += 1;
         let right = self.additive()?;
-        let span = self.written(&left).to(self.written(&right));
+        let span = first.to(self.tokens[self.at - 1].span);
         Ok(Expr::Compare { op, left: Box::new(left), right: Box::new(right), span })
     }
 
@@ -1806,6 +1892,7 @@ impl<'a> Parser<'a> {
     }
 
     fn additive(&mut self) -> Result<Expr, Diagnostic> {
+        let first = self.peek_span();
         let mut left = self.multiplicative()?;
         loop {
             let op = match self.peek() {
@@ -1815,13 +1902,14 @@ impl<'a> Parser<'a> {
             };
             self.at += 1;
             let right = self.multiplicative()?;
-            let span = self.written(&left).to(self.written(&right));
+            let span = first.to(self.tokens[self.at - 1].span);
             left = Expr::Arithmetic { op, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
     }
 
     fn multiplicative(&mut self) -> Result<Expr, Diagnostic> {
+        let first = self.peek_span();
         let mut left = self.primary()?;
         loop {
             let op = match self.peek() {
@@ -1831,7 +1919,7 @@ impl<'a> Parser<'a> {
             };
             self.at += 1;
             let right = self.primary()?;
-            let span = self.written(&left).to(self.written(&right));
+            let span = first.to(self.tokens[self.at - 1].span);
             left = Expr::Arithmetic { op, left: Box::new(left), right: Box::new(right), span };
         }
         Ok(left)
@@ -2033,6 +2121,7 @@ impl<'a> Parser<'a> {
                 span,
             ));
         }
+        let open = self.at;
         self.at += 1;
 
         let mut args = Vec::new();
@@ -2048,6 +2137,9 @@ impl<'a> Parser<'a> {
         }
         let close = self.peek_span();
         if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            if self.closes_later(open) {
+                return Err(self.stands_before_close(&word));
+            }
             return Err(Diagnostic::illegal(
                 format!("`{word}(` is never closed. Add a `)` after its arguments"),
                 span,
@@ -2150,6 +2242,9 @@ impl<'a> Parser<'a> {
 
         let close = self.peek_span();
         if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            if self.closes_later(open) {
+                return Err(self.stands_before_close("when"));
+            }
             return Err(Diagnostic::illegal(
                 "`when(` is never closed. Add a `)` after its answers",
                 span,
@@ -2203,19 +2298,38 @@ impl<'a> Parser<'a> {
             // and a reader who gave one column is shown `rank` of theirs:
             // `rank([revenue])` for `row_number([cost])` answered on revenue.
             if !matches!(self.peek(), Some(Tok::CloseParen)) {
-                let theirs = match self.expect_columns(shape) {
-                    Ok(columns) if columns.len() == 1 && matches!(self.peek(), Some(Tok::CloseParen)) => {
-                        Some(format!("`row_number()` takes nothing, because it numbers the rows in the order they are already in. To number by a column, `rank([{}])` says what it goes by", piece(&columns[0].text)))
+                let call = self.call_through(span, open);
+                // **Several columns are an order, and an order is a sort**:
+                // `row_number([revenue], [cost])` was told `rank([when])`,
+                // which dropped both, and `rank` ranks by one column.
+                let mut columns = Vec::new();
+                while let Ok(names) = self.expect_columns(shape) {
+                    columns.extend(names);
+                    if !matches!(self.peek(), Some(Tok::Comma)) {
+                        break;
                     }
+                    self.at += 1;
+                }
+                let closed = matches!(self.peek(), Some(Tok::CloseParen));
+                let theirs = match columns.as_slice() {
+                    [one] if closed => Some(format!("`row_number()` takes nothing, because it numbers the rows in the order they are already in. To number by a column, `rank([{}])` says what it goes by", piece(&one.text))),
+                    [_, _, ..] if closed => self.step_with(call, "row_number()").map(|step| {
+                        let order = columns.iter().map(|c| format!("[{}]", piece(&c.text))).collect::<Vec<_>>().join(", ");
+                        format!("`row_number()` takes nothing, because it numbers the rows in the order they are already in. To number them in the order of these columns, sort by them first: `then sort {order} then {step}`")
+                    }),
                     _ => None,
                 };
-                return Err(Diagnostic::illegal(theirs.unwrap_or_else(|| shape.to_string()), self.call_through(span, open)));
+                return Err(Diagnostic::illegal(theirs.unwrap_or_else(|| shape.to_string()), call));
             }
             None
         };
 
         let close = self.peek_span();
         if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            if kind == Window::Rank && self.closes_later(open) {
+                let upto = self.tokens[self.at - 1].span;
+                return Err(self.holds_more("`rank` takes one column to rank by", span, open, upto));
+            }
             return Err(Diagnostic::illegal(
                 format!("`{word}(` is never closed. Add a `)` after it"),
                 span,
@@ -2321,6 +2435,9 @@ impl<'a> Parser<'a> {
 
         let close = self.peek_span();
         if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            if self.closes_later(open) {
+                return Err(self.stands_before_close("look_up"));
+            }
             return Err(Diagnostic::illegal(
                 "`look_up(` is never closed. Add a `)` after its `otherwise`",
                 span,
@@ -2428,6 +2545,10 @@ impl<'a> Parser<'a> {
 
         let close = self.peek_span();
         if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            if self.closes_later(open) {
+                let upto = self.tokens[self.at - 1].span;
+                return Err(self.holds_more("`rolling` takes the aggregate and how many rows", span, open, upto));
+            }
             return Err(Diagnostic::illegal(
                 "`rolling(` is never closed. Add a `)` after how many rows",
                 span,
@@ -2453,13 +2574,17 @@ impl<'a> Parser<'a> {
         if !matches!(self.peek(), Some(Tok::OpenParen)) {
             return Err(Diagnostic::illegal(SHAPE, span));
         }
+        let open = self.at;
         self.at += 1;
 
+        // The example is a whole call, so the caret is under the reader's
+        // whole call: under the `3` of `matching(3)` it was refused pasted
+        // where it pointed.
         let (other, other_span) = match self.next() {
             Some(Token { tok: Tok::Word(name), span }) if name != FLOW_WORD => {
                 self.qualified(name, span)?
             }
-            Some(Token { span, .. }) => return Err(Diagnostic::illegal(SHAPE, span)),
+            Some(_) => return Err(Diagnostic::illegal(SHAPE, self.call_through(span, open))),
             None => return Err(Diagnostic::illegal(SHAPE, span)),
         };
 
@@ -2483,17 +2608,48 @@ impl<'a> Parser<'a> {
                     ),
                     Err(_) => Diagnostic::illegal(
                         format!("the only thing `matching` takes after the table is the columns that say which rows correspond: `matching({other}, by [id])`"),
-                        at,
+                        self.call_through(span, open),
                     ),
                 });
             }
-            by = self.join_keys(
+            let keys = self.at;
+            by = match self.join_keys(
                 "`by` needs the columns that say which rows correspond, in brackets: `matching(products, by [id])`, or `by [customer_id] is [id]` where the two tables name it differently",
-            )?;
+            ) {
+                Ok(by) => by,
+                // **A comma after the keys and then no key is one argument
+                // too many**, not a `by` without its brackets: `matching(
+                // products, by [product], 3)` was told `by` needs the columns,
+                // and shown an example without the reader's `[product]`.
+                Err(e) => {
+                    let after_comma = self.at > keys + 1
+                        && matches!(self.tokens.get(self.at - 1).map(|t| &t.tok), Some(Tok::Comma));
+                    if after_comma && self.closes_later(open) {
+                        self.at -= 1;
+                        let upto = self.tokens[self.at - 1].span;
+                        return Err(self.holds_more(
+                            "`matching` takes the other table and the columns after `by`",
+                            span,
+                            open,
+                            upto,
+                        ));
+                    }
+                    return Err(e);
+                }
+            };
         }
 
         let close = self.peek_span();
         if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            if self.closes_later(open) {
+                let upto = self.tokens[self.at - 1].span;
+                return Err(self.holds_more(
+                    "`matching` takes the other table and the columns after `by`",
+                    span,
+                    open,
+                    upto,
+                ));
+            }
             return Err(Diagnostic::illegal(
                 "`matching(` is never closed. Add a `)` after the table it names",
                 span,
