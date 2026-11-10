@@ -458,6 +458,12 @@ check_error("show_steps takes either",
 check_error("a table where the language goes is told so",
             lambda: god.show_as("sales then take 1", sales),
             "`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as_`, which is the language's own.")
+# Round 8: anything else where the language goes reached Python's words about
+# ``encode``, from inside the package.
+_not_one = "`show_as` takes the language to write second, as one name in quotes such as `\"sql\"`, and what came second is not one."
+check_error("None where the language goes", lambda: god.show_as("sales then take 1", None, sales=sales), _not_one)
+check_error("a list", lambda: god.show_as("sales then take 1", ["sql", "dplyr"], sales=sales), _not_one)
+check_error("a built pipeline", lambda: god.show_as("sales then take 1", sales >> god.take(1), sales=sales), _not_one)
 
 print("\na pipeline answers from its table as it was built")
 built = sales.copy()
@@ -1632,9 +1638,9 @@ with _tempfile.TemporaryDirectory() as _root:
         (_top / "data" / "cased.csv").write_text("Id,ID\n1,2\n")
         check("and so is one that differs from an earlier name only in case",
               list(god.god_table("cased").columns), ["Id", "ID_1"])
-        check_error("and a refusal offers the name that header arrived under",
+        check_error("and a refusal offers every name it could be, in either case",
                     lambda: god.run("cased then pick [ID]", cased=god.god_table("cased")),
-                    "Did you mean `ID_1`?")
+                    "Did you mean `Id` or `ID_1`?")
         (_top / "data" / "taken.csv").write_text("x,x,x_1\n1,2,3\n")
         check("a name already taken to its left gains another _1, even the file's own",
               list(god.god_table("taken").columns), ["x", "x_1", "x_1_1"])
@@ -1644,7 +1650,7 @@ with _tempfile.TemporaryDirectory() as _root:
         (_top / "data" / "moved.csv").write_text("X,x_1,x\n1,2,3\n")
         check_error("where the names cannot say which column a header became, each that fits is offered",
                     lambda: god.run("moved then pick [x]", moved=god.god_table("moved")),
-                    "Did you mean `x_1` or `x_1_1`? If the table was read from a file")
+                    "Did you mean `X`, `x_1` or `x_1_1`? If the table was read from a file")
         (_top / "data" / "spaced_end.csv").write_text("revenue,revenue \n1,2\n")
         check("and the spaces at a header's ends are dropped first",
               list(god.god_table("spaced_end").columns), ["revenue", "revenue_1"])

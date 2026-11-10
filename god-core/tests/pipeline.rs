@@ -11,7 +11,8 @@
 //! writing it out by hand here would test a fiction.
 
 use duckdb::Connection;
-use god_core::{compile, Schema, Type};
+use god_core::check::Tables;
+use god_core::{compile, compile_tables, Schema, Type};
 
 /// The table every test in this file runs against.
 ///
@@ -728,20 +729,30 @@ fn names_that_differ_only_in_case_are_refused() {
 /// `X, x_1, x_1_1`, and ` revenue,revenue` and `revenue,revenue ` both as
 /// `revenue, revenue_1`. Offering the first that fitted led to the wrong
 /// column 23 times in 134 header files.
+///
+/// **A name written in another case fits too**, because `Id, ID_1` also
+/// arrives from `Id,ID_1`, where a reader asking `ID` mis-cased `Id`. Offered
+/// `ID_1` alone, that reader was sent to the file's other column.
 #[test]
 fn a_header_a_file_renamed_is_offered_under_its_new_name() {
-    let only = compile("t then pick [ID]", &Schema::new([("Id", Type::Number), ("ID_1", Type::Number)]), "sql")
+    let both = compile("t then pick [ID]", &Schema::new([("Id", Type::Number), ("ID_1", Type::Number)]), "sql")
         .err()
         .expect("refused");
     assert!(
-        only.message.ends_with("Did you mean `ID_1`? If the table was read from a file, a header that repeats an earlier one, ignoring case and the spaces at its ends, arrives with a number added, and `Id` is the column it repeats. The table has: Id, ID_1"),
+        both.message.ends_with("Did you mean `Id` or `ID_1`? If the table was read from a file, a header that repeats an earlier one, ignoring case and the spaces at its ends, arrives with a number added, and the names alone cannot say which of these is meant by `ID`. The table has: Id, ID_1"),
         "{}",
-        only.message
+        both.message
     );
 
     for (columns, asked, offered) in [
-        (vec!["X", "x_1", "x_1_1"], "[x]", "`x_1` or `x_1_1`"),
-        (vec!["X", "X_1", "x_1_1", "x_2"], "[x]", "`x_1_1` or `x_2`"),
+        (vec!["X", "x_1", "x_1_1"], "[x]", "`X`, `x_1` or `x_1_1`"),
+        (vec!["X", "X_1", "x_1_1", "x_2"], "[x]", "`X`, `X_1`, `x_1_1` or `x_2`"),
+        // `x,x` arrives as `x, x_1`, and either could be the reader's `X`.
+        (vec!["x", "x_1"], "[X]", "`x` or `x_1`"),
+        // `X,x_1,X` and `X,x,X_1` both arrive as these three.
+        (vec!["X", "x_1", "X_1_1"], "[x]", "`X`, `x_1` or `X_1_1`"),
+        // In `x,x,x_1` the file's own `x_1` arrived as `x_1_1`.
+        (vec!["x", "x_1", "x_1_1"], "[X_1]", "`x_1` or `x_1_1`"),
         (vec!["id", "revenue", "revenue_1"], r#"["revenue "]"#, "`revenue` or `revenue_1`"),
         (vec!["revenue", "revenue_1"], r#"[" revenue"]"#, "`revenue` or `revenue_1`"),
         (vec!["revenue", "revenue_1", "revenue_2"], r#"["revenue "]"#, "`revenue`, `revenue_1` or `revenue_2`"),
@@ -775,7 +786,10 @@ fn a_header_a_file_renamed_is_offered_under_its_new_name() {
 
 /// **An example that is the whole call has its caret under the whole call**,
 /// so it can be put where the caret points. Round 7 found six whose caret
-/// was under one part: the example, put there, was refused again.
+/// was under one part: the example, put there, was refused again. Round 8
+/// found four more the other way round, a whole call under a caret on one
+/// argument, and examples on another column than the reader's: put in place,
+/// `rolling([cost], 3)`'s answered with revenue's seven-row average.
 #[test]
 fn an_example_put_where_its_caret_points_answers() {
     let conn = sales();
@@ -788,6 +802,12 @@ fn an_example_put_where_its_caret_points_answers() {
         "sales then summarize [r] as [revenue]",
         "sales then lengthen [revenue, cost] as [a], [b]",
         "sales then pick where not (name is [region])",
+        "sales then add [x] as row_number([cost])",
+        "sales then sort [revenue] then add [x] as previous([revenue], [cost])",
+        "sales then summarize [x] as total([region])",
+        "sales then sort [revenue] then add [x] as rolling(average([revenue]), [cost])",
+        "sales then sort [revenue] then add [x] as rolling([cost], 3)",
+        "sales then pick where not (name is 3)",
     ] {
         let refused = compile(sentence, &schema, "sql").err().expect("refused");
         let span = refused.span.expect("a caret");
@@ -795,6 +815,81 @@ fn an_example_put_where_its_caret_points_answers() {
         let followed = format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
         compile(&followed, &schema, "sql").unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
     }
+    for (sentence, theirs) in [
+        ("sales then sort [revenue] then add [x] as rolling([cost], 3)", "`rolling(average([cost]), 3)`"),
+        ("sales then sort [revenue] then add [x] as rolling(total([cost]))", "`rolling(total([cost]), 7)`"),
+        ("sales then add [x] as row_number([cost])", "`rank([cost])`"),
+    ] {
+        let refused = compile(sentence, &schema, "sql").err().expect("refused");
+        assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
+    }
+}
+
+/// **An example names the reader's own columns wherever the message knows
+/// them.** Round 8 found 24 that wrote `[x]`, `[column]`, `[score]` or `[id]`
+/// where the reader's column was in the sentence. Refused when pasted, they
+/// were safe, and still sent the reader to rewrite an example the message
+/// could have written for them. What a step cannot say, the column to sort
+/// on or to group by, stays a word no table has.
+#[test]
+fn an_example_names_the_readers_own_columns() {
+    let schema = schema_of(&sales(), "sales");
+    let others = Tables::new([("products", Schema::new([("product", Type::Text), ("maker", Type::Text)]))]);
+    // A whole call, condition or step, put where its caret points, answers.
+    for sentence in [
+        "sales then keep [revenue] > 1",
+        "sales then add [x] as when([revenue] > 1)",
+        r#"sales then add [x] as when([cost] > 2, "a", [revenue] > 1, otherwise "o")"#,
+        r#"sales then add [x] as look_up([region], "W", otherwise "o")"#,
+        "sales then add [x] as look_up([region], otherwise [region])",
+        "sales then keep where matching(products, [product])",
+        "sales then join products by [region, product] is [maker, product]",
+        "sales then summarize [r] as total(average([cost]))",
+        "sales then summarize [r] as total([revenue] + average([cost]))",
+        "sales then sort [revenue] then add [r] as rolling(first([cost]), 5)",
+        "sales then add [r] as to_whole([cost] / 2)",
+        "sales then lengthen [revenue, cost] as name [region], value [amount]",
+    ] {
+        let refused = compile_tables(sentence, &schema, &others, "sql").err().expect("refused");
+        let span = refused.span.expect("a caret");
+        let example = refused.message.rsplit('`').nth(1).expect("an example");
+        let followed = format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        compile_tables(&followed, &schema, &others, "sql")
+            .unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+    }
+    // A step rewritten from `then` carries the reader's own step or value.
+    for (sentence, theirs) in [
+        ("sales then take 1 by [region]", "`then sort [when] descending then take 1 by [region]`"),
+        ("sales then take_last 2", "`then sort [when] then take_last 2`"),
+        ("sales then take 2 with ties", "then take 2 with ties`"),
+        ("sales then add [r] as running_total([revenue])", "`then sort [when] then add [r] as running_total([revenue])`"),
+        ("sales then join products by [product] then take 3", "`then sort [when] then take 3`"),
+        ("sales then keep where total([revenue]) > 100", "`then summarize [n] as total([revenue]) by [g] then keep where [n] > 100`"),
+        ("sales then fill_missing [cost] as latest([cost])", "then add [cost] as latest([cost])`"),
+        // Filling down, never the reader's own window copied: that would
+        // replace every value, not only the holes.
+        ("sales then fill_missing [cost] as previous([cost])", "then add [cost] as latest([cost])`"),
+        ("sales then sort [revenue] then add [r] as rolling(average([cost] * 2), 5)", "`then add [v] as [cost] * 2 then add [answer] as rolling(average([v]), 5)`"),
+        ("sales then summarize [r] as total(rank([cost]))", "`then add [t] as rank([cost]) then"),
+        (r#"sales then summarize [r] as join_rows(to_text([cost]), "; ")"#, r#"`then add [t] as to_text([cost]) then summarize [all] as join_rows([t], "; ")`"#),
+        ("sales then keep where matching(products, by [product]) and [revenue] > 1", "`then keep where matching(products, by [product]) then"),
+        ("sales then widen name [product], value rank([revenue]) by [region]", "`then add [place] as rank([revenue])`"),
+        ("sales then summarize [r] as rank([revenue] descending)", "`largest([revenue])`, `first([revenue])`"),
+    ] {
+        let refused = compile_tables(sentence, &schema, &others, "sql").err().expect("refused");
+        assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
+    }
+}
+
+/// **A step runs to the last token it read**, so a caret under a whole step
+/// takes in a closing `]`. Round 8 found fifteen that stopped one short.
+#[test]
+fn a_caret_under_a_step_reaches_its_last_bracket() {
+    let schema = schema_of(&sales(), "sales");
+    let sentence = "sales then take 1 by [region]";
+    let refused = compile(sentence, &schema, "sql").err().expect("refused");
+    let span = refused.span.expect("a caret");
+    assert_eq!(&sentence[span.start..span.start + span.len], "take 1 by [region]");
 }
 
 /// **The case check runs on every table and after every step**, and the first

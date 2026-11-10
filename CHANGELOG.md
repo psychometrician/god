@@ -6,15 +6,61 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the eighth test round found
+
+- **`show_as` takes one language, in quotes, and says so for anything else.**
+  `NA`, `NULL`, a number, a factor, a list or a pipeline built from the verbs
+  where the language goes failed inside the package, in both languages, and
+  in R two languages, `c("sql", "dplyr")`, wrote SQL for a table called
+  `dplyr`. `run(NA_character_)` in R is told the pipeline is not text.
+- **A caret under a whole step reaches its closing `]`**: `take 1 by [region]`
+  was underlined to `[region` and no further.
+- **Four more examples fit their carets.** `total` of text and `row_number`
+  given a column have the caret under the whole call, and `row_number([cost])`
+  is shown `rank([cost])`. A count that is a column, in `previous`,
+  `following` and `rolling`, is told "such as `12`" with the column's brackets
+  under the caret.
+- **`rolling` given a value that is not an aggregate is shown the reader's own
+  value, averaged, with their count**: `rolling([cost], 3)` is told
+  `rolling(average([cost]), 3)`, where it was told revenue's seven-row
+  average, which answered on the wrong column put in its place. A `rolling`
+  with no count is shown the reader's own aggregate.
+- **`pick where not (name is 3)` keeps its `not`**: told
+  `not (name is "3")`, the whole condition, where the general example dropped
+  the `not` when put over it.
+- **An example names the reader's own columns wherever the message knows
+  them.** Round 8 counted 24 examples that wrote `[x]`, `[column]`, `[score]`
+  or `[id]` where the reader's column was in the sentence. `keep [revenue] > 1` is now told
+  `keep where [revenue] > 1`; `take 1 by [region]` with no sort,
+  `then sort [when] descending then take 1 by [region]`;
+  `keep where total([revenue]) > 100`, `then summarize [n] as total([revenue])
+  by [g] then keep where [n] > 100`; and `when`, `look_up`, `matching`, a
+  join's paired keys, `rolling`, `to_whole`, `join_rows`, `fill_missing`,
+  `lengthen` and `widen` likewise. A step rewritten from `then` keeps the
+  reader's own step after the sort it lacks. What the sentence cannot say,
+  the column to sort or group on, is still a word no table has, so pasted as
+  it is it is refused rather than answering.
+- **Three examples fit their carets now that they can answer.** `when` and
+  `look_up` missing an answer have the caret under the whole call, a
+  `rolling(first(...))` under the whole `rolling`, and an aggregate inside
+  another is shown what to put in place of the inner one:
+  `total(average([cost]))` is told `[cost]`.
+- **A header written in another case is offered every column it could be.**
+  `Id, ID_1` arrives from `Id,ID` and from `Id,ID_1`, so `pick [ID]` is
+  offered `Id` or `ID_1`, where it was offered `ID_1` alone and told which
+  column it repeated, which was wrong for the second file. `x, x_1` asked
+  `[X]` was offered `x` alone. The names are matched with case ignored as well
+  as the spaces at their ends, so the message always offers two or more and
+  says the names cannot tell which is meant.
+
 ### What the seventh test round found
 
 - **"Did you mean" offers every name a file's header could have become.**
   The names alone cannot always say which: `X,x,x_1` and `X,x_1,x` both
   arrive as `X`, `x_1` and `x_1_1`, and the reader's `x` is a different column
   in each, so offering the first that fitted sent 23 of 134 asks to the wrong
-  column. One name is offered alone only when it is the only one that fits,
-  and the message says what happens to a header as an `if`, because the table
-  may not have come from a file.
+  column. The message says what happens to a header as an `if`, because the
+  table may not have come from a file.
 - **`god_table`'s help gives DuckDB's renaming rule whole.** A numbered name
   that is already taken is numbered again the same way, so `x,x,x_1,x_1`
   arrives as `x`, `x_1`, `x_1_1` and `x_1_2`. The sentence it replaces said

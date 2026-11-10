@@ -411,6 +411,16 @@ check_error("a built pipeline is sent to collect",
             run(sales |> take(1)), "`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.")
 check_error("show_steps takes either",
             show_steps(3), "`show_steps` takes the pipeline first, as text or built from the verbs, and what came first is neither.")
+# Round 8: anything but one language where `show_as`'s language goes, and a
+# missing pipeline. `NA` reached the argument-size guard, and two languages
+# were handed to the engine as two arguments, which wrote SQL for `dplyr`.
+not_one <- "`show_as` takes the language to write second, as one name in quotes such as `\"sql\"`, and what came second is not one."
+check_error("NA where the language goes", show_as("sales then take 1", NA, sales = sales), not_one)
+check_error("two languages", show_as("sales then take 1", c("sql", "dplyr"), sales = sales), not_one)
+check_error("a factor", show_as("sales then take 1", factor("sql"), sales = sales), not_one)
+check_error("a built pipeline", show_as("sales then take 1", sales |> take(1), sales = sales), not_one)
+check_error("an NA pipeline is not text", run(NA_character_),
+            "`run` takes the pipeline first, as text, and what came first is not text.")
 
 cat("\nthe engine is the one GOD_CLI names, or GOD_CLI is refused\n")
 local({
@@ -1691,9 +1701,9 @@ local({
   writeLines(c("Id,ID", "1,2"), file.path(dirname(dirname(nest)), "data", "cased.csv"))
   check("and so is one that differs from an earlier name only in case",
         names(god_table("cased")), c("Id", "ID_1"))
-  check_error("and a refusal offers the name that header arrived under",
+  check_error("and a refusal offers every name it could be, in either case",
               run("cased then pick [ID]", cased = god_table("cased")),
-              "Did you mean `ID_1`?")
+              "Did you mean `Id` or `ID_1`?")
   writeLines(c("x,x,x_1", "1,2,3"), file.path(dirname(dirname(nest)), "data", "taken.csv"))
   check("a name already taken to its left gains another _1, even the file's own",
         names(god_table("taken")), c("x", "x_1", "x_1_1"))
@@ -1703,7 +1713,7 @@ local({
   writeLines(c("X,x_1,x", "1,2,3"), file.path(dirname(dirname(nest)), "data", "moved.csv"))
   check_error("where the names cannot say which column a header became, each that fits is offered",
               run("moved then pick [x]", moved = god_table("moved")),
-              "Did you mean `x_1` or `x_1_1`? If the table was read from a file")
+              "Did you mean `X`, `x_1` or `x_1_1`? If the table was read from a file")
   writeLines(c("revenue,revenue ", "1,2"), file.path(dirname(dirname(nest)), "data", "spaced_end.csv"))
   check("and the spaces at a header's ends are dropped first",
         names(god_table("spaced_end")), c("revenue", "revenue_1"))

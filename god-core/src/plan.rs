@@ -428,6 +428,26 @@ impl Step {
         }
     }
 
+    pub fn span_mut(&mut self) -> &mut Span {
+        match self {
+            Step::Keep { span, .. }
+            | Step::Pick { span, .. }
+            | Step::Add { span, .. }
+            | Step::Summarize { span, .. }
+            | Step::Sort { span, .. }
+            | Step::Take { span, .. }
+            | Step::Join { span, .. }
+            | Step::AddRows { span, .. }
+            | Step::AddCombinations { span, .. }
+            | Step::DropDuplicates { span }
+            | Step::Rename { span, .. }
+            | Step::DropMissing { span, .. }
+            | Step::FillMissing { span, .. }
+            | Step::Lengthen { span, .. }
+            | Step::Widen { span, .. } => span,
+        }
+    }
+
     fn without_spans(&self) -> Step {
         let flat = Span::new(0, 0);
         let names = |ns: &[Name]| ns.iter().map(Name::without_span).collect::<Vec<_>>();

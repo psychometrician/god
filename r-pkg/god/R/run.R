@@ -101,7 +101,7 @@ god_whole_names <- function(call, before, frame) {
 # its own words, as two values for one argument. R binds the table to the
 # argument and the sentence to the tables, and that is how it is known here.
 god_check_pipeline <- function(pipeline, called, tables) {
-  if (is.character(pipeline)) return(invisible(NULL))
+  if (is.character(pipeline) && length(pipeline) && !anyNA(pipeline)) return(invisible(NULL))
   if (inherits(pipeline, "god_pipeline")) {
     if (called != "run") return(invisible(NULL))
     stop("`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.",
@@ -451,9 +451,15 @@ god_connection <- function() {
 show_as <- function(pipeline, as = "dplyr", ...) {
   again <- god_whole_names(sys.call(), c("pipeline", "as"), parent.frame())
   if (!is.null(again)) return(invisible(again$value))
-  if (is.data.frame(as)) {
-    stop("`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as`, which is the language's own.",
-         call. = FALSE)
+  # **Only one name in quotes is a language.** Anything else reached R's own
+  # words from inside the package, `NA` among them, and two names were handed
+  # to the engine as two arguments, so it wrote the second as a pipeline.
+  if (!(is.character(as) && length(as) == 1L && !is.na(as))) {
+    stop(if (is.data.frame(as)) {
+      "`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as`, which is the language's own."
+    } else {
+      "`show_as` takes the language to write second, as one name in quotes such as `\"sql\"`, and what came second is not one."
+    }, call. = FALSE)
   }
   asked <- god_asking(pipeline, list(...), parent.frame(), "show_as", "as")
   text <- god_call(c(asked$args, "--as", as), asked$sentence)

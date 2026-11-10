@@ -170,7 +170,7 @@ pub(crate) fn step_text(step: &Step) -> String {
     }
 }
 
-fn columns(names: &[Name]) -> String {
+pub(crate) fn columns(names: &[Name]) -> String {
     format!(
         "[{}]",
         names.iter().map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ")

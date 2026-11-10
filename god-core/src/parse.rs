@@ -565,14 +565,25 @@ impl<'a> Parser<'a> {
                 // [c, d]` would be two keys wearing one `is`, and which pairs
                 // with which is exactly the thing a reader should not have to
                 // work out by counting.
-                let other_span = self.peek_span();
                 let others = self.expect_columns(
                     "`is` needs the other table's column, in brackets: `by [customer_id] is [id]`",
                 )?;
                 if names.len() != 1 || others.len() != 1 {
+                    // Paired in the order written where the two lists are one
+                    // length, which is the reading the reader can check by eye.
+                    let example = if names.len() == others.len() {
+                        names
+                            .iter()
+                            .zip(&others)
+                            .map(|(a, b)| format!("[{}] is [{}]", piece(&a.text), piece(&b.text)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    } else {
+                        "[customer_id] is [id]".to_string()
+                    };
                     return Err(Diagnostic::illegal(
-                        "a key named differently on each side is one column against one column, so each side gets its own brackets: `by [customer_id] is [id]`. For several, separate them with commas",
-                        span.to(other_span),
+                        format!("a key named differently on each side is one column against one column, so each side gets its own brackets: `{example}`. For several, separate them with commas"),
+                        span.to(self.tokens[self.at - 1].span),
                     ));
                 }
                 keys.push(JoinKey {
@@ -821,7 +832,15 @@ impl<'a> Parser<'a> {
                     then_span,
                 ));
             }
-            steps.push(self.step()?);
+            // **A step runs to the last token it read.** Each arm ends its span
+            // on the last part it names, and a bracketed column's span stops
+            // inside its `]`, so a caret under a whole step, `take 1 by
+            // [region]`, stopped one character short of it.
+            let mut step = self.step()?;
+            let end = self.tokens[self.at - 1].span;
+            let span = step.span_mut();
+            *span = span.to(end);
+            steps.push(step);
         }
 
         Ok(Plan { source, source_span, steps })
@@ -852,10 +871,29 @@ impl<'a> Parser<'a> {
 
         match word.as_str() {
             "keep" => {
-                self.expect_word(
-                    "where",
-                    "`keep` reads as a sentence: `keep where [column] is \"value\"`. The word `where` is missing",
-                )?;
+                if !self.at_word("where") {
+                    // The reader's own condition, read for the example, with
+                    // the caret from `keep` to its end, which is what it
+                    // replaces. Unreadable, the general one stands.
+                    let missing = self.peek_span();
+                    let theirs = if self.at_word("any") || self.at_word("every") {
+                        self.quantified()
+                    } else {
+                        self.expression()
+                    };
+                    let (example, caret) = match theirs {
+                        Ok(condition) => (
+                            format!("keep where {}", crate::check::written(&condition)),
+                            start.to(condition.span()),
+                        ),
+                        Err(_) => ("keep where [column] is \"value\"".to_string(), missing),
+                    };
+                    return Err(Diagnostic::illegal(
+                        format!("`keep` reads as a sentence, and the word `where` is missing: `{example}`"),
+                        caret,
+                    ));
+                }
+                self.at += 1;
                 // **`any` and `every` ask one question of many columns**, so
                 // they are read here rather than inside `expression`: what
                 // follows is a column *selector* and then a test, which is the
@@ -1836,8 +1874,19 @@ impl<'a> Parser<'a> {
                 span,
             ));
         }
+        let open = self.at;
         self.at += 1;
 
+        // A question with no answer is shown the whole call, with the reader's
+        // questions and answers so far, so the caret is under the whole call.
+        let shown = |arms: &[(Expr, Expr)], test: &Expr| {
+            let mut said: Vec<String> = arms
+                .iter()
+                .map(|(t, v)| format!("{}, {}", crate::check::written(t), crate::check::written(v)))
+                .collect();
+            said.push(format!("{}, \"yes\"", crate::check::written(test)));
+            format!("when({}, otherwise \"no\")", said.join(", "))
+        };
         let mut arms: Vec<(Expr, Expr)> = Vec::new();
         let mut otherwise = None;
         loop {
@@ -1862,15 +1911,19 @@ impl<'a> Parser<'a> {
             let test = self.expression()?;
             if !matches!(self.peek(), Some(Tok::Comma)) {
                 return Err(Diagnostic::illegal(
-                    "each question `when` asks needs the answer that goes with it, right after it: `when([score] >= 90, \"A\", otherwise \"C\")`",
-                    test.span(),
+                    format!("each question `when` asks needs the answer that goes with it, right after it: `{}`", shown(&arms, &test)),
+                    self.call_through(span, open),
                 ));
             }
             self.at += 1;
             if self.at_word("otherwise") {
                 return Err(Diagnostic::illegal(
-                    "this question has no answer beside it. Every question `when` asks is followed by what it gives: `when([score] >= 90, \"A\", otherwise \"C\")`",
-                    test.span(),
+                    format!(
+                        "`{}` has no answer beside it. Every question `when` asks is followed by what it gives: `{}`",
+                        crate::check::written(&test),
+                        shown(&arms, &test)
+                    ),
+                    self.call_through(span, open),
                 ));
             }
             let value = self.expression()?;
@@ -1924,8 +1977,17 @@ impl<'a> Parser<'a> {
         } else {
             // Saying so beats reporting an unclosed parenthesis, because the
             // reader's mistake is about meaning rather than about punctuation.
+            // The example replaces the whole call, so the caret is under it,
+            // and a reader who gave one column is shown `rank` of theirs:
+            // `rank([revenue])` for `row_number([cost])` answered on revenue.
             if !matches!(self.peek(), Some(Tok::CloseParen)) {
-                return Err(Diagnostic::illegal(shape, self.peek_span()));
+                let theirs = match self.expect_columns(shape) {
+                    Ok(columns) if columns.len() == 1 && matches!(self.peek(), Some(Tok::CloseParen)) => {
+                        Some(format!("`row_number()` takes nothing, because it numbers the rows in the order they are already in. To number by a column, `rank([{}])` says what it goes by", piece(&columns[0].text)))
+                    }
+                    _ => None,
+                };
+                return Err(Diagnostic::illegal(theirs.unwrap_or_else(|| shape.to_string()), self.call_through(span, open)));
             }
             None
         };
@@ -1956,11 +2018,19 @@ impl<'a> Parser<'a> {
         if !matches!(self.peek(), Some(Tok::OpenParen)) {
             return Err(Diagnostic::illegal(SHAPE, span));
         }
+        let open = self.at;
         self.at += 1;
 
         let subject = self.expression()?;
+        // Every example from here on is the reader's own call, so the caret is
+        // under the whole of it.
+        let theirs = crate::check::written(&subject);
+        let example = |otherwise: &str| format!("`look_up({theirs}, \"W\", \"West\", otherwise {otherwise})`");
         if !matches!(self.peek(), Some(Tok::Comma)) {
-            return Err(Diagnostic::illegal(SHAPE, self.peek_span()));
+            return Err(Diagnostic::illegal(
+                format!("`look_up` maps written values to written values, pairs side by side, and says where the rest go: {}", example(&theirs)),
+                self.call_through(span, open),
+            ));
         }
         self.at += 1;
 
@@ -1986,15 +2056,19 @@ impl<'a> Parser<'a> {
             let from = self.expression()?;
             if !matches!(self.peek(), Some(Tok::Comma)) {
                 return Err(Diagnostic::illegal(
-                    "each value `look_up` maps needs what it becomes, right after it: `look_up([code], \"W\", \"West\", otherwise [code])`",
-                    from.span(),
+                    format!("each value `look_up` maps needs what it becomes, right after it: {}", example(&theirs)),
+                    self.call_through(span, open),
                 ));
             }
             self.at += 1;
             if self.at_word("otherwise") {
                 return Err(Diagnostic::illegal(
-                    "this value has nothing beside it to become. Every value looked up is followed by its answer: `look_up([code], \"W\", \"West\", otherwise [code])`",
-                    from.span(),
+                    format!(
+                        "`{}` has nothing beside it to become. Every value looked up is followed by its answer: {}",
+                        crate::check::written(&from),
+                        example(&theirs)
+                    ),
+                    self.call_through(span, open),
                 ));
             }
             let to = self.expression()?;
@@ -2019,13 +2093,13 @@ impl<'a> Parser<'a> {
 
         let Some(otherwise) = otherwise else {
             return Err(Diagnostic::illegal(
-                "`look_up` says where a value with no pair goes, so it ends with `otherwise`: keep those values with `otherwise [code]`, drop them with `otherwise missing`, or write a default",
+                format!("`look_up` says where a value with no pair goes, so it ends with `otherwise`: keep those values with `otherwise {theirs}`, drop them with `otherwise missing`, or write a default"),
                 whole,
             ));
         };
         if pairs.is_empty() {
             return Err(Diagnostic::illegal(
-                "`look_up` needs at least one pair to look up: `look_up([code], \"W\", \"West\", otherwise [code])`",
+                format!("`look_up` needs at least one pair to look up: {}", example(&crate::check::written(&otherwise))),
                 whole,
             ));
         }
@@ -2068,12 +2142,30 @@ impl<'a> Parser<'a> {
                     span,
                 ));
             }
-            _ => return Err(Diagnostic::illegal(SHAPE, self.call_through(span, open))),
+            // **The reader's own value, averaged, and their count where it is a
+            // plain one**: `rolling([cost], 3)` was shown revenue's seven-row
+            // average, which answered, on the wrong column, put in its place.
+            other => {
+                let count = if matches!(self.peek(), Some(Tok::Comma)) {
+                    self.at += 1;
+                    match self.expression() {
+                        Ok(Expr::Whole { value, .. }) if value > 1 => value,
+                        _ => 7,
+                    }
+                } else {
+                    7
+                };
+                return Err(Diagnostic::illegal(
+                    format!("`rolling` asks an aggregate of the last few rows, so it takes the aggregate and how many rows: `rolling(average({}), {count})`", crate::check::written(&other)),
+                    self.call_through(span, open),
+                ));
+            }
         };
 
         if !matches!(self.peek(), Some(Tok::Comma)) {
+            let theirs = args.iter().map(crate::check::written).collect::<Vec<_>>().join(", ");
             return Err(Diagnostic::illegal(
-                "`rolling` also needs how many rows the window holds, after the aggregate: `rolling(average([revenue]), 7)`",
+                format!("`rolling` also needs how many rows the window holds, after the aggregate: `rolling({agg}({theirs}), 7)`"),
                 self.call_through(span, open),
             ));
         }
@@ -2124,10 +2216,22 @@ impl<'a> Parser<'a> {
         if matches!(self.peek(), Some(Tok::Comma)) {
             self.at += 1;
             if !self.eat_word("by") {
-                return Err(Diagnostic::illegal(
-                    "the only thing `matching` takes after the table is the columns that say which rows correspond: `matching(products, by [id])`",
-                    self.peek_span(),
-                ));
+                // Their columns with the `by` they lack, under a caret on
+                // exactly those columns, which is what the example replaces.
+                let at = self.peek_span();
+                return Err(match self.expect_columns("") {
+                    Ok(names) => Diagnostic::illegal(
+                        format!(
+                            "the only thing `matching` takes after the table is the columns that say which rows correspond, after `by`: `by [{}]`",
+                            names.iter().map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ")
+                        ),
+                        at.to(self.tokens[self.at - 1].span),
+                    ),
+                    Err(_) => Diagnostic::illegal(
+                        format!("the only thing `matching` takes after the table is the columns that say which rows correspond: `matching({other}, by [id])`"),
+                        at,
+                    ),
+                });
             }
             by = self.join_keys(
                 "`by` needs the columns that say which rows correspond, in brackets: `matching(products, by [id])`, or `by [customer_id] is [id]` where the two tables name it differently",

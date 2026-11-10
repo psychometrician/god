@@ -230,6 +230,27 @@ def _check_pipeline(pipeline, called: str) -> None:
     )
 
 
+def _check_language(as_) -> None:
+    """Only one name in quotes is a language.
+
+    Anything else reached Python's words about ``encode`` from inside the
+    package, and a pipeline built from the verbs its own words about the plan.
+    """
+    if isinstance(as_, str):
+        return
+    from .verbs import Pipeline
+
+    if not isinstance(as_, Pipeline) and _is_table(as_):
+        raise GodError(
+            "`show_as` takes the language to write second, and was given a table there. "
+            "A table is passed by name, under any name but `as_`, which is the language's own."
+        )
+    raise GodError(
+        "`show_as` takes the language to write second, as one name in quotes such as `\"sql\"`, "
+        "and what came second is not one."
+    )
+
+
 def _is_table(frame) -> bool:
     """Whether this is something the grammar can describe and the engine read."""
     return hasattr(frame, "columns") and not isinstance(frame, (str, bytes))
@@ -434,11 +455,7 @@ def show_as(pipeline: str, as_: str = "dplyr", **tables) -> _Written:
       filter((region == "West"))
     """
     try:
-        if _is_table(as_):
-            raise GodError(
-                "`show_as` takes the language to write second, and was given a table there. "
-                "A table is passed by name, under any name but `as_`, which is the language's own."
-            )
+        _check_language(as_)
         args, sentence = _asking(pipeline, tables, _asked_from(), "show_as", ("as_",))
         return _Written(_call(args + ["--as", as_], sentence))
     except GodError as refusal:

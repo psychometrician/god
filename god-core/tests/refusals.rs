@@ -164,7 +164,7 @@ fn filtering_on_a_group_is_answered_with_the_sentence_that_works() {
     // order of steps, and the message is where that gets taught.
     assert_refused(
         r#"sales then keep where total([revenue]) > 100"#,
-        "`keep` decides one row at a time, so it cannot ask a question about a whole group. Summarize first, then keep: `then summarize [n] as row_count() by [g] then keep where [n] > 5`",
+        "`keep` decides one row at a time, so it cannot ask a question about a whole group. Summarize first, then keep: `then summarize [n] as total([revenue]) by [g] then keep where [n] > 100`",
     );
 }
 
@@ -204,7 +204,7 @@ fn comparing_two_different_kinds_of_thing_is_refused() {
 fn an_aggregate_inside_an_aggregate_is_refused() {
     assert_refused(
         r#"sales then summarize [r] as total(average([revenue]))"#,
-        "`total` is already asking about a whole group, so it cannot hold another value that does. Use the column itself: `total([column])`",
+        "`total` is already asking about a whole group, so it cannot hold another value that does. Ask it of the value the inner one reads: `[revenue]`",
     );
 }
 

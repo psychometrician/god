@@ -14,6 +14,7 @@
 //! `summarize` replaces the whole thing with the grouping columns and the values
 //! it made.
 
+use crate::backend::god::step_text;
 use crate::diagnostic::{list, list_columns, nearest, Diagnostic};
 use crate::plan::*;
 use crate::vocabulary;
@@ -254,16 +255,19 @@ pub fn check_tables(
             // This is the sharpest of the three sort demands here: the other two
             // would give a defensible answer without one, and this would give
             // none.
+            // Each example is the reader's own step with a sort before it. The
+            // column to sort on is the one thing the step cannot say.
+            let span = *span;
             if *ties && !ordered {
                 return Err(Diagnostic::illegal(
-                    "`with ties` keeps the rows level with the last one taken, and nothing has said what they would be level *on*. Sort before it: `then sort [points] descending then take 3 with ties`",
-                    *span,
+                    format!("`with ties` keeps the rows level with the last one taken, and nothing has said what they would be level *on*. Sort before it: `then sort [points] descending then {}`", step_text(step)),
+                    span,
                 ));
             }
             if !by.is_empty() && !ordered {
                 return Err(Diagnostic::illegal(
-                    "`take ... by` gives the first rows of each group, and nothing has said what order the rows are in, so there is no first. Sort before it: `then sort [when] descending then take 1 by [id]`",
-                    *span,
+                    format!("`take ... by` gives the first rows of each group, and nothing has said what order the rows are in, so there is no first. Sort before it: `then sort [when] descending then {}`", step_text(step)),
+                    span,
                 ));
             }
             // **`take_last` needs an order even ungrouped, where `take` does
@@ -273,8 +277,8 @@ pub fn check_tables(
             // table has no end until something says which way it runs.
             if *last && by.is_empty() && !ordered {
                 return Err(Diagnostic::illegal(
-                    "`take_last` gives the rows at the far end, and nothing has said which end that is. Sort before it: `then sort [when] then take_last 3`. For the rows a pipeline reaches first, `take` needs no sort",
-                    *span,
+                    format!("`take_last` gives the rows at the far end, and nothing has said which end that is. Sort before it: `then sort [when] then {}`. For the rows a pipeline reaches first, `take` needs no sort", step_text(step)),
+                    span,
                 ));
             }
         }
@@ -285,31 +289,20 @@ pub fn check_tables(
         if !ordered {
             if let Some((word, span)) = window_needing_order(step) {
                 return Err(Diagnostic::illegal(
-                    format!("`{word}` reads the rows in the order they are in, and nothing has said what that order is. Sort before it: `then sort [when] then add [so_far] as {word}`. `rank([revenue] descending)` is the one that says what it goes by, so it needs no sort"),
+                    format!("`{word}` reads the rows in the order they are in, and nothing has said what that order is. Sort before it: `then sort [when] then {}`. `rank([revenue] descending)` is the one that says what it goes by, so it needs no sort", step_text(step)),
                     span,
                 ));
             }
         }
         if matched {
             if let Some((word, span)) = reads_rows_in_order(step) {
-                let (reads, instead) = match word {
-                    "take" => (
-                        "`take` gives the rows the pipeline reached first",
-                        "`then sort [revenue] descending then take 3`",
-                    ),
-                    "first(...)" => (
-                        "`first` reads the rows in the order they are in",
-                        "`then sort [when] then summarize [opening] as first([price]) by [stock]`",
-                    ),
-                    "last(...)" => (
-                        "`last` reads the rows in the order they are in",
-                        "`then sort [when] then summarize [closing] as last([price]) by [stock]`",
-                    ),
-                    _ => (
-                        "`join_rows` joins the values in the order the rows are in",
-                        "`then sort [name] then summarize [names] as join_rows([name], \", \") by [team]`",
-                    ),
+                let reads = match word {
+                    "take" => "`take` gives the rows the pipeline reached first",
+                    "first(...)" => "`first` reads the rows in the order they are in",
+                    "last(...)" => "`last` reads the rows in the order they are in",
+                    _ => "`join_rows` joins the values in the order the rows are in",
                 };
+                let instead = format!("`then sort [when] then {}`", step_text(step));
                 return Err(Diagnostic::illegal(
                     format!("{reads}, and a `join` hands its rows back in the order the engine matched them, which is not the same on every engine, or in R and in Python. Sort after the join, so the order is one you chose: {instead}"),
                     span,
@@ -721,7 +714,7 @@ fn ask_each(every: bool, chosen: Vec<String>, test: &Expr, span: Span) -> Expr {
 /// sentence a machine reads back and heavy in one a reader copies:
 /// `(([revenue] > 100) or ([cost] > 100))`. This brackets only where the
 /// grammar needs it, between `and` and `or`.
-fn written(e: &Expr) -> String {
+pub(crate) fn written(e: &Expr) -> String {
     match e {
         Expr::Logic { op, left, right, .. } => {
             let word = if *op == Logic::And { "and" } else { "or" };
@@ -900,21 +893,78 @@ fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Di
     Ok(chosen)
 }
 
+/// Where a caret goes under a value an example replaces. A bare column's takes
+/// in its brackets: under the name alone, `12` put in its place read `[12]`.
+/// The first aggregate a value asks, outermost first, for an example built
+/// from the reader's own: where it is, how it was written, and its first
+/// argument.
+fn first_aggregate(e: &Expr) -> Option<(Span, String, Option<Expr>)> {
+    let mut found = None;
+    e.walk(&mut |inner| {
+        if let Expr::Call { name, args, span } = inner {
+            if found.is_none() && vocabulary::lookup(name).is_some_and(|f| f.kind == vocabulary::Kind::Aggregate) {
+                found = Some((*span, written(inner), args.first().cloned()));
+            }
+        }
+    });
+    found
+}
+
+/// The first column a value reads, as written, for an example that names it.
+fn first_column(e: &Expr) -> Option<String> {
+    let mut found = None;
+    e.walk(&mut |inner| {
+        if found.is_some() {
+            return;
+        }
+        match inner {
+            Expr::Column(_) => found = Some(written(inner)),
+            // A rank's column is its key, which is not an expression.
+            Expr::Window { key: Some(k), .. } => found = Some(format!("[{}]", crate::parse::piece(&k.column.text))),
+            _ => {}
+        }
+    });
+    found
+}
+
+fn caret_of(e: &Expr) -> Span {
+    match e {
+        Expr::Column(c) if !crate::parse::needs_quotes(&c.text) && c.span.start > 0 => {
+            Span::new(c.span.start - 1, c.span.len + 2)
+        }
+        _ => e.span(),
+    }
+}
+
 /// **A column written where a name or a kind is compared is the reader's text
 /// in brackets**: `pick where not (name is [region])` means `"region"`. So the
 /// example is the reader's whole condition with that one part quoted, and the
 /// caret is under the whole of it. The general example, `kind is "number"`,
 /// fitted under the part, and put over the whole condition it dropped the
 /// reader's `not` and picked the columns they had left out.
+///
+/// **Anything else on the right is written in quotes too**: a number as itself,
+/// `name is 3` as `name is "3"`, and what cannot be read before the query as
+/// the general example for its side, so `not (name is 3)` keeps its `not`.
 fn quoted_whole(condition: &Expr, refusal: Diagnostic) -> Diagnostic {
     let Some(at) = refusal.span else { return refusal };
+    if !refusal.message.starts_with("this compares a column against text") {
+        return refusal;
+    }
     let mut quoted = None;
     condition.walk(&mut |e| {
         if let Expr::Compare { op, left, right, span } = e {
-            if let (true, Expr::Column(c)) = (*span == at, right.as_ref()) {
-                let text = Expr::Text { value: c.text.clone(), span: c.span };
-                quoted = Some(Expr::Compare { op: *op, left: left.clone(), right: Box::new(text), span: *span });
+            if *span != at {
+                return;
             }
+            let value = match (right.as_ref(), unfold(left.as_ref()).0) {
+                (Expr::Column(c), _) => c.text.clone(),
+                (Expr::Whole { value, .. }, Expr::ColumnName { .. }) => value.to_string(),
+                (_, Expr::ColumnKind { .. }) => "number".to_string(),
+                _ => "revenue".to_string(),
+            };
+            let text = Expr::Text { value, span: right.span() };
+            quoted = Some(Expr::Compare { op: *op, left: left.clone(), right: Box::new(text), span: *span });
         }
     });
     match quoted {
@@ -1155,8 +1205,20 @@ fn check_step(
             // the grammar answers with a different sentence rather than a
             // different verb. Saying so is the whole job of the message.
             if condition.aggregates() {
+                // The reader's own aggregate, summarized, and their condition
+                // asked of it. The group is the one thing the step cannot say.
+                let example = match first_aggregate(condition) {
+                    Some((at, agg, _)) => {
+                        let n = Expr::Column(Name { text: "n".into(), span: at });
+                        format!(
+                            "then summarize [n] as {agg} by [g] then keep where {}",
+                            written(&replaced(condition, at, &n))
+                        )
+                    }
+                    None => "then summarize [n] as row_count() by [g] then keep where [n] > 5".into(),
+                };
                 return Err(Diagnostic::illegal(
-                    "`keep` decides one row at a time, so it cannot ask a question about a whole group. Summarize first, then keep: `then summarize [n] as row_count() by [g] then keep where [n] > 5`",
+                    format!("`keep` decides one row at a time, so it cannot ask a question about a whole group. Summarize first, then keep: `{example}`"),
                     condition.span(),
                 ));
             }
@@ -1287,9 +1349,10 @@ fn check_step(
                 // message, because the general one below would tell someone to
                 // wrap a rank in `total(...)`, which is not what they meant.
                 if value.windows() {
+                    let column = first_column(value).unwrap_or_else(|| "...".into());
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`summarize` returns one row for each group, and a place is worked out for every row, so `[{}]` has nowhere to go. Add it before the summarize, or ask for the value you want here: `largest(...)`, `first(...)`, `row_count()`",
+                            "`summarize` returns one row for each group, and a place is worked out for every row, so `[{}]` has nowhere to go. Add it before the summarize, or ask for the value you want here: `largest({column})`, `first({column})`, `row_count()`",
                             crate::parse::piece(&name.text)
                         ),
                         value.span(),
@@ -1303,12 +1366,7 @@ fn check_step(
                 // takes in its brackets: under the name alone, `row_count()`
                 // put in its place read `[row_count()]`.
                 if !value.aggregates() {
-                    let at = match value {
-                        Expr::Column(c) if !crate::parse::needs_quotes(&c.text) && c.span.start > 0 => {
-                            Span::new(c.span.start - 1, c.span.len + 2)
-                        }
-                        _ => value.span(),
-                    };
+                    let at = caret_of(value);
                     let v = written(value);
                     return Err(Diagnostic::illegal(
                         format!(
@@ -1550,9 +1608,15 @@ fn check_step(
                         value.span(),
                     ));
                 }
+                // `latest` of the reader's own column is filling down: a row
+                // with a value keeps it. Their own window copied into an `add`
+                // would replace every value, holes or not.
                 if value.windows() {
+                    let column = crate::parse::piece(&name.text);
                     return Err(Diagnostic::illegal(
-                        "`fill_missing` fills each hole from its own row, and a value that looks along the rows needs their order settled first. Fill down in `add`, where the sort is asked for: `then sort [day] then add [x] as latest([x])`",
+                        format!(
+                            "`fill_missing` fills each hole from its own row, and a value that looks along the rows needs their order settled first. Fill down in `add`, where the sort is asked for: `then sort [when] then add [{column}] as latest([{column}])`"
+                        ),
                         value.span(),
                     ));
                 }
@@ -1756,7 +1820,9 @@ fn check_lengthen(
         if keep.contains(made) {
             return Err(Diagnostic::illegal(
                 format!(
-                    "the table already has a column called `{made}`, and this would make a second one. Name them: `lengthen ... as name [question], value [answer]`"
+                    "the table already has a column called `{made}`, and this would make a second one. Name them: `lengthen {}{} as name [question], value [answer]`",
+                    if *all_but { "all_but " } else { "" },
+                    crate::backend::god::columns(names)
                 ),
                 span,
             ));
@@ -1834,7 +1900,7 @@ fn check_widen(
     let holds = check_value(value, schema)?;
     if value.windows() {
         return Err(Diagnostic::illegal(
-            "a place is worked out over the rows that are left, so it cannot be what fills a cell. Make it a column first: `then add [place] as rank([x] descending)`, then widen from that",
+            format!("a place is worked out over the rows that are left, so it cannot be what fills a cell. Make it a column first: `then add [place] as {}`, then widen from that", written(value)),
             value.span(),
         ));
     }
@@ -2384,22 +2450,28 @@ fn repeated_column(names: &[Name], where_: &str) -> Result<(), Diagnostic> {
 /// **The names alone do not always say which, so every name that fits is
 /// offered.** `X,x,x_1` and `X,x_1,x` both arrive as `X, x_1, x_1_1`, and the
 /// reader's `x` is `x_1` in the first file and `x_1_1` in the second; offering
-/// the first that fitted sent a reader to the wrong column 23 times in 134. A
-/// header keeps its case and loses only its spaces, so the name it arrived
-/// under is its own, trimmed, with nothing or `_` and a number after it, once
-/// or more.
+/// the first that fitted sent a reader to the wrong column 23 times in 134.
+///
+/// **A name the reader wrote in another case fits too.** `Id, ID_1` arrives
+/// from `Id,ID` and from `Id,ID_1`, and a reader asking `ID` means `ID_1` in
+/// the first and has mis-cased `Id` in the second. Offering only the
+/// numbered name sent a reader who mis-cased a header to the file's other
+/// column, and the names cannot say which reader this is. So a name fits when,
+/// with the spaces at its ends dropped and case ignored, it is the one asked,
+/// or the one asked with `_` and a number after it, once or more. There are
+/// always two at least: the one asked, and a numbered one.
 fn renamed_header<'a>(asked: &str, names: &'a [String]) -> Option<Vec<&'a str>> {
-    let stem = asked.trim();
+    let folded = asked.trim().to_lowercase();
     let numbered = |n: &str| {
-        n.strip_prefix(stem)
+        n.to_lowercase()
+            .strip_prefix(folded.as_str())
             .and_then(|rest| rest.strip_prefix('_'))
             .is_some_and(|rest| rest.split('_').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
     };
-    let folded = stem.to_lowercase();
     if !names.iter().any(|n| n.to_lowercase() == folded) || !names.iter().any(|n| numbered(n)) {
         return None;
     }
-    Some(names.iter().map(String::as_str).filter(|n| (*n == stem && stem != asked) || numbered(n)).collect())
+    Some(names.iter().map(String::as_str).filter(|n| n.to_lowercase() == folded || numbered(n)).collect())
 }
 
 fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
@@ -2414,12 +2486,10 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     // because the bare spelling of it is the one they already wrote. A name
     // that also holds a double quote cannot be quoted, and the host is the one
     // place it can still be renamed.
-    let fits = renamed_header(&name.text, &names);
     // From a file, a header that repeats an earlier one arrives renamed. The
     // engine sees only the names, and a table built in R or Python can hold
     // the same ones, so what happened to the header is said as an `if`.
-    const FILE: &str = "If the table was read from a file, a header that repeats an earlier one, ignoring case and the spaces at its ends, arrives with a number added";
-    if let Some(many @ [_, _, ..]) = fits.as_deref() {
+    if let Some(many) = renamed_header(&name.text, &names) {
         let written: Vec<String> = many
             .iter()
             .map(|s| if crate::parse::needs_quotes(s) && !s.contains('"') { format!("`[\"{s}\"]`") } else { format!("`{s}`") })
@@ -2427,7 +2497,7 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
         let (last, rest) = written.split_last().expect("two or more");
         return Err(Diagnostic::illegal(
             format!(
-                "there is no column called `{}`. Did you mean {} or {last}? {FILE}, and the names alone cannot say which of these the file's `{}` became. The table has: {}",
+                "there is no column called `{}`. Did you mean {} or {last}? If the table was read from a file, a header that repeats an earlier one, ignoring case and the spaces at its ends, arrives with a number added, and the names alone cannot say which of these is meant by `{}`. The table has: {}",
                 name.text,
                 rest.join(", "),
                 name.text,
@@ -2436,22 +2506,15 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
             name.span,
         ));
     }
-    let renamed = fits.as_deref().and_then(<[&str]>::first).copied();
-    let suggestion = renamed
-        .or_else(|| nearest(&name.text, names.iter().map(|s| s.as_str())))
+    let suggestion = nearest(&name.text, names.iter().map(|s| s.as_str()))
         .map(|s| {
-            let mut said = if !crate::parse::needs_quotes(s) {
+            if !crate::parse::needs_quotes(s) {
                 format!(" Did you mean `{s}`?")
             } else if s.contains('"') {
                 format!(" Did you mean `{s}`? A bracket cannot hold that name, because it would need quotes and it holds a double quote, so rename the column in R or Python before the pipeline.")
             } else {
                 format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes inside the bracket.")
-            };
-            let folded = name.text.trim().to_lowercase();
-            if let Some(other) = renamed.and_then(|_| names.iter().find(|n| n.to_lowercase() == folded)) {
-                said.push_str(&format!(" {FILE}, and `{other}` is the column it repeats."));
             }
-            said
         })
         .unwrap_or_default();
     Err(Diagnostic::illegal(
@@ -2690,10 +2753,10 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
 
         // Reaching here means `matching` is somewhere other than standing as a
         // whole `keep` condition, because the Keep arm peels that case off first.
-        Expr::Matching { other, span, .. } => Err(Diagnostic::illegal(
+        Expr::Matching { span, .. } => Err(Diagnostic::illegal(
             format!(
-                "`matching` chooses whole rows, so it is the whole question `keep` asks rather than one part of it. Ask it in its own step: `then keep where matching({}, by [id]) then keep where ...`",
-                other.text
+                "`matching` chooses whole rows, so it is the whole question `keep` asks rather than one part of it. Ask it in its own step: `then keep where {} then keep where ...`",
+                written(expr)
             ),
             *span,
         )),
@@ -2829,7 +2892,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         // Spark refuses a distinct aggregate over any window frame, and a
         // sentence that runs on one engine and is refused by another is the
         // quiet disagreement §3.1 exists to end.
-        Expr::Rolling { agg, agg_span, args, count, .. } => {
+        Expr::Rolling { agg, agg_span, args, count, span } => {
             let Some(function) = vocabulary::lookup(agg) else {
                 let suggestion = nearest(agg, vocabulary::FUNCTIONS.iter().map(|f| f.name))
                     .map(|s| format!(" Did you mean `{s}`?"))
@@ -2867,9 +2930,14 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
 
             match agg.as_str() {
                 "first" => {
+                    let rows = match **count {
+                        Expr::Whole { value, .. } if value > 1 => value,
+                        _ => 7,
+                    };
+                    let column = args.first().map(written).unwrap_or_else(|| "[x]".into());
                     return Err(Diagnostic::illegal(
-                        "the first value of the last few rows is a value from a fixed distance back, and `previous` already says that: `previous([x], 6)` is the first of a window of 7",
-                        *agg_span,
+                        format!("the first value of the last few rows is a value from a fixed distance back, and `previous` already says that: `previous({column}, {})` is the first of a window of {rows}", rows - 1),
+                        *span,
                     ));
                 }
                 "last" => {
@@ -2926,8 +2994,9 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             // the computed value is one `add` away, and a second spelling of
             // that `add` is what this refusal declines to be.
             let Some(Expr::Column(column)) = args.first() else {
+                let computed = args.first().map(written).unwrap_or_else(|| "...".into());
                 return Err(Diagnostic::illegal(
-                    format!("`rolling` reads a column, and the computed value is an `add` away: `then add [v] as ... then add [answer] as rolling({agg}([v]), 7)`"),
+                    format!("`rolling` reads a column, and the computed value is an `add` away: `then add [v] as {computed} then add [answer] as rolling({agg}([v]), {})`", written(count)),
                     args.first().map(Expr::span).unwrap_or(*agg_span),
                 ));
             };
@@ -2957,8 +3026,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             }
             let Expr::Whole { value, .. } = count.as_ref() else {
                 return Err(Diagnostic::illegal(
-                    "the second thing `rolling` takes is how many rows the window holds, written as a plain whole number: `rolling(average([revenue]), 7)`. It cannot be worked out per row",
-                    count.span(),
+                    "the second thing `rolling` takes is how many rows the window holds, written as a plain whole number, such as `7`. It cannot be worked out per row",
+                    caret_of(count),
                 ));
             };
             if *value == 0 {
@@ -2985,8 +3054,12 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // worked last week, so what they need is which of the two
                 // replaced it rather than a list of thirty-four to search.
                 if name == "to_whole" {
+                    let number = match args.as_slice() {
+                        [one] => written(one),
+                        _ => "[x]".into(),
+                    };
                     return Err(Diagnostic::illegal(
-                        "`to_whole` is now `round_below` and `round_above`, which say which way they go. It converted nothing — the grammar has one number type — so it was a rounding wearing a conversion's name, and nobody could tell from the name whether -5.5 came back as -5 or -6. `round_below(-5.5)` is -6 and `round_above(-5.5)` is -5. For the nearest whole number, `round_below([x] + 0.5)`",
+                        format!("`to_whole` is now `round_below` and `round_above`, which say which way they go. It converted nothing — the grammar has one number type — so it was a rounding wearing a conversion's name, and nobody could tell from the name whether -5.5 came back as -5 or -6. `round_below(-5.5)` is -6 and `round_above(-5.5)` is -5. For the nearest whole number, `round_below({number} + 0.5)`"),
                         *span,
                     ));
                 }
@@ -3022,8 +3095,16 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             // has no meaning: the inner one has already collapsed the group.
             for arg in args {
                 if arg.aggregates() {
+                    // The reader's argument with the inner aggregate taken
+                    // away, the size of the caret under it.
+                    let said = match first_aggregate(arg) {
+                        Some((at, _, Some(first))) => {
+                            format!("Ask it of the value the inner one reads: `{}`", written(&replaced(arg, at, &first)))
+                        }
+                        _ => "Ask it of a column: `[column]`".to_string(),
+                    };
                     return Err(Diagnostic::illegal(
-                        format!("`{name}` is already asking about a whole group, so it cannot hold another value that does. Use the column itself: `{name}([column])`"),
+                        format!("`{name}` is already asking about a whole group, so it cannot hold another value that does. {said}"),
                         arg.span(),
                     ));
                 }
@@ -3037,7 +3118,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // refusal: make it a column, then use the column.
                 if arg.windows() {
                     return Err(Diagnostic::illegal(
-                        format!("a value worked out along the rows cannot stand inside `{name}(...)`, because the order it walks does not reach it there. Make it a column first: `then add [t] as running_total([x]) then ... {name}([t])`"),
+                        format!("a value worked out along the rows cannot stand inside `{name}(...)`, because the order it walks does not reach it there. Make it a column first: `then add [t] as {} then ... {name}([t])`", written(arg)),
                         arg.span(),
                     ));
                 }
@@ -3055,7 +3136,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     if !kinds[0].agrees_with(Type::Number) {
                         return Err(Diagnostic::illegal(
                             format!("`{name}` works on numbers, and this column is {}. Count the rows instead with `row_count()`, or convert the column first", kinds[0].name()),
-                            args[0].span(),
+                            *span,
                         ));
                     }
                     Ok(Type::Number)
@@ -3170,8 +3251,9 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // the repair is one step, which is what the message says.
                 "join_rows" => {
                     if !matches!(args[0], Expr::Column(_)) {
+                        let separator = args.get(1).map(written).unwrap_or_else(|| "\", \"".into());
                         return Err(Diagnostic::illegal(
-                            "`join_rows` runs a column's values together, so it takes the column itself rather than a value worked out from one. Make it a column first: `then add [t] as ... then summarize [all] as join_rows([t], \", \")`",
+                            format!("`join_rows` runs a column's values together, so it takes the column itself rather than a value worked out from one. Make it a column first: `then add [t] as {} then summarize [all] as join_rows([t], {separator})`", written(&args[0])),
                             args[0].span(),
                         ));
                     }
@@ -3352,8 +3434,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         }
                         let Expr::Whole { value, .. } = step else {
                             return Err(Diagnostic::illegal(
-                                format!("the second thing `{name}` takes is how many rows to look, written as a plain whole number: `{name}([revenue], 12)`. It cannot be worked out per row"),
-                                step.span(),
+                                format!("the second thing `{name}` takes is how many rows to look, written as a plain whole number, such as `12`. It cannot be worked out per row"),
+                                caret_of(step),
                             ));
                         };
                         if *value == 0 {
