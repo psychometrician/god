@@ -884,7 +884,7 @@ fn an_example_names_the_readers_own_columns() {
         ("sales then take 2 with ties", "then take 2 with ties`"),
         ("sales then add [r] as running_total([revenue])", "`then sort [when] then add [r] as running_total([revenue])`"),
         ("sales then join products by [product] then take 3", "`then sort [when] then take 3`"),
-        ("sales then keep where total([revenue]) > 100", "`then summarize [n] as total([revenue]) by [g] then keep where [n] > 100`"),
+        ("sales then keep where total([revenue]) > 100", "`then add [n] as total([revenue]) by [g] then keep where [n] > 100`"),
         ("sales then fill_missing [cost] as latest([cost])", "then add [cost] as latest([cost])`"),
         // Filling down, never the reader's own window copied: that would
         // replace every value, not only the holes.
@@ -1311,5 +1311,136 @@ fn an_end_spaced_name_is_offered_the_column_it_differs_from_by_spaces() {
     ] {
         let message = offered(names, asked);
         assert!(message.contains(meant), "{names:?} asked {asked}\n  {message}");
+    }
+}
+
+/// **A group's answer is made a column before `keep` or `fill_missing` reads
+/// it.** Both decide one row at a time. `keep`'s example was `summarize`,
+/// which keeps one row per group and only the group's columns, so
+/// `[revenue] > average([revenue])` followed it was refused for `[revenue]`.
+/// It made a column of the first aggregate alone, so a second was refused
+/// again, and `fill_missing` was told to work its value out with `summarize`.
+/// Each is followed as the test bed follows it, in place of the reader's step
+/// with `[g]` filled, and must answer with every column the table had.
+#[test]
+fn a_groups_answer_is_made_a_column_before_keep_or_fill_missing_reads_it() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let follow = |sentence: &str, message: &str, at: usize| {
+        let start = sentence[..at].rfind(" then ").map(|i| i + 6).expect("a step");
+        let end = sentence[at..].find(" then ").map_or(sentence.len(), |i| at + i);
+        let example = message
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .find(|e| e.starts_with("then "))
+            .unwrap_or_else(|| panic!("{sentence}\n  {message}"));
+        let step = example["then ".len()..].replace("[g]", "[region]");
+        format!("{}{step}{}", &sentence[..start], &sentence[end..])
+    };
+    for (sentence, theirs) in [
+        ("sales then keep where [revenue] > average([revenue])", "`then add [n] as average([revenue]) by [g] then keep where [revenue] > [n]`"),
+        ("sales then keep where total([revenue]) > 2 * total([cost])", "`then add [n1] as total([revenue]), [n2] as total([cost]) by [g] then keep where [n1] > (2 * [n2])`"),
+        ("sales then keep where total([revenue]) > 100 and total([revenue]) < 1000", "`then add [n] as total([revenue]) by [g] then keep where [n] > 100 and [n] < 1000`"),
+        ("sales then keep where row_count() > 2 then sort [revenue]", "`then add [n] as row_count() by [g] then keep where [n] > 2`"),
+        ("sales then fill_missing [cost] as average([cost])", "`then add [v] as average([cost]) by [g] then fill_missing [cost] as [v]`"),
+        ("sales then fill_missing [revenue] as 0, [cost] as total([cost]) / row_count()", "`then add [v1] as total([cost]), [v2] as row_count() by [g] then fill_missing [revenue] as 0, [cost] as [v1] / [v2]`"),
+    ] {
+        let refused = compile(sentence, &schema, "sql").err().expect("refused");
+        assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
+        assert!(!refused.message.contains("summarize"), "{sentence}\n  {}", refused.message);
+        let followed = follow(sentence, &refused.message, refused.span.expect("a caret").start);
+        let (columns, _) = run(&conn, &followed);
+        for column in ["region", "product", "revenue", "cost"] {
+            assert!(columns.iter().any(|c| c == column), "{followed} lost [{column}]: {columns:?}");
+        }
+    }
+    // Each row asked against its own group: the West's revenue averages 187.5
+    // and the East's one row is its own average, so two West rows stay.
+    let sentence = "sales then keep where [revenue] > average([revenue])";
+    let refused = compile(sentence, &schema, "sql").err().expect("refused");
+    let (_, rows) = run(&conn, &follow(sentence, &refused.message, refused.span.expect("a caret").start));
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.iter().all(|row| row[0] == "West"), "{rows:?}");
+}
+
+/// **Round 11's findings.** A `widen`'s cell kept only the first argument of
+/// its aggregate, so `join_rows` lost its separator: one DuckDB refused the
+/// query that was left and the other answered with its own `,`. A `pick where`
+/// asking about rows was never told `keep`; `matching` took a word of the
+/// grammar for its table and dropped the reader's `by`; a quantifier's caret
+/// stopped before the reader's `)`; and `row_count(` was told a value belongs
+/// there. Each example is followed where its caret points, or in place of the
+/// whole step where it begins with `then`.
+#[test]
+fn round_eleven_examples_say_the_cause_and_answer_where_they_point() {
+    let conn = sales();
+
+    // The separator survives the cell, and so does a count of its rows.
+    let (columns, rows) = run(&conn, r#"sales then add [g] as 1 then pick [g, region, product] then widen name [product], value join_rows([region], " & ") by [g] giving [Widget, Gadget]"#);
+    let widget = columns.iter().position(|c| c == "Widget").expect("a Widget column");
+    assert_eq!(rows[0][widget], "West & West & East", "{columns:?} {rows:?}");
+    let (columns, rows) = run(&conn, "sales then widen name [product], value row_count() by [region] giving [Widget, Gadget]");
+    assert_eq!(columns, ["region", "Widget", "Gadget"]);
+    assert_eq!(rows, [["East", "1", "0"], ["West", "2", "2"]], "a cell the table never had counts 0");
+
+    let schema = schema_of(&conn, "sales");
+    let others = Tables::new([("products", Schema::new([("product", Type::Text), ("maker", Type::Text)]))]);
+    let refused = |sentence: &str| compile_tables(sentence, &schema, &others, "sql").err().unwrap_or_else(|| panic!("{sentence} answered"));
+    let last_example = |message: &str| message.rsplit('`').nth(1).expect("an example").to_string();
+    let answers = |sentence: &str, followed: &str| {
+        compile_tables(followed, &schema, &others, "sql").unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+    };
+
+    // A question about each row, where the columns are chosen, is `keep`'s.
+    for sentence in ["sales then pick where [cost] > [revenue]", r#"sales then pick where [region] is "West""#, "sales then pick where [cost] > 1", "sales then pick where [region] is missing"] {
+        let r = refused(sentence);
+        let example = last_example(&r.message);
+        let step = &sentence["sales then pick ".len()..];
+        assert_eq!(example, format!("then keep {step}"), "{sentence}\n  {}", r.message);
+        answers(sentence, &format!("sales {example}"));
+    }
+    // Mixed with a question about names, the row's is named in words.
+    let r = refused(r#"sales then pick where name is "cost" and [cost] > 1"#);
+    assert!(r.message.starts_with("`[cost] > 1` asks about each row"), "{}", r.message);
+    assert!(r.message.contains("`keep`'s"), "{}", r.message);
+    // And `name is [region]` is the reader's text in brackets, as before.
+    assert!(refused("sales then pick where name is [region]").message.contains(r#"`name is "region"`"#));
+
+    // `matching`'s table is a name: a word with a `(` after it is not one,
+    // and a `by` with no `,` before it is shown the `,`.
+    for (sentence, told) in [
+        ("sales then keep where matching(not (products), by [product])", "`not matching(products, by [product])`"),
+        ("sales then keep where matching(upper(products), by [product])", "`matching(products, by [product])`"),
+        ("sales then keep where matching(products by [product])", "`matching(products, by [product])`"),
+    ] {
+        let r = refused(sentence);
+        assert!(r.message.ends_with(told), "{sentence}\n  {}", r.message);
+        let span = r.span.expect("a caret");
+        let example = last_example(&r.message);
+        answers(sentence, &format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]));
+    }
+
+    // A quantifier's caret reaches the reader's `)`, so the example put
+    // there leaves none of theirs behind.
+    let sentence = r#"sales then add [x] as any name is "revenue" as (value > 100)"#;
+    let r = refused(sentence);
+    let span = r.span.expect("a caret");
+    assert!(sentence[span.start..span.start + span.len].ends_with("100)"), "{}", &sentence[span.start..]);
+    answers(sentence, &format!("{}{}", &sentence[..span.start], last_example(&r.message)));
+
+    // A `widen`'s `by`, said outright, is the reader's own columns, and where
+    // none is left it is a word no table has: both were `by [student]`, the
+    // manual's column.
+    let compiled = compile_tables("sales then widen name [product], value [revenue]", &schema, &others, "sql").expect("answers");
+    assert!(compiled.assumptions.iter().any(|a| a.message.ends_with("`by [region, cost]`")), "{:?}", compiled.assumptions);
+    let r = refused(r#"sales then summarize [revenue] as total([revenue]) by [region, product] then widen name "{product}_{region}", value [revenue]"#);
+    assert!(r.message.ends_with("Say what identifies a row: `by [id]`"), "{}", r.message);
+
+    // A call that takes nothing, with no `)`, is told to add one.
+    for word in ["row_count", "row_number"] {
+        for sentence in [format!("sales then add [x] as {word}("), format!("sales then add [x] as {word}( then take 1")] {
+            assert_eq!(refused(&sentence).message, format!("`{word}(` is never closed. Add a `)` after it"), "{sentence}");
+        }
     }
 }

@@ -368,9 +368,20 @@ impl Backend for PySpark {
                         format!("F.concat_ws(\"_\", {})", joined.join(", "))
                     };
                     let made: Vec<String> = giving.iter().map(|n| text(&n.text)).collect();
-                    let aggregate = match aggregate_of(value) {
-                        Some((word, inner)) => format!("F.{word}({})", column_text(&inner)),
-                        None => format!("F.first({})", column_text(value)),
+                    // **`join_rows` and `row_count()` are spelled as in
+                    // `summarize`**, and neither is wrapped: a pivot's `agg`
+                    // takes an aggregate, and `F.first` around one is an
+                    // aggregate inside an aggregate, which Spark refuses. Each
+                    // had fallen to that wrapper, `join_rows` with its
+                    // separator inside it.
+                    let aggregate = match (aggregate_of(value), value) {
+                        (Some((word, inner)), _) => format!("F.{word}({})", column_text(&inner)),
+                        (None, Expr::Call { name: fname, args, .. })
+                            if matches!(fname.as_str(), "join_rows" | "row_count") =>
+                        {
+                            call(fname, args, Over::default())
+                        }
+                        (None, _) => format!("F.first({})", column_text(value)),
                     };
                     let mut pivot = format!("pivot({on}");
                     if !made.is_empty() {
@@ -384,7 +395,9 @@ impl Backend for PySpark {
                     // **A count of nothing is 0**, which is what the query's
                     // `count(DISTINCT ...)` answers for a combination the table
                     // never had, and Spark's pivot leaves that cell null.
-                    if aggregate.starts_with("F.countDistinct(") && !made.is_empty() {
+                    let counts = aggregate.starts_with("F.countDistinct(")
+                        || matches!(value, Expr::Call { name, .. } if name == "row_count");
+                    if counts && !made.is_empty() {
                         calls.push(format!("na.fill(0, subset=[{}])", made.join(", ")));
                     }
                     if let Some(filler) = missing {

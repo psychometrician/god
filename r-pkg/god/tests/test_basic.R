@@ -1114,6 +1114,18 @@ check("and filling the hole first names the row",
                       giving = c(q1, none)))$none,
       c(2, NA))
 
+# A cell keeps every argument its aggregate was given. `join_rows` lost its
+# separator here, and the query that was left was one R's DuckDB refused.
+sold <- data.frame(g = c(1, 1, 1), region = c("West", "West", "East"),
+                   product = c("Widget", "Widget", "Widget"), stringsAsFactors = FALSE)
+check("a widen's join_rows keeps the reader's separator",
+      collect(sold |> widen(name = product, value = join_rows(region, " & "), by = g))$Widget,
+      "West & West & East")
+check("and its row_count() counts each cell's rows",
+      as.numeric(collect(sold |> widen(name = region, value = row_count(), by = g,
+                                       giving = c(West, East)))$West),
+      2)
+
 cat("\nthe rows at the far end\n")
 
 ends <- data.frame(

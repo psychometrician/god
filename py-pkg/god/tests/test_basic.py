@@ -1184,6 +1184,19 @@ filled = collect(unnamed >> fill_missing(question = "none")
 check("and filling the hole first names the row",
       [None if pd.isna(v) else v for v in filled["none"]], [2.0, None])
 
+# A cell keeps every argument its aggregate was given. `join_rows` lost its
+# separator here, and this DuckDB read the query that was left with `,`.
+sold = pd.DataFrame({"g": [1, 1, 1], "region": ["West", "West", "East"],
+                     "product": ["Widget", "Widget", "Widget"]})
+check("a widen's join_rows keeps the reader's separator",
+      list(collect(sold >> widen(name = col.product, value = god.join_rows(col.region, " & "),
+                                 by = col.g))["Widget"]),
+      ["West & West & East"])
+check("and its row_count() counts each cell's rows",
+      [float(v) for v in collect(sold >> widen(name = col.region, value = row_count(), by = col.g,
+                                               giving = [col.West, col.East]))["West"]],
+      [2.0])
+
 print("\nthe rows at the far end")
 
 ends = pd.DataFrame({"region": ["West", "East", "West", "East"],

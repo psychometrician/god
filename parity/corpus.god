@@ -226,3 +226,9 @@ sales then sort [ordered_on] then add [sold] as join_rows([product], ", "), [kin
 sales then sort [ordered_on] then add [share] as [revenue] / total([revenue]) by [region] then pick [region, ordered_on, share]
 ---
 sales then add ["net, after"] as [revenue] - [cost] then rename ["gross, before"] as [revenue] then sort ["net, after"] descending, [ordered_on] then pick [region, "gross, before", "net, after"]
+---
+sales then drop_missing [region] then add [period] as month(to_date([ordered_on])) then widen name [region], value join_rows([product], " & ") by [period] giving [West, East]
+---
+sales then drop_missing [product] then widen name [product], value row_count() by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then drop_missing [product] then sort [ordered_on] then widen name [product], value last([revenue]) by [region] giving [Widget, Gadget, Gizmo]

@@ -6,6 +6,57 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the eleventh test round found
+
+- **A `widen` cell keeps every argument its aggregate was given.** `value
+  join_rows([region], " & ")` lost its separator from the query, so R's
+  DuckDB refused it and Python's answered with `,`. The printed dplyr,
+  pandas, polars and PySpark code now writes `join_rows` and `row_count()`
+  in a cell as `summarize` writes them, where each printed code that could
+  not run, and pandas reads a hole for `first` and `last` in a cell the way
+  the query does. The corpus holds a `widen` for each shape an aggregate
+  takes: one column, none, and a second argument.
+- **`pick where` given a question about each row is shown `keep`.** `pick
+  where [cost] > [revenue]` is shown `then keep where [cost] > [revenue]`,
+  where it was shown `[cost] > "revenue"`, then `name > "revenue"`, then
+  told text is not put in order. `[region] is "West"`, `[cost] > 1` and
+  `[region] starts "W"` are shown the same. Beside a question about names,
+  the row's question is named in words, with `keep`.
+- **`matching` given a word with a `(` where its table belongs is shown the
+  table inside**: `matching(not (products), by [product])` is shown `not
+  matching(products, by [product])`, and `matching(upper(products), …)` is
+  shown `matching(products, …)`. `matching(products by [product])` is shown
+  its `,`. Each was shown a call closed after its first word, with the
+  reader's `by` dropped.
+- **A quantifier is underlined to the reader's `)`**: `any name is "revenue"
+  as (value > 100)` was underlined to just before it, so its example put
+  there left a stray `)`.
+- **`row_count(` and `row_number(` with no `)` are told to add one**, where
+  `row_count(` was told a value belongs there.
+- **A `widen` with no `by` names the reader's own columns** in its note,
+  `by [region, cost]`, where it named the manual's `[student]` on any table,
+  and a `widen` with no column left to group by is shown `by [id]`.
+- The chapter on rows into columns shows `join_rows` in a cell, keeping both
+  of a student's marks.
+
+### A group's answer is made a column before `keep` or `fill_missing` reads it
+
+- **`keep` given a question about a group is shown `add ... by`, then the
+  `keep`.** `keep where [revenue] > average([revenue])` is shown `then add [n]
+  as average([revenue]) by [g] then keep where [revenue] > [n]`, which keeps
+  every row and asks each one against its group. It was shown `summarize`,
+  which keeps one row per group, so followed it was refused for `[revenue]`.
+- **Every aggregate in the condition is made a column.** `total([revenue]) >
+  2 * total([cost])` is shown `[n1]` and `[n2]`, where the second aggregate
+  stayed in the `keep` and was refused again. An aggregate written twice is
+  one column.
+- **`fill_missing` given a group's answer is shown the same shape**, `then
+  add [v] as average([cost]) by [g] then fill_missing [cost] as [v]`, with
+  the reader's other fills kept, where it was told to work the value out with
+  `summarize`.
+- The table of where each kind of value stands says the same for a
+  condition, and the chapter on gog says why the two steps keep every row.
+
 ### What the tenth test round found
 
 - **A call that has its `)` is never told to add one.** `rank([revenue],
@@ -24,9 +75,11 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   word**: `name is name` is shown `name is "name"`, and `name starts
   [region]` is shown `name starts "region"`, as `name is [region]` already
   was. A value worked out from the rows, and a lone `pick where name`,
-  `kind`, `missing` or number, is told the rule in words, where it was shown
-  `name is "revenue"` or `name starts "q"`, which picked columns the reader
-  never named. A lone `pick where [region]` is shown `name is "region"`.
+  `kind`, `missing` or negative number, is told the rule in words, where it
+  was shown `name is "revenue"` or `name starts "q"`, which picked columns
+  the reader never named. A lone `pick where [region]` is shown `name is
+  "region"`, and a lone `pick where 3` is shown the reader's own `name is
+  "3"`.
 - **`and`, `or` and `not` given a column are shown that column made a
   question**, `[revenue] > 10` for a number and `[region] is "value"` for
   text, under a caret on its brackets, where they were shown `[column]`

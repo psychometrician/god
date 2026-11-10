@@ -156,7 +156,7 @@ pub fn rule_for(seat: Seat, kind: Kind) -> Admission {
 /// prints. Empty for the cells whose one word is the whole story.
 pub fn note_for(seat: Seat, kind: Kind) -> &'static str {
     match (seat, kind) {
-        (Seat::Condition, Kind::Aggregate) => "summarize first, then keep",
+        (Seat::Condition, Kind::Aggregate) => "make it a column with add ... by, then keep",
         (Seat::Condition, Kind::Window) => "add the place as a column, then keep",
         (Seat::Value, Kind::Aggregate) => "the whole table's answer, or each group's with by",
         (Seat::Value, Kind::Window) => "after a sort settles the order; rank names its own",

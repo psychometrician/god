@@ -160,11 +160,14 @@ fn a_function_given_the_wrong_number_of_columns_says_how_many_it_takes() {
 
 #[test]
 fn filtering_on_a_group_is_answered_with_the_sentence_that_works() {
-    // The HAVING case. The grammar does not have a second verb for it; it has an
-    // order of steps, and the message is where that gets taught.
+    // The grammar does not have a second verb for it; it has an order of
+    // steps, and the message is where that gets taught: the group's answer
+    // made a column on each of its rows, and then the `keep` that reads it.
+    // `summarize` was taught here, and it keeps one row per group, so the
+    // rows the reader meant to keep were gone.
     assert_refused(
         r#"sales then keep where total([revenue]) > 100"#,
-        "`keep` decides one row at a time, so it cannot ask a question about a whole group. Summarize first, then keep: `then summarize [n] as total([revenue]) by [g] then keep where [n] > 100`",
+        "`keep` decides one row at a time, so it cannot ask a question about a whole group. Make the group's answer a column first, then keep: `then add [n] as total([revenue]) by [g] then keep where [n] > 100`",
     );
 }
 
@@ -610,8 +613,12 @@ fn a_pattern_that_matches_nothing_is_refused_rather_than_emptying_the_table() {
 
 #[test]
 fn pick_where_asks_about_a_name_and_says_so_when_given_a_value() {
+    // A column's values tested is a question about each row, which is
+    // `keep`'s. Shown `name starts "W"`, the reader was handed a question
+    // about names they had not asked.
     let message = refusal(r#"sales then pick where [region] starts "W""#);
-    assert!(message.contains("the thing being tested is `name`"), "{message}");
+    assert!(message.contains("asks about each column's `name` or `kind`"), "{message}");
+    assert!(message.contains(r#"`then keep where [region] starts "W"`"#), "{message}");
 }
 
 #[test]

@@ -513,6 +513,8 @@ except GodError as refusal:
 
 The two-step spelling it offers is the shape this chapter's own pipeline
 already has: the group answer first, and everything that reads it afterwards.
+Here `add` makes the answer, not `summarize`. Every row stays, and each holds
+its group's average for `keep` to read.
 
 ## Where to go next
 

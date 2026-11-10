@@ -935,3 +935,30 @@ sales                                   region:text  product:text  revenue:numbe
                                         region  gross, before  net, after
                                         -product  -cost  -ordered_on
 ---
+sales then drop_missing [region] then add [period] as month(to_date([ordered_on])) then widen name [region], value join_rows([product], " & ") by [period] giving [West, East]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [region]                 region  product  revenue  cost  ordered_on
+├ add [period] as month(to_date([ordered_on]))
+│                                       region  product  revenue  cost  ordered_on  +period:number
+└ widen name [region], value join_rows([product], " & ") by [period] giving [West, East]
+                                        period  +West:text  +East:text
+                                        -region  -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then drop_missing [product] then widen name [product], value row_count() by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value row_count() by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:number  +Gadget:number  +Gizmo:number
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then drop_missing [product] then sort [ordered_on] then widen name [product], value last([revenue]) by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
+└ widen name [product], value last([revenue]) by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:number  +Gadget:number  +Gizmo:number
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---

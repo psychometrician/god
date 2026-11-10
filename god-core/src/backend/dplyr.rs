@@ -276,25 +276,34 @@ impl Backend for Dplyr {
                     // the cell's values.** A bare `mean` or `sum` there answers
                     // NA for a cell holding one hole, where every aggregate the
                     // grammar has skips it.
+                    //
+                    // **`row_count()` names no column and `pivot_wider` must be
+                    // given one**, so it counts the rows of the first name
+                    // column, which every row in a cell has. And the cell
+                    // stands in for the first argument only: `join_rows` keeps
+                    // the reader's separator, which a cell written as
+                    // `values_from` alone had dropped.
                     match aggregate_of(value) {
-                        Some((fname, inner)) => {
-                            let cell = Expr::Column(Name {
+                        Some(("row_count", _)) => {
+                            args.push(format!("values_from = {}", pieces[0]));
+                            args.push("values_fn = length".to_string());
+                        }
+                        Some((fname, given)) => {
+                            let mut with = given.clone();
+                            with[0] = Expr::Column(Name {
                                 text: "x".to_string(),
                                 span: crate::plan::Span::new(0, 0),
                             });
-                            args.push(format!("values_from = {}", expr(&inner)));
-                            args.push(format!(
-                                "values_fn = \\(x) {}",
-                                call(fname, std::slice::from_ref(&cell))
-                            ));
+                            args.push(format!("values_from = {}", expr(&given[0])));
+                            args.push(format!("values_fn = \\(x) {}", call(fname, &with)));
                         }
                         None => args.push(format!("values_from = {}", expr(value))),
                     }
                     // A count of nothing is 0, which is what the query answers
-                    // for a combination the table never had, so a distinct
-                    // count fills its empty cells with that rather than with
-                    // `missing`, which the query never needs it for.
-                    if matches!(aggregate_of(value), Some(("unique_count", _))) {
+                    // for a combination the table never had, so a count fills
+                    // its empty cells with that rather than with `missing`,
+                    // which the query never needs it for.
+                    if matches!(aggregate_of(value), Some(("unique_count" | "row_count", _))) {
                         args.push("values_fill = 0".to_string());
                     } else if let Some(filler) = missing {
                         args.push(format!("values_fill = {}", expr(filler)));
@@ -487,19 +496,13 @@ fn glue_for(pattern: &Pattern) -> String {
 ///
 /// `value average([answer])` is one clause here and two arguments there, so the
 /// two halves have to come apart again to be written out.
-fn aggregate_of(value: &Expr) -> Option<(&str, Expr)> {
-    let Expr::Call { name: fname, args, .. } = value else {
-        return None;
-    };
-    if args.len() != 1 {
-        return None;
+fn aggregate_of(value: &Expr) -> Option<(&str, Vec<Expr>)> {
+    match value {
+        Expr::Call { name: fname, args, .. } if crate::vocabulary::is_aggregate(fname) => {
+            Some((fname.as_str(), args.clone()))
+        }
+        _ => None,
     }
-    let r = match fname.as_str() {
-        "total" | "average" | "median" | "smallest" | "largest"
-        | "standard_deviation" | "first" | "last" | "unique_count" => fname.as_str(),
-        _ => return None,
-    };
-    Some((r, args[0].clone()))
 }
 
 /// A column, bare where R allows it and in backticks where it does not.

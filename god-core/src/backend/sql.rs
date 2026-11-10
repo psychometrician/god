@@ -874,7 +874,16 @@ impl Dialect {
                                 // would name nothing and could be optimized past.
                                 format!("count({})", self.expr(&guarded))
                             } else {
-                                self.call(fname, std::slice::from_ref(&guarded))
+                                // **The cell stands in for the first argument
+                                // and every other one is kept.** Written around
+                                // the cell alone, `join_rows` lost the reader's
+                                // separator and became `string_agg(cell, )`,
+                                // which DuckDB 1.5 refuses and 2.0 reads as
+                                // its own `,`: one language refused what the
+                                // other answered wrongly.
+                                let mut with = args.clone();
+                                with[0] = guarded.clone();
+                                self.call(fname, &with)
                             }
                         }
                         // No aggregate was written, so the one value in the cell

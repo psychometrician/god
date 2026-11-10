@@ -898,6 +898,9 @@ fn unfold(e: &Expr) -> (&Expr, fn(&str) -> String) {
 /// column's own name. Only the shapes that can be written about a name are
 /// handled, and anything else is refused by `check_expr` before this runs.
 fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Diagnostic> {
+    if let Some(refusal) = asked_of_rows(condition, false) {
+        return Err(refusal);
+    }
     let mut chosen = Vec::new();
     for (name, kind) in &schema.columns {
         if holds_for(condition, name, *kind).map_err(|refusal| quoted_whole(condition, refusal))? {
@@ -905,6 +908,70 @@ fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Di
         }
     }
     Ok(chosen)
+}
+
+/// **A question about each row, asked where the columns are chosen.**
+/// `pick where [cost] > [revenue]` was shown `[cost] > "revenue"`, which pasted
+/// was shown `name > "revenue"`, which pasted was told text is not put in
+/// order: three refusals, and none said `keep`, which is what the reader
+/// meant. `pick where [region] is "West"` was shown `name is "West"`.
+///
+/// A question reads the rows when it holds a column and no `name`, `kind` or
+/// `value`: `name is [region]` is the reader's text in brackets, and keeps its
+/// own refusal. In a `pick` whose every question reads the rows, the whole
+/// condition is `keep`'s, and the example is that step. Mixed with questions
+/// about names, the row's question is named in words, since moving it would
+/// move the reader's `and` or `or` with it; and a value worked out from the
+/// whole table, which `keep` cannot ask either, is said in words too.
+fn asked_of_rows(condition: &Expr, in_pick: bool) -> Option<Diagnostic> {
+    let mut found: Option<Expr> = None;
+    let mut of_names = false;
+    condition.walk(&mut |e| {
+        let question = matches!(
+            e,
+            Expr::Compare { .. } | Expr::TextTest { .. } | Expr::IsMissing { .. } | Expr::In { .. }
+        ) || matches!(e, Expr::Call { name, .. } if name == "between");
+        if !question {
+            return;
+        }
+        let (mut names, mut columns) = (false, false);
+        e.walk(&mut |inner| match inner {
+            Expr::ColumnName { .. } | Expr::ColumnKind { .. } | Expr::ColumnValue { .. } => names = true,
+            Expr::Column(_) => columns = true,
+            _ => {}
+        });
+        if names {
+            of_names = true;
+        } else if columns && found.is_none() {
+            found = Some(e.clone());
+        }
+    });
+    let part = found?;
+    let mut grouped = false;
+    condition.walk(&mut |e| {
+        if let Expr::Call { name, .. } = e {
+            grouped |= vocabulary::is_aggregate(name);
+        }
+    });
+    let chooses = "the `where` that chooses columns asks about each column's `name` or `kind`, before any row is read";
+    Some(if grouped {
+        Diagnostic::illegal(format!("{chooses}, so a value worked out from the rows cannot stand there"), part.span())
+    } else if in_pick && !of_names {
+        Diagnostic::illegal(
+            format!(
+                "`pick` chooses columns, and its `where` asks about each column's `name` or `kind`. This asks about each row, which is what `keep` does: `then keep where {}`",
+                written(condition)
+            ),
+            condition.span(),
+        )
+    } else if in_pick {
+        Diagnostic::illegal(
+            format!("`{}` asks about each row, and {chooses}. A question about the rows is `keep`'s, in a step of its own", written(&part)),
+            part.span(),
+        )
+    } else {
+        Diagnostic::illegal(format!("`{}` asks about each row, and {chooses}", written(&part)), part.span())
+    })
 }
 
 /// The first aggregate a value asks, outermost first, for an example built
@@ -920,6 +987,42 @@ fn first_aggregate(e: &Expr) -> Option<(Span, String, Option<Expr>)> {
         }
     });
     found
+}
+
+/// The columns an example adds for the aggregates a value asks, written as an
+/// `add` writes them, and the column that stands in each aggregate's place:
+/// `[n] as total([revenue])` and `[n]`, or `[n1]`, `[n2]` and on where there
+/// are several, one column per aggregate as written. `None` where the value
+/// asks none.
+///
+/// **`keep` and `fill_missing` read one row at a time, so a group's answer has
+/// to be on the row before either can read it**, which `add ... by` does
+/// without losing a row. The example was `summarize`, which keeps one row per
+/// group and only the group's columns, so `[revenue] > average([revenue])`
+/// followed it was refused for `[revenue]`. And it made a column of the first
+/// aggregate alone, which left a second in the step to be refused again.
+fn group_answers(e: &Expr, stem: &str) -> Option<(String, Vec<(Span, Expr)>)> {
+    let mut asked: Vec<(Span, String)> = Vec::new();
+    e.walk(&mut |inner| {
+        if let Expr::Call { name, span, .. } = inner {
+            if vocabulary::is_aggregate(name) {
+                asked.push((*span, written(inner)));
+            }
+        }
+    });
+    let mut distinct: Vec<String> = Vec::new();
+    for (_, text) in &asked {
+        if !distinct.contains(text) {
+            distinct.push(text.clone());
+        }
+    }
+    let column = |text: &String| match distinct.len() {
+        1 => stem.to_string(),
+        _ => format!("{stem}{}", distinct.iter().position(|d| d == text).map_or(0, |i| i + 1)),
+    };
+    let adds = distinct.iter().map(|text| format!("[{}] as {text}", column(text))).collect::<Vec<_>>().join(", ");
+    let places = asked.iter().map(|(at, text)| (*at, made(&column(text)))).collect();
+    (!distinct.is_empty()).then_some((adds, places))
 }
 
 /// The first column a value reads, as written, for an example that names it.
@@ -979,8 +1082,13 @@ fn reading<T>(step: &mut Step, check: impl FnOnce(&mut Step) -> T) -> T {
 /// `...` for the rest**, and round 9 counted ten examples where the `...`
 /// stood for something the reader had written and the engine had read.
 fn reading_with(at: Span, with: &Expr) -> Option<String> {
+    reading_with_each(&[(at, with.clone())])
+}
+
+/// [`reading_with`] for several parts at once, each at its own place.
+fn reading_with_each(parts: &[(Span, Expr)]) -> Option<String> {
     let mut step = read_step()?;
-    replace_in_step(&mut step, at, with).then(|| said(&step))
+    parts.iter().all(|(at, with)| replace_in_step(&mut step, *at, with)).then(|| said(&step))
 }
 
 /// The step being checked, as the reader wrote it.
@@ -1418,20 +1526,19 @@ fn check_step(
             // the grammar answers with a different sentence rather than a
             // different verb. Saying so is the whole job of the message.
             if condition.aggregates() {
-                // The reader's own aggregate, summarized, and their condition
-                // asked of it. The group is the one thing the step cannot say.
-                let example = match first_aggregate(condition) {
-                    Some((at, agg, _)) => {
-                        let n = Expr::Column(Name { text: "n".into(), span: at });
-                        format!(
-                            "then summarize [n] as {agg} by [g] then keep where {}",
-                            written(&replaced(condition, at, &n))
-                        )
+                // The reader's own aggregates, each made a column on every
+                // row of its group, and their condition asked of the columns,
+                // so every row stays to be asked. The group is the one thing
+                // the step cannot say.
+                let example = match group_answers(condition, "n") {
+                    Some((adds, places)) => {
+                        let asked = places.iter().fold(condition.clone(), |c, (at, with)| replaced(&c, *at, with));
+                        format!("then add {adds} by [g] then keep where {}", written(&asked))
                     }
-                    None => "then summarize [n] as row_count() by [g] then keep where [n] > 5".into(),
+                    None => "then add [n] as row_count() by [g] then keep where [n] > 5".into(),
                 };
                 return Err(Diagnostic::illegal(
-                    format!("`keep` decides one row at a time, so it cannot ask a question about a whole group. Summarize first, then keep: `{example}`"),
+                    format!("`keep` decides one row at a time, so it cannot ask a question about a whole group. Make the group's answer a column first, then keep: `{example}`"),
                     condition.span(),
                 ));
             }
@@ -1493,6 +1600,9 @@ fn check_step(
         // works out which ones matched and writes them into the plan, exactly as
         // it settles `join`'s key. A backend is handed an ordinary list.
         Step::Pick { names, all_but, condition, span } if condition.is_some() => {
+            if let Some(refusal) = asked_of_rows(condition.as_ref().unwrap(), true) {
+                return Err(refusal);
+            }
             let chosen = columns_matching(condition.as_ref().unwrap(), schema)?;
             if chosen.is_empty() {
                 return Err(Diagnostic::illegal(
@@ -1848,8 +1958,25 @@ fn check_step(
                     ));
                 }
                 if value.aggregates() {
+                    // The reader's aggregates made columns on every row of
+                    // their group, and their own step filling from them, so
+                    // the other fills it holds stay. This said to work the
+                    // value out with `summarize`, which keeps one row per
+                    // group and so none of the holes, while the seat table
+                    // already said `add ... by`.
+                    let column = crate::parse::piece(&name.text);
+                    let example = match group_answers(value, "v") {
+                        Some((adds, places)) => {
+                            let step = reading_with_each(&places).unwrap_or_else(|| {
+                                let filled = places.iter().fold(value.clone(), |v, (at, with)| replaced(&v, *at, with));
+                                format!("fill_missing [{column}] as {}", written(&filled))
+                            });
+                            format!("then add {adds} by [g] then {step}")
+                        }
+                        None => format!("then add [v] as largest([{column}]) by [g] then fill_missing [{column}] as [v]"),
+                    };
                     return Err(Diagnostic::illegal(
-                        "`fill_missing` fills one row at a time, so it cannot use a value that spans a group. Work it out with `summarize` first",
+                        format!("`fill_missing` fills one row at a time, so it cannot use a value that spans a group. Make the group's answer a column first, then fill from it: `{example}`"),
                         value.span(),
                     ));
                 }
@@ -2228,13 +2355,18 @@ fn check_widen(
             schema.names().into_iter().filter(|n| !used.contains(n)).collect();
         if rest.is_empty() {
             return Err(Diagnostic::illegal(
-                "every column here is either the one holding the names or the one holding the values, so there is nothing left to say which rows go together and the answer would be one row. Say what identifies a row: `by [student]`",
+                // `[id]`, a word no table has, since none is left to name:
+                // `[student]` was the manual's own column.
+                "every column here is either the one holding the names or the one holding the values, so there is nothing left to say which rows go together and the answer would be one row. Say what identifies a row: `by [id]`",
                 span,
             ));
         }
+        // **Said outright is the reader's own columns**, which the note has
+        // just listed: `by [student]` was the manual's column on any table.
+        let outright = rest.iter().map(|n| crate::parse::piece(n)).collect::<Vec<_>>().join(", ");
         assumptions.push(Diagnostic::assumption(
             format!(
-                "`by` was not given, so the rows that go together are the ones agreeing on every other column: {}. Say it outright if that is not what you meant: `by [student]`",
+                "`by` was not given, so the rows that go together are the ones agreeing on every other column: {}. Say it outright if that is not what you meant: `by [{outright}]`",
                 list(&rest)
             ),
             span,

@@ -401,9 +401,28 @@ impl Backend for Pandas {
                             pieces.iter().map(|p| p.to_string()).collect();
                         strings(&owned)
                     };
-                    let (held, how) = match aggregate_of(value) {
-                        Some((word, inner)) => (column_text(&inner), word),
-                        None => (column_text(value), "first"),
+                    // **A cell is reduced by the function `summarize` reduces a
+                    // group with**, so a word means one thing in both seats.
+                    // This arm had a list of its own, which spelled `first` as
+                    // pandas' `"first"`, which skips a hole where the word
+                    // reads the row, and had no `join_rows` or `row_count` at
+                    // all. `row_count` names no column, so it counts the first
+                    // name column's, which every row in a cell has.
+                    let counted = Name {
+                        text: pieces[0].to_string(),
+                        span: crate::plan::Span::new(0, 0),
+                    };
+                    let (held, how) = match value {
+                        // A total keeps the method spelling below, which says
+                        // what the lambda does in fewer words.
+                        Expr::Call { name: fname, args, .. } if fname == "total" => {
+                            (column_text(&args[0]), "sum".to_string())
+                        }
+                        Expr::Call { name: fname, .. } if crate::vocabulary::is_aggregate(fname) => {
+                            let (column, how) = aggregation(value, std::slice::from_ref(&counted));
+                            (text(&column), how)
+                        }
+                        _ => (column_text(value), text("first")),
                     };
                     // **Grouped and unstacked rather than `pivot_table`, because
                     // a missing key is a group.** `pivot_table` drops a row whose
@@ -418,7 +437,7 @@ impl Backend for Pandas {
                     let reduce = if how == "sum" {
                         "sum(min_count=1)".to_string()
                     } else {
-                        format!("agg({})", text(how))
+                        format!("agg({how})")
                     };
                     calls.push(format!(
                         "groupby({}, dropna=False)[{held}].{reduce}",
@@ -426,7 +445,7 @@ impl Backend for Pandas {
                     ));
                     // A count of nothing is 0, which is what the query answers
                     // for a combination the table never had.
-                    if how == "nunique" {
+                    if how == text("nunique") || how == text("size") {
                         calls.push(format!("unstack({columns}, fill_value=0)"));
                     } else {
                         calls.push(format!("unstack({columns})"));
@@ -643,28 +662,6 @@ fn identifier(name: &str) -> bool {
     !name.is_empty()
         && name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
         && name.chars().all(|c| c.is_alphanumeric() || c == '_')
-}
-
-fn aggregate_of(value: &Expr) -> Option<(&'static str, Expr)> {
-    let Expr::Call { name: fname, args, .. } = value else {
-        return None;
-    };
-    if args.len() != 1 {
-        return None;
-    }
-    let word = match fname.as_str() {
-        "total" => "sum",
-        "average" => "mean",
-        "median" => "median",
-        "smallest" => "min",
-        "largest" => "max",
-        "standard_deviation" => "std",
-        "first" => "first",
-        "last" => "last",
-        "unique_count" => "nunique",
-        _ => return None,
-    };
-    Some((word, args[0].clone()))
 }
 
 fn column_text(e: &Expr) -> String {

@@ -165,6 +165,43 @@ twice |> widen(name = question, value = average(mark), by = student)
 
 *`twice then widen name [question], value average([mark]) by [student]`*
 
+Any aggregate can stand there, with everything it is given. To keep both marks
+rather than one number worked out from them, make them text and join them, with
+the words you want between:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  twice
+    then add [said] as to_text([mark])
+    then widen name [question], value join_rows([said], " and ") by [student]
+')
+```
+
+### R
+
+```{r}
+twice |>
+  add(said = to_text(mark)) |>
+  widen(name = question, value = join_rows(said, " and "), by = student)
+```
+
+### Python
+
+```{python}
+(twice
+  >> add(said = to_text(col.mark))
+  >> widen(name = col.question, value = join_rows(col.said, " and "),
+           by = col.student))
+```
+
+:::
+
+*`twice then add [said] as to_text([mark]) then widen name [question], value join_rows([said], " and ") by [student]`*
+
 ## What the columns became
 
 `widen` is the one step whose new columns come from the data rather than from

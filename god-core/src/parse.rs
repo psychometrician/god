@@ -462,6 +462,16 @@ impl<'a> Parser<'a> {
         false
     }
 
+    /// Whether the step ends at the parser: nothing more, or the `then` that
+    /// starts the next one.
+    fn step_ends_here(&self) -> bool {
+        match self.peek() {
+            None => true,
+            Some(Tok::Word(w)) => w == FLOW_WORD,
+            _ => false,
+        }
+    }
+
     /// How many arguments the call opened at `open` holds: its commas at its
     /// own depth, and one.
     fn arguments_in(&self, open: usize) -> usize {
@@ -499,6 +509,43 @@ impl<'a> Parser<'a> {
             format!("{takes}{counted}: `{}`", self.closed_through(word, upto)),
             self.call_through(word, open),
         )
+    }
+
+    /// What `matching` is told when the word where its table belongs has a
+    /// `(` after it, with the parser on that `(`: the reader's call with the
+    /// lone word inside made the table, and `not` moved before `matching`.
+    /// Anything else inside is the general shape, under the whole call.
+    fn not_a_table(&self, word: &str, at: Span, matching: Span, open: usize, shape: &str) -> Diagnostic {
+        let whole = self.call_through(matching, open);
+        let inner = self.at;
+        let lone = match (self.tokens.get(inner + 1), self.tokens.get(inner + 2)) {
+            (Some(Token { tok: Tok::Word(table), .. }), Some(Token { tok: Tok::CloseParen, span: close }))
+                if table != FLOW_WORD =>
+            {
+                Some((table.clone(), *close))
+            }
+            _ => None,
+        };
+        let Some((table, close)) = lone else {
+            return Diagnostic::illegal(shape, whole);
+        };
+        let group = at.to(close);
+        let mended = format!(
+            "{}{table}{}",
+            &self.source[whole.start..group.start],
+            &self.source[group.start + group.len..whole.start + whole.len]
+        );
+        if word == "not" {
+            Diagnostic::illegal(
+                format!("`not` turns the whole of `matching` around, so it goes before it: `not {mended}`"),
+                whole,
+            )
+        } else {
+            Diagnostic::illegal(
+                format!("`matching` takes the other table by its name, written as it stands: `{mended}`"),
+                whole,
+            )
+        }
     }
 
     /// What a closed call is told when something stands before its `)` that
@@ -1948,9 +1995,12 @@ impl<'a> Parser<'a> {
         }
         self.at += 1;
         let test = self.expression()?;
+        // **To the last token read**, as `and`, `or` and a comparison reach:
+        // the test's own span stops inside the reader's `as (…)`, so an
+        // example put where the caret pointed left their `)` standing alone.
         Ok(Expr::Quantified {
             every,
-            span: at.to(test.span()),
+            span: at.to(self.tokens[self.at - 1].span),
             selector: Box::new(selector),
             test: Box::new(test),
         })
@@ -2123,6 +2173,18 @@ impl<'a> Parser<'a> {
         }
         let open = self.at;
         self.at += 1;
+
+        // **A call that takes nothing, with the step ending after its `(`, is
+        // told to close it**, as a call with its arguments written is:
+        // `row_count(` was told a value belongs there, and the reader who
+        // wrote one was told next that `row_count` takes none.
+        let takes_nothing = matches!(
+            vocabulary::lookup(&word).map(|f| f.arity),
+            Some(vocabulary::Arity::Exactly(0))
+        );
+        if takes_nothing && self.step_ends_here() {
+            return Err(Diagnostic::illegal(format!("`{word}(` is never closed. Add a `)` after it"), span));
+        }
 
         let mut args = Vec::new();
         if !matches!(self.peek(), Some(Tok::CloseParen)) {
@@ -2297,7 +2359,9 @@ impl<'a> Parser<'a> {
             // The example replaces the whole call, so the caret is under it,
             // and a reader who gave one column is shown `rank` of theirs:
             // `rank([revenue])` for `row_number([cost])` answered on revenue.
-            if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            // A step that ends after the `(` holds nothing, and is told below
+            // to close it.
+            if !matches!(self.peek(), Some(Tok::CloseParen)) && !self.step_ends_here() {
                 let call = self.call_through(span, open);
                 // **Several columns are an order, and an order is a sort**:
                 // `row_number([revenue], [cost])` was told `rank([when])`,
@@ -2581,12 +2645,37 @@ impl<'a> Parser<'a> {
         // whole call: under the `3` of `matching(3)` it was refused pasted
         // where it pointed.
         let (other, other_span) = match self.next() {
+            // **A word with a `(` after it is not a table's name**, and the
+            // call was closed after that word: `matching(not (prodcts), by
+            // [product])` was shown `matching(not)`, a table called `not`,
+            // with the reader's `by` dropped. A lone word inside those
+            // parentheses is the table they meant, and a `not` before it
+            // belongs before `matching`.
+            Some(Token { tok: Tok::Word(name), span: at })
+                if name != FLOW_WORD && matches!(self.peek(), Some(Tok::OpenParen)) =>
+            {
+                return Err(self.not_a_table(&name, at, span, open, SHAPE));
+            }
             Some(Token { tok: Tok::Word(name), span }) if name != FLOW_WORD => {
                 self.qualified(name, span)?
             }
             Some(_) => return Err(Diagnostic::illegal(SHAPE, self.call_through(span, open))),
             None => return Err(Diagnostic::illegal(SHAPE, span)),
         };
+
+        // **The `,` before `by`, where it was left out**: `matching(products
+        // by [product])` was shown `matching(products)`, which dropped the
+        // reader's keys as something else before the `)`.
+        if matches!(self.peek(), Some(Tok::Word(w)) if w == "by") && self.closes_later(open) {
+            let whole = self.call_through(span, open);
+            let by = self.peek_span();
+            let mended = format!(
+                "{}, {}",
+                &self.source[whole.start..other_span.start + other_span.len],
+                &self.source[by.start..whole.start + whole.len]
+            );
+            return Err(Diagnostic::illegal(format!("a `,` goes between the table and `by`: `{mended}`"), whole));
+        }
 
         // `by` is optional for the same reason it is optional on `join`: two
         // tables can say for themselves which columns correspond, and leaving it

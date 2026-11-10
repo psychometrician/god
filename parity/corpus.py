@@ -274,3 +274,9 @@ sales >> sort(col.ordered_on) >> add(sold = join_rows(col.product, ", "), kinds 
 sales >> sort(col.ordered_on) >> add(share = col.revenue / total(col.revenue), by = col.region) >> pick(col.region, col.ordered_on, col.share)
 ---
 sales >> add(**{"net, after": col.revenue - col.cost}) >> rename(**{"gross, before": col.revenue}) >> sort(descending(col["net, after"]), col.ordered_on) >> pick(col.region, col["gross, before"], col["net, after"])
+---
+sales >> drop_missing(col.region) >> add(period = month(to_date(col.ordered_on))) >> widen(name = col.region, value = join_rows(col.product, " & "), by = col.period, giving = [col.West, col.East])
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = row_count(), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> drop_missing(col.product) >> sort(col.ordered_on) >> widen(name = col.product, value = last(col.revenue), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])

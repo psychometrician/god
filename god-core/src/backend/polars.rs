@@ -308,6 +308,25 @@ impl Backend for Polars {
                     // cell", and over here that is a separate argument naming the
                     // function rather than an expression wrapping the column.
                     match aggregate_of(value) {
+                        // **`row_count()` names no column and `pivot` must be
+                        // given one**, so it counts the first name column's
+                        // rows, which every row in a cell has.
+                        _ if matches!(value, Expr::Call { name, .. } if name == "row_count") => {
+                            args.push(format!("values={}", pieces[0]));
+                            args.push("aggregate_function=\"len\"".to_string());
+                        }
+                        // **`join_rows` keeps the reader's separator**, over the
+                        // cell's values the way `summarize` writes it over a
+                        // group's. Written as `values` alone, the whole call
+                        // went where a column name belongs.
+                        _ if matches!(value, Expr::Call { name, .. } if name == "join_rows") => {
+                            let Expr::Call { args: given, .. } = value else { unreachable!() };
+                            args.push(format!("values={}", column_text(&given[0])));
+                            args.push(format!(
+                                "aggregate_function=pl.when(pl.element().count() > 0).then(pl.element().drop_nulls().str.join({}))",
+                                expr(&given[1])
+                            ));
+                        }
                         // A cell of nothing but holes totals to missing, and a
                         // distinct count skips them, as in `summarize`. Both
                         // need an expression over the cell's values, which
