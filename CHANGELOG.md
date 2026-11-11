@@ -6,6 +6,87 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the twelfth test round found
+
+- **pandas works out a grouped `summarize` that named aggregation cannot
+  hold over each group's rows.** `summarize [m] as total([revenue] - [cost])
+  by [region]` and `total([revenue]) / row_count() by [region]` were printed
+  as aggregates of the group column, and answered `EastEastEast` and `East`
+  without a word. They are now a grouped `apply`.
+- **A computed `widen` cell is worked out first, then pivoted,** in dplyr,
+  pandas and polars: `value total([revenue] - [cost])` had been written where
+  each library takes a column's name, and none of the three could run it.
+- **A written value is put in the library's own wrapper.** `add [g] as 1`
+  was printed `1.alias("g")` in polars and `withColumn("g", 1)` in PySpark,
+  and `characters("abc")` was `"abc".str.len()` in pandas; each is now
+  `pl.lit`, `F.lit` or `pd.Series`.
+- **The printers write four more words the way their library takes them.**
+  PySpark's `row_count()` is `F.count(F.lit(1))`, which a pivot accepts and
+  `F.count("*")` was not. polars' `standard_deviation` cell is
+  `pl.element().std()`, where `"std"` is not a name its `pivot` takes. dplyr's
+  `smallest` and `largest` of a truth are `all` and `any`, where `min` and
+  `max` answered a number. A `widen` with no `giving` sorts its new columns
+  in dplyr and polars, as the query does.
+- **Python reads a written value in `upper` and `lower` as text, as R
+  does.** `upper("x")` was read as a column called `x`, and refused.
+- **A marker's example is the reader's own words.** `by region` is shown `by
+  [region]`, under `by region`, where it was shown a fixed `by [product]`
+  under `region`. The same holds after `is`, `giving` and `unmatched`, and
+  `in ("West", "East")` is shown `in {"West", "East"}`. A value in single
+  quotes is underlined to its closing quote, and `lengthen … as [a], [b], [c]`
+  under all three.
+- **A table's place is told what it holds.** `join upper(products) by
+  [product]`, `add_rows upper(sales)` and `upper(sales) then take 3` were
+  told a `then` was missing; each is now shown its table written as it
+  stands. `join products, by [product]` is shown it without the `,`, and
+  `matching(not by [product])` is shown `not matching(products, by
+  [product])`, where it was shown a table called `not`.
+- **`pick` checks a row question as `keep` would before showing `keep`.**
+  `pick where [cost] > "revenue"` is told it compares a number with text,
+  where it was shown a `keep` that was refused for that.
+- **The corpus holds a sentence for each shape the sweep found**: six more,
+  121 in all, so the printed code for each is run in dplyr, pandas and
+  polars.
+- **A function round a group's answer answers, wherever arithmetic round one
+  does.** `summarize [x] as round_below(average([cost])) by [region]` was
+  told `round_below` "is already asking about a whole group", and shown
+  `round_below([cost])`, which answers each row's own cost. It now answers in
+  `add`, `add ... by`, `summarize` and a `widen` cell, and `keep` and
+  `fill_missing` are shown the group's answer made a column first. An
+  aggregate inside an aggregate is still refused.
+- **A column read from one row beside an aggregate is refused by the
+  checker.** `summarize [x] as total([revenue]) + [cost] by [region]` passed
+  the checker and was stopped by DuckDB as it ran. It is now told that
+  `[cost]` is read from one row, under `[cost]`, and offered `total([cost])`,
+  `average([cost])` or `first([cost])`, or for text `first`, `last` and
+  `largest`. A `widen` cell is told the same.
+- **The query works out a `widen` cell round an aggregate per cell, then
+  spreads it,** and keeps an aggregate's window inside a function in `add`.
+  `value total([revenue]) + 1` and `add [x] as round_below(average([cost]))`
+  had each been written as a bare aggregate beside every column, which
+  DuckDB refused.
+- **pandas holds a group's answer as a column where something is asked of
+  it**, one row long in a `summarize` or a cell and as long as the table in
+  an `add`, so `.fillna`, `.str` and `.map` have a column to work on; the
+  group's own columns are handed to a grouped `apply` that reads one. A
+  pick of text whose whole answer is missing keeps its kind, where it came
+  back a number.
+- **PySpark works a `widen` cell round an aggregate out per cell, then
+  pivots**, keeps the window inside `first_present` and `join_text`, names a
+  `not` in a `summarize` as the reader named it, and fills a count cell's
+  empty combinations with 0 when no `giving` names the columns.
+- **Spark's query takes a `widen` cell of `join_rows` with `giving`.** Its
+  filter was written after `array_join(...)`, which Spark refused as a syntax
+  error; it now stands on the aggregates inside, where the dialect puts a
+  window.
+- **The corpus holds six more sentences**, 127 in all: a function round a
+  group's answer in each seat. The two-engine check names the two `widen`s
+  Spark refuses by design, since it must be told a pivot's columns, and the
+  grouped `add` among the six is sorted so its rows compare in one order.
+- The chapter on summarizing shows a function and arithmetic round a group's
+  answer, and the appendix on where words stand says a scalar may stand
+  around an aggregate as well as inside one.
+
 ### What the eleventh test round found
 
 - **A `widen` cell keeps every argument its aggregate was given.** `value

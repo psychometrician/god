@@ -236,6 +236,48 @@ sales >> sort(descending(col.revenue)) >> summarize(
 
 :::
 
+A group's answer is a value like any other, so arithmetic and a function of
+one value can stand around it. The aggregate reads the column, and what
+stands around it reads the group's answer:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [typical] as round_below(average([revenue])),
+         [margin] as total([revenue]) - total([cost]) by [region]
+')
+```
+
+### R
+
+```{r}
+sales |> summarize(
+  typical = round_below(average(revenue)),
+  margin  = total(revenue) - total(cost),
+  by = region
+)
+```
+
+### Python
+
+```{python}
+sales >> summarize(
+  typical = round_below(average(col.revenue)),
+  margin  = total(col.revenue) - total(col.cost),
+  by = col.region
+)
+```
+
+:::
+
+A column read outside every aggregate has no one answer for its group, so
+`total([revenue]) - [cost]` is refused, and the message names the wraps that
+would make `[cost]` the group's.
+
 ## The same sentence at scale
 
 Everything above ran on fifteen rows you can check by hand, which is how a

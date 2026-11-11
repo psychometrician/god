@@ -280,3 +280,27 @@ sales >> drop_missing(col.region) >> add(period = month(to_date(col.ordered_on))
 sales >> drop_missing(col.product) >> widen(name = col.product, value = row_count(), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
 ---
 sales >> drop_missing(col.product) >> sort(col.ordered_on) >> widen(name = col.product, value = last(col.revenue), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> summarize(margin = total(col.revenue - col.cost), per_row = total(col.revenue) / row_count(), by = col.region)
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = total(col.revenue - col.cost), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = standard_deviation(col.revenue), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> add(one = 1, label = upper("x"), flag = True) >> pick(col.region, col.one, col.label, col.flag)
+---
+sales >> add(big = col.revenue > 150) >> summarize(all_big = smallest(col.big), any_big = largest(col.big), by = col.region)
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = row_count(), by = col.region)
+---
+sales >> add(x = round_below(average(col.cost)), by = col.region) >> sort(col.region, col.cost) >> pick(col.region, col.cost, col.x)
+---
+sales >> add(x = to_text(total(col.revenue)), y = first_present(largest(col.cost), 0) - col.cost) >> pick(col.region, col.x, col.y)
+---
+sales >> summarize(x = round_below(average(col.cost)), y = first_present(largest(col.cost), 0), z = upper(first(col.product)), by = col.region)
+---
+sales >> summarize(x = round_below(average(col.cost)), n = to_text(row_count()))
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = round_below(average(col.cost)), by = col.region)
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = total(col.revenue) / row_count(), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])

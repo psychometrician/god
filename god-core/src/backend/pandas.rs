@@ -37,6 +37,67 @@ pub struct Pandas;
 #[derive(Default, Clone, Copy)]
 struct Over<'a> {
     partition: &'a [Name],
+    /// How a group's answer is held where the value is written.
+    answers: Answers,
+}
+
+/// **How a group's answer is held**, which decides what can be asked of it.
+///
+/// pandas answers an aggregate as one Python value, and a Python value has
+/// none of a column's methods: `d["cost"].max().fillna(0)` and
+/// `d["revenue"].sum(min_count=1).map(...)` could not run, and a missing text
+/// came back a number. So a value that asks anything of a group's answer but
+/// arithmetic holds every aggregate in it as a column: one row long where the
+/// seat answers one value, as `summarize` and a `widen` cell do, and as long
+/// as the table where it answers every row, as `add` does. A value that is
+/// aggregates and arithmetic alone is written as it always was.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Answers {
+    #[default]
+    AsValues,
+    OneRow,
+    EveryRow,
+}
+
+/// The seat of a `summarize` value or a `widen` cell asking a group's answer.
+const ONE_ROW: Over<'static> = Over { partition: &[], answers: Answers::OneRow };
+
+/// Whether a value is aggregates, written values and arithmetic alone, and
+/// in an `add` the row's own columns, which pandas reads as they are.
+fn arithmetic_of_answers(e: &Expr, columns: bool) -> bool {
+    match e {
+        Expr::Call { name, .. } => crate::vocabulary::is_aggregate(name),
+        Expr::Arithmetic { left, right, .. } => {
+            arithmetic_of_answers(left, columns) && arithmetic_of_answers(right, columns)
+        }
+        Expr::Column(_) => columns,
+        _ => super::constant(e),
+    }
+}
+
+/// The column a pick reads, where its answer must keep the column's kind:
+/// `last([ordered_on])` hands back text, and a missing one made a column of
+/// its own came back a number. A number needs nothing, which is why a pick
+/// of one is written as it was.
+fn picked<'a>(fname: &str, args: &'a [Expr]) -> Option<&'a str> {
+    match args.first() {
+        Some(e @ Expr::Column(n))
+            if matches!(fname, "first" | "last" | "smallest" | "largest" | "join_rows")
+                && !super::holds_number(e) =>
+        {
+            Some(&n.text)
+        }
+        _ => None,
+    }
+}
+
+/// A group's answer held as a column, `rows` long, keeping a pick's kind.
+fn held(value: &str, picks: Option<&str>, rows: Answers) -> String {
+    let kind = picks.map(|c| format!(", dtype=d[{}].dtype", text(c))).unwrap_or_default();
+    match rows {
+        Answers::OneRow => format!("pd.Series([{value}]{kind})"),
+        _ => format!("pd.Series({value}, index=d.index{kind})"),
+    }
 }
 
 impl Backend for Pandas {
@@ -130,10 +191,31 @@ impl Backend for Pandas {
                 }
 
                 Step::Add { values, by, .. } => {
-                    let over = Over { partition: by };
                     let args: Vec<String> = values
                         .iter()
-                        .map(|v| assignment(&v.name.text, &expr_over(&v.value, over)))
+                        .map(|v| {
+                            let value = &v.value;
+                            let written = match value {
+                                // A whole table's pick keeps its column's kind
+                                // when it is handed to every row.
+                                Expr::Call { name: fname, args, .. }
+                                    if by.is_empty() && picked(fname, args).is_some() =>
+                                {
+                                    format!(
+                                        "lambda d: {}",
+                                        held(&inner(value, Over::default()), picked(fname, args), Answers::EveryRow)
+                                    )
+                                }
+                                _ if by.is_empty()
+                                    && value.aggregates()
+                                    && !arithmetic_of_answers(value, true) =>
+                                {
+                                    expr_over(value, Over { partition: by, answers: Answers::EveryRow })
+                                }
+                                _ => expr_over(value, Over { partition: by, ..Over::default() }),
+                            };
+                            assignment(&v.name.text, &written)
+                        })
                         .collect();
                     calls.push(format!("assign({})", args.join(", ")));
                 }
@@ -156,6 +238,24 @@ impl Backend for Pandas {
                         // with no `by` is built as the one row it is. It also
                         // takes any expression, which named aggregation cannot.
                         calls.push(format!("pipe(lambda d: pd.DataFrame({{{}}}))", pairs(values)));
+                    } else if !values.iter().all(|v| named_aggregation(&v.value)) {
+                        // **Named aggregation hands each function one column**,
+                        // so a value it cannot be handed that way is worked out
+                        // over each group's rows, the way the one row above is.
+                        // `total([revenue] - [cost])` and `total([revenue]) /
+                        // row_count()` had each been aggregated over the group
+                        // column instead, and answered `EastEastEast` and `East`
+                        // without a word.
+                        let keys: Vec<String> = by.iter().map(|n| n.text.clone()).collect();
+                        let read: Vec<&Expr> = values.iter().map(|v| &v.value).collect();
+                        let (handed, include) = handed(&keys, &read);
+                        calls.push(format!(
+                            "groupby({}, dropna=False){handed}.apply(lambda d: pd.Series({{{}}}){include})",
+                            list(by),
+                            scalars(values)
+                        ));
+                        calls.push("reset_index()".to_string());
+                        calls.push(sorted(by));
                     } else {
                         calls.push(format!(
                             "groupby({}, as_index=False, dropna=False).agg({})",
@@ -412,7 +512,15 @@ impl Backend for Pandas {
                         text: pieces[0].to_string(),
                         span: crate::plan::Span::new(0, 0),
                     };
+                    let mut keys: Vec<String> = by.iter().map(|n| n.text.clone()).collect();
+                    keys.extend(pieces.iter().map(|p| p.to_string()));
+                    // **A computed cell is worked out over each cell's rows**,
+                    // the way `summarize` works out such a value over a group:
+                    // `[...]` takes a column's name, and `value total([revenue]
+                    // - [cost])` had been written there whole.
+                    let computed = super::computed_cell(value);
                     let (held, how) = match value {
+                        _ if computed => (String::new(), String::new()),
                         // A total keeps the method spelling below, which says
                         // what the lambda does in fewer words.
                         Expr::Call { name: fname, args, .. } if fname == "total" => {
@@ -431,21 +539,35 @@ impl Backend for Pandas {
                     // never had. A `groupby` that keeps the missing key, then the
                     // names turned into columns, is the same table the query
                     // makes.
-                    let mut keys: Vec<String> = by.iter().map(|n| n.text.clone()).collect();
-                    keys.extend(pieces.iter().map(|p| p.to_string()));
-                    // A total of no values is missing, as in `summarize`.
-                    let reduce = if how == "sum" {
-                        "sum(min_count=1)".to_string()
+                    if computed {
+                        // A cell that is not an aggregate is one row's value,
+                        // which the query refuses to choose between.
+                        let cell = if value.aggregates() {
+                            one_answer(value)
+                        } else {
+                            format!("{}.iloc[0]", inner(value, Over::default()))
+                        };
+                        let (handed, include) = handed(&keys, &[value]);
+                        calls.push(format!(
+                            "groupby({}, dropna=False){handed}.apply(lambda d: {cell}{include})",
+                            strings(&keys)
+                        ));
                     } else {
-                        format!("agg({how})")
-                    };
-                    calls.push(format!(
-                        "groupby({}, dropna=False)[{held}].{reduce}",
-                        strings(&keys)
-                    ));
+                        // A total of no values is missing, as in `summarize`.
+                        let reduce = if how == "sum" {
+                            "sum(min_count=1)".to_string()
+                        } else {
+                            format!("agg({how})")
+                        };
+                        calls.push(format!(
+                            "groupby({}, dropna=False)[{held}].{reduce}",
+                            strings(&keys)
+                        ));
+                    }
                     // A count of nothing is 0, which is what the query answers
                     // for a combination the table never had.
-                    if how == text("nunique") || how == text("size") {
+                    let counts = matches!(value, Expr::Call { name: fname, .. } if fname == "unique_count" || fname == "row_count");
+                    if counts {
                         calls.push(format!("unstack({columns}, fill_value=0)"));
                     } else {
                         calls.push(format!("unstack({columns})"));
@@ -639,9 +761,86 @@ fn aggregation(value: &Expr, by: &[Name]) -> (String, String) {
 fn pairs(values: &[Named]) -> String {
     let written: Vec<String> = values
         .iter()
-        .map(|v| format!("{}: [{}]", text(&v.name.text), inner(&v.value, Over::default())))
+        .map(|v| {
+            let value = &v.value;
+            let column = match value {
+                Expr::Call { name: fname, args, .. } if picked(fname, args).is_some() => {
+                    held(&inner(value, Over::default()), picked(fname, args), Answers::OneRow)
+                }
+                _ if arithmetic_of_answers(value, false) => format!("[{}]", inner(value, Over::default())),
+                _ if selects(value) => format!("pd.Series({})", inner(value, ONE_ROW)),
+                _ => inner(value, ONE_ROW),
+            };
+            format!("{}: {column}", text(&v.name.text))
+        })
         .collect();
     written.join(", ")
+}
+
+/// One group's answer as the one value it is, where it asks a group's
+/// answer more than arithmetic: worked out as a one-row column, then taken
+/// out of it.
+fn one_answer(value: &Expr) -> String {
+    if arithmetic_of_answers(value, false) {
+        inner(value, Over::default())
+    } else if selects(value) {
+        format!("pd.Series({}).iloc[0]", inner(value, ONE_ROW))
+    } else {
+        format!("({}).iloc[0]", inner(value, ONE_ROW))
+    }
+}
+
+/// Whether a value holds a `when` or a `look_up`, which pandas spells with
+/// `np.select`: an array, which has no `.iloc` until it is made a column.
+/// Anything else asked of a one-row column is a column already.
+fn selects(value: &Expr) -> bool {
+    let mut found = false;
+    value.walk(&mut |e| {
+        if matches!(e, Expr::When { .. } | Expr::Lookup { .. }) {
+            found = true;
+        }
+    });
+    found
+}
+
+/// The same answers for one group, each the scalar it is.
+fn scalars(values: &[Named]) -> String {
+    let written: Vec<String> = values
+        .iter()
+        .map(|v| format!("{}: {}", text(&v.name.text), one_answer(&v.value)))
+        .collect();
+    written.join(", ")
+}
+
+/// **How a grouped `apply` is handed its rows.** pandas asks that the
+/// grouping columns be left out, and a value that reads one, `first([region])`
+/// by `[region]` or a cell reading its own name, was a `KeyError`. So such a
+/// value is handed the columns it reads, named, which pandas 2 and 3 both
+/// take without a warning; any other keeps `include_groups=False`.
+fn handed(keys: &[String], values: &[&Expr]) -> (String, &'static str) {
+    let mut read: Vec<String> = Vec::new();
+    for value in values {
+        value.walk(&mut |e| {
+            if let Expr::Column(n) = e {
+                if !read.contains(&n.text) {
+                    read.push(n.text.clone());
+                }
+            }
+        });
+    }
+    if read.iter().any(|c| keys.contains(c)) {
+        (format!("[{}]", strings(&read)), "")
+    } else {
+        (String::new(), ", include_groups=False")
+    }
+}
+
+/// Whether named aggregation can say a group's answer: one aggregate of one
+/// column, or `row_count()`, which counts the group's rows.
+fn named_aggregation(value: &Expr) -> bool {
+    matches!(value, Expr::Call { name, args, .. }
+        if crate::vocabulary::is_aggregate(name)
+            && (name == "row_count" || matches!(args.first(), Some(Expr::Column(_)))))
 }
 
 /// A keyword argument, spelled the way the name allows.
@@ -824,11 +1023,24 @@ fn column(name: &str, over: Over) -> String {
     }
 }
 
+/// A value something is asked of, with a written one made a column of it:
+/// `"abc".str.len()` and `pd.to_datetime("2024-01-01").dt.normalize()` were
+/// printed for `characters("abc")` and `to_date("2024-01-01")`, and a piece of
+/// text or a single date has neither accessor.
+fn receiver(e: &Expr, over: Over) -> String {
+    if super::constant(e) {
+        held(&inner(e, Over::default()), None, over.answers)
+    } else {
+        inner(e, over)
+    }
+}
+
 fn inner(e: &Expr, over: Over) -> String {
     let go = |x: &Expr| inner(x, over);
     // Most of an expression is worked out row by row and never asks about a
     // group, so the grouping only reaches the places that do: the windows.
-    let plain = Over::default();
+    // How a group's answer is held goes everywhere, as it must.
+    let plain = Over { partition: &[], answers: over.answers };
     let flat = |x: &Expr| inner(x, plain);
     match e {
         Expr::Column(n) => format!("d[{}]", text(&n.text)),
@@ -865,7 +1077,7 @@ fn inner(e: &Expr, over: Over) -> String {
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(|v| flat(v)).collect();
             let test = unknowable(
-                format!("{}.isin([{}])", go(left), values.join(", ")),
+                format!("{}.isin([{}])", receiver(left, over), values.join(", ")),
                 &[left],
                 over,
             );
@@ -877,9 +1089,9 @@ fn inner(e: &Expr, over: Over) -> String {
         }
         Expr::IsMissing { inner: i, negated, .. } => {
             if *negated {
-                format!("{}.notna()", go(i))
+                format!("{}.notna()", receiver(i, over))
             } else {
-                format!("{}.isna()", go(i))
+                format!("{}.isna()", receiver(i, over))
             }
         }
         // Unreachable in a checked plan: `matching` may only stand as a whole
@@ -909,7 +1121,7 @@ fn inner(e: &Expr, over: Over) -> String {
             (Window::RowNumber, _) => "np.arange(1, len(d) + 1)".to_string(),
         },
         Expr::TextTest { op, left, value: v, .. } => {
-            unknowable(text_test(*op, &go(left), &flat(v)), &[left, v], over)
+            unknowable(text_test(*op, &receiver(left, over), &flat(v)), &[left, v], over)
         }
         Expr::ColumnValue { .. } => "value".to_string(),
         Expr::ColumnKind { .. } => "kind".to_string(),
@@ -1087,7 +1299,7 @@ fn test(e: &Expr, over: Over) -> String {
         Expr::Not { inner: i, .. } => refuted(i, over),
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(|v| inner(v, Over::default())).collect();
-            let found = format!("{}.isin([{}])", inner(left, over), values.join(", "));
+            let found = format!("{}.isin([{}])", receiver(left, over), values.join(", "));
             if *negated {
                 format!("(~{found} & {}.notna())", inner(left, over))
             } else {
@@ -1095,7 +1307,7 @@ fn test(e: &Expr, over: Over) -> String {
             }
         }
         Expr::TextTest { op, left, value, .. } => {
-            text_test(*op, &inner(left, over), &inner(value, Over::default()))
+            text_test(*op, &receiver(left, over), &inner(value, Over::default()))
         }
         Expr::Call { name, args, .. } if name == "between" => call(name, args, over),
         other => inner(other, over),
@@ -1126,7 +1338,7 @@ fn refuted(e: &Expr, over: Over) -> String {
         Expr::Not { inner: i, .. } => test(i, over),
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(|v| inner(v, Over::default())).collect();
-            let found = format!("{}.isin([{}])", inner(left, over), values.join(", "));
+            let found = format!("{}.isin([{}])", receiver(left, over), values.join(", "));
             if *negated {
                 found
             } else {
@@ -1139,7 +1351,7 @@ fn refuted(e: &Expr, over: Over) -> String {
         }
         Expr::TextTest { op, left, value, .. } => format!(
             "(~{} & {}.notna())",
-            text_test(*op, &inner(left, over), &inner(value, Over::default())),
+            text_test(*op, &receiver(left, over), &inner(value, Over::default())),
             inner(left, over)
         ),
         Expr::Call { name, args, .. } if name == "between" => format!(
@@ -1152,8 +1364,20 @@ fn refuted(e: &Expr, over: Over) -> String {
     }
 }
 
-/// How pandas spells each of the grammar's functions.
+/// How pandas spells each of the grammar's functions, and a group's answer
+/// held as the seat it stands in holds one.
 fn call(fname: &str, args: &[Expr], over: Over) -> String {
+    let written = spelled(fname, args, over);
+    if over.answers != Answers::AsValues
+        && over.partition.is_empty()
+        && crate::vocabulary::is_aggregate(fname)
+    {
+        return held(&written, picked(fname, args), over.answers);
+    }
+    written
+}
+
+fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
     // A grouped aggregate in `add` reaches its column through `groupby` and
     // hands the answer back with `transform`. The plain method beside other
     // columns would total the whole table and say nothing about it, which is
@@ -1197,8 +1421,18 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         };
         return format!("d.{groups}[{column}].transform({how})");
     }
-    let plain = Over::default();
-    let arg = |i: usize| args.get(i).map(|a| inner(a, plain)).unwrap_or_default();
+    // **A function of one value hands its grouping on to what it holds**, so
+    // the group's answer in `round_below(average([cost]))` under a `by` is the
+    // group's. Read plain it was the whole table's average, printed beside a
+    // query that answered each region's. An aggregate's or a window's own
+    // argument is read plain, as it always was.
+    let plain = if crate::vocabulary::is_aggregate(fname) || crate::vocabulary::is_window(fname) {
+        Over::default()
+    } else {
+        over
+    };
+    // The first argument is what nearly every method is called on.
+    let arg = |i: usize| args.get(i).map(|a| if i == 0 { receiver(a, plain) } else { inner(a, plain) }).unwrap_or_default();
     // A window is worked out within the grouping, where there is one, and the
     // grouped form has to reach the column through `groupby` rather than take a
     // method on it.

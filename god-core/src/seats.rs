@@ -121,11 +121,12 @@ pub fn rule_for(seat: Seat, kind: Kind) -> Admission {
         (Seat::Value, Kind::Aggregate) => Stands,
         (Seat::Value, Kind::Window) => Stands,
 
-        // A group's answer must span its group, so the head of the value is
-        // an aggregate — scalars stand inside its argument — and one level
-        // only: an aggregate already asks about the whole group, so it
-        // cannot hold another that does. A window answers per row, and one
-        // row per group has nowhere to put that.
+        // A group's answer must span its group, so every column it reads is
+        // read inside an aggregate: scalars stand inside its argument, and
+        // around it, as arithmetic does, and one level only: an aggregate
+        // already asks about the whole group, so it cannot hold another that
+        // does. A window answers per row, and one row per group has nowhere
+        // to put that.
         (Seat::GroupAnswer, Kind::Scalar) => Refused,
         (Seat::GroupAnswer, Kind::Aggregate) => Stands,
         (Seat::GroupAnswer, Kind::Window) => Refused,
@@ -160,7 +161,7 @@ pub fn note_for(seat: Seat, kind: Kind) -> &'static str {
         (Seat::Condition, Kind::Window) => "add the place as a column, then keep",
         (Seat::Value, Kind::Aggregate) => "the whole table's answer, or each group's with by",
         (Seat::Value, Kind::Window) => "after a sort settles the order; rank names its own",
-        (Seat::GroupAnswer, Kind::Scalar) => "stands inside an aggregate's argument",
+        (Seat::GroupAnswer, Kind::Scalar) => "stands inside an aggregate's argument, or around one",
         (Seat::GroupAnswer, Kind::Aggregate) => "one level; an aggregate cannot hold another",
         (Seat::OrderingKey, _) => "an ordering position names a column; the computed key is an add away",
         (Seat::Filler, Kind::Aggregate) => "make it a column with add ... by, then fill",

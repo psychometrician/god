@@ -71,7 +71,7 @@ impl Backend for Polars {
                     let args: Vec<String> = values
                         .iter()
                         .map(|v| {
-                            let value = expr(&v.value);
+                            let value = receiver(&v.value);
                             // `over` is how a value is worked out within a group
                             // and handed back to every row, which is exactly what
                             // `by` means on `add`.
@@ -301,13 +301,39 @@ impl Backend for Polars {
                         format!("[{}]", pieces.join(", "))
                     };
                     let mut args = vec![format!("on={on}")];
-                    if !by.is_empty() {
+                    // **A computed cell is worked out first**, one row per
+                    // cell, and `pivot` is handed the column that makes:
+                    // `values` takes a column's name, and `value total([revenue]
+                    // - [cost])` had been written there whole.
+                    let named = pattern.named_parts();
+                    if super::computed_cell(value) {
+                        let index = super::cell_index(&named, by, value, entering.get(i));
+                        let mut grouped: Vec<String> = index.clone();
+                        grouped.extend(named.iter().map(|p| p.to_string()));
+                        let held = super::cell_column(&grouped);
+                        // A cell that is not an aggregate is one row's value,
+                        // which the query refuses to choose between.
+                        let cell = match value {
+                            Expr::Call { name: fname, .. } if crate::vocabulary::is_aggregate(fname) => expr(value),
+                            _ => format!("{}.first()", receiver(value)),
+                        };
+                        calls.push(format!(
+                            "group_by({}, maintain_order=True).agg({cell}.alias({}))",
+                            strings(&grouped),
+                            text(&held)
+                        ));
+                        if !index.is_empty() {
+                            args.push(format!("index={}", strings(&index)));
+                        }
+                        args.push(format!("values={}", text(&held)));
+                    } else if !by.is_empty() {
                         args.push(format!("index={}", list(by)));
                     }
                     // An aggregate in `value` is what answers "two rows want one
                     // cell", and over here that is a separate argument naming the
                     // function rather than an expression wrapping the column.
                     match aggregate_of(value) {
+                        _ if super::computed_cell(value) => {}
                         // **`row_count()` names no column and `pivot` must be
                         // given one**, so it counts the first name column's
                         // rows, which every row in a cell has.
@@ -339,11 +365,25 @@ impl Backend for Polars {
                             args.push(format!("values={}", column_text(&inner)));
                             args.push("aggregate_function=pl.element().drop_nulls().n_unique()".to_string());
                         }
+                        // **`pivot` takes eight names for its function, and
+                        // `std` is not one of them**: polars refuses it with
+                        // `invalid input for aggregate_function`. The cell is
+                        // the expression `summarize` writes, over its values.
+                        Some(("std", inner)) => {
+                            args.push(format!("values={}", column_text(&inner)));
+                            args.push("aggregate_function=pl.element().std()".to_string());
+                        }
                         Some((word, inner)) => {
                             args.push(format!("values={}", column_text(&inner)));
                             args.push(format!("aggregate_function=\"{word}\""));
                         }
                         None => args.push(format!("values={}", column_text(value))),
+                    }
+                    // **Without `giving`, the new columns come in the order the
+                    // query gives them, which is sorted**; `pivot` keeps the
+                    // order it first meets them in unless told.
+                    if giving.is_empty() {
+                        args.push("sort_columns=True".to_string());
                     }
                     calls.push(format!("pivot({})", args.join(", ")));
                     if let Some(filler) = missing {
@@ -671,6 +711,17 @@ fn literal(e: &Expr) -> String {
     }
 }
 
+/// A value something is asked of, with a written one made an expression:
+/// `1.alias("g")` is a `SyntaxError` and `"x".str.to_uppercase()` an
+/// `AttributeError`, where `pl.lit(1)` and `pl.lit("x")` are expressions.
+fn receiver(e: &Expr) -> String {
+    if super::constant(e) {
+        format!("pl.lit({})", expr(e))
+    } else {
+        expr(e)
+    }
+}
+
 fn expr(e: &Expr) -> String {
     match e {
         Expr::Column(n) => format!("pl.col({})", text(&n.text)),
@@ -714,7 +765,7 @@ fn expr(e: &Expr) -> String {
         Expr::Not { inner, .. } => format!("~{}", expr(inner)),
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(expr).collect();
-            let test = format!("{}.is_in([{}])", expr(left), values.join(", "));
+            let test = format!("{}.is_in([{}])", receiver(left), values.join(", "));
             if *negated {
                 format!("~{test}")
             } else {
@@ -723,9 +774,9 @@ fn expr(e: &Expr) -> String {
         }
         Expr::IsMissing { inner, negated, .. } => {
             if *negated {
-                format!("{}.is_not_null()", expr(inner))
+                format!("{}.is_not_null()", receiver(inner))
             } else {
-                format!("{}.is_null()", expr(inner))
+                format!("{}.is_null()", receiver(inner))
             }
         }
         // Unreachable in a checked plan: `matching` may only stand as a whole
@@ -758,10 +809,10 @@ fn expr(e: &Expr) -> String {
         // `literal=True` because the grammar's word looks for text a person
         // typed, and `contains` reads a regular expression otherwise.
         Expr::TextTest { op, left, value, .. } => match op {
-            TextOp::Starts => format!("{}.str.starts_with({})", expr(left), expr(value)),
-            TextOp::Ends => format!("{}.str.ends_with({})", expr(left), expr(value)),
+            TextOp::Starts => format!("{}.str.starts_with({})", receiver(left), expr(value)),
+            TextOp::Ends => format!("{}.str.ends_with({})", receiver(left), expr(value)),
             TextOp::Contains => {
-                format!("{}.str.contains({}, literal=True)", expr(left), expr(value))
+                format!("{}.str.contains({}, literal=True)", receiver(left), expr(value))
             }
         },
         Expr::ColumnValue { .. } => "value".to_string(),
@@ -839,7 +890,8 @@ fn expr(e: &Expr) -> String {
 /// it**, which is the one structural difference from the dplyr rendering and the
 /// reason this reads as a chain throughout.
 fn call(fname: &str, args: &[Expr]) -> String {
-    let arg = |i: usize| args.get(i).map(expr).unwrap_or_default();
+    // The first argument is what nearly every method is called on.
+    let arg = |i: usize| args.get(i).map(|a| if i == 0 { receiver(a) } else { expr(a) }).unwrap_or_default();
     match fname {
         // polars skips the absent value in an aggregate, which is what the
         // grammar's `total` means. Its total of no values is 0, though, and the

@@ -962,3 +962,94 @@ sales                                   region:text  product:text  revenue:numbe
                                         -product  -revenue  -cost  -ordered_on
     fewer rows — one per group
 ---
+sales then summarize [margin] as total([revenue] - [cost]), [per_row] as total([revenue]) / row_count() by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [margin] as total(([revenue] - [cost])), [per_row] as (total([revenue]) / row_count()) by [region]
+                                        region  +margin:number  +per_row:number
+                                        -product  -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then drop_missing [product] then widen name [product], value total([revenue] - [cost]) by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value total(([revenue] - [cost])) by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:number  +Gadget:number  +Gizmo:number
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then drop_missing [product] then widen name [product], value standard_deviation([revenue]) by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value standard_deviation([revenue]) by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:number  +Gadget:number  +Gizmo:number
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then add [one] as 1, [label] as upper("x"), [flag] as yes then pick [region, one, label, flag]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [one] as 1, [label] as upper("x"), [flag] as yes
+│                                       region  product  revenue  cost  ordered_on  +one:number  +label:text  +flag:truth
+└ pick [region, one, label, flag]       region  one  label  flag
+                                        -product  -revenue  -cost  -ordered_on
+---
+sales then add [big] as [revenue] > 150 then summarize [all_big] as smallest([big]), [any_big] as largest([big]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [big] as ([revenue] > 150)        region  product  revenue  cost  ordered_on  +big:truth
+└ summarize [all_big] as smallest([big]), [any_big] as largest([big]) by [region]
+                                        region  +all_big:truth  +any_big:truth
+                                        -product  -revenue  -cost  -ordered_on  -big
+    one row per group
+---
+sales then drop_missing [product] then widen name [product], value row_count() by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value row_count() by [region]
+                                        region
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then add [x] as round_below(average([cost])) by [region] then sort [region], [cost] then pick [region, cost, x]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [x] as round_below(average([cost])) by [region]
+│                                       region  product  revenue  cost  ordered_on  +x:number
+├ sort [region], [cost]                 region  product  revenue  cost  ordered_on  x
+└ pick [region, cost, x]                region  cost  x
+                                        -product  -revenue  -ordered_on
+---
+sales then add [x] as to_text(total([revenue])), [y] as first_present(largest([cost]), 0) - [cost] then pick [region, x, y]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [x] as to_text(total([revenue])), [y] as (first_present(largest([cost]), 0) - [cost])
+│                                       region  product  revenue  cost  ordered_on  +x:text  +y:number
+└ pick [region, x, y]                   region  x  y
+                                        -product  -revenue  -cost  -ordered_on
+---
+sales then summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
+                                        region  +x:number  +y:number  +z:text
+                                        -product  -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then summarize [x] as round_below(average([cost])), [n] as to_text(row_count())
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [x] as round_below(average([cost])), [n] as to_text(row_count())
+                                        +x:number  +n:text
+                                        -region  -product  -revenue  -cost  -ordered_on
+    one row, for the whole table
+---
+sales then drop_missing [product] then widen name [product], value round_below(average([cost])) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value round_below(average([cost])) by [region]
+                                        region
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then drop_missing [product] then widen name [product], value total([revenue]) / row_count() by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value (total([revenue]) / row_count()) by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:number  +Gadget:number  +Gizmo:number
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---

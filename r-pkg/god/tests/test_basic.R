@@ -1126,6 +1126,35 @@ check("and its row_count() counts each cell's rows",
                                        giving = c(West, East)))$West),
       2)
 
+# Round 12: pandas' grouped summarize of a computed value had aggregated the
+# group column and answered its name, and `by region` was shown `by [product]`.
+check("pandas works a computed group answer out over each group's rows",
+      any(grepl("apply(lambda d: pd.Series", capture.output(
+        show_as(sold |> summarize(n = total(g) / row_count(), by = region), "pandas")), fixed = TRUE)),
+      TRUE)
+check_error("a bare word after by is shown in brackets, the reader's own",
+            run("sold then summarize [n] as row_count() by region", sold = sold),
+            "`by [region]`")
+check("a written value in upper() is text, as in Python",
+      collect(sold |> add(label = upper("x")))$label[1], "X")
+
+# A function round a group's answer answers, as arithmetic round one does: it
+# was told it "is already asking about a whole group". A column read from one
+# row beside an aggregate is the checker's to refuse, where DuckDB refused it.
+priced <- data.frame(region = c("West", "West", "East"), cost = c(40, 51, 100),
+                     stringsAsFactors = FALSE)
+check("a function round a group's answer answers",
+      as.numeric(collect(priced |> summarize(x = round_below(average(cost)), by = region) |>
+                           sort(region))$x),
+      c(100, 45))
+check("and in an add, every row its group's",
+      as.numeric(collect(priced |> add(x = round_below(average(cost)), by = region) |>
+                           sort(region, cost))$x),
+      c(100, 45, 45))
+check_error("a column read from one row beside a group's answer is told to be wrapped",
+            run("priced then summarize [x] as total([cost]) + [cost] by [region]", priced = priced),
+            "`total([cost])`, `average([cost])` or `first([cost])`")
+
 cat("\nthe rows at the far end\n")
 
 ends <- data.frame(

@@ -273,3 +273,27 @@ sales |> drop_missing(region) |> add(period = month(to_date(ordered_on))) |> wid
 sales |> drop_missing(product) |> widen(name = product, value = row_count(), by = region, giving = c(Widget, Gadget, Gizmo))
 ---
 sales |> drop_missing(product) |> sort(ordered_on) |> widen(name = product, value = last(revenue), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> summarize(margin = total(revenue - cost), per_row = total(revenue) / row_count(), by = region)
+---
+sales |> drop_missing(product) |> widen(name = product, value = total(revenue - cost), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> drop_missing(product) |> widen(name = product, value = standard_deviation(revenue), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> add(one = 1, label = upper("x"), flag = TRUE) |> pick(region, one, label, flag)
+---
+sales |> add(big = revenue > 150) |> summarize(all_big = smallest(big), any_big = largest(big), by = region)
+---
+sales |> drop_missing(product) |> widen(name = product, value = row_count(), by = region)
+---
+sales |> add(x = round_below(average(cost)), by = region) |> sort(region, cost) |> pick(region, cost, x)
+---
+sales |> add(x = to_text(total(revenue)), y = first_present(largest(cost), 0) - cost) |> pick(region, x, y)
+---
+sales |> summarize(x = round_below(average(cost)), y = first_present(largest(cost), 0), z = upper(first(product)), by = region)
+---
+sales |> summarize(x = round_below(average(cost)), n = to_text(row_count()))
+---
+sales |> drop_missing(product) |> widen(name = product, value = round_below(average(cost)), by = region)
+---
+sales |> drop_missing(product) |> widen(name = product, value = total(revenue) / row_count(), by = region, giving = c(Widget, Gadget, Gizmo))

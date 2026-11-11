@@ -115,7 +115,7 @@ impl Backend for PySpark {
                         calls.push(format!(
                             "withColumn({}, {})",
                             text(&v.name.text),
-                            expr_over(&v.value, over.clone())
+                            as_value_column(&v.value, over.clone())
                         ));
                     }
                     // An aggregate here is a window too, and reorders the rows
@@ -130,7 +130,14 @@ impl Backend for PySpark {
                 Step::Summarize { values, by, .. } => {
                     let args: Vec<String> = values
                         .iter()
-                        .map(|v| format!("{}.alias({})", expr(&v.value), text(&v.name.text)))
+                        .map(|v| {
+                            // **`~` binds looser than a method**, so `~(...)
+                            // .alias("x")` names the column inside the `not`,
+                            // and Spark called the answer `(NOT ...)`.
+                            let value = expr(&v.value);
+                            let value = if value.starts_with('~') { format!("({value})") } else { value };
+                            format!("{value}.alias({})", text(&v.name.text))
+                        })
                         .collect();
                     if by.is_empty() {
                         calls.push(format!("agg({})", args.join(", ")));
@@ -381,6 +388,27 @@ impl Backend for PySpark {
                         {
                             call(fname, args, Over::default())
                         }
+                        // **A value worked out round a group's answer is
+                        // worked out per cell first, then pivoted.** `F.first`
+                        // around it was an aggregate inside an aggregate, which
+                        // Spark refuses, and handed to the pivot whole it was
+                        // asked of no rows where a name had none, so `when(...,
+                        // otherwise "low")` answered `"low"` where the cell is
+                        // missing.
+                        (None, _) if value.aggregates() => {
+                            let mut taken: Vec<String> = by.iter().map(|n| n.text.clone()).collect();
+                            taken.extend(pieces.iter().map(|p| p.to_string()));
+                            let held = super::cell_column(&taken);
+                            let keys: Vec<String> = taken.iter().map(|t| text(t)).collect();
+                            let worked = expr(value);
+                            let worked = if worked.starts_with('~') { format!("({worked})") } else { worked };
+                            calls.push(format!(
+                                "groupBy({}).agg({worked}.alias({}))",
+                                keys.join(", "),
+                                text(&held)
+                            ));
+                            format!("F.first({})", text(&held))
+                        }
                         (None, _) => format!("F.first({})", column_text(value)),
                     };
                     let mut pivot = format!("pivot({on}");
@@ -399,6 +427,14 @@ impl Backend for PySpark {
                         || matches!(value, Expr::Call { name, .. } if name == "row_count");
                     if counts && !made.is_empty() {
                         calls.push(format!("na.fill(0, subset=[{}])", made.join(", ")));
+                    } else if counts {
+                        // Without `giving` the columns are the data's, so the
+                        // frame is asked for them, and every one but the rows'
+                        // own is a count.
+                        calls.push(format!(
+                            "transform(lambda d: d.na.fill(0, subset=[c for c in d.columns if c not in [{}]]))",
+                            groups.join(", ")
+                        ));
                     }
                     if let Some(filler) = missing {
                         calls.push(format!("na.fill({})", expr(filler)));
@@ -743,6 +779,16 @@ fn as_column(e: &Expr) -> String {
     }
 }
 
+/// A value where Spark wants a column, with a written one put in `F.lit`:
+/// `.withColumn("g", 1)` is refused, `should be Column, got int`.
+fn as_value_column(e: &Expr, over: Over) -> String {
+    if super::constant(e) {
+        format!("F.lit({})", expr_over(e, over))
+    } else {
+        expr_over(e, over)
+    }
+}
+
 fn expr(e: &Expr) -> String {
     expr_over(e, Over::default())
 }
@@ -791,7 +837,7 @@ fn expr_over(e: &Expr, over: Over) -> String {
         Expr::Not { inner, .. } => format!("~{}", go(inner)),
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(|v| go(v)).collect();
-            let test = format!("{}.isin({})", go(left), values.join(", "));
+            let test = format!("{}.isin({})", as_value_column(left, over.clone()), values.join(", "));
             if *negated {
                 format!("~{test}")
             } else {
@@ -799,10 +845,11 @@ fn expr_over(e: &Expr, over: Over) -> String {
             }
         }
         Expr::IsMissing { inner, negated, .. } => {
+            let held = as_value_column(inner, over.clone());
             if *negated {
-                format!("{}.isNotNull()", go(inner))
+                format!("{held}.isNotNull()")
             } else {
-                format!("{}.isNull()", go(inner))
+                format!("{held}.isNull()")
             }
         }
         // Unreachable in a checked plan: `matching` may only stand as a whole
@@ -838,11 +885,14 @@ fn expr_over(e: &Expr, over: Over) -> String {
                 _ => windowed,
             }
         }
-        Expr::TextTest { op, left, value, .. } => match op {
-            TextOp::Starts => format!("{}.startswith({})", go(left), go(value)),
-            TextOp::Ends => format!("{}.endswith({})", go(left), go(value)),
-            TextOp::Contains => format!("{}.contains({})", go(left), go(value)),
-        },
+        Expr::TextTest { op, left, value, .. } => {
+            let held = as_value_column(left, over.clone());
+            match op {
+                TextOp::Starts => format!("{held}.startswith({})", go(value)),
+                TextOp::Ends => format!("{held}.endswith({})", go(value)),
+                TextOp::Contains => format!("{held}.contains({})", go(value)),
+            }
+        }
         Expr::ColumnValue { .. } => "value".to_string(),
         Expr::ColumnKind { .. } => "kind".to_string(),
         Expr::When { arms, otherwise, .. } => {
@@ -958,7 +1008,14 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         let plain = call(fname, args, Over { windowed: false, ..over.clone() });
         return format!("{plain}.over({spec})");
     }
-    let arg = |i: usize| args.get(i).map(|a| expr_over(a, over.clone())).unwrap_or_default();
+    // The first argument is the column a function reads or the thing a method
+    // is called on, and a written value is neither until it is `F.lit`:
+    // `F.upper("x")` reads a column called `x`.
+    let arg = |i: usize| {
+        args.get(i)
+            .map(|a| if i == 0 { as_value_column(a, over.clone()) } else { expr_over(a, over.clone()) })
+            .unwrap_or_default()
+    };
     match fname {
         // Spark has no `string_agg`: the group is collected into an array and
         // the array is joined. `collect_list` already drops the absent values,
@@ -983,16 +1040,24 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         "first" => format!("F.first({})", arg(0)),
         "last" => format!("F.last({})", arg(0)),
         "unique_count" => format!("F.countDistinct({})", arg(0)),
-        "row_count" => "F.count(\"*\")".to_string(),
+        // **`F.lit(1)` and not `"*"`, and Spark settled it, not taste.** A
+        // `groupBy().agg` takes `F.count("*")`, and a pivot's `agg` refuses the
+        // `*` (`INVALID_USAGE_OF_STAR_OR_REGEX`), so a `widen` cell of
+        // `row_count()`, written the way `summarize` writes it, could not run.
+        // A count of a value every row has is the same count in every seat.
+        "row_count" => "F.count(F.lit(1))".to_string(),
+        // Each argument keeps the place it is written in, so a group's answer
+        // in one keeps the window an `add` gives it: `F.coalesce(F.max(...),
+        // F.lit(0))` beside every row is an aggregate with no `groupBy`.
         "first_present" => format!(
             "F.coalesce({})",
-            args.iter().map(as_column).collect::<Vec<_>>().join(", ")
+            args.iter().map(|a| as_value_column(a, over.clone())).collect::<Vec<_>>().join(", ")
         ),
         // `F.concat` returns null when any argument is, which is the rule.
         // `concat_ws` is the one that skips them, and it is not wanted here.
         "join_text" => format!(
             "F.concat({})",
-            args.iter().map(as_column).collect::<Vec<_>>().join(", ")
+            args.iter().map(|a| as_value_column(a, over.clone())).collect::<Vec<_>>().join(", ")
         ),
         "year" => format!("F.year({})", arg(0)),
         "month" => format!("F.month({})", arg(0)),

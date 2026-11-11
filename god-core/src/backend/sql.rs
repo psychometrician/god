@@ -857,7 +857,28 @@ impl Dialect {
                     } else {
                         format!("CASE {} ELSE {} END", guards.join(" "), self.expr(&inner))
                     };
-                    let counted = format!("(SELECT *, {held} AS {} FROM {from})", self.name(CELL));
+                    // **A value worked out round a group's answer is worked
+                    // out per cell first, then spread.** `value total([revenue])
+                    // + 1` and `value round_below(average([cost]))` are not one
+                    // aggregate a pivot can be handed, and written into each
+                    // row they were bare aggregates beside every column, so
+                    // DuckDB asked for a `GROUP BY` nobody wrote. Grouped by
+                    // the rows and the names, each cell is one row, and the
+                    // guards still read the names, which are what it groups by.
+                    let computed = value.aggregates() && aggregate_argument(value).is_none();
+                    let rows_of = |source: &str| -> String {
+                        if computed {
+                            format!(
+                                "(SELECT {}, {held} AS {} FROM {source} GROUP BY {})",
+                                cell.join(", "),
+                                self.name(CELL),
+                                cell.join(", ")
+                            )
+                        } else {
+                            format!("(SELECT *, {held} AS {} FROM {source})", self.name(CELL))
+                        }
+                    };
+                    let counted = rows_of(&from);
 
                     let guarded = Expr::Column(Name {
                         text: CELL.into(),
@@ -866,7 +887,7 @@ impl Dialect {
                     let aggregate = match value {
                         Expr::Call {
                             name: fname, args, ..
-                        } if value.aggregates() => {
+                        } if !computed && value.aggregates() => {
                             if args.is_empty() {
                                 // `row_count()` asks about rows rather than a
                                 // column, and the guarded cell stands in for the
@@ -888,7 +909,8 @@ impl Dialect {
                         }
                         // No aggregate was written, so the one value in the cell
                         // is the answer, and the guard above has already refused
-                        // the case where there is more than one.
+                        // the case where there is more than one. A value worked
+                        // out per cell above is one row a cell too.
                         _ => format!("max({})", self.expr(&guarded)),
                     };
 
@@ -909,7 +931,7 @@ impl Dialect {
                             "(WITH {} SELECT * FROM {from}) AS {from}",
                             parts.join(",\n     ")
                         );
-                        let counted = format!("(SELECT *, {held} AS {} FROM {chain})", self.name(CELL));
+                        let counted = rows_of(&chain);
                         nested = true;
                         let on = if labelled.len() == 1 {
                             labelled[0].clone()
@@ -942,8 +964,24 @@ impl Dialect {
                         let cells: Vec<String> = giving
                             .iter()
                             .map(|made| {
-                                let one =
-                                    format!("{aggregate} FILTER (WHERE {})", belongs(&made.text));
+                                let filter = format!(" FILTER (WHERE {})", belongs(&made.text));
+                                let one = match value {
+                                    // **`join_rows` takes the filter on its own
+                                    // aggregates**, where the dialect says a
+                                    // window goes: Spark joins an array, and a
+                                    // `FILTER` after `array_join(...)` was a
+                                    // syntax error, where it belongs to
+                                    // `collect_list` inside it.
+                                    Expr::Call { name: fname, args, .. }
+                                        if !computed && fname == "join_rows" =>
+                                    {
+                                        self.group_concat
+                                            .replace("{value}", &self.expr(&guarded))
+                                            .replace("{separator}", &args.get(1).map(|a| self.expr(a)).unwrap_or_default())
+                                            .replace("{over}", &filter)
+                                    }
+                                    _ => format!("{aggregate}{filter}"),
+                                };
                                 let filled = match missing {
                                     Some(f) => format!("COALESCE({one}, {})", self.expr(f)),
                                     None => one,
@@ -1536,8 +1574,11 @@ impl Dialect {
             Expr::Call {
                 name: fname, args, ..
             } => {
+                if !vocabulary::is_aggregate(fname) {
+                    return self.call_over(fname, args, over);
+                }
                 let written = self.call(fname, args);
-                if !vocabulary::is_aggregate(fname) || !over.windowed {
+                if !over.windowed {
                     return written;
                 }
                 // With no `by` the window is the whole table, and `OVER ()` has
@@ -1697,7 +1738,16 @@ impl Dialect {
     /// A function the grammar has and this list does not is caught by a test that
     /// walks the vocabulary, not by someone remembering to come here.
     fn call(&self, fname: &str, args: &[Expr]) -> String {
-        let arg = |i: usize| args.get(i).map(|e| self.expr(e)).unwrap_or_default();
+        self.call_over(fname, args, Over::default())
+    }
+
+    /// The call, its arguments written where it stands. **A function of one
+    /// value hands its place on to what it holds**, so the group's answer in
+    /// `add [x] as round_below(average([cost]))` keeps the `OVER` an `add`
+    /// gives an aggregate: written plain, it was a bare `avg` beside every
+    /// column, and DuckDB asked for a `GROUP BY` nobody wrote.
+    fn call_over(&self, fname: &str, args: &[Expr], over: Over) -> String {
+        let arg = |i: usize| args.get(i).map(|e| self.expr_over(e, over)).unwrap_or_default();
         match fname {
             "total" => format!("sum({})", arg(0)),
             "average" => format!("avg({})", arg(0)),
@@ -1718,7 +1768,7 @@ impl Dialect {
             "first_present" => format!(
                 "coalesce({})",
                 args.iter()
-                    .map(|e| self.expr(e))
+                    .map(|e| self.expr_over(e, over))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -1730,7 +1780,7 @@ impl Dialect {
             "join_text" => format!(
                 "({})",
                 args.iter()
-                    .map(|e| self.expr(e))
+                    .map(|e| self.expr_over(e, over))
                     .collect::<Vec<_>>()
                     .join(" || ")
             ),

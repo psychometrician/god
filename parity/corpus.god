@@ -232,3 +232,27 @@ sales then drop_missing [region] then add [period] as month(to_date([ordered_on]
 sales then drop_missing [product] then widen name [product], value row_count() by [region] giving [Widget, Gadget, Gizmo]
 ---
 sales then drop_missing [product] then sort [ordered_on] then widen name [product], value last([revenue]) by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then summarize [margin] as total([revenue] - [cost]), [per_row] as total([revenue]) / row_count() by [region]
+---
+sales then drop_missing [product] then widen name [product], value total([revenue] - [cost]) by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then drop_missing [product] then widen name [product], value standard_deviation([revenue]) by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then add [one] as 1, [label] as upper("x"), [flag] as yes then pick [region, one, label, flag]
+---
+sales then add [big] as [revenue] > 150 then summarize [all_big] as smallest([big]), [any_big] as largest([big]) by [region]
+---
+sales then drop_missing [product] then widen name [product], value row_count() by [region]
+---
+sales then add [x] as round_below(average([cost])) by [region] then sort [region], [cost] then pick [region, cost, x]
+---
+sales then add [x] as to_text(total([revenue])), [y] as first_present(largest([cost]), 0) - [cost] then pick [region, x, y]
+---
+sales then summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
+---
+sales then summarize [x] as round_below(average([cost])), [n] as to_text(row_count())
+---
+sales then drop_missing [product] then widen name [product], value round_below(average([cost])) by [region]
+---
+sales then drop_missing [product] then widen name [product], value total([revenue]) / row_count() by [region] giving [Widget, Gadget, Gizmo]

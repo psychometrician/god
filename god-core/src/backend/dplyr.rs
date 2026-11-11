@@ -283,32 +283,78 @@ impl Backend for Dplyr {
                     // stands in for the first argument only: `join_rows` keeps
                     // the reader's separator, which a cell written as
                     // `values_from` alone had dropped.
-                    match aggregate_of(value) {
-                        Some(("row_count", _)) => {
-                            args.push(format!("values_from = {}", pieces[0]));
-                            args.push("values_fn = length".to_string());
+                    //
+                    // **A computed cell is worked out first**, with `summarise`,
+                    // one row per cell, and `pivot_wider` is handed the column
+                    // that makes: `values_from` takes a column's name, and
+                    // `value total([revenue] - [cost])` had been written there
+                    // whole.
+                    let named = pattern.named_parts();
+                    let computed = super::computed_cell(value);
+                    let mut first = None;
+                    if computed {
+                        let index = super::cell_index(&named, by, value, entering.get(i));
+                        let mut grouped: Vec<String> = index.clone();
+                        grouped.extend(named.iter().map(|p| p.to_string()));
+                        let held = super::cell_column(&grouped);
+                        // A cell that is not an aggregate is one row's value,
+                        // which the query refuses to choose between.
+                        let cell = match value {
+                            Expr::Call { name: fname, .. } if crate::vocabulary::is_aggregate(fname) => expr(value),
+                            _ => format!("first({})", expr(value)),
+                        };
+                        let by_text = if grouped.len() == 1 {
+                            name(&grouped[0])
+                        } else {
+                            format!("c({})", grouped.iter().map(|c| name(c)).collect::<Vec<_>>().join(", "))
+                        };
+                        first = Some(format!("summarise({} = {cell}, .by = {by_text})", name(&held)));
+                        args.push(format!("values_from = {}", name(&held)));
+                    } else {
+                        match aggregate_of(value) {
+                            Some(("row_count", _)) => {
+                                args.push(format!("values_from = {}", pieces[0]));
+                                args.push("values_fn = length".to_string());
+                            }
+                            Some((fname, given)) => {
+                                let mut with = given.clone();
+                                with[0] = Expr::Column(Name {
+                                    text: "x".to_string(),
+                                    span: crate::plan::Span::new(0, 0),
+                                });
+                                // The cell's values are `x`, which the step's
+                                // columns do not name, so a truth's kind is
+                                // read from the column the cell holds.
+                                let body = match fname {
+                                    "smallest" | "largest" => extreme(fname, "x", super::holds_truth(&given[0])),
+                                    _ => call(fname, &with),
+                                };
+                                args.push(format!("values_from = {}", expr(&given[0])));
+                                args.push(format!("values_fn = \\(x) {body}"));
+                            }
+                            None => args.push(format!("values_from = {}", expr(value))),
                         }
-                        Some((fname, given)) => {
-                            let mut with = given.clone();
-                            with[0] = Expr::Column(Name {
-                                text: "x".to_string(),
-                                span: crate::plan::Span::new(0, 0),
-                            });
-                            args.push(format!("values_from = {}", expr(&given[0])));
-                            args.push(format!("values_fn = \\(x) {}", call(fname, &with)));
-                        }
-                        None => args.push(format!("values_from = {}", expr(value))),
                     }
                     // A count of nothing is 0, which is what the query answers
                     // for a combination the table never had, so a count fills
                     // its empty cells with that rather than with `missing`,
                     // which the query never needs it for.
-                    if matches!(aggregate_of(value), Some(("unique_count" | "row_count", _))) {
+                    let counts = matches!(value, Expr::Call { name: fname, .. } if fname == "unique_count" || fname == "row_count");
+                    if counts {
                         args.push("values_fill = 0".to_string());
                     } else if let Some(filler) = missing {
                         args.push(format!("values_fill = {}", expr(filler)));
                     }
-                    let wide = format!("pivot_wider({})", args.join(", "));
+                    // **Without `giving`, the new columns come in the order
+                    // the query gives them, which is sorted**; `pivot_wider`
+                    // keeps the order it first meets them in.
+                    if giving.is_empty() {
+                        args.push("names_sort = TRUE".to_string());
+                    }
+                    let mut wide = format!("pivot_wider({})", args.join(", "));
+                    if let Some(first) = first {
+                        wide = format!("{first} |>\n  {wide}");
+                    }
                     // **And then the column order `giving` sets.** The query writes the
                     // grouping columns and then the listed ones in that order;
                     // this one met them sorted, or in the order the data held
@@ -786,6 +832,21 @@ fn filtering_join(condition: &Expr) -> Option<(&Name, &[JoinKey], bool)> {
     }
 }
 
+/// `smallest` and `largest`, asked only where there is a value.
+///
+/// **A truth's are `all` and `any`**, because R's `min` and `max` of one are
+/// the numbers 0 and 1: `smallest([b])` came back `1` and `0` where the query
+/// answers `true` and `false`.
+fn extreme(fname: &str, x: &str, truth: bool) -> String {
+    let f = match (fname, truth) {
+        ("smallest", false) => "min",
+        ("smallest", true) => "all",
+        (_, false) => "max",
+        (_, true) => "any",
+    };
+    format!("if (all(is.na({x}))) {x}[NA_integer_] else {f}({x}, na.rm = TRUE)")
+}
+
 /// How dplyr spells each of the grammar's functions.
 ///
 /// The aggregations take `na.rm = TRUE`, which is a decision rather than a
@@ -808,8 +869,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "total" => format!("if (all(is.na({0}))) {0}[NA_integer_] else sum({0}, na.rm = TRUE)", arg(0)),
         "average" => format!("mean({}, na.rm = TRUE)", arg(0)),
         "median" => format!("median({}, na.rm = TRUE)", arg(0)),
-        "smallest" => format!("if (all(is.na({0}))) {0}[NA_integer_] else min({0}, na.rm = TRUE)", arg(0)),
-        "largest" => format!("if (all(is.na({0}))) {0}[NA_integer_] else max({0}, na.rm = TRUE)", arg(0)),
+        "smallest" | "largest" => extreme(fname, &arg(0), args.first().is_some_and(super::holds_truth)),
         // R's own `sd` is the sample deviation, which is what the grammar's
         // word means — measured against all five engines rather than assumed.
         "standard_deviation" => format!("sd({}, na.rm = TRUE)", arg(0)),

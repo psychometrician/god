@@ -43,7 +43,15 @@ TABLES = ("sales", "products", "regions")
 # engine cannot express what the sentence means, and that saying so is right.
 # Nothing is in it today, because every `widen` in the corpus declares what it
 # makes.
-EXPECTED_REFUSALS: dict[str, str] = {}
+EXPECTED_REFUSALS: dict[str, str] = {
+    # Spark's pivot is asked for its columns before it runs, and these take
+    # theirs from the data, so the Spark dialect refuses them and says to
+    # name them with `giving`. DuckDB works the list out itself.
+    "sales then drop_missing [product] then widen name [product], value row_count() by [region]":
+        "Spark has to be told which columns a widen makes",
+    "sales then drop_missing [product] then widen name [product], value round_below(average([cost])) by [region]":
+        "Spark has to be told which columns a widen makes",
+}
 
 
 def sentences(path: Path) -> list[str]:

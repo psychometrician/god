@@ -898,7 +898,7 @@ fn unfold(e: &Expr) -> (&Expr, fn(&str) -> String) {
 /// column's own name. Only the shapes that can be written about a name are
 /// handled, and anything else is refused by `check_expr` before this runs.
 fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Diagnostic> {
-    if let Some(refusal) = asked_of_rows(condition, false) {
+    if let Some((refusal, _)) = asked_of_rows(condition, false) {
         return Err(refusal);
     }
     let mut chosen = Vec::new();
@@ -923,7 +923,7 @@ fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Di
 /// about names, the row's question is named in words, since moving it would
 /// move the reader's `and` or `or` with it; and a value worked out from the
 /// whole table, which `keep` cannot ask either, is said in words too.
-fn asked_of_rows(condition: &Expr, in_pick: bool) -> Option<Diagnostic> {
+fn asked_of_rows(condition: &Expr, in_pick: bool) -> Option<(Diagnostic, bool)> {
     let mut found: Option<Expr> = None;
     let mut of_names = false;
     condition.walk(&mut |e| {
@@ -955,22 +955,24 @@ fn asked_of_rows(condition: &Expr, in_pick: bool) -> Option<Diagnostic> {
     });
     let chooses = "the `where` that chooses columns asks about each column's `name` or `kind`, before any row is read";
     Some(if grouped {
-        Diagnostic::illegal(format!("{chooses}, so a value worked out from the rows cannot stand there"), part.span())
+        (Diagnostic::illegal(format!("{chooses}, so a value worked out from the rows cannot stand there"), part.span()), false)
     } else if in_pick && !of_names {
-        Diagnostic::illegal(
+        let shown = Diagnostic::illegal(
             format!(
                 "`pick` chooses columns, and its `where` asks about each column's `name` or `kind`. This asks about each row, which is what `keep` does: `then keep where {}`",
                 written(condition)
             ),
             condition.span(),
-        )
+        );
+        (shown, true)
     } else if in_pick {
-        Diagnostic::illegal(
+        let said = Diagnostic::illegal(
             format!("`{}` asks about each row, and {chooses}. A question about the rows is `keep`'s, in a step of its own", written(&part)),
             part.span(),
-        )
+        );
+        (said, false)
     } else {
-        Diagnostic::illegal(format!("`{}` asks about each row, and {chooses}", written(&part)), part.span())
+        (Diagnostic::illegal(format!("`{}` asks about each row, and {chooses}", written(&part)), part.span()), false)
     })
 }
 
@@ -987,6 +989,79 @@ fn first_aggregate(e: &Expr) -> Option<(Span, String, Option<Expr>)> {
         }
     });
     found
+}
+
+/// The first column a value reads from one row beside an aggregate: `[cost]`
+/// in `total([revenue]) + [cost]`. A group's answer is one value for the
+/// group, so a column read from one row has as many candidates as the group
+/// has rows and nothing says which.
+///
+/// **Its own recursion, as `aggregates` has**, because the inside of an
+/// aggregate is read across the group and is the one place a column may
+/// stand, so this has to stop there rather than walk on. The leaves are named
+/// so that a new variant fails to compile here instead of answering none.
+fn read_from_one_row(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Column(_) => Some(e),
+        Expr::Call { name, args, .. } => {
+            if vocabulary::is_aggregate(name) {
+                None
+            } else {
+                args.iter().find_map(read_from_one_row)
+            }
+        }
+        Expr::Arithmetic { left, right, .. }
+        | Expr::Compare { left, right, .. }
+        | Expr::Logic { left, right, .. } => {
+            read_from_one_row(left).or_else(|| read_from_one_row(right))
+        }
+        Expr::Not { inner, .. } | Expr::IsMissing { inner, .. } => read_from_one_row(inner),
+        Expr::TextTest { left, value, .. } => {
+            read_from_one_row(left).or_else(|| read_from_one_row(value))
+        }
+        Expr::In { left, set, .. } => {
+            read_from_one_row(left).or_else(|| set.iter().find_map(read_from_one_row))
+        }
+        Expr::When { arms, otherwise, .. } => arms
+            .iter()
+            .find_map(|(test, value)| read_from_one_row(test).or_else(|| read_from_one_row(value)))
+            .or_else(|| otherwise.as_deref().and_then(read_from_one_row)),
+        Expr::Lookup { subject, pairs, otherwise, .. } => read_from_one_row(subject)
+            .or_else(|| {
+                pairs
+                    .iter()
+                    .find_map(|(from, to)| read_from_one_row(from).or_else(|| read_from_one_row(to)))
+            })
+            .or_else(|| read_from_one_row(otherwise)),
+        // A window is refused before this is asked, in both places that ask.
+        Expr::Rolling { .. }
+        | Expr::Window { .. }
+        | Expr::Text { .. }
+        | Expr::Whole { .. }
+        | Expr::Decimal { .. }
+        | Expr::Truth { .. }
+        | Expr::Missing { .. }
+        | Expr::ColumnName { .. }
+        | Expr::ColumnValue { .. }
+        | Expr::ColumnKind { .. }
+        | Expr::Matching { .. }
+        | Expr::Quantified { .. } => None,
+    }
+}
+
+/// The wraps that make a column one answer for its group, by what it holds.
+/// A total of text is refused, so text is offered what text can take.
+fn group_wraps(column: &Expr, schema: &Schema) -> String {
+    let c = written(column);
+    let number = match column {
+        Expr::Column(n) => schema.get(&n.text).unwrap_or(Type::Unknown).agrees_with(Type::Number),
+        _ => true,
+    };
+    if number {
+        format!("`total({c})`, `average({c})` or `first({c})`")
+    } else {
+        format!("`first({c})`, `last({c})` or `largest({c})`")
+    }
 }
 
 /// The columns an example adds for the aggregates a value asks, written as an
@@ -1600,7 +1675,15 @@ fn check_step(
         // works out which ones matched and writes them into the plan, exactly as
         // it settles `join`'s key. A backend is handed an ordinary list.
         Step::Pick { names, all_but, condition, span } if condition.is_some() => {
-            if let Some(refusal) = asked_of_rows(condition.as_ref().unwrap(), true) {
+            if let Some((refusal, shows_keep)) = asked_of_rows(condition.as_ref().unwrap(), true) {
+                // **The `keep` is asked before it is shown.** `pick where
+                // [cost] > "revenue"` was shown `then keep where [cost] >
+                // "revenue"`, which is refused for comparing a number with
+                // text: a cause the checker held before it wrote the example.
+                // A condition `keep` would refuse is told that cause first.
+                if shows_keep {
+                    check_value(condition.as_ref().unwrap(), schema)?;
+                }
                 return Err(refusal);
             }
             let chosen = columns_matching(condition.as_ref().unwrap(), schema)?;
@@ -1729,6 +1812,21 @@ fn check_step(
                             crate::parse::piece(&name.text)
                         ),
                         at,
+                    ));
+                }
+                // **Every column it reads has to be read across the group
+                // too**, and one beside an aggregate is not: `total([revenue])
+                // + [cost]` passed here, and DuckDB refused the query as it
+                // ran, saying `cost` must appear in the GROUP BY clause.
+                if let Some(column) = read_from_one_row(value) {
+                    return Err(Diagnostic::illegal(
+                        format!(
+                            "`summarize` returns one row for each group, so `[{}]` has to be a value that spans the group, and `{}` here is read from one row. Wrap it: {}",
+                            crate::parse::piece(&name.text),
+                            written(column),
+                            group_wraps(column, schema)
+                        ),
+                        caret_of(column),
                     ));
                 }
             }
@@ -2337,6 +2435,21 @@ fn check_widen(
             format!("a place is worked out over the rows that are left, so it cannot be what fills a cell. Make it a column first: {example}"),
             value.span(),
         ));
+    }
+    // **A cell that asks about its rows asks every column across them**, as
+    // `summarize`'s value does: `value total([revenue]) + [cost]` has one
+    // answer for the cell and as many costs as the cell has rows.
+    if value.aggregates() {
+        if let Some(column) = read_from_one_row(value) {
+            return Err(Diagnostic::illegal(
+                format!(
+                    "this `value` asks about the rows each cell holds, so `{}` has to be read across them too, and here it is read from one row. Wrap it: {}",
+                    written(column),
+                    group_wraps(column, schema)
+                ),
+                caret_of(column),
+            ));
+        }
     }
 
     // **Which columns identify a row.** Left out it is everything not named
@@ -3654,8 +3767,17 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
 
             // An aggregate inside an aggregate asks the same question twice and
             // has no meaning: the inner one has already collapsed the group.
+            //
+            // **A function of one value around a group's answer is not that**,
+            // and answers as arithmetic round one does: `round_below(average(
+            // [cost]))` is the average rounded, the way `average([cost]) + 1`
+            // is the average and one. It was told `round_below` "is already
+            // asking about a whole group", which it never was, and shown
+            // `round_below([cost])`, which answers each row's own cost. A
+            // window still may not hold one, because its order is walked over
+            // rows the group's answer has already collapsed.
             for arg in args {
-                if arg.aggregates() {
+                if function.kind != vocabulary::Kind::Scalar && arg.aggregates() {
                     // The reader's argument with the inner aggregate taken
                     // away, the size of the caret under it.
                     let said = match first_aggregate(arg) {

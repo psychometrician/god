@@ -1197,6 +1197,35 @@ check("and its row_count() counts each cell's rows",
                                                giving = [col.West, col.East]))["West"]],
       [2.0])
 
+# Round 12: pandas' grouped summarize of a computed value had aggregated the
+# group column and answered its name, `by region` was shown `by [product]`,
+# and `upper("x")` was read as a column here and as text in R.
+check("pandas works a computed group answer out over each group's rows",
+      "apply(lambda d: pd.Series" in str(god.show_as(
+          sold >> summarize(n = god.total(col.g) / row_count(), by = col.region), "pandas")),
+      True)
+check_error("a bare word after by is shown in brackets, the reader's own",
+            lambda: god.run("sold then summarize [n] as row_count() by region", sold=sold),
+            "`by [region]`")
+check("a written value in upper() is text, as in R",
+      list(collect(sold >> add(label = god.upper("x")))["label"])[0], "X")
+
+# A function round a group's answer answers, as arithmetic round one does: it
+# was told it "is already asking about a whole group". A column read from one
+# row beside an aggregate is the checker's to refuse, where DuckDB refused it.
+priced = pd.DataFrame({"region": ["West", "West", "East"], "cost": [40.0, 51.0, 100.0]})
+check("a function round a group's answer answers",
+      [float(v) for v in collect(priced >> summarize(x = god.round_below(god.average(col.cost)),
+                                                     by = col.region) >> god.sort(col.region))["x"]],
+      [100.0, 45.0])
+check("and in an add, every row its group's",
+      [float(v) for v in collect(priced >> add(x = god.round_below(god.average(col.cost)), by = col.region)
+                                 >> god.sort(col.region, col.cost))["x"]],
+      [100.0, 45.0, 45.0])
+check_error("a column read from one row beside a group's answer is told to be wrapped",
+            lambda: god.run("priced then summarize [x] as total([cost]) + [cost] by [region]", priced=priced),
+            "`total([cost])`, `average([cost])` or `first([cost])`")
+
 print("\nthe rows at the far end")
 
 ends = pd.DataFrame({"region": ["West", "East", "West", "East"],

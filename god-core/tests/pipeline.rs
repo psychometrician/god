@@ -1444,3 +1444,218 @@ fn round_eleven_examples_say_the_cause_and_answer_where_they_point() {
         }
     }
 }
+
+/// Round 12's findings: what the printers write for a value they had each
+/// spelled their own way, and the refusals that named a cause the sentence did
+/// not have or showed a fixed column where the reader's word was there to use.
+#[test]
+fn round_twelve_printers_write_every_seat_and_examples_use_the_readers_words() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let others = Tables::new([("products", Schema::new([("product", Type::Text), ("price", Type::Number)]))]);
+    let printed = |sentence: &str, backend: &str| {
+        compile_tables(sentence, &schema, &others, backend)
+            .unwrap_or_else(|e| panic!("{sentence} as {backend}: {}", e.message))
+            .text
+    };
+
+    // pandas' grouped summarize of what named aggregation cannot hold is
+    // worked out over each group's rows; it had aggregated the group column.
+    let pandas = printed("sales then summarize [margin] as total([revenue] - [cost]), [per_row] as total([revenue]) / row_count() by [region]", "pandas");
+    assert!(pandas.contains(r#"apply(lambda d: pd.Series({"margin": (d["revenue"] - d["cost"]).sum(min_count=1), "per_row": (d["revenue"].sum(min_count=1) / len(d))}), include_groups=False)"#), "{pandas}");
+    assert!(!pandas.contains(r#"("region", "#), "{pandas}");
+    // One aggregate of one column keeps named aggregation.
+    assert!(printed("sales then summarize [t] as total([revenue]) by [region]", "pandas").contains(r#"agg(t=("revenue", "#));
+
+    // A computed cell is worked out first, then pivoted, in all three.
+    let cell = "sales then widen name [product], value total([revenue] - [cost]) by [region] giving [Widget, Gadget]";
+    let dplyr = printed(cell, "dplyr");
+    assert!(dplyr.contains("summarise(value = ") && dplyr.contains(".by = c(region, product)) |>\n  pivot_wider(") && dplyr.contains("values_from = value"), "{dplyr}");
+    let polars = printed(cell, "polars");
+    assert!(polars.contains(r#"group_by(["region", "product"], maintain_order=True).agg("#) && polars.contains(r#"values="value""#), "{polars}");
+    let pandas = printed(cell, "pandas");
+    assert!(pandas.contains(r#"groupby(["region", "product"], dropna=False).apply(lambda d: (d["revenue"] - d["cost"]).sum(min_count=1), include_groups=False)"#), "{pandas}");
+
+    // Spark refuses `*` inside a pivot, so `row_count()` counts a value every
+    // row has, in every seat.
+    for sentence in ["sales then widen name [product], value row_count() by [region] giving [Widget, Gadget]", "sales then summarize [n] as row_count() by [region]"] {
+        let spark = printed(sentence, "pyspark");
+        assert!(spark.contains("F.count(F.lit(1))") && !spark.contains(r#"F.count("*")"#), "{spark}");
+    }
+    // polars' pivot takes eight names for its function, and `std` is not one.
+    let polars = printed("sales then widen name [product], value standard_deviation([revenue]) by [region]", "polars");
+    assert!(polars.contains("aggregate_function=pl.element().std()") && polars.contains("sort_columns=True"), "{polars}");
+    // Without `giving`, the new columns are sorted, as the query sorts them.
+    let dplyr = printed("sales then widen name [product], value total([revenue]) by [region]", "dplyr");
+    assert!(dplyr.contains("names_sort = TRUE"), "{dplyr}");
+    assert!(!printed("sales then widen name [product], value total([revenue]) by [region] giving [Widget, Gadget]", "dplyr").contains("names_sort"));
+
+    // R's `min` and `max` of a truth are numbers, so its extremes are `all`
+    // and `any`, in a summarize and in a cell alike.
+    let dplyr = printed("sales then add [big] as [revenue] > 150 then summarize [low] as smallest([big]), [high] as largest([big]) by [region]", "dplyr");
+    assert!(dplyr.contains("else all(big, na.rm = TRUE)") && dplyr.contains("else any(big, na.rm = TRUE)"), "{dplyr}");
+    let dplyr = printed("sales then add [big] as [revenue] > 150 then widen name [product], value largest([big]) by [region]", "dplyr");
+    assert!(dplyr.contains(r"values_fn = \(x) if (all(is.na(x))) x[NA_integer_] else any(x, na.rm = TRUE)"), "{dplyr}");
+
+    // A written value is put in the library's own wrapper where it stands as
+    // a column or is what a method is asked of.
+    let constants = r#"sales then add [g] as 1, [h] as -1, [label] as upper("x"), [flag] as yes"#;
+    let polars = printed(constants, "polars");
+    for part in [r#"pl.lit(1).alias("g")"#, r#"pl.lit((0 - 1)).alias("h")"#, r#"pl.lit("x").str.to_uppercase()"#, r#"pl.lit(True).alias("flag")"#] {
+        assert!(polars.contains(part), "{part} in {polars}");
+    }
+    let spark = printed(constants, "pyspark");
+    for part in [r#"withColumn("g", F.lit(1))"#, r#"F.upper(F.lit("x"))"#, r#"withColumn("flag", F.lit(True))"#] {
+        assert!(spark.contains(part), "{part} in {spark}");
+    }
+    let pandas = printed(r#"sales then add [n] as characters("abc")"#, "pandas");
+    assert!(pandas.contains(r#"pd.Series("abc", index=d.index).str.len()"#), "{pandas}");
+
+    // The refusals: each example is followed where its caret points, and
+    // answers.
+    let refused = |sentence: &str| compile_tables(sentence, &schema, &others, "sql").err().unwrap_or_else(|| panic!("{sentence} answered"));
+    let last_example = |message: &str| message.rsplit('`').nth(1).expect("an example").to_string();
+    let follow = |sentence: &str| {
+        let r = refused(sentence);
+        let span = r.span.expect("a caret");
+        let example = last_example(&r.message);
+        let followed = format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        (r.message, followed)
+    };
+    let answers = |sentence: &str, followed: &str| {
+        compile_tables(followed, &schema, &others, "sql").unwrap_or_else(|e| panic!("{sentence}\n  became {followed}\n  {}", e.message));
+    };
+    for (sentence, told) in [
+        ("sales then summarize [x] as total([revenue]) by region", "`by [region]`"),
+        ("sales then summarize [x] as total([revenue]) by region, product then take 1", "`by [region, product]`"),
+        ("sales then sort [revenue] then take 1 by region", "`by [region]`"),
+        (r#"sales then add [x] as total([revenue]) by "region""#, "`by [region]`"),
+        ("sales then join products by product", "`by [product]`"),
+        ("sales then join products by [product] is product", "`is [product]`"),
+        ("sales then join products by [product] unmatched both", r#"`unmatched "both"`"#),
+        ("sales then join products by [product] unmatched", r#"`unmatched "both"`"#),
+        ("sales then keep where [region] is 'West'", r#"`"West"`"#),
+        ("sales then lengthen [revenue, cost] as [a], [b], [c]", "`name [a], value [b]`"),
+        (r#"sales then keep where [region] in ("West", "East")"#, r#"`in {"West", "East"}`"#),
+        ("sales then keep where matching(not by [product])", "`not matching(products, by [product])`"),
+        ("sales then keep where matching(by [product])", "`matching(products, by [product])`"),
+        ("sales then keep where matching(where, by [product])", "`matching(products, by [product])`"),
+    ] {
+        let (message, followed) = follow(sentence);
+        assert!(message.ends_with(told), "{sentence}\n  {message}");
+        answers(sentence, &followed);
+    }
+    // A table's place with a `(` after the word, or a `,` before `join`'s
+    // `by`, is told so, and the step shown answers in place of the reader's.
+    for (sentence, told) in [
+        ("sales then join upper(products) by [product]", "`join products by [product]`"),
+        ("sales then join products, by [product]", "`join products by [product]`"),
+        ("sales then join not by [product]", "`join products by [product]`"),
+        ("sales then add_rows upper(sales)", "`add_rows sales`"),
+    ] {
+        let message = refused(sentence).message;
+        assert!(message.ends_with(told) && !message.contains("`then`"), "{sentence}\n  {message}");
+        answers(sentence, &format!("sales then {}", last_example(&message)));
+    }
+    let message = refused("upper(sales) then take 3").message;
+    assert!(message.ends_with("`sales then take 3`"), "{message}");
+    answers("upper(sales) then take 3", &last_example(&message));
+
+    // `pick`'s row question is checked as `keep` would check it before
+    // `keep` is shown: a number against text is told that first.
+    let message = refused(r#"sales then pick where [cost] > "revenue""#).message;
+    assert!(message.starts_with("this compares a number with text"), "{message}");
+    assert!(refused("sales then pick where [cost] > [revenue]").message.ends_with("`then keep where [cost] > [revenue]`"));
+}
+
+/// **A function of one value round a group's answer answers, in every seat
+/// arithmetic round one answers in** (round 12's finding 9). `round_below(
+/// average([cost]))` was told `round_below` "is already asking about a whole
+/// group", the words for an aggregate inside an aggregate, and shown
+/// `round_below([cost])`, which answers each row's own cost.
+///
+/// Making it answer found three things the checker and the query had let
+/// through: an `add` wrote the aggregate inside a function without its
+/// `OVER`, a `widen` cell worked out round an aggregate was written into
+/// every row, and a column read from one row beside an aggregate in a
+/// `summarize` or a cell passed the checker for DuckDB to refuse.
+#[test]
+fn a_function_round_a_groups_answer_answers_where_arithmetic_round_one_does() {
+    let conn = sales();
+    let owned = |rows: &[&[&str]]| -> Vec<Vec<String>> {
+        rows.iter().map(|r| r.iter().map(|c| c.to_string()).collect()).collect()
+    };
+
+    // The whole table's answer, and each group's, handed to every row.
+    let (_, rows) = run(&conn, "sales then add [x] as round_below(average([cost])) then pick [x] then take 1");
+    assert_eq!(rows, owned(&[&["68"]]));
+    let (_, rows) = run(&conn, "sales then add [x] as round_below(average([cost])) by [region] then sort [region], [cost] then pick [region, x]");
+    assert_eq!(rows, owned(&[&["East", "100"], &["West", "60"], &["West", "60"], &["West", "60"], &["West", "60"]]));
+    // Inside a function of several values too, beside the row's own column.
+    let (_, rows) = run(&conn, "sales then add [x] as first_present(largest([cost]), 0) - [cost] by [region] then sort [region], [cost] then pick [x]");
+    assert_eq!(rows, owned(&[&["0.0"], &["60.0"], &["50.0"], &["50.0"], &["0.0"]]));
+
+    // One row per group.
+    let (_, rows) = run(&conn, "sales then summarize [x] as round_above(average([revenue]) / 7), [t] as to_text(total([cost])) by [region]");
+    assert_eq!(rows, owned(&[&["East", "72", "100"], &["West", "27", "240"]]));
+
+    // A cell worked out round an aggregate is worked out per cell, then
+    // spread, with `giving` and without.
+    let (columns, rows) = run(&conn, "sales then widen name [product], value round_below(average([revenue])) + 1 by [region] giving [Widget, Gadget]");
+    assert_eq!(columns, ["region", "Widget", "Gadget"]);
+    assert_eq!(rows, owned(&[&["East", "501", "missing"], &["West", "151", "226"]]));
+    let (_, rows) = run(&conn, "sales then widen name [product], value total([revenue]) / row_count() by [region] giving [Widget, Gadget]");
+    assert_eq!(rows, owned(&[&["East", "500.0", "missing"], &["West", "150.0", "225.0"]]));
+    // Without `giving` the engine names the columns, so the query is asked
+    // directly: it ran into a bare aggregate beside every column before.
+    let schema = schema_of(&conn, "sales");
+    let query = compile("sales then widen name [product], value total([revenue]) / row_count() by [region]", &schema, "sql")
+        .unwrap_or_else(|d| panic!("{}", d.message))
+        .text;
+    let found: Vec<(String, Option<f64>, Option<f64>)> = conn
+        .prepare(&query)
+        .unwrap_or_else(|e| panic!("{e}\n{query}"))
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .expect("rows")
+        .collect::<Result<_, _>>()
+        .expect("rows");
+    assert_eq!(found, [("East".to_string(), None, Some(500.0)), ("West".to_string(), Some(225.0), Some(150.0))]);
+
+    let refused = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    let followed = |sentence: &str| {
+        let r = refused(sentence);
+        let span = r.span.expect("a caret");
+        let example = r.message.rsplit('`').nth(1).expect("an example").to_string();
+        (r.message.clone(), format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..]))
+    };
+
+    // `keep` and `fill_missing` reach the group's answer made a column first.
+    let r = refused("sales then keep where round_below(average([cost])) > 40");
+    assert!(r.message.ends_with("`then add [n] as average([cost]) by [g] then keep where round_below([n]) > 40`"), "{}", r.message);
+
+    // A column read from one row beside an aggregate is the checker's to
+    // refuse, under the column, and the first wrap followed answers.
+    for sentence in [
+        "sales then summarize [x] as total([revenue]) + [cost] by [region]",
+        "sales then summarize [x] as first_present(average([cost]), [cost])",
+        "sales then widen name [product], value total([revenue]) + [cost] by [region] giving [Widget, Gadget]",
+    ] {
+        let (message, followed) = followed(sentence);
+        assert!(message.contains("`[cost]`") && message.ends_with("`total([cost])`, `average([cost])` or `first([cost])`"), "{sentence}\n  {message}");
+        let (_, rows) = run(&conn, &followed.replace("`total([cost])`, `average([cost])` or ", ""));
+        assert!(!rows.is_empty(), "{followed}");
+    }
+    // Text is offered what text takes.
+    let r = refused("sales then summarize [x] as join_text(first([region]), [product]) by [region]");
+    assert!(r.message.ends_with("`first([product])`, `last([product])` or `largest([product])`"), "{}", r.message);
+
+    // An aggregate inside an aggregate is still refused, and a window still
+    // may not hold one.
+    let r = refused("sales then summarize [x] as total(round_below(average([cost])))");
+    assert!(r.message.starts_with("`total` is already asking about a whole group"), "{}", r.message);
+    let r = refused("sales then sort [revenue] then add [x] as running_total(average([cost]))");
+    assert!(r.message.starts_with("`running_total` is already asking about a whole group"), "{}", r.message);
+}

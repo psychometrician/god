@@ -43,11 +43,100 @@ pub(crate) fn entering(schema: Option<&Schema>) {
 
 /// Whether a value holds a number, read against the step being written.
 pub(crate) fn holds_number(e: &Expr) -> bool {
+    holds(e, Type::Number)
+}
+
+/// Whether a value holds a truth, read against the step being written: dplyr's
+/// `min` of one is a number.
+pub(crate) fn holds_truth(e: &Expr) -> bool {
+    holds(e, Type::Truth)
+}
+
+fn holds(e: &Expr, kind: Type) -> bool {
     ENTERING.with(|slot| {
         slot.borrow()
             .as_ref()
-            .is_some_and(|schema| matches!(type_of(e, schema), Ok(Type::Number)))
+            .is_some_and(|schema| type_of(e, schema).is_ok_and(|t| t == kind))
     })
+}
+
+/// Whether a `widen` cell is a value a pivot cannot be handed as one column
+/// and one function: anything but a column, `row_count()`, or an aggregate of
+/// a column.
+///
+/// **dplyr, pandas and polars each pivot one named column**, so `value
+/// total([revenue] - [cost])` was written with the arithmetic where a column's
+/// name belongs, and none of the three could run it. Such a cell is worked out
+/// first, one row per cell, and the pivot is handed that: the order a reader of
+/// any of the three would write it in.
+pub(crate) fn computed_cell(value: &Expr) -> bool {
+    match value {
+        Expr::Column(_) => false,
+        Expr::Call { name, args, .. } if crate::vocabulary::is_aggregate(name) => {
+            !(name == "row_count" || matches!(args.first(), Some(Expr::Column(_))))
+        }
+        _ => true,
+    }
+}
+
+/// The columns a computed cell's rows go together by: the reader's `by`, or,
+/// without one, every column the step receives but the names and what the
+/// value reads, which is the query's rule.
+pub(crate) fn cell_index(pieces: &[&str], by: &[crate::plan::Name], value: &Expr, entering: Option<&Schema>) -> Vec<String> {
+    if !by.is_empty() {
+        return by.iter().map(|n| n.text.clone()).collect();
+    }
+    let mut read: Vec<String> = Vec::new();
+    value.walk(&mut |e| {
+        if let Expr::Column(n) = e {
+            read.push(n.text.clone());
+        }
+    });
+    entering
+        .map(|schema| {
+            schema
+                .columns
+                .iter()
+                .map(|(c, _)| c.clone())
+                .filter(|c| !pieces.contains(&c.as_str()) && !read.contains(c))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A name for a computed cell's column that none of `taken` has: `value`,
+/// which is the word the sentence fills its cells with.
+pub(crate) fn cell_column(taken: &[String]) -> String {
+    let mut held = "value".to_string();
+    let mut n = 1;
+    while taken.contains(&held) {
+        held = format!("value_{n}");
+        n += 1;
+    }
+    held
+}
+
+/// Whether a value reads nothing at all: a written value, or arithmetic,
+/// comparison and logic over written values alone.
+///
+/// **polars and PySpark build a column from an expression, and a written value
+/// is not one there.** `add [g] as 1` was printed `.with_columns(1.alias("g"))`
+/// and `.withColumn("g", 1)`, which neither library can run, and `upper("x")`
+/// was `"x".str.to_uppercase()`. A value like this is put in the library's own
+/// wrapper where it stands as a column or as the thing a method is called on.
+pub(crate) fn constant(e: &Expr) -> bool {
+    match e {
+        Expr::Text { .. }
+        | Expr::Whole { .. }
+        | Expr::Decimal { .. }
+        | Expr::Truth { .. }
+        | Expr::Missing { .. } => true,
+        Expr::Arithmetic { left, right, .. }
+        | Expr::Compare { left, right, .. }
+        | Expr::Logic { left, right, .. } => constant(left) && constant(right),
+        Expr::Not { inner, .. } => constant(inner),
+        _ => false,
+    }
 }
 
 pub mod dplyr;

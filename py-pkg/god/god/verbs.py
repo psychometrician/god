@@ -1418,7 +1418,13 @@ def _column_or_word(column, verb: str) -> str:
         return str(column)
     if isinstance(column, Expr) and column._column is None:
         return column._text
-    return f"[{name_of(column, verb)}]"
+    if isinstance(column, Expr):
+        return f"[{name_of(column, verb)}]"
+    # **A plain value is a value, as it is in R and in every other function
+    # here**: `upper("x")` was read as a column called `x` in Python and as the
+    # text "x" in R, so the one sentence was refused in one language and
+    # answered `X` in the other.
+    return _value(column)
 
 
 def first_present(*columns):

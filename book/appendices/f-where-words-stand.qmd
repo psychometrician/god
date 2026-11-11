@@ -46,8 +46,10 @@ A **value** in `add` is the one seat that accepts every kind of answer. A group'
 total is repeated on every row of its group there, and a running total can
 walk the rows once a `sort` has said in what order.
 
-A **group's answer** in `summarize` must span its group. Its head is
-therefore an aggregate, and a scalar stands inside an aggregate's argument.
+A **group's answer** in `summarize` must span its group, so every column it
+reads is read inside an aggregate. A scalar stands inside an aggregate's
+argument, and around one too: `round_below(average([cost]))` is the group's
+average, rounded down.
 
 An **ordering position** names a column and never an expression, in `sort`
 and inside `rank` alike. The computed key is one `add` away, and the grammar
