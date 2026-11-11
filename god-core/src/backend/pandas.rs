@@ -175,6 +175,13 @@ impl Backend for Pandas {
                             text(&theirs)
                         ));
                     }
+                    // **A written truth is made a column of the rows'**:
+                    // `.loc[lambda d: True]` is read as a label, and pandas
+                    // raised `KeyError` (round 13).
+                    None if super::constant(condition) => calls.push(format!(
+                        "loc[lambda d: pd.Series({}, index=d.index)]",
+                        test(condition, Over::default())
+                    )),
                     None => calls.push(format!(
                         "loc[lambda d: {}]",
                         test(condition, Over::default())
@@ -542,14 +549,34 @@ impl Backend for Pandas {
                     if computed {
                         // A cell that is not an aggregate is one row's value,
                         // which the query refuses to choose between.
-                        let cell = if value.aggregates() {
+                        //
+                        // **A value that reads no row is the cell's value as
+                        // it stands** (round 13): taken out of the rows with
+                        // `.iloc[0]` it was `True.iloc[0]` and `1.iloc[0]`,
+                        // which no Python runs, and a function of written
+                        // values gives text, which has no `.iloc` either.
+                        let cell = if super::constant(value) {
+                            inner(value, Over::default())
+                        } else if reads_no_row(value) {
+                            format!("pd.Series({}).iloc[0]", inner(value, ONE_ROW))
+                        } else if value.aggregates() {
                             one_answer(value)
                         } else {
                             format!("{}.iloc[0]", inner(value, Over::default()))
                         };
+                        // **And the cells keep the query's kind** (round 13):
+                        // where every cell had no value, `apply` handed back
+                        // Python's objects, which read as text.
+                        let kind = if super::holds_number(value) {
+                            ".astype(\"Float64\")"
+                        } else if super::holds_truth(value) {
+                            ".astype(\"boolean\")"
+                        } else {
+                            ""
+                        };
                         let (handed, include) = handed(&keys, &[value]);
                         calls.push(format!(
-                            "groupby({}, dropna=False){handed}.apply(lambda d: {cell}{include})",
+                            "groupby({}, dropna=False){handed}.apply(lambda d: {cell}{include}){kind}",
                             strings(&keys)
                         ));
                     } else {
@@ -1075,7 +1102,7 @@ fn inner(e: &Expr, over: Over) -> String {
         }
         Expr::Not { inner: i, .. } => format!("~{}", go(i)),
         Expr::In { left, set, negated, .. } => {
-            let values: Vec<String> = set.iter().map(|v| flat(v)).collect();
+            let values: Vec<String> = set.iter().map(member).collect();
             let test = unknowable(
                 format!("{}.isin([{}])", receiver(left, over), values.join(", ")),
                 &[left],
@@ -1240,10 +1267,42 @@ fn text_test(op: TextOp, left: &str, value: &str) -> String {
 
 /// Whether a value can be missing, which a written one cannot.
 fn can_be_missing(e: &Expr) -> bool {
-    !matches!(
-        e,
-        Expr::Text { .. } | Expr::Whole { .. } | Expr::Decimal { .. } | Expr::Truth { .. }
-    )
+    // **Worked out from written values alone it holds no hole either**, and
+    // asked `.isna()` it was a float asked for a method: `between` of `-2.5`,
+    // read `0 - 2.5`, would not run (round 13).
+    if super::constant(e) {
+        let mut missing = false;
+        e.walk(&mut |x| missing |= matches!(x, Expr::Missing { .. }));
+        return missing;
+    }
+    true
+}
+
+/// Whether a value reads no row at all: written values, and functions and
+/// operators over them alone. A group's answer or a place along the rows does
+/// read them, though it names no column.
+fn reads_no_row(e: &Expr) -> bool {
+    let mut reads = false;
+    e.walk(&mut |x| {
+        reads |= matches!(x, Expr::Column(_) | Expr::Window { .. } | Expr::Rolling { .. })
+            || matches!(x, Expr::Call { name, .. } if crate::vocabulary::is_aggregate(name) || crate::vocabulary::is_window(name));
+    });
+    !reads
+}
+
+/// A value in an `in`'s set, as the one value it is.
+///
+/// **A written date is a date, not a column of one** (round 13):
+/// `to_date("2026-01-02")` inside the set was wrapped as a column of the
+/// rows, so `isin` was handed a whole Series as one member and found nothing,
+/// and a West whose first date was that day was told `false`.
+fn member(v: &Expr) -> String {
+    match v {
+        Expr::Call { name, args, .. } if name == "to_date" && matches!(args.first(), Some(Expr::Text { .. })) => {
+            format!("pd.Timestamp({})", inner(&args[0], Over::default()))
+        }
+        _ => inner(v, Over::default()),
+    }
 }
 
 /// A test kept as a value: a nullable boolean, missing wherever one of its
@@ -1298,7 +1357,7 @@ fn test(e: &Expr, over: Over) -> String {
         }
         Expr::Not { inner: i, .. } => refuted(i, over),
         Expr::In { left, set, negated, .. } => {
-            let values: Vec<String> = set.iter().map(|v| inner(v, Over::default())).collect();
+            let values: Vec<String> = set.iter().map(member).collect();
             let found = format!("{}.isin([{}])", receiver(left, over), values.join(", "));
             if *negated {
                 format!("(~{found} & {}.notna())", inner(left, over))
@@ -1310,6 +1369,11 @@ fn test(e: &Expr, over: Over) -> String {
             text_test(*op, &receiver(left, over), &inner(value, Over::default()))
         }
         Expr::Call { name, args, .. } if name == "between" => call(name, args, over),
+        // **A truth that can be missing chooses no row where it is**, as
+        // `WHERE` and `CASE WHEN` read a hole, and numpy is handed plain
+        // booleans: `np.select` refused a column holding `NA` (round 13), and
+        // `.loc` refuses one too.
+        other if can_be_missing(other) => format!("{}.fillna(False).astype(bool)", inner(other, over)),
         other => inner(other, over),
     }
 }
@@ -1337,7 +1401,7 @@ fn refuted(e: &Expr, over: Over) -> String {
         }
         Expr::Not { inner: i, .. } => test(i, over),
         Expr::In { left, set, negated, .. } => {
-            let values: Vec<String> = set.iter().map(|v| inner(v, Over::default())).collect();
+            let values: Vec<String> = set.iter().map(member).collect();
             let found = format!("{}.isin([{}])", receiver(left, over), values.join(", "));
             if *negated {
                 found
@@ -1490,6 +1554,9 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         "latest" => windowed("ffill()"),
         "previous" => windowed(&format!("shift({})", super::step_alone(args, ""))),
         "following" => windowed(&format!("shift({})", super::step_alone(args, "-"))),
+        // **A truth is 1 and 0, as the query counts it** (round 13):
+        // `pd.to_numeric` leaves a column of truths a column of truths.
+        "to_number" if args.first().is_some_and(super::holds_truth) => format!("{}.astype(\"Float64\")", arg(0)),
         "to_number" => format!("pd.to_numeric({})", arg(0)),
         // **`np.trunc` first, and it fixes two things at once.** A bare
         // `.astype("Int64")` *raises* on a value with a fractional part in
@@ -1511,6 +1578,12 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
             "{}.map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action=\"ignore\")",
             arg(0)
         ),
+        // A truth is written `true` or `false`, as the query writes it, where
+        // `astype` writes Python's `True` (round 13).
+        "to_text" if args.first().is_some_and(super::holds_truth) => format!(
+            "{}.map({{True: \"true\", False: \"false\"}}).astype(\"string\")",
+            arg(0)
+        ),
         "to_text" => format!("{}.astype(\"string\")", arg(0)),
         // **`format="mixed"` and `.dt.normalize()` are both corrections, and both
         // were found by running this against the engine rather than reading it.**
@@ -1530,18 +1603,38 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         "characters" => format!("{}.str.len()", arg(0)),
         // `regex=False` because the grammar's word looks for text a person
         // typed rather than a pattern.
-        "replace_text" => {
+        //
+        // **A column where pandas takes one value is read row by row**
+        // (round 13): `.str.replace` takes one pattern and one replacement,
+        // and refused a column of either. A hole anywhere in a row is a hole
+        // in its answer, as in the query.
+        "replace_text" if matches!(args.get(1), Some(Expr::Text { .. })) && matches!(args.get(2), Some(Expr::Text { .. })) => {
             format!("{}.str.replace({}, {}, regex=False)", arg(0), arg(1), arg(2))
         }
+        "replace_text" => format!(
+            "pd.DataFrame({{\"x\": {}, \"p\": {}, \"r\": {}}}, index=d.index).apply(lambda t: t.x.replace(t.p, t.r) if t.notna().all() else pd.NA, axis=1).astype(\"string\")",
+            arg(0),
+            arg(1),
+            arg(2)
+        ),
         // The grammar counts the pieces from 1 and pandas indexes from 0, so the
         // difference is written here rather than left to the reader.
-        "split_text" => {
+        "split_text" if matches!(args.get(1), Some(Expr::Text { .. })) && matches!(args.get(2), Some(Expr::Whole { .. })) => {
             let piece = match args.get(2) {
                 Some(Expr::Whole { value, .. }) => (value - 1).to_string(),
-                _ => format!("{} - 1", arg(2)),
+                _ => unreachable!("matched above"),
             };
             format!("{}.str.split({}).str[{piece}]", arg(0), arg(1))
         }
+        // The same row by row, for a separator or a piece read from a column:
+        // `.str[...]` takes one place and `.str.split` one separator. Counted
+        // from 1, and from the end where it is negative, as the query counts.
+        "split_text" => format!(
+            "pd.DataFrame({{\"x\": {}, \"s\": {}, \"i\": {}}}, index=d.index).apply(lambda t: (lambda p, k: p[k - 1] if 1 <= k <= len(p) else p[k] if -len(p) <= k <= -1 else pd.NA)(t.x.split(t.s), int(np.floor(t.i))) if t.notna().all() else pd.NA, axis=1).astype(\"string\")",
+            arg(0),
+            arg(1),
+            arg(2)
+        ),
         "between" => format!("{}.between({}, {})", arg(0), arg(1), arg(2)),
         "lower" => format!("{}.str.lower()", arg(0)),
         "upper" => format!("{}.str.upper()", arg(0)),

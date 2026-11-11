@@ -297,3 +297,27 @@ sales |> summarize(x = round_below(average(cost)), n = to_text(row_count()))
 sales |> drop_missing(product) |> widen(name = product, value = round_below(average(cost)), by = region)
 ---
 sales |> drop_missing(product) |> widen(name = product, value = total(revenue) / row_count(), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> add(second = split_text(join_text(region, "-", product), "-", 2), third = split_text(join_text(region, "-", product), "-", 3)) |> pick(region, product, second, third)
+---
+sales |> add(piece = split_text(join_text(region, "-", product), "-", cost / 50)) |> pick(region, product, cost, piece)
+---
+sales |> summarize(big = total(revenue) > 300, n = row_count(), by = c(region, product))
+---
+sales |> add(big = revenue > 250) |> add(said = to_text(big), counted = to_number(big)) |> pick(revenue, big, said, counted)
+---
+sales |> add(d = to_date(ordered_on)) |> summarize(hit = round_below(average(revenue)) %in% c(150, 383), first_day = smallest(d) %in% c(to_date("2026-01-02")), by = region)
+---
+sales |> add(d = to_date(ordered_on)) |> add(e = to_date(d), t = to_date("2026-01-06 10:30:00")) |> keep(between(ordered_on, "2026-01-03", "2026-01-06")) |> sort(ordered_on) |> pick(ordered_on, e, t)
+---
+sales |> add(r = replace_text(join_text(region, "-", product), region, "R")) |> pick(region, product, r)
+---
+sales |> keep(TRUE) |> drop_missing(product) |> widen(name = product, value = TRUE, by = ordered_on, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> drop_missing(product) |> widen(name = product, value = unique_count(revenue - cost), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> drop_missing(product) |> widen(name = product, value = round_below(standard_deviation(revenue)), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> drop_missing(product) |> widen(name = product, value = when(smallest(revenue > 200), "high", otherwise = "low"), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> add(nothing = to_number(NA)) |> pick(region, nothing) |> take(2)

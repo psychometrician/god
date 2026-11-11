@@ -47,7 +47,7 @@ run <- function(pipeline, ...) {
   }
   tables <- list(...)
   resolved <- god_resolve(pipeline, tables, parent.frame(), "run")
-  god_query(pipeline, resolved$tables, resolved$sources[[1]])
+  god_query(pipeline, resolved$tables, resolved$sources[[1]], reads = resolved$sources)
 }
 
 # **R matches an argument by the start of its name, and Python does not.**
@@ -321,7 +321,7 @@ use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
 # came from — a string the caller wrote, or a sentence the verbs built. By the
 # time either gets here they are the same thing, and they had better be: a second
 # execution path is a second set of answers.
-god_query <- function(text, tables, source) {
+god_query <- function(text, tables, source, reads = names(tables)) {
   # A connection the caller supplied answers in its own dialect, and the tables
   # it already holds are not registered against it: a warehouse table is there
   # under its own name, and copying a frame up to a cluster is not something a
@@ -334,23 +334,77 @@ god_query <- function(text, tables, source) {
   sql <- god_call(columns_args(tables, source), text)
 
   con <- god_connection()
-  for (name in names(tables)) {
-    duckdb::duckdb_register(con, name, tables[[name]])
-  }
   # The tables are unregistered again so that a name in one pipeline cannot be
   # found by the next one. A connection that quietly remembers is a connection
   # where a typo resolves to last week's data.
+  #
+  # **Each is unregistered from the moment it is registered, and only the
+  # tables the pipeline reads are registered** (round 13). The unregistering
+  # used to be set after the loop, so a table DuckDB could not take left the
+  # ones before it on the connection, and every later `run()` naming them was
+  # refused "View with name "sales" already exists!" until R restarted. A
+  # table passed and never read was enough. It is told in god's words now,
+  # naming the table, as Python's twin tells it.
+  registered <- character()
   on.exit(
-    for (name in names(tables)) try(duckdb::duckdb_unregister(con, name), silent = TRUE),
+    for (name in registered) try(duckdb::duckdb_unregister(con, name), silent = TRUE),
     add = TRUE
   )
+  for (name in intersect(names(tables), reads)) {
+    tryCatch(
+      duckdb::duckdb_register(con, name, tables[[name]]),
+      error = function(e) {
+        try(duckdb::duckdb_unregister(con, name), silent = TRUE)
+        stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
+      }
+    )
+    registered <- c(registered, name)
+  }
   # One refusal fires from inside the query rather than before it, `widen` on a
   # name it cannot place, so it arrives as the driver's error with the
   # grammar's words inside. It leaves here as the grammar's words alone.
   tryCatch(
-    DBI::dbGetQuery(con, sql),
+    withCallingHandlers(
+      DBI::dbGetQuery(con, sql),
+      warning = function(w) if (god_rows_miscounted(w)) invokeRestart("muffleWarning")
+    ),
     error = function(e) stop(god_refusal_inside(conditionMessage(e)), call. = FALSE)
   )
+}
+
+# **The one warning god keeps from its reader** (ruled 2026-11-10, round 13).
+# On DuckDB 2.0, R's client runs a `widen` with no `giving` as several
+# statements, then counts the rows it "affected" by turning the answer's first
+# column into numbers, here the text of `region`, and warns `NAs introduced by
+# coercion` under an answer that is right and holds no `NA` it made. A pivot
+# written by hand warns the same way, and Python is never told. This is that
+# warning and nothing else: R's own words for it, in the reader's language,
+# raised from that one call of the client's.
+god_rows_miscounted <- function(w) {
+  call <- conditionCall(w)
+  is.call(call) && identical(call[[1]], as.name("duckdb_post_execute")) &&
+    identical(conditionMessage(w), gettext("NAs introduced by coercion", domain = "R"))
+}
+
+# Why DuckDB could not take a table, in the words Python's twin uses.
+#
+# Complex numbers are the column DuckDB has no kind for, and the one a reader
+# is likeliest to meet, so they are named; anything else is DuckDB's own first
+# line, after the table's name.
+god_unregistrable <- function(name, table, said) {
+  complex <- names(table)[vapply(table, is.complex, logical(1))]
+  if (length(complex)) {
+    one <- length(complex) == 1L
+    named <- paste0("`", complex, "`")
+    listed <- if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1))
+    return(sprintf(
+      "DuckDB could not take the table `%s`: %s %s %s complex numbers, which DuckDB has no kind for. Leave %s out of the table, or convert %s first",
+      name, if (one) "its column" else "its columns", listed, if (one) "holds" else "hold",
+      if (one) "it" else "them", if (one) "it" else "them"
+    ))
+  }
+  line <- strsplit(trimws(said), "\n", fixed = TRUE)[[1]][[1]]
+  sprintf("DuckDB could not take the table `%s`, so nothing was run. DuckDB said: %s", name, line)
 }
 
 # A refusal the query raised as it ran, in the grammar's words only.

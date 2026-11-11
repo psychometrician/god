@@ -6,16 +6,86 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the thirteenth test round found
+
+- **A conversion that has nothing to read is refused before any row is
+  read.** `to_date` of a number or a truth, and `to_number` of a date, passed
+  the checker, and DuckDB refused them only when a row reached the cast, so
+  `fill_missing [cost] as to_date([revenue])` answered on a table with
+  nothing to fill. A number holds no date and a date no number; the refusal
+  names `year`, `month` and `day`, and `year` of a number no longer offers
+  `to_date`, which would be refused in turn.
+- **A `missing` that nothing gives a kind is told to say which.** `add [a] as
+  missing` came back a number in R and text in Python, and another kind in
+  each printer. It is shown `to_number(missing)`, `to_text(missing)` or
+  `to_date(missing)`, which answer one kind everywhere, and `add_rows` offers
+  the other table's kind when it asks for a column to be added. `keep where
+  missing`, which kept no row, is shown `[column] is missing`.
+- **`split_text` past the last piece answers missing**, where the query
+  answered empty text and dplyr and pandas missing. A piece that is there and
+  empty, the second of `a--b`, is still empty text.
+- **One query answers the same on every DuckDB, in either language.** A piece
+  for `split_text` read from a column with a hole is a whole number, where
+  Python's DuckDB was handed a fraction and refused it. `to_date` reads text
+  by the rule DuckDB 2.0 reads it, so `2026-01-06, 2026-01-07` is refused on
+  1.5 too, where 1.5 read it as the sixth. A `widen` with a missing name and
+  an unlisted one is told the missing name, whatever order the rows came in.
+- **R registers only the tables a pipeline reads, and unregisters each from
+  the moment it is registered.** A table DuckDB could not take left the
+  tables before it on the connection, and every later `run()` naming them was
+  refused until R restarted. Both languages now say which table DuckDB could
+  not take, naming a column of complex numbers where that is why. R keeps
+  DuckDB 2.0's "NAs introduced by coercion" after a `widen` with no `giving`
+  from the reader: it is the client miscounting rows, and the answer holds
+  no hole it made.
+- **Python names a whole table, or a column of one, rather than printing it**,
+  in `upper`, `lower` and wherever a value goes: `add(x=sales)` printed the
+  table into the message. A column of one is offered its own name,
+  `col.region`. The `god` module and `col` are no longer taken for a table.
+- **A refusal's example holds the reader's words.** A list in parentheses
+  after `by`, `is`, `giving` or `unmatched` is the reader's names: `by
+  (region, product)` is shown `by [region, product]`, where it was shown `by
+  [product]` under `by (`. `in Central` is shown `in {"Central"}`. `name
+  measure` and `value amount` are shown `[measure]` and `[amount]`, where they
+  were shown `[question]` and `[answer]`, and two names after them are told
+  that one goes there. `matching`'s `by` is shown `by [id]`, where its whole
+  call went under the caret, and `then` where a table's name goes keeps the
+  reader's other words. `pick where name starts 3` is told no column's name
+  matches `name starts "3"`, where it was shown that example and then
+  refused it.
+- **The printed code writes what its library runs.**
+  - dplyr holds its missing-value guard in parentheses where an operator
+    stands round it, so `total([revenue]) > 200` is no longer a number where
+    a group had nothing. It reads a pattern or a piece from a column row by
+    row, where `gsub` used the first row's for every row.
+  - `to_text` of a truth is `true` and `false` in dplyr and pandas, and
+    pandas' `to_number` of a truth is a number.
+  - A written value in `keep` or a cell is a value pandas and PySpark can
+    run, a cell with no value keeps its kind in pandas, a `when` of a missing
+    truth runs, and `in` against a written date holds the date.
+  - polars reads written text in `between` as text, takes a date in
+    `to_date` as it is, holds `in`'s set in the left side's kind, counts 0 for
+    an empty pair in a computed count cell, and answers missing past the last
+    piece.
+- **The corpus holds twelve more sentences**, 139 in all, one for each answer
+  or printed shape that moved.
+- The chapter on tidying text shows the missing piece, the chapter on
+  converting shows a date holding no number, and the chapter on missing
+  values shows `missing` told to say its kind. A comment in the two-engine
+  check that said it named no sentence now says what it names.
+
 ### What the twelfth test round found
 
 - **pandas works out a grouped `summarize` that named aggregation cannot
   hold over each group's rows.** `summarize [m] as total([revenue] - [cost])
-  by [region]` and `total([revenue]) / row_count() by [region]` were printed
+  by [region]` and `summarize [m] as total([revenue]) / row_count() by
+  [region]` were printed
   as aggregates of the group column, and answered `EastEastEast` and `East`
   without a word. They are now a grouped `apply`.
 - **A computed `widen` cell is worked out first, then pivoted,** in dplyr,
-  pandas and polars: `value total([revenue] - [cost])` had been written where
-  each library takes a column's name, and none of the three could run it.
+  pandas and polars: in `widen name [product], value total([revenue] -
+  [cost]) by [region]` the cell had been written where each library takes a
+  column's name, and none of the three could run it.
 - **A written value is put in the library's own wrapper.** `add [g] as 1`
   was printed `1.alias("g")` in polars and `withColumn("g", 1)` in PySpark,
   and `characters("abc")` was `"abc".str.len()` in pandas; each is now
@@ -31,8 +101,9 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   does.** `upper("x")` was read as a column called `x`, and refused.
 - **A marker's example is the reader's own words.** `by region` is shown `by
   [region]`, under `by region`, where it was shown a fixed `by [product]`
-  under `region`. The same holds after `is`, `giving` and `unmatched`, and
-  `in ("West", "East")` is shown `in {"West", "East"}`. A value in single
+  under `region`. The same holds after `is`, `giving` and `unmatched`:
+  `unmatched none` is shown `unmatched "none"`, where it was shown `"both"`,
+  and `in ("North", "West")` is shown `in {"North", "West"}`. A value in single
   quotes is underlined to its closing quote, and `lengthen … as [a], [b], [c]`
   under all three.
 - **A table's place is told what it holds.** `join upper(products) by
@@ -44,13 +115,13 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **`pick` checks a row question as `keep` would before showing `keep`.**
   `pick where [cost] > "revenue"` is told it compares a number with text,
   where it was shown a `keep` that was refused for that.
-- **The corpus holds a sentence for each shape the sweep found**: six more,
-  121 in all, so the printed code for each is run in dplyr, pandas and
-  polars.
+- **The corpus holds a sentence for each shape the sweep found**, six more,
+  so the printed code for each is run in dplyr, pandas and polars.
 - **A function round a group's answer answers, wherever arithmetic round one
   does.** `summarize [x] as round_below(average([cost])) by [region]` was
   told `round_below` "is already asking about a whole group", and shown
-  `round_below([cost])`, which answers each row's own cost. It now answers in
+  `[cost]` in place of `average([cost])`, which in an `add` answers each
+  row's own cost. It now answers in
   `add`, `add ... by`, `summarize` and a `widen` cell, and `keep` and
   `fill_missing` are shown the group's answer made a column first. An
   aggregate inside an aggregate is still refused.
@@ -62,25 +133,29 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   `largest`. A `widen` cell is told the same.
 - **The query works out a `widen` cell round an aggregate per cell, then
   spreads it,** and keeps an aggregate's window inside a function in `add`.
-  `value total([revenue]) + 1` and `add [x] as round_below(average([cost]))`
-  had each been written as a bare aggregate beside every column, which
-  DuckDB refused.
+  `value total([revenue]) + 1` had been written as a bare aggregate beside
+  every column, which DuckDB refused, and the window inside a function was
+  lost the same way once the checker let `add [x] as
+  round_below(average([cost]))` through.
 - **pandas holds a group's answer as a column where something is asked of
   it**, one row long in a `summarize` or a cell and as long as the table in
-  an `add`, so `.fillna`, `.str` and `.map` have a column to work on; the
+  an `add`, so `.fillna`, `.str` and `.map` have a column to work on, as in
+  `summarize [y] as first_present(largest([cost]), 0) by [region]`; the
   group's own columns are handed to a grouped `apply` that reads one. A
   pick of text whose whole answer is missing keeps its kind, where it came
   back a number.
 - **PySpark works a `widen` cell round an aggregate out per cell, then
-  pivots**, keeps the window inside `first_present` and `join_text`, names a
+  pivots**, as in `widen name [product], value when(total([revenue]) > 300,
+  "high", otherwise "low") by [region]`, keeps the window inside
+  `first_present` and `join_text`, names a
   `not` in a `summarize` as the reader named it, and fills a count cell's
   empty combinations with 0 when no `giving` names the columns.
 - **Spark's query takes a `widen` cell of `join_rows` with `giving`.** Its
   filter was written after `array_join(...)`, which Spark refused as a syntax
   error; it now stands on the aggregates inside, where the dialect puts a
   window.
-- **The corpus holds six more sentences**, 127 in all: a function round a
-  group's answer in each seat. The two-engine check names the two `widen`s
+- **The corpus holds six more sentences**: a function round a group's answer
+  in each seat. The two-engine check names the two `widen`s
   Spark refuses by design, since it must be told a pivot's columns, and the
   grouped `add` among the six is sorted so its rows compare in one order.
 - The chapter on summarizing shows a function and arithmetic round a group's

@@ -276,11 +276,14 @@ impl Backend for Polars {
                     let filled: Vec<String> = values
                         .iter()
                         .map(|v| {
-                            format!(
-                                "pl.col({}).fill_null({})",
-                                text(&v.name.text),
-                                expr(&v.value)
-                            )
+                            // `fill_null(None)` is polars' "say a value or a
+                            // strategy", and refused (round 13); a hole filled
+                            // with a hole is the column as it was.
+                            let filler = match &v.value {
+                                Expr::Missing { .. } => "pl.lit(None)".to_string(),
+                                other => expr(other),
+                            };
+                            format!("pl.col({}).fill_null({filler})", text(&v.name.text))
                         })
                         .collect();
                     calls.push(format!("with_columns({})", filled.join(", ")));
@@ -306,6 +309,7 @@ impl Backend for Polars {
                     // `values` takes a column's name, and `value total([revenue]
                     // - [cost])` had been written there whole.
                     let named = pattern.named_parts();
+                    let mut counted_into: Option<Vec<String>> = None;
                     if super::computed_cell(value) {
                         let index = super::cell_index(&named, by, value, entering.get(i));
                         let mut grouped: Vec<String> = index.clone();
@@ -326,6 +330,12 @@ impl Backend for Polars {
                             args.push(format!("index={}", strings(&index)));
                         }
                         args.push(format!("values={}", text(&held)));
+                        // **A count of a pair with no rows is 0**, as the
+                        // query writes it (round 13): `pivot` leaves a pair it
+                        // never met missing.
+                        if matches!(value, Expr::Call { name, .. } if name == "unique_count" || name == "row_count") {
+                            counted_into = Some(index.clone());
+                        }
                     } else if !by.is_empty() {
                         args.push(format!("index={}", list(by)));
                     }
@@ -386,6 +396,9 @@ impl Backend for Polars {
                         args.push("sort_columns=True".to_string());
                     }
                     calls.push(format!("pivot({})", args.join(", ")));
+                    if let Some(index) = counted_into {
+                        calls.push(format!("with_columns(pl.exclude({}).fill_null(0))", strings(&index)));
+                    }
                     if let Some(filler) = missing {
                         calls.push(format!("fill_null({})", expr(filler)));
                     }
@@ -765,7 +778,31 @@ fn expr(e: &Expr) -> String {
         Expr::Not { inner, .. } => format!("~{}", expr(inner)),
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(expr).collect();
-            let test = format!("{}.is_in([{}])", receiver(left), values.join(", "));
+            let written_date = |v: &Expr| matches!(v, Expr::Call { name, args, .. } if name == "to_date" && matches!(args.first(), Some(Expr::Text { .. })));
+            // **The set is a Series of the left side's own kind** (round 13):
+            // `is_in` refused Float64 values in a list of whole numbers, which
+            // is what `average(...) in {100, 500}` asks, and a list of written
+            // dates was a list of expressions, "nested object types".
+            // Held as one list literal, so a group's answer asked of it is one
+            // truth rather than a list of them.
+            let test = if !set.is_empty() && set.iter().all(|v| matches!(v, Expr::Whole { .. } | Expr::Decimal { .. })) {
+                format!(
+                    "{}.cast(pl.Float64).is_in(pl.lit(pl.Series([{}], dtype=pl.Float64)).implode())",
+                    receiver(left),
+                    values.join(", ")
+                )
+            } else if !set.is_empty() && set.iter().all(written_date) {
+                let days: Vec<String> = set
+                    .iter()
+                    .map(|v| match v {
+                        Expr::Call { args, .. } => expr(&args[0]),
+                        _ => unreachable!("every member is a written date"),
+                    })
+                    .collect();
+                format!("{}.is_in(pl.lit(pl.Series([{}]).str.to_date()).implode())", receiver(left), days.join(", "))
+            } else {
+                format!("{}.is_in([{}])", receiver(left), values.join(", "))
+            };
             if *negated {
                 format!("~{test}")
             } else {
@@ -995,24 +1032,48 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // ways. The defect that comment describes was real and the direction
         // was backwards, so the fix made printed polars answer 14 where the
         // engine answered 0.
+        // A date is already one, and `.str` of it is refused (round 13).
+        "to_date" if args.first().is_some_and(super::holds_date) => format!("{}.cast(pl.Date)", arg(0)),
         "to_date" => format!("{}.str.to_datetime(time_unit=\"us\").dt.date()", arg(0)),
         "trim" => format!("{}.str.strip_chars()", arg(0)),
         "characters" => format!("{}.str.len_chars()", arg(0)),
         // `literal=True` for the same reason `contains` needs it: the value is
         // text rather than a pattern.
-        "replace_text" => {
+        //
+        // **A column where polars takes one value is read row by row**
+        // (round 13): `replace_all` refused a column for its pattern, "dynamic
+        // pattern length", and with a column for the replacement it kept the
+        // text where a hole makes the query's answer missing.
+        "replace_text" if matches!(args.get(1), Some(Expr::Text { .. })) && matches!(args.get(2), Some(Expr::Text { .. })) => {
             format!("{}.str.replace_all({}, {}, literal=True)", arg(0), arg(1), arg(2))
         }
+        "replace_text" => format!(
+            "pl.struct(x={}, p={}, r={}).map_elements(lambda t: None if None in (t[\"x\"], t[\"p\"], t[\"r\"]) else t[\"x\"].replace(t[\"p\"], t[\"r\"]), return_dtype=pl.String)",
+            receiver(&args[0]),
+            literal(&args[1]),
+            literal(&args[2])
+        ),
         // The grammar counts the pieces from 1 and polars indexes from 0, so the
         // difference is written here rather than left to the reader.
+        //
+        // **Past the last piece the answer is missing, as the query's is**
+        // (round 13): `list.get` refused the index, "out of bounds". A piece
+        // read from a column is counted from 1 and from the end as the query
+        // counts it, and polars indexes from 0.
         "split_text" => {
             let piece = match args.get(2) {
-                Some(Expr::Whole { value, .. }) => (value - 1).to_string(),
-                _ => format!("{} - 1", arg(2)),
+                Some(Expr::Whole { value, .. }) if *value > 0 => (value - 1).to_string(),
+                _ => format!(
+                    "pl.when({k} > 0).then({k} - 1).when({k} < 0).then({k}).cast(pl.Int64)",
+                    k = format!("{}.cast(pl.Float64).floor()", arg(2))
+                ),
             };
-            format!("{}.str.split({}).list.get({piece})", arg(0), arg(1))
+            format!("{}.str.split({}).list.get({piece}, null_on_oob=True)", arg(0), arg(1))
         }
-        "between" => format!("{}.is_between({}, {})", arg(0), arg(1), arg(2)),
+        // Written text is a value here, where polars reads it as a column's
+        // name: `is_between("2026-01-04", "Gizmo")` looked for a column called
+        // `2026-01-04` (round 13).
+        "between" => format!("{}.is_between({}, {})", arg(0), literal(&args[1]), literal(&args[2])),
         "lower" => format!("{}.str.to_lowercase()", arg(0)),
         "upper" => format!("{}.str.to_uppercase()", arg(0)),
         other => unreachable!("`{other}` reached the polars backend without a spelling"),

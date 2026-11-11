@@ -469,6 +469,22 @@ impl<'a> Parser<'a> {
         false
     }
 
+    /// Whether a call the parser is inside, one level deep, has its `)` from
+    /// the token at `from` on, in the same step.
+    fn closes_inside(&self, from: usize) -> bool {
+        let mut depth = 1usize;
+        for t in self.tokens.iter().skip(from) {
+            match &t.tok {
+                Tok::OpenParen => depth += 1,
+                Tok::CloseParen if depth == 1 => return true,
+                Tok::CloseParen => depth -= 1,
+                Tok::Word(w) if w == FLOW_WORD => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// Whether the step ends at the parser: nothing more, or the `then` that
     /// starts the next one.
     fn step_ends_here(&self) -> bool {
@@ -552,7 +568,10 @@ impl<'a> Parser<'a> {
     /// table, so the table is the reader's next word where it is one, and
     /// `products` where there is none.
     fn grammar_word_as_table(&self, word: &str, at: Span, matching: Span, open: usize, shape: &str) -> Diagnostic {
-        if !self.closes_later(open) {
+        // A `then` where the table goes would end the search for the `)` at
+        // itself, so for that word the search starts after it.
+        let closed = if word == FLOW_WORD { self.closes_inside(self.at) } else { self.closes_later(open) };
+        if !closed {
             return Diagnostic::illegal(shape, matching);
         }
         let whole = self.call_through(matching, open);
@@ -639,6 +658,24 @@ impl<'a> Parser<'a> {
     /// before the parser to the next one after it.
     fn step_with(&self, at: Span, with: &str) -> Option<String> {
         self.step_edited(&[(at, with)])
+    }
+
+    /// The reader's words from `from` to the end of the step after `at`, with
+    /// `at` replaced by `with`: for a `then` written where a name goes, which
+    /// ends the step it stands in, so what the reader wrote for that step is
+    /// read as the next one.
+    fn across_then(&self, from: Span, at: Span, with: &str) -> Option<String> {
+        let after = self.tokens.iter().position(|t| t.span.start > at.start)?;
+        let next_then = self.tokens[after..]
+            .iter()
+            .position(|t| matches!(&t.tok, Tok::Word(w) if w == FLOW_WORD))
+            .map_or(self.tokens.len(), |i| after + i);
+        let end = self.tokens[..next_then].last()?.span;
+        Some(format!(
+            "{}{with}{}",
+            &self.source[from.start..at.start],
+            &self.source[at.start + at.len..end.start + end.len]
+        ))
     }
 
     /// The same with several parts replaced, given in the order they stand.
@@ -792,6 +829,36 @@ impl<'a> Parser<'a> {
         }
         let marker = self.tokens[self.at - 1].span;
         let said = self.source[marker.start..marker.start + marker.len].to_string();
+        let Some((names, reach)) = self.names_written() else {
+            // **The reader's `)` is not the marker's**: under `by)`, the
+            // example put in place left the call it closed with no `)` and
+            // was told "never closed" (round 13).
+            let reach = match self.peek() {
+                Some(Tok::Word(w)) if w == FLOW_WORD => marker,
+                Some(Tok::CloseParen) => marker,
+                Some(_) => marker.to(self.peek_span()),
+                None => marker,
+            };
+            return Err(Diagnostic::illegal(fallback.to_string(), reach));
+        };
+        let names: Vec<String> = names.iter().map(|n| piece(n)).collect();
+        Err(Diagnostic::illegal(
+            format!("{why}: `{said} [{}]`", names.join(", ")),
+            marker.to(reach),
+        ))
+    }
+
+    /// The names a reader wrote where a column goes, read without moving:
+    /// bare or in quotes, joined by `,` or held in parentheses, with the span
+    /// from the first token to the last. A word of the grammar ends them, so
+    /// `name measure, value [amount]` reads one name and leaves `value` alone.
+    ///
+    /// **A list in parentheses is the reader's names too** (round 13). `by
+    /// (region, product)` was shown the manual's `by [product]` under the
+    /// marker and `(` alone, which put there read `by [product]region,
+    /// product)` and answered by product alone. Inside parentheses a name in
+    /// brackets counts as well, and the span reaches the `)`.
+    fn names_written(&self) -> Option<(Vec<String>, Span)> {
         let named = |t: Option<&Token>| match t.map(|t| &t.tok) {
             Some(Tok::Word(w)) if w != FLOW_WORD && !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => {
                 Some(w.clone())
@@ -799,11 +866,30 @@ impl<'a> Parser<'a> {
             Some(Tok::Text(s)) if !s.is_empty() => Some(s.clone()),
             _ => None,
         };
+        let first = self.tokens.get(self.at)?.span;
         let mut names = Vec::new();
-        let mut last = marker;
+        if matches!(self.peek(), Some(Tok::OpenParen)) {
+            let mut j = self.at + 1;
+            loop {
+                match self.tokens.get(j).map(|t| &t.tok) {
+                    Some(Tok::Columns(ns)) => names.extend(ns.iter().map(|n| n.text.clone())),
+                    _ => names.push(named(self.tokens.get(j))?),
+                }
+                match self.tokens.get(j + 1).map(|t| &t.tok) {
+                    Some(Tok::Comma) => j += 2,
+                    Some(Tok::CloseParen) => return Some((names, first.to(self.tokens[j + 1].span))),
+                    _ => return None,
+                }
+            }
+        }
+        let mut last = first;
         let mut i = self.at;
         while let Some(name) = named(self.tokens.get(i)) {
-            names.push(piece(&name));
+            // A word before `(` is a call the reader wrote, not a name.
+            if matches!(self.tokens.get(i + 1).map(|t| &t.tok), Some(Tok::OpenParen)) {
+                return None;
+            }
+            names.push(name);
             last = self.tokens[i].span;
             let comma = matches!(self.tokens.get(i + 1).map(|t| &t.tok), Some(Tok::Comma));
             if !comma || named(self.tokens.get(i + 2)).is_none() {
@@ -811,18 +897,7 @@ impl<'a> Parser<'a> {
             }
             i += 2;
         }
-        if names.is_empty() {
-            let reach = match self.peek() {
-                Some(Tok::Word(w)) if w == FLOW_WORD => marker,
-                Some(_) => marker.to(self.peek_span()),
-                None => marker,
-            };
-            return Err(Diagnostic::illegal(fallback.to_string(), reach));
-        }
-        Err(Diagnostic::illegal(
-            format!("{why}: `{said} [{}]`", names.join(", ")),
-            marker.to(last),
-        ))
+        (!names.is_empty()).then_some((names, first.to(last)))
     }
 
     /// The columns that say which rows of two tables correspond.
@@ -945,9 +1020,55 @@ impl<'a> Parser<'a> {
                 }
                 // `lengthen`'s value is a column it makes, so what the reader
                 // wrote there is named as one, in their own step.
+                // **`widen`'s value is one value for each cell**: `value
+                // revenue, cost` was told `[revenue]` for the first, then
+                // that `, cost` was neither `name` nor `value`, then that
+                // `name` was already there (round 13).
+                if value_is_expression {
+                    if let Some((names, reach)) = self.names_written().filter(|(n, _)| n.len() > 1) {
+                        let with = format!("[{}]", piece(&names[0]));
+                        let example = self.step_with(reach, &with).unwrap_or_else(|| format!("{verb} ... value {with}"));
+                        return Err(Diagnostic::illegal(
+                            format!("`value` is what goes in each cell, one value, and {} were written: `{example}`", names.len()),
+                            reach,
+                        ));
+                    }
+                }
                 if !value_is_expression
                     && !matches!(self.peek(), Some(Tok::Columns(names)) if names.len() == 1)
                 {
+                    // **The reader's own name, in brackets** (round 13): `value
+                    // amount` was shown a fixed `value [answer]`, which pasted
+                    // made a column called `answer`, and `value amount, other`
+                    // began a chain of three. One column goes here, so the
+                    // first name is it, under a caret on all of them.
+                    if let Some((names, reach)) = self.names_written() {
+                        let with = format!("[{}]", piece(&names[0]));
+                        let example = self.step_with(reach, &with).unwrap_or_else(|| format!("{verb} ... value {with}"));
+                        let said = if names.len() == 1 {
+                            format!("`value` names the column that will hold the values, in brackets: `{example}`")
+                        } else {
+                            format!("`value` names the one column that will hold the values, and {} were written: `{example}`", names.len())
+                        };
+                        return Err(Diagnostic::illegal(said, reach));
+                    }
+                    // With nothing after `value`, the column goes after it,
+                    // and the reader's `,` stays.
+                    let nothing = match self.peek() {
+                        Some(Tok::Comma) | None => true,
+                        Some(Tok::Word(w)) => w == FLOW_WORD,
+                        _ => false,
+                    };
+                    if nothing {
+                        let after = Span::new(at.start + at.len, 0);
+                        let example = self
+                            .step_with(after, " [answer]")
+                            .unwrap_or_else(|| format!("{verb} ... value [answer]"));
+                        return Err(Diagnostic::illegal(
+                            format!("`value` names the column that will hold the values, in brackets: `{example}`"),
+                            at,
+                        ));
+                    }
                     // **What the reader wrote, whole**, from the first token to
                     // the last the value read: an expression's own span stops
                     // inside its parentheses and its brackets, so `value (3)`
@@ -1035,11 +1156,52 @@ impl<'a> Parser<'a> {
         let value_later = self.tokens[self.at.min(last)..last]
             .iter()
             .any(|t| matches!(&t.tok, Tok::Word(w) if w == "value"));
-        let mended = self.step_mended(if verb == "widen" && !value_read && !value_later {
-            "[question], value [answer]"
+        let and_value = if verb == "widen" && !value_read && !value_later { ", value [answer]" } else { "" };
+        let several_why = if verb == "widen" {
+            "To make each new name from several columns, say how their values are put together"
         } else {
-            "[question]"
-        });
+            "To split an old name into several, say what the old names look like"
+        };
+
+        // **The reader's own names, in the example** (round 13): `name
+        // measure` was shown a fixed `name [question]`, which pasted answered
+        // with a column called `question`; `name (measure, label)` was shown
+        // `name [question]measure, label)`, and `name measure, label` a chain
+        // of three. One name is that column, in brackets, and several are the
+        // pieces of a pattern, under a caret on all of them. Text in quotes
+        // is the pattern's own form, so it is read as one.
+        let quoted = matches!(self.peek(), Some(Tok::Text(_) | Tok::Columns(_)));
+        if let Some((names, reach)) = self.names_written().filter(|_| !quoted) {
+            if names.len() == 1 {
+                let with = format!("[{}]{and_value}", piece(&names[0]));
+                let example = self.step_with(reach, &with).unwrap_or_else(|| format!("name {with}"));
+                return Err(Diagnostic::illegal(
+                    format!("`name` takes the column, in brackets, or the shape of the old names in quotes: `{example}`"),
+                    reach,
+                ));
+            }
+            let pieces = names.iter().map(|n| format!("{{{n}}}")).collect::<Vec<_>>().join("_");
+            let with = format!("\"{pieces}\"{and_value}");
+            let example = self.step_with(reach, &with).unwrap_or_else(|| format!("name {with}"));
+            return Err(Diagnostic::illegal(format!("`name` takes one column. {several_why}: `{example}`"), reach));
+        }
+
+        // **With nothing after `name`, the column goes after it**, and the
+        // reader's `,` stays: `name, value [amount]` was shown `name[question]
+        // value [amount]`.
+        let marker = self.tokens[self.at - 1].span;
+        let nothing = match self.peek() {
+            Some(Tok::Comma) | None => true,
+            Some(Tok::Word(w)) => w == FLOW_WORD,
+            _ => false,
+        };
+        let fixed = format!("[question]{and_value}");
+        let (mended, caret) = if nothing {
+            let after = Span::new(marker.start + marker.len, 0);
+            (self.step_with(after, &format!(" {fixed}")), marker)
+        } else {
+            (self.step_mended(&fixed), self.peek_span())
+        };
         let why = format!(
             "`name` takes the column, in brackets, or the shape of the old names in quotes: `{}` or `\"{{question}}_{{year}}\"`",
             mended.unwrap_or_else(|| format!("{verb} ... name [question]"))
@@ -1055,18 +1217,12 @@ impl<'a> Parser<'a> {
                     let pieces = names.iter().map(|n| format!("{{{}}}", n.text)).collect::<Vec<_>>().join("_");
                     let pattern = format!("\"{pieces}\"");
                     let example = self.step_with(span, &pattern).unwrap_or_else(|| format!("name {pattern}"));
-                    let why = if verb == "widen" {
-                        "To make each new name from several columns, say how their values are put together"
-                    } else {
-                        "To split an old name into several, say what the old names look like"
-                    };
-                    return Err(Diagnostic::illegal(format!("`name` takes one column. {why}: `{example}`"), span));
+                    return Err(Diagnostic::illegal(format!("`name` takes one column. {several_why}: `{example}`"), span));
                 }
                 Ok(Pattern::single(names.into_iter().next().unwrap().text, span))
             }
             Some(Token { tok: Tok::Text(text), span }) => read_pattern(&text, span),
-            Some(Token { span, .. }) => Err(Diagnostic::illegal(why, span)),
-            None => Err(Diagnostic::illegal(why, self.peek_span())),
+            Some(_) | None => Err(Diagnostic::illegal(why, caret)),
         }
     }
 
@@ -1157,6 +1313,20 @@ impl<'a> Parser<'a> {
                 }
                 return Err(Diagnostic::illegal(
                     "a pipeline starts with the name of a table, then what happens to it: `sales then take 10`",
+                    span,
+                ));
+            }
+            // **The reader's steps, with a table before them** (round 13):
+            // `then then take 3` was shown a fixed `sales then take 10`. A
+            // `then` before another stands where the table goes, and one
+            // before a verb is the reader's first `then`.
+            Some(Token { tok: Tok::Word(w), span }) if w == FLOW_WORD => {
+                let with = if self.at_word(FLOW_WORD) { "sales" } else { "sales then" };
+                let end = span.start + span.len;
+                let written = format!("{}{with}{}", &self.source[..span.start], &self.source[end..]);
+                let written = written.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+                return Err(Diagnostic::illegal(
+                    format!("a pipeline starts with the name of a table, then what happens to it: `{written}`"),
                     span,
                 ));
             }
@@ -1888,9 +2058,18 @@ impl<'a> Parser<'a> {
                         named
                     }
                     // A word of the grammar is no table's name, and the
-                    // example keeps what the reader wrote after it.
-                    Some(Token { tok: Tok::Word(_), span }) => {
-                        let example = self.step_with(span, "products").unwrap_or_else(|| "join products by [id]".to_string());
+                    // example keeps what the reader wrote after it. **`then`
+                    // ends the step it stands in**, so the words the reader
+                    // meant for this one are the next step's: `join then by
+                    // [product]` was shown the fixed `join products by [id]`
+                    // (round 13).
+                    Some(Token { tok: Tok::Word(w), span }) => {
+                        let example = if w == FLOW_WORD {
+                            self.across_then(start, span, "products")
+                        } else {
+                            self.step_with(span, "products")
+                        };
+                        let example = example.unwrap_or_else(|| "join products by [id]".to_string());
                         return Err(Diagnostic::illegal(
                             format!("`join` needs the table to join to, by name: `{example}`"),
                             span,
@@ -1958,9 +2137,22 @@ impl<'a> Parser<'a> {
                             end = span;
                         }
                         Some(Token { tok, span }) => {
-                            let (choice, reach) = match &tok {
-                                Tok::Word(w) if w == FLOW_WORD => ("both".to_string(), marker),
-                                Tok::Word(w) if Unmatched::read(w).is_some() => (w.clone(), marker.to(span)),
+                            // **The reader's choice, wherever they put it, and
+                            // the caret over all of it** (round 13): `unmatched
+                            // (both)` was shown `unmatched "both"` under
+                            // `unmatched (`, which left `both)` behind, and
+                            // `unmatched none, both` left `, both`. One choice
+                            // goes there, so it is the first one written.
+                            self.at -= 1;
+                            let written = self.names_written();
+                            self.at += 1;
+                            let (choice, reach) = match (&tok, written) {
+                                (Tok::Word(w), _) if w == FLOW_WORD => ("both".to_string(), marker),
+                                (_, Some((names, reach))) => {
+                                    let choice = names.iter().find(|n| Unmatched::read(n).is_some()).cloned();
+                                    (choice.unwrap_or_else(|| "both".to_string()), marker.to(reach))
+                                }
+                                (Tok::Word(w), None) if Unmatched::read(w).is_some() => (w.clone(), marker.to(span)),
                                 _ => ("both".to_string(), marker.to(span)),
                             };
                             return Err(Diagnostic::illegal(
@@ -2124,6 +2316,46 @@ impl<'a> Parser<'a> {
                 return Err(Diagnostic::illegal(
                     format!("`in` needs a set of values in braces, and parentheses group the parts of a value: `in {{{}}}`", inside.trim()),
                     whole,
+                ));
+            }
+            // **The reader's own values, in braces** (round 13): `in
+            // "Central"` and `in Central` were shown the manual's `in {"West",
+            // "East"}`, which followed answered all seven rows of a question
+            // about Central, and `in Central, East` left `, East` behind. A
+            // word written bare is the reader's text, so it is quoted; a
+            // number stands as it was written.
+            let value_of = |t: Option<&Token>| -> Option<String> {
+                let t = t?;
+                match &t.tok {
+                    Tok::Word(w) if w != FLOW_WORD && !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => {
+                        Some(format!("\"{w}\""))
+                    }
+                    Tok::Text(_) | Tok::Whole(_) | Tok::Decimal(_) => {
+                        Some(self.source[t.span.start..t.span.start + t.span.len].to_string())
+                    }
+                    _ => None,
+                }
+            };
+            let mut values = Vec::new();
+            let mut last = marker;
+            let mut i = self.at;
+            while let Some(v) = value_of(self.tokens.get(i)) {
+                if matches!(self.tokens.get(i + 1).map(|t| &t.tok), Some(Tok::OpenParen)) {
+                    values.clear();
+                    break;
+                }
+                values.push(v);
+                last = self.tokens[i].span;
+                let comma = matches!(self.tokens.get(i + 1).map(|t| &t.tok), Some(Tok::Comma));
+                if !comma || value_of(self.tokens.get(i + 2)).is_none() {
+                    break;
+                }
+                i += 2;
+            }
+            if !values.is_empty() {
+                return Err(Diagnostic::illegal(
+                    format!("`in` needs a set of values in braces: `in {{{}}}`", values.join(", ")),
+                    marker.to(last),
                 ));
             }
             let reach = match self.peek() {
@@ -2884,9 +3116,10 @@ impl<'a> Parser<'a> {
             {
                 return Err(self.not_a_table(&name, at, span, open, SHAPE));
             }
-            Some(Token { tok: Tok::Word(name), span: at })
-                if name != FLOW_WORD && vocabulary::GRAMMAR_WORDS.contains(&name.as_str()) =>
-            {
+            // `then` too, with the reader's `by` kept: `matching(then, by
+            // [product])` was shown the fixed `matching(products, by [id])`
+            // (round 13).
+            Some(Token { tok: Tok::Word(name), span: at }) if vocabulary::GRAMMAR_WORDS.contains(&name.as_str()) => {
                 return Err(self.grammar_word_as_table(&name, at, span, open, SHAPE));
             }
             Some(Token { tok: Tok::Word(name), span }) if name != FLOW_WORD => {
@@ -2935,9 +3168,12 @@ impl<'a> Parser<'a> {
                 });
             }
             let keys = self.at;
+            // **The example is the clause the caret is under**, as `join`'s
+            // is: the whole call, `matching(products, by [id])`, put under a
+            // caret on `by 3` wrote `matching(products,` twice (round 13).
             by = match self.join_keys(
                 "`by` needs the columns that say which rows correspond, in brackets",
-                "`by` needs the columns that say which rows correspond, in brackets: `matching(products, by [id])`, or `by [customer_id] is [id]` where the two tables name it differently",
+                "`by` needs the columns that say which rows correspond, in brackets: `by [id]`, or `by [customer_id] is [id]` where the two tables name it differently",
             ) {
                 Ok(by) => by,
                 // **A comma after the keys and then no key is one argument

@@ -92,7 +92,9 @@ impl Backend for PySpark {
                             calls.push(format!("select({})", order.join(", ")));
                         }
                     }
-                    None => calls.push(format!("filter({})", expr(condition))),
+                    // A written truth is a column for Spark, where a bare
+                    // `True` is refused (round 13).
+                    None => calls.push(format!("filter({})", as_value_column(condition, Over::default()))),
                 },
 
                 Step::Pick { names, all_but, .. } => {
@@ -409,6 +411,10 @@ impl Backend for PySpark {
                             ));
                             format!("F.first({})", text(&held))
                         }
+                        // **A written value is the cell's value, in `F.lit`**
+                        // (round 13): `F.first(1)` and `F.first(True)` were
+                        // refused, and `F.first("x")` read a column called `x`.
+                        (None, _) if super::constant(value) => format!("F.first({})", as_value_column(value, Over::default())),
                         (None, _) => format!("F.first({})", column_text(value)),
                     };
                     let mut pivot = format!("pivot({on}");
@@ -1121,12 +1127,23 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
             args.get(2).map(as_column).unwrap_or_default()
         ),
         // Spark counts the pieces from 1, the same way the grammar does.
-        "split_text" => format!(
-            "F.split_part({}, {}, {})",
-            arg(0),
-            args.get(1).map(as_column).unwrap_or_default(),
-            args.get(2).map(as_column).unwrap_or_default()
-        ),
+        //
+        // **Past the last piece the answer is missing, as the query's is**
+        // (ruled 2026-11-10, round 13), where `split_part` answers empty text;
+        // the pieces are counted as the query counts them. A piece read from
+        // a column is a whole number however it is stored.
+        "split_text" => {
+            let x = arg(0);
+            let sep = args.get(1).map(as_column).unwrap_or_default();
+            let piece = match args.get(2) {
+                Some(e @ Expr::Whole { .. }) => as_column(e),
+                Some(e) => format!("F.floor({}).cast(\"int\")", expr(e)),
+                None => String::new(),
+            };
+            format!(
+                "F.when(({piece} != 0) & (F.abs({piece}) <= (F.length({x}) - F.length(F.replace({x}, {sep}, F.lit(\"\")))) / F.nullif(F.length({sep}), F.lit(0)) + 1), F.split_part({x}, {sep}, {piece}))"
+            )
+        }
         "between" => format!("{}.between({}, {})", arg(0), arg(1), arg(2)),
         "lower" => format!("F.lower({})", arg(0)),
         "upper" => format!("F.upper({})", arg(0)),

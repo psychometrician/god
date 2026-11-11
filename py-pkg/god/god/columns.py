@@ -402,9 +402,44 @@ def _value(value) -> str:
     if isinstance(value, numbers.Real):
         return _number(value)
 
+    data = data_named(value)
+    if data is not None:
+        raise GodError(f"god writes a value here, and this is {data}")
     raise GodError(
         f"god does not know how to write `{value!r}` in a pipeline"
     )
+
+
+def _column_of_data(value) -> bool:
+    """Whether this is one column of a table, held as its values: a pandas or
+    polars Series, a numpy array. Asked of the object, as `is_frame` asks."""
+    return (
+        hasattr(value, "dtype")
+        and hasattr(value, "__len__")
+        and not is_frame(value)
+        and not isinstance(value, (str, bytes))
+    )
+
+
+def data_named(value):
+    """What a value is, said without printing it, when it is data god never
+    writes: a whole table, or one column of one. `None` for anything else.
+
+    **`repr` of a table is the table**, so a message holding one arrived with
+    the rows in the middle of it: 53 lines of a notebook for a table of fifty
+    columns, and the fix named nowhere (round 13). A column is named by its own
+    name, which is what the sentence wants in its place.
+    """
+    if is_frame(value):
+        return "a whole table. A column of it is written `col.name`"
+    if _column_of_data(value):
+        name = getattr(value, "name", None)
+        if isinstance(name, str) and name.isidentifier():
+            return f"a column of a table, as its values. Name the column instead: `col.{name}`"
+        if isinstance(name, str) and name:
+            return f"a column of a table, as its values. Name the column instead: `col[{name!r}]`"
+        return "a column of a table, as its values. Name the column instead: `col.name`"
+    return None
 
 
 def _number(value) -> str:
@@ -483,6 +518,11 @@ def is_frame(table) -> bool:
     """
     if not hasattr(table, "columns"):
         return False
+    # **`col` answers every name, `columns` and `dtypes` among them**, so it
+    # looked like a table, and in a script that ran `from god import *` a
+    # misspelled table was offered "Did you mean `col`?" (round 13).
+    if isinstance(getattr(table, "columns", None), Expr):
+        return False
     return hasattr(table, "__len__") or hasattr(table, "dtypes")
 
 
@@ -515,11 +555,9 @@ def name_of(value, where: str) -> str:
     # message arrived with rows and columns in the middle of it and the reader
     # had to find the sentence around them. Every verb that takes columns could
     # produce it.
-    if is_frame(value):
-        raise GodError(
-            f"`{where}` names a column, and this is a whole table. "
-            f"A column of it is written `col.name`"
-        )
+    data = data_named(value)
+    if data is not None:
+        raise GodError(f"`{where}` names a column, and this is {data}")
     if isinstance(value, (list, tuple, set)):
         raise GodError(
             f"`{where}` takes its columns one at a time rather than in a list: "

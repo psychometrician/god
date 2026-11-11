@@ -806,6 +806,16 @@ impl Dialect {
                     // without a word. `PIVOT` ignores it and the `FILTER`s below
                     // never match it, so without this the row simply vanished.
                     // Ruled 2026-10-01, spec §4.5.5.
+                    //
+                    // **Each guard asks the whole table, so the rows' order
+                    // cannot choose the message** (round 13). Asked of each
+                    // row, the first `WHEN` a row met won, and R's scan and
+                    // pandas' handed DuckDB the rows in different orders: one
+                    // `widen` holding both a missing name and an unlisted one
+                    // was told one in R and the other in Python, and in Python
+                    // not always the same. Asked over every row, every row
+                    // holds the same answers, so the first guard that holds
+                    // anywhere is the one that speaks.
                     let unnamed: Vec<String> =
                         labelled.iter().map(|c| format!("{c} IS NULL")).collect();
                     let first = pattern.named_parts()[0].to_string();
@@ -817,7 +827,7 @@ impl Dialect {
                         format!("fill it with `then fill_missing [{first}] as ...` and add what fills it to `giving`")
                     };
                     guards.push(format!(
-                        "WHEN {} THEN {}({})",
+                        "WHEN bool_or({}) OVER () THEN {}({})",
                         unnamed.join(" OR "),
                         self.raise,
                         self.refusal(&format!("a row has no `{first}`, and a missing value cannot name a column, so widening would drop that row without saying so. Drop it first with `then drop_missing [{first}]`, or {fill}"))
@@ -828,7 +838,7 @@ impl Dialect {
                             .map(|m| format!("({})", belongs(&m.text)))
                             .collect();
                         guards.push(format!(
-                                "WHEN NOT ({}) THEN {}({})",
+                                "WHEN bool_or(NOT ({})) OVER () THEN {}({})",
                                 known.join(" OR "),
                                 self.raise,
                                 self.refusal("this holds a value that `giving` does not list, so widening would drop those rows without saying so. Add it to `giving`, or keep only the rows you meant first")
@@ -1833,11 +1843,48 @@ impl Dialect {
                     format!("CAST({} AS STRING)", arg(0))
                 }
             }
-            "to_date" => format!("CAST({} AS DATE)", arg(0)),
+            // **Text is read by one rule on every DuckDB.** `CAST(x AS DATE)`
+            // read `2026-01-06, 2026-01-07` as the sixth on DuckDB 1.5 and
+            // refused it on 2.0 (round 13), so one sentence answered in R and
+            // was refused in Python. Read as a timestamp first, it is refused
+            // on both, and on both it reads exactly the texts 2.0 reads as a
+            // date: a time of day after the date, a `T` before one, `/` for
+            // `-`, spaces round it. Measured on 1.5.5 and 2.0.0. A date
+            // handed to it is already one.
+            "to_date" => {
+                if args.first().is_some_and(super::holds_text) {
+                    format!("CAST(CAST(trim({}) AS TIMESTAMP) AS DATE)", arg(0))
+                } else {
+                    format!("CAST({} AS DATE)", arg(0))
+                }
+            }
             "trim" => format!("trim({})", arg(0)),
             "characters" => format!("length({})", arg(0)),
             "replace_text" => format!("replace({}, {}, {})", arg(0), arg(1), arg(2)),
-            "split_text" => format!("split_part({}, {}, {})", arg(0), arg(1), arg(2)),
+            // **Past the last piece there is no piece, so the answer is
+            // missing** (ruled 2026-11-10, round 13). `split_part` answers
+            // empty text there, on DuckDB and on Spark alike, where dplyr and
+            // pandas answer missing; a piece that is there and empty, the
+            // second of `a--b`, stays empty text. The pieces are counted the
+            // way `replace` finds the separator, which is literally, as
+            // `split_part` splits.
+            //
+            // **The piece is a whole number however the host stored it.**
+            // pandas holds a whole-number column with a hole as a fraction,
+            // and DuckDB will not index with one: the same sentence answered
+            // in R and was refused in Python. `floor`, for the reason
+            // `round_below` uses it.
+            "split_text" => {
+                let piece = match args.get(2) {
+                    Some(Expr::Whole { .. }) => arg(2),
+                    _ => format!("CAST(floor({}) AS INT)", arg(2)),
+                };
+                format!(
+                    "CASE WHEN {piece} <> 0 AND abs({piece}) <= (length({x}) - length(replace({x}, {sep}, ''))) / NULLIF(length({sep}), 0) + 1 THEN split_part({x}, {sep}, {piece}) END",
+                    x = arg(0),
+                    sep = arg(1)
+                )
+            }
             // The one here that is not a call. Both engines spell it as an operator
             // and both are inclusive at each end.
             "between" => format!("({} BETWEEN {} AND {})", arg(0), arg(1), arg(2)),

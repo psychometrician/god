@@ -52,6 +52,17 @@ pub(crate) fn holds_truth(e: &Expr) -> bool {
     holds(e, Type::Truth)
 }
 
+/// Whether a value holds text, read against the step being written: `to_date`
+/// reads text by a rule of its own, and a date it is handed is already one.
+pub(crate) fn holds_text(e: &Expr) -> bool {
+    holds(e, Type::Text)
+}
+
+/// Whether a value holds a date, with a time of day or without.
+pub(crate) fn holds_date(e: &Expr) -> bool {
+    holds(e, Type::Date) || holds(e, Type::Timestamp)
+}
+
 fn holds(e: &Expr, kind: Type) -> bool {
     ENTERING.with(|slot| {
         slot.borrow()

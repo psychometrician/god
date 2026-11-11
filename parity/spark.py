@@ -38,11 +38,10 @@ CORPUS = Path(__file__).parent / "corpus.god"
 FIXTURES = [Path(__file__).parent, Path(__file__).parent / "holes"]
 TABLES = ("sales", "products", "regions")
 
-# The one sentence in the corpus a dialect is *expected* to turn away, and the
-# reason. An entry here is a decision on file, not a known bug: it says the
+# The sentences in the corpus a dialect is *expected* to turn away, each with
+# the reason. An entry here is a decision on file, not a known bug: it says the
 # engine cannot express what the sentence means, and that saying so is right.
-# Nothing is in it today, because every `widen` in the corpus declares what it
-# makes.
+# Every one today is a `widen` that takes its new columns from the data.
 EXPECTED_REFUSALS: dict[str, str] = {
     # Spark's pivot is asked for its columns before it runs, and these take
     # theirs from the data, so the Spark dialect refuses them and says to

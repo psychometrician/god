@@ -73,7 +73,7 @@ def run(pipeline: str = _NO_PIPELINE, **tables):
         )
     try:
         sources = _resolve(pipeline, tables, _asked_from(), "run")
-        return _query(pipeline, tables, sources[0])
+        return _query(pipeline, tables, sources[0], reads=sources)
     except GodError as refusal:
         raise _surface(refusal) from None
 
@@ -252,8 +252,17 @@ def _check_language(as_) -> None:
 
 
 def _is_table(frame) -> bool:
-    """Whether this is something the grammar can describe and the engine read."""
-    return hasattr(frame, "columns") and not isinstance(frame, (str, bytes))
+    """Whether this is something the grammar can describe and the engine read.
+
+    **A module is not a table, though `god` has a `columns`** (round 13): in a
+    script that ran `import god`, `god.run("not then take 3")` was offered
+    "Did you mean `god`?", and `god then take 3` was read from the module and
+    raised `TypeError`. Asked as `is_frame` asks, a table can be measured or
+    describe its own types, which no module does.
+    """
+    from .columns import is_frame
+
+    return is_frame(frame) and not isinstance(frame, (str, bytes, type(sys)))
 
 
 def _scannable(frame):
@@ -323,13 +332,16 @@ def _whole_numbers_as_64_bit(frame):
     return frame
 
 
-def _query(pipeline: str, tables: dict, source: str):
+def _query(pipeline: str, tables: dict, source: str, reads=None):
     """Turn a pipeline into a query, run it, and hand back the rows.
 
     Shared by ``run`` and by the native verbs, which differ only in where the
     text came from: a string the caller wrote, or a sentence the verbs built. By
     the time either arrives here they are the same thing, and they had better be,
     because a second execution path is a second set of answers.
+
+    ``reads`` names the tables the pipeline reads, where the caller knows them:
+    only those are handed to the engine.
     """
     session = _spark_session(tables)
     if session is not None:
@@ -338,25 +350,60 @@ def _query(pipeline: str, tables: dict, source: str):
     sql = _call(_columns_args(tables, source), pipeline)
 
     connection = _connection()
-    for name, frame in tables.items():
-        connection.register(name, _scannable(frame))
+    registered = []
     try:
-        return connection.sql(sql).df()
-    except Exception as e:
-        # One refusal fires from inside the query rather than before it —
-        # `widen` on a name that appears twice — so it arrives as the driver's
-        # error with the grammar's words inside. It leaves here as a
-        # `GodError` like every other refusal: a caller gets one exception
-        # surface, not a tour of the drivers underneath.
-        raise GodError(_refusal_inside(str(e))) from None
+        # **Only the tables the pipeline reads are registered, and each one is
+        # unregistered from the moment it is** (round 13). A table DuckDB could
+        # not take raised outside the `try`, and the tables before it stayed
+        # on the connection until a later call named them; one passed and never
+        # read was enough. It is told in god's words, naming the table.
+        for name, frame in tables.items():
+            if reads is not None and name not in reads:
+                continue
+            try:
+                connection.register(name, _scannable(frame))
+            except Exception as e:
+                raise GodError(_unregistrable(name, frame, str(e))) from None
+            registered.append(name)
+        try:
+            return connection.sql(sql).df()
+        except Exception as e:
+            # One refusal fires from inside the query rather than before it —
+            # `widen` on a name that appears twice — so it arrives as the
+            # driver's error with the grammar's words inside. It leaves here as
+            # a `GodError` like every other refusal: a caller gets one
+            # exception surface, not a tour of the drivers underneath.
+            raise GodError(_refusal_inside(str(e))) from None
     finally:
         # A name in one pipeline must not be findable by the next. A connection
         # that quietly remembers is one where a typo resolves to last week's data.
-        for name in tables:
+        for name in registered:
             try:
                 connection.unregister(name)
             except Exception:
                 pass
+
+
+def _unregistrable(name: str, frame, said: str) -> str:
+    """Why DuckDB could not take a table, in the words R's twin uses.
+
+    Complex numbers are the column DuckDB has no kind for, and the one a reader
+    is likeliest to meet, so they are named; anything else is DuckDB's own first
+    line, after the table's name.
+    """
+    columns = list(getattr(frame, "columns", []))
+    complex_ = [c for c in columns if getattr(getattr(frame[c], "dtype", None), "kind", "") == "c"]
+    if complex_:
+        names = [f"`{c}`" for c in complex_]
+        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        one = len(names) == 1
+        return (
+            f"DuckDB could not take the table `{name}`: {'its column' if one else 'its columns'} "
+            f"{listed} {'holds' if one else 'hold'} complex numbers, which DuckDB has no kind for. "
+            f"Leave {'it' if one else 'them'} out of the table, or convert {'it' if one else 'them'} first"
+        )
+    line = said.strip().splitlines()[0] if said.strip() else said
+    return f"DuckDB could not take the table `{name}`, so nothing was run. DuckDB said: {line}"
 
 
 def _is_spark(frame) -> bool:

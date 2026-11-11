@@ -306,11 +306,22 @@ fn split_text_says_which_piece_it_wants() {
         "people",
         r#"people then add [second] as split_text(trim([raw]), " ", 2) then pick [second] then sort [second]"#,
     );
-    // **`bob` has no second word, and the answer is empty text rather than
-    // missing.** Both engines agree on that, checked rather than assumed, so it
-    // is asserted here: a reader deciding whether to test the result with
-    // `is missing` needs to know it never will be.
-    assert_eq!(rows, vec![vec![""], vec!["marie"]]);
+    // **`bob` has no second word, and the answer is missing** (ruled
+    // 2026-11-10, round 13). It was empty text, which `split_part` answers on
+    // both engines, where dplyr and pandas answer missing and polars refused
+    // to run; a reader asking `is missing` now finds the rows with no such
+    // piece. A missing value sorts last.
+    assert_eq!(rows, vec![vec!["marie"], vec!["missing"]]);
+
+    // A piece that is there and empty is still empty text: the second of
+    // `a--b` is the nothing between the two dashes.
+    let conn = messy();
+    let (_, rows) = run(
+        &conn,
+        "people",
+        r#"people then keep where [n] is 7 then add [second] as split_text("a--b", "-", 2), [third] as split_text("a--b", "-", 3), [fourth] as split_text("a--b", "-", 4) then pick [second, third, fourth]"#,
+    );
+    assert_eq!(rows, vec![vec!["", "b", "missing"]]);
 }
 
 #[test]
@@ -420,13 +431,23 @@ fn the_other_date_parts_read_what_they_say() {
 }
 
 #[test]
-fn a_date_part_refuses_a_number_and_names_the_conversion() {
+fn a_date_part_refuses_a_number_and_names_the_conversion_only_for_text() {
     let conn = diary();
+    // **A number holds no date, so `to_date` of it is no repair** (round 13):
+    // it is refused itself, and was offered here as the fix.
     let message = refusal(&conn, "diary", "diary then add [y] as year([x])");
+    assert!(message.contains("It holds no date to read"), "{message}");
+    assert!(!message.contains("to_date"), "a repair that is refused in turn: {message}");
+    let message = refusal(&conn, "diary", "diary then add [y] as year([on_])");
     assert!(
-        message.contains("`to_date([x])`"),
+        message.contains("`to_date([on_])`"),
         "the message does not name the conversion of the reader's column: {message}"
     );
+    // The conversions themselves, where nothing holds what they make.
+    let message = refusal(&conn, "diary", "diary then add [d] as to_date([x])");
+    assert!(message.contains("which holds no date"), "{message}");
+    let message = refusal(&conn, "diary", "diary then add [d] as to_date([on_]) then add [n] as to_number([d])");
+    assert!(message.contains("`year([d])`, `month([d])` or `day([d])`"), "{message}");
 }
 
 #[test]

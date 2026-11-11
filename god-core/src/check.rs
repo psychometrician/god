@@ -903,11 +903,73 @@ fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Di
     }
     let mut chosen = Vec::new();
     for (name, kind) in &schema.columns {
-        if holds_for(condition, name, *kind).map_err(|refusal| quoted_whole(condition, refusal))? {
-            chosen.push(name.clone());
+        match holds_for(condition, name, *kind) {
+            Ok(true) => chosen.push(name.clone()),
+            Ok(false) => {}
+            Err(refusal) => {
+                // **The example is asked before it is shown.** `pick where name
+                // starts 3` was shown `name starts "3"`, which pasted was
+                // refused for matching no column's name: a cause the checker
+                // could have found before writing the example (round 13). So
+                // the reader's words, read as the text the example would make
+                // them, are asked first, and a reading that picks nothing is
+                // told that, in the reading's own words.
+                if let Some(reading) = read_as_text(condition) {
+                    if matches!(columns_matching(&reading, schema), Ok(none) if none.is_empty()) {
+                        return Err(Diagnostic::illegal(
+                            format!(
+                                "no column's name matches `{}`, which is how this reads with its value in quotes. The table has: {}",
+                                written(&reading),
+                                list_columns(&schema.names())
+                            ),
+                            condition.span(),
+                        ));
+                    }
+                }
+                return Err(quoted_whole(condition, refusal));
+            }
         }
     }
     Ok(chosen)
+}
+
+/// A name test with the reader's unquoted value read as the text the
+/// refusal's example makes of it: `name starts 3` is `name starts "3"`, and
+/// `name is [region]` is `name is "region"`. `None` where nothing written
+/// changes, so asking the reading cannot come back here.
+fn read_as_text(condition: &Expr) -> Option<Expr> {
+    let as_text = |e: &Expr| -> Option<String> {
+        match e {
+            Expr::Whole { .. } | Expr::Decimal { .. } => Some(written(e)),
+            Expr::Column(c) => Some(c.text.clone()),
+            Expr::ColumnName { .. } => Some("name".to_string()),
+            Expr::ColumnKind { .. } => Some("kind".to_string()),
+            _ => None,
+        }
+    };
+    let quoted = |e: &Expr| as_text(e).map(|value| Box::new(Expr::Text { value, span: e.span() }));
+    match condition {
+        Expr::TextTest { op, left, value, span } if matches!(unfold(left.as_ref()).0, Expr::ColumnName { .. }) => {
+            Some(Expr::TextTest { op: *op, left: left.clone(), value: quoted(value)?, span: *span })
+        }
+        Expr::Compare { op, left, right, span } if matches!(unfold(left.as_ref()).0, Expr::ColumnName { .. }) => {
+            Some(Expr::Compare { op: *op, left: left.clone(), right: quoted(right)?, span: *span })
+        }
+        Expr::Logic { op, left, right, span } => {
+            let (l, r) = (read_as_text(left), read_as_text(right));
+            if l.is_none() && r.is_none() {
+                return None;
+            }
+            Some(Expr::Logic {
+                op: *op,
+                left: Box::new(l.unwrap_or_else(|| (**left).clone())),
+                right: Box::new(r.unwrap_or_else(|| (**right).clone())),
+                span: *span,
+            })
+        }
+        Expr::Not { inner, span } => Some(Expr::Not { inner: Box::new(read_as_text(inner)?), span: *span }),
+        _ => None,
+    }
 }
 
 /// **A question about each row, asked where the columns are chosen.**
@@ -1209,6 +1271,50 @@ fn converted(e: &Expr, how: &str) -> String {
         Expr::Whole { .. } | Expr::Decimal { .. } if how == "to_text" => format!("\"{}\"", written(e)),
         _ => format!("{how}({})", written(e)),
     }
+}
+
+/// The numbers a date does hold, each asked of the reader's own date, for a
+/// refusal that has just said it holds no number.
+fn date_parts(e: &Expr) -> String {
+    let d = written(e);
+    format!("Its parts are numbers: `year({d})`, `month({d})` or `day({d})`")
+}
+
+/// **A written `missing` that nothing gives a kind**, and where the reader
+/// would say which.
+///
+/// `add [a] as missing` came back a number in R and text in Python, and each
+/// printer picked another: a truth in dplyr, `Null` in polars, `void` in
+/// Spark (round 13). Where something beside it says what it is a hole in — a
+/// `when`'s other answers, `first_present`'s other values, the column
+/// `fill_missing` fills, the other side of `+` — it takes that kind, and every
+/// engine agrees. Standing for a whole value, or with every answer around it
+/// `missing` too, nothing does. The place given is the first `missing` such a
+/// value holds, which is where a conversion makes it one kind.
+fn kindless_missing(value: &Expr) -> Option<Span> {
+    let missing = |e: &Expr| matches!(e, Expr::Missing { .. });
+    let first = match value {
+        Expr::Missing { span } => return Some(*span),
+        Expr::When { arms, otherwise, .. }
+            if arms.iter().all(|(_, then)| missing(then)) && otherwise.as_deref().map_or(true, missing) =>
+        {
+            arms.first().map(|(_, then)| then)
+        }
+        Expr::Lookup { pairs, otherwise, .. } if pairs.iter().all(|(_, to)| missing(to)) && missing(otherwise) => {
+            pairs.first().map(|(_, to)| to)
+        }
+        Expr::Call { name, args, .. } if name == "first_present" && args.iter().all(missing) => args.first(),
+        _ => None,
+    };
+    first.map(|e| e.span())
+}
+
+/// The refusal for a value [`kindless_missing`] found.
+fn kindless_refusal(at: Span) -> Diagnostic {
+    Diagnostic::illegal(
+        "nothing here says what kind of column this `missing` is a hole in, and each language would choose its own. Say which: `to_number(missing)`, `to_text(missing)` or `to_date(missing)`",
+        at,
+    )
 }
 
 /// A column no table has, standing for one an example makes.
@@ -1596,6 +1702,16 @@ fn check_step(
                 return Err(refusal);
             }
             let kind = check_value(condition, schema)?;
+            // **A hole is never yes**, so `keep where missing` kept no row,
+            // and printed as polars' `.filter(None)` and Spark's `WHERE NULL`
+            // it would not run at all. What a reader writing it wants is the
+            // question about holes, which is asked of a column.
+            if kindless_missing(condition).is_some() {
+                return Err(Diagnostic::illegal(
+                    "a missing value is never yes, so this would keep no row. A question about holes is asked of a column: `[column] is missing`",
+                    condition.span(),
+                ));
+            }
 
             // Filtering on an aggregate is the one shape people reach for that
             // the grammar answers with a different sentence rather than a
@@ -1753,6 +1869,9 @@ fn check_step(
             let mut out = schema.clone();
             for Named { name, value } in values.iter() {
                 let kind = check_value(value, schema)?;
+                if let Some(at) = kindless_missing(value) {
+                    return Err(kindless_refusal(at));
+                }
                 // **A window is the second thing `by` changes**, and it was not
                 // always: this reported that `by` did nothing for a `rank`, which
                 // is wrong, because the group is what the rank restarts inside.
@@ -1906,9 +2025,21 @@ fn check_step(
                     steps.push(format!("then pick all_but [{}]", pieces.join(", ")));
                 }
                 if !only_there.is_empty() {
+                    // **Each added hole says the kind it is a hole in**, the
+                    // other table's: a lone `missing` has none, and is refused
+                    // for it (round 13). A truth has no conversion, so its
+                    // hole is the `when` no row matches.
                     let adds: Vec<String> = only_there
                         .iter()
-                        .map(|c| format!("[{}] as missing", crate::parse::piece(c)))
+                        .map(|c| {
+                            let hole = match right.get(c).unwrap_or(Type::Unknown) {
+                                Type::Number => "to_number(missing)",
+                                Type::Date | Type::Timestamp => "to_date(missing)",
+                                Type::Truth => "when(no, yes)",
+                                Type::Text | Type::Unknown => "to_text(missing)",
+                            };
+                            format!("[{}] as {hole}", crate::parse::piece(c))
+                        })
                         .collect();
                     steps.push(format!("then add {}", adds.join(", ")));
                 }
@@ -2401,6 +2532,9 @@ fn check_widen(
         }
     }
     let holds = check_value(value, schema)?;
+    if let Some(at) = kindless_missing(value) {
+        return Err(kindless_refusal(at));
+    }
     if value.windows() {
         // The widen is written out, with the place as its value. Where `by`
         // was left out it is written in: the place would otherwise leave the
@@ -3839,32 +3973,63 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 "lower" | "upper" => {
                     if !kinds[0].agrees_with(Type::Text) {
                         return Err(Diagnostic::illegal(
-                            format!("`{name}` changes the case of text, and this column is {}. Only text has a case", kinds[0].name()),
+                            // "this", not "this column": `upper(3)` was told
+                            // the `3` it wrote was a column (round 13).
+                            format!("`{name}` changes the case of text, and this is {}. Only text has a case", kinds[0].name()),
                             args[0].span(),
                         ));
                     }
                     Ok(Type::Text)
                 }
 
-                // **A conversion takes anything and says what it gives**, which
-                // is the whole point of writing one: the reason to convert is
-                // that what you have is not what you want.
-                "to_number" => Ok(Type::Number),
+                // **A conversion says what it gives, and takes anything that
+                // holds one.** The reason to convert is that what you have is
+                // not what you want. But a date holds no number and a number
+                // no date: DuckDB has no cast for either, and refused one only
+                // when a row reached it, so `to_date([revenue])` answered over
+                // a table with nothing to convert and was refused over one
+                // with something (round 13). Every library a reader would use
+                // reads them its own way, as days or as nanoseconds since
+                // 1970, so no answer here would mean one thing. The parts of a
+                // date are its numbers, and those have words.
+                "to_number" => {
+                    if matches!(kinds[0], Type::Date | Type::Timestamp) {
+                        return Err(Diagnostic::illegal(
+                            format!("`to_number` reads the number written in text, or 1 and 0 out of yes and no, and this is {}, which holds no number. {}", kinds[0].name(), date_parts(&args[0])),
+                            caret_of(&args[0]),
+                        ));
+                    }
+                    Ok(Type::Number)
+                }
 
                 // Both make a whole number out of a number, so both want one.
                 // Neither needs a note about which way it goes: the name says
                 // it, which is the whole reason they replaced `to_whole`.
                 "round_below" | "round_above" => {
                     if !kinds[0].agrees_with(Type::Number) {
+                        // `to_number` is the repair only where it answers.
+                        let then = if matches!(kinds[0], Type::Date | Type::Timestamp) {
+                            format!(", which holds no number. {}", date_parts(&args[0]))
+                        } else {
+                            ". Convert it first with `to_number`".to_string()
+                        };
                         return Err(Diagnostic::illegal(
-                            format!("`{name}` moves a number to a whole one, and this is {}. Convert it first with `to_number`", kinds[0].name()),
+                            format!("`{name}` moves a number to a whole one, and this is {}{then}", kinds[0].name()),
                             args[0].span(),
                         ));
                     }
                     Ok(Type::Number)
                 }
                 "to_text" => Ok(Type::Text),
-                "to_date" => Ok(Type::Date),
+                "to_date" => {
+                    if matches!(kinds[0], Type::Number | Type::Truth) {
+                        return Err(Diagnostic::illegal(
+                            format!("`to_date` reads a date written out in text, as in `\"2026-01-04\"`, and this is {}, which holds no date", kinds[0].name()),
+                            caret_of(&args[0]),
+                        ));
+                    }
+                    Ok(Type::Date)
+                }
 
                 // Text in, text out, and the refusal names the conversion,
                 // because "this is a number" is only half of what the reader
@@ -4040,8 +4205,15 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // arrived as text.
                 "year" | "month" | "day" | "weekday" => {
                     if !kinds[0].agrees_with(Type::Date) {
+                        // `to_date` is the repair only for text: of a number
+                        // or a truth it is refused, for holding no date.
+                        let then = if kinds[0] == Type::Text {
+                            format!("Convert it first: `{}`", converted(&args[0], "to_date"))
+                        } else {
+                            "It holds no date to read".to_string()
+                        };
                         return Err(Diagnostic::illegal(
-                            format!("`{name}` reads part of a date, and this is {}. Convert it first: `{}`", kinds[0].name(), converted(&args[0], "to_date")),
+                            format!("`{name}` reads part of a date, and this is {}. {then}", kinds[0].name()),
                             caret_of(&args[0]),
                         ));
                     }

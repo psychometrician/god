@@ -111,6 +111,34 @@ except GodError as refusal:
 
 :::
 
+`missing` written alone has the opposite trouble. It is a hole with no kind, so
+nothing says what kind of column it would make, and each language would choose
+its own. The sentence says which:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+patchy |> add(price = NA) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(patchy >> add(price = None))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+Where something beside it says the kind, `missing` takes that kind and needs
+nothing more: the column `fill_missing` fills, or the other answer of a `when`.
+
 ## Taking the first column that has a value
 
 `fill_missing` puts one value in every gap. When the value you want is in another

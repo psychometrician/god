@@ -1053,3 +1053,99 @@ sales                                   region:text  product:text  revenue:numbe
                                         -product  -revenue  -cost  -ordered_on
     fewer rows — one per group
 ---
+sales then add [second] as split_text(join_text([region], "-", [product]), "-", 2), [third] as split_text(join_text([region], "-", [product]), "-", 3) then pick [region, product, second, third]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [second] as split_text(join_text([region], "-", [product]), "-", 2), [third] as split_text(join_text([region], "-", [product]), "-", 3)
+│                                       region  product  revenue  cost  ordered_on  +second:text  +third:text
+└ pick [region, product, second, third]
+                                        region  product  second  third
+                                        -revenue  -cost  -ordered_on
+---
+sales then add [piece] as split_text(join_text([region], "-", [product]), "-", [cost] / 50) then pick [region, product, cost, piece]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [piece] as split_text(join_text([region], "-", [product]), "-", ([cost] / 50))
+│                                       region  product  revenue  cost  ordered_on  +piece:text
+└ pick [region, product, cost, piece]   region  product  cost  piece
+                                        -revenue  -ordered_on
+---
+sales then summarize [big] as total([revenue]) > 300, [n] as row_count() by [region, product]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [big] as (total([revenue]) > 300), [n] as row_count() by [region, product]
+                                        region  product  +big:truth  +n:number
+                                        -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then add [big] as [revenue] > 250 then add [said] as to_text([big]), [counted] as to_number([big]) then pick [revenue, big, said, counted]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [big] as ([revenue] > 250)        region  product  revenue  cost  ordered_on  +big:truth
+├ add [said] as to_text([big]), [counted] as to_number([big])
+│                                       region  product  revenue  cost  ordered_on  big  +said:text  +counted:number
+└ pick [revenue, big, said, counted]    revenue  big  said  counted
+                                        -region  -product  -cost  -ordered_on
+---
+sales then add [d] as to_date([ordered_on]) then summarize [hit] as round_below(average([revenue])) in {150, 383}, [first_day] as smallest([d]) in {to_date("2026-01-02")} by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [d] as to_date([ordered_on])      region  product  revenue  cost  ordered_on  +d:date
+└ summarize [hit] as (round_below(average([revenue])) in {150, 383}), [first_day] as (smallest([d]) in {to_date("2026-01-02")}) by [region]
+                                        region  +hit:truth  +first_day:truth
+                                        -product  -revenue  -cost  -ordered_on  -d
+    one row per group
+---
+sales then add [d] as to_date([ordered_on]) then add [e] as to_date([d]), [t] as to_date("2026-01-06 10:30:00") then keep where between([ordered_on], "2026-01-03", "2026-01-06") then sort [ordered_on] then pick [ordered_on, e, t]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [d] as to_date([ordered_on])      region  product  revenue  cost  ordered_on  +d:date
+├ add [e] as to_date([d]), [t] as to_date("2026-01-06 10:30:00")
+│                                       region  product  revenue  cost  ordered_on  d  +e:date  +t:date
+│
+╳ keep where between([ordered_on], "2026-01-03", "2026-01-06")
+                                   ^^^^^^^^^^^^
+    `between` compares one thing against two ends, so all three have to hold the same kind of thing. This one is text and an earlier one is a date
+---
+sales then add [r] as replace_text(join_text([region], "-", [product]), [region], "R") then pick [region, product, r]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [r] as replace_text(join_text([region], "-", [product]), [region], "R")
+│                                       region  product  revenue  cost  ordered_on  +r:text
+└ pick [region, product, r]             region  product  r
+                                        -revenue  -cost  -ordered_on
+---
+sales then keep where yes then drop_missing [product] then widen name [product], value yes by [ordered_on] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ keep where yes                        region  product  revenue  cost  ordered_on
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value yes by [ordered_on] giving [Widget, Gadget, Gizmo]
+                                        ordered_on  +Widget:truth  +Gadget:truth  +Gizmo:truth
+                                        -region  -product  -revenue  -cost
+    fewer rows — one per group
+---
+sales then drop_missing [product] then widen name [product], value unique_count([revenue] - [cost]) by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value unique_count(([revenue] - [cost])) by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:number  +Gadget:number  +Gizmo:number
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then drop_missing [product] then widen name [product], value round_below(standard_deviation([revenue])) by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value round_below(standard_deviation([revenue])) by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:number  +Gadget:number  +Gizmo:number
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then drop_missing [product] then widen name [product], value when(smallest([revenue] > 200), "high", otherwise "low") by [region] giving [Widget, Gadget, Gizmo]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [product]                region  product  revenue  cost  ordered_on
+└ widen name [product], value when(smallest(([revenue] > 200)), "high", otherwise "low") by [region] giving [Widget, Gadget, Gizmo]
+                                        region  +Widget:text  +Gadget:text  +Gizmo:text
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then add [nothing] as to_number(missing) then pick [region, nothing] then take 2
+sales                                  region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [nothing] as to_number(missing)  region  product  revenue  cost  ordered_on  +nothing:number
+├ pick [region, nothing]               region  nothing
+│                                      -product  -revenue  -cost  -ordered_on
+└ take 2                               region  nothing
+    at most 2 rows
+---

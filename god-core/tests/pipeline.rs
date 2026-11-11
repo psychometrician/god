@@ -1263,7 +1263,6 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
     // Where the reader wrote no text, the rule is said in words: a pattern in
     // the manual's columns picked a column the reader never named.
     for sentence in [
-        "sales then pick where name is name",
         r#"sales then pick where name is when([cost] > 1, "a", otherwise "b")"#,
         "sales then pick where name",
         "sales then pick where kind",
@@ -1273,7 +1272,16 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
         let r = refused(sentence);
         assert!(!r.message.contains("revenue") && !r.message.contains(r#""q""#), "{sentence}\n  {}", r.message);
     }
-    assert!(refused("sales then pick where name is name").message.ends_with(r#"`name is "name"`"#));
+    // **And the reading is asked before it is shown** (round 13): `name is
+    // name` read as `name is "name"` names no column of this table, which was
+    // the second refusal of a chain of two, so it is the first.
+    let r = refused("sales then pick where name is name");
+    assert!(r.message.starts_with(r#"no column's name matches `name is "name"`"#), "{}", r.message);
+    let r = refused("sales then pick where name starts 3");
+    assert!(r.message.starts_with(r#"no column's name matches `name starts "3"`"#), "{}", r.message);
+    // Where the reading does pick a column, the example is shown as before.
+    let r = refused("sales then pick where name starts 3 or name is [region]");
+    assert!(r.message.contains(r#"written in double quotes: `name starts "3"`"#), "{}", r.message);
 
     // A closed call that holds something it cannot read is never told it is
     // unclosed, whatever the function.
@@ -1658,4 +1666,128 @@ fn a_function_round_a_groups_answer_answers_where_arithmetic_round_one_does() {
     assert!(r.message.starts_with("`total` is already asking about a whole group"), "{}", r.message);
     let r = refused("sales then sort [revenue] then add [x] as running_total(average([cost]))");
     assert!(r.message.starts_with("`running_total` is already asking about a whole group"), "{}", r.message);
+}
+
+/// **What the thirteenth test round found, held where it was found.** Each
+/// refusal's example is the reader's own words, under a caret on what it
+/// replaces, and followed it answers; the query answers one way whatever the
+/// rows' order; and the printers write what their library runs.
+#[test]
+fn round_thirteen_examples_hold_the_readers_words_and_the_query_one_answer() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let refused = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    // The example put where the caret points, as a reader would paste it.
+    let followed = |sentence: &str| -> String {
+        let r = refused(sentence);
+        let span = r.span.expect("a caret");
+        let example = r.message.rsplit('`').nth(1).expect("an example").to_string();
+        format!("{}{example}{}", &sentence[..span.start], &sentence[span.start + span.len..])
+    };
+
+    // A list in parentheses after a marker is the reader's names, and the
+    // caret reaches its `)`.
+    let sentence = "sales then summarize [x] as total([revenue]) by (region, product)";
+    assert!(refused(sentence).message.ends_with("`by [region, product]`"));
+    let (columns, rows) = run(&conn, &followed(sentence));
+    assert_eq!(columns, ["region", "product", "x"]);
+    assert_eq!(rows.len(), 3, "by region and product, not by product alone");
+
+    // `in` holds the reader's values; `matching`'s `by` example is its clause.
+    assert!(refused(r#"sales then keep where [region] in "Central""#).message.ends_with(r#"`in {"Central"}`"#));
+    assert!(refused("sales then keep where [region] in West, East").message.ends_with(r#"`in {"West", "East"}`"#));
+    let (_, rows) = run(&conn, &followed("sales then keep where [region] in West, East"));
+    assert_eq!(rows.len(), 5);
+    let r = refused("sales then keep where matching(sales, by 3)");
+    assert!(r.message.contains("in brackets: `by [id]`,"), "{}", r.message);
+    let r = refused("sales then keep where matching(sales, by)");
+    let span = r.span.expect("a caret");
+    assert_eq!(&"sales then keep where matching(sales, by)"[span.start..span.start + span.len], "by", "the reader's `)` is theirs");
+
+    // `name` and `value` hold the reader's words.
+    let sentence = "sales then lengthen [revenue, cost] as name measure, value [amount]";
+    assert!(refused(sentence).message.ends_with("`lengthen [revenue, cost] as name [measure], value [amount]`"));
+    let sentence = "sales then lengthen [revenue, cost] as name [measure], value amount, other";
+    let r = refused(sentence);
+    assert!(r.message.contains("and 2 were written") && r.message.ends_with("value [amount]`"), "{}", r.message);
+    let sentence = "sales then lengthen [revenue, cost] as name (measure, label), value [amount]";
+    assert!(refused(sentence).message.ends_with(r#"`lengthen [revenue, cost] as name "{measure}_{label}", value [amount]`"#));
+    let sentence = "sales then lengthen [revenue, cost] as name, value [amount]";
+    assert!(refused(sentence).message.contains("`lengthen [revenue, cost] as name [question], value [amount]`"), "the reader's `,` stays");
+
+    // `then` where a table's name goes keeps the reader's other words.
+    let r = refused("sales then keep where matching(then, by [product])");
+    assert!(r.message.ends_with("`matching(products, by [product])`"), "{}", r.message);
+
+    // A conversion with nothing to convert is refused before a row is read,
+    // and a lone `missing` is told to say its kind.
+    assert!(refused("sales then add [d] as to_date([revenue])").message.contains("which holds no date"));
+    let r = refused("sales then add [a] as missing");
+    assert!(r.message.ends_with("`to_number(missing)`, `to_text(missing)` or `to_date(missing)`"), "{}", r.message);
+    let (_, rows) = run(&conn, "sales then add [a] as to_number(missing) then keep where [a] is missing then pick [a]");
+    assert_eq!(rows.len(), 5);
+    assert!(refused("sales then keep where missing").message.contains("`[column] is missing`"));
+
+    // **One `widen` that holds a missing name and an unlisted one is told the
+    // missing name, whichever row comes first** (round 13): the guards asked
+    // each row, and the first one a row met spoke.
+    for order in ["ASC", "DESC"] {
+        let conn = Connection::open_in_memory().expect("an in-memory database");
+        conn.execute_batch(&format!(
+            "CREATE TABLE holes AS SELECT * FROM (VALUES ('West', 'Gizmo', 1.0), ('West', NULL, 2.0), ('East', 'Widget', 3.0)) t(region, product, revenue) ORDER BY product {order} NULLS LAST;"
+        ))
+        .expect("the fixture table");
+        let schema = schema_of(&conn, "holes");
+        let query = compile("holes then widen name [product], value [revenue] by [region] giving [Widget]", &schema, "sql")
+            .unwrap_or_else(|d| panic!("{}", d.message))
+            .text;
+        let said = conn.prepare(&query).and_then(|mut s| s.query_map([], |_| Ok(())).map(|r| r.count())).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(said.contains("a row has no `product`"), "{order}: {said}");
+    }
+
+    // A piece read from a column a host holds as a fraction is a whole
+    // number, and past the last piece the answer is missing.
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch("CREATE TABLE t (s VARCHAR, i DOUBLE); INSERT INTO t VALUES ('a-b', 2.0), ('a-b', NULL), ('a-b', 3.0);")
+        .expect("the fixture table");
+    let (_, rows) = run_on(&conn, r#"t then add [p] as split_text([s], "-", [i]) then pick [p]"#, "t");
+    assert_eq!(rows, vec![vec!["b".to_string()], vec!["missing".to_string()], vec!["missing".to_string()]]);
+    // A date written out with something after it is read the same on every
+    // DuckDB: refused, where 1.5 read the date and 2.0 refused it.
+    conn.execute_batch("CREATE TABLE d (on_ VARCHAR); INSERT INTO d VALUES ('2026-01-06 10:30:00');").expect("the fixture table");
+    let (_, rows) = run_on(&conn, "d then add [day] as to_text(to_date([on_])) then pick [day]", "d");
+    assert_eq!(rows, vec![vec!["2026-01-06".to_string()]]);
+    conn.execute_batch("INSERT INTO d VALUES ('2026-01-06, 2026-01-07');").expect("one more row");
+    let schema = schema_of(&conn, "d");
+    let query = compile("d then add [day] as to_date([on_])", &schema, "sql").expect("it checks").text;
+    let said = conn.prepare(&query).and_then(|mut s| s.query_map([], |_| Ok(())).map(|r| r.count())).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(said.contains("2026-01-06, 2026-01-07"), "refused, for that text: {said}");
+
+    // What each printer writes where its library wants another kind of thing.
+    let wide = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+        ("ordered_on", Type::Text),
+        ("b", Type::Truth),
+        ("d", Type::Date),
+    ]);
+    let printed = |sentence: &str, backend: &str| {
+        compile(sentence, &wide, backend).unwrap_or_else(|d| panic!("{sentence}: {}", d.message)).text
+    };
+    let dplyr = printed("sales then summarize [a] as total([revenue]) > 200 by [product]", "dplyr");
+    assert!(dplyr.contains("((if (all(is.na(revenue))) revenue[NA_integer_] else sum(revenue, na.rm = TRUE)) > 200)"), "{dplyr}");
+    assert!(printed("sales then add [t] as to_text([b])", "dplyr").contains(r#"if_else(b, "true", "false")"#));
+    assert!(printed(r#"sales then add [t] as replace_text([product], [region], "/")"#, "dplyr").contains("stringr::str_replace_all(product, stringr::fixed(region), \"/\")"));
+    assert!(printed("sales then add [n] as to_number([b])", "pandas").contains(r#"d["b"].astype("Float64")"#));
+    assert!(printed("sales then add [t] as to_text([b])", "pandas").contains(r#".map({True: "true", False: "false"})"#));
+    assert!(printed("sales then keep where yes", "pandas").contains("pd.Series(True, index=d.index)"));
+    assert!(printed(r#"sales then keep where between([ordered_on], "2026-01-04", "Gizmo")"#, "polars").contains(r#"pl.lit("2026-01-04"), pl.lit("Gizmo")"#));
+    assert!(printed(r#"sales then add [p] as split_text([product], "-", 2)"#, "polars").contains("list.get(1, null_on_oob=True)"));
+    assert!(printed("sales then add [x] as to_date([d])", "polars").contains(r#"pl.col("d").cast(pl.Date)"#));
+    assert!(printed("sales then keep where yes", "pyspark").contains("filter(F.lit(True))"));
 }

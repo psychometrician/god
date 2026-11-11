@@ -578,6 +578,23 @@ fn text(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// A value an operator stands round, with a guard held in parentheses.
+///
+/// **R binds every operator after an `if … else` to its `else`** (round 13):
+/// `total([revenue]) > 200` printed as `if (…) … else sum(…) > 200` compared
+/// only where there was a total, so where a group had nothing the answer was
+/// the bare hole, a number where god answers a truth, and a `when`, a `not`
+/// or an `in` round it would not run. A function's argument ends at its `,`,
+/// so it needs none.
+fn operand(e: &Expr) -> String {
+    let written = expr(e);
+    if written.starts_with("if (") {
+        format!("({written})")
+    } else {
+        written
+    }
+}
+
 fn expr(e: &Expr) -> String {
     match e {
         Expr::Column(n) => name(&n.text),
@@ -595,7 +612,7 @@ fn expr(e: &Expr) -> String {
         Expr::Missing { .. } => "NA".to_string(),
 
         Expr::Arithmetic { op, left, right, .. } => {
-            format!("({} {} {})", expr(left), op, expr(right))
+            format!("({} {} {})", operand(left), op, operand(right))
         }
         Expr::Compare { op, left, right, .. } => {
             let symbol = match op {
@@ -606,16 +623,16 @@ fn expr(e: &Expr) -> String {
                 Compare::Greater => ">",
                 Compare::GreaterOrEqual => ">=",
             };
-            format!("({} {symbol} {})", expr(left), expr(right))
+            format!("({} {symbol} {})", operand(left), operand(right))
         }
         Expr::Logic { op, left, right, .. } => {
             let symbol = match op {
                 Logic::And => "&",
                 Logic::Or => "|",
             };
-            format!("({} {symbol} {})", expr(left), expr(right))
+            format!("({} {symbol} {})", operand(left), operand(right))
         }
-        Expr::Not { inner, .. } => format!("!{}", expr(inner)),
+        Expr::Not { inner, .. } => format!("!{}", operand(inner)),
         // **`%in%` answers FALSE for a missing value**, where every engine the
         // sentence runs on answers that it does not know: `NOT IN` keeps no
         // hole, and a membership kept as a value is missing there. So the hole
@@ -624,7 +641,7 @@ fn expr(e: &Expr) -> String {
             let values: Vec<String> = set.iter().map(expr).collect();
             let test = format!(
                 "if_else(is.na({0}), NA, {0} %in% c({1}))",
-                expr(left),
+                operand(left),
                 values.join(", ")
             );
             if *negated {
@@ -688,7 +705,7 @@ fn expr(e: &Expr) -> String {
         Expr::When { arms, otherwise, .. } => {
             let mut parts: Vec<String> = arms
                 .iter()
-                .map(|(test, value)| format!("{} ~ {}", expr(test), expr(value)))
+                .map(|(test, value)| format!("{} ~ {}", operand(test), operand(value)))
                 .collect();
             if let Some(fallback) = otherwise {
                 parts.push(format!(".default = {}", expr(fallback)));
@@ -866,6 +883,8 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // A bare `NA` is R's logical one, so a total over no rows came back a
         // column of truths where the query's is a number, and a date's
         // `smallest` would have been one too.
+        // `operand` holds the guard in parentheses wherever an operator
+        // stands round it.
         "total" => format!("if (all(is.na({0}))) {0}[NA_integer_] else sum({0}, na.rm = TRUE)", arg(0)),
         "average" => format!("mean({}, na.rm = TRUE)", arg(0)),
         "median" => format!("median({}, na.rm = TRUE)", arg(0)),
@@ -952,21 +971,46 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // shortest that reads back exactly.
         "to_text" if args.first().is_some_and(super::holds_number) => format!(
             "if_else({0} == floor({0}) & abs({0}) < 1e15, sprintf(\"%.0f\", {0}), as.character({0}))",
-            arg(0)
+            operand(&args[0])
         ),
+        // **A truth is written `true` or `false`, as the query writes it**:
+        // R's own `as.character` writes `TRUE` (round 13). `if_else` keeps a
+        // hole a hole.
+        "to_text" if args.first().is_some_and(super::holds_truth) => {
+            format!("if_else({}, \"true\", \"false\")", arg(0))
+        }
         "to_text" => format!("as.character({})", arg(0)),
         "to_date" => format!("as.Date({})", arg(0)),
         "trim" => format!("trimws({})", arg(0)),
         "characters" => format!("nchar({})", arg(0)),
         // `fixed = TRUE` because the grammar's word looks for text rather than a
         // pattern, and `gsub` would read it as a regular expression otherwise.
-        "replace_text" => format!("gsub({}, {}, {}, fixed = TRUE)", arg(1), arg(2), arg(0)),
+        //
+        // **A column where a written value usually stands is read row by
+        // row** (round 13): `gsub` takes one pattern and one replacement, so
+        // handed a column it used the first row's for every row, without a
+        // word. stringr's is vectorised over all three.
+        "replace_text" if matches!(args.get(1), Some(Expr::Text { .. })) && matches!(args.get(2), Some(Expr::Text { .. })) => {
+            format!("gsub({}, {}, {}, fixed = TRUE)", arg(1), arg(2), arg(0))
+        }
+        "replace_text" => format!("stringr::str_replace_all({}, stringr::fixed({}), {})", arg(0), arg(1), arg(2)),
         // stringr rather than base, because base R's answer is a list you then
         // have to index, and this backend exists to be recognized rather than to
         // be minimal.
-        "split_text" => {
+        //
+        // **A piece read from a column is asked row by row** (round 13):
+        // `str_split_i` takes one piece for every row and refused a column of
+        // them. A hole for a piece is a hole for the answer, as in the query,
+        // and so is piece 0; the piece is floored, as the query floors it.
+        "split_text" if matches!(args.get(2), Some(Expr::Whole { .. })) => {
             format!("stringr::str_split_i({}, stringr::fixed({}), {})", arg(0), arg(1), arg(2))
         }
+        "split_text" => format!(
+            "vapply(seq_along({x}), function(k) {{ i <- floor(rep_len({i}, length({x}))[k]); if (is.na(i) || i == 0) NA_character_ else stringr::str_split_i({x}[k], stringr::fixed(rep_len({sep}, length({x}))[k]), i) }}, character(1))",
+            x = arg(0),
+            sep = arg(1),
+            i = arg(2)
+        ),
         "between" => format!("between({}, {}, {})", arg(0), arg(1), arg(2)),
         "lower" => format!("tolower({})", arg(0)),
         "upper" => format!("toupper({})", arg(0)),

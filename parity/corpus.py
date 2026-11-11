@@ -304,3 +304,27 @@ sales >> summarize(x = round_below(average(col.cost)), n = to_text(row_count()))
 sales >> drop_missing(col.product) >> widen(name = col.product, value = round_below(average(col.cost)), by = col.region)
 ---
 sales >> drop_missing(col.product) >> widen(name = col.product, value = total(col.revenue) / row_count(), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> add(second = split_text(join_text(col.region, "-", col.product), "-", 2), third = split_text(join_text(col.region, "-", col.product), "-", 3)) >> pick(col.region, col.product, col.second, col.third)
+---
+sales >> add(piece = split_text(join_text(col.region, "-", col.product), "-", col.cost / 50)) >> pick(col.region, col.product, col.cost, col.piece)
+---
+sales >> summarize(big = total(col.revenue) > 300, n = row_count(), by = [col.region, col.product])
+---
+sales >> add(big = col.revenue > 250) >> add(said = to_text(col.big), counted = to_number(col.big)) >> pick(col.revenue, col.big, col.said, col.counted)
+---
+sales >> add(d = to_date(col.ordered_on)) >> summarize(hit = round_below(average(col.revenue)).is_in([150, 383]), first_day = smallest(col.d).is_in([to_date("2026-01-02")]), by = col.region)
+---
+sales >> add(d = to_date(col.ordered_on)) >> add(e = to_date(col.d), t = to_date("2026-01-06 10:30:00")) >> keep(between(col.ordered_on, "2026-01-03", "2026-01-06")) >> sort(col.ordered_on) >> pick(col.ordered_on, col.e, col.t)
+---
+sales >> add(r = replace_text(join_text(col.region, "-", col.product), col.region, "R")) >> pick(col.region, col.product, col.r)
+---
+sales >> keep(True) >> drop_missing(col.product) >> widen(name = col.product, value = True, by = col.ordered_on, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = unique_count(col.revenue - col.cost), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = round_below(standard_deviation(col.revenue)), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = when(smallest(col.revenue > 200), "high", otherwise = "low"), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> add(nothing = to_number(None)) >> pick(col.region, col.nothing) >> take(2)

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import inspect
 
-from .columns import Expr, GodError, is_frame as _is_frame, name_of, piece, _value
+from .columns import Expr, GodError, data_named, is_frame as _is_frame, name_of, piece, _value
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -296,6 +296,10 @@ def keep(condition):
     0   West      100
     1   West      150
     """
+    # **A written truth is a condition, as R's `keep(TRUE)` is** (round 13):
+    # `keep where yes` is a sentence, and refused here it answered in R alone.
+    if isinstance(condition, bool):
+        return _Verb("keep", lambda: f"keep where {_value(condition)}")
     if not isinstance(condition, Expr):
         raise GodError(
             "`keep` takes a question about a row, like col.region == \"West\""
@@ -1420,6 +1424,13 @@ def _column_or_word(column, verb: str) -> str:
         return column._text
     if isinstance(column, Expr):
         return f"[{name_of(column, verb)}]"
+    # **Data and lists are told what the function takes**, as they were before
+    # plain values became values: sent on as values, a whole table was printed
+    # into the message and the fix was named nowhere (round 13).
+    if data_named(column) is not None:
+        return f"[{name_of(column, verb)}]"
+    if isinstance(column, (list, tuple, set)):
+        raise GodError(f"`{verb}` takes one value, and this is a list. A column is written `col.name`")
     # **A plain value is a value, as it is in R and in every other function
     # here**: `upper("x")` was read as a column called `x` in Python and as the
     # text "x" in R, so the one sentence was refused in one language and

@@ -113,6 +113,32 @@ stops with an error, another hands back a missing value. It is one of the few
 places where the answer depends on where the pipeline ran, and the honest
 sentence is exactly that one.
 
+Some conversions have nothing to read at all, and those are refused before a
+row is read. A number holds no date, and a date holds no number: one library
+counts the days since 1970 and another the nanoseconds, so no answer would mean
+one thing. The refusal names the numbers a date does hold:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> add(day = to_date(date)) |> add(n = to_number(day)) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> add(day = to_date(col.date)) >> add(n = to_number(col.day)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
 ## Between two ends
 
 `between` is not a conversion, and it is here because it is the other word you

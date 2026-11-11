@@ -55,7 +55,44 @@ messy |>
 `split_text` says which piece it wants, counting from 1, because every value in
 the grammar is one value. A value with no separator is all one piece, so asking
 `bob` for piece 1 gives back `bob`. Asking it for piece 2 finds no such piece,
-and the answer is empty text rather than missing.
+and the answer is missing:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  messy
+    then add [name] as trim([raw])
+    then add [second] as split_text([name], " ", 2)
+    then pick [name, second]
+')
+```
+
+### R
+
+```{r}
+messy |>
+  add(name = trim(raw)) |>
+  add(second = split_text(name, " ", 2)) |>
+  pick(name, second)
+```
+
+### Python
+
+```{python}
+(messy
+ >> add(name = trim(col.raw))
+ >> add(second = split_text(col.name, " ", 2))
+ >> pick(col.name, col.second))
+```
+
+:::
+
+A piece that is there and empty is a different answer. The second piece of
+`a--b` is the nothing between the two dashes, so it is empty text, and `is
+missing` tells the two apart.
 
 `replace_text` looks for the text itself, not for a pattern, so no character
 in it has a special meaning. `characters` counts characters; it is not called

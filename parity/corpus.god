@@ -256,3 +256,27 @@ sales then summarize [x] as round_below(average([cost])), [n] as to_text(row_cou
 sales then drop_missing [product] then widen name [product], value round_below(average([cost])) by [region]
 ---
 sales then drop_missing [product] then widen name [product], value total([revenue]) / row_count() by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then add [second] as split_text(join_text([region], "-", [product]), "-", 2), [third] as split_text(join_text([region], "-", [product]), "-", 3) then pick [region, product, second, third]
+---
+sales then add [piece] as split_text(join_text([region], "-", [product]), "-", [cost] / 50) then pick [region, product, cost, piece]
+---
+sales then summarize [big] as total([revenue]) > 300, [n] as row_count() by [region, product]
+---
+sales then add [big] as [revenue] > 250 then add [said] as to_text([big]), [counted] as to_number([big]) then pick [revenue, big, said, counted]
+---
+sales then add [d] as to_date([ordered_on]) then summarize [hit] as round_below(average([revenue])) in {150, 383}, [first_day] as smallest([d]) in {to_date("2026-01-02")} by [region]
+---
+sales then add [d] as to_date([ordered_on]) then add [e] as to_date([d]), [t] as to_date("2026-01-06 10:30:00") then keep where between([ordered_on], "2026-01-03", "2026-01-06") then sort [ordered_on] then pick [ordered_on, e, t]
+---
+sales then add [r] as replace_text(join_text([region], "-", [product]), [region], "R") then pick [region, product, r]
+---
+sales then keep where yes then drop_missing [product] then widen name [product], value yes by [ordered_on] giving [Widget, Gadget, Gizmo]
+---
+sales then drop_missing [product] then widen name [product], value unique_count([revenue] - [cost]) by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then drop_missing [product] then widen name [product], value round_below(standard_deviation([revenue])) by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then drop_missing [product] then widen name [product], value when(smallest([revenue] > 200), "high", otherwise "low") by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then add [nothing] as to_number(missing) then pick [region, nothing] then take 2

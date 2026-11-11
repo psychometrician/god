@@ -271,7 +271,7 @@ check_error("a quantifier under ! is pointed at the other quantifier",
             "Say it the other way round, with `every` and the test turned")
 check_error("a name test's number stays a number, for the engine to refuse",
             collect(sales |> pick(where(startsWith(name, 3)))),
-            "this compares a name against text")
+            "no column's name matches `name starts \"3\"`")
 
 cat("\na misspelled argument is refused by its own name\n")
 check_error("sort names the word, not the value it was given",
@@ -955,8 +955,10 @@ check("year and month read what they say", c(dated$y[1], dated$m[1]), c(2026, 1)
 # plainly, the two engines disagree about this Friday and neither complains.
 check("weekday counts Monday as 1", dated$wd, c(5, 1, 2))
 
-check_error("a date part refuses a number and names the conversion",
-            collect(diary |> add(y = year(x))), "`to_date([x])`")
+check_error("a date part refuses a number, which holds no date",
+            collect(diary |> add(y = year(x))), "It holds no date to read")
+check_error("and names the conversion of text",
+            collect(diary |> add(y = year(on_))), "`to_date([on_])`")
 
 running <- collect(diary |> sort(on_) |> add(so_far = running_total(x)))
 check("the running total adds up as it goes", running$so_far, c(10, 30, 60))
@@ -1154,6 +1156,36 @@ check("and in an add, every row its group's",
 check_error("a column read from one row beside a group's answer is told to be wrapped",
             run("priced then summarize [x] as total([cost]) + [cost] by [region]", priced = priced),
             "`total([cost])`, `average([cost])` or `first([cost])`")
+
+# A table DuckDB cannot take leaves nothing behind it, and is named in god's
+# words: the tables before it stayed registered, and every later run naming
+# them was refused "already exists" until R restarted (round 13).
+odd <- data.frame(region = c("West", "East"), z = complex(real = 1:2, imaginary = 0))
+check_error("a table DuckDB cannot take is named, in god's words",
+            run("priced then join odd by [region]", priced = priced, odd = odd),
+            "DuckDB could not take the table `odd`: its column `z` holds complex numbers")
+check("and the next run naming the tables before it answers",
+      nrow(run("priced then take 1", priced = priced)), 1L)
+check("a table passed and never read is not handed to DuckDB",
+      nrow(suppressWarnings(run("priced then take 1", priced = priced, odd = odd))), 1L)
+# The one warning god keeps from its reader, DuckDB 2.0's R client miscounting
+# the rows of a `widen` with no `giving`: that call's, in R's own words.
+miscounted <- function(call) god:::god_rows_miscounted(
+  simpleWarning(gettext("NAs introduced by coercion", domain = "R"), call = call))
+check("DuckDB 2.0's miscounted rows are the one warning muffled",
+      c(miscounted(quote(duckdb_post_execute(res, out))), miscounted(quote(as.numeric(x)))),
+      c(TRUE, FALSE))
+# A conversion with nothing to convert, and a hole with no kind, are refused
+# before any row is read (both ruled 2026-11-10).
+check_error("a number holds no date",
+            collect(priced |> add(d = to_date(cost))), "which holds no date")
+check_error("a missing value alone is told to say its kind",
+            collect(priced |> add(a = NA)), "`to_number(missing)`")
+check("and said, it answers",
+      is.na(collect(priced |> add(a = to_number(NA)))$a), rep(TRUE, 3))
+check_error("a list in parentheses after by is the reader's names",
+            run("priced then summarize [n] as row_count() by (region, cost)", priced = priced),
+            "`by [region, cost]`")
 
 cat("\nthe rows at the far end\n")
 

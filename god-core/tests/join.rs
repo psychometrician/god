@@ -383,7 +383,7 @@ fn add_rows_needs_both_tables_to_have_the_same_columns() {
     let message = refusal("sales then add_rows products");
     assert!(message.contains("the same columns"), "{message}");
     assert!(
-        message.contains("`then pick all_but [revenue] then add [name] as missing then add_rows products`"),
+        message.contains("`then pick all_but [revenue] then add [name] as to_text(missing) then add_rows products`"),
         "the message says what to do: {message}"
     );
 }
@@ -1035,7 +1035,7 @@ fn add_rows_of_other_columns_is_told_the_fix_on_this_side() {
     let conn = tables();
     for (text, fix) in [
         (r#"sales then add [note] as "x""#, "then pick all_but [note]"),
-        ("sales then pick [id]", "then add [revenue] as missing"),
+        ("sales then pick [id]", "then add [revenue] as to_number(missing)"),
     ] {
         let message = refusal(&format!("{text} then add_rows more_sales"));
         assert!(message.contains(&format!("`{fix} then add_rows more_sales`")), "{message}");

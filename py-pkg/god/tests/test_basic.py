@@ -1029,8 +1029,10 @@ check("year and month read what they say",
 # Monday is 1, and it is the grammar's numbering rather than the engine's.
 check("weekday counts Monday as 1", [int(n) for n in dated["wd"]], [5, 1, 2])
 
-check_error("a date part refuses a number and names the conversion",
-            lambda: collect(diary >> add(y = year(col.x))), "`to_date([x])`")
+check_error("a date part refuses a number, which holds no date",
+            lambda: collect(diary >> add(y = year(col.x))), "It holds no date to read")
+check_error("and names the conversion of text",
+            lambda: collect(diary >> add(y = year(col.on_))), "`to_date([on_])`")
 
 running = collect(diary >> sort(col.on_) >> add(so_far = running_total(col.x)))
 check("the running total adds up as it goes",
@@ -1225,6 +1227,42 @@ check("and in an add, every row its group's",
 check_error("a column read from one row beside a group's answer is told to be wrapped",
             lambda: god.run("priced then summarize [x] as total([cost]) + [cost] by [region]", priced=priced),
             "`total([cost])`, `average([cost])` or `first([cost])`")
+
+# A table DuckDB cannot take leaves nothing behind it, and is named in god's
+# words: it raised DuckDB's own exception, and its view stayed on the
+# connection until a later call named it (round 13).
+odd = pd.DataFrame({"region": ["West", "East"], "z": [1 + 0j, 2 + 0j]})
+check_error("a table DuckDB cannot take is named, in god's words",
+            lambda: god.run("priced then join odd by [region]", priced=priced, odd=odd),
+            "DuckDB could not take the table `odd`: its column `z` holds complex numbers")
+check("and the next run answers",
+      len(god.run("priced then take 1", priced=priced)), 1)
+# A whole table, or a column of one, is named in a message, never printed in it.
+check_error("a whole table handed to upper is told the column it takes",
+            lambda: collect(priced >> add(x = god.upper(priced))),
+            "`upper` names a column, and this is a whole table. A column of it is written `col.name`")
+check_error("a column of a table, as its values, is told its own name",
+            lambda: collect(priced >> add(x = god.lower(priced["region"]))),
+            "Name the column instead: `col.region`")
+check_error("a whole table where a value goes is named, not printed",
+            lambda: collect(priced >> add(x = priced)),
+            "god writes a value here, and this is a whole table")
+# Neither the module nor `col` is a table, though each has a `columns`.
+check_error("the god module is not taken for a table",
+            lambda: god.run("god then take 3"), "the `god` nearest it is not a table")
+check_error("nor is col",
+            lambda: god.run("col then take 3"), "the `col` nearest it is not a table")
+# A conversion with nothing to convert, and a hole with no kind, are refused
+# before any row is read (both ruled 2026-11-10).
+check_error("a number holds no date",
+            lambda: collect(priced >> add(d = god.to_date(col.cost))), "which holds no date")
+check_error("a missing value alone is told to say its kind",
+            lambda: collect(priced >> add(a = None)), "`to_number(missing)`")
+check("and said, it answers",
+      [bool(v) for v in collect(priced >> add(a = god.to_number(None)))["a"].isna()], [True, True, True])
+check_error("a list in parentheses after by is the reader's names",
+            lambda: god.run("priced then summarize [n] as row_count() by (region, cost)", priced=priced),
+            "`by [region, cost]`")
 
 print("\nthe rows at the far end")
 
