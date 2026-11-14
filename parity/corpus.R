@@ -321,3 +321,13 @@ sales |> drop_missing(product) |> widen(name = product, value = round_below(stan
 sales |> drop_missing(product) |> widen(name = product, value = when(smallest(revenue > 200), "high", otherwise = "low"), by = region, giving = c(Widget, Gadget, Gizmo))
 ---
 sales |> add(nothing = to_number(NA)) |> pick(region, nothing) |> take(2)
+---
+sales |> sort(ordered_on) |> add(b = revenue > 150) |> drop_missing(product) |> add(a = !first(b), by = c(region, product)) |> sort(region, product, ordered_on) |> pick(region, product, b, a)
+---
+sales |> add(r = replace_text(product, "-", region)) |> pick(region, product, r)
+---
+sales |> summarize(s = round_below(standard_deviation(revenue)), t = to_text(round_below(standard_deviation(revenue))), by = c(region, product))
+---
+sales |> keep(join_text("Widget", "-") == "Widget-") |> take(2)
+---
+sales |> fill_missing(cost = -1) |> pick(region, cost)

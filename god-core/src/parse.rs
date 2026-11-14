@@ -581,7 +581,17 @@ impl<'a> Parser<'a> {
             Some(Tok::Word(w)) if w != FLOW_WORD && !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()));
         let (before, rest_from) = (&self.source[whole.start..at.start], next.map_or(end, |t| t.span.start));
         let rest = &self.source[rest_from..end];
-        let mended = if word == "by" {
+        // **`then (products)` is the table once** (round 14): its `(products)`
+        // was kept as what followed, and the example read
+        // `matching(products(products), …)`. **A `by` standing alone where the
+        // table goes is the reader's stray**, and kept it gave `matching(
+        // products, by, by [product])`, a chain of three.
+        let parenthesized = if word == FLOW_WORD { self.then_parenthesized() } else { None };
+        let mended = if let Some((table, parens)) = parenthesized {
+            format!("{before}{table}{}", &self.source[parens.start + parens.len..end])
+        } else if word == "by" && matches!(next.map(|t| &t.tok), Some(Tok::Comma)) {
+            format!("{before}products{rest}")
+        } else if word == "by" {
             format!("{before}products, {}", &self.source[at.start..end])
         } else if theirs {
             format!("{before}{rest}")
@@ -676,6 +686,21 @@ impl<'a> Parser<'a> {
             &self.source[from.start..at.start],
             &self.source[at.start + at.len..end.start + end.len]
         ))
+    }
+
+    /// A table's name in parentheses at the parser, `(products)`: the name,
+    /// and the span from the `(` to the `)`. For a `then` written before one
+    /// where a table goes, whose example is that table, once (round 14).
+    fn then_parenthesized(&self) -> Option<(String, Span)> {
+        let (open, word, close) = (self.tokens.get(self.at)?, self.tokens.get(self.at + 1)?, self.tokens.get(self.at + 2)?);
+        match (&open.tok, &word.tok, &close.tok) {
+            (Tok::OpenParen, Tok::Word(w), Tok::CloseParen)
+                if w != FLOW_WORD && !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) =>
+            {
+                Some((w.clone(), open.span.to(close.span)))
+            }
+            _ => None,
+        }
     }
 
     /// The same with several parts replaced, given in the order they stand.
@@ -1321,8 +1346,12 @@ impl<'a> Parser<'a> {
             // `then` before another stands where the table goes, and one
             // before a verb is the reader's first `then`.
             Some(Token { tok: Tok::Word(w), span }) if w == FLOW_WORD => {
-                let with = if self.at_word(FLOW_WORD) { "sales" } else { "sales then" };
-                let end = span.start + span.len;
+                // A table in parentheses after it is the one the reader meant.
+                let (with, end) = match self.then_parenthesized() {
+                    Some((table, parens)) => (table, parens.start + parens.len),
+                    None if self.at_word(FLOW_WORD) => ("sales".to_string(), span.start + span.len),
+                    None => ("sales then".to_string(), span.start + span.len),
+                };
                 let written = format!("{}{with}{}", &self.source[..span.start], &self.source[end..]);
                 let written = written.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
                 return Err(Diagnostic::illegal(
@@ -2028,6 +2057,19 @@ impl<'a> Parser<'a> {
                 // head where a table is named, and it is spelled the same way
                 // there so that reading one teaches the other.
                 let (other, other_span) = match self.next() {
+                    // **`then (products)` keeps the reader's `by`** (round
+                    // 14): it was read as a table in parentheses, whose
+                    // example held none of the step's other words.
+                    Some(Token { tok: Tok::Word(w), span }) if w == FLOW_WORD && self.then_parenthesized().is_some() => {
+                        let (table, parens) = self.then_parenthesized().expect("asked just above");
+                        let example = self
+                            .across_then(start, span.to(parens), &table)
+                            .unwrap_or_else(|| "join products by [id]".to_string());
+                        return Err(Diagnostic::illegal(
+                            format!("`join` needs the table to join to, by name: `{example}`"),
+                            span.to(parens),
+                        ));
+                    }
                     Some(Token { tok: Tok::Word(_), span }) if matches!(self.peek(), Some(Tok::OpenParen)) => {
                         let (whole, _, step) = self.table_in_parentheses(span, "products");
                         return Err(Diagnostic::illegal(
@@ -3289,12 +3331,18 @@ fn read_pattern(text: &str, span: Span) -> Result<Pattern, Diagnostic> {
     literals.push(literal);
 
     if parts.is_empty() {
-        return Err(Diagnostic::illegal(
-            format!(
-                "`\"{text}\"` has no pieces in braces, so it names nothing and every column would get the same name. Say what varies: `\"{{question}}_{{year}}\"`"
-            ),
-            span,
-        ));
+        // **A plain name in quotes is the reader's column** (round 14):
+        // `name "measure"` was shown the manual's `"{question}_{year}"`,
+        // which holds none of what they wrote. A name with no braces is
+        // offered in brackets, which is how one column is named.
+        let plain = !text.is_empty() && !text.contains(['{', '}', '"']);
+        let example = if plain { format!("[{}]", piece(text)) } else { "\"{question}_{year}\"".to_string() };
+        let said = if plain {
+            format!("`\"{text}\"` has no pieces in braces, so it names nothing and every column would get the same name. One column is named in brackets: `{example}`")
+        } else {
+            format!("`\"{text}\"` has no pieces in braces, so it names nothing and every column would get the same name. Say what varies: `{example}`")
+        };
+        return Err(Diagnostic::illegal(said, span));
     }
 
     // **Two pieces with nothing between them cannot be told apart**, and the

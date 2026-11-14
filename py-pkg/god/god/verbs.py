@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import inspect
 
-from .columns import Expr, GodError, data_named, is_frame as _is_frame, name_of, piece, _value
+from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -468,10 +468,11 @@ def sort(*keys, missing="last"):
     """
     if not keys:
         raise GodError("`sort` needs at least one column to order by")
-    if missing not in ("last", "first"):
+    # Asked as text first: `in` of a table asked pandas for its truth (round 14).
+    if not isinstance(missing, str) or missing not in ("last", "first"):
         raise GodError(
             '`sort(missing=)` takes "last" or "first", saying where the rows '
-            "with no value go"
+            f"with no value go, and this is {handed(missing)}"
         )
 
     written = []
@@ -510,7 +511,9 @@ def take(n, *, by=None, ties=False):
     1   East      120
     """
     if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, int):
-        raise GodError("`take` needs a whole number of rows: take(10)")
+        raise GodError(f"`take` needs a whole number of rows: take(10), and this is {handed(n)}")
+    if not isinstance(ties, bool):
+        raise GodError(f"`take(ties=)` takes True or False, and this is {handed(ties)}")
     grouping = _grouping(by)
     tied = " with ties" if ties else ""
     return _Verb("take", lambda: f"take {n}{grouping}{tied}")
@@ -536,7 +539,9 @@ def take_last(n, *, by=None, ties=False):
     1   West      150
     """
     if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, int):
-        raise GodError("`take_last` needs a whole number of rows: take_last(10)")
+        raise GodError(f"`take_last` needs a whole number of rows: take_last(10), and this is {handed(n)}")
+    if not isinstance(ties, bool):
+        raise GodError(f"`take_last(ties=)` takes True or False, and this is {handed(ties)}")
     grouping = _grouping(by)
     tied = " with ties" if ties else ""
     return _Verb("take_last", lambda: f"take_last {n}{grouping}{tied}")
@@ -582,6 +587,12 @@ def join(other, *, by=None, unmatched="this"):
         )
     name = _name_in_caller(other)
     keys = _join_keys(by)
+    # Text, or the engine is handed a table written into the sentence, or
+    # pandas is asked for the truth of `==` (round 14).
+    if not isinstance(unmatched, str):
+        raise GodError(
+            f'`join(unmatched=)` takes "this", "none" or "both", saying whose unmatched rows survive, and this is {handed(unmatched)}'
+        )
 
     def write():
         matched = f" by {keys}" if keys else ""
@@ -2336,7 +2347,10 @@ def collect(pipeline: Pipeline):
     """
     if not isinstance(pipeline, Pipeline):
         raise GodError("`collect` runs a god pipeline, and this is not one")
-    from .run import GodError, _query, _surface
+    # **`GodError` is the module's, not imported here** (round 14): imported
+    # on this line too, it was a name local to `collect`, unbound when the
+    # `raise` above met it, and the reader was shown `UnboundLocalError`.
+    from .run import _query, _surface
 
     try:
         return _query(pipeline.written(), pipeline.tables, pipeline.source)

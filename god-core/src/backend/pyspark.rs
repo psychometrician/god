@@ -342,11 +342,14 @@ impl Backend for PySpark {
 
                 Step::FillMissing { values, .. } => {
                     for v in values {
+                        // A filler worked out from written values is one too,
+                        // and Spark wants a column: `-1`, read `0 - 1`, was a
+                        // Python integer (round 14).
                         calls.push(format!(
                             "withColumn({}, F.coalesce(F.col({}), {}))",
                             text(&v.name.text),
                             text(&v.name.text),
-                            as_column(&v.value)
+                            as_value_column(&v.value, Over::default())
                         ));
                     }
                 }
@@ -1135,9 +1138,11 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         "split_text" => {
             let x = arg(0);
             let sep = args.get(1).map(as_column).unwrap_or_default();
+            // A written piece is a column for Spark, `missing` included:
+            // `F.floor(None)` would not run (round 14).
             let piece = match args.get(2) {
                 Some(e @ Expr::Whole { .. }) => as_column(e),
-                Some(e) => format!("F.floor({}).cast(\"int\")", expr(e)),
+                Some(e) => format!("F.floor({}).cast(\"int\")", as_value_column(e, Over::default())),
                 None => String::new(),
             };
             format!(

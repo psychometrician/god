@@ -557,9 +557,30 @@ god_decimal <- function(value, digits) {
 
 god_refuse_node <- function(e) {
   stop(
-    sprintf("god does not know how to read `%s` in a pipeline", paste(deparse(e), collapse = " ")),
+    sprintf("god does not know how to read %s in a pipeline%s", god_handed(e), god_handed_fix(e)),
     call. = FALSE
   )
+}
+
+# What the binding was handed, in a few words and never printed whole.
+#
+# **Round 14 found a table deparsed into a message**, 480 characters of
+# `structure(list(...))` for seven rows, where `do.call` hands a verb the
+# values themselves. A table is named as one, with a column of its own as the
+# fix; a vector by its length; anything else as written, cut at 60.
+god_handed <- function(e) {
+  if (is.data.frame(e)) return("a whole table")
+  if (is.atomic(e) && length(e) > 1L) return(sprintf("a vector of %d values", length(e)))
+  if (is.list(e) && !is.call(e)) return(sprintf("a list of %d", length(e)))
+  written <- paste(deparse(e), collapse = " ")
+  if (nchar(written) > 60) written <- paste0(substr(written, 1, 57), "...")
+  sprintf("`%s`", written)
+}
+
+# The fix for a whole table where a value goes: one of its columns, named bare.
+god_handed_fix <- function(e) {
+  if (!is.data.frame(e) || !length(names(e))) return("")
+  sprintf(". A column of it is named bare, as `%s`", names(e)[[1L]])
 }
 
 # A bare name, where the grammar wants a column rather than an expression.
@@ -576,10 +597,8 @@ god_name <- function(e, where) {
   }
   # **The verb was named twice**: `sort` names a column in sort. `where` is
   # already the verb, so saying it once is the whole fix.
-  written <- paste(deparse(e), collapse = " ")
-  if (nchar(written) > 60) written <- paste0(substr(written, 1, 57), "...")
   stop(
-    sprintf("`%s` names a column, and `%s` is not a column name", where, written),
+    sprintf("`%s` names a column, and %s is not a column name", where, god_handed(e)),
     call. = FALSE
   )
 }

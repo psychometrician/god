@@ -6,13 +6,51 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the fourteenth test round found
+
+- **A function handed a written `missing` is told to write the hole with its
+  kind**, as a lone `missing` is: `year(missing)` passed the checker and
+  DuckDB refused it as it ran, and `first(missing)` came back a number in R
+  and text in Python. Ruled by the author. The three conversions and
+  `first_present` take it as before.
+- **Where a date meets a number, the refusal names the date's parts**, `year`,
+  `month` and `day`, where it said "Convert it first" and no conversion runs
+  between the two. `round_below([d])`'s example stands under the whole of
+  `[d]`.
+- **A refusal's example holds the reader's words in three more places:** a
+  name in quotes after `name` is offered in brackets, `then` before a table
+  in parentheses is shown that table once, and a stray `by` where `matching`'s
+  table goes is dropped from the example rather than kept.
+- **R's verbs handed something that is not a table say so**, where every verb
+  but `sort` said `subscript out of bounds`. Python's `collect` handed
+  something that is not a pipeline says so, where it raised
+  `UnboundLocalError`.
+- **Both bindings name what they were handed rather than print it**: a list
+  where one value goes, a table handed through `do.call`, `col[...]` given
+  something that is not a name, and `join`'s `unmatched`, `sort`'s `missing`,
+  `take`'s `ties`, `god_sql`'s two arguments, `god_table`'s `text` and
+  `use_engine`'s connection, each given what it does not take. R names a
+  column of raw bytes DuckDB cannot take, and Python hands DuckDB a copy of a
+  table read backwards, which it could not take as it was.
+- **The printed code:** pandas' `not` of a group's pick of a truth is a truth,
+  where it answered -1 and -2; dplyr's replacement read from a column answers
+  missing where the column does; pandas keeps the query's kind for a
+  `split_text` past every last piece, a grouped `summarize` worked out per
+  group, and a text cell; pandas keeps rows by a value worked out from written
+  values alone, and PySpark fills with one; and the piece guards of PySpark
+  and polars take a written value.
+- **The corpus holds five more sentences**, 144 in all, one for each printed
+  shape the round found.
+- The chapter on missing values says a `missing` handed to a function is told
+  the same as a lone one.
+
 ### What the thirteenth test round found
 
 - **A conversion that has nothing to read is refused before any row is
   read.** `to_date` of a number or a truth, and `to_number` of a date, passed
   the checker, and DuckDB refused them only when a row reached the cast, so
-  `fill_missing [cost] as to_date([revenue])` answered on a table with
-  nothing to fill. A number holds no date and a date no number; the refusal
+  `fill_missing [d] as to_date([revenue])`, a date column filled, answered on
+  a table with nothing to fill. A number holds no date and a date no number; the refusal
   names `year`, `month` and `day`, and `year` of a number no longer offers
   `to_date`, which would be refused in turn.
 - **A `missing` that nothing gives a kind is told to say which.** `add [a] as
@@ -21,6 +59,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   `to_date(missing)`, which answer one kind everywhere, and `add_rows` offers
   the other table's kind when it asks for a column to be added. `keep where
   missing`, which kept no row, is shown `[column] is missing`.
+- **Python reads `keep(True)` as R reads `keep(TRUE)`**, `keep where yes`,
+  where the binding refused it.
 - **`split_text` past the last piece answers missing**, where the query
   answered empty text and dplyr and pandas missing. A piece that is there and
   empty, the second of `a--b`, is still empty text.
@@ -30,8 +70,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   by the rule DuckDB 2.0 reads it, so `2026-01-06, 2026-01-07` is refused on
   1.5 too, where 1.5 read it as the sixth. A `widen` with a missing name and
   an unlisted one is told the missing name, whatever order the rows came in.
-- **R registers only the tables a pipeline reads, and unregisters each from
-  the moment it is registered.** A table DuckDB could not take left the
+- **Both bindings register only the tables a pipeline reads, and unregister
+  each from the moment it is registered.** A table DuckDB could not take left the
   tables before it on the connection, and every later `run()` naming them was
   refused until R restarted. Both languages now say which table DuckDB could
   not take, naming a column of complex numbers where that is why. R keeps
@@ -48,9 +88,9 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   [product]` under `by (`. `in Central` is shown `in {"Central"}`. `name
   measure` and `value amount` are shown `[measure]` and `[amount]`, where they
   were shown `[question]` and `[answer]`, and two names after them are told
-  that one goes there. `matching`'s `by` is shown `by [id]`, where its whole
-  call went under the caret, and `then` where a table's name goes keeps the
-  reader's other words. `pick where name starts 3` is told no column's name
+  that one goes there. `matching`'s `by` is shown `by [id]`, where it was shown
+  its whole call under a caret on `by 3`, and `then` where a table's name goes
+  keeps the reader's other words. `pick where name starts 3` is told no column's name
   matches `name starts "3"`, where it was shown that example and then
   refused it.
 - **The printed code writes what its library runs.**
@@ -67,8 +107,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
     `to_date` as it is, holds `in`'s set in the left side's kind, counts 0 for
     an empty pair in a computed count cell, and answers missing past the last
     piece.
-- **The corpus holds twelve more sentences**, 139 in all, one for each answer
-  or printed shape that moved.
+- **The corpus holds twelve more sentences**, one for each answer or printed
+  shape that moved.
 - The chapter on tidying text shows the missing piece, the chapter on
   converting shows a date holding no number, and the chapter on missing
   values shows `missing` told to say its kind. A comment in the two-engine

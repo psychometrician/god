@@ -993,6 +993,15 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "replace_text" if matches!(args.get(1), Some(Expr::Text { .. })) && matches!(args.get(2), Some(Expr::Text { .. })) => {
             format!("gsub({}, {}, {}, fixed = TRUE)", arg(1), arg(2), arg(0))
         }
+        // **A hole for the replacement is a hole for the answer**, as in
+        // the query (round 14): stringr kept the text where the pattern was
+        // not found, so a row with no region answered `Gadget`.
+        "replace_text" if !matches!(args.get(2), Some(Expr::Text { .. })) => format!(
+            "if_else(is.na({r}), NA_character_, stringr::str_replace_all({}, stringr::fixed({}), {r}))",
+            arg(0),
+            arg(1),
+            r = arg(2)
+        ),
         "replace_text" => format!("stringr::str_replace_all({}, stringr::fixed({}), {})", arg(0), arg(1), arg(2)),
         // stringr rather than base, because base R's answer is a list you then
         // have to index, and this backend exists to be recognized rather than to

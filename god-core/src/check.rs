@@ -1273,6 +1273,25 @@ fn converted(e: &Expr, how: &str) -> String {
     }
 }
 
+/// Whether one kind is a date and the other a number or a truth, between
+/// which no conversion runs (ruled 2026-11-10): "convert one of them first"
+/// offered a repair the checker refuses (round 14).
+fn date_against_number(a: Type, b: Type) -> bool {
+    let date = |t: Type| matches!(t, Type::Date | Type::Timestamp);
+    let number = |t: Type| matches!(t, Type::Number | Type::Truth);
+    (date(a) && number(b)) || (date(b) && number(a))
+}
+
+/// What to do where two kinds meet that cannot: the date's parts, named,
+/// where one is a date and no conversion runs, and a conversion otherwise.
+fn convert_one(a: Type, b: Type) -> &'static str {
+    if date_against_number(a, b) {
+        "No word makes a date a number or a number a date, and a date's parts are numbers: `year`, `month` and `day` read them"
+    } else {
+        "Convert one of them first"
+    }
+}
+
 /// The numbers a date does hold, each asked of the reader's own date, for a
 /// refusal that has just said it holds no number.
 fn date_parts(e: &Expr) -> String {
@@ -2176,12 +2195,12 @@ fn check_step(
                 if !kind.agrees_with(filler) {
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`[{}]` is {} and this fills it with {}, which would change what the column holds. Fill it with {} instead, or convert the column first",
-                            
+                            "`[{}]` is {} and this fills it with {}, which would change what the column holds. Fill it with {} instead{}",
                             crate::parse::piece(&name.text),
                             kind.name(),
                             filler.name(),
-                            kind.name()
+                            kind.name(),
+                            if date_against_number(kind, filler) { "" } else { ", or convert the column first" }
                         ),
                         value.span(),
                     ));
@@ -2317,9 +2336,14 @@ fn check_lengthen(
                 let (first, column) = (crate::parse::piece(first), crate::parse::piece(&column));
                 return Err(Diagnostic::illegal(
                     format!(
-                        "`[{first}]` is {} and `[{column}]` is {}, so stacking them would put two kinds of thing in one column. Convert one of them first, or lengthen them separately",
+                        "`[{first}]` is {} and `[{column}]` is {}, so stacking them would put two kinds of thing in one column. {}",
                         agreed.name(),
-                        kind.name()
+                        kind.name(),
+                        if date_against_number(*agreed, kind) {
+                            "No word makes one the other's kind, so lengthen them separately"
+                        } else {
+                            "Convert one of them first, or lengthen them separately"
+                        }
                     ),
                     span,
                 ));
@@ -2877,10 +2901,11 @@ fn keys_agree(
             };
             return Err(Diagnostic::illegal(
                 format!(
-                    "{named} is {} here and {} in `{}`, so the two can never match. Convert one of them first",
+                    "{named} is {} here and {} in `{}`, so the two can never match. {}",
                     mine.name(),
                     theirs.name(),
-                    other.text
+                    other.text,
+                    convert_one(mine, theirs)
                 ),
                 key.this.span,
             ));
@@ -3373,6 +3398,15 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             let l = check_expr(left, schema)?;
             let r = check_expr(right, schema)?;
             for (kind, side) in [(l, left.as_ref()), (r, right.as_ref())] {
+                // A date holds no number, and no conversion makes it one: the
+                // refusal names its parts, the numbers it does hold, under a
+                // caret on the whole of it (round 14).
+                if matches!(kind, Type::Date | Type::Timestamp) {
+                    return Err(Diagnostic::illegal(
+                        format!("`{op}` works on numbers, and this is {}, which holds no number. {}", kind.name(), date_parts(side)),
+                        caret_of(side),
+                    ));
+                }
                 if !kind.agrees_with(Type::Number) {
                     return Err(Diagnostic::illegal(
                         format!("`{op}` works on numbers, and this is {}. Convert it first, or compare it instead: `is`, `>`, `<`", kind.name()),
@@ -3390,9 +3424,10 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             if !l.agrees_with(r) {
                 return Err(Diagnostic::illegal(
                     format!(
-                        "this compares {} with {}, which can never match. Convert one of them first",
+                        "this compares {} with {}, which can never match. {}",
                         l.name(),
-                        r.name()
+                        r.name(),
+                        convert_one(l, r)
                     ),
                     *span,
                 ));
@@ -3899,6 +3934,39 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 ));
             }
 
+            // **A function handed a written `missing` is refused, as a lone
+            // `missing` is** (ruled by the author 2026-11-12, round 14's
+            // question 24). Its answer is the same on every row, and nothing
+            // says what kind: `year(missing)` passed the checker and DuckDB's
+            // binder refused it as it ran, `first(missing)` came back a
+            // number in R and text in Python, and the printers could not run
+            // most of them. The fix is the hole itself, written with its kind,
+            // so the three conversions that write one stand, and so does
+            // `first_present`, where a `missing` sits beside values that give
+            // it theirs.
+            if !matches!(name.as_str(), "to_number" | "to_text" | "to_date" | "first_present") {
+                if args.iter().any(|a| matches!(a, Expr::Missing { .. })) {
+                    let hole = match name.as_str() {
+                        // A pick hands back the kind it was given, and was
+                        // given none.
+                        "first" | "last" | "smallest" | "largest" | "previous" | "following" | "latest" => None,
+                        "lower" | "upper" | "trim" | "replace_text" | "split_text" | "join_text" | "join_rows" => {
+                            Some("`to_text(missing)`")
+                        }
+                        _ => Some("`to_number(missing)`"),
+                    };
+                    let message = if name == "between" {
+                        "`between` measures from two ends, and `missing` is a hole with no kind, which is no end. Write both ends as values".to_string()
+                    } else {
+                        format!(
+                            "`{name}` is handed `missing` here, a hole with no kind, so it answers the same on every row and nothing says what kind that is. Write the hole itself, with its kind: {}",
+                            hole.unwrap_or("`to_number(missing)`, `to_text(missing)` or `to_date(missing)`")
+                        )
+                    };
+                    return Err(Diagnostic::illegal(message, *span));
+                }
+            }
+
             // An aggregate inside an aggregate asks the same question twice and
             // has no meaning: the inner one has already collapsed the group.
             //
@@ -3953,7 +4021,14 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 "total" | "average" | "median" | "standard_deviation" => {
                     if !kinds[0].agrees_with(Type::Number) {
                         return Err(Diagnostic::illegal(
-                            format!("`{name}` works on numbers, and this column is {}. Count the rows instead with `row_count()`, or convert the column first", kinds[0].name()),
+                            // "this", not "this column", for a written value;
+                            // and a date has no conversion to a number, so its
+                            // parts are named (round 14).
+                            if matches!(kinds[0], Type::Date | Type::Timestamp) {
+                                format!("`{name}` works on numbers, and this is {}, which holds no number. Count the rows instead with `row_count()`, or read a part of it: `{name}(year({}))`", kinds[0].name(), written(&args[0]))
+                            } else {
+                                format!("`{name}` works on numbers, and this is {}. Count the rows instead with `row_count()`, or convert the column first", kinds[0].name())
+                            },
                             *span,
                         ));
                     }
@@ -4013,9 +4088,11 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         } else {
                             ". Convert it first with `to_number`".to_string()
                         };
+                        // Under the whole argument, brackets and all, which
+                        // is what the example replaces (round 14).
                         return Err(Diagnostic::illegal(
                             format!("`{name}` moves a number to a whole one, and this is {}{then}", kinds[0].name()),
-                            args[0].span(),
+                            caret_of(&args[0]),
                         ));
                     }
                     Ok(Type::Number)
@@ -4329,9 +4406,10 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         if !settled.agrees_with(*kind) {
                             return Err(Diagnostic::illegal(
                                 format!(
-                                    "`first_present` picks one of these to be the answer, so they all have to hold the same kind of thing. This one is {} and an earlier one is {}. Convert one of them first",
+                                    "`first_present` picks one of these to be the answer, so they all have to hold the same kind of thing. This one is {} and an earlier one is {}. {}",
                                     kind.name(),
-                                    settled.name()
+                                    settled.name(),
+                                    convert_one(*kind, settled)
                                 ),
                                 args[i].span(),
                             ));

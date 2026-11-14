@@ -191,7 +191,7 @@ fn keeping_on_something_that_is_not_a_question_says_what_to_do() {
 fn totalling_text_is_refused() {
     assert_refused(
         r#"sales then summarize [r] as total([region])"#,
-        "`total` works on numbers, and this column is text. Count the rows instead with `row_count()`, or convert the column first",
+        "`total` works on numbers, and this is text. Count the rows instead with `row_count()`, or convert the column first",
     );
 }
 

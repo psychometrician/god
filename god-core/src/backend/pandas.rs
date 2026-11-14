@@ -178,7 +178,7 @@ impl Backend for Pandas {
                     // **A written truth is made a column of the rows'**:
                     // `.loc[lambda d: True]` is read as a label, and pandas
                     // raised `KeyError` (round 13).
-                    None if super::constant(condition) => calls.push(format!(
+                    None if super::constant(condition) || reads_no_row(condition) => calls.push(format!(
                         "loc[lambda d: pd.Series({}, index=d.index)]",
                         test(condition, Over::default())
                     )),
@@ -262,6 +262,12 @@ impl Backend for Pandas {
                             scalars(values)
                         ));
                         calls.push("reset_index()".to_string());
+                        // **Each answer keeps the query's kind** (round 14): a
+                        // column where no group had a value came back
+                        // Python's objects, read as text.
+                        if let Some(kinds) = kinds_of(values) {
+                            calls.push(kinds);
+                        }
                         calls.push(sorted(by));
                     } else {
                         calls.push(format!(
@@ -571,6 +577,8 @@ impl Backend for Pandas {
                             ".astype(\"Float64\")"
                         } else if super::holds_truth(value) {
                             ".astype(\"boolean\")"
+                        } else if super::holds_text(value) {
+                            ".astype(\"string\")"
                         } else {
                             ""
                         };
@@ -828,6 +836,26 @@ fn selects(value: &Expr) -> bool {
         }
     });
     found
+}
+
+/// `astype` for the answers whose kind the query settles, keyed by name.
+fn kinds_of(values: &[Named]) -> Option<String> {
+    let typed: Vec<String> = values
+        .iter()
+        .filter_map(|v| {
+            let kind = if super::holds_number(&v.value) {
+                "Float64"
+            } else if super::holds_truth(&v.value) {
+                "boolean"
+            } else if super::holds_text(&v.value) {
+                "string"
+            } else {
+                return None;
+            };
+            Some(format!("{}: \"{kind}\"", text(&v.name.text)))
+        })
+        .collect();
+    (!typed.is_empty()).then(|| format!("astype({{{}}})", typed.join(", ")))
 }
 
 /// The same answers for one group, each the scalar it is.
@@ -1483,7 +1511,13 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
             ),
             _ => text(word),
         };
-        return format!("d.{groups}[{column}].transform({how})");
+        // **A pick of a truth stays a truth** (round 14): where a group had
+        // no value, `transform` handed back Python's objects, and `~` of a
+        // Python truth is a number, so `not first([b])` answered -1 and -2.
+        let truth = matches!(fname, "first" | "last" | "smallest" | "largest")
+            && args.first().is_some_and(super::holds_truth);
+        let kind = if truth { ".astype(\"boolean\")" } else { "" };
+        return format!("d.{groups}[{column}].transform({how}){kind}");
     }
     // **A function of one value hands its grouping on to what it holds**, so
     // the group's answer in `round_below(average([cost]))` under a `by` is the
@@ -1624,7 +1658,9 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
                 Some(Expr::Whole { value, .. }) => (value - 1).to_string(),
                 _ => unreachable!("matched above"),
             };
-            format!("{}.str.split({}).str[{piece}]", arg(0), arg(1))
+            // Text, as the query's missing is, where every row is past its
+            // last piece and pandas would make the column a number (round 14).
+            format!("{}.str.split({}).str[{piece}].astype(\"string\")", arg(0), arg(1))
         }
         // The same row by row, for a separator or a piece read from a column:
         // `.str[...]` takes one place and `.str.split` one separator. Counted

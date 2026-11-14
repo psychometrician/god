@@ -239,6 +239,14 @@ def god_table(name, text=()):
         )
     # **A bare string is one column**, as it is in R. Iterated as it came, it
     # named each letter a column, so `text="code"` kept nothing as text.
+    # One name or a list of names (round 14): a number raised `TypeError`,
+    # and a table was read as its column names.
+    from .columns import handed, is_frame
+
+    if not isinstance(text, str) and (
+        is_frame(text) or not isinstance(text, (list, tuple)) or not all(isinstance(t, str) for t in text)
+    ):
+        raise GodError(f"`god_table(text=)` names the columns to keep as text, one name or a list of them, and this is {handed(text)}")
     columns = [text] if isinstance(text, str) else list(text)
     path = _walk_up_data(Path.cwd(), name)
     fetched = None

@@ -328,3 +328,13 @@ sales >> drop_missing(col.product) >> widen(name = col.product, value = round_be
 sales >> drop_missing(col.product) >> widen(name = col.product, value = when(smallest(col.revenue > 200), "high", otherwise = "low"), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
 ---
 sales >> add(nothing = to_number(None)) >> pick(col.region, col.nothing) >> take(2)
+---
+sales >> sort(col.ordered_on) >> add(b = col.revenue > 150) >> drop_missing(col.product) >> add(a = ~first(col.b), by = [col.region, col.product]) >> sort(col.region, col.product, col.ordered_on) >> pick(col.region, col.product, col.b, col.a)
+---
+sales >> add(r = replace_text(col.product, "-", col.region)) >> pick(col.region, col.product, col.r)
+---
+sales >> summarize(s = round_below(standard_deviation(col.revenue)), t = to_text(round_below(standard_deviation(col.revenue))), by = [col.region, col.product])
+---
+sales >> keep(join_text("Widget", "-") == "Widget-") >> take(2)
+---
+sales >> fill_missing(cost = -1) >> pick(col.region, col.cost)

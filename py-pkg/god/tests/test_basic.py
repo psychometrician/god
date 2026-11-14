@@ -1264,6 +1264,26 @@ check_error("a list in parentheses after by is the reader's names",
             lambda: god.run("priced then summarize [n] as row_count() by (region, cost)", priced=priced),
             "`by [region, cost]`")
 
+# What the binding is handed is named, in its own words, and never printed
+# whole (round 14): `collect` raised `UnboundLocalError`, a list was written
+# out value by value, and four flags asked pandas for the truth of a table.
+check_error("collect handed a table says what it runs",
+            lambda: collect(priced), "`collect` runs a god pipeline, and this is not one")
+check_error("a list where one value goes is named by its length",
+            lambda: collect(priced >> add(x = ["West", "East"])), "this is a list of 2")
+check_error("col takes a column's name as text",
+            lambda: col[priced], "`col[...]` takes a column's name, as text, and this is a whole table")
+check_error("sort's missing takes last or first, asked as text",
+            lambda: priced >> god.sort(col.cost, missing=priced), '`sort(missing=)` takes "last" or "first"')
+check_error("take's ties takes True or False",
+            lambda: priced >> god.take(1, ties="yes"), "`take(ties=)` takes True or False")
+check_error("god_sql takes its pipeline as text",
+            lambda: god.god_sql(["priced then take 1"], "region:text"), "`god_sql` takes the pipeline as text")
+check_error("a function handed a missing value is told to write the hole with its kind",
+            lambda: collect(priced >> add(y = god.year(None))), "Write the hole itself, with its kind: `to_number(missing)`")
+check("a table read backwards answers",
+      list(god.run("priced then take 1", priced=priced.iloc[::-1])["cost"]), [100.0])
+
 print("\nthe rows at the far end")
 
 ends = pd.DataFrame({"region": ["West", "East", "West", "East"],

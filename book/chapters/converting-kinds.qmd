@@ -115,7 +115,7 @@ sentence is exactly that one.
 
 Some conversions have nothing to read at all, and those are refused before a
 row is read. A number holds no date, and a date holds no number: one library
-counts the days since 1970 and another the nanoseconds, so no answer would mean
+counts the days since 1970 and another a smaller unit, so no answer would mean
 one thing. The refusal names the numbers a date does hold:
 
 ::: {.panel-tabset}

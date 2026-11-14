@@ -1065,7 +1065,9 @@ fn call(fname: &str, args: &[Expr]) -> String {
                 Some(Expr::Whole { value, .. }) if *value > 0 => (value - 1).to_string(),
                 _ => format!(
                     "pl.when({k} > 0).then({k} - 1).when({k} < 0).then({k}).cast(pl.Int64)",
-                    k = format!("{}.cast(pl.Float64).floor()", arg(2))
+                    // A written piece is an expression, `missing` included:
+                    // `None.cast(...)` would not run (round 14).
+                    k = format!("{}.cast(pl.Float64).floor()", receiver(&args[2]))
                 ),
             };
             format!("{}.str.split({}).list.get({piece}, null_on_oob=True)", arg(0), arg(1))

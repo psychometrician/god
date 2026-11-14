@@ -1187,6 +1187,24 @@ check_error("a list in parentheses after by is the reader's names",
             run("priced then summarize [n] as row_count() by (region, cost)", priced = priced),
             "`by [region, cost]`")
 
+# What the binding is handed is named, in its own words, and never printed
+# whole (round 14): a verb handed a column said `subscript out of bounds`, a
+# table for `god_sql`'s columns printed the engine's usage, and `do.call`
+# deparsed a table into the message.
+check_error("a verb handed a column says it works on a table",
+            priced$region |> keep(region == "West"), "`keep` works on a table")
+check_error("god_sql's columns are one text",
+            god_sql("priced then take 1", priced), "`god_sql` takes the columns as one text")
+check_error("use_engine takes a connection",
+            use_engine(priced), "`use_engine` takes a DBI connection")
+check_error("join's unmatched is one text",
+            priced |> join(priced, by = region, unmatched = priced), "`join(unmatched = )` takes")
+check_error("a function handed a missing value is told to write the hole with its kind",
+            collect(priced |> add(y = year(NA))), "Write the hole itself, with its kind: `to_number(missing)`")
+check_error("a table handed through do.call is named, not deparsed",
+            do.call(keep, list(priced, condition = priced)),
+            "god does not know how to read a whole table in a pipeline. A column of it is named bare, as `region`")
+
 cat("\nthe rows at the far end\n")
 
 ends <- data.frame(

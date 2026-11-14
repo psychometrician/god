@@ -280,3 +280,13 @@ sales then drop_missing [product] then widen name [product], value round_below(s
 sales then drop_missing [product] then widen name [product], value when(smallest([revenue] > 200), "high", otherwise "low") by [region] giving [Widget, Gadget, Gizmo]
 ---
 sales then add [nothing] as to_number(missing) then pick [region, nothing] then take 2
+---
+sales then sort [ordered_on] then add [b] as [revenue] > 150 then drop_missing [product] then add [a] as not first([b]) by [region, product] then sort [region], [product], [ordered_on] then pick [region, product, b, a]
+---
+sales then add [r] as replace_text([product], "-", [region]) then pick [region, product, r]
+---
+sales then summarize [s] as round_below(standard_deviation([revenue])), [t] as to_text(round_below(standard_deviation([revenue]))) by [region, product]
+---
+sales then keep where join_text("Widget", "-") is "Widget-" then take 2
+---
+sales then fill_missing [cost] as -1 then pick [region, cost]

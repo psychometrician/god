@@ -520,6 +520,14 @@ join <- function(.data, other, by, unmatched = "this") {
   pipeline <- god_use_table(pipeline, name, other)
 
   matched <- if (missing(by)) "" else god_join_keys(substitute(by), "by")
+  # One text, or a table's first column was written into the sentence
+  # (round 14).
+  if (!is.character(unmatched) || length(unmatched) != 1L || is.na(unmatched)) {
+    stop(sprintf(
+      "`join(unmatched = )` takes \"this\", \"none\" or \"both\", saying whose unmatched rows survive, and this is %s",
+      god_handed(unmatched)
+    ), call. = FALSE)
+  }
   survivors <- if (identical(unmatched, "this")) {
     ""
   } else {
@@ -969,7 +977,10 @@ god_head <- function(data, expr, verb) {
 # the function that was shadowed and how to reach it.
 god_not_a_table <- function(data, expr, verb) {
   written <- paste(deparse(expr), collapse = " ")
-  shadowed <- god_shadowed[[verb]]
+  # **Asked of the names first** (round 14): `[[` of a verb the list lacks
+  # stops with R's `subscript out of bounds`, so every verb but `sort` told a
+  # reader that, and the words below were never reached.
+  shadowed <- if (verb %in% names(god_shadowed)) god_shadowed[[verb]] else NULL
 
   if (!is.null(shadowed) && !is.na(shadowed)) {
     stop(

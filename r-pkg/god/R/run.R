@@ -308,6 +308,16 @@ god_warn_unread <- function(given, sources) {
 #' DBI::dbDisconnect(con, shutdown = TRUE)
 #' @export
 use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
+  # A connection, or nothing (round 14): a table was taken without a word,
+  # and the next pipeline failed in DBI's words.
+  if (!is.null(connection) && !inherits(connection, "DBIConnection")) {
+    stop(sprintf("`use_engine` takes a DBI connection, or NULL for the engine here, and this is %s",
+                 god_handed(connection)), call. = FALSE)
+  }
+  if (!is.character(dialect) || !length(dialect) || !all(dialect %in% c("sql", "spark"))) {
+    stop(sprintf("`use_engine(dialect = )` takes \"sql\" or \"spark\", and this is %s", god_handed(dialect)),
+         call. = FALSE)
+  }
   dialect <- match.arg(dialect)
   was <- .god$given
   .god$given <- connection
@@ -392,6 +402,15 @@ god_rows_miscounted <- function(w) {
 # is likeliest to meet, so they are named; anything else is DuckDB's own first
 # line, after the table's name.
 god_unregistrable <- function(name, table, said) {
+  raw <- names(table)[vapply(table, is.raw, logical(1))]
+  if (length(raw)) {
+    return(sprintf(
+      "DuckDB could not take the table `%s`: %s %s raw bytes, which DuckDB reads from no data frame. Leave %s out of the table, or convert %s first",
+      name, if (length(raw) == 1L) sprintf("its column `%s`", raw) else sprintf("its columns %s", paste0("`", raw, "`", collapse = ", ")),
+      if (length(raw) == 1L) "holds" else "hold",
+      if (length(raw) == 1L) "it" else "them", if (length(raw) == 1L) "it" else "them"
+    ))
+  }
   complex <- names(table)[vapply(table, is.complex, logical(1))]
   if (length(complex)) {
     one <- length(complex) == 1L
@@ -646,6 +665,17 @@ god_asking <- function(pipeline, tables, here, called, own = character()) {
 #' #> SELECT * FROM step1
 #' @export
 god_sql <- function(pipeline, columns) {
+  # Each is one text the engine is handed as it is (round 14): a table for the
+  # columns was handed as one argument per value, and the engine read the
+  # second as a pipeline and printed its whole usage.
+  if (!is.character(pipeline) || length(pipeline) != 1L) {
+    stop(sprintf("`god_sql` takes the pipeline as one text, and this is %s", god_handed(pipeline)),
+         call. = FALSE)
+  }
+  if (!is.character(columns) || length(columns) != 1L) {
+    stop(sprintf("`god_sql` takes the columns as one text, as in \"region:text,revenue:number\", and this is %s",
+                 god_handed(columns)), call. = FALSE)
+  }
   god_call(c("--columns", columns), pipeline)
 }
 

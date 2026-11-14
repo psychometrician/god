@@ -363,7 +363,17 @@ def _query(pipeline: str, tables: dict, source: str, reads=None):
             try:
                 connection.register(name, _scannable(frame))
             except Exception as e:
-                raise GodError(_unregistrable(name, frame, str(e))) from None
+                # **A pandas table read backwards is handed over again as a
+                # copy** (round 14): `sales.iloc[::-1]` holds its columns with
+                # a negative stride, which no DuckDB here takes, and refused it
+                # "std::bad_cast"; its copy is the same rows, laid out plainly.
+                said = str(e)
+                try:
+                    if not type(frame).__module__.startswith("pandas"):
+                        raise
+                    connection.register(name, _scannable(frame.copy()))
+                except Exception:
+                    raise GodError(_unregistrable(name, frame, said)) from None
             registered.append(name)
         try:
             return connection.sql(sql).df()
@@ -630,6 +640,17 @@ def god_sql(pipeline: str, columns: str) -> str:
          step1 AS (SELECT * FROM step0 LIMIT 1)
     SELECT * FROM step1
     """
+    # Both are text the engine is handed as they are (round 14): a list was
+    # `AttributeError: 'list' object has no attribute 'encode'`, and a table
+    # as the pipeline asked pandas for its truth.
+    from .columns import handed
+
+    if not isinstance(pipeline, str):
+        raise GodError(f"`god_sql` takes the pipeline as text, and this is {handed(pipeline)}")
+    if not isinstance(columns, str):
+        raise GodError(
+            f'`god_sql` takes the columns as text, as in "region:text,revenue:number", and this is {handed(columns)}'
+        )
     try:
         return _call(["--columns", columns], pipeline)
     except GodError as refusal:

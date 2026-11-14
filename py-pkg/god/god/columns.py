@@ -315,7 +315,11 @@ class _Columns:
 
     def __getitem__(self, name: str) -> Expr:
         """For a column whose name is not a Python identifier: `col["order date"]`."""
-        return Expr(f"[{piece(str(name))}]", column=str(name))
+        # **A column's name is text** (round 14): `col[sales]` made a column
+        # named after the printed table, and the engine showed it whole.
+        if not isinstance(name, str):
+            raise GodError(f"`col[...]` takes a column's name, as text, and this is {handed(name)}")
+        return Expr(f"[{piece(name)}]", column=name)
 
     def __repr__(self) -> str:
         return "col: write col.name for a column"
@@ -405,8 +409,18 @@ def _value(value) -> str:
     data = data_named(value)
     if data is not None:
         raise GodError(f"god writes a value here, and this is {data}")
+    # **A list is named by its length, never printed** (round 14): every
+    # value was written back, one line of 4,937 characters for a thousand.
+    if isinstance(value, (list, tuple, set)):
+        raise GodError(
+            f"god writes one value here, and this is a list of {len(value)}. "
+            "To ask whether a column holds one of several values, write `col.name.is_in([...])`"
+        )
+    written = repr(value)
+    if len(written) > 60:
+        written = written[:57] + "..."
     raise GodError(
-        f"god does not know how to write `{value!r}` in a pipeline"
+        f"god does not know how to write `{written}` in a pipeline"
     )
 
 
@@ -419,6 +433,31 @@ def _column_of_data(value) -> bool:
         and not is_frame(value)
         and not isinstance(value, (str, bytes))
     )
+
+
+def handed(value) -> str:
+    """What a value is, in a few words and never printed: for a refusal of
+    the binding's own, which says what goes there and what it was given.
+
+    **Round 14 found the binding naming what goes there and not what it was
+    handed**, in eleven families of refusal, and printing the rest whole: a
+    list of a thousand values was one line of 4,937 characters.
+    """
+    data = data_named(value)
+    if data is not None:
+        return data.split(".")[0]
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (list, tuple, set)):
+        return f"a list of {len(value)}"
+    if isinstance(value, str):
+        shown = value if len(value) <= 40 else value[:37] + "..."
+        return f'the text "{shown}"'
+    if isinstance(value, numbers.Real):
+        return f"the number {value!r}"
+    if value is None:
+        return "nothing, `None`"
+    return type(value).__name__
 
 
 def data_named(value):

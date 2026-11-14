@@ -113,7 +113,7 @@ except GodError as refusal:
 
 `missing` written alone has the opposite trouble. It is a hole with no kind, so
 nothing says what kind of column it would make, and each language would choose
-its own. The sentence says which:
+its own. The sentence has to say which:
 
 ::: {.panel-tabset}
 
@@ -138,6 +138,8 @@ except GodError as refusal:
 
 Where something beside it says the kind, `missing` takes that kind and needs
 nothing more: the column `fill_missing` fills, or the other answer of a `when`.
+Handed to a function, as in `year(missing)` or `first(missing)`, it is told the
+same, because the answer would be a hole of no kind on every row.
 
 ## Taking the first column that has a value
 

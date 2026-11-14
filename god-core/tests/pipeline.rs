@@ -1791,3 +1791,83 @@ fn round_thirteen_examples_hold_the_readers_words_and_the_query_one_answer() {
     assert!(printed("sales then add [x] as to_date([d])", "polars").contains(r#"pl.col("d").cast(pl.Date)"#));
     assert!(printed("sales then keep where yes", "pyspark").contains("filter(F.lit(True))"));
 }
+
+/// **What the fourteenth test round found, held where it was found.** The
+/// new examples stand under carets the size of what they replace, a date
+/// meets a number with its parts named rather than a conversion that is
+/// refused, a `then` or a `by` where a table goes keeps the reader's words,
+/// and the printers keep the kind the query gives.
+#[test]
+fn round_fourteen_examples_fit_their_carets_and_the_printers_keep_kinds() {
+    let wide = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+        ("ordered_on", Type::Text),
+        ("b", Type::Truth),
+        ("d", Type::Date),
+    ]);
+    let refused = |sentence: &str| match compile(sentence, &wide, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    let under = |sentence: &str| {
+        let r = refused(sentence);
+        let span = r.span.expect("a caret");
+        sentence[span.start..span.start + span.len].to_string()
+    };
+
+    // A new example under a caret on the whole argument, brackets and all.
+    assert_eq!(under("sales then add [r] as round_below([d])"), "[d]");
+    // A date meets a number: its parts, not a conversion that is refused.
+    let r = refused("sales then add [r] as [d] + 1");
+    assert!(r.message.contains("`year([d])`, `month([d])` or `day([d])`") && !r.message.contains("Convert it first"), "{}", r.message);
+    for sentence in ["sales then keep where [d] > 3", "sales then add [x] as first_present([d], [revenue])"] {
+        let r = refused(sentence);
+        assert!(r.message.contains("No word makes a date a number") && !r.message.contains("Convert one of them first"), "{sentence}\n  {}", r.message);
+    }
+    assert!(refused("sales then summarize [t] as total([d])").message.ends_with("`total(year([d]))`"));
+    // A plain name in quotes is offered in brackets.
+    assert!(refused(r#"sales then lengthen [revenue, cost] as name "measure", value [amount]"#).message.ends_with("`[measure]`"));
+    // `then` before a table in parentheses, and a stray `by`, keep the
+    // reader's other words and write the table once.
+    assert!(refused("sales then keep where matching(then (products), by [product])").message.ends_with("`matching(products, by [product])`"));
+    assert!(refused("then (sales) then take 3").message.ends_with("`sales then take 3`"));
+    assert!(refused("sales then join then (products) by [product]").message.ends_with("`join products by [product]`"));
+    assert!(refused("sales then keep where matching(by, by [product])").message.ends_with("`matching(products, by [product])`"));
+
+    // The printers, each where round 14 found it.
+    let printed = |sentence: &str, backend: &str| {
+        compile(sentence, &wide, backend).unwrap_or_else(|d| panic!("{sentence}: {}", d.message)).text
+    };
+    assert!(printed(r#"sales then add [r] as replace_text([product], "-", [region])"#, "dplyr")
+        .contains("if_else(is.na(region), NA_character_, stringr::str_replace_all(product, stringr::fixed(\"-\"), region))"));
+    assert!(printed("sales then add [a] as not first([b]) by [region, product]", "pandas").contains(".transform(lambda s: s.iloc[0]).astype(\"boolean\")"));
+    assert!(printed(r#"sales then add [p] as split_text([product], "-", 2)"#, "pandas").contains(".str[1].astype(\"string\")"));
+    assert!(printed(r#"sales then keep where join_text("Widget", "-") is "Widget-""#, "pandas").contains("loc[lambda d: pd.Series("));
+    assert!(printed("sales then fill_missing [cost] as -1", "pyspark").contains("F.coalesce(F.col(\"cost\"), F.lit((0 - 1)))"));
+    assert!(printed(r#"sales then add [p] as split_text([product], "-", [cost])"#, "polars").contains("pl.col(\"cost\").cast(pl.Float64).floor()"));
+}
+
+/// **A function handed a written `missing` is refused, as a lone one is**
+/// (ruled 2026-11-12, round 14's question 24), and shown the hole itself
+/// with its kind. The conversions that write one stand, and so does
+/// `first_present`, where the `missing` sits beside a value.
+#[test]
+fn a_function_handed_missing_is_told_to_write_the_hole_with_its_kind() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let refused = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d.message,
+    };
+    assert!(refused("sales then add [y] as year(missing)").ends_with("`to_number(missing)`"));
+    assert!(refused("sales then add [t] as upper(missing)").ends_with("`to_text(missing)`"));
+    assert!(refused("sales then summarize [a] as first(missing)").ends_with("`to_number(missing)`, `to_text(missing)` or `to_date(missing)`"));
+    assert!(refused("sales then keep where between([revenue], missing, 300)").starts_with("`between` measures from two ends"));
+    for answers in ["sales then add [a] as first_present([cost], missing)", "sales then add [a] as to_text(missing)"] {
+        let (_, rows) = run(&conn, answers);
+        assert_eq!(rows.len(), 5, "{answers}");
+    }
+}

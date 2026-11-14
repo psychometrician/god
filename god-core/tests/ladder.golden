@@ -1149,3 +1149,42 @@ sales                                  region:text  product:text  revenue:number
 └ take 2                               region  nothing
     at most 2 rows
 ---
+sales then sort [ordered_on] then add [b] as [revenue] > 150 then drop_missing [product] then add [a] as not first([b]) by [region, product] then sort [region], [product], [ordered_on] then pick [region, product, b, a]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
+├ add [b] as ([revenue] > 150)          region  product  revenue  cost  ordered_on  +b:truth
+├ drop_missing [product]                region  product  revenue  cost  ordered_on  b
+├ add [a] as (not first([b])) by [region, product]
+│                                       region  product  revenue  cost  ordered_on  b  +a:truth
+├ sort [region], [product], [ordered_on]
+│                                       region  product  revenue  cost  ordered_on  b  a
+└ pick [region, product, b, a]          region  product  b  a
+                                        -revenue  -cost  -ordered_on
+---
+sales then add [r] as replace_text([product], "-", [region]) then pick [region, product, r]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [r] as replace_text([product], "-", [region])
+│                                       region  product  revenue  cost  ordered_on  +r:text
+└ pick [region, product, r]             region  product  r
+                                        -revenue  -cost  -ordered_on
+---
+sales then summarize [s] as round_below(standard_deviation([revenue])), [t] as to_text(round_below(standard_deviation([revenue]))) by [region, product]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [s] as round_below(standard_deviation([revenue])), [t] as to_text(round_below(standard_deviation([revenue]))) by [region, product]
+                                        region  product  +s:number  +t:text
+                                        -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then keep where join_text("Widget", "-") is "Widget-" then take 2
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ keep where (join_text("Widget", "-") is "Widget-")
+│                                       region  product  revenue  cost  ordered_on
+└ take 2                                region  product  revenue  cost  ordered_on
+    at most 2 rows
+---
+sales then fill_missing [cost] as -1 then pick [region, cost]
+sales                             region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ fill_missing [cost] as (0 - 1)  region  product  revenue  cost  ordered_on
+└ pick [region, cost]             region  cost
+                                  -product  -revenue  -ordered_on
+---
