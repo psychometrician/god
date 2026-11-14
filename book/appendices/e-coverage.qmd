@@ -26,7 +26,7 @@ code you can read because you watched it being written.
 | Row-wise aggregates across many columns | [one value per column](../chapters/one-value-per-column.qmd) sweeps a calculation across columns one at a time; a row-wise `sum` of fifty columns is the host's |
 | Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average([x]), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
 | Joining every row to every row (a cross join) | no spelling; `add_combinations` crosses the values two columns already hold, and a cross join of two whole tables stays in the host |
-| Reading a file into a pipeline (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over; for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
+| Reading a file into a pipeline (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a pandas frame, or a polars one where pyarrow is installed, collected first (`.collect()`); for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
 
 One of these is a refusal with a law behind it rather than an absence, and the
 distinction matters. An arbitrary function in a cell will not arrive later,

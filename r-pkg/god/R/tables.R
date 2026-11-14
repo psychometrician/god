@@ -103,6 +103,10 @@ god_read_csv <- function(name, path, text) {
     god_call(c("--read-csv", path, unlist(lapply(keep, function(k) c("--text", k)))), "")
   }
   frame <- function(sql) {
+    # **The query is written before DuckDB is asked** (round 15). `sql` is a
+    # promise, and forced inside the `tryCatch` below it retold an engine that
+    # could not start, or a `GOD_CLI` naming none, as the CSV's shape.
+    force(sql)
     tryCatch(DBI::dbGetQuery(con, sql), error = function(e) {
       god_table_stop(paste0(
         "god: `", name, "` could not be read as a table. Every row of a CSV ",
@@ -184,6 +188,15 @@ god_table <- function(name, text = character()) {
     stop("god: `", name, "` is not a table name. A name is letters, digits, ",
          "`_` and `-`, as in `god_table(\"sales\")`. It is not a path and not ",
          "a file name.", call. = FALSE)
+  }
+  # **The columns to keep as text are names** (round 15), as Python's are: a
+  # table here was read as its first column's values run together, and
+  # written back whole.
+  if (!is.character(text) || anyNA(text)) {
+    stop(sprintf(
+      "god: `god_table(text = )` names the columns to keep as text, one name or several, as in `text = \"id\"`, and this is %s",
+      god_handed(text)
+    ), call. = FALSE)
   }
   path <- god_walk_up_data(getwd(), name)
   if (is.na(path)) {

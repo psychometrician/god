@@ -62,7 +62,7 @@ class Pipeline:
 
     def __rshift__(self, verb):
         if not isinstance(verb, _Verb):
-            raise TypeError(
+            raise _NotAVerb(
                 "the right side of `>>` has to be a god verb, "
                 f"and this is {type(verb).__name__}"
             )
@@ -158,6 +158,20 @@ class _NotYetATable(GodError, AttributeError):
         super().__init__(
             f"a pipeline is a plan for a table, and {asked}. Nothing has run yet: {repair}"
         )
+
+
+class _NotAVerb(GodError, TypeError):
+    """Something other than a verb on the right of a pipeline's `>>`.
+
+    **A `GodError`, and a `TypeError` too** (round 15): it was a `TypeError`
+    alone, the one refusal of the binding's not a `GodError`, so an `except
+    GodError` missed it and a notebook showed god's own frame. It stays a
+    `TypeError`, which is what Python's `>>` raises for an operand it cannot
+    take.
+    """
+
+    __module__ = "god"
+    __qualname__ = "GodError"
 
 
 class _Verb:
@@ -1533,9 +1547,11 @@ def when(*pairs, otherwise=None):
     for i in range(0, len(pairs), 2):
         test, value = pairs[i], pairs[i + 1]
         if not isinstance(test, Expr):
+            # **What it was handed, named, not printed** (round 15): a table
+            # here was written back whole, its rows before the fix.
             raise GodError(
                 f"`when` asks a question first and gives an answer second, and "
-                f"`{test!r}` is not a question. Compare something: "
+                f"{handed(test)} is not a question. Compare something: "
                 "when(col.score >= 90, \"A\")"
             )
         written.append(test._text)
@@ -2346,7 +2362,8 @@ def collect(pipeline: Pipeline):
     1   West      150
     """
     if not isinstance(pipeline, Pipeline):
-        raise GodError("`collect` runs a god pipeline, and this is not one")
+        # What it was handed, named (round 15), as R's twin says it.
+        raise GodError(f"`collect` runs a god pipeline, and this is {handed(pipeline)}")
     # **`GodError` is the module's, not imported here** (round 14): imported
     # on this line too, it was a name local to `collect`, unbound when the
     # `raise` above met it, and the reader was shown `UnboundLocalError`.

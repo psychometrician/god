@@ -1200,7 +1200,56 @@ check_error("use_engine takes a connection",
 check_error("join's unmatched is one text",
             priced |> join(priced, by = region, unmatched = priced), "`join(unmatched = )` takes")
 check_error("a function handed a missing value is told to write the hole with its kind",
-            collect(priced |> add(y = year(NA))), "Write the hole itself, with its kind: `to_number(missing)`")
+            collect(priced |> add(y = year(NA))), "Write the hole with its kind: `year(to_date(missing))`")
+check_error("an operator handed a missing value is told the hole with its kind",
+            collect(priced |> add(y = cost + NA)), "Write the hole with its kind: `[cost] + to_number(missing)`")
+check_error("a hole in a set is told to ask about holes apart",
+            collect(priced |> keep(cost %in% c(40, NA))), "To ask about holes too: `[cost] in {40} or [cost] is missing`")
+check_error("a verb handed values through do.call names them, not writes them",
+            do.call(keep, list(priced$region, quote(region == "West"))),
+            "`keep` works on a table, and a vector of 3 values is not one")
+check_error("sort handed values through do.call names them",
+            do.call(sort, list(priced$region)), "and a vector of 3 values is not a table")
+check_error("take's ties is TRUE or FALSE",
+            priced |> take(1, ties = priced), "`take(ties = )` takes TRUE or FALSE, and this is a whole table")
+check_error("take_last's ties is TRUE or FALSE",
+            priced |> sort(cost) |> take_last(1, ties = 3), "`take_last(ties = )` takes TRUE or FALSE, and this is `3`")
+check_error("take's count names what it was handed",
+            priced |> take(priced), "`take` needs a whole number of rows: take(10), and this is a whole table")
+check_error("sort's missing names what it was handed",
+            priced |> sort(cost, missing = priced), "saying where the rows with no value go, and this is a whole table")
+check_error("collect names what it was handed",
+            collect(priced), "`collect` runs a god pipeline, and this is a whole table")
+check_error("join names what it was handed",
+            priced |> join(priced[1:2, ], by = region), "join(products, by = id), and this is `priced[1:2, ]`")
+check_error("matching handed a call names it, even one holding an empty argument",
+            collect(priced |> keep(matching(priced[1:2, ], by = region))), "and this is `priced[1:2, ]`")
+check_error("a by holding an empty place is told so, in god's words",
+            priced |> join(priced, by = c(region, )), "`by` holds an empty place, a comma with nothing beside it")
+check_error("a condition holding an empty argument reaches god's words",
+            collect(priced |> keep(cost > mean(priced[priced$region == "West", ]$cost))), "means nothing in the grammar")
+check_error("god_table's text names what it was handed",
+            god_table("sales", text = priced), "names the columns to keep as text, one name or several, as in `text = \"id\"`, and this is a whole table")
+local({
+  # A `GOD_CLI` that will not run is told in god's words through every door,
+  # god_table's among them, and not as the shell's or a CSV's (round 15).
+  folder <- tempfile("godcli")
+  dir.create(file.path(folder, "data"), recursive = TRUE)
+  writeLines(c("a,b", "1,2"), file.path(folder, "data", "t.csv"))
+  stuck <- file.path(folder, "not-an-engine.txt")
+  writeLines("not a program", stuck)
+  Sys.chmod(stuck, "0644")
+  old <- setwd(folder)
+  on.exit({ setwd(old); Sys.unsetenv("GOD_CLI"); unlink(folder, recursive = TRUE) }, add = TRUE)
+  Sys.setenv(GOD_CLI = stuck)
+  check_error("an engine that will not run is told so, not in the shell's words",
+              suppressWarnings(run("t then take 1", t = priced)), "could not be started: Permission denied. GOD_CLI names it: unset GOD_CLI")
+  Sys.setenv(GOD_CLI = file.path(folder, "nothing-here"))
+  message <- tryCatch(god_table("t"), error = conditionMessage)
+  check("god_table under a GOD_CLI naming no file says GOD_CLI's words first",
+        startsWith(message, "GOD_CLI is set to"), TRUE)
+  Sys.unsetenv("GOD_CLI")
+})
 check_error("a table handed through do.call is named, not deparsed",
             do.call(keep, list(priced, condition = priced)),
             "god does not know how to read a whole table in a pipeline. A column of it is named bare, as `region`")

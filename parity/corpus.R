@@ -331,3 +331,17 @@ sales |> summarize(s = round_below(standard_deviation(revenue)), t = to_text(rou
 sales |> keep(join_text("Widget", "-") == "Widget-") |> take(2)
 ---
 sales |> fill_missing(cost = -1) |> pick(region, cost)
+---
+sales |> add(d = to_date(NA)) |> pick(region, d) |> take(2)
+---
+sales |> add(r = replace_text(product, "-", to_text(NA))) |> pick(product, r)
+---
+sales |> add(s = startsWith(product, region)) |> pick(region, product, s)
+---
+sales |> add(s = grepl(to_text(NA), product, fixed = TRUE)) |> pick(product, s)
+---
+sales |> fill_missing(cost = when(revenue > 200, 1, otherwise = 0)) |> pick(region, cost)
+---
+sales |> keep(when(revenue > 200, cost, otherwise = 0) > 50) |> pick(region, revenue, cost)
+---
+sales |> add(j = join_text(to_text(NA), "-")) |> pick(region, j) |> take(2)

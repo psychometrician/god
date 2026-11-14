@@ -1787,8 +1787,13 @@ impl Dialect {
             // from an absent middle name would come back looking finished. `||`
             // propagates, which is the rule the grammar settled on, and both
             // engines spell it the same way, so this is not a dialect entry.
+            // **Cast back to text, because a hole joined loses its kind**
+            // (round 15): DuckDB 1.5.5 types `CAST(NULL AS STRING) || '-'`,
+            // and `x || CAST(NULL AS STRING)`, as no kind at all, and R's
+            // client hands such a column over as integers, where DuckDB
+            // 2.0.0 keeps text. The cast says it once for every engine.
             "join_text" => format!(
-                "({})",
+                "CAST(({}) AS STRING)",
                 args.iter()
                     .map(|e| self.expr_over(e, over))
                     .collect::<Vec<_>>()

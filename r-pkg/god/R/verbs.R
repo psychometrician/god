@@ -175,8 +175,13 @@ god_tables_named <- function(e) {
     }
   }
 
-  for (part in args) {
-    found <- c(found, god_tables_named(part))
+  # **An empty argument is skipped, never bound** (round 15): `sales[1:2, ]`
+  # holds one, the columns it leaves out, and a loop variable bound to it is a
+  # missing argument, so `keep(revenue > mean(sales[sales$region == "West",
+  # ]$revenue))` stopped in R's words, `argument "part" is missing`.
+  for (i in seq_along(args)) {
+    if (identical(args[[i]], quote(expr = ))) next
+    found <- c(found, god_tables_named(args[[i]]))
   }
   unique(found)
 }
@@ -362,8 +367,9 @@ sort <- function(.data, ..., missing = "last") {
     stop("`sort` needs at least one column to order by", call. = FALSE)
   }
   if (!identical(missing, "last") && !identical(missing, "first")) {
+    # What it was handed, named (round 15), as Python's twin says it.
     stop(
-      "`sort(missing = )` takes \"last\" or \"first\", saying where the rows with no value go",
+      sprintf("`sort(missing = )` takes \"last\" or \"first\", saying where the rows with no value go, and this is %s", god_handed(missing)),
       call. = FALSE
     )
   }
@@ -417,7 +423,13 @@ take <- function(.data, n, by, ties = FALSE) {
   pipeline <- god_head(.data, substitute(.data), "take")
   count <- n
   if (!is.numeric(count) || length(count) != 1L || is.na(count) || count != trunc(count)) {
-    stop("`take` needs a whole number of rows: take(10)", call. = FALSE)
+    stop(sprintf("`take` needs a whole number of rows: take(10), and this is %s", god_handed(count)), call. = FALSE)
+  }
+  # **`ties` is TRUE or FALSE** (round 15), as Python's is: `isTRUE` read a
+  # table, a list or a number as FALSE and took the rows without ties and
+  # without a word.
+  if (!is.logical(ties) || length(ties) != 1L || is.na(ties)) {
+    stop(sprintf("`take(ties = )` takes TRUE or FALSE, and this is %s", god_handed(ties)), call. = FALSE)
   }
   grouping <- if (missing(by)) character() else god_names(substitute(by), "by")
   god_step(
@@ -455,7 +467,13 @@ take_last <- function(.data, n, by, ties = FALSE) {
   pipeline <- god_head(.data, substitute(.data), "take_last")
   count <- n
   if (!is.numeric(count) || length(count) != 1L || is.na(count) || count != trunc(count)) {
-    stop("`take_last` needs a whole number of rows: take_last(10)", call. = FALSE)
+    stop(sprintf("`take_last` needs a whole number of rows: take_last(10), and this is %s", god_handed(count)), call. = FALSE)
+  }
+  # **`ties` is TRUE or FALSE** (round 15), as Python's is: `isTRUE` read a
+  # table, a list or a number as FALSE and took the rows without ties and
+  # without a word.
+  if (!is.logical(ties) || length(ties) != 1L || is.na(ties)) {
+    stop(sprintf("`take_last(ties = )` takes TRUE or FALSE, and this is %s", god_handed(ties)), call. = FALSE)
   }
   grouping <- if (missing(by)) character() else god_names(substitute(by), "by")
   god_step(
@@ -510,8 +528,9 @@ join <- function(.data, other, by, unmatched = "this") {
 
   name <- substitute(other)
   if (!is.symbol(name)) {
+    # What it was handed, named (round 15), as Python's twin says it.
     stop(
-      "`join` needs the other table by name: join(products, by = id)",
+      sprintf("`join` needs the other table by name: join(products, by = id), and this is %s", god_handed(name)),
       call. = FALSE
     )
   }
@@ -571,7 +590,7 @@ add_rows <- function(.data, other) {
   pipeline <- god_head(.data, substitute(.data), "add_rows")
   name <- substitute(other)
   if (!is.symbol(name)) {
-    stop("`add_rows` needs the other table by name: add_rows(more_sales)", call. = FALSE)
+    stop(sprintf("`add_rows` needs the other table by name: add_rows(more_sales), and this is %s", god_handed(name)), call. = FALSE)
   }
   name <- god_sentence_name(as.character(name))
   pipeline <- god_use_table(pipeline, name, other)
@@ -976,24 +995,35 @@ god_head <- function(data, expr, verb) {
 # on the few calls that go wrong. The message is only worth the trade if it names
 # the function that was shadowed and how to reach it.
 god_not_a_table <- function(data, expr, verb) {
-  written <- paste(deparse(expr), collapse = " ")
+  # **What the reader wrote, where they wrote it; a value, named** (round 15).
+  # Through a pipe `expr` is the reader's own words, `sales$region`. Through
+  # `do.call` it is the value itself, and its thousand values were written
+  # back in quotes, twice for `sort`. A value is named as every other refusal
+  # of the binding's names one.
+  language <- is.language(expr)
+  written <- if (language) sprintf("`%s`", paste(deparse(expr), collapse = " ")) else god_handed(expr)
   # **Asked of the names first** (round 14): `[[` of a verb the list lacks
   # stops with R's `subscript out of bounds`, so every verb but `sort` told a
   # reader that, and the words below were never reached.
   shadowed <- if (verb %in% names(god_shadowed)) god_shadowed[[verb]] else NULL
 
   if (!is.null(shadowed) && !is.na(shadowed)) {
+    own <- if (language) {
+      sprintf("write `%s(%s)`", shadowed, paste(deparse(expr), collapse = " "))
+    } else {
+      sprintf("call `%s()` with it", shadowed)
+    }
     stop(
       sprintf(
-        "god's `%s` orders the rows of a table, and `%s` is not a table.\n  For R's own, write `%s(%s)`.",
-        verb, written, shadowed, written
+        "god's `%s` orders the rows of a table, and %s is not a table.\n  For R's own, %s.",
+        verb, written, own
       ),
       call. = FALSE
     )
   }
 
   stop(
-    sprintf("`%s` works on a table, and `%s` is not one", verb, written),
+    sprintf("`%s` works on a table, and %s is not one", verb, written),
     call. = FALSE
   )
 }
@@ -1098,7 +1128,9 @@ god_written <- function(pipeline) {
 #' @export
 collect <- function(pipeline) {
   if (!inherits(pipeline, "god_pipeline")) {
-    stop("`collect` runs a god pipeline, and this is not one", call. = FALSE)
+    # **What it was handed, named** (round 15): a whole table is the usual
+    # one, meant as the pipeline that starts from it.
+    stop(sprintf("`collect` runs a god pipeline, and this is %s", god_handed(pipeline)), call. = FALSE)
   }
   god_query(god_written(pipeline),
             .subset2(pipeline, "tables"), .subset2(pipeline, "source"))

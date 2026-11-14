@@ -520,7 +520,12 @@ god_number <- function(value) {
   # otherwise the seventeen that reproduce any double: `0.1 + 0.2` goes out as
   # `0.30000000000000004`. Python's twin applies the same rule, so the two
   # languages write one sentence.
-  written <- if (value == 0) {
+  #
+  # **No check after it, because none can fail** (round 15): `%.0f` writes a
+  # finite whole number in digits, and `god_decimal` builds every other one
+  # from digits and a point, so a refusal of what they wrote was one no
+  # reader could reach. Infinity and `NA` are told above.
+  if (value == 0) {
     "0"
   } else if (value == trunc(value)) {
     sprintf("%.0f", value)
@@ -528,10 +533,6 @@ god_number <- function(value) {
     short <- god_decimal(value, 15L)
     if (as.numeric(short) == value) short else god_decimal(value, 17L)
   }
-  if (!grepl("^-?[0-9]+(\\.[0-9]+)?$", written)) {
-    stop(sprintf("god cannot write `%s` as a number", written), call. = FALSE)
-  }
-  written
 }
 
 # A double in plain digits with `digits` significant figures. Built from C's
@@ -636,7 +637,11 @@ god_matching <- function(args) {
   if (is.null(named)) named <- rep("", length(args))
 
   positional <- args[named == ""]
-  if (length(positional) != 1L || !is.symbol(positional[[1L]])) {
+  # **What it was handed, named** (round 15), as Python's twin says it.
+  if (length(positional) == 1L && !is.symbol(positional[[1L]])) {
+    stop(sprintf("%s, and this is %s", shape, god_handed(positional[[1L]])), call. = FALSE)
+  }
+  if (length(positional) != 1L) {
     stop(shape, call. = FALSE)
   }
 
@@ -692,7 +697,15 @@ god_join_keys <- function(e, where) {
     }
   }
 
-  for (part in parts) {
+  for (i in seq_along(parts)) {
+    # **An empty place is told, never bound** (round 15): `by = c(product, )`
+    # bound the loop's variable to the missing argument, and R stopped in
+    # its own words, `argument "part" is missing`. R's own `c()` refuses it
+    # too.
+    if (identical(parts[[i]], quote(expr = ))) {
+      stop(sprintf("`%s` holds an empty place, a comma with nothing beside it. Take that comma out", where), call. = FALSE)
+    }
+    part <- parts[[i]]
     if (is.call(part) && identical(as.character(part[[1L]]), "==")) {
       flush()
       written <- c(written, sprintf(

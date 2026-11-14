@@ -189,9 +189,16 @@ fn keeping_on_something_that_is_not_a_question_says_what_to_do() {
 
 #[test]
 fn totalling_text_is_refused() {
+    // "this column" for a column, under a caret on the whole call, where
+    // "this is text" read as the total being text (round 15); "this" for a
+    // written value, which is no column to convert.
     assert_refused(
         r#"sales then summarize [r] as total([region])"#,
-        "`total` works on numbers, and this is text. Count the rows instead with `row_count()`, or convert the column first",
+        "`total` works on numbers, and this column is text. Count the rows instead with `row_count()`, or convert the column first",
+    );
+    assert_refused(
+        r#"sales then summarize [r] as total("x")"#,
+        "`total` works on numbers, and this is text. Count the rows instead with `row_count()`, or convert it first",
     );
 }
 

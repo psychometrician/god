@@ -6,6 +6,65 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the fifteenth test round found
+
+- **An operator handed a written `missing` is refused, as a function handed
+  one is.** `[revenue] + missing` answered missing on every row, and pandas
+  could not run sixteen of the seventeen operators. Ruled by the author. The
+  example gives the hole the other side's kind, `[revenue] +
+  to_number(missing)`; `and`, `or` and `not` are told to ask a question.
+- **A set with a hole in it is refused.** `[revenue] in {1, missing}`
+  answered missing, not no, for every row the set did not hold, and dplyr,
+  pandas and polars answered no, wrong without a word. Ruled by the author.
+  The refusal asks the two questions apart: `[revenue] in {1} or [revenue] is
+  missing`.
+- **A function handed a written `missing` is shown its own call with the hole
+  given its kind**, `year(to_date(missing))` and `first(to_number(missing))`,
+  where it was shown the hole alone, which a `summarize` refused again.
+  `join_rows` is shown the hole made a column first.
+- **Python names a table it cannot read, and the fix**: an Arrow table is told
+  `.to_pandas()`, a polars lazy frame `.collect()`, and a polars table where
+  pyarrow is not installed `pip install pyarrow`, where each was refused in
+  pyarrow's, polars' or DuckDB's own words. Ruled by the author.
+- **A refusal's example holds the reader's words in four more places.**
+  Arithmetic on a date inside one of its parts goes on the part, `year([d]) -
+  1`. A table in parentheses with no `then` keeps the reader's `by`.
+  `matching(by by [product])` is shown the reader's `by` once. A bare column's
+  caret takes in its brackets in `fill_missing`, a join's keys and
+  `first_present`.
+- **`total` of a column that is not a number says "this column" again**, and
+  "this" of a written value. Four more refusals where a date meets a number
+  name its parts: `remainder`, `between`, `split_text`'s piece and `when`.
+- **R names what it was handed, as Python does.** A verb handed values
+  through `do.call` names them, where it wrote every value back. `take`'s and
+  `take_last`'s `ties` take `TRUE` or `FALSE`, where anything else was read as
+  `FALSE` without a word. `sort`'s `missing`, `take`'s count, `collect`,
+  `join`, `add_rows` and `matching` say what they were given, and
+  `god_table`'s `text` refuses a table. Python's `when` names a table handed
+  where its question goes, where it printed it whole, and `>>` with no verb
+  on its right is a `GodError`.
+- **R reads a call holding an empty argument**, as `sales[1:2, ]` holds one,
+  where `keep` and `matching` stopped in R's own words, `argument "part" is
+  missing`. A `by` with a stray comma, `c(product, )`, is told to take it
+  out.
+- **An engine that cannot start is told so in both languages.** Python said
+  nothing at all for one that stops without a word, and R passed on the
+  shell's `Permission denied`. R's `god_table` tells a `GOD_CLI` that names
+  no engine in its own words, where it said the CSV was malformed.
+- **The printed code:** polars writes a date's hole, where `to_date(missing)`
+  would not run; dplyr asks a replacement that reads no row once, where
+  `if_else` could not recycle it; pandas asks a text test whose value is a
+  column or a hole row by row, where `.str.startswith` takes one value; and
+  pandas' `when` is a column, where its array would not run in a cell, a
+  `keep` or a `fill_missing`. The query casts `join_text` back to text, which
+  R's DuckDB 1.5.5 handed over as a number where a hole was joined.
+- **The corpus holds seven more sentences**, for the printed shapes above.
+- The chapter on keeping rows shows a hole in a set refused, the chapter on
+  missing values an operator handed `missing`, and the coverage appendix
+  says which frames a polars reader hands over.
+- R's refusal of a number it could not write in digits is gone: no number
+  could reach it.
+
 ### What the fourteenth test round found
 
 - **A function handed a written `missing` is told to write the hole with its
@@ -23,26 +82,30 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   table goes is dropped from the example rather than kept.
 - **R's verbs handed something that is not a table say so**, where every verb
   but `sort` said `subscript out of bounds`. Python's `collect` handed
-  something that is not a pipeline says so, where it raised
-  `UnboundLocalError`.
-- **Both bindings name what they were handed rather than print it**: a list
-  where one value goes, a table handed through `do.call`, `col[...]` given
-  something that is not a name, and `join`'s `unmatched`, `sort`'s `missing`,
-  `take`'s `ties`, `god_sql`'s two arguments, `god_table`'s `text` and
-  `use_engine`'s connection, each given what it does not take. R names a
-  column of raw bytes DuckDB cannot take, and Python hands DuckDB a copy of a
-  table read backwards, which it could not take as it was.
+  something that is not a pipeline says so again, where a change after 0.2.3
+  had made it raise `UnboundLocalError`.
+- **Both bindings name what they were handed rather than print it**: `join`'s
+  `unmatched` and `god_sql`'s two arguments in both; in Python, a list where
+  one value goes, `col[...]` given something that is not a name, and
+  `sort`'s `missing`, `take`'s `ties` and `god_table`'s `text` given what
+  they do not take; in R, a table handed through `do.call` and `use_engine`'s
+  connection. R names a column of raw bytes DuckDB cannot take, and Python
+  hands DuckDB a copy of a table read backwards, which it could not take as
+  it was. R's halves of `sort`, `take` and `god_table` came in the fifteenth
+  round.
 - **The printed code:** pandas' `not` of a group's pick of a truth is a truth,
   where it answered -1 and -2; dplyr's replacement read from a column answers
   missing where the column does; pandas keeps the query's kind for a
   `split_text` past every last piece, a grouped `summarize` worked out per
   group, and a text cell; pandas keeps rows by a value worked out from written
-  values alone, and PySpark fills with one; and the piece guards of PySpark
-  and polars take a written value.
-- **The corpus holds five more sentences**, 144 in all, one for each printed
-  shape the round found.
+  values alone, and PySpark fills with one; and `split_text`'s piece guards in
+  PySpark and polars take a piece worked out from written values, as `1 + 1`.
+- **The corpus holds five more sentences**, for the printed shapes the round
+  found.
 - The chapter on missing values says a `missing` handed to a function is told
-  the same as a lone one.
+  the same as a lone one, and introduces its refusal "The sentence has to say
+  which". The chapter on conversions says another library counts in "a
+  smaller unit", where it said nanoseconds.
 
 ### What the thirteenth test round found
 

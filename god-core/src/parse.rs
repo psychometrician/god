@@ -591,6 +591,10 @@ impl<'a> Parser<'a> {
             format!("{before}{table}{}", &self.source[parens.start + parens.len..end])
         } else if word == "by" && matches!(next.map(|t| &t.tok), Some(Tok::Comma)) {
             format!("{before}products{rest}")
+        } else if word == "by" && matches!(next.map(|t| &t.tok), Some(Tok::Word(w)) if w == "by") {
+            // **The reader's own `by` follows the stray** (round 15):
+            // `matching(by by [product])` was shown `by` twice.
+            format!("{before}products, {rest}")
         } else if word == "by" {
             format!("{before}products, {}", &self.source[at.start..end])
         } else if theirs {
@@ -692,7 +696,13 @@ impl<'a> Parser<'a> {
     /// and the span from the `(` to the `)`. For a `then` written before one
     /// where a table goes, whose example is that table, once (round 14).
     fn then_parenthesized(&self) -> Option<(String, Span)> {
-        let (open, word, close) = (self.tokens.get(self.at)?, self.tokens.get(self.at + 1)?, self.tokens.get(self.at + 2)?);
+        self.parenthesized_at(self.at)
+    }
+
+    /// A table's name in parentheses starting at token `i`, `(products)`:
+    /// the name, and the span from the `(` to the `)`.
+    fn parenthesized_at(&self, i: usize) -> Option<(String, Span)> {
+        let (open, word, close) = (self.tokens.get(i)?, self.tokens.get(i + 1)?, self.tokens.get(i + 2)?);
         match (&open.tok, &word.tok, &close.tok) {
             (Tok::OpenParen, Tok::Word(w), Tok::CloseParen)
                 if w != FLOW_WORD && !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) =>
@@ -2070,6 +2080,18 @@ impl<'a> Parser<'a> {
                             span.to(parens),
                         ));
                     }
+                    // **A table in parentheses with no word before it is
+                    // the table, and the reader's `by` stays** (round 15):
+                    // `join (products) by [product]` was shown the fixed
+                    // `join products by [id]` under its `(`.
+                    Some(Token { tok: Tok::OpenParen, .. }) if self.parenthesized_at(self.at - 1).is_some() => {
+                        let (table, parens) = self.parenthesized_at(self.at - 1).expect("asked just above");
+                        let example = self.step_with(parens, &table).unwrap_or_else(|| "join products by [id]".to_string());
+                        return Err(Diagnostic::illegal(
+                            format!("`join` takes the table to join to by its name, written as it stands: `{example}`"),
+                            parens,
+                        ));
+                    }
                     Some(Token { tok: Tok::Word(_), span }) if matches!(self.peek(), Some(Tok::OpenParen)) => {
                         let (whole, _, step) = self.table_in_parentheses(span, "products");
                         return Err(Diagnostic::illegal(
@@ -3166,6 +3188,23 @@ impl<'a> Parser<'a> {
             }
             Some(Token { tok: Tok::Word(name), span }) if name != FLOW_WORD => {
                 self.qualified(name, span)?
+            }
+            // **A table in parentheses with no word before it is the table,
+            // and the reader's `by` stays** (round 15): `matching((products),
+            // by [product])` was shown the fixed `matching(products, by
+            // [id])`.
+            Some(Token { tok: Tok::OpenParen, .. }) if self.parenthesized_at(self.at - 1).is_some() && self.closes_later(open) => {
+                let (table, parens) = self.parenthesized_at(self.at - 1).expect("asked just above");
+                let whole = self.call_through(span, open);
+                let mended = format!(
+                    "{}{table}{}",
+                    &self.source[whole.start..parens.start],
+                    &self.source[parens.start + parens.len..whole.start + whole.len]
+                );
+                return Err(Diagnostic::illegal(
+                    format!("`matching` takes the other table by its name, written as it stands: `{mended}`"),
+                    whole,
+                ));
             }
             Some(_) => return Err(Diagnostic::illegal(SHAPE, self.call_through(span, open))),
             None => return Err(Diagnostic::illegal(SHAPE, span)),

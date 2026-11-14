@@ -338,3 +338,17 @@ sales >> summarize(s = round_below(standard_deviation(col.revenue)), t = to_text
 sales >> keep(join_text("Widget", "-") == "Widget-") >> take(2)
 ---
 sales >> fill_missing(cost = -1) >> pick(col.region, col.cost)
+---
+sales >> add(d = to_date(None)) >> pick(col.region, col.d) >> take(2)
+---
+sales >> add(r = replace_text(col.product, "-", to_text(None))) >> pick(col.product, col.r)
+---
+sales >> add(s = col.product.starts(col.region)) >> pick(col.region, col.product, col.s)
+---
+sales >> add(s = col.product.contains(to_text(None))) >> pick(col.product, col.s)
+---
+sales >> fill_missing(cost = when(col.revenue > 200, 1, otherwise = 0)) >> pick(col.region, col.cost)
+---
+sales >> keep(when(col.revenue > 200, col.cost, otherwise = 0) > 50) >> pick(col.region, col.revenue, col.cost)
+---
+sales >> add(j = join_text(to_text(None), "-")) >> pick(col.region, col.j) >> take(2)

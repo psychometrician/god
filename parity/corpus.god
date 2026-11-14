@@ -290,3 +290,17 @@ sales then summarize [s] as round_below(standard_deviation([revenue])), [t] as t
 sales then keep where join_text("Widget", "-") is "Widget-" then take 2
 ---
 sales then fill_missing [cost] as -1 then pick [region, cost]
+---
+sales then add [d] as to_date(missing) then pick [region, d] then take 2
+---
+sales then add [r] as replace_text([product], "-", to_text(missing)) then pick [product, r]
+---
+sales then add [s] as [product] starts [region] then pick [region, product, s]
+---
+sales then add [s] as [product] contains to_text(missing) then pick [product, s]
+---
+sales then fill_missing [cost] as when([revenue] > 200, 1, otherwise 0) then pick [region, cost]
+---
+sales then keep where when([revenue] > 200, [cost], otherwise 0) > 50 then pick [region, revenue, cost]
+---
+sales then add [j] as join_text(to_text(missing), "-") then pick [region, j] then take 2

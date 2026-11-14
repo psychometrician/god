@@ -178,7 +178,7 @@ impl Backend for Pandas {
                     // **A written truth is made a column of the rows'**:
                     // `.loc[lambda d: True]` is read as a label, and pandas
                     // raised `KeyError` (round 13).
-                    None if super::constant(condition) || reads_no_row(condition) => calls.push(format!(
+                    None if super::constant(condition) || super::reads_no_row(condition) => calls.push(format!(
                         "loc[lambda d: pd.Series({}, index=d.index)]",
                         test(condition, Over::default())
                     )),
@@ -563,7 +563,7 @@ impl Backend for Pandas {
                         // values gives text, which has no `.iloc` either.
                         let cell = if super::constant(value) {
                             inner(value, Over::default())
-                        } else if reads_no_row(value) {
+                        } else if super::reads_no_row(value) {
                             format!("pd.Series({}).iloc[0]", inner(value, ONE_ROW))
                         } else if value.aggregates() {
                             one_answer(value)
@@ -822,6 +822,17 @@ fn one_answer(value: &Expr) -> String {
         format!("pd.Series({}).iloc[0]", inner(value, ONE_ROW))
     } else {
         format!("({}).iloc[0]", inner(value, ONE_ROW))
+    }
+}
+
+/// `np.select`'s array made a column. The rows are the frame's, `d`, the
+/// group's own in an `apply`; where a group's answers are held one row long,
+/// the array is one row long too, and takes no index.
+fn selected(select: String, over: Over) -> String {
+    if over.answers == Answers::OneRow {
+        format!("pd.Series({select})")
+    } else {
+        format!("pd.Series({select}, index=d.index)")
     }
 }
 
@@ -1175,6 +1186,9 @@ fn inner(e: &Expr, over: Over) -> String {
             // Counting from 1, the way every other place in this grammar does.
             (Window::RowNumber, _) => "np.arange(1, len(d) + 1)".to_string(),
         },
+        Expr::TextTest { op, left, value: v, .. } if !matches!(v.as_ref(), Expr::Text { .. }) => {
+            text_test_by_row(*op, &receiver(left, over), &receiver(v, over))
+        }
         Expr::TextTest { op, left, value: v, .. } => {
             unknowable(text_test(*op, &receiver(left, over), &flat(v)), &[left, v], over)
         }
@@ -1192,10 +1206,13 @@ fn inner(e: &Expr, over: Over) -> String {
                 .as_ref()
                 .map(|f| flat(f))
                 .unwrap_or_else(|| "None".to_string());
-            format!(
-                "np.select([{}], [{}], default={default})",
-                tests.join(", "),
-                values.join(", ")
+            // **A column, not an array** (round 15): `np.select` hands back
+            // numpy's array, which `fillna` refused, and which has no
+            // `.iloc`, `.isna` or `.sum(min_count=)`, so a `when` in a cell,
+            // a `keep` or a `fill_missing` would not run.
+            selected(
+                format!("np.select([{}], [{}], default={default})", tests.join(", "), values.join(", ")),
+                over,
             )
         }
         Expr::ColumnName { .. } => "name".to_string(),
@@ -1226,11 +1243,9 @@ fn inner(e: &Expr, over: Over) -> String {
                 .map(|(from, _)| format!("({} == {})", go(subject), flat(from)))
                 .collect();
             let values: Vec<String> = pairs.iter().map(|(_, to)| flat(to)).collect();
-            format!(
-                "np.select([{}], [{}], default={})",
-                tests.join(", "),
-                values.join(", "),
-                flat(otherwise)
+            selected(
+                format!("np.select([{}], [{}], default={})", tests.join(", "), values.join(", "), flat(otherwise)),
+                over,
             )
         }
 
@@ -1293,6 +1308,22 @@ fn text_test(op: TextOp, left: &str, value: &str) -> String {
     }
 }
 
+/// **A text test whose value is not written out is asked row by row**
+/// (round 15): `.str.startswith`, `.endswith` and `.contains` take one value,
+/// and refused a column, "expected a string or tuple, not Series", so
+/// `[product] starts [region]` and `starts to_text(missing)` would not run.
+/// A hole on either side is a hole for the answer, as in the query.
+fn text_test_by_row(op: TextOp, left: &str, value: &str) -> String {
+    let asked = match op {
+        TextOp::Starts => "t.x.startswith(t.p)",
+        TextOp::Ends => "t.x.endswith(t.p)",
+        TextOp::Contains => "(t.p in t.x)",
+    };
+    format!(
+        "pd.DataFrame({{\"x\": {left}, \"p\": {value}}}, index=d.index).apply(lambda t: {asked} if t.notna().all() else pd.NA, axis=1).astype(\"boolean\")"
+    )
+}
+
 /// Whether a value can be missing, which a written one cannot.
 fn can_be_missing(e: &Expr) -> bool {
     // **Worked out from written values alone it holds no hole either**, and
@@ -1306,17 +1337,6 @@ fn can_be_missing(e: &Expr) -> bool {
     true
 }
 
-/// Whether a value reads no row at all: written values, and functions and
-/// operators over them alone. A group's answer or a place along the rows does
-/// read them, though it names no column.
-fn reads_no_row(e: &Expr) -> bool {
-    let mut reads = false;
-    e.walk(&mut |x| {
-        reads |= matches!(x, Expr::Column(_) | Expr::Window { .. } | Expr::Rolling { .. })
-            || matches!(x, Expr::Call { name, .. } if crate::vocabulary::is_aggregate(name) || crate::vocabulary::is_window(name));
-    });
-    !reads
-}
 
 /// A value in an `in`'s set, as the one value it is.
 ///
@@ -1393,6 +1413,10 @@ fn test(e: &Expr, over: Over) -> String {
                 found
             }
         }
+        Expr::TextTest { op, left, value, .. } if !matches!(value.as_ref(), Expr::Text { .. }) => format!(
+            "{}.fillna(False).astype(bool)",
+            text_test_by_row(*op, &receiver(left, over), &receiver(value, over))
+        ),
         Expr::TextTest { op, left, value, .. } => {
             text_test(*op, &receiver(left, over), &inner(value, Over::default()))
         }
@@ -1441,6 +1465,10 @@ fn refuted(e: &Expr, over: Over) -> String {
             let method = if *negated { "isna" } else { "notna" };
             format!("{}.{method}()", inner(i, over))
         }
+        Expr::TextTest { op, left, value, .. } if !matches!(value.as_ref(), Expr::Text { .. }) => format!(
+            "(~{}).fillna(False).astype(bool)",
+            text_test_by_row(*op, &receiver(left, over), &receiver(value, over))
+        ),
         Expr::TextTest { op, left, value, .. } => format!(
             "(~{} & {}.notna())",
             text_test(*op, &receiver(left, over), &inner(value, Over::default())),

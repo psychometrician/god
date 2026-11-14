@@ -996,6 +996,16 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // **A hole for the replacement is a hole for the answer**, as in
         // the query (round 14): stringr kept the text where the pattern was
         // not found, so a row with no region answered `Gadget`.
+        // **A replacement that reads no row is asked once** (round 15):
+        // `if_else` could not recycle the one-row question `is.na(as.character(
+        // NA))` to the column's seven, so `to_text(missing)` there would not
+        // run at all.
+        "replace_text" if args.get(2).is_some_and(|r| !matches!(r, Expr::Text { .. }) && super::reads_no_row(r)) => format!(
+            "if (is.na({r})) NA_character_ else stringr::str_replace_all({}, stringr::fixed({}), {r})",
+            arg(0),
+            arg(1),
+            r = arg(2)
+        ),
         "replace_text" if !matches!(args.get(2), Some(Expr::Text { .. })) => format!(
             "if_else(is.na({r}), NA_character_, stringr::str_replace_all({}, stringr::fixed({}), {r}))",
             arg(0),

@@ -180,3 +180,32 @@ Nothing was scanned and no rows came back empty. The pipeline was refused
 whole, at the step that is wrong, with the fix in the message. A tool that
 instead answered with zero rows would have told you something false about
 your data, quietly, and you would have believed it.
+
+A set with a hole in it is refused for the same reason. `[cost] in {40,
+missing}` reads as "40, or missing", and no tool underneath answers that.
+SQL answers missing, not no, for every row the set does not hold, while dplyr,
+pandas and polars answer no. The refusal asks the two questions separately:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> keep(cost %in% c(40, NA)) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> keep(col.cost.is_in([40, None])))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+Written as two questions, each part says what it asks, and every tool
+underneath answers them the same way.

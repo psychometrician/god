@@ -1292,6 +1292,98 @@ fn convert_one(a: Type, b: Type) -> &'static str {
     }
 }
 
+/// Choices for a message, the last after "or": `a`, `b` or `c`.
+fn or_list(choices: &[String]) -> String {
+    match choices {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+    }
+}
+
+/// The hole a kind is written with, standing where a written `missing` was.
+/// A truth has no such word, and a value nothing gives a kind has three.
+fn typed_hole(kind: Type, at: &Expr) -> Option<Expr> {
+    let conversion = match kind {
+        Type::Number => "to_number",
+        Type::Text => "to_text",
+        Type::Date | Type::Timestamp => "to_date",
+        _ => return None,
+    };
+    Some(Expr::Call { name: conversion.to_string(), args: vec![at.clone()], span: at.span() })
+}
+
+/// **An operator handed a written `missing` is refused, as a function handed
+/// one is** (ruled by the author 2026-11-12, round 15's question 23).
+/// `[revenue] + missing` answered missing on every row, and pandas could not
+/// run sixteen of the seventeen operators, printed as `d["revenue"] + None`.
+/// The example is the reader's own, the hole given the other side's kind,
+/// which every library runs; `and`, `or` and `not` take questions, and no
+/// word writes a hole for one, so they are told to ask one.
+fn operator_handed_missing(word: &str, whole: &Expr, sides: &[&Expr], wants: Option<Type>, schema: &Schema) -> Result<(), Diagnostic> {
+    let is_hole = |e: &Expr| matches!(e, Expr::Missing { .. });
+    if !sides.iter().any(|e| is_hole(e)) {
+        return Ok(());
+    }
+    if matches!(word, "and" | "or" | "not") {
+        let what = if word == "not" { "turns a question around" } else { "joins two questions" };
+        return Err(Diagnostic::illegal(
+            format!("`{word}` {what}, and `missing` is a hole, not a question. Ask a question in its place"),
+            whole.span(),
+        ));
+    }
+    // The kind the hole takes: the operator's own, or the other side's.
+    let kind = match wants {
+        Some(kind) => kind,
+        None => {
+            let mut kind = Type::Unknown;
+            for side in sides.iter().filter(|e| !is_hole(e)) {
+                kind = check_expr(side, schema)?;
+            }
+            kind
+        }
+    };
+    let typed = |kind: Type| -> Option<String> {
+        let mut out = whole.clone();
+        let mut ok = true;
+        let mut fill = |e: &mut Expr| {
+            if is_hole(e) {
+                match typed_hole(kind, e) {
+                    Some(hole) => *e = hole,
+                    None => ok = false,
+                }
+            }
+        };
+        match &mut out {
+            Expr::Arithmetic { left, right, .. } | Expr::Compare { left, right, .. } => {
+                fill(left);
+                fill(right);
+            }
+            Expr::TextTest { left, value, .. } => {
+                fill(left);
+                fill(value);
+            }
+            Expr::In { left, .. } => fill(left),
+            _ => ok = false,
+        }
+        ok.then(|| format!("`{}`", written(&out)))
+    };
+    let examples: Vec<String> = if kind == Type::Unknown {
+        [Type::Number, Type::Text, Type::Date].into_iter().filter_map(typed).collect()
+    } else {
+        typed(kind).into_iter().collect()
+    };
+    let lead = format!("`{word}` is handed `missing` here, a hole with no kind, so it answers missing on every row");
+    Err(Diagnostic::illegal(
+        if examples.is_empty() {
+            format!("{lead}. Compare the column with a value instead")
+        } else {
+            format!("{lead}. Write the hole with its kind: {}", or_list(&examples))
+        },
+        whole.span(),
+    ))
+}
+
 /// The numbers a date does hold, each asked of the reader's own date, for a
 /// refusal that has just said it holds no number.
 fn date_parts(e: &Expr) -> String {
@@ -1306,8 +1398,9 @@ fn date_parts(e: &Expr) -> String {
 /// printer picked another: a truth in dplyr, `Null` in polars, `void` in
 /// Spark (round 13). Where something beside it says what it is a hole in — a
 /// `when`'s other answers, `first_present`'s other values, the column
-/// `fill_missing` fills, the other side of `+` — it takes that kind, and every
-/// engine agrees. Standing for a whole value, or with every answer around it
+/// `fill_missing` fills — it takes that kind, and every engine agrees. The
+/// other side of `+` used to be on that list; an operator handed one is
+/// refused now, as a function is (round 15). Standing for a whole value, or with every answer around it
 /// `missing` too, nothing does. The place given is the first `missing` such a
 /// value holds, which is where a conversion makes it one kind.
 fn kindless_missing(value: &Expr) -> Option<Span> {
@@ -2202,7 +2295,7 @@ fn check_step(
                             kind.name(),
                             if date_against_number(kind, filler) { "" } else { ", or convert the column first" }
                         ),
-                        value.span(),
+                        caret_of(value),
                     ));
                 }
                 if value.aggregates() {
@@ -2907,7 +3000,9 @@ fn keys_agree(
                     other.text,
                     convert_one(mine, theirs)
                 ),
-                key.this.span,
+                // The key in its brackets, as any bare column's caret
+                // (round 15).
+                caret_of(&Expr::Column(key.this.clone())),
             ));
         }
     }
@@ -3374,9 +3469,10 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     Some((agreed, _)) if !agreed.agrees_with(kind) => {
                         return Err(Diagnostic::illegal(
                             format!(
-                                "`when` gives one column, so all of its answers have to be the same kind of thing. One of them is {} and this is {}",
+                                "`when` gives one column, so all of its answers have to be the same kind of thing. One of them is {} and this is {}{}",
                                 agreed.name(),
-                                kind.name()
+                                kind.name(),
+                                if date_against_number(agreed, kind) { format!(". {}", convert_one(agreed, kind)) } else { String::new() }
                             ),
                             value.span(),
                         ));
@@ -3395,6 +3491,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         }
 
         Expr::Arithmetic { left, right, op, span } => {
+            operator_handed_missing(&op.to_string(), expr, &[left, right], Some(Type::Number), schema)?;
             let l = check_expr(left, schema)?;
             let r = check_expr(right, schema)?;
             for (kind, side) in [(l, left.as_ref()), (r, right.as_ref())] {
@@ -3418,7 +3515,16 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             Ok(Type::Number)
         }
 
-        Expr::Compare { left, right, span, .. } => {
+        Expr::Compare { left, right, span, op } => {
+            let word = match op {
+                Compare::Is => "is",
+                Compare::IsNot => "is not",
+                Compare::Less => "<",
+                Compare::LessOrEqual => "<=",
+                Compare::Greater => ">",
+                Compare::GreaterOrEqual => ">=",
+            };
+            operator_handed_missing(word, expr, &[left, right], None, schema)?;
             let l = check_expr(left, schema)?;
             let r = check_expr(right, schema)?;
             if !l.agrees_with(r) {
@@ -3440,6 +3546,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 Logic::And => "and",
                 Logic::Or => "or",
             };
+            operator_handed_missing(word, expr, &[left, right], None, schema)?;
             for side in [left.as_ref(), right.as_ref()] {
                 let kind = check_expr(side, schema)?;
                 if !kind.agrees_with(Type::Truth) {
@@ -3453,6 +3560,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         }
 
         Expr::Not { inner, span } => {
+            operator_handed_missing("not", expr, &[inner], None, schema)?;
             let kind = check_expr(inner, schema)?;
             if !kind.agrees_with(Type::Truth) {
                 return Err(Diagnostic::illegal(
@@ -3463,17 +3571,64 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             Ok(Type::Truth)
         }
 
-        Expr::In { left, set, span, .. } => {
+        Expr::In { left, set, span, negated } => {
+            // **A set holds values, and a hole is none of them** (ruled by
+            // the author 2026-11-12, round 15). `[revenue] in {1, missing}`
+            // is missing, not no, on every row the set does not hold, as SQL
+            // reads it, and dplyr, pandas and polars answered no there,
+            // wrong without a word. A reader who writes it means a value or
+            // a hole, which is two questions, so the example asks both.
+            let hole = |e: &Expr| {
+                matches!(e, Expr::Missing { .. })
+                    || matches!(e, Expr::Call { name, args, .. }
+                        if matches!(name.as_str(), "to_number" | "to_text" | "to_date")
+                            && matches!(args.as_slice(), [Expr::Missing { .. }]))
+            };
+            if set.iter().any(hole) {
+                let values: Vec<Expr> = set.iter().filter(|e| !hole(e)).cloned().collect();
+                let is_missing = Expr::IsMissing { inner: left.clone(), negated: false, span: *span };
+                let asked = if values.is_empty() {
+                    is_missing
+                } else {
+                    Expr::Logic {
+                        op: Logic::Or,
+                        left: Box::new(Expr::In { left: left.clone(), set: values, negated: false, span: *span }),
+                        right: Box::new(is_missing),
+                        span: *span,
+                    }
+                };
+                let example = match asked {
+                    Expr::IsMissing { inner, span, .. } if *negated => Expr::IsMissing { inner, negated: true, span },
+                    asked if *negated => Expr::Not { inner: Box::new(asked), span: *span },
+                    asked => asked,
+                };
+                return Err(Diagnostic::illegal(
+                    format!(
+                        "a set holds the values a column might hold, and `missing` is none of them: every row the set does not hold would be missing rather than no. To ask about holes too: `{}`",
+                        written(&example)
+                    ),
+                    *span,
+                ));
+            }
+            let mut sides: Vec<&Expr> = vec![left];
+            sides.extend(set.iter());
+            operator_handed_missing("in", expr, &sides, None, schema)?;
             let l = check_expr(left, schema)?;
             for value in set {
                 let kind = check_expr(value, schema)?;
                 if !kind.agrees_with(l) {
                     return Err(Diagnostic::illegal(
                         format!(
-                            "this set holds {} while the column is {}, so nothing in it could ever match. Write the values as {} instead",
+                            "this set holds {} while the column is {}, so nothing in it could ever match. {}",
                             kind.name(),
                             l.name(),
-                            l.name()
+                            // A date holds no number, and no word makes
+                            // one: the set is written in the column's kind.
+                            if date_against_number(kind, l) {
+                                format!("Write the values as {} instead, since no word makes a date a number or a number a date", l.name())
+                            } else {
+                                format!("Write the values as {} instead", l.name())
+                            }
                         ),
                         value.span(),
                     ));
@@ -3486,6 +3641,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         // Both sides are text, because asking whether a number begins with
         // something is asking about how it happens to be printed.
         Expr::TextTest { op, left, value, span } => {
+            operator_handed_missing(op.word(), expr, &[left, value], Some(Type::Text), schema)?;
             for (side, what) in [(left.as_ref(), "this"), (value.as_ref(), "the value")] {
                 let kind = check_expr(side, schema)?;
                 if !kind.agrees_with(Type::Text) {
@@ -3936,34 +4092,110 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
 
             // **A function handed a written `missing` is refused, as a lone
             // `missing` is** (ruled by the author 2026-11-12, round 14's
-            // question 24). Its answer is the same on every row, and nothing
-            // says what kind: `year(missing)` passed the checker and DuckDB's
-            // binder refused it as it ran, `first(missing)` came back a
-            // number in R and text in Python, and the printers could not run
-            // most of them. The fix is the hole itself, written with its kind,
-            // so the three conversions that write one stand, and so does
-            // `first_present`, where a `missing` sits beside values that give
-            // it theirs.
-            if !matches!(name.as_str(), "to_number" | "to_text" | "to_date" | "first_present") {
-                if args.iter().any(|a| matches!(a, Expr::Missing { .. })) {
-                    let hole = match name.as_str() {
-                        // A pick hands back the kind it was given, and was
-                        // given none.
-                        "first" | "last" | "smallest" | "largest" | "previous" | "following" | "latest" => None,
-                        "lower" | "upper" | "trim" | "replace_text" | "split_text" | "join_text" | "join_rows" => {
-                            Some("`to_text(missing)`")
-                        }
-                        _ => Some("`to_number(missing)`"),
-                    };
-                    let message = if name == "between" {
+            // question 24). Its answer is missing on every row, and the hole
+            // it was handed has no kind: `year(missing)` passed the checker
+            // and DuckDB's binder refused it as it ran, `first(missing)` came
+            // back a number in R and text in Python, and the printers could
+            // not run most of them. The three conversions that write a hole
+            // with its kind stand, and so does `first_present`, where a
+            // `missing` sits beside values that give it theirs.
+            //
+            // **The example is the reader's own call, the hole given the kind
+            // its place takes** (round 15). The hole the call answered,
+            // `to_number(missing)` for `first(missing)`, was refused again in
+            // a `summarize`, which needs the reader's `first` round it. A
+            // place that takes any kind is shown all three. `join_rows` takes
+            // a column, and says so in its own words below; how far
+            // `previous` looks is a written number, and says so too.
+            let written_place = |i: usize| matches!((name.as_str(), i), ("previous" | "following", 1));
+            let holes: Vec<usize> = args
+                .iter()
+                .enumerate()
+                .filter(|&(i, a)| matches!(a, Expr::Missing { .. }) && !written_place(i))
+                .map(|(i, _)| i)
+                .collect();
+            if !holes.is_empty() && !matches!(name.as_str(), "to_number" | "to_text" | "to_date" | "first_present" | "join_rows") {
+                let place = |i: usize| match (name.as_str(), i) {
+                    ("split_text", 2) => Some("to_number"),
+                    ("lower" | "upper" | "trim" | "characters" | "replace_text" | "split_text" | "join_text", _) => Some("to_text"),
+                    ("year" | "month" | "day" | "weekday", _) => Some("to_date"),
+                    ("total" | "average" | "median" | "standard_deviation" | "round_below" | "round_above" | "remainder" | "running_total", _) => {
+                        Some("to_number")
+                    }
+                    // A pick hands back the kind it is given.
+                    _ => None,
+                };
+                let message = match name.as_str() {
+                    "between" => {
                         "`between` measures from two ends, and `missing` is a hole with no kind, which is no end. Write both ends as values".to_string()
-                    } else {
+                    }
+                    // No word writes a hole that carries a time of day, so
+                    // the hole shown is the answer's.
+                    "hour" => "`hour` is handed `missing` here, a hole with no kind, so it answers missing on every row, and no word writes a hole that carries a time of day. Write the answer's hole instead: `to_number(missing)`".to_string(),
+                    _ => {
+                        let options: &[&str] = if holes.iter().any(|&i| place(i).is_none()) {
+                            &["to_number", "to_text", "to_date"]
+                        } else {
+                            &[""]
+                        };
+                        let examples: Vec<String> = options
+                            .iter()
+                            .map(|option| {
+                                let typed = args
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, a)| {
+                                        if holes.contains(&i) {
+                                            let conversion = place(i).unwrap_or(option);
+                                            Expr::Call { name: conversion.to_string(), args: vec![a.clone()], span: a.span() }
+                                        } else {
+                                            a.clone()
+                                        }
+                                    })
+                                    .collect();
+                                format!("`{}`", written(&Expr::Call { name: name.clone(), args: typed, span: *span }))
+                            })
+                            .collect();
                         format!(
-                            "`{name}` is handed `missing` here, a hole with no kind, so it answers the same on every row and nothing says what kind that is. Write the hole itself, with its kind: {}",
-                            hole.unwrap_or("`to_number(missing)`, `to_text(missing)` or `to_date(missing)`")
+                            "`{name}` is handed `missing` here, a hole with no kind, so it answers missing on every row. Write the hole with its kind: {}",
+                            or_list(&examples)
                         )
-                    };
-                    return Err(Diagnostic::illegal(message, *span));
+                    }
+                };
+                return Err(Diagnostic::illegal(message, *span));
+            }
+
+            // **Arithmetic on a date inside one of its parts goes on the
+            // part** (round 15). `year([d] - 1)` was shown the date's parts
+            // under `[d]`, and `year(year([d]) - 1)`, put there, was refused
+            // as a number with no date to read. No word moves a date by a
+            // number, so the reader's sum is asked of the part, under the
+            // whole call it replaces.
+            if matches!(name.as_str(), "year" | "month" | "day" | "weekday") {
+                if let [Expr::Arithmetic { op, left, right, span: inner }] = args.as_slice() {
+                    let date = |t: Type| matches!(t, Type::Date | Type::Timestamp);
+                    let (l, r) = (check_expr(left, schema)?, check_expr(right, schema)?);
+                    let fits = |t: Type| date(t) || t.agrees_with(Type::Number);
+                    if (date(l) || date(r)) && fits(l) && fits(r) {
+                        let part = |side: &Expr, kind: Type| {
+                            if date(kind) {
+                                Expr::Call { name: name.clone(), args: vec![side.clone()], span: side.span() }
+                            } else {
+                                side.clone()
+                            }
+                        };
+                        let moved = Expr::Arithmetic { op: *op, left: Box::new(part(left, l)), right: Box::new(part(right, r)), span: *inner };
+                        let (the_date, kind) = if date(l) { (left, l) } else { (right, r) };
+                        return Err(Diagnostic::illegal(
+                            format!(
+                                "`{op}` works on numbers, and `{}` is {}, which holds no number. Its {name} is a number, so the arithmetic goes on that: `{}`",
+                                written(the_date),
+                                kind.name(),
+                                written(&moved)
+                            ),
+                            *span,
+                        ));
+                    }
                 }
             }
 
@@ -4020,14 +4252,22 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // numbers to reduce.
                 "total" | "average" | "median" | "standard_deviation" => {
                     if !kinds[0].agrees_with(Type::Number) {
+                        // "this column" for a column, which the caret under
+                        // the whole call does not say by itself: "this is
+                        // text" read as the total being text (round 15).
+                        // "this" for a written value, which is no column; and
+                        // a date has no conversion to a number, so its parts
+                        // are named (round 14).
+                        let (this, convert) = if matches!(args[0], Expr::Column(_)) {
+                            ("this column", "convert the column first")
+                        } else {
+                            ("this", "convert it first")
+                        };
                         return Err(Diagnostic::illegal(
-                            // "this", not "this column", for a written value;
-                            // and a date has no conversion to a number, so its
-                            // parts are named (round 14).
                             if matches!(kinds[0], Type::Date | Type::Timestamp) {
-                                format!("`{name}` works on numbers, and this is {}, which holds no number. Count the rows instead with `row_count()`, or read a part of it: `{name}(year({}))`", kinds[0].name(), written(&args[0]))
+                                format!("`{name}` works on numbers, and {this} is {}, which holds no number. Count the rows instead with `row_count()`, or read a part of it: `{name}(year({}))`", kinds[0].name(), written(&args[0]))
                             } else {
-                                format!("`{name}` works on numbers, and this is {}. Count the rows instead with `row_count()`, or convert the column first", kinds[0].name())
+                                format!("`{name}` works on numbers, and {this} is {}. Count the rows instead with `row_count()`, or {convert}", kinds[0].name())
                             },
                             *span,
                         ));
@@ -4187,10 +4427,15 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         let call = Expr::Call { name: name.clone(), args: vec![made("t"), separator.clone()], span: *span };
                         let then = reading_with(*span, &call)
                             .unwrap_or_else(|| format!("summarize [all] as join_rows([t], {})", written(&separator)));
-                        return Err(Diagnostic::illegal(
-                            format!("`join_rows` runs a column's values together, so it takes the column itself rather than a value worked out from one. Make it a column first: `then add [t] as {} then {then}`", written(&args[0])),
-                            args[0].span(),
-                        ));
+                        // A written `missing` is given its kind in the
+                        // column it is made (round 15): `add [t] as missing`
+                        // was refused as a lone one.
+                        let message = if matches!(args[0], Expr::Missing { .. }) {
+                            format!("`join_rows` is handed `missing` here, a hole with no kind, and it runs a column's values together. Make the hole a column first, with its kind: `then add [t] as to_text(missing) then {then}`")
+                        } else {
+                            format!("`join_rows` runs a column's values together, so it takes the column itself rather than a value worked out from one. Make it a column first: `then add [t] as {} then {then}`", written(&args[0]))
+                        };
+                        return Err(Diagnostic::illegal(message, args[0].span()));
                     }
                     // **The separator is a fixed piece of text, and this is
                     // where it differs from `split_text`.** There, a pattern
@@ -4245,8 +4490,12 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     }
                     if !kinds[2].agrees_with(Type::Number) {
                         return Err(Diagnostic::illegal(
-                            format!("the last thing `split_text` takes is which piece to keep, counting from 1, and this is {}", kinds[2].name()),
-                            args[2].span(),
+                            if matches!(kinds[2], Type::Date | Type::Timestamp) {
+                                format!("the last thing `split_text` takes is which piece to keep, counting from 1, and this is {}, which holds no number. {}", kinds[2].name(), date_parts(&args[2]))
+                            } else {
+                                format!("the last thing `split_text` takes is which piece to keep, counting from 1, and this is {}", kinds[2].name())
+                            },
+                            caret_of(&args[2]),
                         ));
                     }
                     Ok(Type::Text)
@@ -4262,9 +4511,10 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         if !settled.agrees_with(*kind) {
                             return Err(Diagnostic::illegal(
                                 format!(
-                                    "`between` compares one thing against two ends, so all three have to hold the same kind of thing. This one is {} and an earlier one is {}",
+                                    "`between` compares one thing against two ends, so all three have to hold the same kind of thing. This one is {} and an earlier one is {}{}",
                                     kind.name(),
-                                    settled.name()
+                                    settled.name(),
+                                    if date_against_number(*kind, settled) { format!(". {}", convert_one(*kind, settled)) } else { String::new() }
                                 ),
                                 args[i].span(),
                             ));
@@ -4339,8 +4589,14 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     for i in [0usize, 1] {
                         if !kinds[i].agrees_with(Type::Number) {
                             return Err(Diagnostic::illegal(
-                                format!("`remainder` divides one number by another and hands back what is left over, and this is {}", kinds[i].name()),
-                                args[i].span(),
+                                // A date holds no number, and its parts
+                                // are named (round 15).
+                                if matches!(kinds[i], Type::Date | Type::Timestamp) {
+                                    format!("`remainder` divides one number by another and hands back what is left over, and this is {}, which holds no number. {}", kinds[i].name(), date_parts(&args[i]))
+                                } else {
+                                    format!("`remainder` divides one number by another and hands back what is left over, and this is {}", kinds[i].name())
+                                },
+                                caret_of(&args[i]),
                             ));
                         }
                     }
@@ -4411,7 +4667,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                                     settled.name(),
                                     convert_one(*kind, settled)
                                 ),
-                                args[i].span(),
+                                caret_of(&args[i]),
                             ));
                         }
                         // A known kind beats `Unknown`, so a column the grammar

@@ -135,6 +135,18 @@ pub(crate) fn cell_column(taken: &[String]) -> String {
 /// and `.withColumn("g", 1)`, which neither library can run, and `upper("x")`
 /// was `"x".str.to_uppercase()`. A value like this is put in the library's own
 /// wrapper where it stands as a column or as the thing a method is called on.
+/// Whether a value reads no row at all: written values, and functions and
+/// operators over them alone. A group's answer or a place along the rows does
+/// read them, though it names no column.
+pub(crate) fn reads_no_row(e: &Expr) -> bool {
+    let mut reads = false;
+    e.walk(&mut |x| {
+        reads |= matches!(x, Expr::Column(_) | Expr::Window { .. } | Expr::Rolling { .. })
+            || matches!(x, Expr::Call { name, .. } if crate::vocabulary::is_aggregate(name) || crate::vocabulary::is_window(name));
+    });
+    !reads
+}
+
 pub(crate) fn constant(e: &Expr) -> bool {
     match e {
         Expr::Text { .. }

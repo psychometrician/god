@@ -540,6 +540,12 @@ def _each(values):
         ) from None
 
 
+def is_lazy_frame(table) -> bool:
+    """Whether this is a polars lazy frame, asked of its class alone."""
+    kind = type(table)
+    return kind.__name__ == "LazyFrame" and kind.__module__.split(".")[0] == "polars"
+
+
 def is_frame(table) -> bool:
     """Whether this looks like a table.
 
@@ -555,6 +561,12 @@ def is_frame(table) -> bool:
     a verb deciding whether it was handed a table, and a column position saying
     so when it was.
     """
+    # **A polars lazy frame is asked nothing** (round 15): its `columns` and
+    # `dtypes` resolve the plan, and polars warns that it is expensive, so
+    # reading them here showed a reader polars' warnings before god's words.
+    # It is a table, refused by the run in god's words.
+    if is_lazy_frame(table):
+        return True
     if not hasattr(table, "columns"):
         return False
     # **`col` answers every name, `columns` and `dtypes` among them**, so it

@@ -1034,6 +1034,10 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // engine answered 0.
         // A date is already one, and `.str` of it is refused (round 13).
         "to_date" if args.first().is_some_and(super::holds_date) => format!("{}.cast(pl.Date)", arg(0)),
+        // **A hole is cast, not parsed** (round 15): `pl.lit(None).str` was
+        // refused, "expected `String`, got `null`", so the one conversion that
+        // writes a date's hole would not run, nor anything built on it.
+        "to_date" if matches!(args.first(), Some(Expr::Missing { .. })) => format!("{}.cast(pl.Date)", arg(0)),
         "to_date" => format!("{}.str.to_datetime(time_unit=\"us\").dt.date()", arg(0)),
         "trim" => format!("{}.str.strip_chars()", arg(0)),
         "characters" => format!("{}.str.len_chars()", arg(0)),

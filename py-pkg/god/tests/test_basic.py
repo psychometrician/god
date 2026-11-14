@@ -1268,7 +1268,7 @@ check_error("a list in parentheses after by is the reader's names",
 # whole (round 14): `collect` raised `UnboundLocalError`, a list was written
 # out value by value, and four flags asked pandas for the truth of a table.
 check_error("collect handed a table says what it runs",
-            lambda: collect(priced), "`collect` runs a god pipeline, and this is not one")
+            lambda: collect(priced), "`collect` runs a god pipeline, and this is a whole table")
 check_error("a list where one value goes is named by its length",
             lambda: collect(priced >> add(x = ["West", "East"])), "this is a list of 2")
 check_error("col takes a column's name as text",
@@ -1280,7 +1280,60 @@ check_error("take's ties takes True or False",
 check_error("god_sql takes its pipeline as text",
             lambda: god.god_sql(["priced then take 1"], "region:text"), "`god_sql` takes the pipeline as text")
 check_error("a function handed a missing value is told to write the hole with its kind",
-            lambda: collect(priced >> add(y = god.year(None))), "Write the hole itself, with its kind: `to_number(missing)`")
+            lambda: collect(priced >> add(y = god.year(None))), "Write the hole with its kind: `year(to_date(missing))`")
+check_error("an operator handed a missing value is told the hole with its kind",
+            lambda: collect(priced >> add(y = col.cost + None)), "Write the hole with its kind: `[cost] + to_number(missing)`")
+check_error("a hole in a set is told to ask about holes apart",
+            lambda: collect(priced >> keep(col.cost.is_in([40, None]))), "To ask about holes too: `[cost] in {40} or [cost] is missing`")
+
+# Round 15: the binding names what it was handed, and is a `GodError`.
+check_error("when's question names a table rather than printing it",
+            lambda: when(priced, "big"), "and a whole table is not a question")
+try:
+    (priced >> god.take(1)) >> 3
+except Exception as e:
+    check("the right side of >> is a GodError and a TypeError", (isinstance(e, god.GodError), isinstance(e, TypeError)), (True, True))
+else:
+    check("the right side of >> is refused", "answered", "refused")
+
+class _FakeLazy:
+    """A stand-in with polars' class name, asked nothing by the binding."""
+    @property
+    def columns(self):
+        raise AssertionError("a lazy frame's columns were read")
+_FakeLazy.__name__ = "LazyFrame"
+_FakeLazy.__module__ = "polars.lazyframe.frame"
+check_error("a polars lazy frame is told to be collected, in god's words",
+            lambda: god.run("t then take 1", t=_FakeLazy()), "`t` is a polars LazyFrame, which has not read its rows yet. Hand it over read: `t.collect()`")
+try:
+    import pyarrow as _pa
+except ImportError:
+    _pa = None
+if _pa is not None:
+    check_error("an Arrow table is told to be pandas, in god's words",
+                lambda: god.run("t then take 1", t=_pa.Table.from_pandas(priced, preserve_index=False)),
+                "`t` is a pyarrow Table, and god reads pandas and polars tables. Hand it over as pandas: `t.to_pandas()`")
+else:
+    print("  skip  an Arrow table (pyarrow is not installed here)")
+
+import os as _os, stat as _stat, tempfile as _tempfile
+_stuck = _tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+_stuck.write("not a program\n")
+_stuck.close()
+_saved = _os.environ.get("GOD_CLI")
+try:
+    _os.environ["GOD_CLI"] = "/usr/bin/false"
+    import warnings as _warnings
+    with _warnings.catch_warnings():
+        _warnings.simplefilter("ignore")
+        check_error("an engine that stops with nothing to say is named",
+                    lambda: god.run("priced then take 1", priced=priced), "the engine at /usr/bin/false could not be started. GOD_CLI names it: unset GOD_CLI")
+finally:
+    if _saved is None:
+        _os.environ.pop("GOD_CLI", None)
+    else:
+        _os.environ["GOD_CLI"] = _saved
+    _os.unlink(_stuck.name)
 check("a table read backwards answers",
       list(god.run("priced then take 1", priced=priced.iloc[::-1])["cost"]), [100.0])
 

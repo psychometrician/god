@@ -742,8 +742,25 @@ god_call <- function(args, pipeline) {
   # reading it first answered with R's error about a missing temporary file.
   messages <- if (file.exists(err)) readLines(err, warn = FALSE) else character()
   if (status != 0) {
+    # **Where `GOD_CLI` chose the engine, the fix is to unset it** (round
+    # 15): the warning before said it was used, as asked, and nothing after
+    # said it never answered.
+    unset <- if (identical(Sys.getenv("GOD_CLI", ""), binary)) {
+      ". GOD_CLI names it: unset GOD_CLI to use the engine this package carries"
+    } else {
+      ""
+    }
     if (!length(messages)) {
-      stop(sprintf("the engine at %s could not be started", binary), call. = FALSE)
+      stop(sprintf("the engine at %s could not be started%s", binary, unset), call. = FALSE)
+    }
+    # **The shell's words are not the engine's** (round 15): a file that will
+    # not run was passed on as `sh: <path>: Permission denied`. The shell
+    # exits 126 for a file it cannot run and 127 for one it cannot find, and
+    # the engine itself exits 1 or 2, so the reason is told as Python tells
+    # it.
+    if (status %in% c(126L, 127L)) {
+      reason <- sub(".*: ", "", messages[[length(messages)]])
+      stop(sprintf("the engine at %s could not be started: %s%s", binary, reason, unset), call. = FALSE)
     }
     stop("\n", paste(messages, collapse = "\n"), call. = FALSE)
   }

@@ -138,8 +138,31 @@ except GodError as refusal:
 
 Where something beside it says the kind, `missing` takes that kind and needs
 nothing more: the column `fill_missing` fills, or the other answer of a `when`.
-Handed to a function, as in `year(missing)` or `first(missing)`, it is told the
-same, because the answer would be a hole of no kind on every row.
+Handed to a function or an operator, as in `year(missing)` or `[revenue] +
+missing`, it is refused as well. The answer would be missing on every row, and
+the hole it was handed has no kind, so the refusal gives it one in your own
+words, `year(to_date(missing))` or `[revenue] + to_number(missing)`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+patchy |> add(more = revenue + NA) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(patchy >> add(more = col.revenue + None))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
 
 ## Taking the first column that has a value
 

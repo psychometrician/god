@@ -1188,3 +1188,55 @@ sales                             region:text  product:text  revenue:number  cos
 └ pick [region, cost]             region  cost
                                   -product  -revenue  -ordered_on
 ---
+sales then add [d] as to_date(missing) then pick [region, d] then take 2
+sales                          region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [d] as to_date(missing)  region  product  revenue  cost  ordered_on  +d:date
+├ pick [region, d]             region  d
+│                              -product  -revenue  -cost  -ordered_on
+└ take 2                       region  d
+    at most 2 rows
+---
+sales then add [r] as replace_text([product], "-", to_text(missing)) then pick [product, r]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [r] as replace_text([product], "-", to_text(missing))
+│                                       region  product  revenue  cost  ordered_on  +r:text
+└ pick [product, r]                     product  r
+                                        -region  -revenue  -cost  -ordered_on
+---
+sales then add [s] as [product] starts [region] then pick [region, product, s]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [s] as ([product] starts [region])
+│                                       region  product  revenue  cost  ordered_on  +s:truth
+└ pick [region, product, s]             region  product  s
+                                        -revenue  -cost  -ordered_on
+---
+sales then add [s] as [product] contains to_text(missing) then pick [product, s]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [s] as ([product] contains to_text(missing))
+│                                       region  product  revenue  cost  ordered_on  +s:truth
+└ pick [product, s]                     product  s
+                                        -region  -revenue  -cost  -ordered_on
+---
+sales then fill_missing [cost] as when([revenue] > 200, 1, otherwise 0) then pick [region, cost]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ fill_missing [cost] as when(([revenue] > 200), 1, otherwise 0)
+│                                       region  product  revenue  cost  ordered_on
+└ pick [region, cost]                   region  cost
+                                        -product  -revenue  -ordered_on
+---
+sales then keep where when([revenue] > 200, [cost], otherwise 0) > 50 then pick [region, revenue, cost]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ keep where (when(([revenue] > 200), [cost], otherwise 0) > 50)
+│                                       region  product  revenue  cost  ordered_on
+└ pick [region, revenue, cost]          region  revenue  cost
+                                        -product  -ordered_on
+---
+sales then add [j] as join_text(to_text(missing), "-") then pick [region, j] then take 2
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [j] as join_text(to_text(missing), "-")
+│                                       region  product  revenue  cost  ordered_on  +j:text
+├ pick [region, j]                      region  j
+│                                       -product  -revenue  -cost  -ordered_on
+└ take 2                                region  j
+    at most 2 rows
+---

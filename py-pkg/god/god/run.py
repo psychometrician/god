@@ -18,6 +18,7 @@ project is that they agree.
 
 from __future__ import annotations
 
+import importlib.util
 import inspect
 import os
 import shutil
@@ -673,11 +674,48 @@ def _columns_args(tables: dict, source: str) -> list[str]:
     exists for ``join`` and a pipeline without one should not have to know about
     it.
     """
+    for name, frame in tables.items():
+        said = _foreign(name, frame)
+        if said:
+            raise GodError(said)
     args = ["--columns", _columns_of(tables[source])]
     for name, frame in tables.items():
         if name != source:
             args += ["--columns", f"{name}={_columns_of(frame)}"]
     return args
+
+
+def _foreign(name: str, frame) -> str | None:
+    """**A table god cannot read, told in god's words, with the fix**
+    (ruled by the author 2026-11-12, round 15).
+
+    The binding reads pandas tables, and polars tables where pyarrow is
+    installed, which is how DuckDB reads them. An Arrow table was refused in
+    pyarrow's `TypeError: Index must either be string or integer`, because its
+    `columns` are its arrays; a lazy frame in polars' "not subscriptable", after
+    polars' warnings; and a polars table where pyarrow is absent in DuckDB's
+    "No module named 'pyarrow'". Each names the conversion that answers.
+    """
+    from .columns import is_lazy_frame
+
+    kind = type(frame)
+    library = kind.__module__.split(".")[0]
+    if library == "pyarrow" and kind.__name__ in ("Table", "RecordBatch"):
+        return (
+            f"`{name}` is a pyarrow {kind.__name__}, and god reads pandas and polars tables. "
+            f"Hand it over as pandas: `{name}.to_pandas()`"
+        )
+    if is_lazy_frame(frame):
+        return (
+            f"`{name}` is a polars LazyFrame, which has not read its rows yet. "
+            f"Hand it over read: `{name}.collect()`"
+        )
+    if library == "polars" and importlib.util.find_spec("pyarrow") is None:
+        return (
+            f"`{name}` is a polars table, which DuckDB reads through pyarrow, and pyarrow "
+            "is not installed here. Install it: `pip install pyarrow`"
+        )
+    return None
 
 
 
@@ -759,17 +797,31 @@ def _call(args: list[str], pipeline: str) -> str:
             text=True,
         )
     except OSError as e:
-        raise GodError(f"the engine at {binary} could not be started: {e.strerror}") from None
+        raise GodError(f"the engine at {binary} could not be started: {e.strerror}{_unset(binary)}") from None
     finally:
         if listing is not None:
             os.unlink(listing)
     if result.returncode != 0:
+        # **An engine that stops with nothing to say is named** (round 15),
+        # as R names it: `GOD_CLI=/usr/bin/false` raised a `GodError` whose
+        # words were one blank line.
+        if not result.stderr.strip():
+            raise GodError(f"the engine at {binary} could not be started{_unset(binary)}")
         raise GodError("\n" + result.stderr.rstrip())
     # An assumption is not a failure and never stops anything, but it is never
     # silent either.
     if result.stderr.strip():
         print(result.stderr.rstrip())
     return result.stdout
+
+
+def _unset(binary: str) -> str:
+    """**Where `GOD_CLI` chose the engine, the fix is to unset it** (round 15):
+    the warning before said it was used, as asked, and nothing after said it
+    never answered."""
+    if os.environ.get("GOD_CLI", "") == binary:
+        return ". GOD_CLI names it: unset GOD_CLI to use the engine this package carries"
+    return ""
 
 
 def _columns_in_a_file(args: list[str]) -> tuple[list[str], str]:

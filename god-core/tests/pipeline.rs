@@ -1850,6 +1850,65 @@ fn round_fourteen_examples_fit_their_carets_and_the_printers_keep_kinds() {
     assert!(printed(r#"sales then add [p] as split_text([product], "-", [cost])"#, "polars").contains("pl.col(\"cost\").cast(pl.Float64).floor()"));
 }
 
+/// Round 15's examples, each in the reader's words where its caret points,
+/// and the printers' new spellings.
+#[test]
+fn round_fifteen_examples_keep_the_readers_words_and_the_printers_run_a_hole() {
+    let wide = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+        ("d", Type::Date),
+    ]);
+    let refused = |sentence: &str| match compile(sentence, &wide, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    let under = |sentence: &str| {
+        let r = refused(sentence);
+        let span = r.span.expect("a caret");
+        sentence[span.start..span.start + span.len].to_string()
+    };
+
+    // The reader's `by` once, after a stray one; a table in parentheses with
+    // no word before it, with the reader's `by` kept.
+    assert!(refused("sales then keep where matching(by by [product])").message.ends_with("`matching(products, by [product])`"));
+    let r = refused("sales then join (products) by [product]");
+    assert!(r.message.ends_with("`join products by [product]`"), "{}", r.message);
+    assert_eq!(under("sales then join (products) by [product]"), "(products)");
+    assert!(refused("sales then keep where matching((products), by [product])").message.ends_with("`matching(products, by [product])`"));
+
+    // `this column` for a column; `this` for a written value.
+    assert!(refused("sales then summarize [t] as total([region])").message.contains("and this column is text"));
+    assert!(refused("sales then summarize [t] as average([d])").message.contains("and this column is a date, which holds no number"));
+
+    // A date's parts, where a date meets a number in four more places.
+    for sentence in [
+        "sales then add [x] as remainder([d], 2)",
+        r#"sales then add [x] as split_text([product], "-", [d])"#,
+    ] {
+        assert!(refused(sentence).message.ends_with("`year([d])`, `month([d])` or `day([d])`"), "{sentence}");
+    }
+    for sentence in ["sales then add [x] as when([revenue] > 1, [d], otherwise 3)", "sales then keep where between([d], 1, 3)"] {
+        assert!(refused(sentence).message.ends_with("`year`, `month` and `day` read them"), "{sentence}");
+    }
+
+    // A bare column's caret takes in its brackets.
+    assert_eq!(under("sales then fill_missing [revenue] as [d]"), "[d]");
+    assert_eq!(under("sales then add [f] as first_present([d], [revenue])"), "[revenue]");
+
+    // The printers.
+    let printed = |sentence: &str, backend: &str| {
+        compile(sentence, &wide, backend).unwrap_or_else(|d| panic!("{sentence}: {}", d.message)).text
+    };
+    assert!(printed(r#"sales then add [j] as join_text([product], to_text(missing))"#, "sql").contains("CAST((\"product\" || CAST(NULL AS STRING)) AS STRING)"));
+    assert!(printed("sales then add [e] as to_date(missing)", "polars").contains("pl.lit(None).cast(pl.Date)"));
+    assert!(printed(r#"sales then add [r] as replace_text([product], "-", to_text(missing))"#, "dplyr").contains("if (is.na(as.character(NA))) NA_character_ else "));
+    assert!(printed("sales then add [s] as [product] starts [region]", "pandas").contains("apply(lambda t: t.x.startswith(t.p) if t.notna().all() else pd.NA, axis=1)"));
+    assert!(printed("sales then fill_missing [cost] as when([revenue] > 200, 1, otherwise 0)", "pandas").contains("fillna(pd.Series(np.select("));
+}
+
 /// **A function handed a written `missing` is refused, as a lone one is**
 /// (ruled 2026-11-12, round 14's question 24), and shown the hole itself
 /// with its kind. The conversions that write one stand, and so does
@@ -1862,12 +1921,108 @@ fn a_function_handed_missing_is_told_to_write_the_hole_with_its_kind() {
         Ok(_) => panic!("{sentence} answered"),
         Err(d) => d.message,
     };
-    assert!(refused("sales then add [y] as year(missing)").ends_with("`to_number(missing)`"));
-    assert!(refused("sales then add [t] as upper(missing)").ends_with("`to_text(missing)`"));
-    assert!(refused("sales then summarize [a] as first(missing)").ends_with("`to_number(missing)`, `to_text(missing)` or `to_date(missing)`"));
+    // The reader's own call, with the hole given the kind its place takes
+    // (round 15): the hole the call answered, `to_number(missing)` for
+    // `first(missing)`, was refused again in a `summarize`. Each example,
+    // put where the reader's call stood, answers.
+    for (sentence, call, example) in [
+        ("sales then add [y] as year(missing)", "year(missing)", "year(to_date(missing))"),
+        ("sales then add [t] as upper(missing)", "upper(missing)", "upper(to_text(missing))"),
+        ("sales then summarize [a] as first(missing)", "first(missing)", "first(to_number(missing))"),
+        ("sales then summarize [a] as total(missing)", "total(missing)", "total(to_number(missing))"),
+        ("sales then summarize [a] as last(missing) by [region]", "last(missing)", "last(to_number(missing))"),
+        (r#"sales then add [p] as split_text([product], "-", missing)"#, r#"split_text([product], "-", missing)"#, r#"split_text([product], "-", to_number(missing))"#),
+        (r#"sales then add [r] as replace_text([product], "-", missing)"#, r#"replace_text([product], "-", missing)"#, r#"replace_text([product], "-", to_text(missing))"#),
+        (r#"sales then add [j] as join_text(missing, "-")"#, r#"join_text(missing, "-")"#, r#"join_text(to_text(missing), "-")"#),
+    ] {
+        let message = refused(sentence);
+        assert!(message.contains(&format!("Write the hole with its kind: `{example}`")), "{sentence}\n{message}");
+        let followed = sentence.replace(call, example);
+        let (_, rows) = run(&conn, &followed);
+        assert!(!rows.is_empty(), "{followed}");
+    }
+    assert!(refused("sales then summarize [a] as first(missing)").ends_with("`first(to_number(missing))`, `first(to_text(missing))` or `first(to_date(missing))`"));
     assert!(refused("sales then keep where between([revenue], missing, 300)").starts_with("`between` measures from two ends"));
+    // `join_rows` takes a column, so the hole is made one, with its kind.
+    assert!(refused(r#"sales then summarize [a] as join_rows(missing, ", ")"#)
+        .ends_with(r#"`then add [t] as to_text(missing) then summarize [a] as join_rows([t], ", ")`"#));
     for answers in ["sales then add [a] as first_present([cost], missing)", "sales then add [a] as to_text(missing)"] {
         let (_, rows) = run(&conn, answers);
         assert_eq!(rows.len(), 5, "{answers}");
     }
+}
+
+/// **An operator handed a written `missing` is refused as a function handed
+/// one is** (ruled 2026-11-12, round 15's question 23), with the hole given
+/// the other side's kind, and that example answers in place of the reader's.
+/// `and`, `or` and `not` take questions, and are told to ask one.
+#[test]
+fn an_operator_handed_missing_is_told_the_hole_with_its_kind() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let refused = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d.message,
+    };
+    for (sentence, value, example) in [
+        ("sales then add [r] as [revenue] + missing", "[revenue] + missing", "[revenue] + to_number(missing)"),
+        ("sales then add [r] as missing * [cost]", "missing * [cost]", "to_number(missing) * [cost]"),
+        ("sales then add [r] as [revenue] > missing", "[revenue] > missing", "[revenue] > to_number(missing)"),
+        ("sales then add [r] as [product] starts missing", "[product] starts missing", "[product] starts to_text(missing)"),
+        ("sales then add [r] as [product] contains missing", "[product] contains missing", "[product] contains to_text(missing)"),
+    ] {
+        let message = refused(sentence);
+        assert!(message.ends_with(&format!("Write the hole with its kind: `{example}`")), "{sentence}\n{message}");
+        let (_, rows) = run(&conn, &sentence.replace(value, example));
+        assert_eq!(rows.len(), 5, "{sentence}");
+    }
+    for sentence in ["sales then add [r] as not missing", "sales then keep where [revenue] > 1 and missing", "sales then keep where missing or [revenue] > 1"] {
+        assert!(refused(sentence).ends_with("is a hole, not a question. Ask a question in its place"), "{sentence}");
+    }
+    // `[revenue] is missing` is the question about holes, and answers.
+    let (_, rows) = run(&conn, "sales then keep where [revenue] is missing");
+    assert!(rows.is_empty());
+}
+
+/// **A hole in a set is refused** (ruled 2026-11-12, round 15): the query
+/// answered missing, not no, for every row the set did not hold, and three
+/// printers answered no. The example asks both questions the reader meant.
+#[test]
+fn a_hole_in_a_set_is_told_to_ask_about_holes_apart() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let refused = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d.message,
+    };
+    for (sentence, example) in [
+        ("sales then keep where [revenue] in {100, missing}", "[revenue] in {100} or [revenue] is missing"),
+        ("sales then keep where [revenue] in {to_number(missing)}", "[revenue] is missing"),
+        ("sales then keep where [revenue] not in {missing}", "[revenue] is not missing"),
+        ("sales then keep where [revenue] not in {100, missing}", "not ([revenue] in {100} or [revenue] is missing)"),
+    ] {
+        let message = refused(sentence);
+        assert!(message.ends_with(&format!("To ask about holes too: `{example}`")), "{sentence}\n{message}");
+        let followed = format!("sales then keep where {example}");
+        run(&conn, &followed);
+    }
+    let (_, rows) = run(&conn, "sales then keep where [revenue] in {100} or [revenue] is missing");
+    assert_eq!(rows.len(), 1);
+}
+
+/// **Arithmetic on a date inside one of its parts goes on the part** (round
+/// 15): `year([d] - 1)` was shown the date's parts under `[d]`, and the part
+/// put there was refused as a number with no date to read.
+#[test]
+fn arithmetic_on_a_date_inside_its_part_is_shown_the_part_first() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let sentence = r#"sales then add [d] as to_date("2026-01-04") then add [x] as year([d] - 1)"#;
+    let message = match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d.message,
+    };
+    assert!(message.ends_with("Its year is a number, so the arithmetic goes on that: `year([d]) - 1`"), "{message}");
+    let (_, rows) = run(&conn, &sentence.replace("year([d] - 1)", "year([d]) - 1"));
+    assert!(rows.iter().all(|r| r.last().map(String::as_str) == Some("2025")), "{rows:?}");
 }
