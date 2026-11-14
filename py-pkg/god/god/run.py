@@ -32,7 +32,7 @@ __all__ = ["run", "show_as", "show_steps", "god_sql", "GodError"]
 # **Re-exported rather than defined here**, so that the binding's own refusals
 # can be `GodError`s too. `columns.py` is the lower module and cannot import
 # this one; the class moved down and this name keeps working.
-from .columns import GodError  # noqa: F401  (re-exported for callers)
+from .columns import GodError, _door  # noqa: F401  (re-exported for callers)
 
 
 class _Unsaid:
@@ -348,7 +348,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None):
     if session is not None:
         return _on_spark(session, pipeline, tables, source)
 
-    sql = _call(_columns_args(tables, source), pipeline)
+    sql = _call(_columns_args(tables, source, reads), pipeline)
 
     connection = _connection()
     registered = []
@@ -548,22 +548,28 @@ class _Steps:
                 raise _surface(refusal) from None
         return self._drawn[way]
 
+    # Each way in is a door of its own (round 16): printed, a refusal arrived
+    # under `__repr__`, `text` and `_draw`, where every other door shows one.
     @property
+    @_door
     def text(self) -> str:
         """The ladder, as one string."""
         return self._draw("text")
 
     @property
+    @_door
     def svg(self) -> str:
         """The picture, as one string. It carries its own stylesheet."""
         return self._draw("svg")
 
+    @_door
     def __repr__(self) -> str:
         # The drawing ends in a newline, as a file should. A prompt adds one of
         # its own, so showing it here would leave a blank line under every
         # ladder.
         return self.text.rstrip("\n")
 
+    @_door
     def _repr_html_(self) -> str:
         # Jupyter and Quarto both look for this before falling back to ``repr``.
         # The picture is markup and reaches the page as markup; at an ordinary
@@ -624,7 +630,7 @@ def _asking(pipeline, tables: dict, caller, called: str, own: tuple = ()) -> tup
     # sentence can name more than one table, so every name the grammar reports
     # is resolved rather than only the head.
     sources = _resolve(pipeline, tables, caller, called, own)
-    return _columns_args(tables, sources[0]), pipeline
+    return _columns_args(tables, sources[0], sources), pipeline
 
 
 def god_sql(pipeline: str, columns: str) -> str:
@@ -666,22 +672,34 @@ def _needs(pipeline: str) -> list[str]:
     return [line.strip() for line in _call(["--needs"], pipeline).splitlines() if line.strip()]
 
 
-def _columns_args(tables: dict, source: str) -> list[str]:
+def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
     """How the tables are described to the grammar.
 
     The head table's columns go in bare, and any other table names itself first.
     One flag with two shapes rather than two flags, because the second shape only
     exists for ``join`` and a pipeline without one should not have to know about
     it.
+
+    **A table god cannot read is refused only where the pipeline reads it**
+    (round 16), where the caller knows which those are. A polars table passed
+    beside them and never read was refused for want of pyarrow, right after
+    the warning that nothing reads it; nothing is handed to DuckDB but what the
+    pipeline reads, so a whole dictionary of tables keeps working, as
+    ``_warn_unread`` says. Such a table is left out of the description, and
+    every other is described, read or not, so a misspelled table is offered
+    the one a letter away.
     """
+    args = ["--columns", None]
     for name, frame in tables.items():
         said = _foreign(name, frame)
-        if said:
+        if said and (reads is None or name in reads):
             raise GodError(said)
-    args = ["--columns", _columns_of(tables[source])]
-    for name, frame in tables.items():
-        if name != source:
+        # A table nothing reads, and god could not read, is left out. The
+        # rest are described all the same, so a misspelled table is offered
+        # the one a letter away.
+        if name != source and not said:
             args += ["--columns", f"{name}={_columns_of(frame)}"]
+    args[1] = _columns_of(tables[source])
     return args
 
 
@@ -700,19 +718,26 @@ def _foreign(name: str, frame) -> str | None:
 
     kind = type(frame)
     library = kind.__module__.split(".")[0]
+    # **A table with no name of its own is shown the method, not a variable**
+    # (round 16): the head of a pipe written as an expression is called
+    # `table` in the sentence, and `table.to_pandas()` named a variable the
+    # reader never had.
+    unnamed = name == "table"
+    who = "the table" if unnamed else f"`{name}`"
+    fix = (lambda method: f"`.{method}()`") if unnamed else (lambda method: f"`{name}.{method}()`")
     if library == "pyarrow" and kind.__name__ in ("Table", "RecordBatch"):
         return (
-            f"`{name}` is a pyarrow {kind.__name__}, and god reads pandas and polars tables. "
-            f"Hand it over as pandas: `{name}.to_pandas()`"
+            f"{who} is a pyarrow {kind.__name__}, and god reads pandas and polars tables. "
+            f"Hand it over as pandas: {fix('to_pandas')}"
         )
     if is_lazy_frame(frame):
         return (
-            f"`{name}` is a polars LazyFrame, which has not read its rows yet. "
-            f"Hand it over read: `{name}.collect()`"
+            f"{who} is a polars LazyFrame, which has not read its rows yet. "
+            f"Hand it over read: {fix('collect')}"
         )
     if library == "polars" and importlib.util.find_spec("pyarrow") is None:
         return (
-            f"`{name}` is a polars table, which DuckDB reads through pyarrow, and pyarrow "
+            f"{who} is a polars table, which DuckDB reads through pyarrow, and pyarrow "
             "is not installed here. Install it: `pip install pyarrow`"
         )
     return None
@@ -927,10 +952,18 @@ def _say_named_version(named: str) -> None:
     if named in checked:
         return
     checked.add(named)
+    # **An engine that cannot be started, or stops with nothing to say, is not
+    # called too old** (round 16). The check read both as an engine too old to
+    # say its version, and warned it was used, as asked, beside the refusal of
+    # the call itself, which says it could not be started and how to stop
+    # GOD_CLI naming it. That call speaks for them, as `_call` reads them.
     try:
-        said = subprocess.run([named, "--version"], capture_output=True, text=True).stdout
+        done = subprocess.run([named, "--version"], capture_output=True, text=True)
     except OSError:
-        said = ""
+        return
+    if done.returncode != 0 and not done.stdout.strip() and not done.stderr.strip():
+        return
+    said = done.stdout
     version = said.strip().removeprefix("god-cli").strip() if said.startswith("god-cli") else ""
     if version == __version__:
         return

@@ -20,6 +20,7 @@ executes and report a bad column at step two rather than failing at step seven.
 from __future__ import annotations
 
 import inspect
+import os
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
 
@@ -275,8 +276,13 @@ def _name_in_caller(table) -> str:
         # A count is wrong the moment a helper moves, and it was: the first
         # version stopped inside `__rrshift__` and named every table `other`,
         # after the parameter holding it.
+        # Out of every file of god's, since the door each verb is called
+        # through (`_door`, round 16) is a frame of `columns.py`. By the file
+        # and not the module's name: a doctest runs in a copy of the module's
+        # globals, and its own frame is the reader's.
+        here = os.path.dirname(__file__)
         caller = frame.f_back
-        while caller is not None and caller.f_code.co_filename == __file__:
+        while caller is not None and os.path.dirname(caller.f_code.co_filename) == here:
             caller = caller.f_back
         if caller is None:
             return "table"
@@ -1546,6 +1552,11 @@ def when(*pairs, otherwise=None):
     written = []
     for i in range(0, len(pairs), 2):
         test, value = pairs[i], pairs[i + 1]
+        # **A truth written out is a question too** (round 16), `yes` or `no`,
+        # as the grammar and R's `when(FALSE, ...)` read it: refused here, the
+        # one sentence answered in R and the text form and not in Python.
+        if isinstance(test, bool):
+            test = Expr(_value(test))
         if not isinstance(test, Expr):
             # **What it was handed, named, not printed** (round 15): a table
             # here was written back whole, its rows before the fix.
@@ -2373,3 +2384,18 @@ def collect(pipeline: Pipeline):
         return _query(pipeline.written(), pipeline.tables, pipeline.source)
     except GodError as refusal:
         raise _surface(refusal) from None
+
+
+# **Every verb refuses at its own door** (round 16), as `_door` says: a
+# script shows the one frame of the verb the reader called, where seven
+# showed the helpers they refused inside. Applied last, to each public
+# function this module defines, so a verb added later needs no line of its
+# own.
+import types as _types
+
+from .columns import _door
+
+for _verb_name, _verb in list(globals().items()):
+    if isinstance(_verb, _types.FunctionType) and _verb.__module__ == __name__ and not _verb_name.startswith("_"):
+        globals()[_verb_name] = _door(_verb)
+del _verb_name, _verb

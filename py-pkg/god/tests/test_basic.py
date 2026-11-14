@@ -525,8 +525,64 @@ with tempfile.TemporaryDirectory() as scratch:
         os.environ.pop("GOD_CLI", None)
         _state.pop("named_checked", None)
 
+with tempfile.TemporaryDirectory() as scratch:
+    # The version check says nothing of an engine that cannot be started:
+    # the refusal of the call does, with the fix (round 16).
+    stuck = Path(scratch) / "not-an-engine"
+    stuck.write_text("not a program\n")
+    stuck.chmod(0o644)
+    _state.pop("named_checked", None)
+    os.environ["GOD_CLI"] = str(stuck)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                god.run("sales then take 1")
+            except GodError:
+                pass
+        check("an engine that cannot be started is not called too old to say its version",
+              any("too old to say its version" in str(w.message) for w in caught), False)
+    finally:
+        os.environ.pop("GOD_CLI", None)
+        _state.pop("named_checked", None)
+
 check_error("add_rows to a misspelled table suggests the one it meant",
             lambda: god.run("sales then add_rows salse"), "Did you mean `sales`?")
+# Round 16: a verb that refuses inside a helper shows its own frame alone.
+try:
+    god.collect(sales >> god.rename(**{"x": 3}))
+except GodError as e:
+    package = str(Path(god.__file__).parent)
+    inside = [f for f in traceback.extract_tb(e.__traceback__) if f.filename.startswith(package)]
+check("a verb that refuses inside a helper carries one of god's frames, its own",
+      [f.name for f in inside], ["rename"])
+check("a written truth is a question to when, as R's FALSE is",
+      god.when(False, god.col.revenue, otherwise=god.col.revenue)._text, "when(no, [revenue], otherwise [revenue])")
+check_error("a set holding a column is refused, each row asked apart",
+            lambda: god.collect(sales >> god.keep(god.col.revenue.is_in([god.col.region, 100]))),
+            "a set holds values written out, and `[region]` is read from the table")
+try:
+    import importlib.util as _util
+    import polars as _pl
+except ImportError:
+    print("  skip  polars is not installed, so a polars table never read is not asked")
+else:
+    # A table nothing reads is never asked whether god can read it (round
+    # 16): a polars table where pyarrow is missing was refused for it right
+    # after the warning that the pipeline never reads it.
+    real = _util.find_spec
+    _util.find_spec = lambda name, *rest: None if name == "pyarrow" else real(name, *rest)
+    try:
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            check("a polars table never read answers, pyarrow or not",
+                  len(god.run("sales then take 2", sales=sales, products=_pl.DataFrame({"product": ["Widget"]}))), 2)
+        check_error("and one the pipeline reads is told to install pyarrow",
+                    lambda: god.run("sales then join products by [product]", sales=sales,
+                                    products=_pl.DataFrame({"product": ["Widget"], "maker": ["Acme"]})),
+                    "`products` is a polars table, which DuckDB reads through pyarrow")
+    finally:
+        _util.find_spec = real
 try:
     repr(sales >> keep(col.reveune > 1))
 except GodError as e:

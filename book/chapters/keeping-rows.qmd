@@ -209,3 +209,33 @@ except GodError as refusal:
 
 Written as two questions, each part says what it asks, and every tool
 underneath answers them the same way.
+
+A set holds values written out, so a column inside one is refused as well. In
+R, `cost %in% c(revenue, 40)` asks whether a cost is among all the revenues in
+the table, or is 40. SQL asks each row against its own revenue instead. The
+two readings keep different rows, so the refusal writes out the one the
+grammar means, a row at a time:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> keep(cost %in% c(revenue, 40)) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> keep(col.cost.is_in([col.revenue, 40])))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+Written with `is`, the comparison names the row's own revenue, and no tool
+underneath can read it as the whole column.

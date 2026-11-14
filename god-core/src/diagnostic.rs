@@ -82,6 +82,7 @@ impl Diagnostic {
         let Some(span) = self.span else {
             return format!("{}: {}", self.kind.label(), self.message);
         };
+        let span = bracketed(source, span);
 
         let (line_start, line_number) = line_of(source, span.start);
         let line_end = source[line_start..].find('\n').map(|i| line_start + i).unwrap_or(source.len());
@@ -102,6 +103,29 @@ impl Diagnostic {
             " ".repeat(column),
             "^".repeat(width),
         )
+    }
+}
+
+/// **A bare column's caret takes in its brackets** (round 16). `[revenue]` is
+/// what the reader wrote for the column, so a caret on `revenue` alone points
+/// inside their words, and sixteen of the checker's refusals stood there while
+/// twenty took in the brackets: one message, `widen name [reveune]`, showed
+/// both. Widening here, where the sentence is at hand, settles every refusal
+/// at once. Only a name alone in its brackets is a bare column: a name in a
+/// list, `[region, revenue]`, has no brackets of its own and keeps its caret,
+/// and a quoted name is left to the refusals about its quotes.
+fn bracketed(source: &str, span: Span) -> Span {
+    let end = span.start + span.len;
+    let bytes = source.as_bytes();
+    if span.len == 0 || span.start == 0 || end >= bytes.len() {
+        return span;
+    }
+    let inner = &source[span.start..end];
+    let plain = !inner.contains(['"', '[', ']', ',', '\n']) && !inner.trim().is_empty();
+    if plain && bytes[span.start - 1] == b'[' && bytes[end] == b']' {
+        Span::new(span.start - 1, span.len + 2)
+    } else {
+        span
     }
 }
 

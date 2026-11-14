@@ -6,6 +6,66 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the sixteenth test round found
+
+- **A text test whose value is read from a column is the test asked.**
+  `[product] starts [p]`, with `p` a column, asked whether the product matched
+  `p` as a pattern, the same for `starts`, `ends` and `contains`: `Widget` did
+  not start `Wid`, and `W_dget` matched it, wrong without a word in both
+  languages and in the release. The value is matched as text, its `%` and `_`
+  included, as a value written in the sentence always was.
+- **A set holding a column is refused.** `[revenue] in {[cost], 100}` asked
+  each row against its own cost, while R's `%in%` reads a column in a set as
+  every value it holds, and dplyr answered so without a word. Ruled by the
+  author. The refusal asks each row apart: `[revenue] in {100} or [revenue] is
+  [cost]`.
+- **An aggregate of a value that reads no row is worked out over the rows in
+  every printer**, as the query works it out. Ruled by the author. `total(2)
+  by [region]` was 2 a group in dplyr and polars, where the query adds 2 for
+  every row, and `standard_deviation(2)` was missing where it is 0. PySpark
+  puts a written value in `F.lit` in a `widen` cell and a window. `summarize
+  [a] as 2` is offered `first(2)`, and text `first`, `last` and `largest`,
+  where both were offered `total` and `average`.
+- **A bare column's caret takes in its brackets in every refusal**, where
+  sixteen refusals stood on the name inside, the unknown column's among them.
+  A name in a list keeps its own.
+- **An example that carries the reader's value into a step of its own
+  carries its holes typed.** `rolling(average([revenue] + missing), 3)` is
+  shown `then add [v] as [revenue] + to_number(missing) …`, which answers,
+  where the `add` it showed was refused; `previous`'s sort the same.
+- **The printed code:** pandas, polars and PySpark write `not` of a written
+  truth as Python's `not`, where `~True` is `-2`; pandas' text test round a
+  group's answer is one row long, where every group but one answered
+  missing; pandas' `keep where not` of a truth column drops its holes; pandas
+  and polars ask a set holding a value worked out from written ones member by
+  member; dplyr's `split_text` and `between` of a written value beside a
+  column ask every row; polars splits a text hole by a column; and PySpark's
+  `when` takes a written question.
+- **Python asks only the tables a pipeline reads whether it can read them**:
+  a polars table passed and never read, where pyarrow is missing, was refused
+  right after the warning that nothing reads it. A table with no name of its
+  own is shown `.to_pandas()`, not a variable called `table`. A verb that
+  refuses inside a helper, `god_table` and a printed `show_steps` show one of
+  god's frames, as every other door does. `when` takes a written truth as its
+  question, as R's does.
+- **R tells a stray comma in every `by` and column list in its own words**,
+  where `summarize`, `add`, `take`, `widen`, `pick` and `sort` were told "a
+  column bracket is empty". A table built into a set names itself; a whole
+  number from 2^63 up is written as a decimal, as Python writes it, where the
+  engine refused twenty digits the reader never wrote; a long expression where
+  a table goes is named in sixty characters; and `god_table` asks the engine
+  before it opens DuckDB.
+- **The version check says nothing of an engine that cannot be started**, in
+  both languages and at install, where it called one too old to say its
+  version and said it was used, beside the refusal that it could not be
+  started.
+- **The corpus holds eleven more sentences**, for the text tests and the
+  printed shapes above.
+- The chapter on keeping rows shows a column in a set refused; the chapter on
+  missing values says the refusal shows what was written with the hole given
+  a kind, where it said "in your own words" of a sentence written in R; and
+  the README's transcript and the preface show the caret over the brackets.
+
 ### What the fifteenth test round found
 
 - **An operator handed a written `missing` is refused, as a function handed
@@ -33,16 +93,18 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   caret takes in its brackets in `fill_missing`, a join's keys and
   `first_present`.
 - **`total` of a column that is not a number says "this column" again**, and
-  "this" of a written value. Four more refusals where a date meets a number
-  name its parts: `remainder`, `between`, `split_text`'s piece and `when`.
+  "this" of a written value, and so do `average`, `median` and
+  `standard_deviation`. Four more refusals where a date meets a number name
+  its parts: `remainder`, `between`, `split_text`'s piece and `when`, and a set
+  of numbers beside a date says no word makes one the other.
 - **R names what it was handed, as Python does.** A verb handed values
   through `do.call` names them, where it wrote every value back. `take`'s and
   `take_last`'s `ties` take `TRUE` or `FALSE`, where anything else was read as
   `FALSE` without a word. `sort`'s `missing`, `take`'s count, `collect`,
   `join`, `add_rows` and `matching` say what they were given, and
   `god_table`'s `text` refuses a table. Python's `when` names a table handed
-  where its question goes, where it printed it whole, and `>>` with no verb
-  on its right is a `GodError`.
+  where its question goes, where it printed it whole, its `collect` names what
+  it was given, and `>>` with no verb on its right is a `GodError`.
 - **R reads a call holding an empty argument**, as `sales[1:2, ]` holds one,
   where `keep` and `matching` stopped in R's own words, `argument "part" is
   missing`. A `by` with a stray comma, `c(product, )`, is told to take it
@@ -102,10 +164,10 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   PySpark and polars take a piece worked out from written values, as `1 + 1`.
 - **The corpus holds five more sentences**, for the printed shapes the round
   found.
-- The chapter on missing values says a `missing` handed to a function is told
-  the same as a lone one, and introduces its refusal "The sentence has to say
-  which". The chapter on conversions says another library counts in "a
-  smaller unit", where it said nanoseconds.
+- The chapter on missing values gained a sentence on a `missing` handed to a
+  function, which was then told the same as a lone one, and introduces its
+  refusal "The sentence has to say which". The chapter on conversions says
+  another library counts in "a smaller unit", where it said nanoseconds.
 
 ### What the thirteenth test round found
 

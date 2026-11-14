@@ -623,7 +623,7 @@ step two is reported as a mistake at step two, with the word underlined:
 illegal: there is no column called `reveune`. Did you mean `revenue`? The table has: region, product, revenue, cost, ordered_on
   |
 2 |   then keep where [reveune] > 100
-  |                    ^^^^^^^
+  |                   ^^^^^^^^^
 ```
 
 A refusal always names what would have happened and what to write instead. And

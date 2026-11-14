@@ -775,7 +775,23 @@ fn expr(e: &Expr) -> String {
             };
             format!("({} {symbol} {})", expr(left), expr(right))
         }
+        // **`not` of a written truth is Python's `not`** (round 16): `~True`
+        // is `-2`, Python's bitwise not of a whole number, so `not yes` was
+        // `pl.lit(-2)`. Anything read from a row is an expression, and `~` is
+        // polars' own `not` of one.
+        Expr::Not { inner, .. } if super::constant(inner) => format!("(not {})", expr(inner)),
         Expr::Not { inner, .. } => format!("~{}", expr(inner)),
+        // A member worked out from written values is asked one by one, as the
+        // query's `IN` is, because `is_in` takes values and an expression in
+        // its list was "nested object types" (round 16).
+        Expr::In { left, set, negated, span } if !set.iter().all(super::written_member) => {
+            let asked = expr(&super::in_as_is(left, set, *span));
+            if *negated {
+                format!("~{asked}")
+            } else {
+                asked
+            }
+        }
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(expr).collect();
             let written_date = |v: &Expr| matches!(v, Expr::Call { name, args, .. } if name == "to_date" && matches!(args.first(), Some(Expr::Text { .. })));
@@ -927,8 +943,22 @@ fn expr(e: &Expr) -> String {
 /// it**, which is the one structural difference from the dplyr rendering and the
 /// reason this reads as a chain throughout.
 fn call(fname: &str, args: &[Expr]) -> String {
+    // **An aggregate of a value that reads no row is worked out over the
+    // rows** (ruled by the author 2026-11-13, round 16): `pl.lit(2).sum()` is
+    // 2, where the query adds 2 for every row of the group, and its `std()`
+    // of one value is missing where the query's is 0. `pl.repeat` makes the
+    // value one per row of the frame or the group, in every seat.
+    let per_row = crate::vocabulary::is_aggregate(fname) && args.first().is_some_and(super::reads_no_row);
     // The first argument is what nearly every method is called on.
-    let arg = |i: usize| args.get(i).map(|a| if i == 0 { receiver(a) } else { expr(a) }).unwrap_or_default();
+    let arg = |i: usize| {
+        args.get(i)
+            .map(|a| match i {
+                0 if per_row => format!("pl.repeat({}, pl.len())", receiver(a)),
+                0 => receiver(a),
+                _ => expr(a),
+            })
+            .unwrap_or_default()
+    };
     match fname {
         // polars skips the absent value in an aggregate, which is what the
         // grammar's `total` means. Its total of no values is 0, though, and the
@@ -1074,7 +1104,19 @@ fn call(fname: &str, args: &[Expr]) -> String {
                     k = format!("{}.cast(pl.Float64).floor()", receiver(&args[2]))
                 ),
             };
-            format!("{}.str.split({}).list.get({piece}, null_on_oob=True)", arg(0), arg(1))
+            // **A hole split by a column is a column of holes first** (round
+            // 16): polars broadcast `pl.lit("West-Widget")` against
+            // `pl.col("region")`, and not a hole of text, "Series a, length 1
+            // doesn't match the DataFrame height of 7". `pl.repeat` holds it
+            // one per row, in every seat.
+            let mut hole = false;
+            args[0].walk(&mut |x| hole |= matches!(x, Expr::Missing { .. }));
+            let subject = if hole && super::reads_no_row(&args[0]) {
+                format!("pl.repeat({}, pl.len())", arg(0))
+            } else {
+                arg(0)
+            };
+            format!("{subject}.str.split({}).list.get({piece}, null_on_oob=True)", arg(1))
         }
         // Written text is a value here, where polars reads it as a column's
         // name: `is_between("2026-01-04", "Gizmo")` looked for a column called

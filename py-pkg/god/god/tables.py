@@ -257,3 +257,11 @@ def god_table(name, text=()):
     finally:
         if fetched is not None:
             os.unlink(fetched)
+
+
+# The one frame of the function the reader called (round 16): its refusals
+# arrived under two to four of god's, `_read_csv`, `frame` or `query`, and
+# `_call`, where every other door shows one.
+from .columns import _door  # noqa: E402
+
+god_table = _door(god_table)

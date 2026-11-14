@@ -98,7 +98,6 @@ god_table_absent <- function(name, unpublished) {
 
 # The file, read on the binding's own DuckDB with the query the engine writes.
 god_read_csv <- function(name, path, text) {
-  con <- god_connection()
   query <- function(keep) {
     god_call(c("--read-csv", path, unlist(lapply(keep, function(k) c("--text", k)))), "")
   }
@@ -107,6 +106,11 @@ god_read_csv <- function(name, path, text) {
     # promise, and forced inside the `tryCatch` below it retold an engine that
     # could not start, or a `GOD_CLI` naming none, as the CSV's shape.
     force(sql)
+    # **And the connection is opened after it** (round 16): opened first, a
+    # fresh session printed DuckDB's five lines about `~/.duckdb` above
+    # god's refusal of an engine that could not start, where `run()` asks
+    # the engine first and says god's words alone.
+    con <- god_connection()
     tryCatch(DBI::dbGetQuery(con, sql), error = function(e) {
       god_table_stop(paste0(
         "god: `", name, "` could not be read as a table. Every row of a CSV ",

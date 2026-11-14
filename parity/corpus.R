@@ -345,3 +345,25 @@ sales |> fill_missing(cost = when(revenue > 200, 1, otherwise = 0)) |> pick(regi
 sales |> keep(when(revenue > 200, cost, otherwise = 0) > 50) |> pick(region, revenue, cost)
 ---
 sales |> add(j = join_text(to_text(NA), "-")) |> pick(region, j) |> take(2)
+---
+sales |> add(p = replace_text(product, "get", "")) |> add(s = startsWith(product, p)) |> pick(product, p, s)
+---
+sales |> add(m = replace_text(product, "W", "_")) |> add(c = grepl(m, product, fixed = TRUE), e = endsWith(product, m)) |> pick(product, m, c, e)
+---
+sales |> summarize(s = startsWith(largest(region), smallest(region)), by = product)
+---
+sales |> add(b = revenue > 150) |> keep(!b) |> pick(region, revenue, b)
+---
+sales |> summarize(t = total(2), s = standard_deviation(2), n = row_count(), by = region)
+---
+sales |> add(n = round_below(cost / 50)) |> add(s = split_text("West-Widget-Gizmo", "-", n)) |> pick(cost, n, s)
+---
+sales |> keep(revenue %in% c(to_number("100"), 500)) |> pick(region, revenue)
+---
+sales |> drop_missing(product) |> widen(name = product, value = total(2), by = region, giving = c(Widget, Gadget, Gizmo))
+---
+sales |> add(w = when(FALSE, revenue, otherwise = cost)) |> pick(revenue, cost, w)
+---
+sales |> add(u = cost * 4) |> keep(between(200, cost, u)) |> pick(cost, u)
+---
+sales |> add(n = round_below(cost / 50)) |> add(s = split_text(to_text(NA), region, n)) |> pick(region, n, s) |> take(3)

@@ -1376,9 +1376,34 @@ impl Dialect {
                             TextOp::Contains => self.text(&format!("%{escaped}%")),
                         }
                     }
-                    // Not reachable from a checked plan, which requires a written
-                    // value, and left correct rather than clever if it ever is.
-                    other => self.expr_over(other, over),
+                    // **A value read from a column is escaped as the query
+                    // runs, the way written text is escaped here.** The
+                    // checker takes text of any kind after the word, so a
+                    // column, a function and a hole with its kind all arrive.
+                    // This arm said "not reachable" and wrote the value as
+                    // the pattern itself, with no `%`: `[a] starts [b]` asked
+                    // whether `a` matched `b` as a pattern, the same for all
+                    // three words, so `Widget` did not start `Wid` and
+                    // `W_dget` matched it. Every printer asked the test
+                    // itself, and god's own answer was the one wrong (round
+                    // 16). A hole stays a hole, through `replace` and `||`.
+                    other => {
+                        let escaped = format!(
+                            "replace(replace(replace({}, {}, {}), {}, {}), {}, {})",
+                            self.expr_over(other, over),
+                            self.text("\\"),
+                            self.text("\\\\"),
+                            self.text("%"),
+                            self.text("\\%"),
+                            self.text("_"),
+                            self.text("\\_")
+                        );
+                        match op {
+                            TextOp::Starts => format!("({escaped} || {})", self.text("%")),
+                            TextOp::Ends => format!("({} || {escaped})", self.text("%")),
+                            TextOp::Contains => format!("({} || {escaped} || {})", self.text("%"), self.text("%")),
+                        }
+                    }
                 };
                 // The escape character goes through the same writer every other
                 // text value does, because it *is* a text value: on an engine

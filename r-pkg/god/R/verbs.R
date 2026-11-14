@@ -941,6 +941,7 @@ god_sentence_name <- function(name) {
 # `takes` is the verb's own named arguments; `hints` maps a name a reader
 # might be reaching for to how it is written instead.
 god_columns_only <- function(chosen, verb, takes = character(), hints = list()) {
+  god_no_empty_place(chosen, verb)
   given <- names(chosen)
   if (is.null(given) || !any(nzchar(given))) return(invisible(NULL))
   wrong <- given[nzchar(given)][[1L]]
@@ -1000,8 +1001,11 @@ god_not_a_table <- function(data, expr, verb) {
   # `do.call` it is the value itself, and its thousand values were written
   # back in quotes, twice for `sort`. A value is named as every other refusal
   # of the binding's names one.
+  # The reader's words through `god_handed` too (round 16), held to sixty
+  # characters as every other refusal holds them: a long expression was
+  # written whole, with `deparse`'s indents inside it.
   language <- is.language(expr)
-  written <- if (language) sprintf("`%s`", paste(deparse(expr), collapse = " ")) else god_handed(expr)
+  written <- god_handed(expr)
   # **Asked of the names first** (round 14): `[[` of a verb the list lacks
   # stops with R's `subscript out of bounds`, so every verb but `sort` told a
   # reader that, and the words below were never reached.
@@ -1009,7 +1013,7 @@ god_not_a_table <- function(data, expr, verb) {
 
   if (!is.null(shadowed) && !is.na(shadowed)) {
     own <- if (language) {
-      sprintf("write `%s(%s)`", shadowed, paste(deparse(expr), collapse = " "))
+      sprintf("write `%s(%s)`", shadowed, paste(trimws(deparse(expr)), collapse = " "))
     } else {
       sprintf("call `%s()` with it", shadowed)
     }

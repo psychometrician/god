@@ -278,6 +278,33 @@ class GodError(Exception):
         return [f"{type(self).__qualname__}: {self}"]
 
 
+def _door(function):
+    """**A refusal arrives under the one frame of the function the reader
+    called** (round 16), the promise ``_render_traceback_`` makes for a plain
+    prompt. `run` and its kin keep it by catching their own refusals, and
+    ``god_table`` and seven verbs that refuse inside a helper showed two to
+    four of god's frames above the words: ``rename``, its ``<genexpr>`` and
+    ``name_of``. Wrapped here, the refusal is raised again from this frame
+    with what is under it taken off, and the frame is named for the function
+    wrapped, so a script reads ``in rename``.
+    """
+    import functools
+
+    @functools.wraps(function)
+    def door(*args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except GodError as refusal:
+            raise refusal.with_traceback(None) from None
+
+    try:
+        door.__code__ = door.__code__.replace(co_name=function.__name__, co_qualname=function.__qualname__)
+    except TypeError:
+        # Python 3.10's code has no qualified name to set.
+        door.__code__ = door.__code__.replace(co_name=function.__name__)
+    return door
+
+
 class _Columns:
     """`col`, the one name Python adds to the grammar.
 

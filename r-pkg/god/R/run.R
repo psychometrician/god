@@ -844,8 +844,18 @@ god_binary <- function() {
 god_say_named_version <- function(named) {
   if (named %in% .god$named_checked) return(invisible(NULL))
   .god$named_checked <- c(.god$named_checked, named)
-  said <- tryCatch(suppressWarnings(system2(named, "--version", stdout = TRUE, stderr = FALSE)),
-                   error = function(e) character())
+  said <- tryCatch(suppressWarnings(system2(named, "--version", stdout = TRUE, stderr = TRUE)),
+                   error = function(e) NULL)
+  # **An engine that cannot be started, or stops with nothing to say, is not
+  # called too old** (round 16). The version check read both as an engine too
+  # old to say its version, and said it was used, as asked, beside the
+  # refusal of the call itself, which says it could not be started and how
+  # to stop GOD_CLI naming it. That call speaks for them, as `god_call` reads
+  # them: status 126 or 127, or a failure with nothing said.
+  status <- attr(said, "status")
+  if (is.null(said) || (!is.null(status) && (status %in% c(126L, 127L) || !any(nzchar(trimws(said)))))) {
+    return(invisible(NULL))
+  }
   version <- if (length(said) && startsWith(said[[1L]], "god-cli")) {
     trimws(sub("^god-cli", "", said[[1L]]))
   } else ""

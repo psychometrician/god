@@ -297,9 +297,13 @@ pub fn check_tables(
                     Some((at, value)) => {
                         let mut step = step.clone();
                         replace_in_step(&mut step, at, &made("v"));
-                        format!("add [v] as {} then {}", written(&value), said(&step))
+                        format!(
+                            "add [v] as {} then {}",
+                            written(&typed_holes(&value, Some(Type::Number), &schema)),
+                            said(&typed_step(&step, &schema))
+                        )
                     }
-                    None => said(step),
+                    None => said(&typed_step(step, &schema)),
                 };
                 return Err(Diagnostic::illegal(
                     format!("`{word}` reads the rows in the order they are in, and nothing has said what that order is. Sort before it: `then sort [when] then {shown}`. `rank([when] descending)` is the one that says what it goes by, so it needs no sort"),
@@ -1301,16 +1305,101 @@ fn or_list(choices: &[String]) -> String {
     }
 }
 
+/// The word that writes a hole of a kind. A truth has no such word, and a
+/// value nothing gives a kind has three.
+fn conversion_for(kind: Type) -> Option<&'static str> {
+    match kind {
+        Type::Number => Some("to_number"),
+        Type::Text => Some("to_text"),
+        Type::Date | Type::Timestamp => Some("to_date"),
+        _ => None,
+    }
+}
+
 /// The hole a kind is written with, standing where a written `missing` was.
-/// A truth has no such word, and a value nothing gives a kind has three.
 fn typed_hole(kind: Type, at: &Expr) -> Option<Expr> {
-    let conversion = match kind {
-        Type::Number => "to_number",
-        Type::Text => "to_text",
-        Type::Date | Type::Timestamp => "to_date",
-        _ => return None,
-    };
+    let conversion = conversion_for(kind)?;
     Some(Expr::Call { name: conversion.to_string(), args: vec![at.clone()], span: at.span() })
+}
+
+/// The kind a written `missing` takes in a function's place, where the place
+/// says it: text to change, a date to read a part of, a number to total or
+/// to count pieces by. A place that hands back the kind it is given says
+/// none, and is shown all three.
+fn hole_place(name: &str, i: usize) -> Option<Type> {
+    match (name, i) {
+        ("split_text", 2) => Some(Type::Number),
+        ("lower" | "upper" | "trim" | "characters" | "replace_text" | "split_text" | "join_text", _) => Some(Type::Text),
+        ("year" | "month" | "day" | "weekday", _) => Some(Type::Date),
+        ("total" | "average" | "median" | "standard_deviation" | "round_below" | "round_above" | "remainder" | "running_total", _) => {
+            Some(Type::Number)
+        }
+        _ => None,
+    }
+}
+
+/// **A value carried into a step of its own carries its holes typed**
+/// (round 16). `rolling(average([revenue] + missing), 3)` was shown `then add
+/// [v] as [revenue] + missing then …`, and the operator rule refuses that
+/// `add`, so the example led to a second refusal about words the checker had
+/// already read; `previous([cost] + missing, 1)`'s sort did the same. Each
+/// written `missing` takes the kind its place wants, a comparison's from its
+/// other side, as the operator and function rules show it. What gives a hole
+/// no kind, a question's side or a place of any kind, is left as written.
+fn typed_holes(e: &Expr, wants: Option<Type>, schema: &Schema) -> Expr {
+    let known = |x: &Expr| match x {
+        Expr::Missing { .. } => None,
+        _ => check_expr(x, schema).ok().filter(|k| conversion_for(*k).is_some()),
+    };
+    let boxed = |x: &Expr, wants: Option<Type>| Box::new(typed_holes(x, wants, schema));
+    match e {
+        Expr::Missing { .. } => wants.and_then(|k| typed_hole(k, e)).unwrap_or_else(|| e.clone()),
+        Expr::Arithmetic { op, left, right, span } => Expr::Arithmetic {
+            op: *op,
+            left: boxed(left, Some(Type::Number)),
+            right: boxed(right, Some(Type::Number)),
+            span: *span,
+        },
+        Expr::Compare { op, left, right, span } => {
+            let other = known(right).or_else(|| known(left)).or(Some(Type::Number));
+            Expr::Compare { op: *op, left: boxed(left, other), right: boxed(right, other), span: *span }
+        }
+        Expr::TextTest { op, left, value, span } => Expr::TextTest {
+            op: *op,
+            left: boxed(left, Some(Type::Text)),
+            value: boxed(value, Some(Type::Text)),
+            span: *span,
+        },
+        Expr::Call { name, args, span } if !matches!(name.as_str(), "to_number" | "to_text" | "to_date") => Expr::Call {
+            name: name.clone(),
+            args: args.iter().enumerate().map(|(i, a)| typed_holes(a, hole_place(name, i), schema)).collect(),
+            span: *span,
+        },
+        Expr::Rolling { agg, agg_span, args, count, span } => Expr::Rolling {
+            agg: agg.clone(),
+            agg_span: *agg_span,
+            args: args.iter().map(|a| typed_holes(a, Some(Type::Number), schema)).collect(),
+            count: count.clone(),
+            span: *span,
+        },
+        _ => e.clone(),
+    }
+}
+
+/// A step with every value's holes typed, for an example that shows the
+/// reader's whole step again.
+fn typed_step(step: &Step, schema: &Schema) -> Step {
+    let mut step = step.clone();
+    match &mut step {
+        Step::Keep { condition, .. } => *condition = typed_holes(condition, None, schema),
+        Step::Add { values, .. } | Step::Summarize { values, .. } | Step::FillMissing { values, .. } => {
+            for v in values.iter_mut() {
+                v.value = typed_holes(&v.value, None, schema);
+            }
+        }
+        _ => {}
+    }
+    step
 }
 
 /// **An operator handed a written `missing` is refused, as a function handed
@@ -2012,7 +2101,7 @@ fn check_step(
             made_here_is_not_visible(values, schema, "summarize")?;
 
             for Named { name, value } in values.iter() {
-                check_value(value, schema)?;
+                let kind = check_value(value, schema)?;
                 // A window answers once per row and `summarize` returns one row
                 // per group, so there is nowhere for the answer to go. Its own
                 // message, because the general one below would tell someone to
@@ -2034,12 +2123,25 @@ fn check_step(
                 // caret is under the whole value, and a bare column's caret
                 // takes in its brackets: under the name alone, `row_count()`
                 // put in its place read `[row_count()]`.
+                // **Every wrap offered answers, and answers what was asked**
+                // (round 16). Text was offered `total` and `average`, which
+                // refuse it; and a value that reads no row was offered
+                // `total(2)`, which sums 2 over the group's rows, as the
+                // query and every printer now do (ruled 2026-11-13): the
+                // group's 2 is `first(2)`.
                 if !value.aggregates() {
                     let at = caret_of(value);
                     let v = written(value);
+                    let wraps = if crate::backend::reads_no_row(value) {
+                        format!("`first({v})`")
+                    } else if kind.agrees_with(Type::Number) {
+                        format!("`total({v})`, `average({v})`, `first({v})`")
+                    } else {
+                        format!("`first({v})`, `last({v})`, `largest({v})`")
+                    };
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`summarize` returns one row for each group, so `[{}]` has to be a value that spans the group. Wrap it: `total({v})`, `average({v})`, `first({v})`, or count the rows with `row_count()`",
+                            "`summarize` returns one row for each group, so `[{}]` has to be a value that spans the group. Wrap it: {wraps}, or count the rows with `row_count()`",
                             crate::parse::piece(&name.text)
                         ),
                         at,
@@ -3610,6 +3712,45 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     *span,
                 ));
             }
+            // **A set holds values written out, and a column is none of them**
+            // (ruled by the author 2026-11-13, round 16). The query asks
+            // `[revenue] in {[cost], 100}` of each row against its own cost,
+            // while R's `%in%`, pandas' `isin` and polars' `is_in` read a
+            // column in a set as every value it holds, and dplyr answered so
+            // without a word. R's `revenue %in% c(cost, 100)` is this
+            // sentence, so the host's meaning is the one its reader brings.
+            // The example asks each row apart, as the query did: what was
+            // written stays in the set.
+            if let Some(read) = set.iter().find(|e| !crate::backend::reads_no_row(e)) {
+                let values: Vec<Expr> = set.iter().filter(|e| crate::backend::reads_no_row(e)).cloned().collect();
+                let mut parts: Vec<Expr> = Vec::new();
+                if !values.is_empty() {
+                    parts.push(Expr::In { left: left.clone(), set: values, negated: false, span: *span });
+                }
+                for member in set.iter().filter(|e| !crate::backend::reads_no_row(e)) {
+                    parts.push(Expr::Compare { op: Compare::Is, left: left.clone(), right: Box::new(member.clone()), span: *span });
+                }
+                let example = match (parts.as_slice(), *negated) {
+                    ([Expr::Compare { left, right, span, .. }], true) => {
+                        Expr::Compare { op: Compare::IsNot, left: left.clone(), right: right.clone(), span: *span }
+                    }
+                    _ => {
+                        let asked = parts
+                            .into_iter()
+                            .reduce(|a, b| Expr::Logic { op: Logic::Or, left: Box::new(a), right: Box::new(b), span: *span })
+                            .expect("a set that reads a row holds at least one member");
+                        if *negated { Expr::Not { inner: Box::new(asked), span: *span } } else { asked }
+                    }
+                };
+                return Err(Diagnostic::illegal(
+                    format!(
+                        "a set holds values written out, and `{}` is read from the table. Compare against it on its own: `{}`",
+                        written(read),
+                        written(&example)
+                    ),
+                    *span,
+                ));
+            }
             let mut sides: Vec<&Expr> = vec![left];
             sides.extend(set.iter());
             operator_handed_missing("in", expr, &sides, None, schema)?;
@@ -3991,7 +4132,10 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             // the computed value is one `add` away, and a second spelling of
             // that `add` is what this refusal declines to be.
             let Some(Expr::Column(column)) = args.first() else {
-                let computed = args.first().map(written).unwrap_or_else(|| "...".into());
+                let computed = args
+                    .first()
+                    .map(|a| written(&typed_holes(a, Some(Type::Number), schema)))
+                    .unwrap_or_else(|| "...".into());
                 let step = args.first().and_then(|first| reading_with(first.span(), &made("v")));
                 let then = step.unwrap_or_else(|| format!("add [answer] as rolling({agg}([v]), {})", written(count)));
                 return Err(Diagnostic::illegal(
@@ -4115,16 +4259,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 .map(|(i, _)| i)
                 .collect();
             if !holes.is_empty() && !matches!(name.as_str(), "to_number" | "to_text" | "to_date" | "first_present" | "join_rows") {
-                let place = |i: usize| match (name.as_str(), i) {
-                    ("split_text", 2) => Some("to_number"),
-                    ("lower" | "upper" | "trim" | "characters" | "replace_text" | "split_text" | "join_text", _) => Some("to_text"),
-                    ("year" | "month" | "day" | "weekday", _) => Some("to_date"),
-                    ("total" | "average" | "median" | "standard_deviation" | "round_below" | "round_above" | "remainder" | "running_total", _) => {
-                        Some("to_number")
-                    }
-                    // A pick hands back the kind it is given.
-                    _ => None,
-                };
+                // A pick hands back the kind it is given, and says none.
+                let place = |i: usize| hole_place(name, i).and_then(conversion_for);
                 let message = match name.as_str() {
                     "between" => {
                         "`between` measures from two ends, and `missing` is a hole with no kind, which is no end. Write both ends as values".to_string()

@@ -870,8 +870,34 @@ fn extreme(fname: &str, x: &str, truth: bool) -> String {
 /// convenience: the grammar's `total` is the total of the values that are there,
 /// and R's `sum` of a vector holding one missing value is missing. Writing it out
 /// here keeps the printed code doing what the sentence said.
+/// **A written subject is one value per row where a later place reads a
+/// row** (round 16). `split_text("West-Widget", [region], [n])` looped once,
+/// over `seq_along` of one value, and `mutate` copied the first row's answer
+/// to every row; dplyr's own `between` takes its ends at the subject's size,
+/// and `between(150, cost, u)` could not recycle `left` to size 1. Where every
+/// place is written, the one value is the answer for every row already.
+fn subject_per_row(args: &[Expr]) -> String {
+    let subject = args.first().map(expr).unwrap_or_default();
+    if args.first().is_some_and(super::reads_no_row) && !args.iter().all(super::reads_no_row) {
+        format!("rep_len({subject}, n())")
+    } else {
+        subject
+    }
+}
+
 fn call(fname: &str, args: &[Expr]) -> String {
-    let arg = |i: usize| args.get(i).map(expr).unwrap_or_default();
+    // **An aggregate of a value that reads no row is worked out over the
+    // rows** (ruled by the author 2026-11-13, round 16). The query's `sum(2)`
+    // adds 2 for every row of the group, and R's `sum(2)` is 2, so `total(2)`
+    // was 2 a group where god answered 6 and 8, and `standard_deviation(2)`
+    // missing where it answered 0, without a word. The value is made one per
+    // row first, as a column is.
+    let per_row = crate::vocabulary::is_aggregate(fname) && args.first().is_some_and(super::reads_no_row);
+    let arg = |i: usize| match args.get(i) {
+        Some(a) if i == 0 && per_row => format!("rep({}, n())", expr(a)),
+        Some(a) => expr(a),
+        None => String::new(),
+    };
     match fname {
         // **Three answer something for nothing, and the grammar answers
         // missing.** R's `sum` of no values is 0, and its `min` and `max` are
@@ -1026,11 +1052,11 @@ fn call(fname: &str, args: &[Expr]) -> String {
         }
         "split_text" => format!(
             "vapply(seq_along({x}), function(k) {{ i <- floor(rep_len({i}, length({x}))[k]); if (is.na(i) || i == 0) NA_character_ else stringr::str_split_i({x}[k], stringr::fixed(rep_len({sep}, length({x}))[k]), i) }}, character(1))",
-            x = arg(0),
+            x = subject_per_row(args),
             sep = arg(1),
             i = arg(2)
         ),
-        "between" => format!("between({}, {}, {})", arg(0), arg(1), arg(2)),
+        "between" => format!("between({}, {}, {})", subject_per_row(args), arg(1), arg(2)),
         "lower" => format!("tolower({})", arg(0)),
         "upper" => format!("toupper({})", arg(0)),
         other => unreachable!("`{other}` reached the dplyr backend without a spelling"),

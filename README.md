@@ -214,7 +214,7 @@ turns text into a plan and a plan into text, and neither job needs a library.
 
 Because the whole pipeline is read before anything runs, a mistake in step two
 of seven costs nothing and is reported as step two's, with a caret under the
-exact word. This transcript, like every example here, is executed by the
+exact words. This transcript, like every example here, is executed by the
 project's checks:
 
 ```
@@ -222,7 +222,7 @@ $ god --columns 'region:text,product:text,revenue:number,cost:number,ordered_on:
 illegal: there is no column called `reveune`. Did you mean `revenue`? The table has: region, product, revenue, cost, ordered_on
   |
 1 | sales then keep where [reveune] > 100
-  |                        ^^^^^^^
+  |                       ^^^^^^^^^
 ```
 
 **A column can be called anything**, including a word the grammar uses. Each

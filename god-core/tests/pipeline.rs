@@ -2026,3 +2026,134 @@ fn arithmetic_on_a_date_inside_its_part_is_shown_the_part_first() {
     let (_, rows) = run(&conn, &sentence.replace("year([d] - 1)", "year([d]) - 1"));
     assert!(rows.iter().all(|r| r.last().map(String::as_str) == Some("2025")), "{rows:?}");
 }
+
+/// **A text test whose value is read from a column is the test asked**
+/// (round 16). The query wrote such a value as the `LIKE` pattern itself,
+/// with no `%`, the same for all three words: `Widget` did not start `Wid`,
+/// and `W_dget` and `%` matched it, while every printer asked the test.
+#[test]
+fn a_text_test_reads_a_columns_value_as_text_and_not_as_a_pattern() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        r"CREATE TABLE t (a VARCHAR, b VARCHAR);
+          INSERT INTO t VALUES ('Widget', 'Wid'), ('Widget', 'Widget'), ('Gadget', 'get'),
+            ('Widget', 'W_dget'), ('Widget', '%'), ('Widget', ''), ('Wi\dget', 'Wi\'),
+            (NULL, 'x'), ('abc', NULL);",
+    )
+    .expect("the table");
+    let pairs: [(Option<&str>, Option<&str>); 9] = [
+        (Some("Widget"), Some("Wid")),
+        (Some("Widget"), Some("Widget")),
+        (Some("Gadget"), Some("get")),
+        (Some("Widget"), Some("W_dget")),
+        (Some("Widget"), Some("%")),
+        (Some("Widget"), Some("")),
+        (Some("Wi\\dget"), Some("Wi\\")),
+        (None, Some("x")),
+        (Some("abc"), None),
+    ];
+    let asked: [(&str, fn(&str, &str) -> bool); 3] = [
+        ("starts", |a, b| a.starts_with(b)),
+        ("ends", |a, b| a.ends_with(b)),
+        ("contains", |a, b| a.contains(b)),
+    ];
+    for (word, test) in asked {
+        let (_, rows) = run_on(&conn, &format!("t then add [s] as [a] {word} [b]"), "t");
+        assert_eq!(rows.len(), pairs.len());
+        for (row, (a, b)) in rows.iter().zip(pairs) {
+            let want = match (a, b) {
+                (Some(a), Some(b)) => format!("Boolean({}", test(a, b)),
+                _ => "missing".to_string(),
+            };
+            assert_eq!(row[2], want, "`{a:?} {word} {b:?}`");
+        }
+    }
+    // Worked out from the row too, not only read from it.
+    let (_, rows) = run_on(&conn, r#"t then keep where [a] is "Widget" then add [s] as [a] starts replace_text([a], "get", "")"#, "t");
+    assert!(rows.iter().all(|r| r[2] == "Boolean(true"), "{rows:?}");
+}
+
+/// Round 16's refusals and printers: a set holding a column, a bare column's
+/// caret over its brackets, examples that carry a value with its holes typed,
+/// the wraps `summarize` offers, and the printers' guards for a value that
+/// reads no row.
+#[test]
+fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
+    let wide = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+        ("ordered_on", Type::Date),
+    ]);
+    let refused = |sentence: &str| match compile(sentence, &wide, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    let caret = |sentence: &str| {
+        let r = refused(sentence);
+        let shown = r.render(sentence);
+        let marks = shown.lines().last().expect("a caret line").trim_start_matches(' ').trim_start_matches('|');
+        let start = shown.lines().last().unwrap().find('^').expect("a caret") - "  | ".len();
+        sentence[start..start + marks.trim().len()].to_string()
+    };
+
+    // A set holds values written out: the example asks each row apart.
+    let set = "a set holds values written out, and `[cost]` is read from the table. Compare against it on its own: ";
+    for (sentence, example) in [
+        ("sales then keep where [revenue] in {[cost], 100}", "`[revenue] in {100} or [revenue] is [cost]`"),
+        ("sales then keep where [revenue] not in {[cost], 100}", "`not ([revenue] in {100} or [revenue] is [cost])`"),
+        ("sales then keep where [revenue] in {[cost]}", "`[revenue] is [cost]`"),
+        ("sales then keep where [revenue] not in {[cost]}", "`[revenue] is not [cost]`"),
+    ] {
+        assert_eq!(refused(sentence).message, format!("{set}{example}"), "{sentence}");
+    }
+    assert!(refused("sales then keep where 100 in {[revenue], [cost]}").message.ends_with("`100 is [revenue] or 100 is [cost]`"));
+    assert!(compile(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, &wide, "sql").is_ok());
+
+    // A bare column's caret takes in its brackets, wherever it is; a name in
+    // a list keeps its own.
+    assert_eq!(caret("sales then keep where [reveune] > 1"), "[reveune]");
+    assert_eq!(caret("sales then add [x] as [region] + 1"), "[region]");
+    assert_eq!(caret("sales then pick [region, reveune]"), "reveune");
+
+    // An example that carries the reader's value carries its holes typed.
+    assert!(refused("sales then sort [ordered_on] then add [r] as rolling(average([revenue] + missing), 3)")
+        .message
+        .ends_with("`then add [v] as [revenue] + to_number(missing) then add [r] as rolling(average([v]), 3)`"));
+    assert!(refused("sales then sort [ordered_on] then add [r] as rolling(total(year(missing)), 3)")
+        .message
+        .ends_with("`then add [v] as year(to_date(missing)) then add [r] as rolling(total([v]), 3)`"));
+    assert!(refused("sales then add [x] as previous([cost] + missing, 1)")
+        .message
+        .contains("`then sort [when] then add [x] as previous([cost] + to_number(missing), 1)`"));
+
+    // Each wrap `summarize` offers answers what was asked.
+    assert!(refused("sales then summarize [a] as 2 by [region]").message.ends_with("Wrap it: `first(2)`, or count the rows with `row_count()`"));
+    assert!(refused("sales then summarize [a] as [region] by [product]")
+        .message
+        .ends_with("Wrap it: `first([region])`, `last([region])`, `largest([region])`, or count the rows with `row_count()`"));
+
+    // The printers: an aggregate of a value that reads no row is worked out
+    // over the rows; a written subject is one per row beside a column; a
+    // written question, and `not` of a written truth, are the library's own.
+    let printed = |sentence: &str, backend: &str| {
+        compile(sentence, &wide, backend).unwrap_or_else(|d| panic!("{sentence}: {}", d.message)).text
+    };
+    assert!(printed("sales then summarize [a] as total(2) by [region]", "dplyr").contains("sum(rep(2, n()), na.rm = TRUE)"));
+    assert!(printed("sales then summarize [a] as total(2) by [region]", "polars").contains("pl.repeat(pl.lit(2), pl.len()).sum()"));
+    assert!(printed("sales then widen name [product], value total(2) by [region]", "pyspark").contains("F.sum(F.lit(2))"));
+    assert!(printed("sales then add [u] as unique_count(2) by [region]", "pyspark").contains("F.collect_set(F.lit(2))"));
+    assert!(printed("sales then add [w] as when(1 > 2, [revenue], otherwise [cost])", "pyspark").contains("F.when(F.lit((1 > 2)), "));
+    for backend in ["pandas", "polars", "pyspark"] {
+        assert!(printed("sales then add [a] as not yes", backend).contains("(not True)"), "{backend}");
+    }
+    assert!(printed(r#"sales then add [s] as split_text("West-Widget", [region], round_below([cost] / 50))"#, "dplyr").contains("seq_along(rep_len(\"West-Widget\", n()))"));
+    assert!(printed("sales then keep where between(150, [cost], [revenue])", "dplyr").contains("between(rep_len(150, n()), cost, revenue)"));
+    assert!(printed("sales then add [s] as split_text(to_text(missing), [region], 1)", "polars").contains("pl.repeat(pl.lit(None).cast(pl.String), pl.len()).str.split("));
+    assert!(printed(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, "pandas").contains(r#"(d["revenue"] == 500)"#));
+    assert!(printed(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, "polars").contains(r#"(pl.col("revenue") == 500)"#));
+    assert!(printed("sales then add [b] as [revenue] > 150 then keep where not [b]", "pandas").contains(r#"d["b"].eq(False).fillna(False).astype(bool)"#));
+    let grouped = printed("sales then summarize [a] as first([product]) starts first([region]) by [region]", "pandas");
+    assert!(!grouped.contains("}, index=d.index).apply("), "{grouped}");
+}

@@ -280,6 +280,21 @@ if [ -n "${GOD_CLI}" ]; then
     say "  sources this package carries."
     exit 1
   fi
+  # **A file that cannot be run, or answers nothing, is not called too old**
+  # (round 16): both were "an engine too old to say its version", which is
+  # what the 0.1.0 engine is, and neither is an engine at all.
+  if [ ! -x "${GOD_CLI}" ]; then
+    say "god: GOD_CLI is set to ${GOD_CLI}, which is a file that cannot be run."
+    say "  Point it at a god-cli, or unset it to build the engine from the"
+    say "  sources this package carries."
+    exit 1
+  fi
+  if [ -z "$("${GOD_CLI}" --version 2>&1 || true)" ]; then
+    say "god: GOD_CLI is set to ${GOD_CLI}, which says nothing when asked its version."
+    say "  Point it at a god-cli, or unset it to build the engine from the"
+    say "  sources this package carries."
+    exit 1
+  fi
   _named_version="$(engine_version "${GOD_CLI}")"
   if [ "${_named_version}" != "${VERSION}" ]; then
     say "god: GOD_CLI is set to ${GOD_CLI}, which is $(engine_named "${_named_version}"),"

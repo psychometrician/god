@@ -127,14 +127,6 @@ pub(crate) fn cell_column(taken: &[String]) -> String {
     held
 }
 
-/// Whether a value reads nothing at all: a written value, or arithmetic,
-/// comparison and logic over written values alone.
-///
-/// **polars and PySpark build a column from an expression, and a written value
-/// is not one there.** `add [g] as 1` was printed `.with_columns(1.alias("g"))`
-/// and `.withColumn("g", 1)`, which neither library can run, and `upper("x")`
-/// was `"x".str.to_uppercase()`. A value like this is put in the library's own
-/// wrapper where it stands as a column or as the thing a method is called on.
 /// Whether a value reads no row at all: written values, and functions and
 /// operators over them alone. A group's answer or a place along the rows does
 /// read them, though it names no column.
@@ -147,6 +139,39 @@ pub(crate) fn reads_no_row(e: &Expr) -> bool {
     !reads
 }
 
+/// Whether a set's member is a value as written: text, a number, a truth, or
+/// a date written as its text. Anything else a set holds is worked out from
+/// written values, since the checker refuses a member that reads a row.
+pub(crate) fn written_member(v: &Expr) -> bool {
+    match v {
+        Expr::Text { .. } | Expr::Whole { .. } | Expr::Decimal { .. } | Expr::Truth { .. } => true,
+        Expr::Call { name, args, .. } => name == "to_date" && matches!(args.as_slice(), [Expr::Text { .. }]),
+        _ => false,
+    }
+}
+
+/// **A set holding a value worked out from written ones is asked member by
+/// member** (round 16): the query's `IN` is `is` asked of each member with the
+/// answers joined by `or`, and that is what this writes for a printer whose
+/// own word for a set takes values. pandas' `isin` and polars' `is_in` were
+/// handed `to_number("100")` as an expression inside their list, a column of
+/// the rows, and answered no for the row of 100 or would not run.
+pub(crate) fn in_as_is(left: &Expr, set: &[Expr], span: crate::plan::Span) -> Expr {
+    use crate::plan::{Compare, Logic};
+    set.iter()
+        .map(|m| Expr::Compare { op: Compare::Is, left: Box::new(left.clone()), right: Box::new(m.clone()), span })
+        .reduce(|a, b| Expr::Logic { op: Logic::Or, left: Box::new(a), right: Box::new(b), span })
+        .unwrap_or(Expr::Truth { value: false, span })
+}
+
+/// Whether a value reads nothing at all: a written value, or arithmetic,
+/// comparison and logic over written values alone.
+///
+/// **polars and PySpark build a column from an expression, and a written value
+/// is not one there.** `add [g] as 1` was printed `.with_columns(1.alias("g"))`
+/// and `.withColumn("g", 1)`, which neither library can run, and `upper("x")`
+/// was `"x".str.to_uppercase()`. A value like this is put in the library's own
+/// wrapper where it stands as a column or as the thing a method is called on.
 pub(crate) fn constant(e: &Expr) -> bool {
     match e {
         Expr::Text { .. }

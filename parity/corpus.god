@@ -304,3 +304,25 @@ sales then fill_missing [cost] as when([revenue] > 200, 1, otherwise 0) then pic
 sales then keep where when([revenue] > 200, [cost], otherwise 0) > 50 then pick [region, revenue, cost]
 ---
 sales then add [j] as join_text(to_text(missing), "-") then pick [region, j] then take 2
+---
+sales then add [p] as replace_text([product], "get", "") then add [s] as [product] starts [p] then pick [product, p, s]
+---
+sales then add [m] as replace_text([product], "W", "_") then add [c] as [product] contains [m], [e] as [product] ends [m] then pick [product, m, c, e]
+---
+sales then summarize [s] as largest([region]) starts smallest([region]) by [product]
+---
+sales then add [b] as [revenue] > 150 then keep where not [b] then pick [region, revenue, b]
+---
+sales then summarize [t] as total(2), [s] as standard_deviation(2), [n] as row_count() by [region]
+---
+sales then add [n] as round_below([cost] / 50) then add [s] as split_text("West-Widget-Gizmo", "-", [n]) then pick [cost, n, s]
+---
+sales then keep where [revenue] in {to_number("100"), 500} then pick [region, revenue]
+---
+sales then drop_missing [product] then widen name [product], value total(2) by [region] giving [Widget, Gadget, Gizmo]
+---
+sales then add [w] as when(no, [revenue], otherwise [cost]) then pick [revenue, cost, w]
+---
+sales then add [u] as [cost] * 4 then keep where between(200, [cost], [u]) then pick [cost, u]
+---
+sales then add [n] as round_below([cost] / 50) then add [s] as split_text(to_text(missing), [region], [n]) then pick [region, n, s] then take 3

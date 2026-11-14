@@ -1254,6 +1254,42 @@ check_error("a table handed through do.call is named, not deparsed",
             do.call(keep, list(priced, condition = priced)),
             "god does not know how to read a whole table in a pipeline. A column of it is named bare, as `region`")
 
+# Round 16: an empty place in every `by` and column list, a table built into
+# a set, a whole number past the engine's, a set holding a column, the version
+# check beside an engine that cannot start, and a long expression named short.
+check_error("a stray comma in summarize's by is told in god's words",
+            collect(priced |> summarize(t = total(cost), by = c(region, ))), "`by` holds an empty place, a comma with nothing beside it. Take that comma out")
+check_error("and in pick's columns",
+            collect(priced |> pick(region, )), "`pick` holds an empty place, a comma with nothing beside it")
+check_error("a table a function built into a set is named",
+            collect(do.call(keep, list(priced, bquote(region %in% .(priced))))), "god cannot read a whole table as a set of values")
+check("a whole number past 2^63 is written as a decimal, as Python writes it",
+      god:::god_number(1e19), "10000000000000000000.0")
+check("and the sentence answers", nrow(collect(priced |> keep(cost > 1e19))), 0L)
+check("a whole number below it stays whole", god:::god_number(100), "100")
+check_error("a set holding a column is refused, each row asked apart",
+            collect(priced |> keep(cost %in% c(region, 100))), "a set holds values written out, and `[region]` is read from the table")
+check_error("a long expression where a table goes is named in sixty characters",
+            keep(priced$region[priced$cost > 1 & priced$cost < 200 & priced$region != "Gizmo" & !is.na(priced$cost)], region == "West"),
+            "`priced$region[priced$cost > 1 & priced$cost < 200 & price...` is not one")
+local({
+  # The version check says nothing of an engine that cannot be started: the
+  # refusal beside it does, with the fix (round 16).
+  stuck <- tempfile("not-an-engine")
+  writeLines("not a program", stuck)
+  Sys.chmod(stuck, "0644")
+  on.exit({ Sys.unsetenv("GOD_CLI"); unlink(stuck) }, add = TRUE)
+  Sys.setenv(GOD_CLI = stuck)
+  warned <- character()
+  withCallingHandlers(
+    tryCatch(run("t then take 1", t = priced), error = function(e) NULL),
+    warning = function(w) { warned <<- c(warned, conditionMessage(w)); invokeRestart("muffleWarning") }
+  )
+  check("an engine that cannot be started is not called too old to say its version",
+        any(grepl("too old to say its version", warned, fixed = TRUE)), FALSE)
+  Sys.unsetenv("GOD_CLI")
+})
+
 cat("\nthe rows at the far end\n")
 
 ends <- data.frame(

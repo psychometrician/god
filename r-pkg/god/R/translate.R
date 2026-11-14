@@ -442,6 +442,15 @@ god_membership <- function(left, right, negated) {
       ),
       call. = FALSE
     )
+  } else if (is.data.frame(right)) {
+    # **A table built into the condition is named, as its name is** (round
+    # 16): `bquote(region %in% .(sales))` hands the table itself, whose
+    # columns were read as the set, and the first was told "god expected one
+    # text value here, not several", naming nothing.
+    stop(
+      sprintf("god cannot read %s as a set of values. Write them out: c(\"West\", \"East\")", god_handed(right)),
+      call. = FALSE
+    )
   } else {
     # A literal vector, which is what `c("West", "East")` becomes if R evaluated
     # it before this saw it.
@@ -525,10 +534,17 @@ god_number <- function(value) {
   # finite whole number in digits, and `god_decimal` builds every other one
   # from digits and a point, so a refusal of what they wrote was one no
   # reader could reach. Infinity and `NA` are told above.
+  #
+  # **A whole number past the engine's whole numbers is written as a decimal**
+  # (round 16). The engine reads digits with no point as a whole number, and
+  # one from 2^63 up is too large to read, so `revenue > 1e19` was refused in
+  # twenty digits the reader never wrote, while Python writes its float `1e19`
+  # with `.0` and answered. Below that R's digits stay bare: R's `100` is the
+  # reader's `100`, which Python writes bare too.
   if (value == 0) {
     "0"
   } else if (value == trunc(value)) {
-    sprintf("%.0f", value)
+    if (abs(value) >= 2^63) sprintf("%.0f.0", value) else sprintf("%.0f", value)
   } else {
     short <- god_decimal(value, 15L)
     if (as.numeric(short) == value) short else god_decimal(value, 17L)
@@ -573,7 +589,9 @@ god_handed <- function(e) {
   if (is.data.frame(e)) return("a whole table")
   if (is.atomic(e) && length(e) > 1L) return(sprintf("a vector of %d values", length(e)))
   if (is.list(e) && !is.call(e)) return(sprintf("a list of %d", length(e)))
-  written <- paste(deparse(e), collapse = " ")
+  # Each of `deparse`'s lines trimmed, so a long expression it broke is the
+  # reader's words with single spaces, not `!=      "Gizmo"` (round 16).
+  written <- paste(trimws(deparse(e)), collapse = " ")
   if (nchar(written) > 60) written <- paste0(substr(written, 1, 57), "...")
   sprintf("`%s`", written)
 }
@@ -697,14 +715,8 @@ god_join_keys <- function(e, where) {
     }
   }
 
+  god_no_empty_place(parts, where)
   for (i in seq_along(parts)) {
-    # **An empty place is told, never bound** (round 15): `by = c(product, )`
-    # bound the loop's variable to the missing argument, and R stopped in
-    # its own words, `argument "part" is missing`. R's own `c()` refuses it
-    # too.
-    if (identical(parts[[i]], quote(expr = ))) {
-      stop(sprintf("`%s` holds an empty place, a comma with nothing beside it. Take that comma out", where), call. = FALSE)
-    }
     part <- parts[[i]]
     if (is.call(part) && identical(as.character(part[[1L]]), "==")) {
       flush()
@@ -724,9 +736,27 @@ god_join_keys <- function(e, where) {
 # The columns in a `by =`, which is one name or several written as a list.
 god_names <- function(e, where) {
   if (is.call(e) && identical(as.character(e[[1L]]), "c")) {
-    return(vapply(as.list(e)[-1L], god_name, character(1), where = where))
+    parts <- as.list(e)[-1L]
+    god_no_empty_place(parts, where)
+    return(vapply(parts, god_name, character(1), where = where))
   }
   god_name(e, where)
+}
+
+# **An empty place is told, never bound or written** (rounds 15 and 16).
+# `by = c(product, )` bound a loop's variable to the missing argument, and R
+# stopped in its own words, `argument "part" is missing`; in `summarize`,
+# `add`, `take` and `widen` the empty place was written as nothing, and the
+# engine was handed `[region, ]` and said "a column bracket is empty", of
+# brackets the reader never wrote. Checked by place, because a variable bound
+# to the missing argument is itself an error.
+god_no_empty_place <- function(parts, where) {
+  for (i in seq_along(parts)) {
+    if (identical(parts[[i]], quote(expr = ))) {
+      stop(sprintf("`%s` holds an empty place, a comma with nothing beside it. Take that comma out", where), call. = FALSE)
+    }
+  }
+  invisible(NULL)
 }
 
 # `when(score >= 90, "A", score >= 70, "B", otherwise = "C")`.

@@ -1139,7 +1139,22 @@ fn inner(e: &Expr, over: Over) -> String {
             };
             format!("({} {symbol} {})", go(left), go(right))
         }
+        // **`not` of a written truth is Python's `not`** (round 16): `~True`
+        // is `-2`, Python's bitwise not of a whole number, so `not yes` was
+        // `-2` on every row. A column's `~` is pandas' own `not`.
+        Expr::Not { inner: i, .. } if super::constant(i) => format!("(not {})", go(i)),
         Expr::Not { inner: i, .. } => format!("~{}", go(i)),
+        // A member worked out from written values is asked one by one, as the
+        // query's `IN` is (round 16): `isin` takes values, and the member was
+        // a column of the rows inside its list.
+        Expr::In { left, set, negated, span } if !set.iter().all(super::written_member) => {
+            let asked = go(&super::in_as_is(left, set, *span));
+            if *negated {
+                format!("~{asked}")
+            } else {
+                asked
+            }
+        }
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(member).collect();
             let test = unknowable(
@@ -1187,7 +1202,7 @@ fn inner(e: &Expr, over: Over) -> String {
             (Window::RowNumber, _) => "np.arange(1, len(d) + 1)".to_string(),
         },
         Expr::TextTest { op, left, value: v, .. } if !matches!(v.as_ref(), Expr::Text { .. }) => {
-            text_test_by_row(*op, &receiver(left, over), &receiver(v, over))
+            text_test_by_row(*op, &receiver(left, over), &receiver(v, over), over)
         }
         Expr::TextTest { op, left, value: v, .. } => {
             unknowable(text_test(*op, &receiver(left, over), &flat(v)), &[left, v], over)
@@ -1313,14 +1328,20 @@ fn text_test(op: TextOp, left: &str, value: &str) -> String {
 /// and refused a column, "expected a string or tuple, not Series", so
 /// `[product] starts [region]` and `starts to_text(missing)` would not run.
 /// A hole on either side is a hole for the answer, as in the query.
-fn text_test_by_row(op: TextOp, left: &str, value: &str) -> String {
+///
+/// **Where a group's answers are held one row long, the frame is one row
+/// long** (round 16), as `selected`'s is: given the group's rows for its
+/// index, two one-row columns met only at the label the table's first row
+/// has, and every other group answered missing.
+fn text_test_by_row(op: TextOp, left: &str, value: &str, over: Over) -> String {
     let asked = match op {
         TextOp::Starts => "t.x.startswith(t.p)",
         TextOp::Ends => "t.x.endswith(t.p)",
         TextOp::Contains => "(t.p in t.x)",
     };
+    let index = if over.answers == Answers::OneRow { "" } else { ", index=d.index" };
     format!(
-        "pd.DataFrame({{\"x\": {left}, \"p\": {value}}}, index=d.index).apply(lambda t: {asked} if t.notna().all() else pd.NA, axis=1).astype(\"boolean\")"
+        "pd.DataFrame({{\"x\": {left}, \"p\": {value}}}{index}).apply(lambda t: {asked} if t.notna().all() else pd.NA, axis=1).astype(\"boolean\")"
     )
 }
 
@@ -1404,18 +1425,26 @@ fn test(e: &Expr, over: Over) -> String {
             format!("({} {symbol} {})", test(left, over), test(right, over))
         }
         Expr::Not { inner: i, .. } => refuted(i, over),
+        Expr::In { left, set, negated, span } if !set.iter().all(super::written_member) => {
+            let asked = super::in_as_is(left, set, *span);
+            if *negated {
+                refuted(&asked, over)
+            } else {
+                test(&asked, over)
+            }
+        }
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(member).collect();
             let found = format!("{}.isin([{}])", receiver(left, over), values.join(", "));
             if *negated {
-                format!("(~{found} & {}.notna())", inner(left, over))
+                known_not(found, left, over)
             } else {
                 found
             }
         }
         Expr::TextTest { op, left, value, .. } if !matches!(value.as_ref(), Expr::Text { .. }) => format!(
             "{}.fillna(False).astype(bool)",
-            text_test_by_row(*op, &receiver(left, over), &receiver(value, over))
+            text_test_by_row(*op, &receiver(left, over), &receiver(value, over), over)
         ),
         Expr::TextTest { op, left, value, .. } => {
             text_test(*op, &receiver(left, over), &inner(value, Over::default()))
@@ -1452,13 +1481,21 @@ fn refuted(e: &Expr, over: Over) -> String {
             format!("({} {symbol} {})", refuted(left, over), refuted(right, over))
         }
         Expr::Not { inner: i, .. } => test(i, over),
+        Expr::In { left, set, negated, span } if !set.iter().all(super::written_member) => {
+            let asked = super::in_as_is(left, set, *span);
+            if *negated {
+                test(&asked, over)
+            } else {
+                refuted(&asked, over)
+            }
+        }
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(member).collect();
             let found = format!("{}.isin([{}])", receiver(left, over), values.join(", "));
             if *negated {
                 found
             } else {
-                format!("(~{found} & {}.notna())", inner(left, over))
+                known_not(found, left, over)
             }
         }
         Expr::IsMissing { inner: i, negated, .. } => {
@@ -1467,20 +1504,35 @@ fn refuted(e: &Expr, over: Over) -> String {
         }
         Expr::TextTest { op, left, value, .. } if !matches!(value.as_ref(), Expr::Text { .. }) => format!(
             "(~{}).fillna(False).astype(bool)",
-            text_test_by_row(*op, &receiver(left, over), &receiver(value, over))
+            text_test_by_row(*op, &receiver(left, over), &receiver(value, over), over)
         ),
-        Expr::TextTest { op, left, value, .. } => format!(
-            "(~{} & {}.notna())",
-            text_test(*op, &receiver(left, over), &inner(value, Over::default())),
-            inner(left, over)
-        ),
+        Expr::TextTest { op, left, value, .. } => {
+            known_not(text_test(*op, &receiver(left, over), &inner(value, Over::default())), left, over)
+        }
         Expr::Call { name, args, .. } if name == "between" => format!(
             "({} | {})",
             compared(Compare::Less, &inner(&args[0], over), &inner(&args[1], over)),
             compared(Compare::Greater, &inner(&args[0], over), &inner(&args[2], over))
         ),
         Expr::Truth { value, .. } => if *value { "False" } else { "True" }.to_string(),
+        // **A truth that can be missing is refuted where it is known to be
+        // no** (round 16). `~` of `test`, which fills a hole with False
+        // before it turns it, kept every row whose truth was missing:
+        // `keep where not [b]` kept the two rows with no revenue, where the
+        // query keeps neither.
+        other if can_be_missing(other) => format!("{}.eq(False).fillna(False).astype(bool)", inner(other, over)),
         other => format!("~{}", test(other, over)),
+    }
+}
+
+/// A test turned around, missing where its subject is: `~` alone turns a
+/// False that stood for a hole into True. A subject written out holds no hole,
+/// and has no `.notna()` to ask: `"Widget".notna()` would not run (round 16).
+fn known_not(found: String, subject: &Expr, over: Over) -> String {
+    if can_be_missing(subject) {
+        format!("(~{found} & {}.notna())", inner(subject, over))
+    } else {
+        format!("~{found}")
     }
 }
 

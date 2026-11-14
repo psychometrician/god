@@ -387,6 +387,13 @@ impl Backend for PySpark {
                     // had fallen to that wrapper, `join_rows` with its
                     // separator inside it.
                     let aggregate = match (aggregate_of(value), value) {
+                        // **A written value is in `F.lit` here too** (round
+                        // 16): `F.sum(2)` was refused, "should be Column or
+                        // str, got int", and `F.first("x")` read a column
+                        // called `x`, where `summarize` wrote `F.lit` already.
+                        (Some((word, inner)), _) if super::constant(&inner) => {
+                            format!("F.{word}({})", as_value_column(&inner, Over::default()))
+                        }
                         (Some((word, inner)), _) => format!("F.{word}({})", column_text(&inner)),
                         (None, Expr::Call { name: fname, args, .. })
                             if matches!(fname.as_str(), "join_rows" | "row_count") =>
@@ -843,6 +850,11 @@ fn expr_over(e: &Expr, over: Over) -> String {
             };
             format!("({} {symbol} {})", go(left), go(right))
         }
+        // **`not` of a written truth is Python's `not`** (round 16): `~True`
+        // is `-2`, Python's bitwise not of a whole number, so `not yes` was
+        // `F.lit(-2)`. Anything read from a row is a column, and `~` is
+        // Spark's own `not` of one.
+        Expr::Not { inner, .. } if super::constant(inner) => format!("(not {})", go(inner)),
         Expr::Not { inner, .. } => format!("~{}", go(inner)),
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(|v| go(v)).collect();
@@ -906,11 +918,14 @@ fn expr_over(e: &Expr, over: Over) -> String {
         Expr::ColumnKind { .. } => "kind".to_string(),
         Expr::When { arms, otherwise, .. } => {
             let mut out = String::new();
+            // **A question written out is a column too** (round 16):
+            // `F.when((1 > 2), …)` handed Spark Python's own truth, "should be
+            // Column, got bool".
             for (test, value) in arms {
                 out.push_str(&format!(
                     "{}when({}, {})",
                     if out.is_empty() { "F." } else { "." },
-                    go(test),
+                    as_value_column(test, over.clone()),
                     go(value)
                 ));
             }
@@ -1011,7 +1026,9 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         // collect over one has the same size, which is what the query asks.
         if fname == "unique_count" {
             let plain = Over { windowed: false, ..over.clone() };
-            let arg = args.first().map(|a| expr_over(a, plain)).unwrap_or_default();
+            // A written value in `F.lit`, as every other aggregate's: the
+            // set of `2` was refused (round 16).
+            let arg = args.first().map(|a| as_value_column(a, plain)).unwrap_or_default();
             return format!("F.size(F.collect_set({arg}).over({spec}))");
         }
         let plain = call(fname, args, Over { windowed: false, ..over.clone() });

@@ -352,3 +352,25 @@ sales >> fill_missing(cost = when(col.revenue > 200, 1, otherwise = 0)) >> pick(
 sales >> keep(when(col.revenue > 200, col.cost, otherwise = 0) > 50) >> pick(col.region, col.revenue, col.cost)
 ---
 sales >> add(j = join_text(to_text(None), "-")) >> pick(col.region, col.j) >> take(2)
+---
+sales >> add(p = replace_text(col.product, "get", "")) >> add(s = col.product.starts(col.p)) >> pick(col.product, col.p, col.s)
+---
+sales >> add(m = replace_text(col.product, "W", "_")) >> add(c = col.product.contains(col.m), e = col.product.ends(col.m)) >> pick(col.product, col.m, col.c, col.e)
+---
+sales >> summarize(s = largest(col.region).starts(smallest(col.region)), by = col.product)
+---
+sales >> add(b = col.revenue > 150) >> keep(~col.b) >> pick(col.region, col.revenue, col.b)
+---
+sales >> summarize(t = total(2), s = standard_deviation(2), n = row_count(), by = col.region)
+---
+sales >> add(n = round_below(col.cost / 50)) >> add(s = split_text("West-Widget-Gizmo", "-", col.n)) >> pick(col.cost, col.n, col.s)
+---
+sales >> keep(col.revenue.is_in([to_number("100"), 500])) >> pick(col.region, col.revenue)
+---
+sales >> drop_missing(col.product) >> widen(name = col.product, value = total(2), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
+---
+sales >> add(w = when(False, col.revenue, otherwise = col.cost)) >> pick(col.revenue, col.cost, col.w)
+---
+sales >> add(u = col.cost * 4) >> keep(between(200, col.cost, col.u)) >> pick(col.cost, col.u)
+---
+sales >> add(n = round_below(col.cost / 50)) >> add(s = split_text(to_text(None), col.region, col.n)) >> pick(col.region, col.n, col.s) >> take(3)

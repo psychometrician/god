@@ -467,18 +467,19 @@ fn a_refusal_puts_a_caret_under_the_word_that_caused_it() {
     let Err(d) = compile(pipeline, &sales(), "sql") else {
         panic!("this was accepted");
     };
-    // The caret sits under `reveune` — column 19 of the second line, which is
-    // where `[` ends — and is as wide as the name. Written as a repeat count
-    // rather than as typed spaces, because a hand-counted column is a test that
-    // fails for the wrong reason.
+    // The caret sits under `[reveune]` — from column 18 of the second line,
+    // where `[` is — and takes in its brackets, since the column is what the
+    // reader wrote (round 16). Written as a repeat count rather than as typed
+    // spaces, because a hand-counted column is a test that fails for the
+    // wrong reason.
     let expected = format!(
         "illegal: there is no column called `reveune`. Did you mean `revenue`? \
          The table has: region, product, revenue, cost, ordered_on\n\
          \x20 |\n\
          2 |   then keep where [reveune] > 100\n\
          \x20 | {}{}",
-        " ".repeat(19),
-        "^".repeat("reveune".len())
+        " ".repeat(18),
+        "^".repeat("[reveune]".len())
     );
     assert_eq!(d.render(pipeline), expected);
 }
