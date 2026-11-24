@@ -1906,7 +1906,7 @@ fn round_fifteen_examples_keep_the_readers_words_and_the_printers_run_a_hole() {
     assert!(printed("sales then add [e] as to_date(missing)", "polars").contains("pl.lit(None).cast(pl.Date)"));
     assert!(printed(r#"sales then add [r] as replace_text([product], "-", to_text(missing))"#, "dplyr").contains("if (is.na(as.character(NA))) NA_character_ else "));
     assert!(printed("sales then add [s] as [product] starts [region]", "pandas").contains("apply(lambda t: t.x.startswith(t.p) if t.notna().all() else pd.NA, axis=1)"));
-    assert!(printed("sales then fill_missing [cost] as when([revenue] > 200, 1, otherwise 0)", "pandas").contains("fillna(pd.Series(np.select("));
+    assert!(printed("sales then fill_missing [cost] as when([revenue] > 200, 1, otherwise 0)", "pandas").contains("notna(), pd.Series(np.select("));
 }
 
 /// **A function handed a written `missing` is refused, as a lone one is**
@@ -1996,7 +1996,7 @@ fn a_hole_in_a_set_is_told_to_ask_about_holes_apart() {
         Err(d) => d.message,
     };
     for (sentence, example) in [
-        ("sales then keep where [revenue] in {100, missing}", "[revenue] in {100} or [revenue] is missing"),
+        ("sales then keep where [revenue] in {100, missing}", "([revenue] in {100} or [revenue] is missing)"),
         ("sales then keep where [revenue] in {to_number(missing)}", "[revenue] is missing"),
         ("sales then keep where [revenue] not in {missing}", "[revenue] is not missing"),
         ("sales then keep where [revenue] not in {100, missing}", "not ([revenue] in {100} or [revenue] is missing)"),
@@ -2008,6 +2008,46 @@ fn a_hole_in_a_set_is_told_to_ask_about_holes_apart() {
     }
     let (_, rows) = run(&conn, "sales then keep where [revenue] in {100} or [revenue] is missing");
     assert_eq!(rows.len(), 1);
+}
+
+/// **A set's example pasted where its caret points keeps the reader's `and`
+/// out of its `or`** (round 17). Written bare, `[revenue] in {100} or
+/// [revenue] is [cost]` beside `and [region] is "East"` took the `and` into
+/// its second half and answered West's 100 row, which is not East.
+#[test]
+fn a_sets_example_pasted_beside_and_answers_the_question_asked() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    for (reader, meant) in [
+        (
+            r#"sales then keep where [revenue] in {[cost], 100} and [region] is "East""#,
+            r#"sales then keep where ([revenue] is 100 or [revenue] is [cost]) and [region] is "East""#,
+        ),
+        (
+            r#"sales then keep where [region] is "East" and [revenue] in {[cost], 100}"#,
+            r#"sales then keep where [region] is "East" and ([revenue] is 100 or [revenue] is [cost])"#,
+        ),
+        (
+            r#"sales then keep where not [revenue] in {[cost], 100}"#,
+            r#"sales then keep where not ([revenue] is 100 or [revenue] is [cost])"#,
+        ),
+        (
+            r#"sales then keep where [revenue] in {100, missing} and [region] is "East""#,
+            r#"sales then keep where ([revenue] is 100 or [revenue] is missing) and [region] is "East""#,
+        ),
+    ] {
+        let refusal = match compile(reader, &schema, "sql") {
+            Ok(_) => panic!("{reader} answered"),
+            Err(d) => d,
+        };
+        let example = refusal.message.rsplit('`').nth(1).expect("an example in backticks").to_string();
+        let mut pasted = reader.to_string();
+        let span = refusal.span.expect("a refusal with a caret");
+        pasted.replace_range(span.start..span.start + span.len, &example);
+        let (_, got) = run(&conn, &pasted);
+        let (_, want) = run(&conn, meant);
+        assert_eq!(got, want, "{reader}\npasted: {pasted}");
+    }
 }
 
 /// **Arithmetic on a date inside one of its parts goes on the part** (round
@@ -2101,14 +2141,14 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     // A set holds values written out: the example asks each row apart.
     let set = "a set holds values written out, and `[cost]` is read from the table. Compare against it on its own: ";
     for (sentence, example) in [
-        ("sales then keep where [revenue] in {[cost], 100}", "`[revenue] in {100} or [revenue] is [cost]`"),
+        ("sales then keep where [revenue] in {[cost], 100}", "`([revenue] in {100} or [revenue] is [cost])`"),
         ("sales then keep where [revenue] not in {[cost], 100}", "`not ([revenue] in {100} or [revenue] is [cost])`"),
         ("sales then keep where [revenue] in {[cost]}", "`[revenue] is [cost]`"),
         ("sales then keep where [revenue] not in {[cost]}", "`[revenue] is not [cost]`"),
     ] {
         assert_eq!(refused(sentence).message, format!("{set}{example}"), "{sentence}");
     }
-    assert!(refused("sales then keep where 100 in {[revenue], [cost]}").message.ends_with("`100 is [revenue] or 100 is [cost]`"));
+    assert!(refused("sales then keep where 100 in {[revenue], [cost]}").message.ends_with("`(100 is [revenue] or 100 is [cost])`"));
     assert!(compile(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, &wide, "sql").is_ok());
 
     // A bare column's caret takes in its brackets, wherever it is; a name in
@@ -2154,6 +2194,17 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     assert!(printed(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, "pandas").contains(r#"(d["revenue"] == 500)"#));
     assert!(printed(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, "polars").contains(r#"(pl.col("revenue") == 500)"#));
     assert!(printed("sales then add [b] as [revenue] > 150 then keep where not [b]", "pandas").contains(r#"d["b"].eq(False).fillna(False).astype(bool)"#));
+    // dplyr: a question that is one value beside an answer read from the row
+    // is spread to the rows, which dplyr 1.2.0 asks of `case_when`; where every
+    // answer is one value too, it is left alone (round 17).
+    assert!(printed("sales then add [w] as when(no, [revenue], otherwise [cost])", "dplyr").contains("case_when(rep_len(FALSE, n()) ~ revenue"));
+    assert!(printed("sales then add [x] as when(total([revenue]) > 1000, [revenue], otherwise 0) by [region]", "dplyr").contains("case_when(rep_len(("));
+    assert!(!printed(r#"sales then add [x] as when(average([revenue]) > 200, "high", otherwise "low")"#, "dplyr").contains("rep_len"));
+    assert!(!printed("sales then add [x] as when([revenue] > 100, [revenue], otherwise 0)", "dplyr").contains("rep_len"));
+    // pandas: a filler read from the rows goes through `where`, which pandas
+    // 3.1 does not warn of; a written one keeps `fillna`.
+    assert!(printed("sales then fill_missing [cost] as round_below([revenue])", "pandas").contains(r#"d["cost"].where(d["cost"].notna(), np.floor(d["revenue"])"#));
+    assert!(printed("sales then fill_missing [cost] as 0", "pandas").contains(r#"d["cost"].fillna(0)"#));
     let grouped = printed("sales then summarize [a] as first([product]) starts first([region]) by [region]", "pandas");
     assert!(!grouped.contains("}, index=d.index).apply("), "{grouped}");
 }

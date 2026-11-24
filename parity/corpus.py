@@ -374,3 +374,23 @@ sales >> add(w = when(False, col.revenue, otherwise = col.cost)) >> pick(col.rev
 sales >> add(u = col.cost * 4) >> keep(between(200, col.cost, col.u)) >> pick(col.cost, col.u)
 ---
 sales >> add(n = round_below(col.cost / 50)) >> add(s = split_text(to_text(None), col.region, col.n)) >> pick(col.region, col.n, col.s) >> take(3)
+---
+sales >> add(r = round_to(col.revenue / 7, 2), h = round_to(col.revenue, -2), a = abs(col.cost - col.revenue)) >> pick(col.revenue, col.cost, col.r, col.h, col.a)
+---
+sales >> add(s = square_root(col.revenue), p = col.cost ** 2, q = power(col.revenue - 250, 0.5), l = log(col.revenue, 10)) >> pick(col.revenue, col.s, col.p, col.q, col.l)
+---
+sales >> add(l = log(col.revenue), b = log(col.cost, 2)) >> pick(col.revenue, col.cost, col.l, col.b)
+---
+sales >> add(d = to_date(col.ordered_on)) >> add(e = days_after(col.d, 30), g = days_between(to_date("2026-01-01"), col.d)) >> pick(col.d, col.e, col.g)
+---
+sales >> add(d = to_date(col.ordered_on)) >> add(n = round_below(col.cost / 50)) >> add(e = days_after(col.d, col.n), b = days_after(col.d, -1)) >> pick(col.d, col.n, col.e, col.b)
+---
+sales >> add(f = first_characters(col.product, 3), l = last_characters(col.product, 2), m = characters_from(col.product, 2, 3), t = characters_from(col.region, 3)) >> pick(col.product, col.f, col.l, col.m, col.t)
+---
+sales >> add(c = join_text(col.product, " #", to_text(col.cost))) >> add(n = digits_of(col.c)) >> pick(col.c, col.n)
+---
+sales >> summarize(r = round_to(average(col.revenue), 1), s = round_to(standard_deviation(col.cost), 2), by = col.region)
+---
+sales >> add(x = when(total(col.revenue) > 1000, col.revenue, otherwise = 0), by = col.region) >> sort(col.region, col.revenue) >> pick(col.region, col.revenue, col.x)
+---
+sales >> fill_missing(cost = round_below(col.revenue / 2)) >> pick(col.revenue, col.cost)

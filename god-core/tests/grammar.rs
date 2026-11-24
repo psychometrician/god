@@ -51,6 +51,18 @@ fn pipeline_using(f: &vocabulary::Function) -> String {
     if f.name == "join_rows" {
         return "sales then summarize [answer] as join_rows([anything], \", \")".to_string();
     }
+    // The third, the same again (2026-11-14): how many places, the power, and
+    // how many characters from where are written out, because each says what
+    // the reader means and a column there would ask a new question per row.
+    let written = match f.name {
+        "round_to" | "power" => Some(", 2"),
+        "first_characters" | "last_characters" => Some(", 3"),
+        "characters_from" => Some(", 2, 3"),
+        _ => None,
+    };
+    if let Some(rest) = written {
+        return format!("sales then add [answer] as {}([anything]{rest})", f.name);
+    }
     // A variadic function is given its floor plus one, so the sentence exercises
     // the list rather than the smallest legal case.
     //

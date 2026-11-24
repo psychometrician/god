@@ -268,6 +268,89 @@ which is how you match names whose capitalization you cannot rely on. That is
 shown in [What a column holds](what-a-column-holds.qmd), and it needs no
 second spelling of either word.
 
+## Part of the text, by position
+
+Some text carries its meaning by position: the first letters of a code, or the
+last few of a name. Three words take characters by where they stand, counting
+from 1. `first_characters` and `last_characters` take so many from either end,
+and `characters_from` takes them from a position, to the end or for so many:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [short] as first_characters([product], 3),
+         [ending] as last_characters([product], 2),
+         [middle] as characters_from([product], 2, 3)
+    then pick [product, short, ending, middle]
+    then take 4
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(short = first_characters(product, 3), ending = last_characters(product, 2),
+      middle = characters_from(product, 2, 3)) |>
+  pick(product, short, ending, middle) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(short = first_characters(col.product, 3), ending = last_characters(col.product, 2),
+         middle = characters_from(col.product, 2, 3))
+  >> pick(col.product, col.short, col.ending, col.middle)
+  >> take(4))
+```
+
+:::
+
+The counts are written out, because each one says what you mean. A count that
+changed from row to row would ask a different question on every row.
+
+## A number written in text
+
+`digits_of` reads the first number written in text: its digits, and a point and
+the digits after it if it has one. Commas are taken out first, so a thousands
+separator does not end the number. No sign is read, because the dash in a code
+like `AB-12` is not a minus:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+labels <- god_table("labels")
+
+run('labels then add [n] as digits_of([label])', labels = labels)
+```
+
+### R
+
+```{r}
+labels |> add(n = digits_of(label))
+```
+
+### Python
+
+```{python}
+labels = god_table("labels")
+
+labels >> add(n = digits_of(col.label))
+```
+
+:::
+
+Text with no digits answers missing, which `fill_missing` replaces like any
+other hole.
+
 ## A number is not text
 
 The repairs read text, and a number is not text, however much it looks like

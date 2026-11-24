@@ -25,6 +25,7 @@ missing name, agrees.
     python3 parity/spark.py
 """
 
+import math
 import os
 import subprocess
 import tempfile
@@ -101,8 +102,16 @@ def as_rows(frame) -> list[list[str]]:
 def _scalar(v) -> str:
     if v is None:
         return "missing"
-    if isinstance(v, float) and v == int(v):
-        return str(int(v))
+    # **Twelve significant digits.** A logarithm is not rounded the same way
+    # by every maths library: Spark's `log2(100)` is 6.643856189774725 and
+    # DuckDB's 6.643856189774724, one unit in the last place (2026-11-14),
+    # and at fifteen digits the two still round apart, ...472 and ...473. That
+    # is the libraries', and no dialect's spelling makes a difference so small;
+    # twelve digits keep every one a spelling could.
+    if isinstance(v, float) and math.isfinite(v):
+        return str(int(v)) if v == int(v) else f"{v:.12g}"
+    if isinstance(v, float):
+        return str(v)
     try:
         import decimal
 

@@ -140,12 +140,34 @@ fn a_misspelled_verb_is_guessed() {
 #[test]
 fn an_unknown_function_names_the_nearest_one() {
     assert_refused(
-        r#"sales then summarize [n] as sum([revenue])"#,
+        r#"sales then summarize [n] as amount([revenue])"#,
         &format!(
-            "there is no function called `sum`. The grammar has: {}",
+            "there is no function called `amount`. The grammar has: {}",
             functions()
         ),
     );
+}
+
+/// **Another library's word is told god's** (2026-11-14), with the reader's own
+/// column in the example: `mean` was offered `median`, the nearest spelling and
+/// the wrong word.
+#[test]
+fn another_librarys_function_is_told_the_grammars_word() {
+    for (written, told) in [
+        ("sum([revenue])", "there is no function called `sum`; the grammar's word for it is `total`: `total([revenue])`"),
+        ("mean([revenue])", "there is no function called `mean`; the grammar's word for it is `average`: `average([revenue])`"),
+        ("n()", "there is no function called `n`; the grammar's word for it is `row_count`: `row_count()`"),
+    ] {
+        assert_refused(&format!("sales then summarize [x] as {written}"), told);
+    }
+    for (written, told) in [
+        ("round([revenue], 2)", "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([revenue], 2)`"),
+        ("log10([revenue])", "there is no function called `log10`; the grammar's word for it is `log`: `log([revenue], 10)`"),
+        ("substr([region], 1, 2)", "there is no function called `substr`; the grammar's word for it is `characters_from`: `characters_from([region], 2, 3)`"),
+        ("datediff([ordered_on], [ordered_on])", "there is no function called `datediff`; the grammar's word for it is `days_between`: `days_between([start], [end])`"),
+    ] {
+        assert_refused(&format!("sales then add [x] as {written}"), told);
+    }
 }
 
 #[test]
@@ -875,4 +897,69 @@ fn look_up_refuses_a_duplicate_and_a_missing_from() {
         r#"sales then add [r] as look_up([region], missing, "none", otherwise [region])"#,
     );
     assert!(hole.contains("`fill_missing` is the word for filling holes"), "{hole}");
+}
+
+/// **One list written as several brackets is told the one bracket**, as
+/// `pick` already was (round 17). The parser read the first bracket as the
+/// list and the comma as the next step, so `by [region], [product]` was told a
+/// `then` was missing, and the `then` it asked for was refused next.
+#[test]
+fn a_list_written_as_several_brackets_is_told_the_one_bracket() {
+    for (pipeline, expected) in [
+        (
+            "sales then summarize [t] as total([revenue]) by [region], [product]",
+            "`by` takes one list of columns in one bracket. Write `by [region, product]`",
+        ),
+        ("sales then take 1 by [region], [product]", "`by` takes one list of columns in one bracket. Write `by [region, product]`"),
+        (
+            "sales then add_combinations [region], [product]",
+            "`add_combinations` takes one list of columns in one bracket. Write `add_combinations [region, product]`",
+        ),
+        (
+            "sales then drop_missing [cost], [revenue]",
+            "`drop_missing` takes one list of columns in one bracket. Write `drop_missing [cost, revenue]`",
+        ),
+        (
+            "sales then lengthen all_but [region], [product]",
+            "`lengthen all_but` takes one list of columns in one bracket. Write `lengthen all_but [region, product]`",
+        ),
+    ] {
+        assert_refused(pipeline, expected);
+        // The example stands where the caret points, and the list is read:
+        // whatever is said next is about something else (`take 1 by` asks
+        // for an order, and `lengthen` for one kind of value).
+        let Err(d) = compile(pipeline, &sales(), "sql") else { panic!("{pipeline} answered") };
+        let span = d.span.expect("a caret");
+        let example = expected.rsplit('`').nth(1).unwrap();
+        let mut pasted = pipeline.to_string();
+        pasted.replace_range(span.start..span.start + span.len, example);
+        if let Err(next) = compile(&pasted, &sales(), "sql") {
+            assert!(!next.message.contains("in one bracket") && !next.message.starts_with("steps are joined"), "{pasted}\n{}", next.message);
+        }
+    }
+    // A comma after a question is not a list, and keeps its own refusal.
+    assert!(refusal("sales then keep where [region] is [product], [cost]").starts_with("steps are joined by the word `then`"));
+}
+
+/// **A list where one column goes is told what the verb does with one**, not
+/// `sort`'s reason about directions (round 17): a filler has no direction.
+#[test]
+fn a_list_where_one_column_goes_is_told_one_at_a_time() {
+    assert_refused(
+        "sales then fill_missing [cost, revenue] as 0",
+        "`fill_missing` takes one column at a time, each with its own `as`. Write `[cost] as 0, [revenue] as 0`",
+    );
+    assert!(compile("sales then fill_missing [cost] as 0, [revenue] as 0", &sales(), "sql").is_ok());
+    assert_refused(
+        "sales then rename [a, b] as [cost]",
+        "`rename` takes one column at a time, each with its own `as`. Write `[a] as ..., [b] as ...`",
+    );
+    assert_refused(
+        "sales then add [a, b] as [revenue] * 2",
+        "`add` takes one column at a time, each with its own `as`. Write `[a] as ..., [b] as ...`",
+    );
+    assert_refused(
+        "sales then sort [revenue, cost]",
+        "each key gets its own brackets here, so that each can have its own direction. Write `[revenue], [cost]`",
+    );
 }

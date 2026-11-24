@@ -726,6 +726,21 @@ fn ask_each(every: bool, chosen: Vec<String>, test: &Expr, span: Span) -> Expr {
     built.expect("asked of at least one column")
 }
 
+/// An example that stands where the reader's part stood, as they would paste
+/// it there: an `and` or `or` of its own in parentheses.
+///
+/// **A refusal's example replaces the span its caret is under**, and that
+/// span is often one side of the reader's `and` (round 17). Written bare,
+/// `[revenue] in {100} or [revenue] is [cost]` pasted beside `and [region] is
+/// "East"` takes the `and` into its second half, since `and` binds first, and
+/// answers rows the reader did not ask for, without a word.
+fn written_as_part(e: &Expr) -> String {
+    match e {
+        Expr::Logic { .. } | Expr::Quantified { .. } => format!("({})", written(e)),
+        _ => written(e),
+    }
+}
+
 /// An expression as a reader would write it, for a refusal to hand back.
 ///
 /// **The text-form backend brackets every part**, which is right for a
@@ -1066,7 +1081,7 @@ fn first_aggregate(e: &Expr) -> Option<(Span, String, Option<Expr>)> {
 /// aggregate is read across the group and is the one place a column may
 /// stand, so this has to stop there rather than walk on. The leaves are named
 /// so that a new variant fails to compile here instead of answering none.
-fn read_from_one_row(e: &Expr) -> Option<&Expr> {
+pub(crate) fn read_from_one_row(e: &Expr) -> Option<&Expr> {
     match e {
         Expr::Column(_) => Some(e),
         Expr::Call { name, args, .. } => {
@@ -1305,6 +1320,59 @@ fn or_list(choices: &[String]) -> String {
     }
 }
 
+/// God's word for a function another library calls `name`, and an example in
+/// the reader's own first argument where the two take the same one.
+fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
+    let first = args.first().map(written).unwrap_or_else(|| "[x]".to_string());
+    let (word, tail): (&'static str, Option<&str>) = match name {
+        "round" => ("round_to", Some(", 2")),
+        "abs" => ("absolute", Some("")),
+        "sqrt" => ("square_root", Some("")),
+        "pow" => ("power", Some(", 2")),
+        "ln" => ("log", Some("")),
+        "log10" => ("log", Some(", 10")),
+        "log2" => ("log", Some(", 2")),
+        "floor" => ("round_below", Some("")),
+        "ceiling" | "ceil" => ("round_above", Some("")),
+        "mean" | "avg" => ("average", Some("")),
+        "sum" => ("total", Some("")),
+        "min" => ("smallest", Some("")),
+        "max" => ("largest", Some("")),
+        "sd" | "std" | "stddev" => ("standard_deviation", Some("")),
+        "n" | "count" => ("row_count", None),
+        "n_distinct" | "nunique" => ("unique_count", Some("")),
+        "lag" | "shift" => ("previous", Some("")),
+        "lead" => ("following", Some("")),
+        "cumsum" => ("running_total", Some("")),
+        "coalesce" => ("first_present", Some(", 0")),
+        "nchar" | "length" | "len" | "str_length" => ("characters", Some("")),
+        "str_trim" | "strip" => ("trim", Some("")),
+        "paste" | "paste0" | "str_c" | "concat" => ("join_text", Some(", \"-\"")),
+        "gsub" | "sub" | "str_replace" | "str_replace_all" | "replace" => ("replace_text", None),
+        "str_split" | "split_part" | "str_split_i" => ("split_text", None),
+        "substr" | "substring" | "str_sub" | "mid" => ("characters_from", Some(", 2, 3")),
+        "left" => ("first_characters", Some(", 3")),
+        "right" => ("last_characters", Some(", 3")),
+        "parse_number" | "extract_numeric" => ("digits_of", Some("")),
+        "datediff" | "date_diff" | "difftime" => ("days_between", None),
+        "date_add" => ("days_after", None),
+        "as.numeric" | "as_numeric" | "to_numeric" | "float" | "int" => ("to_number", Some("")),
+        "as.character" | "str" => ("to_text", Some("")),
+        "as.Date" | "to_datetime" | "ymd" => ("to_date", Some("")),
+        _ => return None,
+    };
+    let example = match (word, tail) {
+        (word, Some(tail)) => format!("{word}({first}{tail})"),
+        ("row_count", None) => "row_count()".to_string(),
+        ("replace_text", None) => "replace_text([x], \"old\", \"new\")".to_string(),
+        ("split_text", None) => "split_text([x], \"-\", 1)".to_string(),
+        ("days_between", None) => "days_between([start], [end])".to_string(),
+        ("days_after", None) => "days_after([date], 30)".to_string(),
+        (word, None) => format!("{word}([x])"),
+    };
+    Some((word, example))
+}
+
 /// The word that writes a hole of a kind. A truth has no such word, and a
 /// value nothing gives a kind has three.
 fn conversion_for(kind: Type) -> Option<&'static str> {
@@ -1328,12 +1396,18 @@ fn typed_hole(kind: Type, at: &Expr) -> Option<Expr> {
 /// none, and is shown all three.
 fn hole_place(name: &str, i: usize) -> Option<Type> {
     match (name, i) {
-        ("split_text", 2) => Some(Type::Number),
-        ("lower" | "upper" | "trim" | "characters" | "replace_text" | "split_text" | "join_text", _) => Some(Type::Text),
-        ("year" | "month" | "day" | "weekday", _) => Some(Type::Date),
-        ("total" | "average" | "median" | "standard_deviation" | "round_below" | "round_above" | "remainder" | "running_total", _) => {
-            Some(Type::Number)
-        }
+        ("split_text", 2) | ("days_after", 1) => Some(Type::Number),
+        (
+            "lower" | "upper" | "trim" | "characters" | "replace_text" | "split_text" | "join_text" | "first_characters" | "last_characters"
+            | "characters_from" | "digits_of",
+            _,
+        ) => Some(Type::Text),
+        ("year" | "month" | "day" | "weekday" | "days_between" | "days_after", _) => Some(Type::Date),
+        (
+            "total" | "average" | "median" | "standard_deviation" | "round_below" | "round_above" | "remainder" | "running_total" | "round_to"
+            | "absolute" | "square_root" | "power" | "log",
+            _,
+        ) => Some(Type::Number),
         _ => None,
     }
 }
@@ -3707,7 +3781,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 return Err(Diagnostic::illegal(
                     format!(
                         "a set holds the values a column might hold, and `missing` is none of them: every row the set does not hold would be missing rather than no. To ask about holes too: `{}`",
-                        written(&example)
+                        written_as_part(&example)
                     ),
                     *span,
                 ));
@@ -3746,7 +3820,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     format!(
                         "a set holds values written out, and `{}` is read from the table. Compare against it on its own: `{}`",
                         written(read),
-                        written(&example)
+                        written_as_part(&example)
                     ),
                     *span,
                 ));
@@ -4206,6 +4280,16 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         *span,
                     ));
                 }
+                // **Another library's word is told god's** (2026-11-14): a reader
+                // arriving from R, pandas, polars or SQL writes the name their
+                // hands know, and the nearest spelling of god's own was rarely
+                // it: `mean` was offered `median`.
+                if let Some((word, example)) = host_word(name, args) {
+                    return Err(Diagnostic::illegal(
+                        format!("there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`"),
+                        *span,
+                    ));
+                }
                 let suggestion = nearest(name, vocabulary::FUNCTIONS.iter().map(|f| f.name))
                     .map(|s| format!(" Did you mean `{s}`?"))
                     .unwrap_or_default();
@@ -4251,7 +4335,14 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             // place that takes any kind is shown all three. `join_rows` takes
             // a column, and says so in its own words below; how far
             // `previous` looks is a written number, and says so too.
-            let written_place = |i: usize| matches!((name.as_str(), i), ("previous" | "following", 1));
+            // A place that takes a number written out says so in its own
+            // words, below, where a hole is no number written.
+            let written_place = |i: usize| {
+                matches!(
+                    (name.as_str(), i),
+                    ("previous" | "following" | "round_to" | "power" | "log" | "first_characters" | "last_characters", 1) | ("characters_from", 1 | 2)
+                )
+            };
             let holes: Vec<usize> = args
                 .iter()
                 .enumerate()
@@ -4737,6 +4828,136 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         }
                     }
                     Ok(Type::Number)
+                }
+
+                // **The everyday arithmetic shelf** (ruled 2026-11-14). Each
+                // works on a number; what each takes after it is written out,
+                // because it is how the reader says what they mean, and a
+                // column there would ask a different question on every row.
+                "round_to" | "absolute" | "square_root" | "power" | "log" => {
+                    if !kinds[0].agrees_with(Type::Number) {
+                        let then = if matches!(kinds[0], Type::Date | Type::Timestamp) {
+                            format!(", which holds no number. {}", date_parts(&args[0]))
+                        } else {
+                            format!(". Convert it first: `{}`", converted(&args[0], "to_number"))
+                        };
+                        return Err(Diagnostic::illegal(
+                            format!("`{name}` works on numbers, and this is {}{then}", kinds[0].name()),
+                            caret_of(&args[0]),
+                        ));
+                    }
+                    match (name.as_str(), args.get(1)) {
+                        ("round_to", Some(places)) => match places.written_whole() {
+                            Some(p) if (-15..=15).contains(&p) => {}
+                            Some(_) => {
+                                return Err(Diagnostic::illegal(
+                                    "`round_to` keeps at most 15 places either side of the point, which is as far as a number holds digits",
+                                    caret_of(places),
+                                ));
+                            }
+                            None => {
+                                return Err(Diagnostic::illegal(
+                                    format!("the second thing `round_to` takes is how many places to keep after the point, written as a whole number: `round_to({}, 2)`. A negative one rounds to tens, hundreds and on: `round_to({}, -2)`", written(&args[0]), written(&args[0])),
+                                    caret_of(places),
+                                ));
+                            }
+                        },
+                        ("power", Some(exponent)) if exponent.written_number().is_none() => {
+                            return Err(Diagnostic::illegal(
+                                format!("the second thing `power` takes is the power, written as a number: `power({}, 2)`, or `power({}, 0.5)`", written(&args[0]), written(&args[0])),
+                                caret_of(exponent),
+                            ));
+                        }
+                        ("log", Some(base)) => match base.written_number() {
+                            Some(b) if b > 0.0 && b != 1.0 => {}
+                            _ => {
+                                return Err(Diagnostic::illegal(
+                                    format!("the second thing `log` takes is the base, written as a number above 0 other than 1: `log({}, 10)`. Left out, it is the natural logarithm", written(&args[0])),
+                                    caret_of(base),
+                                ));
+                            }
+                        },
+                        _ => {}
+                    }
+                    Ok(Type::Number)
+                }
+
+                // **Whole days, between dates** (ruled 2026-11-14). A date and
+                // a time is made a date first, since a count of days between
+                // two moments is a count of how much of a day each was.
+                "days_between" | "days_after" => {
+                    let dates: &[usize] = if name == "days_between" { &[0, 1] } else { &[0] };
+                    for &i in dates {
+                        if !matches!(kinds[i], Type::Date | Type::Unknown) {
+                            let why = match kinds[i] {
+                                Type::Timestamp => format!("this is a date and a time. Make it a date first: `{}`", converted(&args[i], "to_date")),
+                                Type::Text => format!("this is text. Convert it first: `{}`", converted(&args[i], "to_date")),
+                                other => format!("this is {}, which holds no date", other.name()),
+                            };
+                            return Err(Diagnostic::illegal(
+                                format!("`{name}` counts whole days from a date, and {why}"),
+                                caret_of(&args[i]),
+                            ));
+                        }
+                    }
+                    if name == "days_between" {
+                        return Ok(Type::Number);
+                    }
+                    if !kinds[1].agrees_with(Type::Number) {
+                        return Err(Diagnostic::illegal(
+                            format!("the second thing `days_after` takes is how many days, a number, and this is {}", kinds[1].name()),
+                            caret_of(&args[1]),
+                        ));
+                    }
+                    if let Some(n) = args[1].written_number() {
+                        if n.fract() != 0.0 {
+                            return Err(Diagnostic::illegal(
+                                format!("`days_after` counts whole days, and `{}` is not a whole number", written(&args[1])),
+                                caret_of(&args[1]),
+                            ));
+                        }
+                    }
+                    Ok(Type::Date)
+                }
+
+                // **Parts of text by position** (ruled 2026-11-14). Counted
+                // from 1, as `split_text`'s pieces are, and each count written
+                // out.
+                "first_characters" | "last_characters" | "characters_from" | "digits_of" => {
+                    if !kinds[0].agrees_with(Type::Text) {
+                        let what = if name == "digits_of" { "reads the number written in text" } else { "takes characters out of text" };
+                        let then = if name == "digits_of" && kinds[0] == Type::Number {
+                            "It is a number already".to_string()
+                        } else {
+                            format!("Convert it first: `{}`", converted(&args[0], "to_text"))
+                        };
+                        return Err(Diagnostic::illegal(
+                            format!("`{name}` {what}, and this is {}. {then}", kinds[0].name()),
+                            caret_of(&args[0]),
+                        ));
+                    }
+                    let counts: &[(usize, i64, &str)] = match name.as_str() {
+                        "first_characters" | "last_characters" => &[(1, 0, "how many characters")],
+                        "characters_from" => &[(1, 1, "where to start, counting from 1"), (2, 0, "how many characters")],
+                        _ => &[],
+                    };
+                    for &(i, least, what) in counts {
+                        let Some(count) = args.get(i) else { continue };
+                        match count.written_whole() {
+                            Some(n) if n >= least => {}
+                            _ => {
+                                let example = match name.as_str() {
+                                    "characters_from" => format!("characters_from({}, 2, 3)", written(&args[0])),
+                                    _ => format!("{name}({}, 3)", written(&args[0])),
+                                };
+                                return Err(Diagnostic::illegal(
+                                    format!("`{name}` takes {what}, written as a whole number of at least {least}: `{example}`"),
+                                    caret_of(count),
+                                ));
+                            }
+                        }
+                    }
+                    Ok(if name == "digits_of" { Type::Number } else { Type::Text })
                 }
 
                 // It hands back a value from this column, so it hands back

@@ -127,6 +127,23 @@ pub(crate) fn cell_column(taken: &[String]) -> String {
     held
 }
 
+/// **`round_to`'s arithmetic, written the same for every target**: halves go
+/// away from zero, as DuckDB's own `round` does, where R and Python round a
+/// half to the even neighbour and Spark the decimal it prints. `x` is the
+/// value as the target writes it, and `sign`, `floor` and `abs` its names for
+/// the three. How many places is written out, so its power of ten is too, and
+/// a negative count divides by it rather than multiplying by a fraction no
+/// double holds exactly. `+ 0` makes the -0 of a small negative 0.
+pub(crate) fn round_to(x: &str, places: &Expr, sign: &str, floor: &str, abs: &str) -> String {
+    let p = places.written_whole().unwrap_or(0);
+    let scale = 10_i64.pow(p.unsigned_abs() as u32);
+    if p >= 0 {
+        format!("({sign}({x}) * {floor}({abs}({x}) * {scale} + 0.5) / {scale} + 0)")
+    } else {
+        format!("({sign}({x}) * {floor}({abs}({x}) / {scale} + 0.5) * {scale} + 0)")
+    }
+}
+
 /// Whether a value reads no row at all: written values, and functions and
 /// operators over them alone. A group's answer or a place along the rows does
 /// read them, though it names no column.

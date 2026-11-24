@@ -1108,6 +1108,52 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         // there; `pmod` is its floored modulo and answers 1, which is the
         // convention the grammar names.
         "remainder" => format!("F.pmod({}, {})", arg(0), arg(1)),
+        // The everyday arithmetic shelf (2026-11-14). `round_to` is the
+        // shared arithmetic, since `F.round` rounds the decimal Spark prints.
+        "round_to" => super::round_to(&arg(0), &args[1], "F.signum", "F.floor", "F.abs"),
+        "absolute" => format!("F.abs({})", arg(0)),
+        "square_root" => format!("F.when({x} >= 0, F.sqrt({x}))", x = arg(0)),
+        "power" => {
+            if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
+                format!("F.pow({}, {})", arg(0), expr_over(&args[1], over.clone()))
+            } else {
+                format!("F.when({x} >= 0, F.pow({x}, {n}))", x = arg(0), n = expr_over(&args[1], over.clone()))
+            }
+        }
+        "log" => {
+            let x = arg(0);
+            let of = match args.get(1).and_then(Expr::written_number) {
+                None => format!("F.log({x})"),
+                Some(b) if b == 10.0 => format!("F.log10({x})"),
+                Some(b) if b == 2.0 => format!("F.log2({x})"),
+                Some(_) => format!("F.log({}, {x})", expr_over(&args[1], over.clone())),
+            };
+            format!("F.when({x} > 0, {of})")
+        }
+        "days_between" => format!("F.datediff({}, {})", as_value_column(&args[1], over.clone()), arg(0)),
+        "days_after" => {
+            let days = if args[1].written_whole().is_some() {
+                expr_over(&args[1], over.clone())
+            } else {
+                format!("F.floor({}).cast(\"int\")", as_value_column(&args[1], over.clone()))
+            };
+            format!("F.date_add({}, {days})", arg(0))
+        }
+        "first_characters" => format!("F.substring({}, 1, {})", arg(0), expr_over(&args[1], over.clone())),
+        "last_characters" => match args[1].written_whole() {
+            Some(0) => format!("F.substring({}, 1, 0)", arg(0)),
+            Some(n) => format!("F.substring({}, -{n}, {n})", arg(0)),
+            None => unreachable!("the checker admits only a written whole number"),
+        },
+        "characters_from" => {
+            let start = args[1].written_whole().unwrap_or(1);
+            let count = args.get(2).and_then(Expr::written_whole).unwrap_or(i32::MAX as i64);
+            format!("F.substring({}, {start}, {count})", arg(0))
+        }
+        "digits_of" => format!(
+            "F.nullif(F.regexp_extract(F.regexp_replace({}, \",\", \"\"), \"[0-9]+([.][0-9]+)?\", 0), F.lit(\"\")).cast(\"double\")",
+            arg(0)
+        ),
         // **The frame is written out for the same reason `running_total`'s is,
         // and it matters more here.** `F.last` over an ordering with no frame
         // takes Spark's default `RANGE ... CURRENT ROW`, which groups every row

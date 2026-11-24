@@ -546,6 +546,29 @@ with tempfile.TemporaryDirectory() as scratch:
         os.environ.pop("GOD_CLI", None)
         _state.pop("named_checked", None)
 
+# The everyday arithmetic shelf, dates in whole days, and text by position
+# (2026-11-14): Python's own spellings where it has them, `abs` and `**`, and
+# halves away from zero where Python's `round` takes them to the even.
+words = pd.DataFrame({"n": [2.5, -2.5, 1234.0, 16.0, -4.0], "t": ["Order 1,204", "$9.50", "AB-12", "none", "v1.2.3"],
+                      "a": ["2026-01-01"] * 5, "b": ["2026-01-31", "2026-01-01", "2025-12-25", "2026-03-01", "2026-01-02"]})
+shelf = god.collect(words >> god.add(
+    r=god.round_to(god.col.n, 0), h=god.round_to(god.col.n, -2), ab=abs(god.col.n), sq=god.square_root(god.col.n),
+    p=god.col.n ** 2, l=god.log(god.col.n, 10),
+    db=god.days_between(god.to_date(god.col.a), god.to_date(god.col.b)),
+    f=god.first_characters(god.col.t, 2), la=god.last_characters(god.col.t, 2), m=god.characters_from(god.col.t, 2, 3),
+    dg=god.digits_of(god.col.t)))
+check("round_to takes a half away from zero", shelf["r"].tolist(), [3.0, -3.0, 1234.0, 16.0, -4.0])
+check("and to hundreds with a negative count", shelf["h"].tolist(), [0.0, 0.0, 1200.0, 0.0, 0.0])
+check("abs() is absolute", shelf["ab"].tolist(), [2.5, 2.5, 1234.0, 16.0, 4.0])
+check("a square root of a negative is missing", [None if pd.isna(v) else v for v in shelf["sq"]], [1.5811388300841898, None, 35.12833614050059, 4.0, None])
+check("** is power", shelf["p"].tolist(), [6.25, 6.25, 1522756.0, 256.0, 16.0])
+check("days_between counts end minus start", shelf["db"].tolist(), [30, 0, -7, 59, 1])
+check("first, last and from-a-position characters", [shelf["f"][0], shelf["la"][0], shelf["m"][0]], ["Or", "04", "rde"])
+check("digits_of reads the first number, commas out, no sign", [None if pd.isna(v) else v for v in shelf["dg"]], [1204.0, 9.5, 12.0, None, 1.2])
+check_error("Python's round of a column names round_to", lambda: round(god.col.n, 2), "god's word for rounding is `round_to`")
+check_error("round_to's places are written out", lambda: god.collect(words >> god.add(r=god.round_to(god.col.n, god.col.n))),
+            "the second thing `round_to` takes is how many places to keep after the point")
+
 check_error("add_rows to a misspelled table suggests the one it meant",
             lambda: god.run("sales then add_rows salse"), "Did you mean `sales`?")
 # Round 16: a verb that refuses inside a helper shows its own frame alone.
@@ -1340,7 +1363,7 @@ check_error("a function handed a missing value is told to write the hole with it
 check_error("an operator handed a missing value is told the hole with its kind",
             lambda: collect(priced >> add(y = col.cost + None)), "Write the hole with its kind: `[cost] + to_number(missing)`")
 check_error("a hole in a set is told to ask about holes apart",
-            lambda: collect(priced >> keep(col.cost.is_in([40, None]))), "To ask about holes too: `[cost] in {40} or [cost] is missing`")
+            lambda: collect(priced >> keep(col.cost.is_in([40, None]))), "To ask about holes too: `([cost] in {40} or [cost] is missing)`")
 
 # Round 15: the binding names what it was handed, and is a `GodError`.
 check_error("when's question names a table rather than printing it",
@@ -1983,6 +2006,21 @@ for _module in ("god.verbs", "god.run", "god.tables", "god.columns"):
     _doc_failed += _result.failed
     check(f"the examples in {_module} still return what they print",
           _result.failed, 0)
+
+# **`testmod` reads a module's own names, and `GodError` is headed `god`**,
+# so the loop above passed its page by while the engine's caret moved from
+# under `reveune` to over `[reveune]` (round 17). Every exported name whose
+# home reads `god` is run here, where `help(god.GodError)` finds it.
+_finder, _runner = doctest.DocTestFinder(), doctest.DocTestRunner(optionflags=_doc_flags)
+for _name in god.__all__:
+    _object = getattr(god, _name, None)
+    if getattr(_object, "__module__", None) == "god":
+        for _test in _finder.find(_object, _name, globs={}):
+            _runner.run(_test, out=lambda _text: None)
+_headed = _runner.summarize(verbose=False)
+_attempted += _headed.attempted
+check("the examples on pages headed `module god` still return what they print",
+      _headed.failed, 0)
 
 # A count nobody maintains, guarding against the failure this whole block
 # would otherwise have: a docstring that loses its examples and passes.

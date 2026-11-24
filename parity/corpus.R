@@ -367,3 +367,23 @@ sales |> add(w = when(FALSE, revenue, otherwise = cost)) |> pick(revenue, cost, 
 sales |> add(u = cost * 4) |> keep(between(200, cost, u)) |> pick(cost, u)
 ---
 sales |> add(n = round_below(cost / 50)) |> add(s = split_text(to_text(NA), region, n)) |> pick(region, n, s) |> take(3)
+---
+sales |> add(r = round_to(revenue / 7, 2), h = round_to(revenue, -2), a = abs(cost - revenue)) |> pick(revenue, cost, r, h, a)
+---
+sales |> add(s = sqrt(revenue), p = cost^2, q = power(revenue - 250, 0.5), l = log(revenue, base = 10)) |> pick(revenue, s, p, q, l)
+---
+sales |> add(l = log(revenue), b = log(cost, 2)) |> pick(revenue, cost, l, b)
+---
+sales |> add(d = to_date(ordered_on)) |> add(e = days_after(d, 30), g = days_between(to_date("2026-01-01"), d)) |> pick(d, e, g)
+---
+sales |> add(d = to_date(ordered_on)) |> add(n = round_below(cost / 50)) |> add(e = days_after(d, n), b = days_after(d, -1)) |> pick(d, n, e, b)
+---
+sales |> add(f = first_characters(product, 3), l = last_characters(product, 2), m = characters_from(product, 2, 3), t = characters_from(region, 3)) |> pick(product, f, l, m, t)
+---
+sales |> add(c = join_text(product, " #", to_text(cost))) |> add(n = digits_of(c)) |> pick(c, n)
+---
+sales |> summarize(r = round_to(average(revenue), 1), s = round_to(standard_deviation(cost), 2), by = region)
+---
+sales |> add(x = when(total(revenue) > 1000, revenue, otherwise = 0), by = region) |> sort(region, revenue) |> pick(region, revenue, x)
+---
+sales |> fill_missing(cost = round_below(revenue / 2)) |> pick(revenue, cost)

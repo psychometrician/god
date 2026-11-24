@@ -310,31 +310,125 @@ edges >> add(below = round_below(col.n), above = round_above(col.n))
 
 :::
 
-There is no word for the nearest whole number, because you can already say it:
-add a half and round below. A word whose whole job is something the grammar can
-already write would be a second way to say one thing.
+For the nearest number, or a number to so many places, the word is `round_to`.
+Its second argument is how many places to keep after the point, and a negative
+one rounds to tens, hundreds and on:
 
 ::: {.panel-tabset}
 
 ### run
 
 ```{r}
-run('edges then add [nearest] as round_below([n] + 0.5)', edges = edges)
+run('
+  sales
+    then add [each] as round_to([revenue] / 7, 2),
+         [hundreds] as round_to([revenue], -2)
+    then pick [revenue, each, hundreds]
+    then take 4
+')
 ```
 
 ### R
 
 ```{r}
-edges |> add(nearest = round_below(n + 0.5))
+sales |>
+  add(each = round_to(revenue / 7, 2), hundreds = round_to(revenue, -2)) |>
+  pick(revenue, each, hundreds) |>
+  take(4)
 ```
 
 ### Python
 
 ```{python}
-edges >> add(nearest = round_below(col.n + 0.5))
+(sales
+  >> add(each = round_to(col.revenue / 7, 2), hundreds = round_to(col.revenue, -2))
+  >> pick(col.revenue, col.each, col.hundreds)
+  >> take(4))
 ```
 
 :::
+
+*`sales then add [each] as round_to([revenue] / 7, 2)`*
+
+A half goes away from zero, so 5.5 is 6 and -5.5 is -6:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('edges then add [nearest] as round_to([n], 0)', edges = edges)
+```
+
+### R
+
+```{r}
+edges |> add(nearest = round_to(n, 0))
+```
+
+### Python
+
+```{python}
+edges >> add(nearest = round_to(col.n, 0))
+```
+
+:::
+
+That is a decision, not a default. R's and Python's own `round` send a half to
+the even neighbour, so they make 2.5 into 2 where `round_to` makes it 3, and
+the engines underneath each have a rule of their own. The grammar names one
+rule and writes the same arithmetic for every target, so the answer does not
+depend on which one runs.
+
+## Signs, powers, roots and logarithms
+
+Four more words work on a number. `absolute` drops its sign, `power` raises it
+to a power written second, `square_root` takes its root, and `log` its natural
+logarithm, or one to a base written second. R reads its own `abs()`, `sqrt()`,
+`^` and `log(x, base = 10)` as these words, and Python reads `abs()` and `**`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [gap] as absolute([revenue] - 2 * [cost]),
+         [squared] as power([quantity], 2),
+         [root] as square_root([quantity]),
+         [digits] as log([revenue], 10)
+    then pick [revenue, cost, quantity, gap, squared, root, digits]
+    then take 4
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(gap = abs(revenue - 2 * cost), squared = quantity^2,
+      root = sqrt(quantity), digits = log(revenue, base = 10)) |>
+  pick(revenue, cost, quantity, gap, squared, root, digits) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(gap = abs(col.revenue - 2 * col.cost), squared = col.quantity ** 2,
+         root = square_root(col.quantity), digits = log(col.revenue, 10))
+  >> pick(col.revenue, col.cost, col.quantity, col.gap, col.squared,
+          col.root, col.digits)
+  >> take(4))
+```
+
+:::
+
+A negative number has no square root, and neither nought nor a negative number
+has a logarithm, so each answers missing there, on every target. Left to
+themselves, the engines answer `NaN`, an error or minus infinity, by turns.
 
 ## What travels with it
 

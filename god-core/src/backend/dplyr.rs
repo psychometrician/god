@@ -702,10 +702,27 @@ fn expr(e: &Expr) -> String {
         // dplyr spells the arms with a formula, which is the shape god could
         // not borrow: `~` has no Python equivalent, and a form only one host can
         // write is not a form. This is what it looks like over there.
+        //
+        // **A question that is one value, beside an answer read from the row,
+        // is spread to the rows first** (round 17). dplyr 1.2.0 deprecated
+        // `case_when()` with a size-1 left side and a longer right side, and
+        // warns in the reader's session: `when(total([revenue]) > 1000,
+        // [revenue], otherwise 0)` and corpus 160's `when(no, …)` both met
+        // it. `rep_len(…, n())` is the question once a row, in a group or the
+        // whole table, which is what the query asks; where every answer is
+        // one value too, `case_when` is one value and is left alone, so a
+        // `summarize` keeps one row.
         Expr::When { arms, otherwise, .. } => {
+            let answers_read_a_row = arms.iter().map(|(_, value)| value).chain(otherwise.as_deref()).any(|v| !one_value(v));
             let mut parts: Vec<String> = arms
                 .iter()
-                .map(|(test, value)| format!("{} ~ {}", operand(test), operand(value)))
+                .map(|(test, value)| {
+                    if answers_read_a_row && one_value(test) {
+                        format!("rep_len({}, n()) ~ {}", expr(test), operand(value))
+                    } else {
+                        format!("{} ~ {}", operand(test), operand(value))
+                    }
+                })
                 .collect();
             if let Some(fallback) = otherwise {
                 parts.push(format!(".default = {}", expr(fallback)));
@@ -885,6 +902,17 @@ fn subject_per_row(args: &[Expr]) -> String {
     }
 }
 
+
+/// Whether a value is one for the whole table or group: it reads no row
+/// outside a group's answer, and no place along the rows.
+fn one_value(e: &Expr) -> bool {
+    let mut along = false;
+    e.walk(&mut |x| {
+        along |= matches!(x, Expr::Window { .. } | Expr::Rolling { .. } | Expr::ColumnValue { .. } | Expr::ColumnName { .. } | Expr::ColumnKind { .. })
+            || matches!(x, Expr::Call { name, .. } if crate::vocabulary::is_window(name));
+    });
+    !along && crate::check::read_from_one_row(e).is_none()
+}
 fn call(fname: &str, args: &[Expr]) -> String {
     // **An aggregate of a value that reads no row is worked out over the
     // rows** (ruled by the author 2026-11-13, round 16). The query's `sum(2)`
@@ -975,6 +1003,50 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // R's `%%` is already floored, which is the convention the grammar
         // names, so this passes straight through.
         "remainder" => format!("({} %% {})", arg(0), arg(1)),
+        // The everyday arithmetic shelf (2026-11-14). `round_to` is the
+        // shared arithmetic, since R's `round` takes a half to the even
+        // neighbour. A square root and a logarithm of what has none are
+        // missing, and `abs` inside keeps R from warning about the rows
+        // `if_else` throws away.
+        "round_to" => super::round_to(&arg(0), &args[1], "sign", "floor", "abs"),
+        "absolute" => format!("abs({})", arg(0)),
+        "square_root" => format!("if_else({x} >= 0, sqrt(abs({x})), NA_real_)", x = arg(0)),
+        "power" => {
+            if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
+                format!("({})^({})", arg(0), arg(1))
+            } else {
+                format!("if_else({x} >= 0, abs({x})^({n}), NA_real_)", x = arg(0), n = arg(1))
+            }
+        }
+        "log" => {
+            let safe = format!("if_else({x} > 0, {x}, NA_real_)", x = arg(0));
+            match args.get(1).and_then(Expr::written_number) {
+                None => format!("log({safe})"),
+                Some(b) if b == 10.0 => format!("log10({safe})"),
+                Some(b) if b == 2.0 => format!("log2({safe})"),
+                Some(_) => format!("log({safe}, {})", arg(1)),
+            }
+        }
+        "days_between" => format!("as.numeric(difftime({}, {}, units = \"days\"))", arg(1), arg(0)),
+        "days_after" => format!("({} + floor({}))", arg(0), arg(1)),
+        "first_characters" => format!("stringr::str_sub({}, 1, {})", arg(0), arg(1)),
+        // `str_sub(x, -0)` is the whole text, so none is asked as none.
+        "last_characters" => match args[1].written_whole() {
+            Some(0) => format!("stringr::str_sub({}, 1, 0)", arg(0)),
+            Some(n) => format!("stringr::str_sub({}, -{n})", arg(0)),
+            None => unreachable!("the checker admits only a written whole number"),
+        },
+        "characters_from" => {
+            let start = args[1].written_whole().unwrap_or(1);
+            match args.get(2).and_then(Expr::written_whole) {
+                Some(count) => format!("stringr::str_sub({}, {start}, {})", arg(0), start + count - 1),
+                None => format!("stringr::str_sub({}, {start})", arg(0)),
+            }
+        }
+        "digits_of" => format!(
+            "as.numeric(stringr::str_extract(gsub(\",\", \"\", {}, fixed = TRUE), \"[0-9]+([.][0-9]+)?\"))",
+            arg(0)
+        ),
         // **`vctrs::vec_fill_missing` rather than an idiom.** The base-R
         // spellings for this are all tricks — indexing by a `cummax` of
         // positions, or a `cumsum` of non-missing — and every one of them is

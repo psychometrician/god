@@ -1204,7 +1204,7 @@ check_error("a function handed a missing value is told to write the hole with it
 check_error("an operator handed a missing value is told the hole with its kind",
             collect(priced |> add(y = cost + NA)), "Write the hole with its kind: `[cost] + to_number(missing)`")
 check_error("a hole in a set is told to ask about holes apart",
-            collect(priced |> keep(cost %in% c(40, NA))), "To ask about holes too: `[cost] in {40} or [cost] is missing`")
+            collect(priced |> keep(cost %in% c(40, NA))), "To ask about holes too: `([cost] in {40} or [cost] is missing)`")
 check_error("a verb handed values through do.call names them, not writes them",
             do.call(keep, list(priced$region, quote(region == "West"))),
             "`keep` works on a table, and a vector of 3 values is not one")
@@ -1289,6 +1289,31 @@ local({
         any(grepl("too old to say its version", warned, fixed = TRUE)), FALSE)
   Sys.unsetenv("GOD_CLI")
 })
+
+# The everyday arithmetic shelf, dates in whole days, and text by position
+# (2026-11-14): R's own spellings where it has them, `abs`, `sqrt`, `^` and
+# `log(x, base = )`, and halves away from zero where R's `round` takes them to
+# the even.
+words <- data.frame(n = c(2.5, -2.5, 1234, 16, -4), t = c("Order 1,204", "$9.50", "AB-12", "none", "v1.2.3"),
+                    a = rep("2026-01-01", 5), b = c("2026-01-31", "2026-01-01", "2025-12-25", "2026-03-01", "2026-01-02"),
+                    stringsAsFactors = FALSE)
+shelf <- collect(words |> add(r = round_to(n, 0), h = round_to(n, -2), ab = abs(n), sq = sqrt(n), p = n^2,
+                              l = log(n, base = 10), db = days_between(to_date(a), to_date(b)),
+                              f = first_characters(t, 2), la = last_characters(t, 2), m = characters_from(t, 2, 3),
+                              dg = digits_of(t)))
+check("round_to takes a half away from zero", shelf$r, c(3, -3, 1234, 16, -4))
+check("and to hundreds with a negative count", shelf$h, c(0, 0, 1200, 0, 0))
+check("abs() is absolute", shelf$ab, c(2.5, 2.5, 1234, 16, 4))
+check("a square root of a negative is missing", is.na(shelf$sq), c(FALSE, TRUE, FALSE, FALSE, TRUE))
+check("^ is power", shelf$p, c(6.25, 6.25, 1522756, 256, 16))
+check("log takes R's own base", shelf$l[4], log10(16))
+check("days_between counts end minus start", as.numeric(shelf$db), c(30, 0, -7, 59, 1))
+check("first, last and from-a-position characters", c(shelf$f[1], shelf$la[1], shelf$m[1]), c("Or", "04", "rde"))
+check("digits_of reads the first number, commas out, no sign", shelf$dg, c(1204, 9.5, 12, NA, 1.2))
+check_error("R's round is told round_to", collect(words |> add(r = round(n, 2))),
+            "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([n], 2)`")
+check_error("round_to's places are written out", collect(words |> add(r = round_to(n, n))),
+            "the second thing `round_to` takes is how many places to keep after the point")
 
 cat("\nthe rows at the far end\n")
 

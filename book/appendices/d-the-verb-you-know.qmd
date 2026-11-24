@@ -36,6 +36,9 @@ map to a word plus a place to put it rather than to a verb alone.
 | `row_number()`, `min_rank()` | `row_number`, `rank` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cumsum()`, `lag()`, `lead()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `sd()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `round()`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log(base = )` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `difftime()`, a date `+ n` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `str_sub()`, `readr::parse_number()` | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
 | `paste(collapse = )`, `stringr::str_flatten()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
 | `slider::slide_dbl()`, `zoo::rollmean()` | `rolling(average(...), n)` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `tidyr::replace_na()`, `tidyr::drop_na()` | `fill_missing`, `drop_missing` | [Missing values](../chapters/missing-values.qmd) |
@@ -74,6 +77,9 @@ back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it
 | `ffill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `cumsum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()` and `**` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| date `-` date, `+ pd.Timedelta(days=n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `.str[:n]`, `.str[-n:]`, `.str[a:b]`, `.str.extract()` of a number | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
 | `.agg(", ".join)`, `.str.cat()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
 | `sort_values(na_position=)` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |
 | `rolling(7).mean()` | `rolling(average(...), 7)` | [The total so far](../chapters/the-total-so-far.qmd) |
@@ -97,6 +103,9 @@ back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it
 | `RANK() OVER`, `ROW_NUMBER()` | `rank`, `row_number` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `SUM() OVER (ORDER BY)`, `LAG`, `LEAD` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `STDDEV` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `ROUND`, `ABS`, `SQRT`, `POWER`, `LN`, `LOG10` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Adding a column](../chapters/adding-a-column.qmd) |
+| `DATEDIFF`, `DATE_ADD` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `LEFT`, `RIGHT`, `SUBSTRING` | `first_characters`, `last_characters`, `characters_from` | [Tidying text](../chapters/tidying-text.qmd) |
 | `STRING_AGG`, `GROUP_CONCAT`, `LISTAGG` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
 | `NULLS FIRST`, `NULLS LAST` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |
 | `LAST_VALUE(x IGNORE NULLS) OVER` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |

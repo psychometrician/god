@@ -66,6 +66,17 @@ from .verbs import (
     row_number,
     latest,
     remainder,
+    round_to,
+    absolute,
+    square_root,
+    power,
+    log,
+    days_between,
+    days_after,
+    first_characters,
+    last_characters,
+    characters_from,
+    digits_of,
     rolling,
     running_total,
     smallest,
@@ -139,6 +150,10 @@ __all__ = [
     # Looking along the rows. All of them need a `sort` before them, and
     # `rolling` carries an aggregate over the last few rows.
     "running_total", "previous", "following", "latest", "rolling", "remainder",
+    # The everyday arithmetic shelf, dates in whole days, and text by position.
+    "round_to", "absolute", "square_root", "power", "log",
+    "days_between", "days_after",
+    "first_characters", "last_characters", "characters_from", "digits_of",
     # Choosing columns by the shape of their name.
     "where", "where_any", "where_every", "name", "value", "kind",
     # The conditional. Not Python's own `if`, which would pick a branch

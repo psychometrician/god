@@ -1125,6 +1125,31 @@ pub enum Expr {
 }
 
 impl Expr {
+    /// The number written in the sentence, if this is one. **A negative one
+    /// arrives as `0 - n`**, because the lexer has no negative literal and a
+    /// leading `-` is subtraction from nothing.
+    pub fn written_number(&self) -> Option<f64> {
+        match self {
+            Expr::Whole { value, .. } => Some(*value as f64),
+            Expr::Decimal { value, .. } => Some(*value),
+            Expr::Arithmetic { op: Arith::Subtract, left, right, .. } if matches!(**left, Expr::Whole { value: 0, .. }) => {
+                right.written_number().map(|v| -v)
+            }
+            _ => None,
+        }
+    }
+
+    /// The whole number written in the sentence, if this is one.
+    pub fn written_whole(&self) -> Option<i64> {
+        match self {
+            Expr::Whole { value, .. } => Some(*value),
+            Expr::Arithmetic { op: Arith::Subtract, left, right, .. } if matches!(**left, Expr::Whole { value: 0, .. }) => {
+                right.written_whole().map(|v| -v)
+            }
+            _ => None,
+        }
+    }
+
     pub fn span(&self) -> Span {
         match self {
             Expr::Column(n) => n.span,

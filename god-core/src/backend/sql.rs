@@ -203,6 +203,11 @@ pub struct Dialect {
     /// (`DISTINCT_WINDOW_FUNCTION_UNSUPPORTED`), and the set of values it can
     /// collect over one has the same size. `{value}` and `{over}` as above.
     distinct_over: &'static str,
+    /// Whole days from `{start}` to `{end}`, a later end positive.
+    days_between: &'static str,
+    /// The date `{days}` whole days after `{date}`. Spark's `date_add` takes
+    /// an integer and refuses a double, so the count is floored to one on both.
+    days_after: &'static str,
 }
 
 /// DuckDB, which is what `--as sql` has always meant.
@@ -217,6 +222,8 @@ const DUCKDB: Dialect = Dialect {
     rolling_median: "median({})",
     group_concat: "string_agg({value}, {separator}){over}",
     distinct_over: "count(DISTINCT {value}){over}",
+    days_between: "date_diff('day', {start}, {end})",
+    days_after: "({date} + CAST(floor({days}) AS INTEGER))",
 };
 
 /// The query that reads a CSV file into a table, for `god_table` in both
@@ -286,6 +293,8 @@ const SPARK: Dialect = Dialect {
     rolling_median: "percentile({}, 0.5)",
     group_concat: "CASE WHEN count({value}){over} > 0 THEN array_join(collect_list({value}){over}, {separator}) END",
     distinct_over: "size(collect_set({value}){over})",
+    days_between: "datediff({end}, {start})",
+    days_after: "date_add({date}, CAST(floor({days}) AS INT))",
 };
 
 pub struct Sql;
@@ -1855,6 +1864,53 @@ impl Dialect {
             // answer 1. Spark has `pmod` and DuckDB does not, so the wrap is
             // used for both rather than keeping a dialect entry for one word.
             "remainder" => format!("((({a}) % ({b})) + ({b})) % ({b})", a = arg(0), b = arg(1)),
+            // **Halves away from zero, as arithmetic, on both dialects**
+            // (2026-11-14). DuckDB's own `round` does this, and Spark's rounds
+            // the decimal it would print, so `round(1.005, 2)` is 1.0 on one
+            // and 1.01 on the other; the same arithmetic is one answer. `+ 0`
+            // makes the -0 of a small negative 0.
+            "round_to" => super::round_to(&arg(0), &args[1], "sign", "floor", "abs"),
+            "absolute" => format!("abs({})", arg(0)),
+            "square_root" => format!("CASE WHEN {x} >= 0 THEN sqrt({x}) END", x = arg(0)),
+            "power" => {
+                let whole = args[1].written_number().is_some_and(|n| n.fract() == 0.0);
+                if whole {
+                    format!("power({}, {})", arg(0), arg(1))
+                } else {
+                    format!("CASE WHEN {x} >= 0 THEN power({x}, {n}) END", x = arg(0), n = arg(1))
+                }
+            }
+            // `ln`, `log10` and `log2` on both; DuckDB's own `log` is base 10
+            // and Spark's takes the base first, so neither is written.
+            "log" => {
+                let x = arg(0);
+                let of = match args.get(1).and_then(Expr::written_number) {
+                    None => format!("ln({x})"),
+                    Some(b) if b == 10.0 => format!("log10({x})"),
+                    Some(b) if b == 2.0 => format!("log2({x})"),
+                    Some(_) => format!("ln({x}) / ln({})", arg(1)),
+                };
+                format!("CASE WHEN {x} > 0 THEN {of} END")
+            }
+            "days_between" => self.days_between.replace("{start}", &arg(0)).replace("{end}", &arg(1)),
+            "days_after" => self.days_after.replace("{date}", &arg(0)).replace("{days}", &arg(1)),
+            "first_characters" => format!("left({}, {})", arg(0), arg(1)),
+            "last_characters" => format!("right({}, {})", arg(0), arg(1)),
+            "characters_from" => match args.get(2) {
+                Some(_) => format!("substring({}, {}, {})", arg(0), arg(1), arg(2)),
+                None => format!("substring({}, {})", arg(0), arg(1)),
+            },
+            // The first run of digits, with a point and its digits, after the
+            // commas are taken out; no digits is missing. The pattern holds no
+            // backslash, so the dialects' text rules cannot reach it.
+            "digits_of" => format!(
+                "CAST(NULLIF(regexp_extract(replace({}, {}, {}), {}, 0), {}) AS DOUBLE)",
+                arg(0),
+                self.text(","),
+                self.text(""),
+                self.text("[0-9]+([.][0-9]+)?"),
+                self.text("")
+            ),
             // **A whole number is written whole, however the host stored it.**
             // The grammar has one `number` kind, and a bare cast let storage
             // decide: R holds 7 as a double and Python as an integer, so the

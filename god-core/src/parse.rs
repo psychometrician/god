@@ -1003,21 +1003,112 @@ impl<'a> Parser<'a> {
         Ok(keys)
     }
 
-    fn one_column(&mut self, why: &str) -> Result<Name, Diagnostic> {
+    /// One column in its own brackets, where `word` takes one at a time.
+    ///
+    /// **A list here is told what `word` does with one column**, not `sort`'s
+    /// reason (round 17). `fill_missing [cost, revenue] as 0` was told each
+    /// key needs its own brackets "so that each can have its own direction",
+    /// and a filler has no direction; followed, it was refused again for its
+    /// missing `as`. The example now writes each column with its own `as`,
+    /// carrying the reader's value where it is one word.
+    fn one_column(&mut self, word: &str, why: &str) -> Result<Name, Diagnostic> {
         let span = self.peek_span();
         let names = self.expect_columns(why)?;
         if names.len() != 1 {
-            let listed: Vec<String> =
+            let bracketed: Vec<String> =
                 names.iter().map(|n| format!("[{}]", piece(&n.text))).collect();
-            return Err(Diagnostic::illegal(
-                format!(
+            let message = match word {
+                "sort" => format!(
                     "each key gets its own brackets here, so that each can have its own direction. Write `{}`",
-                    listed.join(", ")
+                    bracketed.join(", ")
                 ),
-                span,
-            ));
+                "add" | "summarize" | "rename" | "fill_missing" => {
+                    // With the reader's value in hand, the caret takes it in
+                    // too, so the example stands where the caret points.
+                    let known = if word == "rename" { None } else { self.one_word_after_as() };
+                    let (value, through) = match known {
+                        Some((value, end)) => (value, span.to(end)),
+                        None => ("...".to_string(), span),
+                    };
+                    let each: Vec<String> = bracketed.iter().map(|b| format!("{b} as {value}")).collect();
+                    return Err(Diagnostic::illegal(
+                        format!("`{word}` takes one column at a time, each with its own `as`. Write `{}`", each.join(", ")),
+                        through,
+                    ));
+                }
+                _ => format!("one column goes here, in brackets of its own: `{}`", bracketed[0]),
+            };
+            return Err(Diagnostic::illegal(message, span));
         }
         Ok(names.into_iter().next().unwrap())
+    }
+
+    /// The value after the `as` that follows, when it is one token and the
+    /// step ends there: `0` in `fill_missing [cost, revenue] as 0`.
+    fn one_word_after_as(&self) -> Option<(String, Span)> {
+        if !matches!(self.tokens.get(self.at).map(|t| &t.tok), Some(Tok::Word(w)) if w == "as") {
+            return None;
+        }
+        let value = self.tokens.get(self.at + 1)?;
+        if !matches!(value.tok, Tok::Whole(_) | Tok::Decimal(_) | Tok::Text(_) | Tok::Columns(_) | Tok::Word(_)) {
+            return None;
+        }
+        match self.tokens.get(self.at + 2).map(|t| &t.tok) {
+            None | Some(Tok::Comma) => {}
+            Some(Tok::Word(w)) if w == FLOW_WORD => {}
+            _ => return None,
+        }
+        let text = self.source.get(value.span.start..value.span.start + value.span.len)?;
+        Some((text.to_string(), value.span))
+    }
+
+    /// `by [region], [product]`: one list written as several brackets.
+    ///
+    /// **Told as `pick` already was** (round 17). The parser read the first
+    /// bracket as the whole list and the comma as the start of the next step,
+    /// so `summarize … by [region], [product]` was told a `then` was missing,
+    /// and the `then` it asked for was refused next, a chain that never named
+    /// `by [region, product]`. Only the words that take a list are read here,
+    /// so `keep where [a] is [b], [c]` keeps its own refusal.
+    fn a_list_in_several_brackets(&self) -> Option<Diagnostic> {
+        if !matches!(self.peek(), Some(Tok::Comma)) {
+            return None;
+        }
+        let first = self.at.checked_sub(1)?;
+        let Tok::Columns(names) = &self.tokens.get(first)?.tok else { return None };
+        let lead_at = first.checked_sub(1)?;
+        let Tok::Word(lead) = &self.tokens[lead_at].tok else { return None };
+        if !matches!(lead.as_str(), "by" | "drop_missing" | "add_combinations" | "lengthen" | "all_but") {
+            return None;
+        }
+        let mut words = lead.clone();
+        let mut from = self.tokens[lead_at].span;
+        if lead == "all_but" {
+            let verb = lead_at.checked_sub(1).and_then(|i| self.tokens.get(i))?;
+            let Tok::Word(v) = &verb.tok else { return None };
+            words = format!("{v} all_but");
+            from = verb.span;
+        }
+        let mut listed: Vec<String> = names.iter().map(|n| piece(&n.text)).collect();
+        let mut last = self.tokens[first].span;
+        let mut i = self.at;
+        while matches!(self.tokens.get(i).map(|t| &t.tok), Some(Tok::Comma)) {
+            match self.tokens.get(i + 1) {
+                Some(Token { tok: Tok::Columns(more), span }) => {
+                    listed.extend(more.iter().map(|n| piece(&n.text)));
+                    last = *span;
+                }
+                _ => break,
+            }
+            i += 2;
+        }
+        if listed.len() == names.len() {
+            return None;
+        }
+        Some(Diagnostic::illegal(
+            format!("`{words}` takes one list of columns in one bracket. Write `{words} [{}]`", listed.join(", ")),
+            from.to(last),
+        ))
     }
 
     /// `name <pattern>, value <thing>` — the pair both reshaping verbs take.
@@ -1130,7 +1221,7 @@ impl<'a> Parser<'a> {
                 let e = if value_is_expression {
                     self.expression()?
                 } else {
-                    Expr::Column(self.one_column("")?)
+                    Expr::Column(self.one_column("value", "")?)
                 };
                 end = e.span();
                 value = Some(e);
@@ -1399,6 +1490,9 @@ impl<'a> Parser<'a> {
                         ));
                     }
                 }
+                if let Some(list) = self.a_list_in_several_brackets() {
+                    return Err(list);
+                }
                 return Err(Diagnostic::illegal(
                     format!("steps are joined by the word `{FLOW_WORD}`, and one is missing here"),
                     then_span,
@@ -1554,7 +1648,7 @@ impl<'a> Parser<'a> {
                 // whole reason these two verbs need no syntax of their own.
                 let mut values = Vec::new();
                 loop {
-                    let name = self.one_column(&format!(
+                    let name = self.one_column(&word, &format!(
                         "`{word}` names the column, in brackets: `{word} [name] as ...`"
                     ))?;
                     self.expect_word(
@@ -1722,7 +1816,7 @@ impl<'a> Parser<'a> {
 
                 let mut values = Vec::new();
                 loop {
-                    let name = self.one_column(&format!(
+                    let name = self.one_column(&word, &format!(
                         "`{word}` names the column it is making, in brackets: `{word} [name] as ...`"
                     ))?;
                     self.expect_word(
@@ -1806,6 +1900,7 @@ impl<'a> Parser<'a> {
                         }
                     }
                     let column = self.one_column(
+                        "sort",
                         "`sort` needs the column to order by, in brackets: `sort [when]`",
                     )?;
                     let descending = self.eat_word("descending");

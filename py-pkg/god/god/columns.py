@@ -185,6 +185,26 @@ class Expr:
     def __neg__(self):
         return Expr(f"-{self._text}")
 
+    # Python's own spellings of two of the arithmetic shelf's words
+    # (2026-11-14), as R's `abs(x)` and `x^2` are read: `abs(col.n)` and
+    # `col.n ** 2`. Python's `round` is not one of them: it takes a half to the
+    # even neighbour, and `round_to` takes it away from zero.
+    def __abs__(self):
+        return Expr(f"absolute({self._text})")
+
+    def __pow__(self, exponent):
+        return Expr(f"power({self._text}, {_value(exponent)})")
+
+    def __round__(self, places=None):
+        # Not taken as `round_to`: Python's `round` takes a half to the even
+        # neighbour, so reading it as god's word would answer 3 where the
+        # reader's own `round(2.5)` answers 2. Without this, the reader met
+        # `type Expr doesn't define __round__ method`.
+        raise GodError(
+            "god's word for rounding is `round_to`, which takes a half away from zero, where "
+            "Python's own `round` takes it to the even neighbour: `round_to(col.price, 2)`"
+        )
+
     # -- the two the grammar spells with words -------------------------------
 
     def is_in(self, values):
@@ -253,7 +273,7 @@ class GodError(Exception):
     illegal: there is no column called `reveune`. Did you mean `revenue`? The table has: region, revenue
       |
     2 |   then keep where ([reveune] > 1)
-      |                     ^^^^^^^
+      |                    ^^^^^^^^^
 
     >>> try:
     ...     collect(sales >> pick(products))

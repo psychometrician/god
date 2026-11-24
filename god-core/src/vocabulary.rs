@@ -349,6 +349,56 @@ pub const FUNCTIONS: &[Function] = &[
     // dialect is given `((a % b) + b) % b`, which produces it on both.
     Function { name: "remainder", kind: Kind::Scalar, arity: Arity::Exactly(2) },
 
+    // **The everyday arithmetic shelf, ruled by the author 2026-11-14**, which
+    // reverses the refusals of 2026-08-16 for these five. The grammar's goal
+    // is to be easy for most everyday table work in both languages, and the
+    // compositions those refusals pointed at, `round_below([x] * 100 + 0.5) /
+    // 100` for rounding to two places, are correct and not easy.
+    //
+    // **`round_to` names its rule, as `remainder` names its sign**: halves go
+    // away from zero, so `round_to(2.5, 0)` is 3 and `round_to(-2.5, 0)` is -3,
+    // which is DuckDB's own `round`. R and Python round a half to the even
+    // neighbour, and Spark rounds the decimal it prints, so `round` printed as
+    // each library's would have answered three ways; every backend writes the
+    // same arithmetic instead. How many places is written out, and may be
+    // negative: `round_to([x], -2)` is to the nearest hundred.
+    Function { name: "round_to", kind: Kind::Scalar, arity: Arity::Exactly(2) },
+    Function { name: "absolute", kind: Kind::Scalar, arity: Arity::Exactly(1) },
+    // A negative number has no square root and no logarithm, and nought none
+    // either: each answers missing there, the same on every target, where the
+    // engines answered `NaN`, an error or minus infinity by turns.
+    Function { name: "square_root", kind: Kind::Scalar, arity: Arity::Exactly(1) },
+    // The exponent is written out. A negative number to a power that is not
+    // whole has no answer among the numbers, and answers missing.
+    Function { name: "power", kind: Kind::Scalar, arity: Arity::Exactly(2) },
+    // The natural logarithm, or one to a written base: `log([x], 10)`.
+    // `base` is R's own name for the second argument.
+    Function { name: "log", kind: Kind::Scalar, arity: Arity::Between(1, 2) },
+
+    // **Days between two dates, and a date some days on**, ruled by the author
+    // 2026-11-14. A date holds no number, so `[shipped] - [ordered]` is refused
+    // and nothing could say how long an order took. Counted in whole days, end
+    // minus start, so a later end is a positive count; a negative count of
+    // days goes back. Both take a date; a date and time is made one with
+    // `to_date` first.
+    Function { name: "days_between", kind: Kind::Scalar, arity: Arity::Exactly(2) },
+    Function { name: "days_after", kind: Kind::Scalar, arity: Arity::Exactly(2) },
+
+    // **Parts of text by position, in plain words and not a pattern**, ruled
+    // by the author 2026-11-14: a regular expression stays refused (§14.1),
+    // and these are the jobs readers reach for one to do. Counting starts at
+    // 1, as `split_text`'s pieces do, and every count is written out.
+    Function { name: "first_characters", kind: Kind::Scalar, arity: Arity::Exactly(2) },
+    Function { name: "last_characters", kind: Kind::Scalar, arity: Arity::Exactly(2) },
+    // From a position to the end, or for so many characters.
+    Function { name: "characters_from", kind: Kind::Scalar, arity: Arity::Between(2, 3) },
+    // **The first number written in text**, its digits and, if it has one, a
+    // point and the digits after it; commas are taken out first, as thousands
+    // separators. `digits_of("Order 1,204")` is 1204 and `digits_of("$9.50")`
+    // is 9.5. A sign is not read, because a code such as `AB-12` holds a dash
+    // and not a minus. No digits answer missing.
+    Function { name: "digits_of", kind: Kind::Scalar, arity: Arity::Exactly(1) },
+
     // The parts of a date. Four of the five are spelled the same by every
     // engine; `weekday` is not, and it is the reason this family needed
     // measuring rather than writing.

@@ -113,7 +113,7 @@ same person.
 
 | | |
 |---|---|
-| The grammar: parse, check, compile | ✅ sixteen verbs, thirty-eight functions |
+| The grammar: parse, check, compile | ✅ sixteen verbs, forty-nine functions |
 | Backends: SQL, Spark SQL, dplyr, pandas, polars, PySpark, and god itself | ✅ |
 | A command line, and running it from R and Python | ✅ |
 | The verbs written natively in both languages | ✅ |
@@ -153,16 +153,20 @@ what it is. That is why choosing columns is `pick` and not `columns`.
 `standard_deviation` · `first` · `last` · `row_count` · `unique_count` ·
 `first_present` · `between` · `remainder`
 
+**Numbers.** `round_to`, where a half goes away from zero · `absolute` ·
+`power` · `square_root` · `log`
+
 **Along the rows.** `rank` · `row_number` · `running_total` · `previous` ·
 `following` · `latest`, which fills a hole with the last value that was there ·
 `rolling`, which asks an aggregate of the last few rows —
 `rolling(average([revenue]), 7)` is the seven-row average, sliding
 
 **Dates.** `year` · `month` · `day` · `weekday` · `hour`, where `weekday` counts
-Monday as 1 wherever it runs
+Monday as 1 wherever it runs · `days_between` · `days_after`
 
 **Text.** `lower` · `upper` · `trim` · `characters` · `replace_text` ·
-`split_text`
+`split_text` · `first_characters` · `last_characters` · `characters_from` ·
+`digits_of`, which reads the first number written in text
 
 **Converting**, always written out, never on your behalf. Every one begins
 `to_`, and nothing else does: `to_number` · `to_text` · `to_date`. Moving a

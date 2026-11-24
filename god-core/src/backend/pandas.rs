@@ -482,18 +482,24 @@ impl Backend for Pandas {
                     }
                 }
 
+                // **A filler read from the rows goes through `where`** (round
+                // 17). pandas 3.1 warns that `fillna` will refuse a filler of
+                // another kind of array: `d["cost"].fillna(np.floor(d["revenue"])
+                // .astype("Int64"))`, a float column filled from a whole one,
+                // said a future pandas will raise. `where` keeps what is there
+                // and takes the rest from the filler, the same answer, with no
+                // word; a written value keeps `fillna`, which takes one gladly.
                 Step::FillMissing { values, .. } => {
                     let filled: Vec<String> = values
                         .iter()
                         .map(|v| {
-                            assignment(
-                                &v.name.text,
-                                &format!(
-                                    "lambda d: d[{}].fillna({})",
-                                    text(&v.name.text),
-                                    value(&v.value)
-                                ),
-                            )
+                            let column = text(&v.name.text);
+                            let body = if super::reads_no_row(&v.value) {
+                                format!("lambda d: d[{column}].fillna({})", value(&v.value))
+                            } else {
+                                format!("lambda d: d[{column}].where(d[{column}].notna(), {})", value(&v.value))
+                            };
+                            assignment(&v.name.text, &body)
                         })
                         .collect();
                     calls.push(format!("assign({})", filled.join(", ")));
@@ -1665,6 +1671,48 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         "running_total" => windowed("cumsum()"),
         // Python's `%` is floored, which is the convention the grammar names.
         "remainder" => format!("({} % {})", arg(0), arg(1)),
+        // The everyday arithmetic shelf (2026-11-14). A square root and a
+        // logarithm of what has none are missing, kept out with `where`,
+        // whose question is filled first so a nullable column's hole is no.
+        "round_to" => super::round_to(&arg(0), &args[1], "np.sign", "np.floor", "np.abs"),
+        "absolute" => format!("{}.abs()", arg(0)),
+        "square_root" => format!("np.sqrt({x}.where(({x} >= 0).fillna(False)))", x = arg(0)),
+        "power" => {
+            if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
+                format!("({} ** {})", arg(0), arg(1))
+            } else {
+                format!("({x}.where(({x} >= 0).fillna(False)) ** {n})", x = arg(0), n = arg(1))
+            }
+        }
+        "log" => {
+            let safe = format!("{x}.where(({x} > 0).fillna(False))", x = arg(0));
+            match args.get(1).and_then(Expr::written_number) {
+                None => format!("np.log({safe})"),
+                Some(b) if b == 10.0 => format!("np.log10({safe})"),
+                Some(b) if b == 2.0 => format!("np.log2({safe})"),
+                Some(_) => format!("(np.log({safe}) / np.log({}))", arg(1)),
+            }
+        }
+        "days_between" => format!("({} - {}).dt.days", inner(&args[1], plain), arg(0)),
+        "days_after" => format!("({} + pd.to_timedelta(np.floor({}), unit=\"D\"))", arg(0), arg(1)),
+        "first_characters" => format!("{}.str[:{}]", arg(0), arg(1)),
+        // `[-0:]` is the whole text, so none is asked as none.
+        "last_characters" => match args[1].written_whole() {
+            Some(0) => format!("{}.str[:0]", arg(0)),
+            Some(n) => format!("{}.str[-{n}:]", arg(0)),
+            None => unreachable!("the checker admits only a written whole number"),
+        },
+        "characters_from" => {
+            let from = args[1].written_whole().unwrap_or(1) - 1;
+            match args.get(2).and_then(Expr::written_whole) {
+                Some(count) => format!("{}.str[{from}:{}]", arg(0), from + count),
+                None => format!("{}.str[{from}:]", arg(0)),
+            }
+        }
+        "digits_of" => format!(
+            "pd.to_numeric({}.str.replace(\",\", \"\", regex=False).str.extract(\"([0-9]+(?:[.][0-9]+)?)\", expand=False))",
+            arg(0)
+        ),
         "latest" => windowed("ffill()"),
         "previous" => windowed(&format!("shift({})", super::step_alone(args, ""))),
         "following" => windowed(&format!("shift({})", super::step_alone(args, "-"))),

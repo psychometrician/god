@@ -6,6 +6,71 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Eleven everyday functions
+
+- **Numbers:** `round_to([x], 2)` rounds to so many places, and a negative
+  count to tens, hundreds and on. A half goes away from zero, so 2.5 is 3 and
+  -2.5 is -3, the same on every engine and in every printed program, where R's
+  and Python's own `round` take a half to the even neighbour. `absolute`,
+  `square_root`, `power([x], 2)` and `log([x])` or `log([x], 10)` join it; a
+  square root of a negative, and a logarithm of nought or less, are missing.
+  R reads its own `abs`, `sqrt`, `^` and `log(x, base = )` as these words, and
+  Python its `abs()` and `**`. Ruled by the author, reversing the August
+  refusals of `round`, a power and a logarithm for ease of use.
+- **Dates:** `days_between([start], [end])` counts whole days, end minus
+  start, and `days_after([date], 30)` moves a date on, or back with a negative
+  count.
+- **Text by position:** `first_characters([x], 3)`, `last_characters([x], 3)`
+  and `characters_from([x], 2)` or `characters_from([x], 2, 3)`, counting from
+  1, and `digits_of([x])`, the first number written in text, commas taken out
+  and no sign read: `digits_of("Order 1,204")` is 1204. A regular expression
+  stays refused.
+- **Another library's function name is told god's word**, with the reader's
+  own first argument: `mean([revenue])` is told `average([revenue])`, where it
+  was offered `median`, and `round`, `abs`, `log10`, `substr`, `datediff` and
+  some thirty more the same. Python's `round` of a column is told `round_to`.
+- **The corpus holds eight more sentences**, 170 in all. The chapters on adding
+  a column, dates and tidying text show the new words, the index from dplyr,
+  pandas and SQL names them, and the README lists them. The two-engine check
+  compares numbers at twelve significant digits, since DuckDB's and Spark's
+  `log2(100)` differ in the seventeenth.
+
+### What the seventeenth test round found
+
+- **A set's example keeps the reader's `and` out of its `or`.** A set holding
+  a column, or a hole, is shown the question asked a row at a time, and that
+  example was written bare: put where the caret points, `[revenue] in {100}
+  or [revenue] is [cost] and [region] is "East"` took the `and` into its
+  second half and answered West's row of 100 without a word. The example is
+  now written in parentheses, `([revenue] in {100} or [revenue] is [cost])`,
+  and stands beside `and` or under `not` as the question the reader asked.
+- **One list written as several brackets is told the one bracket.**
+  `summarize … by [region], [product]` was told a `then` was missing, and the
+  `then` it asked for was refused next. `by`, `drop_missing`,
+  `add_combinations` and `lengthen all_but` are now told what `pick` already
+  was: `` `by` takes one list of columns in one bracket. Write `by [region,
+  product]` ``, under the whole list.
+- **A list where one column goes is told one at a time.** `fill_missing
+  [cost, revenue] as 0` was told `sort`'s reason, that each key needs its own
+  brackets for its own direction, and refused again when that was followed.
+  It is now shown `[cost] as 0, [revenue] as 0`, the reader's value carried to
+  each column, and `add`, `summarize` and `rename` the same shape.
+- **dplyr's printed `when` no longer warns** where its question is one value
+  for the table or the group and an answer reads the row, as in
+  `when(total([revenue]) > 1000, [revenue], otherwise 0)`. dplyr 1.2.0
+  deprecated `case_when()` with a one-value question beside a longer answer;
+  the question is now spread to the rows, `rep_len(…, n())`.
+- **pandas' printed `fill_missing` from a column no longer warns.** pandas
+  3.1 says a future version will refuse `fillna` handed a column of another
+  kind, as `d["cost"].fillna(np.floor(d["revenue"]).astype("Int64"))` is for
+  a float column. A filler read from the rows now goes through `where`, which
+  gives the same answer; a written one keeps `fillna`.
+- **`GodError`'s help page shows the caret the engine prints**, over
+  `[reveune]` and its brackets. The suite now runs the examples on every page
+  headed `module god`, which its doctest loop had passed by.
+- **The corpus** gains two sentences, 171 and 172: a group's answer as the
+  question beside a column, and a hole filled from a rounded column.
+
 ### What the sixteenth test round found
 
 - **A text test whose value is read from a column is the test asked.**
@@ -17,8 +82,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **A set holding a column is refused.** `[revenue] in {[cost], 100}` asked
   each row against its own cost, while R's `%in%` reads a column in a set as
   every value it holds, and dplyr answered so without a word. Ruled by the
-  author. The refusal asks each row apart: `[revenue] in {100} or [revenue] is
-  [cost]`.
+  author. The refusal asks each row apart: `([revenue] in {100} or [revenue]
+  is [cost])`.
 - **An aggregate of a value that reads no row is worked out over the rows in
   every printer**, as the query works it out. Ruled by the author. `total(2)
   by [region]` was 2 a group in dplyr and polars, where the query adds 2 for

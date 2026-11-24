@@ -149,6 +149,50 @@ stamps |>
 
 *`stamps then add [h] as hour([at]) then pick [at, h]`*
 
+## Days between, and days after
+
+A date holds no number, so one date cannot be taken from another with `-`. Two
+words count the days instead. `days_between` gives the whole days from one date
+to another, the end minus the start, and `days_after` moves a date on by so many
+days, or back by a negative number:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  diary
+    then add [d] as to_date([on_])
+    then add [since] as days_between(to_date("2026-01-01"), [d]),
+         [due] as days_after([d], 30)
+')
+```
+
+### R
+
+```{r}
+diary |>
+  add(d = to_date(on_)) |>
+  add(since = days_between(to_date("2026-01-01"), d), due = days_after(d, 30))
+```
+
+### Python
+
+```{python}
+(diary
+ >> add(d = to_date(col.on_))
+ >> add(since = days_between(to_date("2026-01-01"), col.d),
+        due = days_after(col.d, 30)))
+```
+
+:::
+
+*`diary then add [d] as to_date([on_]) then add [due] as days_after([d], 30)`*
+
+Both count whole days. A date and time is made a date with `to_date` first, so
+neither ever counts part of a day.
+
 ## Why `hour` will not read a plain date
 
 A column either carries a time or it does not, and the grammar knows which. Ask

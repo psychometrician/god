@@ -1032,6 +1032,58 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // Measured rather than assumed: polars answers 1 for -7 % 2, the same
         // as R and Python, so no correction is needed here.
         "remainder" => format!("({} % {})", arg(0), arg(1)),
+        // The everyday arithmetic shelf (2026-11-14), `round_to` as the
+        // same arithmetic every target writes, in polars' methods.
+        "round_to" => {
+            let p = args[1].written_whole().unwrap_or(0);
+            let scale = 10_i64.pow(p.unsigned_abs() as u32);
+            let x = arg(0);
+            if p >= 0 {
+                format!("({x}.sign() * ({x}.abs() * {scale} + 0.5).floor() / {scale} + 0)")
+            } else {
+                format!("({x}.sign() * ({x}.abs() / {scale} + 0.5).floor() * {scale} + 0)")
+            }
+        }
+        "absolute" => format!("{}.abs()", arg(0)),
+        "square_root" => format!("pl.when({x} >= 0).then({x}.sqrt())", x = arg(0)),
+        "power" => {
+            if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
+                format!("{}.pow({})", arg(0), expr(&args[1]))
+            } else {
+                format!("pl.when({x} >= 0).then({x}.pow({n}))", x = arg(0), n = expr(&args[1]))
+            }
+        }
+        "log" => {
+            let x = arg(0);
+            let of = match args.get(1).and_then(Expr::written_number) {
+                None => format!("{x}.log()"),
+                Some(b) if b == 10.0 => format!("{x}.log10()"),
+                Some(_) => format!("{x}.log({})", expr(&args[1])),
+            };
+            format!("pl.when({x} > 0).then({of})")
+        }
+        "days_between" => format!("({} - {}).dt.total_days()", expr(&args[1]), arg(0)),
+        "days_after" => {
+            let days = if args[1].written_whole().is_some() {
+                expr(&args[1])
+            } else {
+                format!("{}.floor().cast(pl.Int64)", receiver(&args[1]))
+            };
+            format!("({} + pl.duration(days={days}))", arg(0))
+        }
+        "first_characters" => format!("{}.str.head({})", arg(0), expr(&args[1])),
+        "last_characters" => format!("{}.str.tail({})", arg(0), expr(&args[1])),
+        "characters_from" => {
+            let from = args[1].written_whole().unwrap_or(1) - 1;
+            match args.get(2) {
+                Some(count) => format!("{}.str.slice({from}, {})", arg(0), expr(count)),
+                None => format!("{}.str.slice({from})", arg(0)),
+            }
+        }
+        "digits_of" => format!(
+            "{}.str.replace_all(\",\", \"\", literal=True).str.extract(\"([0-9]+(?:[.][0-9]+)?)\", 1).cast(pl.Float64)",
+            arg(0)
+        ),
         "latest" => format!("{}.forward_fill()", arg(0)),
         "previous" => format!("{}.shift({})", arg(0), super::step_alone(args, "")),
         "following" => format!("{}.shift({})", arg(0), super::step_alone(args, "-")),

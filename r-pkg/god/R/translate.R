@@ -239,6 +239,17 @@ god_call_expr <- function(e) {
     return(sprintf("%s(%s)", word, god_expr(args[[1L]])))
   }
 
+  # R's own spellings of three of the arithmetic shelf's words (2026-11-14):
+  # `abs(x)`, `sqrt(x)` and `x^2`. R's `round` is not one of them: it takes a
+  # half to the even neighbour, and `round_to` takes it away from zero.
+  if (op %in% c("abs", "sqrt") && length(args) == 1L) {
+    word <- if (identical(op, "abs")) "absolute" else "square_root"
+    return(sprintf("%s(%s)", word, god_expr(args[[1L]])))
+  }
+  if (identical(op, "^") && length(args) == 2L) {
+    return(sprintf("power(%s, %s)", god_expr(args[[1L]]), god_expr(args[[2L]])))
+  }
+
   if (identical(op, "grepl") && length(args) >= 2L) {
     return(sprintf("(%s contains %s)", god_expr(args[[2L]]), god_expr(args[[1L]])))
   }
@@ -300,17 +311,26 @@ god_arguments <- c(
     following    = c("column", "how_far"),
     rolling      = c("value", "rows"),
     remainder    = c("column", "divisor"),
+    round_to     = c("column", "places"),
+    power        = c("column", "exponent"),
+    log          = c("column", "base"),
+    days_between = c("start", "end"),
+    days_after   = c("column", "days"),
+    first_characters = c("column", "count"),
+    last_characters  = c("column", "count"),
+    characters_from  = c("column", "start", "count"),
     where        = c("condition", "value"),
     where_any    = c("condition", "test"),
     where_every  = c("condition", "test")
   ),
   # The rest take one column, and call it that.
   stats::setNames(
-    rep(list("column"), 26L),
+    rep(list("column"), 29L),
     c("total", "average", "median", "smallest", "largest", "standard_deviation",
       "first", "last", "unique_count", "rank", "lower", "upper", "to_number",
       "to_text", "to_date", "round_below", "round_above", "trim", "characters",
-      "year", "month", "day", "weekday", "hour", "running_total", "latest")
+      "year", "month", "day", "weekday", "hour", "running_total", "latest",
+      "absolute", "square_root", "digits_of")
   )
 )
 

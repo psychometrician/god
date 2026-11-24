@@ -326,3 +326,23 @@ sales then add [w] as when(no, [revenue], otherwise [cost]) then pick [revenue, 
 sales then add [u] as [cost] * 4 then keep where between(200, [cost], [u]) then pick [cost, u]
 ---
 sales then add [n] as round_below([cost] / 50) then add [s] as split_text(to_text(missing), [region], [n]) then pick [region, n, s] then take 3
+---
+sales then add [r] as round_to([revenue] / 7, 2), [h] as round_to([revenue], -2), [a] as absolute([cost] - [revenue]) then pick [revenue, cost, r, h, a]
+---
+sales then add [s] as square_root([revenue]), [p] as power([cost], 2), [q] as power([revenue] - 250, 0.5), [l] as log([revenue], 10) then pick [revenue, s, p, q, l]
+---
+sales then add [l] as log([revenue]), [b] as log([cost], 2) then pick [revenue, cost, l, b]
+---
+sales then add [d] as to_date([ordered_on]) then add [e] as days_after([d], 30), [g] as days_between(to_date("2026-01-01"), [d]) then pick [d, e, g]
+---
+sales then add [d] as to_date([ordered_on]) then add [n] as round_below([cost] / 50) then add [e] as days_after([d], [n]), [b] as days_after([d], -1) then pick [d, n, e, b]
+---
+sales then add [f] as first_characters([product], 3), [l] as last_characters([product], 2), [m] as characters_from([product], 2, 3), [t] as characters_from([region], 3) then pick [product, f, l, m, t]
+---
+sales then add [c] as join_text([product], " #", to_text([cost])) then add [n] as digits_of([c]) then pick [c, n]
+---
+sales then summarize [r] as round_to(average([revenue]), 1), [s] as round_to(standard_deviation([cost]), 2) by [region]
+---
+sales then add [x] as when(total([revenue]) > 1000, [revenue], otherwise 0) by [region] then sort [region], [revenue] then pick [region, revenue, x]
+---
+sales then fill_missing [cost] as round_below([revenue] / 2) then pick [revenue, cost]

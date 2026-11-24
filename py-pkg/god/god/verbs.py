@@ -1772,6 +1772,208 @@ def remainder(column, divisor):
     return Expr(f"remainder({_written(column, 'remainder')}, {_value(divisor)})")
 
 
+# -- the everyday arithmetic shelf (2026-11-14) --------------------------------
+
+
+def round_to(column, places):
+    """A number rounded to so many places: `round_to(col.price, 2)`.
+
+    **A half goes away from zero**, so ``round_to(2.5, 0)`` is 3 and
+    ``round_to(-2.5, 0)`` is -3. Python's own ``round`` takes a half to the
+    even neighbour, and gives 2 there. A negative count of places rounds to
+    tens, hundreds and on: ``round_to(col.n, -2)``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"n": [2.5, 14.285, 1234.0]})
+    >>> collect(rows >> add(r=round_to(col.n, 0), h=round_to(col.n, -2)))
+              n       r       h
+    0     2.500     3.0     0.0
+    1    14.285    14.0     0.0
+    2  1234.000  1234.0  1200.0
+    """
+    return Expr(f"round_to({_written(column, 'round_to')}, {_value(places)})")
+
+
+def absolute(column):
+    """A number without its sign: `absolute(col.change)`. ``abs(col.change)``
+    writes the same.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"n": [-3, 4]})
+    >>> collect(rows >> add(a=absolute(col.n)))
+       n  a
+    0 -3  3
+    1  4  4
+    """
+    return Expr(f"absolute({_written(column, 'absolute')})")
+
+
+def square_root(column):
+    """The square root: `square_root(col.area)`. A negative number has none,
+    and answers missing.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"n": [16.0, -4.0]})
+    >>> collect(rows >> add(s=square_root(col.n)))
+          n    s
+    0  16.0  4.0
+    1  -4.0  NaN
+    """
+    return Expr(f"square_root({_written(column, 'square_root')})")
+
+
+def power(column, exponent):
+    """A number to a power: `power(col.n, 2)`. ``col.n ** 2`` writes the same.
+
+    A negative number to a power that is not whole has no answer among the
+    numbers, and answers missing.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"n": [3.0, 4.0]})
+    >>> collect(rows >> add(p=power(col.n, 2), r=power(col.n, 0.5)))
+         n     p         r
+    0  3.0   9.0  1.732051
+    1  4.0  16.0  2.000000
+    """
+    return Expr(f"power({_written(column, 'power')}, {_value(exponent)})")
+
+
+def log(column, base=None):
+    """The logarithm: `log(col.n)` is the natural one, `log(col.n, 10)` to a
+    written base. Nought and a negative number have none, and answer missing.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"n": [100.0, 1000.0]})
+    >>> collect(rows >> add(l=log(col.n, 10)))
+            n    l
+    0   100.0  2.0
+    1  1000.0  3.0
+    """
+    if base is None:
+        return Expr(f"log({_written(column, 'log')})")
+    return Expr(f"log({_written(column, 'log')}, {_value(base)})")
+
+
+# -- dates, in whole days (2026-11-14) ------------------------------------------
+
+
+def days_between(start, end):
+    """Whole days from one date to another, end minus start:
+    `days_between(col.ordered, col.shipped)`.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"a": ["2026-01-01"], "b": ["2026-01-31"]})
+    >>> collect(rows >> add(d=days_between(to_date(col.a), to_date(col.b))))
+                a           b   d
+    0  2026-01-01  2026-01-31  30
+    """
+    return Expr(f"days_between({_written(start, 'days_between')}, {_written(end, 'days_between')})")
+
+
+def days_after(column, days):
+    """The date so many whole days on: `days_after(col.ordered, 30)`. A
+    negative count goes back.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"a": ["2026-01-01"]})
+    >>> collect(rows >> add(d=days_after(to_date(col.a), 30)))
+                a          d
+    0  2026-01-01 2026-01-31
+    """
+    return Expr(f"days_after({_written(column, 'days_after')}, {_written(days, 'days_after')})")
+
+
+# -- text by position (2026-11-14) ----------------------------------------------
+
+
+def first_characters(column, count):
+    """The first so many characters of text: `first_characters(col.code, 3)`.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"code": ["AB-120"]})
+    >>> collect(rows >> add(f=first_characters(col.code, 2)))
+         code   f
+    0  AB-120  AB
+    """
+    return Expr(f"first_characters({_written(column, 'first_characters')}, {_value(count)})")
+
+
+def last_characters(column, count):
+    """The last so many characters of text: `last_characters(col.code, 3)`.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"code": ["AB-120"]})
+    >>> collect(rows >> add(l=last_characters(col.code, 3)))
+         code    l
+    0  AB-120  120
+    """
+    return Expr(f"last_characters({_written(column, 'last_characters')}, {_value(count)})")
+
+
+def characters_from(column, start, count=None):
+    """Text from a position, counting from 1: `characters_from(col.code, 4)` to
+    the end, or `characters_from(col.code, 4, 2)` for two characters.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"code": ["AB-120"]})
+    >>> collect(rows >> add(m=characters_from(col.code, 4, 2)))
+         code   m
+    0  AB-120  12
+    """
+    if count is None:
+        return Expr(f"characters_from({_written(column, 'characters_from')}, {_value(start)})")
+    return Expr(f"characters_from({_written(column, 'characters_from')}, {_value(start)}, {_value(count)})")
+
+
+def digits_of(column):
+    """The first number written in text: `digits_of(col.label)`. Commas are
+    taken out first, as thousands separators, and a sign is not read, since
+    the dash in a code such as ``AB-12`` is no minus. No digits answer missing.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> rows = pd.DataFrame({"label": ["Order 1,204", "$9.50", "none"]})
+    >>> collect(rows >> add(n=digits_of(col.label)))
+             label       n
+    0  Order 1,204  1204.0
+    1        $9.50     9.5
+    2         none     NaN
+    """
+    return Expr(f"digits_of({_written(column, 'digits_of')})")
+
+
 def latest(column):
     """The last value that was there, reading down: `latest(col.reading)`.
 
