@@ -1324,11 +1324,40 @@ fn or_list(choices: &[String]) -> String {
 /// the reader's own first argument where the two take the same one.
 fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
     let first = args.first().map(written).unwrap_or_else(|| "[x]".to_string());
+    // **The reader's later arguments are carried where every library that
+    // spells the name means by them what god's word does** (round 18's
+    // staging): `round(x, 1)` was shown `round_to(x, 2)`, the reader's own
+    // number replaced by a pattern. Only a written number is carried, since
+    // god's word takes these places written out; anything else, and the
+    // places where the libraries disagree, keep the pattern.
+    let whole = |i: usize| args.get(i).and_then(Expr::written_whole);
+    let count = |i: usize| whole(i).filter(|n| *n >= 0);
+    let round_places = match (args.len(), whole(1)) {
+        (1, _) => ", 0".to_string(), // `round(x)` is to a whole number everywhere
+        (_, Some(p)) => format!(", {p}"),
+        _ => ", 2".to_string(),
+    };
+    let exponent = match args.get(1).and_then(Expr::written_number) {
+        Some(n) => format!(", {n}"),
+        None => ", 2".to_string(),
+    };
+    let characters = match count(1) {
+        Some(n) => format!(", {n}"),
+        None => ", 3".to_string(),
+    };
+    // A start alone is "to the end" in every library. With a third argument
+    // R's `substr` and `str_sub` read a last position and SQL's `substring` a
+    // count, and the two agree only from the first character.
+    let from = match (args.len(), whole(1).filter(|s| *s >= 1), count(2)) {
+        (2, Some(s), _) => format!(", {s}"),
+        (3, Some(1), Some(n)) => format!(", 1, {n}"),
+        _ => ", 2, 3".to_string(),
+    };
     let (word, tail): (&'static str, Option<&str>) = match name {
-        "round" => ("round_to", Some(", 2")),
+        "round" => ("round_to", Some(round_places.as_str())),
         "abs" => ("absolute", Some("")),
         "sqrt" => ("square_root", Some("")),
-        "pow" => ("power", Some(", 2")),
+        "pow" => ("power", Some(exponent.as_str())),
         "ln" => ("log", Some("")),
         "log10" => ("log", Some(", 10")),
         "log2" => ("log", Some(", 2")),
@@ -1350,9 +1379,9 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         "paste" | "paste0" | "str_c" | "concat" => ("join_text", Some(", \"-\"")),
         "gsub" | "sub" | "str_replace" | "str_replace_all" | "replace" => ("replace_text", None),
         "str_split" | "split_part" | "str_split_i" => ("split_text", None),
-        "substr" | "substring" | "str_sub" | "mid" => ("characters_from", Some(", 2, 3")),
-        "left" => ("first_characters", Some(", 3")),
-        "right" => ("last_characters", Some(", 3")),
+        "substr" | "substring" | "str_sub" | "mid" => ("characters_from", Some(from.as_str())),
+        "left" => ("first_characters", Some(characters.as_str())),
+        "right" => ("last_characters", Some(characters.as_str())),
         "parse_number" | "extract_numeric" => ("digits_of", Some("")),
         "datediff" | "date_diff" | "difftime" => ("days_between", None),
         "date_add" => ("days_after", None),

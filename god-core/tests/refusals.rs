@@ -163,10 +163,38 @@ fn another_librarys_function_is_told_the_grammars_word() {
     for (written, told) in [
         ("round([revenue], 2)", "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([revenue], 2)`"),
         ("log10([revenue])", "there is no function called `log10`; the grammar's word for it is `log`: `log([revenue], 10)`"),
-        ("substr([region], 1, 2)", "there is no function called `substr`; the grammar's word for it is `characters_from`: `characters_from([region], 2, 3)`"),
+        ("substr([region], 1, 2)", "there is no function called `substr`; the grammar's word for it is `characters_from`: `characters_from([region], 1, 2)`"),
         ("datediff([ordered_on], [ordered_on])", "there is no function called `datediff`; the grammar's word for it is `days_between`: `days_between([start], [end])`"),
     ] {
         assert_refused(&format!("sales then add [x] as {written}"), told);
+    }
+}
+
+/// **The reader's own number is carried where the libraries agree on it**
+/// (round 18's staging): `round([revenue], 1)` was shown `round_to([revenue],
+/// 2)`. A column in that place, and a `substr` past the first character, where
+/// R reads a last position and SQL a count, keep the pattern.
+#[test]
+fn another_librarys_function_keeps_the_readers_own_number() {
+    for (name, args, word, example) in [
+        ("round", "[revenue], 1", "round_to", "round_to([revenue], 1)"),
+        ("round", "[revenue]", "round_to", "round_to([revenue], 0)"),
+        ("round", "[revenue], -2", "round_to", "round_to([revenue], -2)"),
+        ("round", "[revenue], [cost]", "round_to", "round_to([revenue], 2)"),
+        ("pow", "[revenue], 3", "power", "power([revenue], 3)"),
+        ("pow", "[revenue], 0.5", "power", "power([revenue], 0.5)"),
+        ("left", "[product], 1", "first_characters", "first_characters([product], 1)"),
+        ("right", "[product], 2", "last_characters", "last_characters([product], 2)"),
+        ("str_sub", "[product], 3", "characters_from", "characters_from([product], 3)"),
+        ("substr", "[product], 2, 4", "characters_from", "characters_from([product], 2, 3)"),
+    ] {
+        assert_refused(
+            &format!("sales then add [x] as {name}({args})"),
+            &format!("there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`"),
+        );
+        // and the example, pasted where the reader's call was, answers
+        let pasted = format!("sales then add [x] as {example}");
+        assert!(compile(&pasted, &sales(), "sql").is_ok(), "the example was refused: {pasted}");
     }
 }
 

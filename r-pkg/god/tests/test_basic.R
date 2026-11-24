@@ -1310,8 +1310,8 @@ check("log takes R's own base", shelf$l[4], log10(16))
 check("days_between counts end minus start", as.numeric(shelf$db), c(30, 0, -7, 59, 1))
 check("first, last and from-a-position characters", c(shelf$f[1], shelf$la[1], shelf$m[1]), c("Or", "04", "rde"))
 check("digits_of reads the first number, commas out, no sign", shelf$dg, c(1204, 9.5, 12, NA, 1.2))
-check_error("R's round is told round_to", collect(words |> add(r = round(n, 2))),
-            "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([n], 2)`")
+check_error("R's round is told round_to, with the reader's own places", collect(words |> add(r = round(n, 1))),
+            "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([n], 1)`")
 check_error("round_to's places are written out", collect(words |> add(r = round_to(n, n))),
             "the second thing `round_to` takes is how many places to keep after the point")
 

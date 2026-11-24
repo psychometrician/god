@@ -28,7 +28,12 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **Another library's function name is told god's word**, with the reader's
   own first argument: `mean([revenue])` is told `average([revenue])`, where it
   was offered `median`, and `round`, `abs`, `log10`, `substr`, `datediff` and
-  some thirty more the same. Python's `round` of a column is told `round_to`.
+  some thirty more the same. The reader's own number comes too wherever the
+  libraries agree on what it means: `round([revenue], 1)` is told
+  `round_to([revenue], 1)`, a bare `round` `round_to([revenue], 0)`, and
+  `pow`, `left` and `right` keep their exponent and count. Python's `round` of
+  a column is told `round_to` with the reader's column and places,
+  `round_to(col.revenue, 1)`.
 - **The corpus holds eight more sentences**, 170 in all. The chapters on adding
   a column, dates and tidying text show the new words, the index from dplyr,
   pandas and SQL names them, and the README lists them. The two-engine check

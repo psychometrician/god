@@ -20,6 +20,7 @@ comparison, it is the sentence `[region] is "West"` being written down.
 
 from __future__ import annotations
 
+import keyword
 import numbers
 from decimal import Decimal
 
@@ -200,9 +201,24 @@ class Expr:
         # neighbour, so reading it as god's word would answer 3 where the
         # reader's own `round(2.5)` answers 2. Without this, the reader met
         # `type Expr doesn't define __round__ method`.
+        #
+        # **The example is the reader's own call** (round 18's staging): it
+        # named `col.price`, a column the reader may not have, and two places
+        # where they asked for one. `round(x)` is to a whole number, so 0.
+        if self._column is None:
+            subject = "..."
+        elif self._column.isidentifier() and not keyword.iskeyword(self._column):
+            subject = f"col.{self._column}"
+        else:
+            subject = f"col[{self._column!r}]"
+        if places is None:
+            places = 0
+        elif isinstance(places, bool) or not isinstance(places, int):
+            places = 2
+        where = "" if self._column is not None else ", with what you handed `round` where the dots are"
         raise GodError(
             "god's word for rounding is `round_to`, which takes a half away from zero, where "
-            "Python's own `round` takes it to the even neighbour: `round_to(col.price, 2)`"
+            f"Python's own `round` takes it to the even neighbour: `round_to({subject}, {places})`{where}"
         )
 
     # -- the two the grammar spells with words -------------------------------

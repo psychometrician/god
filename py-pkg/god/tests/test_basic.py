@@ -566,6 +566,8 @@ check("days_between counts end minus start", shelf["db"].tolist(), [30, 0, -7, 5
 check("first, last and from-a-position characters", [shelf["f"][0], shelf["la"][0], shelf["m"][0]], ["Or", "04", "rde"])
 check("digits_of reads the first number, commas out, no sign", [None if pd.isna(v) else v for v in shelf["dg"]], [1204.0, 9.5, 12.0, None, 1.2])
 check_error("Python's round of a column names round_to", lambda: round(god.col.n, 2), "god's word for rounding is `round_to`")
+check_error("and writes the reader's own column and places", lambda: round(god.col.n, 1), "`round_to(col.n, 1)`")
+check_error("a bare round is to a whole number", lambda: round(god.col.n), "`round_to(col.n, 0)`")
 check_error("round_to's places are written out", lambda: god.collect(words >> god.add(r=god.round_to(god.col.n, god.col.n))),
             "the second thing `round_to` takes is how many places to keep after the point")
 
