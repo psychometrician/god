@@ -2741,6 +2741,38 @@ impl<'a> Parser<'a> {
 
         self.at += 1;
 
+        // **Another library's dotted function name is read whole** (round
+        // 18): `as.Date(…)`, `as.numeric(…)`, `np.sqrt(…)`. The word before
+        // the dot was a bare word, so `as.Date` was told to write `[as]`, a
+        // column nobody has, and the checker's list of other libraries' names
+        // never met it. Read as one name it is a function the grammar does not
+        // have, and is told the grammar's word. Only a chain that ends in `(`
+        // is taken, so nothing the grammar reads otherwise is.
+        let (word, span) = {
+            let mut look = self.at;
+            let mut parts = Vec::new();
+            while let (Some(Tok::Dot), Some(Tok::Word(part))) = (
+                self.tokens.get(look).map(|t| &t.tok),
+                self.tokens.get(look + 1).map(|t| &t.tok),
+            ) {
+                parts.push((part.clone(), self.tokens[look + 1].span));
+                look += 2;
+            }
+            if !parts.is_empty() && matches!(self.tokens.get(look).map(|t| &t.tok), Some(Tok::OpenParen)) {
+                self.at = look;
+                let mut name = word;
+                let mut whole = span;
+                for (part, at) in parts {
+                    name.push('.');
+                    name.push_str(&part);
+                    whole = whole.to(at);
+                }
+                (name, whole)
+            } else {
+                (word, span)
+            }
+        };
+
         // `matching` is the one condition whose first argument is a table rather
         // than a value, so it is read here rather than by the argument loop
         // below, which parses values and would report a table name as a bare

@@ -1314,6 +1314,23 @@ check_error("R's round is told round_to, with the reader's own places", collect(
             "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([n], 1)`")
 check_error("round_to's places are written out", collect(words |> add(r = round_to(n, n))),
             "the second thing `round_to` takes is how many places to keep after the point")
+# What the eighteenth test round found: R's own spellings reach the grammar's
+# word, a named argument and a dotted name included, and a date's `-` is told
+# the word for it.
+check_error("a named argument of another library's function reaches the word", collect(words |> summarize(m = mean(n, na.rm = TRUE))),
+            "there is no function called `mean`; the grammar's word for it is `average`: `average([n])`")
+check_error("and R's own names are passed on, not refused", collect(words |> add(r = round(n, digits = 1))),
+            "the grammar's word for it is `round_to`: `round_to([n], 1)`")
+check_error("a dotted name is told its word", collect(words |> add(d = as.Date(a))),
+            "there is no function called `as.Date`; the grammar's word for it is `to_date`: `to_date([a])`")
+check_error("ifelse is told when, with the reader's own three", collect(words |> add(k = ifelse(n > 2, "big", "small"))),
+            "`when([n] > 2, \"big\", otherwise \"small\")`")
+check_error("the grammar's own positional function still refuses a name", collect(words |> add(j = join_text(t, sep = "-"))),
+            "`join_text` takes its arguments by position, and was given `sep` by name")
+check_error("a date take a date is told days_between", collect(words |> add(da = to_date(a), db = to_date(b)) |> add(g = db - da)),
+            "The days from one to the other: `days_between([da], [db])`")
+check_error("a start counted from 0 is shown the reader's own call from 1", collect(words |> add(c = characters_from(t, 0, 3))),
+            "`characters_from([t], 1, 3)`")
 
 cat("\nthe rows at the far end\n")
 

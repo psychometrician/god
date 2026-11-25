@@ -193,6 +193,40 @@ diary |>
 Both count whole days. A date and time is made a date with `to_date` first, so
 neither ever counts part of a day.
 
+The `-` and `+` that R and pandas use for dates are refused, and the refusal
+names the word for what was meant, with the columns you wrote:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+diary |>
+  add(d = to_date(on_)) |>
+  add(e = days_after(d, 30)) |>
+  add(gap = e - d) |>
+  collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(diary
+     >> add(d = to_date(col.on_))
+     >> add(e = days_after(col.d, 30))
+     >> add(gap = col.e - col.d))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+Counting the days of the month instead, `day([e]) - day([d])`, gives the wrong
+answer whenever the two dates fall in different months.
+
 ## Why `hour` will not read a plain date
 
 A column either carries a time or it does not, and the grammar knows which. Ask

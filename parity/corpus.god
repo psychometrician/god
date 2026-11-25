@@ -346,3 +346,7 @@ sales then summarize [r] as round_to(average([revenue]), 1), [s] as round_to(sta
 sales then add [x] as when(total([revenue]) > 1000, [revenue], otherwise 0) by [region] then sort [region], [revenue] then pick [region, revenue, x]
 ---
 sales then fill_missing [cost] as round_below([revenue] / 2) then pick [revenue, cost]
+---
+sales then add [l] as log([revenue], 3), [r] as power([revenue], -1) then pick [revenue, l, r]
+---
+sales then drop_missing [product] then summarize [l] as log(total([revenue])), [s] as square_root(smallest([revenue])), [p] as power(largest([revenue]), 0.5) by [region, product]

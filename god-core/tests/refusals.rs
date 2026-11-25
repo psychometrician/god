@@ -149,14 +149,20 @@ fn an_unknown_function_names_the_nearest_one() {
 }
 
 /// **Another library's word is told god's** (2026-11-14), with the reader's own
-/// column in the example: `mean` was offered `median`, the nearest spelling and
-/// the wrong word.
+/// column in the example: `mean` was offered nothing, and `paste` was offered
+/// `last`, the nearest spelling and the wrong word.
 #[test]
 fn another_librarys_function_is_told_the_grammars_word() {
     for (written, told) in [
         ("sum([revenue])", "there is no function called `sum`; the grammar's word for it is `total`: `total([revenue])`"),
         ("mean([revenue])", "there is no function called `mean`; the grammar's word for it is `average`: `average([revenue])`"),
         ("n()", "there is no function called `n`; the grammar's word for it is `row_count`: `row_count()`"),
+        // numpy's own, as the Python binding writes them, and its `nan` forms,
+        // which skip the holes as god's aggregates do (round 18)
+        ("np.mean([revenue])", "there is no function called `np.mean`; the grammar's word for it is `average`: `average([revenue])`"),
+        ("np.nansum([revenue])", "there is no function called `np.nansum`; the grammar's word for it is `total`: `total([revenue])`"),
+        ("np.nanmax([revenue])", "there is no function called `np.nanmax`; the grammar's word for it is `largest`: `largest([revenue])`"),
+        ("np.nanstd([revenue])", "there is no function called `np.nanstd`; the grammar's word for it is `standard_deviation`: `standard_deviation([revenue])`"),
     ] {
         assert_refused(&format!("sales then summarize [x] as {written}"), told);
     }
@@ -990,4 +996,60 @@ fn a_list_where_one_column_goes_is_told_one_at_a_time() {
         "sales then sort [revenue, cost]",
         "each key gets its own brackets here, so that each can have its own direction. Write `[revenue], [cost]`",
     );
+}
+
+/// **What the eighteenth test round found, held where it was found.** An
+/// example that is a whole call stands under a caret on the whole call, so
+/// pasted where the caret points it answers; a date's `-` and `+` are told
+/// the two words for them; and another library's dotted name, and its
+/// `ifelse`, reach the grammar's word.
+#[test]
+fn round_eighteen_examples_answer_where_their_carets_point() {
+    let told = |sentence: &str| match compile(sentence, &sales(), "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    let example = |message: &str| {
+        let end = message.rfind('`').expect("an example");
+        let start = message[..end].rfind('`').expect("an example");
+        message[start + 1..end].to_string()
+    };
+    for (sentence, under, shown) in [
+        ("sales then add [x] as characters_from([product], 0, 3)", "characters_from([product], 0, 3)", "characters_from([product], 1, 3)"),
+        ("sales then add [x] as characters_from([product], 2, [cost])", "characters_from([product], 2, [cost])", "characters_from([product], 2, 3)"),
+        ("sales then add [x] as characters_from([product], 0)", "characters_from([product], 0)", "characters_from([product], 1)"),
+        ("sales then add [x] as first_characters([product], -1)", "first_characters([product], -1)", "first_characters([product], 3)"),
+        ("sales then add [x] as round_to([revenue], [cost])", "round_to([revenue], [cost])", "round_to([revenue], -2)"),
+        ("sales then add [x] as power([cost], [revenue])", "power([cost], [revenue])", "power([cost], 0.5)"),
+        ("sales then add [x] as log([cost], 1)", "log([cost], 1)", "log([cost], 10)"),
+        ("sales then add [x] as [ordered_on] - [ordered_on]", "[ordered_on] - [ordered_on]", "days_between([ordered_on], [ordered_on])"),
+        ("sales then add [x] as [ordered_on] + 30", "[ordered_on] + 30", "days_after([ordered_on], 30)"),
+        ("sales then add [x] as [ordered_on] - 30", "[ordered_on] - 30", "days_after([ordered_on], -30)"),
+        ("sales then add [x] as as.Date([product])", "as.Date([product])", "to_date([product])"),
+        ("sales then add [x] as as.numeric([product])", "as.numeric([product])", "to_number([product])"),
+        ("sales then add [x] as np.sqrt([revenue])", "np.sqrt([revenue])", "square_root([revenue])"),
+        ("sales then add [x] as np.log10([revenue])", "np.log10([revenue])", "log([revenue], 10)"),
+        ("sales then add [x] as math.log([revenue])", "math.log([revenue])", "log([revenue])"),
+        ("sales then add [x] as ifelse([revenue] > 200, \"big\", \"small\")", "ifelse([revenue] > 200, \"big\", \"small\")", "when([revenue] > 200, \"big\", otherwise \"small\")"),
+        ("sales then add [x] as np.where([revenue] > 200, \"big\", \"small\")", "np.where([revenue] > 200, \"big\", \"small\")", "when([revenue] > 200, \"big\", otherwise \"small\")"),
+    ] {
+        let d = told(sentence);
+        let span = d.span.expect("a caret");
+        assert_eq!(&sentence[span.start..span.start + span.len], under, "{sentence}\n  {}", d.message);
+        assert_eq!(example(&d.message), shown, "{sentence}\n  {}", d.message);
+        let pasted = format!("{}{shown}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        assert!(compile(&pasted, &sales(), "sql").is_ok(), "pasted where the caret points, it was refused: {pasted}");
+    }
+    assert_refused(
+        "sales then add [x] as [ordered_on] - [ordered_on]",
+        "`-` works on numbers, and these are two dates, which hold none. The days from one to the other: `days_between([ordered_on], [ordered_on])`",
+    );
+    assert_refused(
+        "sales then add [x] as [ordered_on] + 30",
+        "`+` works on numbers, and this is a date, which holds none. The date so many days on: `days_after([ordered_on], 30)`",
+    );
+    // A date times a number has no word, and keeps its parts.
+    assert!(refusal("sales then add [x] as [ordered_on] * 2").contains("`year([ordered_on])`, `month([ordered_on])` or `day([ordered_on])`"));
+    // A dotted name is read whole only where it is called.
+    assert!(refusal("sales then add [x] as as").starts_with("`as` is a bare word"));
 }

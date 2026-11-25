@@ -1821,7 +1821,12 @@ fn round_fourteen_examples_fit_their_carets_and_the_printers_keep_kinds() {
     // A new example under a caret on the whole argument, brackets and all.
     assert_eq!(under("sales then add [r] as round_below([d])"), "[d]");
     // A date meets a number: its parts, not a conversion that is refused.
+    // Since round 18, a date and a count of days are told `days_after`, under
+    // the whole sum, and a date times a number keeps the parts.
     let r = refused("sales then add [r] as [d] + 1");
+    assert!(r.message.ends_with("`days_after([d], 1)`") && !r.message.contains("Convert it first"), "{}", r.message);
+    assert_eq!(under("sales then add [r] as [d] + 1"), "[d] + 1");
+    let r = refused("sales then add [r] as [d] * 2");
     assert!(r.message.contains("`year([d])`, `month([d])` or `day([d])`") && !r.message.contains("Convert it first"), "{}", r.message);
     for sentence in ["sales then keep where [d] > 3", "sales then add [x] as first_present([d], [revenue])"] {
         let r = refused(sentence);
@@ -2208,3 +2213,36 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     let grouped = printed("sales then summarize [a] as first([product]) starts first([region]) by [region]", "pandas");
     assert!(!grouped.contains("}, index=d.index).apply("), "{grouped}");
 }
+
+/// **What the eighteenth test round found in the printed code**: each of the
+/// three ran in its host's error where god's own query answers. PySpark's
+/// `log` took a whole base as a Java `Integer`, dplyr's guard bound its
+/// comparison inside a group's `else`, and pandas and polars refused a whole
+/// column raised to a negative whole power.
+#[test]
+fn round_eighteen_printed_programs_run_where_the_query_answers() {
+    let schema = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+    ]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("legal").text;
+    let log = printed("sales then add [l] as log([revenue], 3), [m] as log([revenue], 1.5)", "pyspark");
+    assert!(log.contains("F.log(3.0, F.col(\"revenue\"))") && log.contains("F.log(1.5, F.col(\"revenue\"))"), "{log}");
+    assert!(printed("sales then add [r] as power([revenue], -1)", "pandas").contains("(d[\"revenue\"] ** -1.0)"));
+    assert!(printed("sales then add [r] as power([revenue], -1)", "polars").contains("pl.col(\"revenue\").pow(-1.0)"));
+    assert!(printed("sales then add [r] as power([revenue], 2)", "pandas").contains("(d[\"revenue\"] ** 2)"));
+    let guard = printed(
+        "sales then summarize [l] as log(total([revenue])), [s] as square_root(smallest([cost])), [p] as power(largest([cost]), 0.5) by [region, product]",
+        "dplyr",
+    );
+    for held in [
+        "if_else((if (all(is.na(revenue))) revenue[NA_integer_] else sum(revenue, na.rm = TRUE)) > 0",
+        "if_else((if (all(is.na(cost))) cost[NA_integer_] else min(cost, na.rm = TRUE)) >= 0",
+        "if_else((if (all(is.na(cost))) cost[NA_integer_] else max(cost, na.rm = TRUE)) >= 0",
+    ] {
+        assert!(guard.contains(held), "{held}\n  {guard}");
+    }
+}
+

@@ -337,11 +337,21 @@ god_arguments <- c(
 # A call's arguments in the order the function takes them, the way R matches
 # its own: exact names first, then the unnamed ones into the slots left, in
 # order. An unknown name is refused by name, with the nearest real one.
+#
+# **A function that is not the grammar's goes on by position** (round 18), so
+# the engine can name the grammar's word for it: `mean(revenue, na.rm = TRUE)`
+# was told `mean` "takes its arguments by position", as though the grammar had
+# it, and only without `na.rm` was it told `average`. The grammar's own three
+# that take no names keep the refusal, since a name there is a mistake about a
+# word that exists.
+god_positional <- c("row_count", "first_present", "join_text")
+
 god_match_arguments <- function(op, args) {
   given <- names(args)
   if (is.null(given) || !any(nzchar(given))) return(args)
   takes <- god_arguments[[op]]
   if (is.null(takes)) {
+    if (!op %in% god_positional) return(unname(args))
     stop(sprintf("`%s` takes its arguments by position, and was given `%s` by name",
                  op, given[nzchar(given)][[1L]]), call. = FALSE)
   }

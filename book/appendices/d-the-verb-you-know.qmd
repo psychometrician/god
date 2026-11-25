@@ -77,7 +77,7 @@ back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it
 | `ffill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `cumsum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()` and `**` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()`, `**`, `np.abs`, `np.sqrt`, `np.log` and `np.power` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
 | date `-` date, `+ pd.Timedelta(days=n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
 | `.str[:n]`, `.str[-n:]`, `.str[a:b]`, `.str.extract()` of a number | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
 | `.agg(", ".join)`, `.str.cat()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |

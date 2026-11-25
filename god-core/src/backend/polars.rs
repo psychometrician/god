@@ -1046,8 +1046,13 @@ fn call(fname: &str, args: &[Expr]) -> String {
         }
         "absolute" => format!("{}.abs()", arg(0)),
         "square_root" => format!("pl.when({x} >= 0).then({x}.sqrt())", x = arg(0)),
+        // **A negative whole power is written as a double** (round 18):
+        // polars refuses to raise a column of whole numbers to a negative
+        // whole power, where the query's `power` answers a fraction.
         "power" => {
-            if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
+            if let Some(n) = args[1].written_number().filter(|n| n.fract() == 0.0 && *n < 0.0) {
+                format!("{}.pow({n:?})", arg(0))
+            } else if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
                 format!("{}.pow({})", arg(0), expr(&args[1]))
             } else {
                 format!("pl.when({x} >= 0).then({x}.pow({n}))", x = arg(0), n = expr(&args[1]))

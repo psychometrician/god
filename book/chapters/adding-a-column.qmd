@@ -385,7 +385,8 @@ depend on which one runs.
 Four more words work on a number. `absolute` drops its sign, `power` raises it
 to a power written second, `square_root` takes its root, and `log` its natural
 logarithm, or one to a base written second. R reads its own `abs()`, `sqrt()`,
-`^` and `log(x, base = 10)` as these words, and Python reads `abs()` and `**`:
+`^` and `log(x, base = 10)` as these words. Python reads `abs()` and `**`, and
+numpy's `np.abs`, `np.sqrt`, `np.log` and `np.power`:
 
 ::: {.panel-tabset}
 
@@ -416,9 +417,11 @@ sales |>
 ### Python
 
 ```{python}
+import numpy as np
+
 (sales
   >> add(gap = abs(col.revenue - 2 * col.cost), squared = col.quantity ** 2,
-         root = square_root(col.quantity), digits = log(col.revenue, 10))
+         root = np.sqrt(col.quantity), digits = log(col.revenue, 10))
   >> pick(col.revenue, col.cost, col.quantity, col.gap, col.squared,
           col.root, col.digits)
   >> take(4))
@@ -429,6 +432,10 @@ sales |>
 A negative number has no square root, and neither nought nor a negative number
 has a logarithm, so each answers missing there, on every target. Left to
 themselves, the engines answer `NaN`, an error or minus infinity, by turns.
+
+numpy's other functions are refused, and the refusal names the grammar's word:
+`np.mean(col.revenue)` is told `average([revenue])`, and `np.round` is told
+`round_to`, in the same way that R's `mean` and `round` are.
 
 ## What travels with it
 

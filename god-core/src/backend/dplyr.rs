@@ -1010,16 +1010,21 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // `if_else` throws away.
         "round_to" => super::round_to(&arg(0), &args[1], "sign", "floor", "abs"),
         "absolute" => format!("abs({})", arg(0)),
-        "square_root" => format!("if_else({x} >= 0, sqrt(abs({x})), NA_real_)", x = arg(0)),
+        // **The guard's operand is held in parentheses** (round 18): a
+        // group's `total` prints as `if (…) … else sum(…)`, and R reads
+        // `if (…) … else sum(…) > 0` with the comparison inside the `else`, so
+        // a group with no value at all handed `if_else` an integer `NA` and
+        // the program stopped where god answers missing.
+        "square_root" => format!("if_else({x} >= 0, sqrt(abs({x})), NA_real_)", x = operand(&args[0])),
         "power" => {
             if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
                 format!("({})^({})", arg(0), arg(1))
             } else {
-                format!("if_else({x} >= 0, abs({x})^({n}), NA_real_)", x = arg(0), n = arg(1))
+                format!("if_else({x} >= 0, abs({x})^({n}), NA_real_)", x = operand(&args[0]), n = arg(1))
             }
         }
         "log" => {
-            let safe = format!("if_else({x} > 0, {x}, NA_real_)", x = arg(0));
+            let safe = format!("if_else({x} > 0, {x}, NA_real_)", x = operand(&args[0]));
             match args.get(1).and_then(Expr::written_number) {
                 None => format!("log({safe})"),
                 Some(b) if b == 10.0 => format!("log10({safe})"),

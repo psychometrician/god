@@ -570,6 +570,45 @@ check_error("and writes the reader's own column and places", lambda: round(god.c
 check_error("a bare round is to a whole number", lambda: round(god.col.n), "`round_to(col.n, 0)`")
 check_error("round_to's places are written out", lambda: god.collect(words >> god.add(r=god.round_to(god.col.n, god.col.n))),
             "the second thing `round_to` takes is how many places to keep after the point")
+# What the eighteenth test round found: a date's `-` is told the word for it,
+# and a start counted from 0 is shown the reader's own call, counted from 1.
+check_error("a date take a date is told days_between",
+            lambda: god.collect(words >> god.add(da=god.to_date(god.col.a), db=god.to_date(god.col.b)) >> god.add(g=god.col.db - god.col.da)),
+            "The days from one to the other: `days_between([da], [db])`")
+check_error("a start counted from 0 is shown the reader's own call from 1",
+            lambda: god.collect(words >> god.add(c=god.characters_from(god.col.t, 0, 3))), "`characters_from([t], 1, 3)`")
+
+# numpy's functions and Python's own, handed a column (round 18). numpy's
+# four that mean a word are read as it, as R reads `sqrt()` and `abs()`; the
+# rest are told the word by the engine, and Python's `sum`, `len` and `math`,
+# which never hand god anything, by the binding. `np.mean` in an `add`
+# answered each row's own value.
+try:
+    import numpy as np
+    import math
+except ImportError:
+    print("  skip  numpy's functions on a column: numpy is not installed")
+else:
+    numpy_read = god.collect(words >> god.add(sq=np.sqrt(god.col.n), ab=np.abs(god.col.n), l=np.log(god.col.n),
+                                              p=np.power(god.col.n, 2)) >> god.pick(god.col.sq, god.col.ab, god.col.l, god.col.p))
+    spelled = god.collect(words >> god.add(sq=god.square_root(god.col.n), ab=god.absolute(god.col.n), l=god.log(god.col.n),
+                                           p=god.power(god.col.n, 2)) >> god.pick(god.col.sq, god.col.ab, god.col.l, god.col.p))
+    check("numpy's sqrt, abs, log and power are god's words", numpy_read.equals(spelled), True)
+    check("numpy's number before a column is still an operator", str(np.int64(2) < god.col.n), "([n] > 2)")
+    check("and a threshold numpy worked out", str(np.float64(2.5) * god.col.n), "(2.5 * [n])")
+    check_error("np.mean of a column is told average, not answered row by row",
+                lambda: god.collect(words >> god.add(m=np.mean(god.col.n))),
+                "there is no function called `np.mean`; the grammar's word for it is `average`: `average([n])`")
+    check_error("np.round is told round_to, with the reader's places",
+                lambda: god.collect(words >> god.add(r=np.round(god.col.n, decimals=1))), "`round_to([n], 1)`")
+    check_error("np.where is told when, with the reader's three",
+                lambda: god.collect(words >> god.add(k=np.where(god.col.n > 2, "big", "small"))),
+                "`when([n] > 2, \"big\", otherwise \"small\")`")
+    check_error("Python's sum of a column is told total", lambda: sum(god.col.n), "`total(col.n)`")
+    check_error("Python's len of a column is told row_count", lambda: len(god.col.t), "`row_count()`")
+    check_error("math's sqrt of a column is told square_root", lambda: math.sqrt(god.col.n), "`square_root(col.n)`")
+    check_error("Python's in is told is_in", lambda: "West" in god.col.t, "`col.t.is_in([...])`")
+    check("a column in a set is still one value", str(god.col.n.is_in(god.col.t)), "([n] in {[t]})")
 
 check_error("add_rows to a misspelled table suggests the one it meant",
             lambda: god.run("sales then add_rows salse"), "Did you mean `sales`?")

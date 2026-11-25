@@ -1126,7 +1126,10 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
                 None => format!("F.log({x})"),
                 Some(b) if b == 10.0 => format!("F.log10({x})"),
                 Some(b) if b == 2.0 => format!("F.log2({x})"),
-                Some(_) => format!("F.log({}, {x})", expr_over(&args[1], over.clone())),
+                // **The base is written as a double** (round 18): Py4J hands
+                // a whole `3` to Spark as an `Integer`, and Spark has only
+                // `log(Double, Column)`, so `F.log(3, …)` would not run.
+                Some(b) => format!("F.log({b:?}, {x})"),
             };
             format!("F.when({x} > 0, {of})")
         }

@@ -189,11 +189,15 @@ class Expr:
     # Python's own spellings of two of the arithmetic shelf's words
     # (2026-11-14), as R's `abs(x)` and `x^2` are read: `abs(col.n)` and
     # `col.n ** 2`. Python's `round` is not one of them: it takes a half to the
-    # even neighbour, and `round_to` takes it away from zero.
+    # even neighbour, and `round_to` takes it away from zero. Each has a
+    # docstring because `help(Expr)` printed this comment in place of one
+    # (round 18).
     def __abs__(self):
+        """``abs(col.n)`` is god's ``absolute(col.n)``."""
         return Expr(f"absolute({self._text})")
 
     def __pow__(self, exponent):
+        """``col.n ** 2`` is god's ``power(col.n, 2)``."""
         return Expr(f"power({self._text}, {_value(exponent)})")
 
     def __round__(self, places=None):
@@ -220,6 +224,101 @@ class Expr:
             "god's word for rounding is `round_to`, which takes a half away from zero, where "
             f"Python's own `round` takes it to the even neighbour: `round_to({subject}, {places})`{where}"
         )
+
+    # -- numpy's functions, and Python's own, handed a column ----------------
+    #
+    # **Round 18 found numpy answering for god, wrongly and without a word.**
+    # `np.mean(col.revenue)` made a one-element array of the expression and
+    # took its mean, `[revenue] / 1`, so an `add` answered each row's own
+    # value; `np.sqrt` and `np.log` were numpy's `TypeError`, and `sum`, `len`
+    # and `math.sqrt` Python's. Each now does what R does with its own
+    # spelling. numpy's `abs`, `sqrt`, `log` and `power` are read as god's
+    # words, as R reads `abs()`, `sqrt()`, `log()` and `^`. Every other numpy
+    # function is written under its own name for the engine, which tells the
+    # grammar's word for it, as R's `mean` and `sum` are told `average` and
+    # `total`. Python's own `sum`, `len` and `math` never hand god anything
+    # to write, so they are refused here, in god's words, as `round` is.
+    #
+    # Nothing here imports numpy: numpy calls these only when it is loaded.
+
+    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        if method != "__call__" or "out" in kwargs:
+            return NotImplemented
+        name = ufunc.__name__
+        # numpy hands an operator between its own value and a column here
+        # too, `np.float64(2.5) * col.x` or a threshold from `.mean()`, so
+        # those go to the column's own operator, as they did before numpy
+        # had a way in. A comparison arrives with numpy's number made an array
+        # of no dimensions, which is one number, not a column of data.
+        inputs = tuple(
+            x.item() if not isinstance(x, Expr) and getattr(x, "ndim", None) == 0 and hasattr(x, "item") else x
+            for x in inputs
+        )
+        operator = _NUMPY_OPERATORS.get(name)
+        if operator is not None and len(inputs) == 2:
+            left, right = inputs
+            ahead, behind = operator
+            if isinstance(left, Expr):
+                return getattr(left, ahead)(right)
+            return getattr(right, behind)(left)
+        if len(inputs) == 1 and name in _NUMPY_READ:
+            return Expr(f"{_NUMPY_READ[name]}({_value(inputs[0])})")
+        if name == "negative" and len(inputs) == 1:
+            return -inputs[0]
+        if name == "power" and len(inputs) == 2:
+            return Expr(f"power({_value(inputs[0])}, {_value(inputs[1])})")
+        return _numpy_named(name, inputs)
+
+    def __array_function__(self, func, types, args, kwargs):
+        # `np.round(col.x, decimals=2)` names its places; nothing else numpy
+        # takes by name changes what god's word would be told.
+        given = list(args)
+        if "decimals" in kwargs:
+            given.append(kwargs["decimals"])
+        return _numpy_named(func.__name__, given)
+
+    def __iter__(self):
+        subject, where = self._spelled("the column")
+        raise GodError(
+            "a column is not a list of values in Python, so `sum`, `max`, `min` and a loop "
+            "have nothing to read. The grammar's words work on the whole column: "
+            f"`total({subject})`, `largest({subject})` or `smallest({subject})`{where}"
+        )
+
+    def __contains__(self, value):
+        # Without this, Python's `in` would look for `__iter__` and be told
+        # about `sum`.
+        subject, where = self._spelled("the column")
+        raise GodError(
+            "Python's `in` asks one yes or no of the whole column, and a column has one on "
+            f"every row. Ask it of each row: `{subject}.is_in([...])` for one of several values, "
+            f"or `{subject}.contains(...)` for a piece of text{where}"
+        )
+
+    def __len__(self):
+        subject, where = self._spelled("a column of text")
+        raise GodError(
+            "a column is not a list of values in Python, so `len` has nothing to count. "
+            f"The grammar counts the rows with `row_count()`, and each text's characters with "
+            f"`characters({subject})`{where}"
+        )
+
+    def __float__(self):
+        subject, where = self._spelled("the column")
+        raise GodError(
+            "a column is not one number in Python, so `float` and `math` have nothing to read. "
+            f"The grammar's words work on every row: `to_number({subject})`, "
+            f"`square_root({subject})` or `log({subject})`{where}"
+        )
+
+    def _spelled(self, what: str):
+        """This expression as a reader would write it, for an example, and
+        what to say where it is not one column."""
+        if self._column is None:
+            return "...", f", with {what} where the dots are"
+        if self._column.isidentifier() and not keyword.iskeyword(self._column):
+            return f"col.{self._column}", ""
+        return f"col[{self._column!r}]", ""
 
     # -- the two the grammar spells with words -------------------------------
 
@@ -257,6 +356,37 @@ class Expr:
     # `__eq__` already removed the inherited one; saying so here is for the
     # reader rather than for Python.
     __hash__ = None
+
+
+# numpy's operators, as the column's own methods: the one to call when the
+# column is on the left, and its mirror when the column is on the right.
+_NUMPY_OPERATORS = {
+    "add": ("__add__", "__radd__"),
+    "subtract": ("__sub__", "__rsub__"),
+    "multiply": ("__mul__", "__rmul__"),
+    "divide": ("__truediv__", "__rtruediv__"),
+    "true_divide": ("__truediv__", "__rtruediv__"),
+    "less": ("__lt__", "__gt__"),
+    "less_equal": ("__le__", "__ge__"),
+    "greater": ("__gt__", "__lt__"),
+    "greater_equal": ("__ge__", "__le__"),
+    "equal": ("__eq__", "__eq__"),
+    "not_equal": ("__ne__", "__ne__"),
+    "bitwise_and": ("__and__", "__rand__"),
+    "bitwise_or": ("__or__", "__ror__"),
+}
+
+# numpy's four that mean what a word of the grammar means, read as that word,
+# as R reads its own `abs()`, `sqrt()` and `log()`. `power` is read in its
+# own arm, since it takes two.
+_NUMPY_READ = {"absolute": "absolute", "sqrt": "square_root", "log": "log"}
+
+
+def _numpy_named(name: str, args) -> Expr:
+    """A numpy function the grammar does not read, written under numpy's own
+    name, so the engine refuses it at the reader's line and tells the word:
+    `np.mean([revenue])` is told `average([revenue])`."""
+    return Expr(f"np.{name}({', '.join(_value(a) for a in args)})")
 
 
 class GodError(Exception):
@@ -586,7 +716,9 @@ def _each(values):
     its members differently on every run, and a pipeline whose text depends on
     which run wrote it is not one pipeline.
     """
-    if isinstance(values, (str, bytes)) or not hasattr(values, "__iter__"):
+    # An expression is one value, though it has an `__iter__`: the one that
+    # refuses Python's `sum` (round 18).
+    if isinstance(values, (str, bytes, Expr)) or not hasattr(values, "__iter__"):
         return [values]
     if isinstance(values, (list, tuple)):
         return list(values)

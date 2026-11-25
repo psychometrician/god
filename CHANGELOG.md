@@ -27,18 +27,67 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   stays refused.
 - **Another library's function name is told god's word**, with the reader's
   own first argument: `mean([revenue])` is told `average([revenue])`, where it
-  was offered `median`, and `round`, `abs`, `log10`, `substr`, `datediff` and
-  some thirty more the same. The reader's own number comes too wherever the
+  was offered nothing but the grammar's list, and `round`, `abs`, `log10`,
+  `substr`, `datediff` and some sixty more the same. The reader's own number comes too wherever the
   libraries agree on what it means: `round([revenue], 1)` is told
   `round_to([revenue], 1)`, a bare `round` `round_to([revenue], 0)`, and
   `pow`, `left` and `right` keep their exponent and count. Python's `round` of
   a column is told `round_to` with the reader's column and places,
   `round_to(col.revenue, 1)`.
-- **The corpus holds eight more sentences**, 170 in all. The chapters on adding
+- **The corpus holds eight more sentences**, 163 to 170. The chapters on adding
   a column, dates and tidying text show the new words, the index from dplyr,
   pandas and SQL names them, and the README lists them. The two-engine check
   compares numbers at twelve significant digits, since DuckDB's and Spark's
   `log2(100)` differ in the seventeenth.
+
+### What the eighteenth test round found
+
+- **Three printed programs run where they stopped in their host's error.**
+  PySpark's `log` to a whole base other than 2 or 10 now writes the base as a
+  double, `F.log(3.0, …)`, since Spark has no `log` for a whole one. dplyr's
+  guard for `log`, `square_root` and a fractional `power` holds a group's
+  `total`, `smallest` or `largest` in parentheses, so a group with no value
+  answers missing rather than stopping. pandas' and polars' `power` of a
+  column of whole numbers to a negative whole power writes the power as a
+  double, `** -1.0`, since both refuse an integer's negative power.
+- **A written place's example stands under the whole call.** `round_to`'s
+  places, `power`'s exponent, `log`'s base and the counts of text by position
+  showed a whole call under a caret on the argument, so pasted there it was
+  refused again. The caret is now the call, and the example keeps what the
+  reader wrote rightly: `characters_from([product], 0, 3)`, from a reader
+  counting from 0, is shown `characters_from([product], 1, 3)`.
+- **A date's `-` and `+` are told `days_between` and `days_after`.** `[e] -
+  [d]` was told a date's parts, and `day([e]) - day([d])`, followed, answers
+  wrong across a month's end. It is now shown `days_between([d], [e])`, `[d] +
+  30` `days_after([d], 30)` and `[d] - 30` `days_after([d], -30)`, under the
+  whole sum.
+- **R's own spellings reach the grammar's word.** A function that is not the
+  grammar's goes on to the engine with its arguments by position, so
+  `mean(revenue, na.rm = TRUE)` is told `average([revenue])` rather than that
+  `mean` takes its arguments by position. A dotted name is read whole,
+  `as.Date(…)` told `to_date`, where `as` was told to be written `[as]`, and
+  `np.sqrt`, `math.log` and `pd.to_datetime` in the text form the same.
+- **`ifelse`, `if_else`, `case_when` and numpy's `where` are told `when`**,
+  with the reader's question and two answers: `ifelse([revenue] > 200, "big",
+  "small")` is shown `when([revenue] > 200, "big", otherwise "small")`.
+- **numpy's functions on a column are read or told, as R's are.** `np.sqrt`,
+  `np.abs`, `np.log` and `np.power` are read as `square_root`, `absolute`,
+  `log` and `power`, as R reads `sqrt()`, `abs()` and `log()`. Every other
+  numpy function is told the grammar's word: `np.mean(col.revenue)` in an
+  `add`, which answered each row's own revenue, is told `average([revenue])`,
+  and `np.sum`, `np.round`, `np.where` and the `nan` forms the same. Python's
+  `sum`, `max`, `min`, `len`, `in`, `float` and `math` on a column are refused
+  in god's words, where they were Python's `TypeError`.
+- **Help pages:** `standard_deviation`'s no longer says the grammar has no
+  square root, `round_below`'s points to `round_to` for the nearest whole
+  number, `round_to`'s says a number held just below its half goes down, and
+  `days_after`'s says a fractional count from a column is taken down to the
+  day below. `abs()` and `**` on a column have pages of their own in
+  `help(Expr)`.
+- **The book** shows the refusal of a date's `-` in the dates chapter.
+- **The corpus** gains two sentences, 173 and 174: a logarithm to base 3 and
+  a negative power, and the guards around a group's total, smallest and
+  largest.
 
 ### What the seventeenth test round found
 

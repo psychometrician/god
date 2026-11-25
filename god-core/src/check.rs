@@ -1323,6 +1323,11 @@ fn or_list(choices: &[String]) -> String {
 /// God's word for a function another library calls `name`, and an example in
 /// the reader's own first argument where the two take the same one.
 fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
+    // **numpy's, Python's `math`'s and pandas' spellings are the bare name's**
+    // (round 18): `np.sqrt(…)` and `math.log(…)` are read whole now, and mean
+    // what `sqrt` and `log` do. Behind a prefix, a name can be one of the
+    // grammar's own words, `np.log` or `np.median`, and is told that word.
+    let name = ["np.", "numpy.", "math.", "pd."].iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name);
     let first = args.first().map(written).unwrap_or_else(|| "[x]".to_string());
     // **The reader's later arguments are carried where every library that
     // spells the name means by them what god's word does** (round 18's
@@ -1353,8 +1358,21 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         (3, Some(1), Some(n)) => format!(", 1, {n}"),
         _ => ", 2, 3".to_string(),
     };
+    // `ifelse(test, yes, no)` is `when`'s one question and its `otherwise` in
+    // every library that spells it so, R's two, numpy's `where` and SQL's
+    // `iif`, so the reader's three are carried. `case_when` is shown the shape.
+    let choice = match args {
+        [_, yes, no] => Some(format!(", {}, otherwise {}", written(yes), written(no))),
+        _ => None,
+    };
     let (word, tail): (&'static str, Option<&str>) = match name {
-        "round" => ("round_to", Some(round_places.as_str())),
+        "round" | "around" => ("round_to", Some(round_places.as_str())),
+        "log" => ("log", Some("")),
+        "median" | "nanmedian" => ("median", Some("")),
+        "absolute" => ("absolute", Some("")),
+        "power" => ("power", Some(exponent.as_str())),
+        "ifelse" | "if_else" | "where" | "iif" => ("when", choice.as_deref()),
+        "case_when" => ("when", None),
         "abs" => ("absolute", Some("")),
         "sqrt" => ("square_root", Some("")),
         "pow" => ("power", Some(exponent.as_str())),
@@ -1363,11 +1381,13 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         "log2" => ("log", Some(", 2")),
         "floor" => ("round_below", Some("")),
         "ceiling" | "ceil" => ("round_above", Some("")),
-        "mean" | "avg" => ("average", Some("")),
-        "sum" => ("total", Some("")),
-        "min" => ("smallest", Some("")),
-        "max" => ("largest", Some("")),
-        "sd" | "std" | "stddev" => ("standard_deviation", Some("")),
+        // numpy's `nan` forms skip the holes, as every aggregate of god's does,
+        // so they are the same word (round 18).
+        "mean" | "avg" | "nanmean" => ("average", Some("")),
+        "sum" | "nansum" => ("total", Some("")),
+        "min" | "amin" | "nanmin" => ("smallest", Some("")),
+        "max" | "amax" | "nanmax" => ("largest", Some("")),
+        "sd" | "std" | "stddev" | "nanstd" => ("standard_deviation", Some("")),
         "n" | "count" => ("row_count", None),
         "n_distinct" | "nunique" => ("unique_count", Some("")),
         "lag" | "shift" => ("previous", Some("")),
@@ -1397,6 +1417,7 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         ("split_text", None) => "split_text([x], \"-\", 1)".to_string(),
         ("days_between", None) => "days_between([start], [end])".to_string(),
         ("days_after", None) => "days_after([date], 30)".to_string(),
+        ("when", None) => "when([x] > 10, \"big\", otherwise \"small\")".to_string(),
         (word, None) => format!("{word}([x])"),
     };
     Some((word, example))
@@ -3699,6 +3720,26 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             operator_handed_missing(&op.to_string(), expr, &[left, right], Some(Type::Number), schema)?;
             let l = check_expr(left, schema)?;
             let r = check_expr(right, schema)?;
+            // **A date take a date, and a date and a number of days, have
+            // words of their own** (round 18): `days_between` and
+            // `days_after`. The refusal named a date's parts instead, and
+            // `day([e]) - day([d])`, followed, answers -26 across a month's
+            // end where the days between are 5. The example is the reader's
+            // whole sum, so the caret is too.
+            let date = |k: Type| k == Type::Date;
+            let days = match (op, date(l), date(r)) {
+                (Arith::Subtract, true, true) => Some(format!("these are two dates, which hold none. The days from one to the other: `days_between({}, {})`", written(right), written(left))),
+                (Arith::Add, true, false) if r.agrees_with(Type::Number) => Some(format!("this is a date, which holds none. The date so many days on: `days_after({}, {})`", written(left), written(right))),
+                (Arith::Add, false, true) if l.agrees_with(Type::Number) => Some(format!("this is a date, which holds none. The date so many days on: `days_after({}, {})`", written(right), written(left))),
+                (Arith::Subtract, true, false) if r.agrees_with(Type::Number) => Some(format!("this is a date, which holds none. The date so many days before: `days_after({}, {})`", written(left), match right.written_number() { Some(n) => format!("{}", -n), None => format!("0 - {}", written(right)) })),
+                _ => None,
+            };
+            if let Some(days) = days {
+                return Err(Diagnostic::illegal(
+                    format!("`{op}` works on numbers, and {days}"),
+                    *span,
+                ));
+            }
             for (kind, side) in [(l, left.as_ref()), (r, right.as_ref())] {
                 // A date holds no number, and no conversion makes it one: the
                 // refusal names its parts, the numbers it does hold, under a
@@ -3716,7 +3757,6 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     ));
                 }
             }
-            let _ = span;
             Ok(Type::Number)
         }
 
@@ -4312,7 +4352,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // **Another library's word is told god's** (2026-11-14): a reader
                 // arriving from R, pandas, polars or SQL writes the name their
                 // hands know, and the nearest spelling of god's own was rarely
-                // it: `mean` was offered `median`.
+                // it: `mean` was offered nothing, and `paste` was offered `last`.
                 if let Some((word, example)) = host_word(name, args) {
                     return Err(Diagnostic::illegal(
                         format!("there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`"),
@@ -4884,17 +4924,21 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                                     caret_of(places),
                                 ));
                             }
+                            // **The example is a whole call, so its caret is
+                            // the whole call** (round 18): under the places
+                            // alone, the example pasted there was refused again
+                            // in the same words.
                             None => {
                                 return Err(Diagnostic::illegal(
                                     format!("the second thing `round_to` takes is how many places to keep after the point, written as a whole number: `round_to({}, 2)`. A negative one rounds to tens, hundreds and on: `round_to({}, -2)`", written(&args[0]), written(&args[0])),
-                                    caret_of(places),
+                                    *span,
                                 ));
                             }
                         },
                         ("power", Some(exponent)) if exponent.written_number().is_none() => {
                             return Err(Diagnostic::illegal(
                                 format!("the second thing `power` takes is the power, written as a number: `power({}, 2)`, or `power({}, 0.5)`", written(&args[0]), written(&args[0])),
-                                caret_of(exponent),
+                                *span,
                             ));
                         }
                         ("log", Some(base)) => match base.written_number() {
@@ -4902,7 +4946,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                             _ => {
                                 return Err(Diagnostic::illegal(
                                     format!("the second thing `log` takes is the base, written as a number above 0 other than 1: `log({}, 10)`. Left out, it is the natural logarithm", written(&args[0])),
-                                    caret_of(base),
+                                    *span,
                                 ));
                             }
                         },
@@ -4974,14 +5018,32 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         let Some(count) = args.get(i) else { continue };
                         match count.written_whole() {
                             Some(n) if n >= least => {}
+                            // **The example is the reader's own call, under a
+                            // caret on the whole of it** (round 18). Under the
+                            // count alone, pasted there it was refused again.
+                            // What the reader wrote rightly is kept, and a start
+                            // of 0 is a reader counting from 0, whose first
+                            // character is god's 1.
                             _ => {
+                                let whole = |j: usize, least: i64| args.get(j).and_then(Expr::written_whole).filter(|n| *n >= least);
                                 let example = match name.as_str() {
-                                    "characters_from" => format!("characters_from({}, 2, 3)", written(&args[0])),
+                                    "characters_from" => {
+                                        let start = match (i, args[1].written_whole()) {
+                                            (1, Some(0)) => "1".to_string(),
+                                            (1, _) => "2".to_string(),
+                                            _ => whole(1, 1).map_or("2".to_string(), |n| n.to_string()),
+                                        };
+                                        let many = if i == 2 { "3".to_string() } else { whole(2, 0).map_or("3".to_string(), |n| n.to_string()) };
+                                        match args.len() {
+                                            2 if i == 1 => format!("characters_from({}, {start})", written(&args[0])),
+                                            _ => format!("characters_from({}, {start}, {many})", written(&args[0])),
+                                        }
+                                    }
                                     _ => format!("{name}({}, 3)", written(&args[0])),
                                 };
                                 return Err(Diagnostic::illegal(
                                     format!("`{name}` takes {what}, written as a whole number of at least {least}: `{example}`"),
-                                    caret_of(count),
+                                    *span,
                                 ));
                             }
                         }

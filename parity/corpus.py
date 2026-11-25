@@ -394,3 +394,7 @@ sales >> summarize(r = round_to(average(col.revenue), 1), s = round_to(standard_
 sales >> add(x = when(total(col.revenue) > 1000, col.revenue, otherwise = 0), by = col.region) >> sort(col.region, col.revenue) >> pick(col.region, col.revenue, col.x)
 ---
 sales >> fill_missing(cost = round_below(col.revenue / 2)) >> pick(col.revenue, col.cost)
+---
+sales >> add(l = log(col.revenue, 3), r = power(col.revenue, -1)) >> pick(col.revenue, col.l, col.r)
+---
+sales >> drop_missing(col.product) >> summarize(l = log(total(col.revenue)), s = square_root(smallest(col.revenue)), p = power(largest(col.revenue), 0.5), by = [col.region, col.product])

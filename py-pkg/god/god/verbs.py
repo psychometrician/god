@@ -1172,8 +1172,8 @@ def round_below(column):
     toward zero, which would make -5.5 into -5, so the plainer-looking word
     would have meant two things to two readers with nothing to warn either.
 
-    For the nearest whole number rather than the one below, add a half first:
-    ``round_below(col.x + 0.5)``.
+    For the nearest whole number rather than the one below, use
+    ``round_to(col.x, 0)``, which takes a half away from zero.
 
     Examples
     --------
@@ -1783,6 +1783,10 @@ def round_to(column, places):
     even neighbour, and gives 2 there. A negative count of places rounds to
     tens, hundreds and on: ``round_to(col.n, -2)``.
 
+    The half is the one the number holds. A column holds 1.005 as the double
+    nearest it, a little below, so it goes to 1.00, as R's, Python's and
+    DuckDB's own rounding take it.
+
     Examples
     --------
     >>> import pandas as pd
@@ -1891,6 +1895,10 @@ def days_between(start, end):
 def days_after(column, days):
     """The date so many whole days on: `days_after(col.ordered, 30)`. A
     negative count goes back.
+
+    A written count is whole. A count read from a column is taken down to the
+    whole day below, as R's and pandas' own date arithmetic do: 1.5 days on is
+    one day on, and -1.5 is two days back.
 
     Examples
     --------
@@ -2300,9 +2308,8 @@ def standard_deviation(column):
     god writes — R's ``sd``, pandas' ``.std()``, polars' ``.std()``, DuckDB's
     and Spark's ``stddev`` all answer 1 for the values 1, 2, 3. numpy's
     ``.std()`` alone answers 0.816, the population deviation, and that quiet
-    disagreement is half the reason this is a word rather than a formula.
-    The other half is that the formula cannot be written: the grammar has no
-    square root.
+    disagreement is the reason this is a word rather than a formula, though
+    the formula can be written with ``square_root`` and ``power`` as well.
 
     One value has no spread to measure, so a group of one row answers missing.
 

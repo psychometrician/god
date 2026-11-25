@@ -387,3 +387,7 @@ sales |> summarize(r = round_to(average(revenue), 1), s = round_to(standard_devi
 sales |> add(x = when(total(revenue) > 1000, revenue, otherwise = 0), by = region) |> sort(region, revenue) |> pick(region, revenue, x)
 ---
 sales |> fill_missing(cost = round_below(revenue / 2)) |> pick(revenue, cost)
+---
+sales |> add(l = log(revenue, 3), r = power(revenue, -1)) |> pick(revenue, l, r)
+---
+sales |> drop_missing(product) |> summarize(l = log(total(revenue)), s = square_root(smallest(revenue)), p = power(largest(revenue), 0.5), by = c(region, product))

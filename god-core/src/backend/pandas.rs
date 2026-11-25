@@ -1677,8 +1677,13 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         "round_to" => super::round_to(&arg(0), &args[1], "np.sign", "np.floor", "np.abs"),
         "absolute" => format!("{}.abs()", arg(0)),
         "square_root" => format!("np.sqrt({x}.where(({x} >= 0).fillna(False)))", x = arg(0)),
+        // **A negative whole power is written as a double** (round 18):
+        // numpy refuses to raise a column of whole numbers to a negative
+        // whole power, where the query's `power` answers a fraction.
         "power" => {
-            if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
+            if let Some(n) = args[1].written_number().filter(|n| n.fract() == 0.0 && *n < 0.0) {
+                format!("({} ** {n:?})", arg(0))
+            } else if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
                 format!("({} ** {})", arg(0), arg(1))
             } else {
                 format!("({x}.where(({x} >= 0).fillna(False)) ** {n})", x = arg(0), n = arg(1))
