@@ -20,6 +20,7 @@ executes and report a bad column at step two rather than failing at step seven.
 from __future__ import annotations
 
 import inspect
+import numbers
 import os
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
@@ -530,8 +531,12 @@ def take(n, *, by=None, ties=False):
     0   West      100
     1   East      120
     """
-    if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, int):
+    # **numpy's whole numbers count too** (round 19's finding 12): a count a
+    # reader works out with pandas, `(sales.revenue > 300).sum()`, is an
+    # `np.int64`, which every other place that takes a number takes.
+    if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, numbers.Integral):
         raise GodError(f"`take` needs a whole number of rows: take(10), and this is {handed(n)}")
+    n = int(n)
     if not isinstance(ties, bool):
         raise GodError(f"`take(ties=)` takes True or False, and this is {handed(ties)}")
     grouping = _grouping(by)
@@ -558,8 +563,12 @@ def take_last(n, *, by=None, ties=False):
     0   East      120
     1   West      150
     """
-    if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, int):
+    # **numpy's whole numbers count too** (round 19's finding 12): a count a
+    # reader works out with pandas, `(sales.revenue > 300).sum()`, is an
+    # `np.int64`, which every other place that takes a number takes.
+    if isinstance(n, Expr) or isinstance(n, bool) or not isinstance(n, numbers.Integral):
         raise GodError(f"`take_last` needs a whole number of rows: take_last(10), and this is {handed(n)}")
+    n = int(n)
     if not isinstance(ties, bool):
         raise GodError(f"`take_last(ties=)` takes True or False, and this is {handed(ties)}")
     grouping = _grouping(by)
@@ -1783,9 +1792,10 @@ def round_to(column, places):
     even neighbour, and gives 2 there. A negative count of places rounds to
     tens, hundreds and on: ``round_to(col.n, -2)``.
 
-    The half is the one the number holds. A column holds 1.005 as the double
-    nearest it, a little below, so it goes to 1.00, as R's, Python's and
-    DuckDB's own rounding take it.
+    The half is found in the number times ten to the places, as a computer
+    holds it. So 2.675 goes to 2.68 and 2.005 to 2.01, as they are written,
+    where Python's own ``round`` gives 2.67 and 2.0. A few, such as 1.005,
+    land a little below their half there and go down, to 1.00.
 
     Examples
     --------

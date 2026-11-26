@@ -1365,6 +1365,38 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         [_, yes, no] => Some(format!(", {}, otherwise {}", written(yes), written(no))),
         _ => None,
     };
+    // **Several questions, each with its answer, are `when`'s pairs** (round
+    // 19's findings 4 and 7). R's binding hands `case_when`'s formulas on as
+    // their two sides, `case_when(q, a, yes, b)`, and Python's hands numpy's
+    // `select` its lists flattened with the default last, `select(q, a, b)`.
+    // A pair asked of `yes` is the catch-all, as R's `TRUE ~` is.
+    let arms = |pairs: &[Expr], otherwise: Option<&Expr>| -> Option<String> {
+        if pairs.is_empty() || pairs.len() % 2 != 0 {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut last = otherwise.map(written);
+        for pair in pairs.chunks(2) {
+            if matches!(pair[0], Expr::Truth { value: true, .. }) {
+                last = Some(written(&pair[1]));
+                break;
+            }
+            out.push(format!("{}, {}", written(&pair[0]), written(&pair[1])));
+        }
+        if out.is_empty() {
+            return None;
+        }
+        Some(match last {
+            Some(o) => format!("when({}, otherwise {o})", out.join(", ")),
+            None => format!("when({})", out.join(", ")),
+        })
+    };
+    let paired = match name {
+        "case_when" => arms(args, None),
+        "select" if args.len() % 2 == 1 => args.split_last().and_then(|(default, pairs)| arms(pairs, Some(default))),
+        "select" => arms(args, None),
+        _ => None,
+    };
     let (word, tail): (&'static str, Option<&str>) = match name {
         "round" | "around" => ("round_to", Some(round_places.as_str())),
         "log" => ("log", Some("")),
@@ -1372,8 +1404,16 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         "absolute" => ("absolute", Some("")),
         "power" => ("power", Some(exponent.as_str())),
         "ifelse" | "if_else" | "where" | "iif" => ("when", choice.as_deref()),
-        "case_when" => ("when", None),
-        "abs" => ("absolute", Some("")),
+        "case_when" | "select" => ("when", None),
+        // numpy's names that have a word (round 19's question 20). `rint`
+        // rounds a half to the even neighbour, as R's `round` does, so it is
+        // told `round_to`, not read as it.
+        "average" => ("average", Some("")),
+        "rint" => ("round_to", Some(", 0")),
+        "nancumsum" => ("running_total", Some("")),
+        "isnan" | "isna" | "isnull" => ("is missing", None),
+        "notna" | "notnull" => ("is not missing", None),
+        "abs" | "fabs" => ("absolute", Some("")),
         "sqrt" => ("square_root", Some("")),
         "pow" => ("power", Some(exponent.as_str())),
         "ln" => ("log", Some("")),
@@ -1417,9 +1457,28 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         ("split_text", None) => "split_text([x], \"-\", 1)".to_string(),
         ("days_between", None) => "days_between([start], [end])".to_string(),
         ("days_after", None) => "days_after([date], 30)".to_string(),
-        ("when", None) => "when([x] > 10, \"big\", otherwise \"small\")".to_string(),
+        ("when", None) => paired.unwrap_or_else(|| "when([x] > 10, \"big\", otherwise \"small\")".to_string()),
+        ("is missing" | "is not missing", None) => format!("{first} {word}"),
         (word, None) => format!("{word}([x])"),
     };
+    // **Another library's name inside another's is told in the grammar's words
+    // too** (round 19's finding 9). `round(mean(revenue, na.rm = TRUE), 2)`,
+    // the most usual summary line an R reader writes, was shown
+    // `round_to(mean([revenue], yes), 2)`: pasted, it was refused a second
+    // time, for the `mean`, and showed the reader's `na.rm` as a `yes` they
+    // never wrote. Each inner name is written as its own example is.
+    let mut example = example;
+    for arg in args {
+        arg.walk(&mut |e| {
+            if let Expr::Call { name, args, .. } = e {
+                if vocabulary::lookup(name).is_none() {
+                    if let Some((_, inner)) = host_word(name, args) {
+                        example = example.replace(&written(e), &inner);
+                    }
+                }
+            }
+        });
+    }
     Some((word, example))
 }
 
@@ -3726,12 +3785,30 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             // `day([e]) - day([d])`, followed, answers -26 across a month's
             // end where the days between are 5. The example is the reader's
             // whole sum, so the caret is too.
-            let date = |k: Type| k == Type::Date;
+            //
+            // **A date and a time is read as its date** (round 19's finding 8):
+            // a pandas reader's dates are `pd.to_datetime` columns, which god
+            // reads as dates and times, and the date's parts, followed, answer
+            // wrong across a month's end. The two words read a date, so a date
+            // and a time is handed them through `to_date`, and the days between
+            // are whole calendar days.
+            let date = |k: Type| matches!(k, Type::Date | Type::Timestamp);
+            let day = |e: &Expr, k: Type| if k == Type::Timestamp { format!("to_date({})", written(e)) } else { written(e) };
+            let (a, b) = (day(left, l), day(right, r));
+            let what = |k: Type| if k == Type::Timestamp { "this is a date and a time, which holds none" } else { "this is a date, which holds none" };
+            // **A count taken away keeps its own parentheses** (round 19's
+            // finding 2): `[d] - ([revenue] + [cost])` was shown `days_after([d],
+            // 0 - [revenue] + [cost])`, which takes the revenue off and puts the
+            // cost back on, and answers other dates without a word.
+            let less = |e: &Expr| match e {
+                Expr::Arithmetic { op: Arith::Add | Arith::Subtract, .. } => format!("0 - ({})", written(e)),
+                _ => format!("0 - {}", written(e)),
+            };
             let days = match (op, date(l), date(r)) {
-                (Arith::Subtract, true, true) => Some(format!("these are two dates, which hold none. The days from one to the other: `days_between({}, {})`", written(right), written(left))),
-                (Arith::Add, true, false) if r.agrees_with(Type::Number) => Some(format!("this is a date, which holds none. The date so many days on: `days_after({}, {})`", written(left), written(right))),
-                (Arith::Add, false, true) if l.agrees_with(Type::Number) => Some(format!("this is a date, which holds none. The date so many days on: `days_after({}, {})`", written(right), written(left))),
-                (Arith::Subtract, true, false) if r.agrees_with(Type::Number) => Some(format!("this is a date, which holds none. The date so many days before: `days_after({}, {})`", written(left), match right.written_number() { Some(n) => format!("{}", -n), None => format!("0 - {}", written(right)) })),
+                (Arith::Subtract, true, true) => Some(format!("these are two dates, which hold none. The days from one to the other: `days_between({b}, {a})`")),
+                (Arith::Add, true, false) if r.agrees_with(Type::Number) => Some(format!("{}. The date so many days on: `days_after({a}, {})`", what(l), written(right))),
+                (Arith::Add, false, true) if l.agrees_with(Type::Number) => Some(format!("{}. The date so many days on: `days_after({b}, {})`", what(r), written(left))),
+                (Arith::Subtract, true, false) if r.agrees_with(Type::Number) => Some(format!("{}. The date so many days before: `days_after({a}, {})`", what(l), match right.written_number() { Some(n) => format!("{}", -n), None => less(right) })),
                 _ => None,
             };
             if let Some(days) = days {
@@ -4345,7 +4422,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         _ => "[x]".into(),
                     };
                     return Err(Diagnostic::illegal(
-                        format!("`to_whole` is now `round_below` and `round_above`, which say which way they go. It converted nothing — the grammar has one number type — so it was a rounding wearing a conversion's name, and nobody could tell from the name whether -5.5 came back as -5 or -6. `round_below(-5.5)` is -6 and `round_above(-5.5)` is -5. For the nearest whole number, `round_below({number} + 0.5)`"),
+                        format!("`to_whole` is now `round_below` and `round_above`, which say which way they go. It converted nothing — the grammar has one number type — so it was a rounding wearing a conversion's name, and nobody could tell from the name whether -5.5 came back as -5 or -6. `round_below(-5.5)` is -6 and `round_above(-5.5)` is -5. For the nearest whole number, `round_to({number}, 0)`"),
                         *span,
                     ));
                 }
@@ -4354,8 +4431,18 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // hands know, and the nearest spelling of god's own was rarely
                 // it: `mean` was offered nothing, and `paste` was offered `last`.
                 if let Some((word, example)) = host_word(name, args) {
+                    // numpy's deviation is the population's, where R's `sd`,
+                    // pandas' `.std()` and god's word take the sample's
+                    // (round 19's question 21), so the example answers a
+                    // little more than numpy did, and says so.
+                    let population = matches!(name.as_str(), "np.std" | "np.nanstd" | "numpy.std" | "numpy.nanstd");
+                    let note = if population {
+                        ". It is the sample deviation, as R's `sd` and pandas' `.std()` are; numpy's is the population's, a little smaller"
+                    } else {
+                        ""
+                    };
                     return Err(Diagnostic::illegal(
-                        format!("there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`"),
+                        format!("there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`{note}"),
                         *span,
                     ));
                 }

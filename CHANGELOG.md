@@ -40,6 +40,51 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   compares numbers at twelve significant digits, since DuckDB's and Spark's
   `log2(100)` differ in the seventeenth.
 
+### What the nineteenth test round found
+
+- **numpy's operators in all but name answer again.** `np.square`,
+  `np.reciprocal`, `np.negative`, `np.positive`, `np.invert` and
+  `np.logical_not` of a column are read as `*`, `/`, `-` and `not`, and
+  `np.logical_and` and `np.logical_or` as `and` and `or`, as numpy itself
+  worked them out on 0.2.3. `np.fabs` is read as `absolute`.
+- **A date less a sum keeps the sum's parentheses.** `[d] - ([revenue] +
+  [cost])` was shown `days_after([d], 0 - [revenue] + [cost])`, which answers
+  other dates. It is shown `days_after([d], 0 - ([revenue] + [cost]))`.
+- **A date and a time's `-` and `+` are told the days.** Two of them are shown
+  `days_between(to_date([ordered]), to_date([shipped]))`, and one and a number
+  `days_after(to_date([at]), 30)`, where the date's parts were named, which
+  answer wrong across a month's end.
+- **One library's name inside another's is told in the grammar's words at
+  once.** `round(mean(revenue, na.rm = TRUE), 2)` is shown
+  `round_to(average([revenue]), 2)`, where it kept the `mean` and was refused
+  again when pasted.
+- **dplyr's `case_when` and numpy's `select` are told `when`** with the
+  reader's own questions and answers: `case_when(revenue > 300 ~ "big",
+  .default = "small")` is shown `when([revenue] > 300, "big", otherwise
+  "small")`. R's formulas were told that `~` means nothing, and `np.select`
+  to write `is_in`.
+- **pandas' own functions of a column are told the grammar's word.**
+  `pd.isna(col.cost)` answered no on every row, so `keep(pd.isna(col.cost))`
+  kept nothing; it is told `col.cost.is_missing()`, and `pd.notna` the other
+  way. `pd.to_datetime` and `pd.to_numeric` are told `to_date` and
+  `to_number`, where they were told about `len`.
+- **More of a Python reader's own spellings are told god's words:** `col.d +
+  pd.Timedelta(days=30)` is told `days_after(col.d, 30)`, `int(col.cost)`
+  `round_below`, `col.cost[0]` `take` and `first`, `np.asarray` the grammar's
+  words, and `2 ** col.cost` the rule for a power. `np.average`, `np.rint`,
+  `np.nancumsum` and `np.isnan` are told `average`, `round_to`,
+  `running_total` and `is missing`, and `np.std` says that numpy's deviation is
+  the population's.
+- **`take` and `take_last` count with numpy's whole numbers**, as every other
+  place that takes a number does.
+- **Help pages:** `round_to`'s says the half is found in the number times ten
+  to the places, as a computer holds it, so 2.675 goes to 2.68 and 1.005 to
+  1.00; `is_in`'s says what Python's `in` is told; numpy's and Python's hooks
+  on `Expr` have pages of their own. `to_whole`'s refusal points to `round_to`
+  for the nearest whole number.
+- **The book:** the page on adding a column says numpy's operators in all but
+  name are read, and that a refusal names the grammar's word where it has one.
+
 ### What the eighteenth test round found
 
 - **Three printed programs run where they stopped in their host's error.**

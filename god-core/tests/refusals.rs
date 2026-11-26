@@ -162,7 +162,7 @@ fn another_librarys_function_is_told_the_grammars_word() {
         ("np.mean([revenue])", "there is no function called `np.mean`; the grammar's word for it is `average`: `average([revenue])`"),
         ("np.nansum([revenue])", "there is no function called `np.nansum`; the grammar's word for it is `total`: `total([revenue])`"),
         ("np.nanmax([revenue])", "there is no function called `np.nanmax`; the grammar's word for it is `largest`: `largest([revenue])`"),
-        ("np.nanstd([revenue])", "there is no function called `np.nanstd`; the grammar's word for it is `standard_deviation`: `standard_deviation([revenue])`"),
+        ("np.nanstd([revenue])", "there is no function called `np.nanstd`; the grammar's word for it is `standard_deviation`: `standard_deviation([revenue])`. It is the sample deviation, as R's `sd` and pandas' `.std()` are; numpy's is the population's, a little smaller"),
     ] {
         assert_refused(&format!("sales then summarize [x] as {written}"), told);
     }
@@ -1052,4 +1052,68 @@ fn round_eighteen_examples_answer_where_their_carets_point() {
     assert!(refusal("sales then add [x] as [ordered_on] * 2").contains("`year([ordered_on])`, `month([ordered_on])` or `day([ordered_on])`"));
     // A dotted name is read whole only where it is called.
     assert!(refusal("sales then add [x] as as").starts_with("`as` is a bare word"));
+}
+
+/// Round 19: a date less a sum keeps the sum's parentheses, a date and a time
+/// is told the days through `to_date`, another library's name inside another
+/// is told in the grammar's words, and `case_when`'s and numpy's `select`'s
+/// pairs are `when`'s. Each example answers where its caret points.
+#[test]
+fn round_nineteen_examples_answer_where_their_carets_point() {
+    let schema = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+        ("ordered_on", Type::Date),
+        ("at", Type::Timestamp),
+        ("shipped", Type::Timestamp),
+    ]);
+    let told = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    let example = |message: &str| {
+        let start = message.find(": `").expect("an example") + 3;
+        let end = start + message[start..].find('`').expect("an example");
+        message[start..end].to_string()
+    };
+    for (sentence, under, shown) in [
+        ("sales then add [x] as [ordered_on] - ([revenue] + [cost])", "[ordered_on] - ([revenue] + [cost])", "days_after([ordered_on], 0 - ([revenue] + [cost]))"),
+        ("sales then add [x] as [ordered_on] - ([revenue] - [cost])", "[ordered_on] - ([revenue] - [cost])", "days_after([ordered_on], 0 - ([revenue] - [cost]))"),
+        ("sales then add [x] as [ordered_on] - [revenue] * 2", "[ordered_on] - [revenue] * 2", "days_after([ordered_on], 0 - [revenue] * 2)"),
+        ("sales then add [x] as [shipped] - [at]", "[shipped] - [at]", "days_between(to_date([at]), to_date([shipped]))"),
+        ("sales then add [x] as [at] + 30", "[at] + 30", "days_after(to_date([at]), 30)"),
+        ("sales then add [x] as [at] - [cost]", "[at] - [cost]", "days_after(to_date([at]), 0 - [cost])"),
+        ("sales then add [x] as [at] - [ordered_on]", "[at] - [ordered_on]", "days_between([ordered_on], to_date([at]))"),
+        ("sales then summarize [m] as round(mean([revenue], yes), 2)", "round(mean([revenue], yes), 2)", "round_to(average([revenue]), 2)"),
+        ("sales then add [m] as round(mean([revenue]) / 7, 2)", "round(mean([revenue]) / 7, 2)", "round_to(average([revenue]) / 7, 2)"),
+        ("sales then summarize [m] as np.round(np.mean([revenue]), 2)", "np.round(np.mean([revenue]), 2)", "round_to(average([revenue]), 2)"),
+        (
+            "sales then add [m] as case_when([revenue] > 300, \"big\", [revenue] > 100, \"mid\", yes, \"small\")",
+            "case_when([revenue] > 300, \"big\", [revenue] > 100, \"mid\", yes, \"small\")",
+            "when([revenue] > 300, \"big\", [revenue] > 100, \"mid\", otherwise \"small\")",
+        ),
+        ("sales then add [m] as case_when([revenue] > 300, \"big\")", "case_when([revenue] > 300, \"big\")", "when([revenue] > 300, \"big\")"),
+        ("sales then add [m] as np.select([revenue] > 200, \"big\", \"small\")", "np.select([revenue] > 200, \"big\", \"small\")", "when([revenue] > 200, \"big\", otherwise \"small\")"),
+        ("sales then add [m] as np.select([revenue] > 200, \"big\", [revenue] > 100, \"mid\")", "np.select([revenue] > 200, \"big\", [revenue] > 100, \"mid\")", "when([revenue] > 200, \"big\", [revenue] > 100, \"mid\")"),
+        ("sales then add [m] as np.isnan([cost])", "np.isnan([cost])", "[cost] is missing"),
+        ("sales then add [m] as pd.notna([cost])", "pd.notna([cost])", "[cost] is not missing"),
+        ("sales then add [m] as np.average([cost])", "np.average([cost])", "average([cost])"),
+        ("sales then add [m] as np.rint([cost])", "np.rint([cost])", "round_to([cost], 0)"),
+        ("sales then add [m] as np.fabs([cost])", "np.fabs([cost])", "absolute([cost])"),
+        ("sales then add [m] as np.std([cost])", "np.std([cost])", "standard_deviation([cost])"),
+    ] {
+        let d = told(sentence);
+        let span = d.span.expect("a caret");
+        assert_eq!(&sentence[span.start..span.start + span.len], under, "{sentence}\n  {}", d.message);
+        assert_eq!(example(&d.message), shown, "{sentence}\n  {}", d.message);
+        let pasted = format!("{}{shown}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        assert!(compile(&pasted, &schema, "sql").is_ok(), "pasted where the caret points, it was refused: {pasted}");
+    }
+    // numpy's deviation is the population's, and the message says so.
+    let d = told("sales then add [m] as np.std([cost])");
+    assert!(d.message.ends_with("numpy's is the population's, a little smaller"), "{}", d.message);
+    // A date and a time times a number has no word, and keeps its parts.
+    assert!(told("sales then add [x] as [at] * 2").message.contains("`year([at])`"));
 }

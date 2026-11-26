@@ -283,6 +283,27 @@ god_call_expr <- function(e) {
     return(god_rank(args))
   }
 
+  # **dplyr's `case_when` takes R's formulas**, `revenue > 200 ~ "big"`, and the
+  # grammar has no `~`, so it was told that `~` means nothing (round 19). Each
+  # formula goes on as its two sides, and `.default` as a last pair asked of
+  # `TRUE`, so the engine tells `when` with the reader's own questions.
+  if (identical(op, "case_when")) {
+    given <- names(args)
+    if (is.null(given)) given <- rep("", length(args))
+    sides <- list()
+    for (k in seq_along(args)) {
+      a <- args[[k]]
+      if (identical(given[[k]], ".default")) {
+        sides <- c(sides, list(TRUE, a))
+      } else if (is.call(a) && identical(a[[1L]], as.name("~")) && length(a) == 3L) {
+        sides <- c(sides, list(a[[2L]], a[[3L]]))
+      } else {
+        sides <- c(sides, list(a))
+      }
+    }
+    return(sprintf("case_when(%s)", paste(vapply(sides, god_expr, character(1)), collapse = ", ")))
+  }
+
   # Anything else is a function in the grammar's own vocabulary. Whether it is
   # one is the grammar's question, not this file's: guessing here would mean a
   # list of function names maintained in three places that could drift apart.

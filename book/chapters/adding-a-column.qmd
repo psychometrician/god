@@ -433,7 +433,9 @@ A negative number has no square root, and neither nought nor a negative number
 has a logarithm, so each answers missing there, on every target. Left to
 themselves, the engines answer `NaN`, an error or minus infinity, by turns.
 
-numpy's other functions are refused, and the refusal names the grammar's word:
+numpy's operators in all but name, such as `np.square` and `np.reciprocal`,
+are read as the operators they are. numpy's other functions are refused, and
+where the grammar has a word for one, the refusal names it:
 `np.mean(col.revenue)` is told `average([revenue])`, and `np.round` is told
 `round_to`, in the same way that R's `mean` and `round` are.
 

@@ -1331,6 +1331,20 @@ check_error("a date take a date is told days_between", collect(words |> add(da =
             "The days from one to the other: `days_between([da], [db])`")
 check_error("a start counted from 0 is shown the reader's own call from 1", collect(words |> add(c = characters_from(t, 0, 3))),
             "`characters_from([t], 1, 3)`")
+# What the nineteenth test round found: dplyr's case_when, with its formulas,
+# reaches the when shape; a name inside another is told in the grammar's words
+# at once; and a date less a sum keeps the sum's parentheses.
+check_error("case_when's formulas are told when, with the reader's pairs",
+            collect(words |> add(k = case_when(n > 9 ~ "big", n > 2 ~ "mid", TRUE ~ "small"))),
+            "`when([n] > 9, \"big\", [n] > 2, \"mid\", otherwise \"small\")`")
+check_error("and its .default is the otherwise", collect(words |> add(k = case_when(n > 9 ~ "big", .default = "small"))),
+            "`when([n] > 9, \"big\", otherwise \"small\")`")
+check_error("round of mean is told round_to of average, at once",
+            collect(words |> summarize(m = round(mean(n, na.rm = TRUE), 2))),
+            "`round_to(average([n]), 2)`")
+check_error("a date less a sum keeps the sum's parentheses",
+            collect(words |> add(da = to_date(a)) |> add(e = da - (n + n))),
+            "`days_after([da], 0 - ([n] + [n]))`")
 
 cat("\nthe rows at the far end\n")
 

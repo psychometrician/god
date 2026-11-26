@@ -610,6 +610,45 @@ else:
     check_error("Python's in is told is_in", lambda: "West" in god.col.t, "`col.t.is_in([...])`")
     check("a column in a set is still one value", str(god.col.n.is_in(god.col.t)), "([n] in {[t]})")
 
+    # Round 19: numpy's operators in all but name answer again, as on 0.2.3,
+    # and pandas' own functions, numpy's `select` and a length of time are
+    # told the grammar's word.
+    through = god.collect(words >> god.add(sq=np.square(god.col.n), rc=np.reciprocal(god.col.n), fa=np.fabs(god.col.n))
+                          >> god.pick(god.col.sq, god.col.rc, god.col.fa))
+    by_hand = god.collect(words >> god.add(sq=god.col.n * god.col.n, rc=1 / god.col.n, fa=god.absolute(god.col.n))
+                          >> god.pick(god.col.sq, god.col.rc, god.col.fa))
+    check("numpy's square, reciprocal and fabs answer as the operators", through.equals(by_hand), True)
+    check("numpy's invert is not, as ~ is", str(np.invert(god.col.n > 2)), str(~(god.col.n > 2)))
+    check("numpy's logical_and is and", str(np.logical_and(god.col.n > 2, god.col.n < 9)), "(([n] > 2) and ([n] < 9))")
+    check_error("np.select is told when, with the reader's pairs and default",
+                lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9, god.col.n > 2], ["big", "mid"], "small"))),
+                "`when([n] > 9, \"big\", [n] > 2, \"mid\", otherwise \"small\")`")
+    check_error("and with no default, none is written",
+                lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9], ["big"]))),
+                "`when([n] > 9, \"big\")`")
+    holes = pd.DataFrame({"cost": [40.0, None, 50.0]})
+    check_error("pd.isna of a column is told is_missing, not answered no",
+                lambda: god.collect(holes >> god.keep(pd.isna(god.col.cost))),
+                "pandas' `isna` reads the values a table holds, and a column in a pipeline holds none until the pipeline runs. "
+                "The grammar asks it of every row: `col.cost.is_missing()`")
+    check_error("pd.notna is told the other way", lambda: pd.notna(god.col.cost), "`~col.cost.is_missing()`")
+    check_error("pd.to_datetime of a column is told to_date, not about len",
+                lambda: pd.to_datetime(god.col.a), "The grammar asks it of every row: `to_date(col.a)`")
+    check_error("pd.to_numeric is told to_number", lambda: pd.to_numeric(god.col.t), "`to_number(col.t)`")
+    check_error("a column's position is told take and first", lambda: god.col.n[0], "`take(3)`, `first(col.n)`")
+    check_error("Python's int of a column is told round_below", lambda: int(god.col.n), "`round_below(col.n)`")
+    check_error("a length of time beside a date is told days_after",
+                lambda: god.to_date(god.col.a) + pd.Timedelta(days=30), "`days_after(..., 30)`")
+    check_error("and taken away, the days before", lambda: god.col.d - pd.Timedelta(days=7), "`days_after(col.d, -7)`")
+    check("take counts with numpy's whole numbers", len(god.collect(words >> god.take(np.int64(2)))), 2)
+    check_error("np.round of np.mean is told in the grammar's words at once",
+                lambda: god.collect(words >> god.summarize(m=np.round(np.mean(god.col.n), 2))),
+                "`round_to(average([n]), 2)`")
+    check_error("np.std is told standard_deviation, the sample's",
+                lambda: god.collect(words >> god.summarize(m=np.std(god.col.n))), "numpy's is the population's")
+    check("numpy's threshold beside a column still answers",
+          len(god.collect(words >> god.keep(god.col.n > words.n.mean()))), 1)
+
 check_error("add_rows to a misspelled table suggests the one it meant",
             lambda: god.run("sales then add_rows salse"), "Did you mean `sales`?")
 # Round 16: a verb that refuses inside a helper shows its own frame alone.

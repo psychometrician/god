@@ -20,8 +20,11 @@ comparison, it is the sentence `[region] is "West"` being written down.
 
 from __future__ import annotations
 
+import datetime
 import keyword
 import numbers
+import operator
+import sys
 from decimal import Decimal
 
 __all__ = ["col", "Expr"]
@@ -200,6 +203,11 @@ class Expr:
         """``col.n ** 2`` is god's ``power(col.n, 2)``."""
         return Expr(f"power({self._text}, {_value(exponent)})")
 
+    def __rpow__(self, base):
+        """``2 ** col.n`` is god's ``power(2, col.n)``, which the grammar
+        refuses with the words for an exponent: it is written out."""
+        return Expr(f"power({_value(base)}, {self._text})")
+
     def __round__(self, places=None):
         # Not taken as `round_to`: Python's `round` takes a half to the even
         # neighbour, so reading it as god's word would answer 3 where the
@@ -242,6 +250,9 @@ class Expr:
     # Nothing here imports numpy: numpy calls these only when it is loaded.
 
     def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        """numpy's element-wise functions of a column: `np.sqrt`, `np.abs`,
+        `np.log` and `np.power` read as the grammar's words, numpy's operators
+        as the column's own, and the rest told the grammar's word."""
         if method != "__call__" or "out" in kwargs:
             return NotImplemented
         name = ufunc.__name__
@@ -263,29 +274,72 @@ class Expr:
             return getattr(right, behind)(left)
         if len(inputs) == 1 and name in _NUMPY_READ:
             return Expr(f"{_NUMPY_READ[name]}({_value(inputs[0])})")
-        if name == "negative" and len(inputs) == 1:
-            return -inputs[0]
+        through = _NUMPY_THROUGH.get(name)
+        if through is not None and len(inputs) == 1:
+            return through(inputs[0])
         if name == "power" and len(inputs) == 2:
             return Expr(f"power({_value(inputs[0])}, {_value(inputs[1])})")
         return _numpy_named(name, inputs)
 
     def __array_function__(self, func, types, args, kwargs):
+        """numpy's functions of a column that are not a ufunc, `np.mean`,
+        `np.round` and `np.where` among them, written under numpy's own name
+        for the engine, which tells the grammar's word."""
         # `np.round(col.x, decimals=2)` names its places; nothing else numpy
         # takes by name changes what god's word would be told.
+        name = func.__name__
+        if name == "select":
+            # **`np.select` takes lists** (round 19's finding 4), which a
+            # value cannot be, so it was told `is_in`. Its questions and
+            # answers go on in pairs, the default last, and are told `when`.
+            given = dict(zip(("condlist", "choicelist", "default"), args))
+            given.update(kwargs)
+            # A default only where the reader wrote one: numpy's own is 0,
+            # which beside answers in text would be an example refused again.
+            pairs = zip(_each(given.get("condlist", [])), _each(given.get("choicelist", [])))
+            default = [given["default"]] if "default" in given else []
+            return _numpy_named(name, [x for pair in pairs for x in pair] + default)
         given = list(args)
         if "decimals" in kwargs:
             given.append(kwargs["decimals"])
-        return _numpy_named(func.__name__, given)
+        return _numpy_named(name, given)
+
+    def __array__(self, dtype=None, copy=None):
+        """What numpy and pandas are told when they ask a column for its
+        values, which a pipeline does not have until it runs."""
+        # **pandas' `isna` asks for an array** (round 19's finding 10). With
+        # none, it read a column as one value that is not missing, and
+        # `keep(pd.isna(col.cost))` kept no rows, without a word.
+        self._refuse_host(_pandas_asking(), "an array")
 
     def __iter__(self):
+        """What Python's `sum`, `max`, `min`, `sorted` and a loop are told."""
+        asking = _pandas_asking()
+        if asking is not None:
+            self._refuse_host(asking, "a list")
         subject, where = self._spelled("the column")
         raise GodError(
-            "a column is not a list of values in Python, so `sum`, `max`, `min` and a loop "
-            "have nothing to read. The grammar's words work on the whole column: "
+            "a column is not a list of values in Python, so `sum`, `max`, `min`, `sorted` "
+            "and a loop have nothing to read. The grammar's words work on the whole column: "
             f"`total({subject})`, `largest({subject})` or `smallest({subject})`{where}"
         )
 
+    def __getitem__(self, key):
+        """What `col.cost[0]` is told: a column has no positions here."""
+        # **This also makes pandas read a column as a list of values rather
+        # than one** (round 19's finding 10). pandas calls anything with
+        # `__float__` a single number, so `pd.isna(col.cost)` asked whether
+        # the column itself was missing, answered no, and `keep` kept no rows
+        # without a word. With this, pandas asks for an array, and is told
+        # `is_missing`.
+        subject, where = self._spelled("the column")
+        raise GodError(
+            "a column has no positions in Python, so `[...]` has nothing to read. The grammar "
+            f"takes rows with `take(3)`, `first({subject})` or `last({subject})`{where}"
+        )
+
     def __contains__(self, value):
+        """What Python's `in` is told, with the column on its right."""
         # Without this, Python's `in` would look for `__iter__` and be told
         # about `sum`.
         subject, where = self._spelled("the column")
@@ -296,6 +350,13 @@ class Expr:
         )
 
     def __len__(self):
+        """What Python's `len` is told, and pandas' functions that count first."""
+        # **pandas' `to_datetime`, `to_numeric` and `Series` ask `len` first**
+        # (round 19's finding 3), and were told about `characters`, a call the
+        # reader never wrote. They are told the pandas word's own.
+        asking = _pandas_asking()
+        if asking is not None:
+            self._refuse_host(asking, "a length")
         subject, where = self._spelled("a column of text")
         raise GodError(
             "a column is not a list of values in Python, so `len` has nothing to count. "
@@ -304,12 +365,46 @@ class Expr:
         )
 
     def __float__(self):
+        """What Python's `float` and `math` are told."""
         subject, where = self._spelled("the column")
         raise GodError(
             "a column is not one number in Python, so `float` and `math` have nothing to read. "
             f"The grammar's words work on every row: `to_number({subject})`, "
             f"`square_root({subject})` or `log({subject})`{where}"
         )
+
+    def __int__(self):
+        """What Python's `int` is told."""
+        # Round 19's question 19: `int` was Python's own `TypeError`, beside
+        # `float`, which is told the grammar's words.
+        subject, where = self._spelled("the column")
+        raise GodError(
+            "a column is not one number in Python, so `int` has nothing to read. "
+            f"The grammar's words work on every row: `round_below({subject})` for the whole "
+            f"number below, or `round_to({subject}, 0)` for the nearest{where}"
+        )
+
+    def _refuse_host(self, asking, what):
+        """pandas' own function of a column, told the grammar's word for it."""
+        subject, where = self._spelled("the column")
+        if asking is None:
+            raise GodError(
+                f"a column is not {what} of values in Python, so numpy and pandas have nothing "
+                "to read until the pipeline runs. The grammar's words work on every row: "
+                f"`to_number({subject})`, `to_date({subject})` or `{subject}.is_missing()`{where}"
+            )
+        word = _PANDAS_WORDS.get(asking)
+        named = f"pandas' `{asking}`" if asking else "pandas"
+        lead = (
+            f"{named} reads the values a table holds, and a column in a pipeline "
+            "holds none until the pipeline runs."
+        )
+        if word is None:
+            raise GodError(
+                f"{lead} Write it in the grammar's words, which work on every row: "
+                f"`to_number({subject})`, `to_date({subject})` or `{subject}.is_missing()`{where}"
+            )
+        raise GodError(f"{lead} The grammar asks it of every row: `{word.format(subject)}`{where}")
 
     def _spelled(self, what: str):
         """This expression as a reader would write it, for an example, and
@@ -325,9 +420,10 @@ class Expr:
     def is_in(self, values):
         """`[region] in {"West", "East"}`.
 
-        Python's `in` cannot be reached: it calls `__contains__` on the thing on
-        the right and coerces the answer to a bool, so an expression object never
-        sees it. A method is the only route, and `{ }` around the values is a set
+        Python's `in` cannot be read as this: it asks the thing on its right and
+        makes the answer one yes or no, so `col.region in [...]` never reaches the
+        column, and `"West" in col.region` is refused. A method is the only
+        route, and `{ }` around the values is a set
         literal in Python as well as in the grammar, so the two lines look alike.
 
         **A set is sorted before it is written, and it has to be.** Python
@@ -374,12 +470,62 @@ _NUMPY_OPERATORS = {
     "not_equal": ("__ne__", "__ne__"),
     "bitwise_and": ("__and__", "__rand__"),
     "bitwise_or": ("__or__", "__ror__"),
+    "logical_and": ("__and__", "__rand__"),
+    "logical_or": ("__or__", "__ror__"),
 }
+
+# **numpy's operators in all but name** (round 19's finding 1). Before numpy
+# had a way in, it worked these out from the column's own operators, so
+# `np.square(col.cost)` answered `[cost] * [cost]`; the hook then caught them
+# and the engine told the grammar's list. They go through the operators again.
+# `np.invert` is `np.bitwise_not` too, by the same name.
+_NUMPY_THROUGH = {
+    "square": lambda x: x * x,
+    "reciprocal": lambda x: 1 / x,
+    "negative": operator.neg,
+    "positive": lambda x: x,
+    "invert": operator.invert,
+    "logical_not": operator.invert,
+}
+
+# pandas' functions a column is handed to, and the grammar's word for each,
+# where it has one. `isnull` and `notnull` are the same functions as these.
+_PANDAS_WORDS = {
+    "to_datetime": "to_date({})",
+    "to_numeric": "to_number({})",
+    "isna": "{}.is_missing()",
+    "notna": "~{}.is_missing()",
+}
+
+
+def _pandas_asking():
+    """The pandas function that handed a column to Python's `len`, to a loop or
+    to numpy, by the name a reader called it with: None where pandas did not
+    ask, and "" where it asked from a name no reader writes.
+
+    pandas reaches `len` and `__array__` through its own helpers, so the
+    outermost of the pandas frames above the caller is the one the reader
+    wrote: `to_datetime` above `should_cache`, and `Series` for its
+    `__init__`."""
+    frame = sys._getframe(2)
+    found = None
+    while frame is not None:
+        module = frame.f_globals.get("__name__", "")
+        if not (module == "pandas" or module.startswith("pandas.")):
+            break
+        found = getattr(frame.f_code, "co_qualname", frame.f_code.co_name)
+        frame = frame.f_back
+    if found is None:
+        return None
+    if found.endswith(".__init__"):
+        return found.rsplit(".", 2)[-2]
+    found = found.rsplit(".", 1)[-1]
+    return "" if found.startswith("_") or found == "wrapper" else found
 
 # numpy's four that mean what a word of the grammar means, read as that word,
 # as R reads its own `abs()`, `sqrt()` and `log()`. `power` is read in its
 # own arm, since it takes two.
-_NUMPY_READ = {"absolute": "absolute", "sqrt": "square_root", "log": "log"}
+_NUMPY_READ = {"absolute": "absolute", "fabs": "absolute", "sqrt": "square_root", "log": "log"}
 
 
 def _numpy_named(name: str, args) -> Expr:
@@ -525,6 +671,8 @@ col = _Columns()
 
 
 def _infix(left, word: str, right) -> Expr:
+    if word in ("+", "-") and isinstance(left if not isinstance(left, Expr) else right, datetime.timedelta):
+        _refuse_length(left, word, right)
     # **One column `is` another is remembered as a pair**, because `join` and
     # `matching` need the two names rather than the finished text: a join key is
     # written `by [customer_id] is [id]` with no parentheses, and reading them
@@ -541,6 +689,27 @@ def _infix(left, word: str, right) -> Expr:
     ):
         pair = (left._column, right._column)
     return Expr(f"({_operand(left)} {word} {_operand(right)})", pair=pair)
+
+
+def _refuse_length(left, word: str, right):
+    """**pandas' way to move a date, `+ pd.Timedelta(days=30)`, is told
+    `days_after`** (round 19's finding 6). It was told god does not know how
+    to write the length, and the dates page promises the word."""
+    date, length = (right, left) if isinstance(left, datetime.timedelta) else (left, right)
+    subject, where = date._spelled("the date")
+    days = length / datetime.timedelta(days=1)
+    if word == "-" and length is right:
+        days = -days
+    count = int(days) if days == int(days) else None
+    if count is None:
+        raise GodError(
+            "a length of time is not a value god writes, and `days_after` counts whole days: "
+            f"`days_after({subject}, 1)`{where}"
+        )
+    raise GodError(
+        "a length of time is not a value god writes. The date so many days "
+        f"{'before' if count < 0 else 'on'}: `days_after({subject}, {count})`{where}"
+    )
 
 
 def _operand(value) -> str:
