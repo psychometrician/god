@@ -1345,6 +1345,15 @@ check_error("round of mean is told round_to of average, at once",
 check_error("a date less a sum keeps the sum's parentheses",
             collect(words |> add(da = to_date(a)) |> add(e = da - (n + n))),
             "`days_after([da], 0 - ([n] + [n]))`")
+# Round 20: a date less two columns is told one days_after, and R's own
+# deviation says nothing of numpy's.
+check_error("a date less two columns is told one days_after",
+            collect(words |> add(da = to_date(a)) |> add(e = da - n - n)),
+            "`days_after([da], 0 - [n] - [n])`")
+check("R's sd inside round is told without numpy's note", {
+  m <- tryCatch(collect(words |> summarize(s = round(sd(n), 1))), error = conditionMessage)
+  grepl("round_to(standard_deviation([n]), 1)", m, fixed = TRUE) && !grepl("numpy", m, fixed = TRUE)
+}, TRUE)
 
 cat("\nthe rows at the far end\n")
 

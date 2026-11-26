@@ -50,7 +50,7 @@ class Expr:
     0   East      120
     """
 
-    __slots__ = ("_text", "_negation", "_column", "_brings", "_pair")
+    __slots__ = ("_text", "_negation", "_column", "_brings", "_pair", "_subject")
 
     def __init__(
         self,
@@ -59,6 +59,7 @@ class Expr:
         column: str | None = None,
         brings=None,
         pair=None,
+        subject=None,
     ):
         self._text = text
         # The table this expression reads, when it reads one. `matching` is the
@@ -78,6 +79,9 @@ class Expr:
         # another. A join key names both sides and needs them apart; the same
         # reason `_column` exists, one level up.
         self._pair = pair
+        # The column a comparison `is` asks about, so Python's `in`, which
+        # asks each value `==` the column, is told the reader's own column.
+        self._subject = subject
 
     def __str__(self) -> str:
         return self._text
@@ -86,12 +90,25 @@ class Expr:
         return f"god expression: {self._text}"
 
     def __bool__(self):
+        """What Python's `and`, `or`, `not`, `if` and `in` are told: a
+        condition is asked of every row, so it has no one yes or no here."""
         # A condition is a column expression, not a yes or no, so Python's
         # `and`, `or`, `in` and `if` have nothing true or false to read here.
         # Refusing beats the alternative: an object is truthy by default, so
         # every one of those would quietly answer yes.
         from .run import GodError
 
+        # **`col.region in ["West", "East"]` asks each value `==` the column
+        # and then this** (round 20's finding 6), so it was told `&` and `|`,
+        # which lead nowhere near the word the reader wanted.
+        if _python_asking_in():
+            subject, where = Expr("", column=self._subject)._spelled("the column")
+            if self._subject is None:
+                subject, where = "(...)", ", with what `in` asked about where the dots are"
+            raise GodError(
+                "Python's `in` asks each value whether it is the column, and wants one yes or no, "
+                f"where a column has one on every row. Ask it of each row: `{subject}.is_in([...])`{where}"
+            )
         raise GodError(
             "this is a column expression, not a yes or no. Combine conditions "
             "with `&`, `|` and `~`, and hand the whole expression to a verb"
@@ -209,6 +226,8 @@ class Expr:
         return Expr(f"power({_value(base)}, {self._text})")
 
     def __round__(self, places=None):
+        """What Python's `round` is told: god's word is `round_to`, which
+        takes a half the other way."""
         # Not taken as `round_to`: Python's `round` takes a half to the even
         # neighbour, so reading it as god's word would answer 3 where the
         # reader's own `round(2.5)` answers 2. Without this, the reader met
@@ -285,8 +304,9 @@ class Expr:
         """numpy's functions of a column that are not a ufunc, `np.mean`,
         `np.round` and `np.where` among them, written under numpy's own name
         for the engine, which tells the grammar's word."""
-        # `np.round(col.x, decimals=2)` names its places; nothing else numpy
-        # takes by name changes what god's word would be told.
+        # `np.round(col.x, decimals=2)` names its places, `np.average` its
+        # weights and a reduction its rows with `where=`, and each is carried.
+        # Nothing else numpy takes by name changes what god's word is told.
         name = func.__name__
         if name == "select":
             # **`np.select` takes lists** (round 19's finding 4), which a
@@ -299,18 +319,53 @@ class Expr:
             pairs = zip(_each(given.get("condlist", [])), _each(given.get("choicelist", [])))
             default = [given["default"]] if "default" in given else []
             return _numpy_named(name, [x for pair in pairs for x in pair] + default)
+        # **A column only inside a list is one value of numpy's own array**
+        # (round 20's finding 1): `np.stack([col.revenue, col.cost])` is
+        # numpy's, which makes an array of the two and works it out with their
+        # own operators, as on 0.2.3. Nothing here is a function of a column.
+        if not any(isinstance(a, Expr) for a in (*args, *kwargs.values())):
+            implementation = getattr(func, "_implementation", None)
+            return NotImplemented if implementation is None else implementation(*args, **kwargs)
+        if name == "average":
+            # **The weights go on** (round 20's finding 2): dropped, the
+            # example was the unweighted mean, and pasted answered it without
+            # a word. numpy's second place is the axis, which a column has one
+            # of, so the weights are handed on second.
+            given = dict(zip(("a", "axis", "weights"), args))
+            given.update(kwargs)
+            weights = given.get("weights")
+            return _numpy_named(name, [given.get("a")] + ([] if weights is None else [weights]))
         given = list(args)
         if "decimals" in kwargs:
             given.append(kwargs["decimals"])
+        # `np.mean(col.x, where=col.y > 50)` is the mean of the rows asked
+        # for, which `when` without an `otherwise` writes: the rest are holes,
+        # and every aggregate of god's skips them.
+        rows = kwargs.get("where")
+        if isinstance(rows, Expr) and given:
+            given[0] = Expr(f"when({rows._text}, {_value(given[0])})")
         return _numpy_named(name, given)
 
     def __array__(self, dtype=None, copy=None):
-        """What numpy and pandas are told when they ask a column for its
-        values, which a pipeline does not have until it runs."""
+        """A column as numpy holds it: one value, the expression, so numpy's
+        sum of several columns is written with the columns' own `+`. pandas,
+        which asks for the values a table holds, is told the grammar's word."""
         # **pandas' `isna` asks for an array** (round 19's finding 10). With
         # none, it read a column as one value that is not missing, and
         # `keep(pd.isna(col.cost))` kept no rows, without a word.
-        self._refuse_host(_pandas_asking(), "an array")
+        asking = _pandas_asking()
+        if asking is not None:
+            self._refuse_host(asking, "an array")
+        # **numpy handed a list of columns makes an array of them** (round
+        # 20's finding 1): `np.sum([col.revenue, col.cost], axis=0)` and
+        # `np.mean` of the same are worked out with the columns' own operators,
+        # as on 0.2.3, where refusing here stopped them. numpy is loaded, since
+        # it is the one asking.
+        import numpy
+
+        held = numpy.empty((), dtype=object)
+        held[()] = self
+        return held
 
     def __iter__(self):
         """What Python's `sum`, `max`, `min`, `sorted` and a loop are told."""
@@ -420,11 +475,12 @@ class Expr:
     def is_in(self, values):
         """`[region] in {"West", "East"}`.
 
-        Python's `in` cannot be read as this: it asks the thing on its right and
-        makes the answer one yes or no, so `col.region in [...]` never reaches the
-        column, and `"West" in col.region` is refused. A method is the only
-        route, and `{ }` around the values is a set
-        literal in Python as well as in the grammar, so the two lines look alike.
+        Python's `in` cannot be read as this: it wants one yes or no, and a
+        column has one on every row. `col.region in [...]` and `"West" in
+        col.region` are each refused with this word, and `col.region in {...}`
+        is Python's own error, since a set cannot hold a column. A method is
+        the only route, and `{ }` around the values is a set literal in Python
+        as well as in the grammar, so the two lines look alike.
 
         **A set is sorted before it is written, and it has to be.** Python
         randomizes string hashing per process, so iterating the same set literal
@@ -496,6 +552,16 @@ _PANDAS_WORDS = {
     "isna": "{}.is_missing()",
     "notna": "~{}.is_missing()",
 }
+
+
+def _python_asking_in():
+    """Whether Python's `in` is what asked a condition for its yes or no: the
+    reader's own line is two frames up, since a list's `in` is not Python."""
+    import opcode
+
+    frame = sys._getframe(2)
+    code = frame.f_code.co_code
+    return 0 <= frame.f_lasti < len(code) and code[frame.f_lasti] == opcode.opmap.get("CONTAINS_OP")
 
 
 def _pandas_asking():
@@ -671,6 +737,9 @@ col = _Columns()
 
 
 def _infix(left, word: str, right) -> Expr:
+    # numpy's length of time is a whole number to Python (round 20's finding
+    # 8), so `int()` met it inside god; it is read as the length it holds.
+    left, right = (_length(x) for x in (left, right))
     if word in ("+", "-") and isinstance(left if not isinstance(left, Expr) else right, datetime.timedelta):
         _refuse_length(left, word, right)
     # **One column `is` another is remembered as a pair**, because `join` and
@@ -688,7 +757,16 @@ def _infix(left, word: str, right) -> Expr:
         and right._column is not None
     ):
         pair = (left._column, right._column)
-    return Expr(f"({_operand(left)} {word} {_operand(right)})", pair=pair)
+    subject = left._column if word == "is" and isinstance(left, Expr) else None
+    return Expr(f"({_operand(left)} {word} {_operand(right)})", pair=pair, subject=subject)
+
+
+def _length(value):
+    """numpy's `timedelta64` as Python's own length of time, and anything else
+    as it is. numpy is not imported: the value names its own type."""
+    if type(value).__name__ == "timedelta64":
+        return datetime.timedelta(days=float(value / type(value)(1, "D")))
+    return value
 
 
 def _refuse_length(left, word: str, right):
@@ -697,6 +775,12 @@ def _refuse_length(left, word: str, right):
     to write the length, and the dates page promises the word."""
     date, length = (right, left) if isinstance(left, datetime.timedelta) else (left, right)
     subject, where = date._spelled("the date")
+    # **Through `to_date`** (round 20's finding 5): a pandas reader's dates are
+    # `pd.to_datetime` columns, which god reads as dates and times, and
+    # `days_after` of one was refused again when pasted. A date god made goes
+    # through unchanged.
+    if date._column is not None:
+        subject = f"to_date({subject})"
     days = length / datetime.timedelta(days=1)
     if word == "-" and length is right:
         days = -days

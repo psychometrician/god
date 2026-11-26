@@ -1117,3 +1117,54 @@ fn round_nineteen_examples_answer_where_their_carets_point() {
     // A date and a time times a number has no word, and keeps its parts.
     assert!(told("sales then add [x] as [at] * 2").message.contains("`year([at])`"));
 }
+
+/// Round 20: an example keeps what the reader handed numpy, and a date with
+/// several counts on it is told one `days_after`. Each is checked where its
+/// caret points, pasted there, and compiled.
+#[test]
+fn round_twenty_examples_keep_what_the_reader_wrote() {
+    let schema = Schema::new([
+        ("region", Type::Text),
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+        ("ordered_on", Type::Date),
+        ("at", Type::Timestamp),
+    ]);
+    let told = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d,
+    };
+    let example = |message: &str| {
+        let start = message.find(": `").expect("an example") + 3;
+        let end = start + message[start..].find('`').expect("an example");
+        message[start..end].to_string()
+    };
+    for (sentence, under, shown) in [
+        ("sales then add [x] as [ordered_on] - [revenue] - [cost]", "[ordered_on] - [revenue] - [cost]", "days_after([ordered_on], 0 - [revenue] - [cost])"),
+        ("sales then add [x] as [ordered_on] - ([revenue] + [cost]) - 1", "[ordered_on] - ([revenue] + [cost]) - 1", "days_after([ordered_on], 0 - ([revenue] + [cost]) - 1)"),
+        ("sales then add [x] as [ordered_on] - 30 - [cost]", "[ordered_on] - 30 - [cost]", "days_after([ordered_on], -30 - [cost])"),
+        ("sales then add [x] as [ordered_on] + 5 - [cost]", "[ordered_on] + 5 - [cost]", "days_after([ordered_on], 5 - [cost])"),
+        ("sales then add [x] as [at] - [revenue] - [cost]", "[at] - [revenue] - [cost]", "days_after(to_date([at]), 0 - [revenue] - [cost])"),
+        ("sales then summarize [m] as np.average([revenue], [cost])", "np.average([revenue], [cost])", "total([revenue] * [cost]) / total(when([revenue] is not missing, [cost]))"),
+        ("sales then summarize [m] as np.average([revenue] + 1, [cost])", "np.average([revenue] + 1, [cost])", "total(([revenue] + 1) * [cost]) / total(when(([revenue] + 1) is not missing, [cost]))"),
+        ("sales then add [k] as np.select([revenue] > 300, 3, [revenue] > 100, 2)", "np.select([revenue] > 300, 3, [revenue] > 100, 2)", "when([revenue] > 300, 3, [revenue] > 100, 2, otherwise 0)"),
+        ("sales then add [k] as np.select([revenue] > 300, [cost], [revenue] > 100, [revenue])", "np.select([revenue] > 300, [cost], [revenue] > 100, [revenue])", "when([revenue] > 300, [cost], [revenue] > 100, [revenue], otherwise 0)"),
+        ("sales then add [k] as np.select([revenue] > 300, \"a\", [revenue] > 100, \"b\")", "np.select([revenue] > 300, \"a\", [revenue] > 100, \"b\")", "when([revenue] > 300, \"a\", [revenue] > 100, \"b\")"),
+        ("sales then add [k] as case_when([revenue] > 300, 3)", "case_when([revenue] > 300, 3)", "when([revenue] > 300, 3)"),
+        ("sales then summarize [m] as np.round(np.std([revenue]), 1)", "np.round(np.std([revenue]), 1)", "round_to(standard_deviation([revenue]), 1)"),
+    ] {
+        let d = told(sentence);
+        let span = d.span.expect("a caret");
+        assert_eq!(&sentence[span.start..span.start + span.len], under, "{sentence}\n  {}", d.message);
+        assert_eq!(example(&d.message), shown, "{sentence}\n  {}", d.message);
+        let pasted = format!("{}{shown}{}", &sentence[..span.start], &sentence[span.start + span.len..]);
+        assert!(compile(&pasted, &schema, "sql").is_ok(), "pasted where the caret points, it was refused: {pasted}");
+    }
+    // numpy's deviation is the population's, inside another name too.
+    let d = told("sales then summarize [m] as np.round(np.std([revenue]), 1)");
+    assert!(d.message.ends_with("numpy's is the population's, a little smaller"), "{}", d.message);
+    // R's own deviation is the sample's, and says nothing of numpy's.
+    assert!(!told("sales then summarize [m] as round(sd([revenue]), 1)").message.contains("numpy"));
+    // One step on a date is told as it was.
+    assert!(told("sales then add [x] as [ordered_on] - [revenue]").message.ends_with("`days_after([ordered_on], 0 - [revenue])`"));
+}

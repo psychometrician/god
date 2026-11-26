@@ -1322,7 +1322,7 @@ fn or_list(choices: &[String]) -> String {
 
 /// God's word for a function another library calls `name`, and an example in
 /// the reader's own first argument where the two take the same one.
-fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
+fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) -> Option<(&'static str, String)> {
     // **numpy's, Python's `math`'s and pandas' spellings are the bare name's**
     // (round 18): `np.sqrt(…)` and `math.log(…)` are read whole now, and mean
     // what `sqrt` and `log` do. Behind a prefix, a name can be one of the
@@ -1370,12 +1370,12 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
     // their two sides, `case_when(q, a, yes, b)`, and Python's hands numpy's
     // `select` its lists flattened with the default last, `select(q, a, b)`.
     // A pair asked of `yes` is the catch-all, as R's `TRUE ~` is.
-    let arms = |pairs: &[Expr], otherwise: Option<&Expr>| -> Option<String> {
+    let arms = |pairs: &[Expr], otherwise: Option<String>| -> Option<String> {
         if pairs.is_empty() || pairs.len() % 2 != 0 {
             return None;
         }
         let mut out = Vec::new();
-        let mut last = otherwise.map(written);
+        let mut last = otherwise;
         for pair in pairs.chunks(2) {
             if matches!(pair[0], Expr::Truth { value: true, .. }) {
                 last = Some(written(&pair[1]));
@@ -1391,10 +1391,34 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
             None => format!("when({})", out.join(", ")),
         })
     };
+    // **numpy's own default is 0** (round 20's finding 4), so where every
+    // answer is a number and the reader wrote none, the example's `otherwise`
+    // is 0, and pasted it answers what numpy did. Beside answers in text
+    // numpy's 0 would be refused again, so none is written there, and dplyr's
+    // `case_when` with no `.default` answers missing, as `when` does.
+    let numbers = args.iter().skip(1).step_by(2).all(|a| kind(a) == Some(Type::Number));
     let paired = match name {
         "case_when" => arms(args, None),
-        "select" if args.len() % 2 == 1 => args.split_last().and_then(|(default, pairs)| arms(pairs, Some(default))),
-        "select" => arms(args, None),
+        "select" if args.len() % 2 == 1 => args.split_last().and_then(|(default, pairs)| arms(pairs, Some(written(default)))),
+        "select" => arms(args, numbers.then(|| "0".to_string())),
+        _ => None,
+    };
+    // **numpy's weighted average** (round 20's finding 2): Python hands the
+    // weights on as a second argument, and `average` of the first alone,
+    // pasted, answered the unweighted mean without a word. A row with no
+    // value carries no weight, as every aggregate of god's skips it.
+    let part = |e: &Expr| match e {
+        Expr::Arithmetic { .. } => format!("({})", written(e)),
+        _ => written(e),
+    };
+    let weighted = match args {
+        [value, weight] => Some(format!(
+            "total({} * {}) / total(when({} is not missing, {}))",
+            part(value),
+            part(weight),
+            part(value),
+            written(weight)
+        )),
         _ => None,
     };
     let (word, tail): (&'static str, Option<&str>) = match name {
@@ -1408,6 +1432,7 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         // numpy's names that have a word (round 19's question 20). `rint`
         // rounds a half to the even neighbour, as R's `round` does, so it is
         // told `round_to`, not read as it.
+        "average" if weighted.is_some() => ("total", None),
         "average" => ("average", Some("")),
         "rint" => ("round_to", Some(", 0")),
         "nancumsum" => ("running_total", Some("")),
@@ -1457,6 +1482,7 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         ("split_text", None) => "split_text([x], \"-\", 1)".to_string(),
         ("days_between", None) => "days_between([start], [end])".to_string(),
         ("days_after", None) => "days_after([date], 30)".to_string(),
+        ("total", None) => weighted.unwrap_or_else(|| "total([x])".to_string()),
         ("when", None) => paired.unwrap_or_else(|| "when([x] > 10, \"big\", otherwise \"small\")".to_string()),
         ("is missing" | "is not missing", None) => format!("{first} {word}"),
         (word, None) => format!("{word}([x])"),
@@ -1472,7 +1498,7 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         arg.walk(&mut |e| {
             if let Expr::Call { name, args, .. } = e {
                 if vocabulary::lookup(name).is_none() {
-                    if let Some((_, inner)) = host_word(name, args) {
+                    if let Some((_, inner)) = host_word(name, args, kind) {
                         example = example.replace(&written(e), &inner);
                     }
                 }
@@ -1480,6 +1506,55 @@ fn host_word(name: &str, args: &[Expr]) -> Option<(&'static str, String)> {
         });
     }
     Some((word, example))
+}
+
+/// **A date with several counts of days put on or taken off, one after the
+/// other** (round 20's finding 9): `[d] - [revenue] - [cost]` was told the
+/// first subtraction alone, and pasted, was refused again for the rest. The
+/// whole chain is one `days_after`, its counts summed in the reader's order,
+/// under a caret on all of it. `None` where it is not such a chain, or only
+/// one step of one, which the date arm tells as it always has.
+fn date_chain(expr: &Expr, schema: &Schema) -> Option<String> {
+    let mut steps = Vec::new();
+    let mut at = expr;
+    while let Expr::Arithmetic { op: op @ (Arith::Add | Arith::Subtract), left, right, .. } = at {
+        steps.push((*op, right.as_ref()));
+        at = left;
+    }
+    if steps.len() < 2 {
+        return None;
+    }
+    let kind = type_of(at, schema).ok()?;
+    if !matches!(kind, Type::Date | Type::Timestamp) {
+        return None;
+    }
+    steps.reverse();
+    let mut counts = String::new();
+    for (i, (op, count)) in steps.iter().enumerate() {
+        if !type_of(count, schema).ok()?.agrees_with(Type::Number) {
+            return None;
+        }
+        let part = match count {
+            Expr::Arithmetic { op: Arith::Add | Arith::Subtract, .. } => format!("({})", written(count)),
+            _ => written(count),
+        };
+        counts.push_str(&match (i, op) {
+            (0, Arith::Add) => written(count),
+            (0, _) => match count.written_number() {
+                Some(n) => format!("{}", -n),
+                None => format!("0 - {part}"),
+            },
+            (_, Arith::Add) => format!(" + {part}"),
+            _ => format!(" - {part}"),
+        });
+    }
+    let (date, what) = if kind == Type::Timestamp {
+        (format!("to_date({})", written(at)), "this is a date and a time, which holds none")
+    } else {
+        (written(at), "this is a date, which holds none")
+    };
+    let way = if steps.iter().all(|(op, _)| *op == Arith::Subtract) { "before" } else { "on" };
+    Some(format!("{what}. The date so many days {way}: `days_after({date}, {counts})`"))
 }
 
 /// The word that writes a hole of a kind. A truth has no such word, and a
@@ -3777,6 +3852,9 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
 
         Expr::Arithmetic { left, right, op, span } => {
             operator_handed_missing(&op.to_string(), expr, &[left, right], Some(Type::Number), schema)?;
+            if let Some(days) = date_chain(expr, schema) {
+                return Err(Diagnostic::illegal(format!("`{op}` works on numbers, and {days}"), *span));
+            }
             let l = check_expr(left, schema)?;
             let r = check_expr(right, schema)?;
             // **A date take a date, and a date and a number of days, have
@@ -4430,12 +4508,23 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // arriving from R, pandas, polars or SQL writes the name their
                 // hands know, and the nearest spelling of god's own was rarely
                 // it: `mean` was offered nothing, and `paste` was offered `last`.
-                if let Some((word, example)) = host_word(name, args) {
+                if let Some((word, example)) = host_word(name, args, &|e| type_of(e, schema).ok()) {
                     // numpy's deviation is the population's, where R's `sd`,
                     // pandas' `.std()` and god's word take the sample's
                     // (round 19's question 21), so the example answers a
-                    // little more than numpy did, and says so.
-                    let population = matches!(name.as_str(), "np.std" | "np.nanstd" | "numpy.std" | "numpy.nanstd");
+                    // little more than numpy did, and says so. **Inside
+                    // another library's name too** (round 20's finding 3):
+                    // `np.round(np.std(…), 1)` is told the inner word at once,
+                    // and the note was lost with the outer name.
+                    let numpy_std = |n: &str| matches!(n, "np.std" | "np.nanstd" | "numpy.std" | "numpy.nanstd");
+                    let mut population = numpy_std(name);
+                    for arg in args {
+                        arg.walk(&mut |e| {
+                            if let Expr::Call { name, .. } = e {
+                                population |= numpy_std(name);
+                            }
+                        });
+                    }
                     let note = if population {
                         ". It is the sample deviation, as R's `sd` and pandas' `.std()` are; numpy's is the population's, a little smaller"
                     } else {

@@ -103,8 +103,8 @@ sales >> keep((col.revenue > 150) & (col.cost < 100))
 sales >> keep(~(col.product == "Widget"))
 ```
 
-Asking whether a value is one of several is a method, since Python's `in` cannot
-be reached either.
+Asking whether a value is one of several is a method, since Python makes the
+answer of `in` one yes or no, as it does for `not`.
 
 ```{python}
 sales >> keep(col.region.is_in(["West", "East"]))

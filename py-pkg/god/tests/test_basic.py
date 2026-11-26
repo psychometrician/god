@@ -639,7 +639,7 @@ else:
     check_error("Python's int of a column is told round_below", lambda: int(god.col.n), "`round_below(col.n)`")
     check_error("a length of time beside a date is told days_after",
                 lambda: god.to_date(god.col.a) + pd.Timedelta(days=30), "`days_after(..., 30)`")
-    check_error("and taken away, the days before", lambda: god.col.d - pd.Timedelta(days=7), "`days_after(col.d, -7)`")
+    check_error("and taken away, the days before", lambda: god.col.d - pd.Timedelta(days=7), "`days_after(to_date(col.d), -7)`")
     check("take counts with numpy's whole numbers", len(god.collect(words >> god.take(np.int64(2)))), 2)
     check_error("np.round of np.mean is told in the grammar's words at once",
                 lambda: god.collect(words >> god.summarize(m=np.round(np.mean(god.col.n), 2))),
@@ -648,6 +648,34 @@ else:
                 lambda: god.collect(words >> god.summarize(m=np.std(god.col.n))), "numpy's is the population's")
     check("numpy's threshold beside a column still answers",
           len(god.collect(words >> god.keep(god.col.n > words.n.mean()))), 1)
+
+    # Round 20: numpy handed a list of columns answers again, as on 0.2.3, and
+    # an example keeps what numpy was told by name: the weights, the rows, the
+    # default and the note.
+    across = god.collect(words >> god.add(s=np.sum([god.col.n, god.col.n], axis=0), m=np.mean([god.col.n, god.col.n * 3], axis=0),
+                                          d=np.dot([1, 2], [god.col.n, god.col.n])) >> god.pick(god.col.s, god.col.m, god.col.d))
+    by_hand = god.collect(words >> god.add(s=god.col.n + god.col.n, m=(god.col.n + god.col.n * 3) / 2,
+                                           d=1 * god.col.n + 2 * god.col.n) >> god.pick(god.col.s, god.col.m, god.col.d))
+    check("numpy's sum, mean and dot of several columns answer as the operators", across.equals(by_hand), True)
+    check("and numpy's stack of them is numpy's own", str(np.stack([god.col.n, god.col.t]).sum(axis=0)), "([n] + [t])")
+    check_error("pd.isna still asks for an array and is told is_missing",
+                lambda: god.collect(holes >> god.add(m=pd.isna(god.col.cost))), "`col.cost.is_missing()`")
+    check_error("np.average with weights is told the weighted total",
+                lambda: god.collect(words >> god.summarize(m=np.average(god.col.n, weights=god.col.n))),
+                "`total([n] * [n]) / total(when([n] is not missing, [n]))`")
+    weighted = god.collect(words >> god.summarize(m=god.total(god.col.n * god.col.n) / god.total(god.when(~god.col.n.is_missing(), god.col.n))))
+    check("and pasted, it answers numpy's own", round(float(weighted.m[0]), 9), round(float(np.average(words.n, weights=words.n)), 9))
+    check_error("np.mean's where is the rows asked for",
+                lambda: god.collect(words >> god.summarize(m=np.mean(god.col.n, where=god.col.n > 2))), "`average(when([n] > 2, [n]))`")
+    check_error("np.std inside np.round keeps the note",
+                lambda: god.collect(words >> god.summarize(m=np.round(np.std(god.col.n), 1))), "numpy's is the population's")
+    check_error("np.select of numbers with no default is numpy's 0",
+                lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9, god.col.n > 2], [3, 2]))),
+                "`when([n] > 9, 3, [n] > 2, 2, otherwise 0)`")
+    check_error("Python's in on a list is told is_in, with the column",
+                lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"])), "`col.t.is_in([...])`")
+    check_error("numpy's length of time is told days_after, not int()",
+                lambda: god.col.d + np.timedelta64(30, "D"), "`days_after(to_date(col.d), 30)`")
 
 check_error("add_rows to a misspelled table suggests the one it meant",
             lambda: god.run("sales then add_rows salse"), "Did you mean `sales`?")

@@ -161,9 +161,10 @@ What is left is not vocabulary but syntax, and all of it is Python's own. This
 book states it here rather than letting you find it in an error message.
 Comparisons joined by `&` need parentheses, because `&` binds more tightly than
 `==`. Negation is `~`, because Python cannot redefine `not`. Asking whether a
-value is one of several is `col.region.is_in([...])`, and asking whether one is
-missing is `col.cost.is_missing()`, because Python's `in` cannot be reached by an
-object at all.
+value is one of several is `col.region.is_in([...])`, because Python makes the
+answer of `in` one yes or no, and a column has one on every row. Asking whether
+one is missing is `col.cost.is_missing()`, because Python's `is` cannot be
+reached by an object at all.
 
 ## A sentence with no host
 
