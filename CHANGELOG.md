@@ -40,13 +40,38 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   compares numbers at twelve significant digits, since DuckDB's and Spark's
   `log2(100)` differ in the seventeenth.
 
+### What the twenty-first test round found
+
+- **Python's `not in` is told `~` with `is_in`.** `col.region not in ["West",
+  "East"]` is shown `~col.region.is_in([...])`, and `"West" not in
+  col.region` `~col.region.is_in([...])` or `~col.region.contains(...)`,
+  where both were shown the example for `in`, which keeps the rows the reader
+  meant to leave out. `is_in`'s help page says so.
+- **`Expr`'s line for Python's `round`** says `round_to` takes a half away
+  from nought, where Python's takes it to the even neighbour.
+- **Python's `is None` of a column is refused, and told `is_missing`**
+  (round 20's finding 7). Python answers `is` itself, once for the whole
+  column, so `keep(col.cost is None)` was `keep(no)` and kept no rows without
+  a word. In `keep`, in `when`, and as a value in `add`, `summarize` and
+  `fill_missing`, a truth an `is` or `is not` made is refused with
+  `col.cost.is_missing()` or `~col.cost.is_missing()` in the reader's own
+  spelling, and `col.flag is True` with `col.flag == True`. A truth written
+  out, `keep(True)` or `when(False, …)`, answers as before. The book's two
+  pages on Python's `is` and `is_missing`'s help line say so.
+- **A count beside a date and a time says it counts days** (round 20's
+  question 17). `[at] + 3600` is still shown `days_after(to_date([at]),
+  3600)`, and the message now says the time of day is dropped and that
+  `days_after` counts days, where R counts seconds beside a date and a time.
+  Two dates and times are counted between in calendar days, with the time of
+  day dropped, and the message says that too.
+
 ### What the twentieth test round found
 
 - **numpy handed a list of columns answers again.** `np.sum([col.revenue,
   col.cost], axis=0)`, `np.mean`, `np.prod`, `np.dot`, `np.add.reduce`,
   `np.stack` and `np.average` of a list with its weights are worked out with
-  the columns' own operators, as on 0.2.3, where the hook for pandas' `isna`
-  refused them.
+  the columns' own operators, as on 0.2.3, where the hooks for pandas' `isna`
+  and for numpy's functions refused them.
 - **An example keeps what the reader told numpy by name.**
   `np.average(col.revenue, weights=col.cost)` is shown `total([revenue] *
   [cost]) / total(when([revenue] is not missing, [cost]))`, where it was shown
@@ -100,9 +125,9 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   way. `pd.to_datetime` and `pd.to_numeric` are told `to_date` and
   `to_number`, where they were told about `len`.
 - **More of a Python reader's own spellings are told god's words:** `col.d +
-  pd.Timedelta(days=30)` is told `days_after(col.d, 30)`, `int(col.cost)`
-  `round_below`, `col.cost[0]` `take` and `first`, and `2 ** col.cost` the
-  rule for a power. `np.average`, `np.rint`,
+  pd.Timedelta(days=30)` is told `days_after(to_date(col.d), 30)`,
+  `int(col.cost)` `round_below`, `col.cost[0]` `take` and `first`, and `2 **
+  col.cost` the rule for a power. `np.average`, `np.rint`,
   `np.nancumsum` and `np.isnan` are told `average`, `round_to`,
   `running_total` and `is missing`, and `np.std` says that numpy's deviation is
   the population's.

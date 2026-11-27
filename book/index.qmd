@@ -163,8 +163,8 @@ Comparisons joined by `&` need parentheses, because `&` binds more tightly than
 `==`. Negation is `~`, because Python cannot redefine `not`. Asking whether a
 value is one of several is `col.region.is_in([...])`, because Python makes the
 answer of `in` one yes or no, and a column has one on every row. Asking whether
-one is missing is `col.cost.is_missing()`, because Python's `is` cannot be
-reached by an object at all.
+one is missing is `col.cost.is_missing()`, because Python answers `is` itself,
+once for the whole column, and god refuses `col.cost is None` with this word.
 
 ## A sentence with no host
 

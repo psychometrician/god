@@ -101,13 +101,19 @@ class Expr:
         # **`col.region in ["West", "East"]` asks each value `==` the column
         # and then this** (round 20's finding 6), so it was told `&` and `|`,
         # which lead nowhere near the word the reader wanted.
-        if _python_asking_in():
+        #
+        # **`not in` is told its `~`** (round 21's finding 1): it is the same
+        # instruction, and was told the example for `in`, which pasted keeps
+        # exactly the rows the reader asked to leave out.
+        asked = _python_asking_in()
+        if asked:
             subject, where = Expr("", column=self._subject)._spelled("the column")
             if self._subject is None:
-                subject, where = "(...)", ", with what `in` asked about where the dots are"
+                subject, where = "(...)", f", with what `{asked}` asked about where the dots are"
+            invert = "~" if asked == "not in" else ""
             raise GodError(
-                "Python's `in` asks each value whether it is the column, and wants one yes or no, "
-                f"where a column has one on every row. Ask it of each row: `{subject}.is_in([...])`{where}"
+                f"Python's `{asked}` asks each value whether it is the column, and wants one yes or no, "
+                f"where a column has one on every row. Ask it of each row: `{invert}{subject}.is_in([...])`{where}"
             )
         raise GodError(
             "this is a column expression, not a yes or no. Combine conditions "
@@ -227,7 +233,8 @@ class Expr:
 
     def __round__(self, places=None):
         """What Python's `round` is told: god's word is `round_to`, which
-        takes a half the other way."""
+        takes a half away from nought, where Python's takes it to the even
+        neighbour."""
         # Not taken as `round_to`: Python's `round` takes a half to the even
         # neighbour, so reading it as god's word would answer 3 where the
         # reader's own `round(2.5)` answers 2. Without this, the reader met
@@ -394,14 +401,17 @@ class Expr:
         )
 
     def __contains__(self, value):
-        """What Python's `in` is told, with the column on its right."""
+        """What Python's `in` and `not in` are told, with the column on its
+        right."""
         # Without this, Python's `in` would look for `__iter__` and be told
-        # about `sum`.
+        # about `sum`. `not in` is told its `~`, as `__bool__` tells it.
+        asked = _python_asking_in() or "in"
+        invert = "~" if asked == "not in" else ""
         subject, where = self._spelled("the column")
         raise GodError(
-            "Python's `in` asks one yes or no of the whole column, and a column has one on "
-            f"every row. Ask it of each row: `{subject}.is_in([...])` for one of several values, "
-            f"or `{subject}.contains(...)` for a piece of text{where}"
+            f"Python's `{asked}` asks one yes or no of the whole column, and a column has one on "
+            f"every row. Ask it of each row: `{invert}{subject}.is_in([...])` for one of several values, "
+            f"or `{invert}{subject}.contains(...)` for a piece of text{where}"
         )
 
     def __len__(self):
@@ -477,10 +487,11 @@ class Expr:
 
         Python's `in` cannot be read as this: it wants one yes or no, and a
         column has one on every row. `col.region in [...]` and `"West" in
-        col.region` are each refused with this word, and `col.region in {...}`
-        is Python's own error, since a set cannot hold a column. A method is
-        the only route, and `{ }` around the values is a set literal in Python
-        as well as in the grammar, so the two lines look alike.
+        col.region` are each refused with this word, `not in` with
+        `~col.region.is_in([...])`, and `col.region in {...}` is Python's own
+        error, since a set cannot hold a column. A method is the only route,
+        and `{ }` around the values is a set literal in Python as well as in
+        the grammar, so the two lines look alike.
 
         **A set is sorted before it is written, and it has to be.** Python
         randomizes string hashing per process, so iterating the same set literal
@@ -498,7 +509,9 @@ class Expr:
         )
 
     def is_missing(self):
-        """`[cost] is missing`, and `~col.cost.is_missing()` for the other way."""
+        """`[cost] is missing`, and `~col.cost.is_missing()` for the other way.
+        `col.cost is None` is refused with this word, since Python answers `is`
+        itself, once for the whole column."""
         return Expr(
             f"({self._text} is missing)",
             negation=f"({self._text} is not missing)",
@@ -555,13 +568,139 @@ _PANDAS_WORDS = {
 
 
 def _python_asking_in():
-    """Whether Python's `in` is what asked a condition for its yes or no: the
-    reader's own line is two frames up, since a list's `in` is not Python."""
+    """Which of Python's `in` and `not in` asked for a yes or no, or None where
+    neither did. The reader's own line is two frames up, from `__bool__` and
+    `__contains__` alike, since a list's `in` is not Python."""
+    # `in` and `not in` are one instruction, told apart by its argument, 0 or
+    # 1, in the byte after it: so on every Python from 3.9 to 3.14.
     import opcode
 
     frame = sys._getframe(2)
-    code = frame.f_code.co_code
-    return 0 <= frame.f_lasti < len(code) and code[frame.f_lasti] == opcode.opmap.get("CONTAINS_OP")
+    code, at = frame.f_code.co_code, frame.f_lasti
+    if not (0 <= at < len(code) - 1) or code[at] != opcode.opmap.get("CONTAINS_OP"):
+        return None
+    return "not in" if code[at + 1] & 1 else "in"
+
+
+def _refuse_python_is(truth, seat: str) -> None:
+    """**A truth Python's `is` made of a column is refused** (round 20's
+    finding 7). `is` and `is not` cannot be hooked: Python answers them of the
+    column object itself, once, and god is handed a plain `True` or `False`,
+    which is a sentence. So `keep(col.cost is None)` kept no rows without a
+    word, and a linter turns `col.cost == None`, which god reads, into it.
+
+    The reader's own statement is read, as `_python_asking_in` reads `in`: its
+    instructions back from the call it is making to where the statement began.
+    It is the first frame outside god, since each verb is called through its
+    door. A truth written out, `keep(True)`, has no `is` behind it and is a
+    sentence still, as R's `keep(TRUE)` is."""
+    if not isinstance(truth, bool):
+        return
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "god":
+        frame = frame.f_back
+    if frame is None:
+        return
+    asked = _python_asked_is(frame)
+    if asked is None:
+        return
+    word, example, where = asked
+    raise GodError(
+        f"Python answers `{word}` itself, of the column as a whole, so `{seat}` was handed one "
+        f"`{truth}` for the whole table. Ask it of each row: `{example}`{where}"
+    )
+
+
+# The values a reader compares with `is` that god reads as a hole: `None`, and
+# numpy's, math's and pandas' own, by the names they are spelled with.
+_HOLES = ("nan", "NaN", "NA", "NaT")
+
+
+def _python_asked_is(frame):
+    """The word, the example and what follows it, where an `is` or `is not` in
+    the reader's statement came before the call `frame` is making; None where
+    none did, or where the statement cannot be read."""
+    import dis
+
+    try:
+        before = [i for i in dis.get_instructions(frame.f_code) if i.offset < frame.f_lasti]
+    except Exception:
+        return None
+    for k in range(len(before) - 1, -1, -1):
+        step = before[k]
+        if step.opname == "IS_OP":
+            return _is_example(before[:k], bool(step.arg), frame)
+        # Where the statement began: a value stored, dropped or returned, or a
+        # place a jump lands, which is also where an `if` or a conditional
+        # value of the reader's own asked its `is`.
+        if step.opname.startswith(("STORE_", "POP_", "RETURN_", "JUMP", "DELETE_", "RESUME")) or getattr(step, "is_jump_target", False):
+            return None
+    return None
+
+
+def _is_example(before, negated: bool, frame):
+    word = "is not" if negated else "is"
+    right, at = _is_operand(before, len(before), frame)
+    left, _ = _is_operand(before, at, frame) if right is not None else (None, at)
+    if left == ("hole",):
+        left, right = right, left
+    subject = left[1] if left is not None and left[0] == "column" else None
+    if right == ("hole",):
+        invert = "~" if negated else ""
+        if subject is None:
+            return word, f"{invert}(...).is_missing()", f", with what `{word}` asked about where the dots are"
+        return word, f"{invert}{subject}.is_missing()", ""
+    equal = "!=" if negated else "=="
+    if subject is not None and right is not None and right[0] == "value":
+        return word, f"{subject} {equal} {right[1]}", ""
+    return word, f"{subject or '(...)'} {equal} ...", f", with what `{word}` compared where the dots are"
+
+
+def _is_operand(before, end: int, frame):
+    """What the instructions ending at `end` loaded, and where they began:
+    ("hole",), ("column", spelling) or ("value", spelling), or None."""
+    def named(k):
+        step = before[k]
+        if not step.opname.startswith("LOAD_") or not isinstance(step.argval, str):
+            return None
+        return frame.f_locals.get(step.argval, frame.f_globals.get(step.argval, frame.f_builtins.get(step.argval)))
+
+    def columns(k):
+        """The spelling of god's `col` loaded at `k`, or None."""
+        if k < 0:
+            return None
+        step = before[k]
+        if step.opname.startswith("LOAD_") and step.opname != "LOAD_ATTR" and named(k) is col:
+            return step.argval
+        if step.opname == "LOAD_ATTR" and step.argval == "col" and k >= 1:
+            outer = named(k - 1)
+            if outer is not None and getattr(outer, "col", None) is col:
+                return f"{before[k - 1].argval}.col"
+        return None
+
+    k = end - 1
+    if k < 0:
+        return None, end
+    step = before[k]
+    if step.opname == "LOAD_CONST" and step.argval is None:
+        return ("hole",), k
+    if step.opname == "LOAD_ATTR" and step.argval in _HOLES and k >= 1 and before[k - 1].opname.startswith("LOAD_"):
+        return ("hole",), k - 1
+    if step.opname == "LOAD_ATTR" and isinstance(step.argval, str):
+        spelled = columns(k - 1)
+        if spelled is not None:
+            return ("column", f"{spelled}.{step.argval}"), k - 1 if "." not in spelled else k - 2
+    if (step.opname == "BINARY_SUBSCR" or (step.opname == "BINARY_OP" and step.argrepr == "[]")) and k >= 2:
+        key = before[k - 1]
+        spelled = columns(k - 2)
+        if key.opname == "LOAD_CONST" and isinstance(key.argval, str) and spelled is not None:
+            return ("column", f'{spelled}["{key.argval}"]'), k - 2 if "." not in spelled else k - 3
+    if step.opname in ("LOAD_CONST", "LOAD_SMALL_INT") and isinstance(step.argval, (bool, int, float, str)):
+        value = step.argval
+        if isinstance(value, str):
+            return ("value", f'"{value}"' if '"' not in value and "\\" not in value else repr(value)), k
+        return ("value", repr(value)), k
+    return None, end
 
 
 def _pandas_asking():

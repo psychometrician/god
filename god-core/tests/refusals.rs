@@ -1168,3 +1168,40 @@ fn round_twenty_examples_keep_what_the_reader_wrote() {
     // One step on a date is told as it was.
     assert!(told("sales then add [x] as [ordered_on] - [revenue]").message.ends_with("`days_after([ordered_on], 0 - [revenue])`"));
 }
+
+/// Round 20's question 17: a count beside a date and a time is days, and the
+/// time of day is dropped, where R counts seconds there. The message says so
+/// after its example, for one step and for a chain; two dates and times are
+/// counted between in calendar days. A plain date's message is as it was.
+#[test]
+fn a_count_beside_a_date_and_a_time_says_it_counts_days() {
+    let schema = Schema::new([
+        ("revenue", Type::Number),
+        ("cost", Type::Number),
+        ("ordered_on", Type::Date),
+        ("at", Type::Timestamp),
+        ("shipped", Type::Timestamp),
+    ]);
+    let told = |sentence: &str| match compile(sentence, &schema, "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d.message,
+    };
+    let seconds = "`days_after` counts days, where R counts seconds beside a date and a time";
+    for (sentence, example) in [
+        ("sales then add [x] as [at] + 3600", "with the time of day dropped: `days_after(to_date([at]), 3600)`. "),
+        ("sales then add [x] as 30 + [at]", "with the time of day dropped: `days_after(to_date([at]), 30)`. "),
+        ("sales then add [x] as [at] - 30", "with the time of day dropped: `days_after(to_date([at]), -30)`. "),
+        ("sales then add [x] as [at] - [revenue] - [cost]", "with the time of day dropped: `days_after(to_date([at]), 0 - [revenue] - [cost])`. "),
+    ] {
+        let m = told(sentence);
+        assert!(m.contains(example) && m.ends_with(seconds), "{sentence}\n  {m}");
+    }
+    for sentence in ["sales then add [x] as [shipped] - [at]", "sales then add [x] as [at] - [ordered_on]"] {
+        let m = told(sentence);
+        assert!(m.contains("The calendar days from one to the other, with the time of day dropped: `days_between("), "{sentence}\n  {m}");
+    }
+    for sentence in ["sales then add [x] as [ordered_on] + 30", "sales then add [x] as [ordered_on] - [revenue] - [cost]", "sales then add [x] as [ordered_on] - [ordered_on]"] {
+        let m = told(sentence);
+        assert!(!m.contains("time of day") && !m.contains("seconds"), "{sentence}\n  {m}");
+    }
+}

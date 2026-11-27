@@ -674,6 +674,18 @@ else:
                 "`when([n] > 9, 3, [n] > 2, 2, otherwise 0)`")
     check_error("Python's in on a list is told is_in, with the column",
                 lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"])), "`col.t.is_in([...])`")
+    # Round 21: `not in` is the same instruction as `in`, and was told the
+    # example for `in`, which pasted keeps the rows the reader left out.
+    check_error("Python's not in on a list is told ~is_in",
+                lambda: god.collect(words >> god.keep(god.col.t not in ["a", "b"])),
+                "Python's `not in` asks each value whether it is the column, and wants one yes or no, "
+                "where a column has one on every row. Ask it of each row: `~col.t.is_in([...])`")
+    check_error("Python's not in of a calculation is told ~(...)",
+                lambda: god.keep((god.col.n + 1) not in [2]),
+                "`~(...).is_in([...])`, with what `not in` asked about where the dots are")
+    check_error("a text not in a column is told ~is_in and ~contains",
+                lambda: "West" not in god.col.t,
+                "`~col.t.is_in([...])` for one of several values, or `~col.t.contains(...)`")
     check_error("numpy's length of time is told days_after, not int()",
                 lambda: god.col.d + np.timedelta64(30, "D"), "`days_after(to_date(col.d), 30)`")
 
@@ -689,6 +701,31 @@ check("a verb that refuses inside a helper carries one of god's frames, its own"
       [f.name for f in inside], ["rename"])
 check("a written truth is a question to when, as R's FALSE is",
       god.when(False, god.col.revenue, otherwise=god.col.revenue)._text, "when(no, [revenue], otherwise [revenue])")
+# Round 20's finding 7: a truth Python's `is` made of a column was kept as a
+# sentence, `keep(no)`, without a word. It is refused in each seat, its
+# example in the reader's own spelling; a truth written out answers still.
+check_error("Python's is None in keep is told is_missing, not kept as no",
+            lambda: god.collect(sales >> god.keep(god.col.cost is None)),
+            "Python answers `is` itself, of the column as a whole, so `keep` was handed one `False` "
+            "for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+check_error("is not None as when's question is told ~is_missing",
+            lambda: god.when(god.col.cost is not None, god.col.cost, otherwise=0),
+            "so `when` was handed one `True` for the whole table. Ask it of each row: `~god.col.cost.is_missing()`")
+check_error("is None as add's value is told is_missing",
+            lambda: god.add(gone=god.col.cost is None),
+            "so `add` was handed one `False` for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+check_error("is True, as a linter writes == True, is told ==",
+            lambda: god.keep(god.col.region is True),
+            "Ask it of each row: `god.col.region == True`")
+check_error("is None of a calculation is told (...)",
+            lambda: god.keep((god.col.cost + 1) is None),
+            "`(...).is_missing()`, with what `is` asked about where the dots are")
+check("a truth written out answers still, in keep and add",
+      [len(god.collect(sales >> god.keep(True))), len(god.collect(sales >> god.keep(False))),
+       list(god.collect(sales >> god.add(always=True))["always"].unique())],
+      [len(sales), 0, [True]])
+check("is_missing, pasted where the refusal points, answers",
+      len(god.collect(sales >> god.keep(god.col.cost.is_missing()))), int(sales["cost"].isna().sum()))
 check_error("a set holding a column is refused, each row asked apart",
             lambda: god.collect(sales >> god.keep(god.col.revenue.is_in([god.col.region, 100]))),
             "a set holds values written out, and `[region]` is read from the table")

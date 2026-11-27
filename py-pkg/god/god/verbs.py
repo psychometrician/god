@@ -24,6 +24,7 @@ import numbers
 import os
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
+from .columns import _refuse_python_is
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -319,7 +320,9 @@ def keep(condition):
     """
     # **A written truth is a condition, as R's `keep(TRUE)` is** (round 13):
     # `keep where yes` is a sentence, and refused here it answered in R alone.
+    # One Python's `is` made of a column is not (round 20's finding 7).
     if isinstance(condition, bool):
+        _refuse_python_is(condition, "keep")
         return _Verb("keep", lambda: f"keep where {_value(condition)}")
     if not isinstance(condition, Expr):
         raise GodError(
@@ -1559,6 +1562,10 @@ def when(*pairs, otherwise=None):
         )
 
     written = []
+    # A truth Python's `is` made of a column, as a question or an answer, is
+    # refused (round 20's finding 7); one written out is a sentence.
+    for truth in (*pairs, otherwise):
+        _refuse_python_is(truth, "when")
     for i in range(0, len(pairs), 2):
         test, value = pairs[i], pairs[i + 1]
         # **A truth written out is a question too** (round 16), `yes` or `no`,
@@ -2418,6 +2425,7 @@ def _assignments(values: dict, verb: str) -> str:
         raise GodError(f"`{verb}` needs at least one column")
     parts = []
     for name, value in values.items():
+        _refuse_python_is(value, verb)
         written = value._text if isinstance(value, Expr) else _value(value)
         parts.append(f"[{piece(name)}] as {written}")
     return ", ".join(parts)

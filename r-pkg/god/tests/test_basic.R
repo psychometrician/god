@@ -1331,6 +1331,12 @@ check_error("a date take a date is told days_between", collect(words |> add(da =
             "The days from one to the other: `days_between([da], [db])`")
 check_error("a start counted from 0 is shown the reader's own call from 1", collect(words |> add(c = characters_from(t, 0, 3))),
             "`characters_from([t], 1, 3)`")
+# Round 20's question 17: R counts seconds beside a date and a time, and
+# `days_after` counts days, so the message says both and that the time of day
+# is dropped.
+stamped <- data.frame(at = as.POSIXct(c("2026-01-01 10:00:00", "2026-01-02 23:30:00"), tz = "UTC"))
+check_error("a number beside a date and a time says it is days, not R's seconds", collect(stamped |> add(x = at + 3600)),
+            "The date so many days on, with the time of day dropped: `days_after(to_date([at]), 3600)`. `days_after` counts days, where R counts seconds beside a date and a time")
 # What the nineteenth test round found: dplyr's case_when, with its formulas,
 # reaches the when shape; a name inside another is told in the grammar's words
 # at once; and a date less a sum keeps the sum's parentheses.

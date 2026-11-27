@@ -1508,6 +1508,19 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
     Some((word, example))
 }
 
+/// **What a count beside a date and a time is, said** (round 20's question
+/// 17): `days_after` counts days and reads the date alone, where R's own
+/// arithmetic on a date and a time counts seconds. So R's `at + 3600`, an hour
+/// on, was told the date 3600 days on without a word about either. Said after
+/// the example, so the example stays the first thing quoted.
+fn on_a_time(kind: Type) -> (&'static str, &'static str) {
+    if kind == Type::Timestamp {
+        (", with the time of day dropped", ". `days_after` counts days, where R counts seconds beside a date and a time")
+    } else {
+        ("", "")
+    }
+}
+
 /// **A date with several counts of days put on or taken off, one after the
 /// other** (round 20's finding 9): `[d] - [revenue] - [cost]` was told the
 /// first subtraction alone, and pasted, was refused again for the rest. The
@@ -1554,7 +1567,8 @@ fn date_chain(expr: &Expr, schema: &Schema) -> Option<String> {
         (written(at), "this is a date, which holds none")
     };
     let way = if steps.iter().all(|(op, _)| *op == Arith::Subtract) { "before" } else { "on" };
-    Some(format!("{what}. The date so many days {way}: `days_after({date}, {counts})`"))
+    let (dropped, seconds) = on_a_time(kind);
+    Some(format!("{what}. The date so many days {way}{dropped}: `days_after({date}, {counts})`{seconds}"))
 }
 
 /// The word that writes a hole of a kind. A truth has no such word, and a
@@ -3882,11 +3896,23 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 Expr::Arithmetic { op: Arith::Add | Arith::Subtract, .. } => format!("0 - ({})", written(e)),
                 _ => format!("0 - {}", written(e)),
             };
+            // Two dates counted between, one of them a date and a time, are
+            // calendar days, as `to_date` makes them (round 20's question 17).
+            let calendar = if l == Type::Timestamp || r == Type::Timestamp { ("calendar days", ", with the time of day dropped") } else { ("days", "") };
             let days = match (op, date(l), date(r)) {
-                (Arith::Subtract, true, true) => Some(format!("these are two dates, which hold none. The days from one to the other: `days_between({b}, {a})`")),
-                (Arith::Add, true, false) if r.agrees_with(Type::Number) => Some(format!("{}. The date so many days on: `days_after({a}, {})`", what(l), written(right))),
-                (Arith::Add, false, true) if l.agrees_with(Type::Number) => Some(format!("{}. The date so many days on: `days_after({b}, {})`", what(r), written(left))),
-                (Arith::Subtract, true, false) if r.agrees_with(Type::Number) => Some(format!("{}. The date so many days before: `days_after({a}, {})`", what(l), match right.written_number() { Some(n) => format!("{}", -n), None => less(right) })),
+                (Arith::Subtract, true, true) => Some(format!("these are two dates, which hold none. The {} from one to the other{}: `days_between({b}, {a})`", calendar.0, calendar.1)),
+                (Arith::Add, true, false) if r.agrees_with(Type::Number) => {
+                    let (dropped, seconds) = on_a_time(l);
+                    Some(format!("{}. The date so many days on{dropped}: `days_after({a}, {})`{seconds}", what(l), written(right)))
+                }
+                (Arith::Add, false, true) if l.agrees_with(Type::Number) => {
+                    let (dropped, seconds) = on_a_time(r);
+                    Some(format!("{}. The date so many days on{dropped}: `days_after({b}, {})`{seconds}", what(r), written(left)))
+                }
+                (Arith::Subtract, true, false) if r.agrees_with(Type::Number) => {
+                    let (dropped, seconds) = on_a_time(l);
+                    Some(format!("{}. The date so many days before{dropped}: `days_after({a}, {})`{seconds}", what(l), match right.written_number() { Some(n) => format!("{}", -n), None => less(right) }))
+                }
                 _ => None,
             };
             if let Some(days) = days {

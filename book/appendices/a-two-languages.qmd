@@ -115,7 +115,9 @@ gets sorted before it is written, because Python's hashing changes between runs
 and the same pipeline has to read the same way every time.
 
 Asking whether a value is missing is a method of the same shape:
-`col.cost.is_missing()`, where R writes `is.na(cost)`.
+`col.cost.is_missing()`, where R writes `is.na(cost)`. Python answers its own
+`is` once, for the column as a whole, so `col.cost is None` is refused with
+this word.
 
 The third rule is a refusal rather than a spelling. Python's own `and`, `or`,
 `in` and `if` all ask a value to become one plain yes or no, and a column
