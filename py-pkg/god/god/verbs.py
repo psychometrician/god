@@ -328,6 +328,8 @@ def keep(condition):
         raise GodError(
             "`keep` takes a question about a row, like col.region == \"West\""
         )
+    # Nor one Python's `and` or `or` read past it (round 22's finding 2).
+    _refuse_python_is(condition, "keep")
     # A condition can name a table, which no other expression does:
     # `keep(matching(products, by="id"))` reads `products` without any verb
     # mentioning it, so the table travels with the verb the same way `join`'s
@@ -1563,7 +1565,8 @@ def when(*pairs, otherwise=None):
 
     written = []
     # A truth Python's `is` made of a column, as a question or an answer, is
-    # refused (round 20's finding 7); one written out is a sentence.
+    # refused (round 20's finding 7), and so is what its `and` or `or` handed
+    # on (round 22's finding 2); one written out is a sentence.
     for truth in (*pairs, otherwise):
         _refuse_python_is(truth, "when")
     for i in range(0, len(pairs), 2):

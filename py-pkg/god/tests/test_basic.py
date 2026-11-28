@@ -726,6 +726,39 @@ check("a truth written out answers still, in keep and add",
       [len(sales), 0, [True]])
 check("is_missing, pasted where the refusal points, answers",
       len(god.collect(sales >> god.keep(god.col.cost.is_missing()))), int(sales["cost"].isna().sum()))
+# Round 22: the truth was read only where a verb was handed it whole. Python
+# 3.14 writes `not … is` as `is` then `not`; `&`, `|` and god's functions
+# were handed the truth as a plain `no`; `and` and `or` handed on the other
+# side alone; and an `is` of no column, a setting of the reader's, was refused.
+check_error("not … is None is told ~is_missing on every Python",
+            lambda: god.keep(not god.col.cost is None),
+            "Python answers `is not` itself, of the column as a whole, so `keep` was handed one `True` "
+            "for the whole table. Ask it of each row: `~god.col.cost.is_missing()`")
+check_error("is None joined by & is told is_missing, named by the &",
+            lambda: god.keep((god.col.cost is None) & (god.col.revenue > 200)),
+            "so `&` was handed one `False` for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+check_error("is None inside a function is told is_missing, named by the function",
+            lambda: god.summarize(missing=god.total(god.to_number(god.col.cost is None))),
+            "so `to_number` was handed one `False` for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+check_error("is None joined by and is told is_missing and &",
+            lambda: god.keep(god.col.cost is None and god.col.revenue > 200),
+            "Python answers `is` itself, of the column as a whole, and `and` then reads one `False` for the "
+            "whole table. Ask it of each row, with `god.col.cost.is_missing()` where the `is` stands and `&` for `and`")
+check_error("is None joined by or, which hands on only its other side, is told |",
+            lambda: god.keep(god.col.cost is None or god.col.revenue > 400),
+            "with `god.col.cost.is_missing()` where the `is` stands and `|` for `or`")
+check_error("is None compared again is told the example for the is alone",
+            lambda: god.keep((god.col.cost is None) == False),  # noqa: E712
+            "and makes one `False` for the whole table. Ask it of each row, with `god.col.cost.is_missing()` "
+            "where the `is` stands")
+check_error("two truths in one call name the one the is made",
+            lambda: god.add(always=True, gone=god.col.cost is not None),
+            "so `add` was handed one `True` for the whole table. Ask it of each row: `~god.col.cost.is_missing()`")
+_limit = None
+check("an is of no column is the reader's own truth, and answers",
+      [list(god.collect(sales >> god.add(capped=_limit is not None))["capped"].unique()),
+       len(god.collect((sales if sales is not None else None) >> god.keep(True)))],
+      [[False], len(sales)])
 check_error("a set holding a column is refused, each row asked apart",
             lambda: god.collect(sales >> god.keep(god.col.revenue.is_in([god.col.region, 100]))),
             "a set holds values written out, and `[region]` is read from the table")

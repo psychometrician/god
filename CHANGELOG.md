@@ -40,6 +40,27 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   compares numbers at twelve significant digits, since DuckDB's and Spark's
   `log2(100)` differ in the seventeenth.
 
+### What the twenty-second test round found
+
+- **Python's `is None` is read wherever god is handed the truth it made**, not
+  only where a verb is handed it whole. `(col.cost is None) & (col.revenue >
+  200)` and `|` are told `col.cost.is_missing()` and named by the `&`, and
+  `total(to_number(col.cost is None))` by `to_number`, where each was handed
+  a plain `no` and kept other rows, or counted 0, without a word.
+  `col.cost is None and …` and `… or …` are told `is_missing` and `&` or `|`,
+  where `and` and `or` handed on the `no`, or only their other side.
+- **`not col.cost is None` is told `~col.cost.is_missing()` on Python 3.14**,
+  as on 3.10 to 3.13, where 3.14 was told the example for `is`, which keeps
+  the rows the reader meant to leave out. `(col.cost is None) == False` is
+  told the example for the `is` alone, where it stands.
+- **An `is` of no column answers again**: `add(capped=limit is not None)`,
+  with a setting of the reader's own, is one truth for every row, as on
+  0.2.3, and an `is` elsewhere in the statement, `table(sales, strict=sales
+  is not None) >> add(always=True)`, no longer refuses the truth written out.
+- **Two truths in one call name the one the `is` made**, and `col.cost is
+  nan`, with numpy's `nan` imported by name, is told `is_missing` as
+  `np.nan` is.
+
 ### What the twenty-first test round found
 
 - **Python's `not in` is told `~` with `is_in`.** `col.region not in ["West",
