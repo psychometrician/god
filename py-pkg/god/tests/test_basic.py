@@ -743,7 +743,8 @@ check_error("is None inside a function is told is_missing, named by the function
 check_error("is None joined by and is told is_missing and &",
             lambda: god.keep(god.col.cost is None and god.col.revenue > 200),
             "Python answers `is` itself, of the column as a whole, and `and` then reads one `False` for the "
-            "whole table. Ask it of each row, with `god.col.cost.is_missing()` where the `is` stands and `&` for `and`")
+            "whole table. Ask it of each row, with `god.col.cost.is_missing()` where the `is` stands and `&` for "
+            "`and`, each side in parentheses")
 check_error("is None joined by or, which hands on only its other side, is told |",
             lambda: god.keep(god.col.cost is None or god.col.revenue > 400),
             "with `god.col.cost.is_missing()` where the `is` stands and `|` for `or`")
@@ -759,6 +760,47 @@ check("an is of no column is the reader's own truth, and answers",
       [list(god.collect(sales >> god.add(capped=_limit is not None))["capped"].unique()),
        len(god.collect((sales if sales is not None else None) >> god.keep(True)))],
       [[False], len(sales)])
+# Round 23: an operand the binding could not read was taken for a column, so
+# a setting kept in a dict, read by `.get` or two attributes deep, or loaded
+# beside another name on 3.13 and 3.14, was refused; and an `or` handed to
+# the reader's own loader was read as the verb's.
+_opts, _cache = {"limit": 100}, {}
+_conf = type("_Conf", (), {})()
+_conf.db = type("_Db", (), {})()
+_conf.db.limit = 100
+_above = int((sales["revenue"] > 100).sum())
+check("a setting kept in a dict, by .get or two attributes deep, is the reader's own",
+      [len(god.collect(sales >> god.keep(_opts["limit"] is None or god.col.revenue > _opts["limit"]))),
+       len(god.collect(sales >> god.keep(_opts.get("limit") is None or god.col.revenue > 100))),
+       len(god.collect(sales >> god.keep(_conf.db.limit is None or god.col.revenue > _conf.db.limit))),
+       list(god.collect(sales >> god.add(capped=_opts["limit"] is not None))["capped"].unique())],
+      [_above, _above, _above, [True]])
+
+
+def _table(t, **options):
+    return t
+
+
+def _built(sales):
+    # 3.13 and 3.14 load `sales` and `sales` in one instruction here.
+    return _table(sales, strict=sales is not None) >> god.add(always=True)
+
+
+check("a name loaded beside another, in a function, is read for what it holds",
+      list(god.collect(_built(sales))["always"].unique()), [True])
+check("an or handed to the reader's own function is not the verb's",
+      len(god.collect(_table(sales, fresh=_cache.get("sales") is None or False) >> god.keep(god.col.revenue > 100))),
+      _above)
+_cost = god.col.cost
+check_error("a column kept in a name is still refused, by its name",
+            lambda: god.keep(_cost is None),
+            "so `keep` was handed one `False` for the whole table. Ask it of each row: `_cost.is_missing()`")
+check_error("a column of the reader's own table is still refused",
+            lambda: god.keep(sales.cost is None),
+            "Ask it of each row: `(...).is_missing()`, with what `is` asked about where the dots are")
+check_error("an is inside an and inside an or is read on every Python",
+            lambda: god.keep((god.col.cost is None and god.col.revenue > 1) or god.col.revenue > 400),
+            "and `and` then reads one `False` for the whole table")
 check_error("a set holding a column is refused, each row asked apart",
             lambda: god.collect(sales >> god.keep(god.col.revenue.is_in([god.col.region, 100]))),
             "a set holds values written out, and `[region]` is read from the table")

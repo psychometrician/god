@@ -617,10 +617,13 @@ def _refuse_python_is(value, seat: str | None = None) -> None:
         return
     word, example, where, road, made = asked
     if road in ("and", "or"):
+        # Each side in parentheses, since Python's `&` and `|` bind before
+        # `>`, where its `and` and `or` bind after (round 23's finding 4).
         raise GodError(
             f"Python answers `{word}` itself, of the column as a whole, and `{road}` then reads one "
             f"`{made}` for the whole table. Ask it of each row, with `{example}` where the `{word}` "
-            f"stands and `{'&' if road == 'and' else '|'}` for `{road}`{where.replace(', with ', ', and ', 1)}"
+            f"stands and `{'&' if road == 'and' else '|'}` for `{road}`, each side in parentheses"
+            f"{where.replace(', with ', ', and ', 1)}"
         )
     if isinstance(value, Expr):
         return
@@ -708,8 +711,10 @@ def _python_asked_is(frame, joined_only: bool = False):
 
 
 # Python's `and` and `or`: on 3.10 and 3.11 an instruction of their own, and
-# from 3.12 a copy of the left side, asked as a truth.
-_JUMPS = ("JUMP_IF_FALSE_OR_POP", "JUMP_IF_TRUE_OR_POP", "POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE")
+# from 3.12 a copy of the left side, asked as a truth. 3.11 spells its plain
+# jumps forward.
+_POP_JUMPS = ("POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE", "POP_JUMP_FORWARD_IF_FALSE", "POP_JUMP_FORWARD_IF_TRUE")
+_JUMPS = ("JUMP_IF_FALSE_OR_POP", "JUMP_IF_TRUE_OR_POP", *_POP_JUMPS)
 
 
 def _bool_jump(steps, n):
@@ -718,13 +723,18 @@ def _bool_jump(steps, n):
     name = steps[n].opname
     if name in ("JUMP_IF_FALSE_OR_POP", "JUMP_IF_TRUE_OR_POP"):
         return n - 1
-    if name not in ("POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE"):
+    if name not in _POP_JUMPS:
         return None
     m = n - 1
     if m >= 0 and steps[m].opname == "TO_BOOL":
         m -= 1
     if m >= 0 and steps[m].opname == "COPY" and steps[m].arg == 1:
         return m - 1
+    # 3.10 and 3.11 write `a and b or c` with a plain jump to `c`, which
+    # stands just after the `or`'s own.
+    t = next((i for i, step in enumerate(steps) if step.offset == steps[n].argval), None)
+    if t and steps[t - 1].opname in ("JUMP_IF_FALSE_OR_POP", "JUMP_IF_TRUE_OR_POP"):
+        return n - 1
     return None
 
 
@@ -743,6 +753,9 @@ def _is_before(steps, end):
             if not landing or any(_bool_jump(steps, n) is None for n in landing):
                 return None
         if step.opname in ("JUMP_IF_FALSE_OR_POP", "JUMP_IF_TRUE_OR_POP"):
+            k -= 1
+            continue
+        if step.opname in _POP_JUMPS and _bool_jump(steps, k) == k - 1:
             k -= 1
             continue
         if step.opname == "POP_TOP":
@@ -771,7 +784,10 @@ def _joins(steps, k, end):
         if steps[n].opname == "UNARY_NOT":
             negated = not negated
         n += 1
-    if n < end and steps[n].opname in ("JUMP_IF_FALSE_OR_POP", "JUMP_IF_TRUE_OR_POP"):
+    if n < end and (
+        steps[n].opname in ("JUMP_IF_FALSE_OR_POP", "JUMP_IF_TRUE_OR_POP")
+        or (steps[n].opname in _POP_JUMPS and _bool_jump(steps, n) == n - 1)
+    ):
         return negated, n, n
     if n + 1 < end and steps[n].opname == "COPY" and steps[n].arg == 1:
         m = n + 2 if steps[n + 1].opname == "TO_BOOL" else n + 1
@@ -784,27 +800,51 @@ def _is_road(steps, k, end):
     """Whether the truth the `is` at `k` made was turned over by `not` on its
     way to the call at `end`, and its road: "whole" where it is handed on as
     made, "and" or "or" where Python's own joined it to more, and "part" where
-    anything else worked it. Python 3.14 writes `not a is b` as `is` and then
-    `not`, where 3.10 to 3.13 write one `is not` (round 22's finding 1)."""
+    anything else worked it; None where it went to no argument of this call.
+    Python 3.14 writes `not a is b` as `is` and then `not`, where 3.10 to 3.13
+    write one `is not` (round 22's finding 1)."""
     negated, joins, n = _joins(steps, k, end)
-    if joins is not None:
-        # Joined, it reaches this call only where the `and` or `or` ends
-        # before it does.
-        if steps[joins].argval > steps[end].offset:
-            return negated, None
-        return negated, "and" if "FALSE" in steps[joins].opname else "or"
-    above = 0
-    while n < end:
-        pops, pushes = _stack_step(steps[n])
-        if pops is None or pops > above:
-            return negated, "part"
-        above += pushes - pops
-        n += 1
-    # Under what the call was handed, the truth went to no call of this one's.
-    takes = _takes(steps[end])
-    if takes is not None and above >= takes:
+    # Joined, it reaches this call only where the `and` or `or` ends before
+    # it does.
+    if joins is not None and steps[joins].argval > steps[end].offset:
         return negated, None
-    return negated, "whole"
+    # **The truth is followed by its place on Python's stack**, through what
+    # works it, to the call (round 23's findings 1 and 2): what stands there
+    # when the call is made is what the truth became. An `and` or `or` handed
+    # to the reader's own function, `load(fresh=… is None or force) >>
+    # keep(…)`, made the table under `keep`'s arguments, and is not `keep`'s.
+    held, worked, read = 1, False, True
+    while n < end:
+        pops, pushes = _road_step(steps[n])
+        if pops is None:
+            read = False
+            break
+        if pops >= held:
+            # Taken off the stack: what this puts in its place is the truth's
+            # work, or, after an `and` or an `or`, the value handed on.
+            worked = worked or held > 0
+            held = pushes
+        else:
+            held += pushes - pops
+        n += 1
+    if read:
+        takes = _takes(steps[end])
+        if held == 0 or (takes is not None and held - 1 >= takes):
+            return negated, None
+    if joins is not None:
+        return negated, "and" if "FALSE" in steps[joins].opname else "or"
+    return negated, "part" if worked or not read else "whole"
+
+
+def _road_step(step):
+    """As `_stack_step`, and for Python's `and` and `or` read as they go on
+    to their right side, which is where a call after them is made."""
+    name = step.opname
+    if name == "COPY" and step.arg == 1:
+        return 0, 1
+    if name == "POP_TOP" or name in _JUMPS:
+        return 1, 0
+    return _stack_step(step)
 
 
 def _takes(step):
@@ -856,15 +896,19 @@ def _stack_step(step):
 
 def _is_example(before, negated: bool, frame):
     word = "is not" if negated else "is"
+    before = _unpaired(before)
     right, at = _is_operand(before, len(before), frame)
-    left, _ = _is_operand(before, at, frame) if right is not None else (None, at)
-    # **An `is` of no column is the reader's own** (round 22's finding 4):
-    # `limit is not None`, of a setting, is one truth meant for every row.
-    if all(side is not None and side[0] != "column" for side in (left, right)):
+    left = _is_operand(before, at, frame)[0] if at is not None else None
+    # **Only an `is` of a column is Python's own mistake** (round 22's finding
+    # 4, and round 23's findings 1 to 3): `limit is not None`, `opts["limit"]
+    # is None` and `cache.get(name) is None` ask about a setting of the
+    # reader's, and its one truth is meant for every row. So is an `is` of
+    # anything not read as a column, and the truth is the reader's own.
+    if not any(side is not None and side[0] == "column" for side in (left, right)):
         return None
-    if left == ("hole",):
+    if left is None or left[0] != "column":
         left, right = right, left
-    subject = left[1] if left is not None and left[0] == "column" else None
+    subject = left[1]
     if right == ("hole",):
         invert = "~" if negated else ""
         if subject is None:
@@ -878,8 +922,40 @@ def _is_example(before, negated: bool, frame):
 
 _MISSING = object()
 
-# The instructions that load a value by a name of the reader's.
-_NAMED = ("LOAD_NAME", "LOAD_GLOBAL", "LOAD_FAST", "LOAD_FAST_BORROW", "LOAD_FAST_CHECK", "LOAD_DEREF")
+# The instructions that load a value by a name of the reader's, and where
+# each looks it up.
+_NAMED = {
+    "LOAD_NAME": ("f_locals", "f_globals", "f_builtins"),
+    "LOAD_GLOBAL": ("f_globals", "f_builtins"),
+    "LOAD_FAST": ("f_locals",),
+    "LOAD_FAST_BORROW": ("f_locals",),
+    "LOAD_FAST_CHECK": ("f_locals",),
+    "LOAD_DEREF": ("f_locals",),
+}
+
+# Python 3.13 and 3.14 load two of a function's names in one instruction
+# (round 23's finding 2).
+_PAIRED = ("LOAD_FAST_LOAD_FAST", "LOAD_FAST_BORROW_LOAD_FAST_BORROW")
+
+# The libraries whose tables and columns a reader may name in an `is`, by the
+# package their types come from: asked of these alone, so that nothing of the
+# reader's own runs.
+_HOSTS = ("pandas", "polars", "pyspark", "numpy", "pyarrow", "modin", "dask")
+
+
+def _unpaired(steps):
+    """The instructions, with each load of two names read as two loads."""
+    import dis
+
+    out = []
+    for step in steps:
+        if step.opname in _PAIRED and isinstance(step.argval, tuple):
+            out.extend(
+                step._replace(opname="LOAD_FAST", opcode=dis.opmap["LOAD_FAST"], argval=name) for name in step.argval
+            )
+        else:
+            out.append(step)
+    return out
 
 
 def _is_hole(value) -> bool:
@@ -888,78 +964,165 @@ def _is_hole(value) -> bool:
     )
 
 
+def _looked_up(step, frame):
+    """What the reader's name an instruction loads holds, or `_MISSING`."""
+    scopes = _NAMED.get(step.opname)
+    if scopes is None or not isinstance(step.argval, str):
+        return _MISSING
+    for scope in scopes:
+        names = getattr(frame, scope)
+        if step.argval in names:
+            return names[step.argval]
+    return _MISSING
+
+
+def _of_host(value) -> bool:
+    return type(value).__module__.partition(".")[0] in _HOSTS
+
+
+def _host_column(table, name) -> bool:
+    """Whether a host's table has a column of this name."""
+    if not _of_host(table) or is_lazy_frame(table) or not is_frame(table):
+        return False
+    try:
+        return name in list(table.columns)
+    except Exception:
+        return False
+
+
+def _of_god(value) -> bool:
+    """Whether a value is god's own: `col`, a column expression, the module,
+    or one of its functions, any of which makes a column of what it is
+    handed."""
+    if value is col or isinstance(value, Expr):
+        return True
+    module = value.__name__ if isinstance(value, type(sys)) else getattr(value, "__module__", None)
+    return isinstance(module, str) and module.partition(".")[0] == "god"
+
+
+def _operand_start(steps, end):
+    """Where the one value the instructions ending at `end` put on Python's
+    stack began to be made, or None where that cannot be read back: a jump
+    among them, or an instruction this does not know."""
+    need, k = 1, end
+    while k > 0:
+        k -= 1
+        step = steps[k]
+        pops, pushes = _stack_step(step)
+        if pops is None or "JUMP" in step.opname or pushes > need:
+            return None
+        need += pops - pushes
+        if need == 0:
+            return k
+        if getattr(step, "is_jump_target", False):
+            return None
+    return None
+
+
+def _is_method(step) -> bool:
+    return step.opname == "LOAD_METHOD" or (
+        step.opname == "LOAD_ATTR" and sys.version_info >= (3, 12) and bool(step.arg & 1)
+    )
+
+
+def _read_back(span, frame):
+    """What a name of the reader's holds, and an attribute, a written item or
+    a dict's `.get` of it, read where each is kept so that nothing of the
+    reader's runs; with its spelling. None where the instructions are anything
+    else, or what they hold cannot be read so."""
+    value = _looked_up(span[0], frame)
+    spelled = span[0].argval
+    n = 1
+    while n < len(span) and value is not _MISSING:
+        step = span[n]
+        if step.opname in ("LOAD_ATTR", "LOAD_METHOD") and not _is_method(step) and isinstance(step.argval, str):
+            name = step.argval
+            if value is col:
+                value = getattr(col, name)
+            elif _host_column(value, name):
+                # The reader's own column, where it is the whole operand: one
+                # of its values, `sales.cost.iloc[2]`, is a value of theirs.
+                value = _HOST_COLUMN if n == len(span) - 1 else _MISSING
+            else:
+                try:
+                    value = vars(value).get(name, _MISSING)
+                except TypeError:
+                    value = _MISSING
+            spelled, n = f"{spelled}.{name}", n + 1
+            continue
+        key = span[n] if span[n].opname in ("LOAD_CONST", "LOAD_SMALL_INT") else None
+        after = span[n + 1] if n + 1 < len(span) else None
+        if key is not None and after is not None and (
+            after.opname == "BINARY_SUBSCR" or (after.opname == "BINARY_OP" and after.argrepr == "[]")
+        ):
+            key = key.argval
+            if value is col and isinstance(key, str):
+                value = col[key]
+            elif isinstance(key, str) and _host_column(value, key):
+                value = _HOST_COLUMN if n + 1 == len(span) - 1 else _MISSING
+            elif isinstance(value, dict):
+                value = dict.get(value, key, _MISSING)
+            elif isinstance(value, (list, tuple)) and type(key) is int and -len(value) <= key < len(value):
+                value = value[key]
+            else:
+                value = _MISSING
+            spelled, n = f"{spelled}[{_written(key)}]", n + 2
+            continue
+        # A dict's `.get`, with its key written out, and its default too.
+        if _is_method(step) and step.argval == "get" and isinstance(value, dict):
+            written = []
+            m = n + 1
+            while m < len(span) and span[m].opname in ("LOAD_CONST", "LOAD_SMALL_INT"):
+                written.append(span[m].argval)
+                m += 1
+            while m < len(span) and span[m].opname == "PRECALL":
+                m += 1
+            if m == len(span) - 1 and span[m].opname in ("CALL", "CALL_METHOD") and span[m].arg == len(written) in (1, 2):
+                return dict.get(value, *written), f"{spelled}.get({', '.join(_written(w) for w in written)})"
+        return None
+    return (value, spelled) if value is not _MISSING else None
+
+
+# A column of the reader's own table, `sales.cost`, named rather than read.
+_HOST_COLUMN = object()
+
+
+def _written(value) -> str:
+    """A value written out as Python spells it, a text in double quotes."""
+    if isinstance(value, str) and '"' not in value and "\\" not in value:
+        return f'"{value}"'
+    return repr(value)
+
+
 def _is_operand(before, end: int, frame):
     """What the instructions ending at `end` loaded, and where they began:
-    ("hole",), ("column", spelling), ("value", spelling) or ("other",), a
-    value of the reader's own that is not a column; or None."""
-    def looked_up(k):
-        step = before[k]
-        if step.opname not in _NAMED or not isinstance(step.argval, str):
-            return _MISSING
-        for scope in (frame.f_locals, frame.f_globals, frame.f_builtins):
-            if step.argval in scope:
-                return scope[step.argval]
-        return _MISSING
-
-    def named(k):
-        found = looked_up(k) if before[k].opname.startswith("LOAD_") else _MISSING
-        return None if found is _MISSING else found
-
-    def columns(k):
-        """The spelling of god's `col` loaded at `k`, or None."""
-        if k < 0:
-            return None
-        step = before[k]
-        if step.opname.startswith("LOAD_") and step.opname != "LOAD_ATTR" and named(k) is col:
-            return step.argval
-        if step.opname == "LOAD_ATTR" and step.argval == "col" and k >= 1:
-            outer = named(k - 1)
-            if outer is not None and getattr(outer, "col", None) is col:
-                return f"{before[k - 1].argval}.col"
-        return None
-
-    def own(value, k):
-        """A value of the reader's, by what it holds: a column expression is
-        not read, and `col` itself is no operand."""
-        if value is _MISSING or value is col or isinstance(value, Expr):
-            return None, end
-        return (("hole",) if _is_hole(value) else ("other",)), k
-
-    k = end - 1
-    if k < 0:
-        return None, end
-    step = before[k]
-    if step.opname == "LOAD_CONST" and step.argval is None:
-        return ("hole",), k
-    if step.opname == "LOAD_ATTR" and step.argval in _HOLES and k >= 1 and before[k - 1].opname.startswith("LOAD_"):
-        return ("hole",), k - 1
-    if step.opname == "LOAD_ATTR" and isinstance(step.argval, str):
-        spelled = columns(k - 1)
-        if spelled is not None:
-            return ("column", f"{spelled}.{step.argval}"), k - 1 if "." not in spelled else k - 2
-        # One attribute of a value of the reader's, read where it is kept
-        # rather than asked for, so nothing of the reader's runs.
-        if k >= 1:
-            outer = looked_up(k - 1)
-            if outer is not _MISSING and outer is not col:
-                try:
-                    kept = vars(outer).get(step.argval, _MISSING)
-                except TypeError:
-                    kept = _MISSING
-                return own(kept, k - 1)
-    if (step.opname == "BINARY_SUBSCR" or (step.opname == "BINARY_OP" and step.argrepr == "[]")) and k >= 2:
-        key = before[k - 1]
-        spelled = columns(k - 2)
-        if key.opname == "LOAD_CONST" and isinstance(key.argval, str) and spelled is not None:
-            return ("column", f'{spelled}["{key.argval}"]'), k - 2 if "." not in spelled else k - 3
-    if step.opname in ("LOAD_CONST", "LOAD_SMALL_INT") and isinstance(step.argval, (bool, int, float, str)):
-        value = step.argval
-        if isinstance(value, str):
-            return ("value", f'"{value}"' if '"' not in value and "\\" not in value else repr(value)), k
-        return ("value", repr(value)), k
-    if step.opname in _NAMED:
-        return own(looked_up(k), k)
-    return None, end
+    ("hole",), ("column", spelling) with no spelling where a column is made
+    by more than a name, ("value", spelling), or ("other",), a value of the
+    reader's that is not a column; or None, and no place, where they cannot
+    be read back."""
+    start = _operand_start(before, end)
+    if start is None:
+        return None, None
+    span = before[start:end]
+    first = span[0]
+    if len(span) == 1 and first.opname == "LOAD_CONST" and first.argval is None:
+        return ("hole",), start
+    if len(span) == 2 and span[1].opname == "LOAD_ATTR" and span[1].argval in _HOLES and first.opname.startswith("LOAD_"):
+        return ("hole",), start
+    if len(span) == 1 and first.opname in ("LOAD_CONST", "LOAD_SMALL_INT") and isinstance(first.argval, (bool, int, float, str)):
+        return ("value", _written(first.argval)), start
+    found = _read_back(span, frame) if first.opname in _NAMED else None
+    if found is not None:
+        value, spelled = found
+        if isinstance(value, Expr):
+            return ("column", spelled), start
+        if value is col or value is _HOST_COLUMN or (_of_host(value) and _column_of_data(value)):
+            return ("column", None), start
+        return (("hole",) if _is_hole(value) else ("other",)), start
+    # Made by more than a name: a column where god's own made it.
+    if any(_of_god(_looked_up(step, frame)) for step in span):
+        return ("column", None), start
+    return ("other",), start
 
 
 def _pandas_asking():

@@ -40,6 +40,28 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   compares numbers at twelve significant digits, since DuckDB's and Spark's
   `log2(100)` differ in the seventeenth.
 
+### What the twenty-third test round found
+
+- **Python's `is` is refused only where it asked about a column**: god's
+  `col`, a column expression kept in a name, a dict or an attribute, one god's
+  own functions made, or a column of the reader's own table, `sales.cost`. A
+  setting kept in a dict, read by `.get`, two attributes deep or in a list
+  answers again as Python's own truth, and so does anything else the binding
+  does not read as a column: `keep(opts["limit"] is None or col.revenue > opts["limit"])` keeps
+  the rows above the limit, and `add(capped=opts["limit"] is not None)` is a
+  column of `True`, where each was refused as an `is` of a column, with an
+  example that, pasted, was Python's `AttributeError`.
+- **On Python 3.13 and 3.14, a name a function loads beside another is read
+  for what it holds**: `table(sales, strict=sales is not None) >>
+  add(always=True)` in a function answers, as at a module's top level.
+- **An `and` or `or` handed to another call is not the verb's**:
+  `load(path, fresh=limit is None or force) >> keep(…)` answers, where the
+  `keep` was refused for the loader's option.
+- **The words for `and` and `or` say each side goes in parentheses**, since
+  Python's `&` binds before `>`; and `(col.cost is None and …) or …` is read
+  on Python 3.10 and 3.11 as on 3.12 to 3.14, where it kept other rows
+  without a word.
+
 ### What the twenty-second test round found
 
 - **Python's `is None` is read wherever god is handed the truth it made**, not
