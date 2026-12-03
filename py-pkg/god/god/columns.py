@@ -670,13 +670,40 @@ def _instructions(code):
     if found is None:
         import dis
 
-        steps = tuple(dis.get_instructions(code))
+        steps = _folded(dis.get_instructions(code))
         joined = any(step.opname == "IS_OP" and _joins(steps, k, len(steps))[1] is not None for k, step in enumerate(steps))
         found = steps, {step.offset: n for n, step in enumerate(steps)}, joined
         if len(_READ) >= 64:
             _READ.clear()
         _READ[code] = found
     return found
+
+
+def _folded(steps):
+    """The instructions with each `EXTENDED_ARG` read into the one it extends,
+    as `dis` already reads its argument (round 24's findings 1 to 4). Python
+    writes one before any argument past 255: a far jump, a late name or
+    constant, an attribute past 127 from 3.12. Every helper here reads the
+    step beside another, so a prefix between an `is` and its `or`, or inside
+    an operand, hid what stood there. The step keeps the prefix's offset and
+    its mark as a jump's target, since a jump to it lands on the prefix."""
+    out, prefix = [], None
+    for step in steps:
+        if step.opname == "EXTENDED_ARG":
+            if prefix is None:
+                prefix = step
+            continue
+        if prefix is not None:
+            if "label" in step._fields:
+                # 3.13 and later mark a jump's target by its label.
+                label = prefix.label if prefix.label is not None else step.label
+                step = step._replace(offset=prefix.offset, label=label)
+            else:
+                target = prefix.is_jump_target or step.is_jump_target
+                step = step._replace(offset=prefix.offset, is_jump_target=target)
+            prefix = None
+        out.append(step)
+    return tuple(out)
 
 
 def _python_asked_is(frame, joined_only: bool = False):

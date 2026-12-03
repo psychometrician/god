@@ -801,6 +801,43 @@ check_error("a column of the reader's own table is still refused",
 check_error("an is inside an and inside an or is read on every Python",
             lambda: god.keep((god.col.cost is None and god.col.revenue > 1) or god.col.revenue > 400),
             "and `and` then reads one `False` for the whole table")
+# Round 24: Python writes an EXTENDED_ARG before any argument past 255, so
+# far down a long script or function, or past a long right side, the step
+# beside an `is` was that prefix: on 3.10 an `or` of a column kept other rows
+# without a word, and from 3.12 a column of the reader's own table did too.
+_FILLER = [f't{i} = "label {i}"' for i in range(300)]
+
+
+def _far(sentence, function=False):
+    """The sentence at the foot of 300 lines, each a name and a constant of
+    its own, as a long report script has; at a module's top level or in a
+    function."""
+    scope = {"god": god, "col": god.col, "keep": god.keep, "collect": god.collect, "sales": sales,
+             "opts": {"limit": 100}}
+    if function:
+        body = "\n".join("    " + line for line in _FILLER + [f"return {sentence}"])
+        exec(compile(f"def report(sales, opts):\n{body}\n", "<report>", "exec"), scope)
+        return scope["report"](sales, scope["opts"])
+    exec(compile("\n".join(_FILLER + [f"answer = {sentence}"]), "<report>", "exec"), scope)
+    return scope["answer"]
+
+
+check_error("far down a long script, an is joined by or is read as at the top",
+            lambda: _far("collect(sales >> keep(col.cost is None or col.revenue > 400))"),
+            "and `or` then reads one `False` for the whole table. Ask it of each row, with `col.cost.is_missing()`")
+check_error("far down a long script, a column of the reader's own table is still refused",
+            lambda: _far("collect(sales >> keep(sales.cost is None))"),
+            "Ask it of each row: `(...).is_missing()`, with what `is` asked about where the dots are")
+check_error("far down a long function, god's column is told by its spelling",
+            lambda: _far("collect(sales >> keep(col.cost is None))", function=True),
+            "Ask it of each row: `col.cost.is_missing()`")
+_long = " & ".join(f"(col.revenue > {i})" for i in range(1, 40))
+check_error("an is joined by or to a long right side is read as a short one",
+            lambda: _far(f"collect(sales >> keep(col.cost is None or {_long}))"),
+            "and `or` then reads one `False` for the whole table")
+check("far down a long script, a setting is still the reader's own",
+      len(_far('collect(sales >> keep(opts["limit"] is None or col.revenue > opts["limit"]))')),
+      _above)
 check_error("a set holding a column is refused, each row asked apart",
             lambda: god.collect(sales >> god.keep(god.col.revenue.is_in([god.col.region, 100]))),
             "a set holds values written out, and `[region]` is read from the table")

@@ -40,6 +40,20 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   compares numbers at twelve significant digits, since DuckDB's and Spark's
   `log2(100)` differ in the seventeenth.
 
+### What the twenty-fourth test round found
+
+- **Python's `is` is read the same at the foot of a long script as at its
+  top.** Python writes an extra step before any instruction whose argument
+  passes 255, and the binding now reads past it everywhere. On Python 3.10,
+  at the foot of a 40-line report, `keep(col.cost is None or col.revenue >
+  400)` kept the one row above 400 and dropped the row whose `cost` is
+  missing, without a word, and the same `and` was told without its `&`. From
+  Python 3.12, after a hundred or so names, `keep(sales.cost is None)` kept
+  no rows. Each is now refused as at the top. So is an `is` joined by `or`
+  or `and` to a long right side, and god's column far down a long function
+  is told by its own spelling, `col.cost.is_missing()`. A setting of the
+  reader's own, far down, still answers.
+
 ### What the twenty-third test round found
 
 - **Python's `is` is refused only where it asked about a column**: god's
@@ -55,8 +69,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   for what it holds**: `table(sales, strict=sales is not None) >>
   add(always=True)` in a function answers, as at a module's top level.
 - **An `and` or `or` handed to another call is not the verb's**:
-  `load(path, fresh=limit is None or force) >> keep(…)` answers, where the
-  `keep` was refused for the loader's option.
+  `load(path, fresh=cache.get("sales") is None or force) >> keep(…)`
+  answers, where the `keep` was refused for the loader's option.
 - **The words for `and` and `or` say each side goes in parentheses**, since
   Python's `&` binds before `>`; and `(col.cost is None and …) or …` is read
   on Python 3.10 and 3.11 as on 3.12 to 3.14, where it kept other rows
