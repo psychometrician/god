@@ -6,6 +6,79 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The cookbook, from two pages to five
+
+- **Three recipe pages**, by the question: "How did it change over time?" (a
+  total per month, a running total, the change since the period before, a
+  moving average, the days between one row and the next), "What does the
+  other table know?" (a column from another table, a total per maker, a key
+  with another name, the rows with and without a partner, a second batch of
+  rows) and "Is the table clean enough to use?" (stray spaces, a number inside
+  text, holes, repeated rows, unhelpful names). Each ends on a refusal, in
+  both languages.
+- **The part page opens with a table from what you want to where to start**,
+  every row a link to a recipe or to the chapter that owns it, and the
+  existing recipes have anchors so it can link to them. Its prose was
+  rewritten in plainer words, and it now names the `run` tab.
+- "Never heard of", said of a table, is gone from three chapters, and "read
+  the direction twice" from one; both say what they mean now.
+- **Four book guards fail when they find no chapters.** `check_prose.R`,
+  `check_grammar.R`, `check_counts.R` and `check_vocabulary.R` printed PASS
+  over nothing when run from `book/`; they now stop and say to run them from
+  the repository root, as `check_tabs.R` already did.
+
+### The host's own spellings for remainder, whole division and pandas' methods
+
+- **R's `%%` and `%/%`, and Python's `%` and `//`, are read** as `remainder`
+  and as `round_below` of a division. R refused them as a `%` the grammar did
+  not have, and Python raised its own `TypeError`. They answer as R and Python
+  do, a negative number included. numpy's `np.mod` and `np.floor_divide` are
+  read the same way.
+- **pandas' methods written on a column are told the grammar's word.**
+  `col.revenue.mean()`, `.round(1)`, `.fillna(0)`, `.shift()`, `.isin([...])`,
+  `.astype(str)` and fifteen others were Python's `AttributeError`. Each is
+  refused now with the reader's own call written in the grammar's word.
+  `.str` and `.dt` are told the words for text and for dates.
+- **A conversion that keeps a time of day is told what `to_date` drops.**
+  `pd.to_datetime`, `as.POSIXct`, `ymd_hms` and `as_datetime` are told
+  `to_date` and that a time for `hour` is converted above the pipeline. R's
+  `is.na`, written in the text form, is told `is missing`.
+- **PySpark's printed `remainder` takes the divisor's sign.** It printed
+  `F.pmod`, which keeps the dividend's sign when the divisor is negative, so
+  `remainder(100, -7)` printed 2 where the query answers -5. It now prints the
+  floored arithmetic the SQL uses. The corpus gained a sentence that divides
+  by a negative number, which is the one that found it.
+- The book shows the operators answering, in the chapter on adding a column,
+  and a pandas method refused, in the chapter on numbers.
+
+### The book, read again against everything since 0.2.3
+
+- **A chapter on numbers**, in the part on values between converting kinds
+  and dates: `round_to` to places and to hundreds, the three roundings side by
+  side, `absolute`, `power` and `square_root`, `log`, the rows where a root or
+  a logarithm has no answer, and the spellings each language reads or is told.
+  The sections on `round_to` and on powers, roots and logarithms moved there
+  from the chapter on adding a column.
+- **The chapter on missing values asks whether a value is missing**, with
+  `is missing`, `is.na` and `.is_missing()`, and shows Python's `is None`
+  refused.
+- **The index from dplyr, pandas and SQL names every word.** Twenty-four had
+  no row, among them `mean`, `sum`, `n()`, `str_trim`, `as.numeric`, `year()`
+  and `%%`. `round`, `abs`, `sqrt`, a power and `log` now lead to the new
+  chapter, and `if_else` and `ifelse` sit beside `case_when`.
+- **Pages the changes had made untrue are corrected.** Python's pipeline
+  refuses a table's questions before `collect`, in the chapter that said
+  Python needed no guard. The dialects differ in twelve ways, `days_between`
+  and `days_after` among them. `add_rows`'s message shows the steps that make
+  the tables match. The date vocabulary's summary names the two counts of days,
+  the scalar shelf names arithmetic and text by position, and a square has a
+  word. Python's `in`, `not in` and `is None` are said to be refused where the
+  book lists the operators, R's spellings for numbers are listed, `mean` is
+  shown refused and told `average` in the chapter on summarizing, and `ifelse`
+  and `case_when` are said to be told `when`. Text that holds a number points
+  to `digits_of`, the coverage page writes a variance and a weighted mean, and
+  the README says an R that installs from source needs Rust.
+
 ### Eleven everyday functions
 
 - **Numbers:** `round_to([x], 2)` rounds to so many places, and a negative

@@ -10,7 +10,7 @@ group, the ones above a bar, the ones without a twin. The owning chapters
 are [Keeping rows](../chapters/keeping-rows.qmd) and
 [Sorting and taking](../chapters/sorting-and-taking.qmd).
 
-## The top few
+## The top few {#the-top-few}
 
 ::: {.panel-tabset}
 
@@ -46,7 +46,7 @@ order, which is a different table. The top few of a different measure: change
 the sort key, and nothing else. The top five *scores* rather than five rows:
 `take(5, ties = TRUE)`, which keeps every row level with the fifth.
 
-## The top one per group
+## The top one per group {#the-top-one-per-group}
 
 ::: {.panel-tabset}
 
@@ -80,7 +80,7 @@ sales >> sort(descending(col.revenue)) >> take(1, by = col.region)
 group instead of the largest: sort by `date` instead of `revenue`, which has
 its own section in sorting and taking.
 
-## The rows above a bar
+## The rows above a bar {#above-a-bar}
 
 ::: {.panel-tabset}
 
@@ -117,7 +117,7 @@ same two steps with `by` on the `add`:
 [The words that repeat](../chapters/words-that-repeat.qmd) teaches that use
 of `by`.
 
-## The rows without a twin
+## The rows without a twin {#without-a-twin}
 
 ::: {.panel-tabset}
 

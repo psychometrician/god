@@ -110,6 +110,9 @@ answer of `in` one yes or no, as it does for `not`.
 sales >> keep(col.region.is_in(["West", "East"]))
 ```
 
+Leaving those values out puts `~` in front: `~col.region.is_in([...])`.
+Python's own `in` and `not in` are refused, and told these two spellings.
+
 Write the values as a list when the order matters to you. A set works too, and
 gets sorted before it is written, because Python's hashing changes between runs
 and the same pipeline has to read the same way every time.
@@ -132,8 +135,8 @@ except GodError as refusal:
     print(refusal)
 ```
 
-The message names `&`, `|` and `~` at the moment you reach the wrong
-spelling, which is earlier than a wrong answer would have told you.
+The message names `&`, `|` and `~`, or `is_in` for an `in`, at the moment you
+reach the wrong spelling, which is earlier than a wrong answer would have told you.
 
 One word used to be on this list and no longer is. The marker that inverts a
 `pick` was `except`, which Python had to spell `except_`, because `except` is a
@@ -173,7 +176,11 @@ knitr::kable(translations)
 
 R's text spellings translate the same way: `startsWith` becomes `starts`,
 `endsWith` becomes `ends`, `grepl` becomes `contains`, and `tolower` and
-`toupper` become `lower` and `upper`.
+`toupper` become `lower` and `upper`. So do its spellings for numbers: `abs`
+becomes `absolute`, `sqrt` becomes `square_root`, `^` becomes `power`, and
+`log(x, base = 10)` becomes `log` with 10 second. Where R's name is not one
+the verbs read, the refusal names the grammar's word: `mean(revenue)` is told
+`average([revenue])`, and `round(revenue, 1)` is told `round_to([revenue], 1)`.
 
 A set of values is written out, because the grammar has no variables yet and
 will not guess at one.

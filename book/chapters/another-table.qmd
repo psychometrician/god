@@ -59,7 +59,7 @@ sales |>
 *`sales then join products by [product] then pick [product, maker, revenue] then sort [product], [revenue]`*
 
 The Sprocket rows come back with `maker` missing. `sales` sold a product
-that `products` has never heard of, so there was no row to bring columns
+that `products` does not list, so there was no row to bring columns
 from. The rows themselves stay: a join keeps this table's rows whether or
 not they matched, until you say otherwise.
 
@@ -149,7 +149,7 @@ both would be bringing one column twice. Keeping this table's name is what
 lets the rest of the sentence go on saying `region`.
 
 `is` here is the same word the grammar uses for equality everywhere else. R
-writes `==` and Python writes `==`: R has no bare `is`, and Python's `is`
+writes `==` and Python writes `==`: R has no `is` operator, and Python's `is`
 already means something else. That one word is the only difference.
 
 Keys of both kinds mix in one `by`, separated by commas.

@@ -123,6 +123,7 @@ except GodError as refusal:
 
 :::
 
-The message names the columns one side lacks, so the repair starts with the
-tables rather than with the sentence: make them agree, and the verb has
-nothing left to refuse.
+The message names the columns one side lacks, and shows the steps that make
+this table match the other. A sentence changes only its own table, so a
+change to the other table is made before it is passed in. Make the two agree,
+and the verb has nothing left to refuse.

@@ -85,8 +85,9 @@ a place, a running total, the value one row back.
 shelf("window") |> cat()
 ```
 
-**The scalar functions**, one value in and one value out: text repairs,
-conversions, the parts of a date, one conditional companion.
+**The scalar functions**, which work out one value for each row: arithmetic
+and rounding, text repairs and text by position, conversions, the parts of a
+date and the days between dates, one conditional companion.
 
 ```{r}
 #| echo: false

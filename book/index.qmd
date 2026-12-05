@@ -503,8 +503,8 @@ three places you can write god, which is the claim this whole book is making,
 sitting on the cover without a sentence.
 
 They are also the same size as each other in practice. Across the sentences this
-book is tested against, `|>` appears 172 times, `>>` appears 173, and `then`
-appears 172. That is not a coincidence worth remarking on so much as a
+book is tested against, `|>`, `>>` and `then` appear about equally often.
+That is not a coincidence worth remarking on so much as a
 consequence: a sentence has as many `then`s as it has pipes, because they are
 the same word.
 

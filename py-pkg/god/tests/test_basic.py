@@ -568,6 +568,32 @@ check("digits_of reads the first number, commas out, no sign", [None if pd.isna(
 check_error("Python's round of a column names round_to", lambda: round(god.col.n, 2), "god's word for rounding is `round_to`")
 check_error("and writes the reader's own column and places", lambda: round(god.col.n, 1), "`round_to(col.n, 1)`")
 check_error("a bare round is to a whole number", lambda: round(god.col.n), "`round_to(col.n, 0)`")
+# Python's `%` and `//` (2026-12-04), which were Python's own TypeError: god's
+# `remainder` and a division rounded below, with Python's own signs.
+mods = pd.DataFrame({"n": [7.0, -7.0, 6.0, -6.0]})
+moded = god.collect(mods >> god.add(r=god.col.n % 3, w=god.col.n // 2, z=10 % god.col.n, v=10 // god.col.n))
+check("% is remainder, with the divisor's sign as Python's", moded["r"].tolist(), (mods["n"] % 3).tolist())
+check("// is the whole number below, as Python's", moded["w"].tolist(), (mods["n"] // 2).tolist())
+check("and a number before a column", [moded["z"].tolist(), moded["v"].tolist()],
+      [(10 % mods["n"]).tolist(), (10 // mods["n"]).tolist()])
+check("% and // are written as the grammar's words", str(god.col.n // 2 + god.col.n % 3),
+      "(round_below(([n] / 2)) + remainder([n], 3))")
+# pandas' methods written on a column (2026-12-04), which were Python's
+# AttributeError: each is told the grammar's word, with the reader's own
+# column and values. A name pandas does not have stays Python's own error.
+check_error("pandas' .mean() is told average", lambda: god.col.revenue.mean(),
+            "The grammar's word for it is `average`: `average(col.revenue)`")
+check_error("pandas' .round() is told round_to with the reader's places", lambda: god.col.revenue.round(1),
+            "`round_to(col.revenue, 1)`")
+check_error("pandas' .fillna() is told fill_missing with the reader's value", lambda: god.col.cost.fillna(0),
+            "`fill_missing(cost = 0)`")
+check_error("pandas' .shift(-2) is told following, two rows on", lambda: god.col.cost.shift(-2), "`following(col.cost, 2)`")
+check_error("pandas' .astype(str) is told to_text", lambda: god.col.cost.astype(str), "`to_text(col.cost)`")
+check_error("pandas' .str is told the words for text", lambda: god.col.region.str, "`lower(col.region)`")
+check("a name pandas does not have is still Python's own", hasattr(god.col.region, "foo"), False)
+check("and .str answers hasattr with no, as before", hasattr(god.col.region, "str"), False)
+check_error("pd.to_datetime says what to_date drops", lambda: pd.to_datetime(god.col.at),
+            "`to_date` keeps the day and drops the time of day")
 check_error("round_to's places are written out", lambda: god.collect(words >> god.add(r=god.round_to(god.col.n, god.col.n))),
             "the second thing `round_to` takes is how many places to keep after the point")
 # What the eighteenth test round found: a date's `-` is told the word for it,

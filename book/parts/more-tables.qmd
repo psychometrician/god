@@ -26,7 +26,7 @@ question about partnership returns each of your rows once or not at all,
 however many partners it found. The distinction is worth the chapter it
 gets.
 
-The cast is built for this part. `sales` holds a product that `products` has
-never heard of, and `products` lists one that never sold, so every join in
+The cast is built for this part. `sales` holds a product that `products` does
+not list, and `products` lists one that never sold, so every join in
 these chapters has rows that match and rows that do not, the way real
 lookups do.

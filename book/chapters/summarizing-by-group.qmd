@@ -402,3 +402,32 @@ first value, which is worse. This message names the actual problem, one row
 per group against many values per group, and lists the words that resolve
 it. Refusing with a direction is the grammar's answer to a whole class of
 half-remembered rules.
+
+A name from another tool is refused the same way, and the message names the
+grammar's word for it, with your column. `mean` is the one most readers bring:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> summarize(m = mean(revenue), by = region) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+import numpy as np
+
+try:
+    collect(sales >> summarize(m = np.mean(col.revenue), by = col.region))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+`sum` is told `total` in the same way, and dplyr's `n()` and `n_distinct()`
+are told `row_count()` and `unique_count()`.

@@ -50,7 +50,7 @@ sales >> rename(earned = col.revenue) >> pick(col.product, col.earned)
 `rename` changes the name and nothing else: not the values, not the order,
 not the kind. The new name goes first, the way assignment reads and the way
 every naming verb in this grammar already works. If you are arriving from
-pandas, read that direction twice. `rename(columns={"old": "new"})` is the
+pandas, note that order. `rename(columns={"old": "new"})` is the
 other way around, and nothing about the shape of the line tells you which
 convention you are in. Here the rule is single, the new name first, so a
 pipeline stays readable without a glossary.

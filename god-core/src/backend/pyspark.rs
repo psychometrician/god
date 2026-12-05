@@ -1104,10 +1104,15 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
             arg(0),
             window(&over, &[])
         ),
-        // **`pmod` and not `%`.** Spark's `%` truncates, so -7 % 2 is -1
-        // there; `pmod` is its floored modulo and answers 1, which is the
-        // convention the grammar names.
-        "remainder" => format!("F.pmod({}, {})", arg(0), arg(1)),
+        // **The floored remainder, as the SQL is written, and not `pmod`.**
+        // Spark's `%` truncates, so -7 % 2 is -1 there. `pmod` mends only a
+        // negative remainder, so with a negative divisor it kept the
+        // dividend's sign: `pmod(100, -7)` printed 2 where the grammar, R,
+        // pandas and polars answer -5 (2026-12-04, the first corpus sentence
+        // to divide by a negative number). The wrap takes the divisor's sign
+        // either way. The first argument is always a column here, a number
+        // being `F.lit`, so the operators are Spark's.
+        "remainder" => format!("(((({a}) % ({b})) + ({b})) % ({b}))", a = arg(0), b = arg(1)),
         // The everyday arithmetic shelf (2026-11-14). `round_to` is the
         // shared arithmetic, since `F.round` rounds the decimal Spark prints.
         "round_to" => super::round_to(&arg(0), &args[1], "F.signum", "F.floor", "F.abs"),

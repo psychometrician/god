@@ -1,23 +1,54 @@
 # Recipes, by the question
 
-Every other part of this book is organized by the grammar: one verb, one
-chapter. This part is organized the way work arrives, by the question. How
-much of something is there? Which rows do you actually want? Nobody sits down
-holding a verb.
+The other parts of this book follow the grammar: most of their chapters teach
+one verb, or one kind of value. This part follows the questions you bring to
+a table. How much is there? Which rows do you want? How did it change over
+time? What does the other table know? Is the table clean enough to use? You
+start work with a question, not with a verb.
 
-Each recipe is one question, answered in one sentence, in both languages,
-with the same sentence in the grammar's own words underneath. The recipes use
-only the cast from the preface, so nothing on these pages needs introducing,
-and each one links back to the chapter that owns its verb, for the day you
-want the argument and not just the answer.
+Each recipe is one question, answered in one sentence. The `run` tab shows
+the sentence in the grammar's own words, and the R and Python tabs show the
+same sentence in each language. The recipes use the cast from the preface
+wherever they can. A few questions need another table, such as one whose key
+has a different name, and the page shows that table before using it. Each
+page links to the chapters that teach its words, for when you want the
+reasons and not only the answer.
 
-The device that makes this part work is at the end of every recipe: **one verb
-away**. The neighboring questions are usually one word's difference, and the
-point of a grammar is that the recipes were never separate things to memorize.
-A cookbook of endpoints teaches recipes; this one tries to teach you that you
-already know the dish.
+Every recipe ends with a paragraph called **one verb away**. It lists nearby
+questions, each usually one word different. With a grammar, you do not
+memorize the recipes one by one, because the words you already know answer
+the nearby questions too.
 
-If a question of yours is not here, the part has not failed you yet. Write
-the smallest sentence that names the table, and grow it one verb at a time,
-which is what [the writing practice](../chapters/writing-practice.qmd)
-rehearses.
+If you know what you want but not which page answers it, start from the table
+below. Each row links to the recipe, or to the chapter, that shows it:
+
+| What you want | Where to start |
+|---|---|
+| A total, an average or a count for each group | [How much, in total, per group?](../cookbook/how-much.qmd#how-much-per-group) |
+| Each group's share of the whole | [How much of the whole is each group?](../cookbook/how-much.qmd#share-of-the-whole) |
+| How many different values a column holds | [How many different values does a column hold?](../cookbook/how-much.qmd#how-many-different) |
+| A total of a number you work out first, such as a margin | [How much, after a cost comes out?](../cookbook/how-much.qmd#after-a-cost) |
+| The largest few rows, or the largest in each group | [The top few](../cookbook/which-rows.qmd#the-top-few), [The top one per group](../cookbook/which-rows.qmd#the-top-one-per-group) |
+| The rows above a threshold | [The rows above a bar](../cookbook/which-rows.qmd#above-a-bar) |
+| Each combination of values once | [The rows without a twin](../cookbook/which-rows.qmd#without-a-twin) |
+| A total for each month or each year | [How much came in each month?](../cookbook/over-time.qmd#each-month) |
+| A running total in date order | [What is the total so far?](../cookbook/over-time.qmd#total-so-far) |
+| The change from the period before | [What changed since the period before?](../cookbook/over-time.qmd#change-since-before) |
+| A moving average | [What is the average of recent orders?](../cookbook/over-time.qmd#average-of-the-last-few) |
+| The days between one row and the next | [How long between one order and the next?](../cookbook/over-time.qmd#days-between-orders) |
+| A column from another table, or a total grouped by one | [Who made the product in each sale?](../cookbook/two-tables.qmd#bring-a-column-in), [What is the revenue for each maker?](../cookbook/two-tables.qmd#total-per-maker) |
+| A join on a key that the other table names differently | [What if the key has another name?](../cookbook/two-tables.qmd#key-named-differently) |
+| The rows that have a partner in another table, or have none | [Which sales have a listed maker?](../cookbook/two-tables.qmd#rows-with-a-partner), [Which products were never sold?](../cookbook/two-tables.qmd#rows-without-a-partner) |
+| A second batch of rows underneath the first | [How do you stack a second batch?](../cookbook/two-tables.qmd#stack-two-tables) |
+| Text with extra spaces or mixed case | [Does the text have extra spaces?](../cookbook/cleaning.qmd#stray-spaces) |
+| A number written inside text | [Is a number written inside text?](../cookbook/cleaning.qmd#number-in-text) |
+| Holes to label, fill or drop | [Does a column have holes?](../cookbook/cleaning.qmd#holes), [Missing values](../chapters/missing-values.qmd) |
+| Rows that appear twice | [Does a row appear twice?](../cookbook/cleaning.qmd#repeated-rows) |
+| Clearer column names | [Does a column have an unhelpful name?](../cookbook/cleaning.qmd#unhelpful-names) |
+| A long table made wide, or a wide one long | [Rows into columns](../chapters/rows-into-columns.qmd), [Columns into rows](../chapters/columns-into-rows.qmd) |
+| A rank or a place within each group | [Each row a place](../chapters/each-row-a-place.qmd) |
+| A value that depends on a condition | [One way or another](../chapters/one-way-or-another.qmd) |
+
+If your question is not here, you can still answer it yourself. Write the
+shortest sentence that names the table. Then add one verb at a time, as
+[the writing practice](../chapters/writing-practice.qmd) shows.

@@ -164,6 +164,59 @@ except GodError as refusal:
 
 :::
 
+## Asking whether a value is missing
+
+Which rows have a hole? `is missing` asks that of each row, and `is not
+missing` asks the opposite. It is a question like any other, so it goes in
+`keep` or in a `when`. R writes it `is.na`, and Python writes a method,
+`.is_missing()`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  patchy
+    then keep where [revenue] is missing
+')
+```
+
+### R
+
+```{r}
+patchy |> keep(is.na(revenue))
+```
+
+### Python
+
+```{python}
+patchy >> keep(col.revenue.is_missing())
+```
+
+:::
+
+*`patchy then keep where [revenue] is missing`*
+
+The opposite question is `!is.na(revenue)` in R and
+`~col.revenue.is_missing()` in Python.
+
+Python's own `is None` looks like the same question, and it is not. Python
+answers `is` itself, once, for the whole column, and the answer is `False`:
+the column is not `None`, even though one of its values is missing. A `keep`
+handed that one `False` would keep no rows and say nothing. So the question is
+refused, and the message names the method:
+
+```{python}
+#| classes: refusal
+try:
+    collect(patchy >> keep(col.revenue is None))
+except GodError as refusal:
+    print(refusal)
+```
+
+R has no `is`, so this refusal is Python's alone.
+
 ## Taking the first column that has a value
 
 `fill_missing` puts one value in every gap. When the value you want is in another
@@ -355,7 +408,7 @@ there if you want one.
 
 Holes arrive on their own once you join two tables. `join` is taught in [the
 next chapter](another-table.qmd); here it is only where the holes come from.
-`sales` sells a Sprocket and `products` has never heard of one, so joining
+`sales` sells a Sprocket and `products` does not list one, so joining
 them leaves rows whose `maker` nobody recorded:
 
 ::: {.panel-tabset}

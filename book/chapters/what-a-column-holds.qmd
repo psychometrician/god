@@ -232,7 +232,8 @@ bare name and Python writes `col.name`, so R spells this with base R's
 The three tests read text literally, with no pattern language hiding inside.
 R borrows `grepl`'s shape to ask the question, and the reading is still the
 grammar's: the marks that pattern languages treat as instructions, `%` and
-`.` among them, here only ever mean themselves.
+`.` among them, here only ever mean themselves. They mean themselves when the
+text is read from a column too, as in `[product] starts [prefix]`.
 
 ```{r}
 #| echo: false

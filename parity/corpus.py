@@ -398,3 +398,5 @@ sales >> fill_missing(cost = round_below(col.revenue / 2)) >> pick(col.revenue, 
 sales >> add(l = log(col.revenue, 3), r = power(col.revenue, -1)) >> pick(col.revenue, col.l, col.r)
 ---
 sales >> drop_missing(col.product) >> summarize(l = log(total(col.revenue)), s = square_root(smallest(col.revenue)), p = power(largest(col.revenue), 0.5), by = [col.region, col.product])
+---
+sales >> add(m = (col.cost - col.revenue) % 7, w = (col.cost - col.revenue) // 7, n = col.revenue % -7) >> pick(col.revenue, col.cost, col.m, col.w, col.n)

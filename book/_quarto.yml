@@ -174,6 +174,7 @@ book:
       chapters:
         - chapters/tidying-text.qmd
         - chapters/converting-kinds.qmd
+        - chapters/numbers.qmd
         - chapters/dates.qmd
         - chapters/one-way-or-another.qmd
         - chapters/missing-values.qmd
@@ -199,6 +200,11 @@ book:
       chapters:
         - cookbook/how-much.qmd
         - cookbook/which-rows.qmd
+        - cookbook/over-time.qmd
+        - cookbook/two-tables.qmd
+        # After the page on two tables, because its recipe for holes starts
+        # from the join that page teaches.
+        - cookbook/cleaning.qmd
 
     - part: parts/how-it-works.qmd
       chapters:

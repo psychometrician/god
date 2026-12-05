@@ -1,0 +1,333 @@
+---
+title: "How did it change over time?"
+---
+
+{{< include ../_setup.qmd >}}
+
+How did a number change from one month, or one year, to the next? Every
+recipe on this page states the time order, in one of two ways. A word that
+reads the rows in order needs a `sort` in front of it. A total per period
+needs the period in its `by`. The date words are taught in
+[Dates](../chapters/dates.qmd). The words that read the rows in order are
+taught in [The total so far](../chapters/the-total-so-far.qmd), and totals per
+period in [Summarizing by group](../chapters/summarizing-by-group.qmd).
+
+## How much came in each month? {#each-month}
+
+In `sales`, the `date` column holds text, so `to_date` reads it first. `year`
+and `month` then take the year and the month from the date, and `summarize` collapses each month into
+one row.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [d] as to_date([date])
+    then add [year] as year([d]), [month] as month([d])
+    then summarize [revenue] as total([revenue]) by [year, month]
+    then sort [year], [month]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(d = to_date(date)) |>
+  add(year = year(d), month = month(d)) |>
+  summarize(revenue = total(revenue), by = c(year, month)) |>
+  sort(year, month)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(d = to_date(col.date))
+  >> add(year = year(col.d), month = month(col.d))
+  >> summarize(revenue = total(col.revenue), by = [col.year, col.month])
+  >> sort(col.year, col.month))
+```
+
+:::
+
+*`sales then add [d] as to_date([date]) then add [year] as year([d]), [month] as month([d]) then summarize [revenue] as total([revenue]) by [year, month] then sort [year], [month]`*
+
+Fifteen orders become twelve rows, one per month. The year goes in the `by`
+beside the month. This table covers November 2025 to October 2026, so each
+month belongs to one year only. A longer table would merge every January into one row
+if the year were left out. The `sort` at the end is needed because
+`summarize` does not set the order of its rows. January 2026 has the most
+revenue: two orders with a total of 500.
+
+**One verb away.** A year at a time: take `month` out of the `by`, and two
+rows come back. The day of the week instead of the month: `weekday([d])` in
+place of `month([d])`, which counts Monday as 1. The number of orders beside
+the revenue: add `row_count()` to the `summarize`. Each region's months: add
+`region` to the `by`.
+
+## What is the total so far? {#total-so-far}
+
+A total so far adds each row to the rows above it, so the answer depends on
+the order of the rows. Dates written year first sort in calendar order even
+as text, so this recipe sorts `date` without reading it as a date.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date]
+    then add [so_far] as running_total([revenue])
+    then pick [date, revenue, so_far]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date) |>
+  add(so_far = running_total(revenue)) |>
+  pick(date, revenue, so_far)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date)
+  >> add(so_far = running_total(col.revenue))
+  >> pick(col.date, col.revenue, col.so_far))
+```
+
+:::
+
+*`sales then sort [date] then add [so_far] as running_total([revenue]) then pick [date, revenue, so_far]`*
+
+Each row holds the revenue of every order up to and including its date. The
+last row holds the revenue of the whole table, 2060, which is what `total`
+gives in a `summarize`. Each earlier row holds the same kind of sum, ending at
+that row's date.
+
+**One verb away.** A total that starts again in each region: `by = region` on
+the `add`, or `by = col.region` in Python. Units instead of money:
+`running_total([quantity])`. For a total of only the last few orders, rather
+than of every order so far, see the `rolling` recipe below.
+
+## What changed since the period before? {#change-since-before}
+
+`gapminder` holds a row for each country every five years. Keep one country,
+sort by year, and subtract the value one row back.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  gapminder
+    then keep where ([country] is "Japan")
+    then sort [year]
+    then add [change] as ([life] - previous([life]))
+    then pick [year, life, change]
+')
+```
+
+### R
+
+```{r}
+gapminder |>
+  keep(country == "Japan") |>
+  sort(year) |>
+  add(change = life - previous(life)) |>
+  pick(year, life, change)
+```
+
+### Python
+
+```{python}
+(gapminder
+  >> keep(col.country == "Japan")
+  >> sort(col.year)
+  >> add(change = col.life - previous(col.life))
+  >> pick(col.year, col.life, col.change))
+```
+
+:::
+
+*`gapminder then keep where [country] is "Japan" then sort [year] then add [change] as [life] - previous([life]) then pick [year, life, change]`*
+
+Each `change` is how many years of life expectancy Japan gained in the five
+years up to that row's year. The first `change` is missing, because the table
+has no year before 1952. The largest gain, 3.23 years, came between 1957 and
+1962. The smallest, 0.603 years, came between 2002 and 2007.
+
+**One verb away.** Ten years back instead of five: `previous([life], 2)`,
+because the rows are five years apart. The change as a share of the earlier
+value: divide the difference by `previous([life])`. Several countries at
+once: keep more than one country, and put `by = country` on the `add`, or
+`by = col.country` in Python. Each country is then compared only with its own
+earlier rows. The value
+one row ahead rather than behind: `following`.
+
+## What is the average of recent orders? {#average-of-the-last-few}
+
+A moving average is the average of the last few rows. It makes sharp rises
+and falls easier to read. `rolling` takes an aggregate and a number of rows,
+called the window. It gives a value on every row.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date]
+    then add [recent] as rolling(average([revenue]), 3)
+    then pick [date, revenue, recent]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date) |>
+  add(recent = rolling(average(revenue), 3)) |>
+  pick(date, revenue, recent)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date)
+  >> add(recent = rolling(average(col.revenue), 3))
+  >> pick(col.date, col.revenue, col.recent))
+```
+
+:::
+
+*`sales then sort [date] then add [recent] as rolling(average([revenue]), 3) then pick [date, revenue, recent]`*
+
+Each `recent` is the average of three orders: the row itself and the two
+before it. The first two `recent` values are missing, because their windows hold
+fewer than three orders. This is deliberate: an average of one or two orders
+is not an average of three. The revenue of 300 on 2026-01-26 raises the
+average on its own row and on the next two.
+
+**One verb away.** A moving total: `total` in place of `average`. A longer
+window: a larger number. A window that starts again in each region: `by = region` on
+the `add`, or `by = col.region` in Python. The average to one decimal place: `round_to` in an `add` of its
+own, after this one. Writing `round_to` around `rolling` is
+refused, and the refusal shows the two steps.
+
+## How long between one order and the next? {#days-between-orders}
+
+`days_between` needs a date column, not text, so `to_date` comes first.
+`previous` then copies the date of the order before onto each row.
+`days_between` counts the days from that date to the row's own date.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [d] as to_date([date])
+    then sort [d]
+    then add [before] as previous([d])
+    then add [waited] as days_between([before], [d])
+    then pick [date, region, waited]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(d = to_date(date)) |>
+  sort(d) |>
+  add(before = previous(d)) |>
+  add(waited = days_between(before, d)) |>
+  pick(date, region, waited)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(d = to_date(col.date))
+  >> sort(col.d)
+  >> add(before = previous(col.d))
+  >> add(waited = days_between(col.before, col.d))
+  >> pick(col.date, col.region, col.waited))
+```
+
+:::
+
+*`sales then add [d] as to_date([date]) then sort [d] then add [before] as previous([d]) then add [waited] as days_between([before], [d]) then pick [date, region, waited]`*
+
+`waited` counts the days since the order before. The first order has nothing
+before it, so its wait is missing. The longest wait is 47 days, before the
+North order of 2026-08-24. `previous` gets an `add` of its own on purpose.
+Written inside `days_between`, it is refused, and the refusal shows these two
+steps as the repair.
+
+**One verb away.** The wait until the next order: `following` in place of
+`previous`, with the two dates swapped inside `days_between`. The wait
+between one region's orders: `by = region` on the `add` that holds
+`previous`, or `by = col.region` in Python. The days since a fixed start:
+`days_between(to_date("2025-11-03"), [d])`, which needs no sort at all.
+
+## What this section refuses
+
+The most common mistake on this page is `previous` with no `sort` before
+it. Here is Japan's change again, without the `sort`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+gapminder |>
+  keep(country == "Japan") |>
+  add(change = life - previous(life)) |>
+  collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(gapminder
+     >> keep(col.country == "Japan")
+     >> add(change = col.life - previous(col.life)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The rows of `gapminder` are already in year order in its file, so the
+answer could look right on this table if god allowed it. That is why it is
+refused. A table has no row order until a `sort` gives it one. Another engine
+may read the rows in another order. Each change would then be measured
+against the wrong year, and the output would give no sign of it.
+
+The refusal names the repair, a `sort`, and writes the sentence with `[when]`
+standing for the column that holds the time. It also names `rank`, which
+needs no sort, because its argument states the order.
+[Each row a place](../chapters/each-row-a-place.qmd) shows it. Every other
+word on this page reads the rows in order, and each one has a `sort` in
+front.

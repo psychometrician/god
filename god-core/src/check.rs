@@ -1436,7 +1436,7 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
         "average" => ("average", Some("")),
         "rint" => ("round_to", Some(", 0")),
         "nancumsum" => ("running_total", Some("")),
-        "isnan" | "isna" | "isnull" => ("is missing", None),
+        "isnan" | "isna" | "isnull" | "is.na" => ("is missing", None),
         "notna" | "notnull" => ("is not missing", None),
         "abs" | "fabs" => ("absolute", Some("")),
         "sqrt" => ("square_root", Some("")),
@@ -1472,7 +1472,7 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
         "date_add" => ("days_after", None),
         "as.numeric" | "as_numeric" | "to_numeric" | "float" | "int" => ("to_number", Some("")),
         "as.character" | "str" => ("to_text", Some("")),
-        "as.Date" | "to_datetime" | "ymd" => ("to_date", Some("")),
+        "as.Date" | "to_datetime" | "ymd" | "as.POSIXct" | "ymd_hms" | "as_datetime" => ("to_date", Some("")),
         _ => return None,
     };
     let example = match (word, tail) {
@@ -4551,8 +4551,16 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                             }
                         });
                     }
+                    // **A date and a time is not a date** (2026-12-04): pandas'
+                    // `to_datetime` and R's `as.POSIXct` keep the time of day,
+                    // and `to_date` drops it, so a reader told the word alone
+                    // met `hour`'s refusal one step later.
+                    let bare = ["np.", "numpy.", "math.", "pd."].iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name);
+                    let keeps_time = matches!(bare, "to_datetime" | "as.POSIXct" | "ymd_hms" | "as_datetime");
                     let note = if population {
                         ". It is the sample deviation, as R's `sd` and pandas' `.std()` are; numpy's is the population's, a little smaller"
+                    } else if keeps_time {
+                        ". `to_date` keeps the day and drops the time of day. Where `hour` is wanted, convert the column in R or Python before the pipeline, and god reads it as a date and a time"
                     } else {
                         ""
                     };

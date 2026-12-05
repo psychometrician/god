@@ -21,6 +21,7 @@ comparison, it is the sentence `[region] is "West"` being written down.
 from __future__ import annotations
 
 import datetime
+import json
 import keyword
 import numbers
 import operator
@@ -230,6 +231,27 @@ class Expr:
         """``2 ** col.n`` is god's ``power(2, col.n)``, which the grammar
         refuses with the words for an exponent: it is written out."""
         return Expr(f"power({_value(base)}, {self._text})")
+
+    # Python's `%` and `//` (2026-12-04), as R's `%%` and `%/%` are read.
+    # Python's remainder takes the sign of the divisor and its whole division
+    # goes to the whole number below, which is what `remainder` and
+    # `round_below` of a division are. Without these, `col.n % 2` was
+    # Python's own `TypeError`.
+    def __mod__(self, divisor):
+        """``col.n % 3`` is god's ``remainder(col.n, 3)``."""
+        return Expr(f"remainder({self._text}, {_value(divisor)})")
+
+    def __rmod__(self, number):
+        """``10 % col.n`` is god's ``remainder(10, col.n)``."""
+        return Expr(f"remainder({_value(number)}, {self._text})")
+
+    def __floordiv__(self, divisor):
+        """``col.n // 3`` is god's ``round_below(col.n / 3)``."""
+        return Expr(f"round_below({_infix(self, '/', divisor)._text})")
+
+    def __rfloordiv__(self, number):
+        """``10 // col.n`` is god's ``round_below(10 / col.n)``."""
+        return Expr(f"round_below({_infix(number, '/', self)._text})")
 
     def __round__(self, places=None):
         """What Python's `round` is told: god's word is `round_to`, which
@@ -469,7 +491,55 @@ class Expr:
                 f"{lead} Write it in the grammar's words, which work on every row: "
                 f"`to_number({subject})`, `to_date({subject})` or `{subject}.is_missing()`{where}"
             )
-        raise GodError(f"{lead} The grammar asks it of every row: `{word.format(subject)}`{where}")
+        # `to_date` keeps the day and drops the time of day (2026-12-04), so
+        # a reader converting for `hour` is told where the time is kept, as
+        # the engine tells the same name written in a sentence.
+        note = (
+            ". `to_date` keeps the day and drops the time of day. Where `hour` is wanted, convert "
+            "the column in Python before the pipeline, and god reads it as a date and a time"
+            if asking == "to_datetime"
+            else ""
+        )
+        raise GodError(f"{lead} The grammar asks it of every row: `{word.format(subject)}`{where}{note}")
+
+    # -- pandas' methods, written on a column ---------------------------------
+    #
+    # **A pandas reader writes `col.revenue.mean()`** (2026-12-04), and it was
+    # Python's `AttributeError: 'Expr' object has no attribute 'mean'`, where
+    # `np.mean(col.revenue)` and `round(col.revenue)` were told the grammar's
+    # word. A column in a pipeline holds no values until the pipeline runs, so
+    # pandas' methods have nothing to read, and each is told the grammar's
+    # word, written with the reader's own column and values. Only the names in
+    # the two tables below: any other is Python's own `AttributeError`, and so
+    # is every name beginning `_`, so nothing that asks whether a value has an
+    # attribute is answered by god.
+
+    def __getattr__(self, name):
+        """What pandas' methods of a Series are told: ``col.revenue.mean()``
+        is god's ``average(col.revenue)``, and ``col.name.str`` and
+        ``col.d.dt`` the grammar's functions for text and dates."""
+        accessor = _PANDAS_ACCESSORS.get(name)
+        if accessor is not None:
+            subject, where = self._spelled("the column")
+            raise _PandasMethod(
+                f"`.{name}` is pandas' {accessor[0]}, and a column in a pipeline holds no values "
+                f"until the pipeline runs. The grammar's words for it are functions of the column: "
+                f"{accessor[1].format(s=subject)}{where}"
+            )
+        told = _PANDAS_METHODS.get(name)
+        if told is None:
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+        def method(*args, **kwargs):
+            subject, where = self._spelled("the column")
+            word, example = told(subject, self._column, args, kwargs)
+            raise GodError(
+                f"`.{name}()` is pandas' method, and a column in a pipeline holds no values until "
+                f"the pipeline runs. The grammar's word for it is {word}: `{example}`{where}"
+            )
+
+        method.__name__ = name
+        return method
 
     def _spelled(self, what: str):
         """This expression as a reader would write it, for an example, and
@@ -541,6 +611,9 @@ _NUMPY_OPERATORS = {
     "bitwise_or": ("__or__", "__ror__"),
     "logical_and": ("__and__", "__rand__"),
     "logical_or": ("__or__", "__ror__"),
+    # `np.mod` is `np.remainder` by another name, and both are Python's `%`.
+    "remainder": ("__mod__", "__rmod__"),
+    "floor_divide": ("__floordiv__", "__rfloordiv__"),
 }
 
 # **numpy's operators in all but name** (round 19's finding 1). Before numpy
@@ -1182,6 +1255,110 @@ def _pandas_asking():
 _NUMPY_READ = {"absolute": "absolute", "fabs": "absolute", "sqrt": "square_root", "log": "log"}
 
 
+def _python_written(value) -> str:
+    """A value the reader handed a pandas method, as they would write it in an
+    example, or the dots where it is not a plain value."""
+    if isinstance(value, bool) or value is None:
+        return repr(value)
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, (list, tuple, set)) and all(
+        isinstance(v, (str, int, float)) and not isinstance(v, bool) for v in value
+    ):
+        items = sorted(value, key=str) if isinstance(value, set) else value
+        return "[" + ", ".join(_python_written(v) for v in items) + "]"
+    return "..."
+
+
+def _told_round(s, column, args, kwargs):
+    places = kwargs.get("decimals", args[0] if args else 0)
+    if isinstance(places, bool) or not isinstance(places, int):
+        places = 2
+    return "`round_to`, which takes a half away from zero where pandas takes it to the even neighbour", \
+        f"round_to({s}, {places})"
+
+
+def _told_shift(s, column, args, kwargs):
+    periods = kwargs.get("periods", args[0] if args else 1)
+    if isinstance(periods, bool) or not isinstance(periods, int) or periods == 0:
+        periods = 1
+    word = "following" if periods < 0 else "previous"
+    far = abs(periods)
+    return f"`{word}`, which needs a `sort` before it", f"{word}({s}{'' if far == 1 else f', {far}'})"
+
+
+def _told_astype(s, column, args, kwargs):
+    kind = kwargs.get("dtype", args[0] if args else None)
+    name = (kind if isinstance(kind, str) else getattr(kind, "__name__", str(kind))).lower()
+    if name.startswith(("str", "object", "string")):
+        word = "to_text"
+    elif name.startswith(("datetime", "date")):
+        word = "to_date"
+    elif name.startswith(("float", "int", "uint", "number", "double")):
+        word = "to_number"
+    else:
+        return "one of its conversions", f"to_number({s})`, `to_text({s})` or `to_date({s})"
+    return f"`{word}`", f"{word}({s})"
+
+
+def _told_fillna(s, column, args, kwargs):
+    value = _python_written(kwargs.get("value", args[0] if args else 0))
+    if column is not None and column.isidentifier() and not keyword.iskeyword(column):
+        return "the verb `fill_missing`", f"fill_missing({column} = {value})"
+    return "the verb `fill_missing`", f"fill_missing(... = {value})"
+
+
+def _told_count(s, column, args, kwargs):
+    return "`row_count`, which counts rows, so take the holes out first", \
+        f"drop_missing({s}) >> summarize(n = row_count())"
+
+
+def _told(word, example):
+    """A pandas method told one word, with the reader's column in `{s}` and
+    the values they handed it in `{0}`, `{1}`."""
+    def told(s, column, args, kwargs):
+        written = [_python_written(a) for a in args] + ["..."] * 2
+        return f"`{word}`", example.format(*written, s=s)
+    return told
+
+
+# pandas' methods of a Series a reader writes on a column, and the grammar's
+# word for each, where it has one that means the same. `replace` is not here:
+# pandas' replaces a whole value, where `replace_text` replaces text inside one.
+_PANDAS_METHODS = {
+    "mean": _told("average", "average({s})"),
+    "sum": _told("total", "total({s})"),
+    "min": _told("smallest", "smallest({s})"),
+    "max": _told("largest", "largest({s})"),
+    "median": _told("median", "median({s})"),
+    "std": _told("standard_deviation", "standard_deviation({s})"),
+    "nunique": _told("unique_count", "unique_count({s})"),
+    "cumsum": _told("running_total", "running_total({s})"),
+    "rank": _told("rank", "rank({s})"),
+    "abs": _told("absolute", "absolute({s})"),
+    "isna": _told("is_missing", "{s}.is_missing()"),
+    "isnull": _told("is_missing", "{s}.is_missing()"),
+    "notna": _told("is_missing", "~{s}.is_missing()"),
+    "notnull": _told("is_missing", "~{s}.is_missing()"),
+    "isin": _told("is_in", "{s}.is_in({0})"),
+    "between": _told("between", "between({s}, {0}, {1})"),
+    "astype": _told_astype,
+    "round": _told_round,
+    "shift": _told_shift,
+    "fillna": _told_fillna,
+    "count": _told_count,
+}
+
+# pandas' accessors, which are attributes rather than calls, so they are told
+# at once: what each is, and the grammar's functions for it.
+_PANDAS_ACCESSORS = {
+    "str": ("accessor for text", "`lower({s})`, `trim({s})`, `characters({s})` or `replace_text({s}, ...)`"),
+    "dt": ("accessor for dates", "`year({s})`, `month({s})`, `day({s})` or `weekday({s})`"),
+}
+
+
 def _numpy_named(name: str, args) -> Expr:
     """A numpy function the grammar does not read, written under numpy's own
     name, so the engine refuses it at the reader's line and tells the word:
@@ -1242,6 +1419,19 @@ class GodError(Exception):
         # called. The qualified name, because a subclass of god's own shows
         # itself as `GodError` that way, and `__name__` would undo it here.
         return [f"{type(self).__qualname__}: {self}"]
+
+
+class _PandasMethod(GodError, AttributeError):
+    """pandas' `.str` or `.dt`, asked of a column in a pipeline.
+
+    **An `AttributeError` as well**, because these are attributes rather than
+    calls, and `hasattr` and `getattr` with a default catch only that: a
+    library asking whether a value has a `.str` is told no, as before, where a
+    `GodError` alone would have stopped it.
+    """
+
+    __module__ = "god"
+    __qualname__ = "GodError"
 
 
 def _door(function):

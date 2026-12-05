@@ -1,0 +1,303 @@
+---
+title: "Is the table clean enough to use?"
+---
+
+{{< include ../_setup.qmd >}}
+
+```{r}
+#| include: false
+labels <- god_table("labels")
+repeats <- god_table("repeats")
+```
+
+```{python}
+#| include: false
+labels = god_table("labels")
+repeats = god_table("repeats")
+```
+
+What has to be repaired before a table can answer a question? Tables arrive
+with spaces around their text, numbers inside their text, holes (missing
+values), repeated rows and unclear column names. Every recipe here repairs one
+of those, and every repair is one word: a function inside an `add`, or a
+verb. The words come from [Tidying text](../chapters/tidying-text.qmd),
+[Saying what something is](../chapters/converting-kinds.qmd),
+[Missing values](../chapters/missing-values.qmd) and
+[Renaming and repeats](../chapters/renaming-and-repeats.qmd). Two recipes
+borrow a small table from one of those chapters, and each shows its table
+before using it.
+
+## Does the text have extra spaces? {#stray-spaces}
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  messy
+    then add [before] as characters([raw])
+    then add [raw] as trim([raw])
+    then add [after] as characters([raw])
+')
+```
+
+### R
+
+```{r}
+messy |>
+  add(before = characters(raw)) |>
+  add(raw = trim(raw)) |>
+  add(after = characters(raw))
+```
+
+### Python
+
+```{python}
+(messy
+  >> add(before = characters(col.raw))
+  >> add(raw = trim(col.raw))
+  >> add(after = characters(col.raw)))
+```
+
+:::
+
+*`messy then add [before] as characters([raw]) then add [raw] as trim([raw]) then add [after] as characters([raw])`*
+
+`trim` takes the spaces off both ends of the text. `before` counts the
+characters as the text arrived, and `after` counts them once `trim` has run.
+`ann marie` goes from 13 characters to 9, so the four spaces at its ends are
+gone. The space inside `ann marie` stays, because it is part of the name.
+When `add` reuses the name of the column it reads, it replaces that column,
+so `raw` keeps its name and its position.
+
+**One verb away.** Text whose case varies, so that `West` and `west` would
+count as two values: wrap the `trim` in `lower` or `upper`. A word that is
+wrong rather than untidy: `replace_text([raw], "old", "new")`, which looks for
+the text itself and not for a pattern. One piece of the text, such as a first
+name: `split_text([raw], " ", 1)`. All three are in *Tidying text*.
+
+## Is a number written inside text? {#number-in-text}
+
+`labels` comes from the chapter *Tidying text*. Most of its four labels have a number
+somewhere inside them:
+
+```{r}
+#| echo: false
+labels
+```
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  labels
+    then add [amount] as digits_of([label])
+')
+```
+
+### R
+
+```{r}
+labels |> add(amount = digits_of(label))
+```
+
+### Python
+
+```{python}
+labels >> add(amount = digits_of(col.label))
+```
+
+:::
+
+*`labels then add [amount] as digits_of([label])`*
+
+`digits_of` reads the first number it finds in the text. It takes the comma
+out of `Order 1,204` first, so the answer is 1204 rather than 1. It skips the
+dollar sign, because a dollar sign is not a digit, and keeps the decimal
+point, so `$9.50 each` gives 9.5. It also ignores a minus sign, so `AB-12`
+gives 12: the dash inside a code is not a minus. The last label
+holds no digits, and its answer is missing.
+
+**One verb away.** Text that holds a number and nothing else, such as `"42"`:
+`to_number([label])`, from *Saying what something is*. It expects the whole text
+to be the number, so it cannot read `Order 1,204`. A date written as text:
+`to_date`, which [the chapter on dates](../chapters/dates.qmd) opens with. The
+missing value in the last row: see the next recipe.
+
+## Does a column have holes? {#holes}
+
+A join is one common source of holes. `products` has no row for the
+Sprocket that `sales` sells, so the Sprocket rows leave the join with no
+maker. Fill the hole with a label before you group by `maker`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then join products by [product]
+    then fill_missing [maker] as "unknown"
+    then summarize [revenue] as total([revenue]) by [maker]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  join(products, by = product) |>
+  fill_missing(maker = "unknown") |>
+  summarize(revenue = total(revenue), by = maker)
+```
+
+### Python
+
+```{python}
+(sales
+  >> join(products, by = col.product)
+  >> fill_missing(maker = "unknown")
+  >> summarize(revenue = total(col.revenue), by = col.maker))
+```
+
+:::
+
+*`sales then join products by [product] then fill_missing [maker] as "unknown" then summarize [revenue] as total([revenue]) by [maker]`*
+
+The Sprocket revenue is listed under `unknown`, a name a reader understands,
+rather than under an empty maker. The four totals still add up to the
+whole revenue of `sales`, so no row was lost. The filler is text because
+`maker` holds text. A column of numbers takes a number.
+
+**One verb away.** To drop those rows instead, use `drop_missing [maker]` in
+place of `fill_missing`. Their revenue is then left out of every total, so
+choose this on purpose. Take the value from another column: `first_present`,
+which reads across the columns in the order you name them. Fill a hole with
+the last value above it: `latest`, after a `sort`. All three are in *Missing
+values*.
+
+## Does a row appear twice? {#repeated-rows}
+
+`repeats` comes from the chapter *Renaming and repeats*. Its first two rows are the same row
+twice:
+
+```{r}
+#| echo: false
+repeats
+```
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  repeats
+    then drop_duplicates
+')
+```
+
+### R
+
+```{r}
+repeats |> drop_duplicates()
+```
+
+### Python
+
+```{python}
+repeats >> drop_duplicates()
+```
+
+:::
+
+*`repeats then drop_duplicates`*
+
+A row is dropped only when it matches another row in every column. So `1, x`
+is kept once, and `2, y` is left alone. The answer comes back in a fixed
+order, so it is the same table on every run.
+
+**One verb away.** Rows that repeat in some columns only: `pick` those
+columns, then `drop_duplicates`, as
+[the rows without a twin](which-rows.qmd#without-a-twin) shows. Two rows with
+the same `a` but a different `b` are not repeats, so `drop_duplicates` keeps
+both. To keep one, `sort`, then `take 1 by [a]`. The sort decides which row
+stays.
+
+## Does a column have an unhelpful name? {#unhelpful-names}
+
+`diary` calls its columns `g`, `on_` and `x`, which tells the next reader very
+little:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  diary
+    then rename [group] as [g], [date] as [on_], [amount] as [x]
+')
+```
+
+### R
+
+```{r}
+diary |> rename(group = g, date = on_, amount = x)
+```
+
+### Python
+
+```{python}
+diary >> rename(group = col.g, date = col.on_, amount = col.x)
+```
+
+:::
+
+*`diary then rename [group] as [g], [date] as [on_], [amount] as [x]`*
+
+The new name goes first, as in `add`. The values do not change. One `rename`
+takes as many pairs as you need. If you know pandas, note the order:
+`rename(columns={"g": "group"})` puts the old name first.
+
+**One verb away.** Only the renamed columns: a `pick` after the `rename`.
+Columns to choose when the case of their names varies, such as `Q1_score`
+beside `q2_score`: `pick where lower(name) starts "q"`, which
+[What a column holds](../chapters/what-a-column-holds.qmd) shows.
+
+## What this section refuses
+
+The repair that was never needed: reading the digits out of a column that
+already holds numbers.
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+messy |> add(n = digits_of(n)) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(messy >> add(n = digits_of(col.n)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The message ends on the reason: `n` is a number already, so there is no text
+to read a number from. Each function on this page accepts one kind of value
+and returns one fixed kind. Given the wrong kind, the sentence is refused
+before any row is read. The message points at the column. A table's kinds are
+decided when its file is read, so a column of digits in the file may already
+be a number. Then the column needs no repair, and this refusal tells you so.

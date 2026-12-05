@@ -29,15 +29,24 @@ map to a word plus a place to put it rather than to a verb alone.
 | `semi_join()`, `anti_join()` | `keep(matching(...))`, with `not` | [Has a partner](../chapters/has-a-partner.qmd) |
 | `bind_rows()` | `add_rows` | [Adding rows](../chapters/adding-rows.qmd) |
 | `complete()`, `expand()` | `add_combinations`, with `by` | [The rows that are not there](../chapters/rows-that-are-not-there.qmd) |
-| `case_when()` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
+| `case_when()`, `if_else()`, `ifelse()` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `replace_values()`, `recode_values()` | `look_up`, with the ending written | [One way or another](../chapters/one-way-or-another.qmd) |
 | `coalesce()` | `first_present` | [Missing values](../chapters/missing-values.qmd) |
 | `across(starts_with())` | `where`, `name`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `row_number()`, `min_rank()` | `row_number`, `rank` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cumsum()`, `lag()`, `lead()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `n()`, `n_distinct()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `sd()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `round()`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log(base = )` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `as.numeric()`, `as.character()`, `as.Date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `as.POSIXct()`, `ymd_hms()` | none: `to_date` drops the time, so convert above the pipeline | [Dates](../chapters/dates.qmd) |
+| `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `round()`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log(base = )` are read as they are | [Numbers](../chapters/numbers.qmd) |
+| `floor()`, `ceiling()`, `%%`, `%/%` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%%` and `%/%` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `year()`, `month()`, `day()`, `wday()`, `hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
 | `difftime()`, a date `+ n` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `tolower()`, `toupper()`, `str_trim()`, `nchar()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
+| `str_replace_all()`, `str_split_i()`, `str_c()` | `replace_text`, `split_text`, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
 | `str_sub()`, `readr::parse_number()` | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
 | `paste(collapse = )`, `stringr::str_flatten()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
 | `slider::slide_dbl()`, `zoo::rollmean()` | `rolling(average(...), n)` | [The total so far](../chapters/the-total-so-far.qmd) |
@@ -76,13 +85,27 @@ back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it
 | `fillna()`, `dropna()` | `fill_missing`, `drop_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `ffill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `cumsum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `size()`, `nunique()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()`, `**`, `np.abs`, `np.sqrt`, `np.log` and `np.power` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `pd.to_numeric()`, `astype(str)`, `pd.to_datetime()` of a date | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `pd.to_datetime()` of a date and a time | none: `to_date` drops the time, so convert above the pipeline | [Dates](../chapters/dates.qmd) |
+| `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()`, `**`, `np.abs`, `np.sqrt`, `np.log` and `np.power` are read as they are | [Numbers](../chapters/numbers.qmd) |
+| `np.floor`, `np.ceil`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `.dt.year`, `.dt.month`, `.dt.day`, `.dt.dayofweek`, `.dt.hour` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
 | date `-` date, `+ pd.Timedelta(days=n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `.str.lower()`, `.str.upper()`, `.str.strip()`, `.str.len()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
+| `.str.replace()`, `.str.split().str[i]`, text `+` text | `replace_text`, `split_text` counting from 1, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
 | `.str[:n]`, `.str[-n:]`, `.str[a:b]`, `.str.extract()` of a number | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
 | `.agg(", ".join)`, `.str.cat()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
 | `sort_values(na_position=)` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |
 | `rolling(7).mean()` | `rolling(average(...), 7)` | [The total so far](../chapters/the-total-so-far.qmd) |
+
+A method written on a column inside a pipeline, such as `col.revenue.mean()`
+or `col.revenue.round(1)`, is refused with the word from this table and your
+call written in it. A column in a pipeline holds no values until the pipeline
+runs, so there is nothing for the method to read.
 
 ## From SQL
 
@@ -102,9 +125,17 @@ back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it
 | `COALESCE` | `first_present` | [Missing values](../chapters/missing-values.qmd) |
 | `RANK() OVER`, `ROW_NUMBER()` | `rank`, `row_number` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `SUM() OVER (ORDER BY)`, `LAG`, `LEAD` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `SUM`, `AVG`, `MEDIAN`, `MIN`, `MAX` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `COUNT(*)`, `COUNT(DISTINCT x)` | `row_count`, `unique_count` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `STDDEV` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `ROUND`, `ABS`, `SQRT`, `POWER`, `LN`, `LOG10` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Adding a column](../chapters/adding-a-column.qmd) |
+| `CAST(x AS ...)` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `BETWEEN` | `between` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `ROUND`, `ABS`, `SQRT`, `POWER`, `LN`, `LOG10` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Numbers](../chapters/numbers.qmd) |
+| `FLOOR`, `CEIL`, `MOD`, `%` | `round_below`, `round_above`, `remainder`, which takes the sign of the divisor where `MOD` takes the other's | [Adding a column](../chapters/adding-a-column.qmd) |
+| `EXTRACT(YEAR FROM ...)`, `EXTRACT(ISODOW FROM ...)` | `year`, `month`, `day`, `weekday`, `hour` | [Dates](../chapters/dates.qmd) |
 | `DATEDIFF`, `DATE_ADD` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `LOWER`, `UPPER`, `TRIM`, `LENGTH` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
+| `REPLACE`, `SPLIT_PART`, `CONCAT` | `replace_text`, `split_text`, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
 | `LEFT`, `RIGHT`, `SUBSTRING` | `first_characters`, `last_characters`, `characters_from` | [Tidying text](../chapters/tidying-text.qmd) |
 | `STRING_AGG`, `GROUP_CONCAT`, `LISTAGG` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
 | `NULLS FIRST`, `NULLS LAST` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |

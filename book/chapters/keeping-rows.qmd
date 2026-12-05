@@ -98,6 +98,10 @@ each binding translates its host's habit into that word:
 | `%in%` | `.is_in([...])` | `in { }` |
 | `is.na(x)` | `.is_missing()` | `[x] is missing` |
 
+Python's own `in`, `not in` and `is None` cannot ask a column one row at a
+time, so each is refused and told the spelling in the table:
+`.is_in([...])`, `~` with `.is_in([...])`, and `.is_missing()`.
+
 You keep writing your language's habits, and the grammar keeps one meaning
 under them. When a pipeline moves to a database cell or a colleague's screen,
 it is the unambiguous spelling that travels.

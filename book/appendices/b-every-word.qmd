@@ -184,4 +184,6 @@ whole numbers arrives there as `250.0` rather than `250`. The Python help pages 
 There is no second list, no set of helpers, and no dialect that adds a few more
 on a cluster. A word that is not above is not in the grammar. Asking for one gets a refusal
 that lists the words it could have been, and names the nearest when the
-spelling is close.
+spelling is close. Another tool's name for a word the grammar has is told
+that word, with your column in it: `mean([revenue])` is told
+`average([revenue])`, and `round` is told `round_to`.

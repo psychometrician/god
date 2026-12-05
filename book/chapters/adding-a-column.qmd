@@ -228,10 +228,41 @@ two ways depending on where it ran. It is the same decision
 [`weekday`](dates.qmd) needed, for the same reason: a difference that never
 announces itself is worse than one that stops you.
 
-Of the arithmetic words the grammar has beyond `+`, `-`, `*` and `/`, this
-is the one you cannot write any other way. Whole division is
-`round_below([n] / 3)`, using a word the next section introduces, and a
-square is `[x] * [x]`, so neither gets a word of its own.
+Whole division has no word of its own. It is `round_below([n] / 3)`, using a
+word the next section introduces.
+
+You do not have to write either one. R's `%%` and `%/%` are read as
+`remainder` and as `round_below` of a division, and so are Python's `%` and
+`//`. They give the same answers, signs included, so the sentence is the same:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  steps
+    then add [left_over] as remainder([n], 3),
+         [thirds] as round_below([n] / 3)
+', steps = steps)
+```
+
+### R
+
+```{r}
+steps |> add(left_over = n %% 3, thirds = n %/% 3)
+```
+
+### Python
+
+```{python}
+steps >> add(left_over = col.n % 3, thirds = col.n // 3)
+```
+
+:::
+
+A column of -7 gives -3 thirds, because the whole number below -2.33 is -3.
+R's `%/%` and Python's `//` answer the same.
 
 ## `round_below` and `round_above`
 
@@ -310,134 +341,10 @@ edges >> add(below = round_below(col.n), above = round_above(col.n))
 
 :::
 
-For the nearest number, or a number to so many places, the word is `round_to`.
-Its second argument is how many places to keep after the point, and a negative
-one rounds to tens, hundreds and on:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then add [each] as round_to([revenue] / 7, 2),
-         [hundreds] as round_to([revenue], -2)
-    then pick [revenue, each, hundreds]
-    then take 4
-')
-```
-
-### R
-
-```{r}
-sales |>
-  add(each = round_to(revenue / 7, 2), hundreds = round_to(revenue, -2)) |>
-  pick(revenue, each, hundreds) |>
-  take(4)
-```
-
-### Python
-
-```{python}
-(sales
-  >> add(each = round_to(col.revenue / 7, 2), hundreds = round_to(col.revenue, -2))
-  >> pick(col.revenue, col.each, col.hundreds)
-  >> take(4))
-```
-
-:::
-
-*`sales then add [each] as round_to([revenue] / 7, 2)`*
-
-A half goes away from zero, so 5.5 is 6 and -5.5 is -6:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('edges then add [nearest] as round_to([n], 0)', edges = edges)
-```
-
-### R
-
-```{r}
-edges |> add(nearest = round_to(n, 0))
-```
-
-### Python
-
-```{python}
-edges >> add(nearest = round_to(col.n, 0))
-```
-
-:::
-
-That is a decision, not a default. R's and Python's own `round` send a half to
-the even neighbour, so they make 2.5 into 2 where `round_to` makes it 3, and
-the engines underneath each have a rule of their own. The grammar names one
-rule and writes the same arithmetic for every target, so the answer does not
-depend on which one runs.
-
-## Signs, powers, roots and logarithms
-
-Four more words work on a number. `absolute` drops its sign, `power` raises it
-to a power written second, `square_root` takes its root, and `log` its natural
-logarithm, or one to a base written second. R reads its own `abs()`, `sqrt()`,
-`^` and `log(x, base = 10)` as these words. Python reads `abs()` and `**`, and
-numpy's `np.abs`, `np.sqrt`, `np.log` and `np.power`:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then add [gap] as absolute([revenue] - 2 * [cost]),
-         [squared] as power([quantity], 2),
-         [root] as square_root([quantity]),
-         [digits] as log([revenue], 10)
-    then pick [revenue, cost, quantity, gap, squared, root, digits]
-    then take 4
-')
-```
-
-### R
-
-```{r}
-sales |>
-  add(gap = abs(revenue - 2 * cost), squared = quantity^2,
-      root = sqrt(quantity), digits = log(revenue, base = 10)) |>
-  pick(revenue, cost, quantity, gap, squared, root, digits) |>
-  take(4)
-```
-
-### Python
-
-```{python}
-import numpy as np
-
-(sales
-  >> add(gap = abs(col.revenue - 2 * col.cost), squared = col.quantity ** 2,
-         root = np.sqrt(col.quantity), digits = log(col.revenue, 10))
-  >> pick(col.revenue, col.cost, col.quantity, col.gap, col.squared,
-          col.root, col.digits)
-  >> take(4))
-```
-
-:::
-
-A negative number has no square root, and neither nought nor a negative number
-has a logarithm, so each answers missing there, on every target. Left to
-themselves, the engines answer `NaN`, an error or minus infinity, by turns.
-
-numpy's operators in all but name, such as `np.square` and `np.reciprocal`,
-are read as the operators they are. numpy's other functions are refused, and
-where the grammar has a word for one, the refusal names it:
-`np.mean(col.revenue)` is told `average([revenue])`, and `np.round` is told
-`round_to`, in the same way that R's `mean` and `round` are.
+For the nearest whole number, or a number kept to so many places, the word is
+`round_to`. It has a chapter of its own, [Numbers](numbers.qmd), in the part
+on values, beside the words for a number's sign, its powers, its roots and its
+logarithms.
 
 ## What travels with it
 
@@ -445,7 +352,7 @@ where the grammar has a word for one, the refusal names it:
   in `summarize` and in `rename`.
 - The whole expression language rides inside `add`: arithmetic here, and in
   [the part on values](../parts/values.qmd) the text repairs, conversions,
-  dates, and conditionals, all written in this same seat.
+  rounding and powers, dates, and conditionals, all written in this same seat.
 - `by` can follow an `add` whose value summarizes a group, which turns a
   collapse into a broadcast: the group's one answer written onto every row
   of the group. [The chapter on the small words](words-that-repeat.qmd)

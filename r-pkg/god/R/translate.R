@@ -249,6 +249,17 @@ god_call_expr <- function(e) {
   if (identical(op, "^") && length(args) == 2L) {
     return(sprintf("power(%s, %s)", god_expr(args[[1L]]), god_expr(args[[2L]])))
   }
+  # R's `%%` and `%/%` (2026-12-04). R's remainder takes the sign of the
+  # divisor and its whole division goes to the whole number below, which is
+  # what `remainder` and `round_below` of a division are, so both are read as
+  # those words, as `^` is read as `power`. They were written `%%(…)` for the
+  # engine, which said `%` means nothing in the grammar.
+  if (identical(op, "%%") && length(args) == 2L) {
+    return(sprintf("remainder(%s, %s)", god_expr(args[[1L]]), god_expr(args[[2L]])))
+  }
+  if (identical(op, "%/%") && length(args) == 2L) {
+    return(sprintf("round_below(%s)", god_infix("/", args[[1L]], args[[2L]])))
+  }
 
   if (identical(op, "grepl") && length(args) >= 2L) {
     return(sprintf("(%s contains %s)", god_expr(args[[2L]]), god_expr(args[[1L]])))

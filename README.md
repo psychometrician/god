@@ -86,8 +86,9 @@ differences, both learnable in one sentence:**
 | column | bare `revenue` | `col.revenue` |
 
 A few operators follow each language's own spelling as well: `!` and `~` for
-not, `%in% c(...)` and `.is_in([...])` for one of several values, `c(a, b)` and
-`[a, b]` for a list. The words are the same.
+not, `%in% c(...)` and `.is_in([...])` for one of several values, `x^2` and
+`x ** 2` for a power, `c(a, b)` and `[a, b]` for a list. The words are the
+same.
 
 ### And where there is no language to bind into
 
@@ -122,7 +123,9 @@ same person.
 
 ## Install
 
-In R, from R-universe, as a binary, with no Rust needed:
+In R, from R-universe. On Windows, and on macOS with CRAN's build of R, this
+is a binary with no Rust needed. An R that installs from source, as Homebrew's
+and most Linux builds do, needs [Rust](https://rustup.rs/):
 
 ```r
 install.packages("god",
@@ -171,7 +174,8 @@ Monday as 1 wherever it runs · `days_between` · `days_after`
 **Converting**, always written out, never on your behalf. Every one begins
 `to_`, and nothing else does: `to_number` · `to_text` · `to_date`. Moving a
 number to a whole one is not a conversion and does not begin `to_`:
-`round_below` and `round_above` say which way they go
+`round_below` and `round_above` say which way they go, and `round_to([x], 0)`
+goes to the nearest
 
 **The conditional.** `when(question, answer, …, otherwise = )`, where the first
 question that is true wins.

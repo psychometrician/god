@@ -1421,3 +1421,10 @@ sales                                   region:text  product:text  revenue:numbe
                                         -revenue  -cost  -ordered_on
     one row per group
 ---
+sales then add [m] as remainder([cost] - [revenue], 7), [w] as round_below(([cost] - [revenue]) / 7), [n] as remainder([revenue], -7) then pick [revenue, cost, m, w, n]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [m] as remainder(([cost] - [revenue]), 7), [w] as round_below((([cost] - [revenue]) / 7)), [n] as remainder([revenue], (0 - 7))
+│                                       region  product  revenue  cost  ordered_on  +m:number  +w:number  +n:number
+└ pick [revenue, cost, m, w, n]         revenue  cost  m  w  n
+                                        -region  -product  -ordered_on
+---

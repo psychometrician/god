@@ -146,7 +146,9 @@ therefore refuses to become a plain yes or no: that line is an error before
 any row is read, and [Appendix A](../appendices/a-two-languages.qmd) shows
 the message. R's `if` wants a single yes or no, so a column of answers is an
 error there. So the word is `when` in both, and it is the same word in the text
-form.
+form. R's `ifelse`, dplyr's `if_else` and `case_when`, and numpy's `where` are
+each refused, and the message shows your own question and answers written
+with `when`.
 
 ## The lookup table
 

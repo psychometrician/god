@@ -37,6 +37,14 @@ check_grammar <- function(dirs = "book", files = "README.md", binary = NULL) {
   # The same rule the other guards apply: `_book/` is output, and a
   # `_`-prefixed file is one the author has deliberately withheld.
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
+  # **Nothing found is a broken scan, not a clean book** (2026-12-04). Run
+  # from `book/`, where there is no `book/` below, this listed no chapters and
+  # printed PASS over nothing, which three readers found the same day.
+  # `check_tabs.R` has failed this way since it was written.
+  if (!length(qmds)) {
+    stop("check_grammar found no chapters under ", paste(dirs, collapse = ", "),
+         ", so the scan is broken rather than the book. Run it from the repository root", call. = FALSE)
+  }
   # The root README shows the same transcript the preface does, and it sat
   # outside this guard for as long as the guard only read `book/` — which is
   # how the exact defect class named in the header above survived there after

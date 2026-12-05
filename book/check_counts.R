@@ -78,6 +78,14 @@ check_counts <- function(dirs = "book") {
   qmds <- unlist(lapply(dirs, function(d)
     list.files(d, pattern = "[.]qmd$", recursive = TRUE, full.names = TRUE)))
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
+  # **Nothing found is a broken scan, not a clean book** (2026-12-04). Run
+  # from `book/`, where there is no `book/` below, this listed no chapters and
+  # printed PASS over nothing, which three readers found the same day.
+  # `check_tabs.R` has failed this way since it was written.
+  if (!length(qmds)) {
+    stop("check_counts found no chapters under ", paste(dirs, collapse = ", "),
+         ", so the scan is broken rather than the book. Run it from the repository root", call. = FALSE)
+  }
 
   number <- paste0("(", paste(c(names(spelled), "[0-9]+"), collapse = "|"), ")")
   noun <- paste0("(", paste(names(truth), collapse = "|"), ")")

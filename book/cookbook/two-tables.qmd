@@ -1,0 +1,353 @@
+---
+title: "What does the other table know?"
+---
+
+{{< include ../_setup.qmd >}}
+
+```{r}
+#| include: false
+managers <- god_table("managers")
+more <- god_table("more")
+```
+
+```{python}
+#| include: false
+managers = god_table("managers")
+more = god_table("more")
+```
+
+What does the other table know that this one does not? Every recipe on this
+page names a second table inside the sentence. One of three words says what
+that table is for: `join` brings its columns across, `matching` asks whether
+a row has a partner in it, and `add_rows` stacks its rows underneath. The
+owning chapters are [Another table](../chapters/another-table.qmd),
+[Has a partner](../chapters/has-a-partner.qmd) and
+[Adding rows](../chapters/adding-rows.qmd). On this page, **this table** is
+the one the sentence starts from, and the other table is the one named inside
+it.
+
+Most recipes use `products`, a table from the cast. It lists the maker of
+each product. Each of the two tables has a product the other lacks, on
+purpose. `sales` has two Sprocket sales, and `products` does not list
+Sprocket. `products` lists Gizmo, and no sale is for a Gizmo. The recipes
+that use `products` show what happens to those rows, because a two-table
+answer is most often wrong in the rows without a partner.
+
+## Who made the product in each sale? {#bring-a-column-in}
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then join products by [product]
+    then pick [date, product, maker, revenue]
+    then sort [date]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  join(products, by = product) |>
+  pick(date, product, maker, revenue) |>
+  sort(date)
+```
+
+### Python
+
+```{python}
+(sales
+  >> join(products, by = col.product)
+  >> pick(col.date, col.product, col.maker, col.revenue)
+  >> sort(col.date))
+```
+
+:::
+
+*`sales then join products by [product] then pick [date, product, maker, revenue] then sort [date]`*
+
+Every sale is still here, and each one now carries a `maker`. The two
+Sprocket rows have a missing maker. `products` has no row for Sprocket, so
+the join had no maker to add. It kept the two rows anyway. A join keeps every
+row of this table unless you set `unmatched`. A join returns its rows in the
+order the engine matched them, and that order differs between engines. The
+`sort` sets one order.
+
+**One verb away.** Only the sales that found a maker: add
+`unmatched = "none"` to the join. Every column of both tables: leave out the
+`pick`. A key that the other table names differently: write both names with
+`is` between them, which is the third recipe on this page.
+
+## What is the revenue for each maker? {#total-per-maker}
+
+The column to group by is in the other table, so join it first.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then join products by [product]
+    then summarize [revenue] as total([revenue]) by [maker]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  join(products, by = product) |>
+  summarize(revenue = total(revenue), by = maker)
+```
+
+### Python
+
+```{python}
+(sales
+  >> join(products, by = col.product)
+  >> summarize(revenue = total(col.revenue), by = col.maker))
+```
+
+:::
+
+*`sales then join products by [product] then summarize [revenue] as total([revenue]) by [maker]`*
+
+`maker` arrived one step earlier, and from then on it is a column like any
+other. One row has no maker. It holds the revenue of the two Sprocket
+sales, which found no partner and were kept. Their revenue is counted in a
+group of its own, so the totals still add up to all the revenue in `sales`.
+
+**One verb away.** Leave out the sales of unlisted products: add
+`unmatched = "none"` to the join, and the row without a maker disappears. An average per maker: swap `total`
+for `average`. Per maker and region: `by = c(maker, region)` in R,
+`by = [col.maker, col.region]` in Python.
+
+## What if the key has another name? {#key-named-differently}
+
+`managers` names the manager of each region, but it calls the region `area`:
+
+```{r}
+#| echo: false
+managers
+```
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then join managers by [region] is [area]
+    then summarize [revenue] as total([revenue]) by [manager]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  join(managers, by = region == area) |>
+  summarize(revenue = total(revenue), by = manager)
+```
+
+### Python
+
+```{python}
+(sales
+  >> join(managers, by = col.region == col.area)
+  >> summarize(revenue = total(col.revenue), by = col.manager))
+```
+
+:::
+
+*`sales then join managers by [region] is [area] then summarize [revenue] as total([revenue]) by [manager]`*
+
+Write both names with `is` between them, the name in `sales` first. R and
+Python write `==` in that place, because R has no `is` operator and Python's
+`is` means something else. Every region has a manager, so no row is
+left without one. The answer groups by `manager`, a column `sales` never
+had.
+
+**One verb away.** A short lookup can be written inside the sentence, with
+no second table.
+`sales then add [manager] as look_up([region], "West", "Ada", "East", "Grace", "North", "Alan", otherwise missing)`
+gives each row its manager with no `managers` at all.
+[One way or another](../chapters/one-way-or-another.qmd) teaches `look_up`.
+Keys with one name on both sides: write the name once, as the first recipe
+does.
+
+## Which sales have a listed maker? {#rows-with-a-partner}
+
+Sometimes you want only the rows whose key appears in the other table, and
+none of its columns.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where matching(products, by [product])
+')
+```
+
+### R
+
+```{r}
+sales |> keep(matching(products, by = product))
+```
+
+### Python
+
+```{python}
+sales >> keep(matching(products, by = col.product))
+```
+
+:::
+
+*`sales then keep where matching(products, by [product])`*
+
+The two Sprocket sales are gone, because `products` does not list Sprocket.
+The columns are the ones `sales` started with. No `maker` arrived. That is
+the difference between `matching` and `join`. A row is kept once, even when
+it has several partners. So `matching` can remove rows but never repeats
+one.
+
+**One verb away.** The partner's columns as well: `join` with
+`unmatched = "none"` adds `maker`. Here it keeps the same rows, because
+`products` lists each product once. A join repeats a row when the other table
+repeats its key, and `matching` never does. The rows with *no* partner: put `not` in front of `matching`, which
+the next recipe does.
+
+## Which products were never sold? {#rows-without-a-partner}
+
+Here the sentence starts from `products`, and `matching` looks for each
+product in `sales`.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  products
+    then keep where (not matching(sales, by [product]))
+')
+```
+
+### R
+
+```{r}
+products |> keep(!matching(sales, by = product))
+```
+
+### Python
+
+```{python}
+products >> keep(~matching(sales, by = col.product))
+```
+
+:::
+
+*`products then keep where (not matching(sales, by [product]))`*
+
+Gizmo is listed, and no sale is for a Gizmo. `not` is `!` in R and `~` in
+Python, each language's own sign for it. The rows that come back always
+belong to the table the sentence starts from.
+
+**One verb away.** The sales of a product that `products` does not list:
+swap the two tables,
+`sales then keep where (not matching(products, by [product]))`, which finds
+the two Sprocket sales. The products that *were* sold: remove the `not`.
+
+## How do you stack a second batch? {#stack-two-tables}
+
+One more order arrives in a separate table, `more`, with the same columns as
+`sales`:
+
+```{r}
+#| echo: false
+more
+```
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add_rows more
+    then sort [date] descending
+    then take 3
+')
+```
+
+### R
+
+```{r}
+sales |> add_rows(more) |> sort(descending(date)) |> take(3)
+```
+
+### Python
+
+```{python}
+sales >> add_rows(more) >> sort(descending(col.date)) >> take(3)
+```
+
+:::
+
+*`sales then add_rows more then sort [date] descending then take 3`*
+
+Nothing is matched and no column is added. The rows of `more` go underneath
+the rows of `sales`. The `sort` and the `take` are there only to show that
+the new order arrived: it is the newest row, so it comes first. This works
+because `more` has the same columns as `sales`, and each holds the same kind
+of thing.
+
+**One verb away.** A row that is in both tables arrives twice, because
+`add_rows` never removes anything. `drop_duplicates` after it keeps one of
+each, as [the rows without a twin](which-rows.qmd#without-a-twin) shows. The other table's
+columns instead of its rows: that is `join`, the first recipe.
+
+## What this section refuses
+
+The mistake made most often with a second table is naming a key that only
+one of the two has. `managers` calls the region `area`, and this sentence
+does not name `area`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> join(managers, by = region) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> join(managers, by = col.region))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+`managers` has no column called `region`, so no engine can run this join.
+god refuses the sentence before anything runs, rather than leaving an engine
+to stop with an error in its own words. The message names the columns
+`managers` does have, and it writes the repair:
+both names, with `is` between them, as in
+[the recipe for a key with another name](#key-named-differently).

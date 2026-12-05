@@ -1,0 +1,400 @@
+---
+title: "Numbers"
+---
+
+{{< include ../_setup.qmd >}}
+
+```{r}
+#| include: false
+edges <- god_table("edges")
+steps <- god_table("steps")
+```
+
+```{python}
+#| include: false
+import numpy as np
+edges = god_table("edges")
+steps = god_table("steps")
+```
+
+How do you round a share to two places, or a revenue to the nearest hundred?
+`round_to` does both. Its second argument is the number of places to keep
+after the point. A negative number of places rounds to tens, hundreds and on.
+
+Here the share is each sale's cost divided by its revenue:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [share] as round_to([cost] / [revenue], 2),
+         [hundreds] as round_to([revenue], -2)
+    then pick [product, revenue, cost, share, hundreds]
+    then take 4
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(share = round_to(cost / revenue, 2), hundreds = round_to(revenue, -2)) |>
+  pick(product, revenue, cost, share, hundreds) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(share = round_to(col.cost / col.revenue, 2),
+         hundreds = round_to(col.revenue, -2))
+  >> pick(col.product, col.revenue, col.cost, col.share, col.hundreds)
+  >> take(4))
+```
+
+:::
+
+*`sales then add [share] as round_to([cost] / [revenue], 2), [hundreds] as round_to([revenue], -2)`*
+
+The Gadget's share is two thirds, which never ends after the point, so
+`round_to` keeps two places and rounds what is left. A half goes away from
+zero, so a share of 0.625 becomes 0.63 and a revenue of 150 becomes 200.
+
+## Below, above and nearest
+
+A number can go to a whole number in three ways, and the grammar has a word
+for each. `round_below` takes the whole number below it, `round_above` the
+one above it, and `round_to` with 0 places the nearest one. The first two
+arrive in [Adding a column](adding-a-column.qmd). Here are all three, side by
+side, on numbers chosen to sit near a half:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  edges
+    then add [below] as round_below([n]),
+         [above] as round_above([n]),
+         [nearest] as round_to([n], 0)
+', edges = edges)
+```
+
+### R
+
+```{r}
+edges |>
+  add(below = round_below(n), above = round_above(n), nearest = round_to(n, 0))
+```
+
+### Python
+
+```{python}
+(edges
+  >> add(below = round_below(col.n), above = round_above(col.n),
+         nearest = round_to(col.n, 0)))
+```
+
+:::
+
+*`edges then add [below] as round_below([n]), [above] as round_above([n]), [nearest] as round_to([n], 0)`*
+
+Below always means the smaller number, so `round_below` makes -5.5 into -6,
+not -5. A half goes away from zero under `round_to`, so 5.5 becomes 6 and -5.5
+becomes -6.
+
+That is a decision, not a default. R's and Python's own `round` take a half
+to the even number beside it, so they make 2.5 into 2 where `round_to` makes
+it 3. The engines underneath have rules of their own as well. The grammar
+names one rule and writes the same arithmetic for every target, so the answer
+does not depend on where the sentence runs.
+
+## A distance in either direction
+
+How far is each sale from the middle sale? A difference has a sign, and the
+sign says which side of the middle the sale is on. `absolute` drops the sign
+and keeps the distance:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [gap] as absolute([revenue] - median([revenue]))
+    then pick [product, revenue, gap]
+    then take 5
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(gap = absolute(revenue - median(revenue))) |>
+  pick(product, revenue, gap) |>
+  take(5)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(gap = absolute(col.revenue - median(col.revenue)))
+  >> pick(col.product, col.revenue, col.gap)
+  >> take(5))
+```
+
+:::
+
+*`sales then add [gap] as absolute([revenue] - median([revenue]))`*
+
+`median([revenue])` inside an `add` is the middle revenue of the whole table,
+written on every row, so each row can be compared with it. A sale below the
+middle and a sale above it, the same distance away, get the same gap.
+
+## Powers and roots
+
+`power` raises a number to a power written second. What would each revenue
+be after three years of growth at five percent a year? It is the revenue
+times 1.05, three times over, which is `power(1.05, 3)`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [in_three_years] as round_to([revenue] * power(1.05, 3), 2)
+    then pick [product, revenue, in_three_years]
+    then take 4
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(in_three_years = round_to(revenue * power(1.05, 3), 2)) |>
+  pick(product, revenue, in_three_years) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(in_three_years = round_to(col.revenue * power(1.05, 3), 2))
+  >> pick(col.product, col.revenue, col.in_three_years)
+  >> take(4))
+```
+
+:::
+
+*`sales then add [in_three_years] as round_to([revenue] * power(1.05, 3), 2)`*
+
+`square_root` undoes a square. It finds the number that, multiplied by
+itself, gives the one you have, so `square_root([x])` is the same number as
+`power([x], 0.5)`.
+
+## Logarithms
+
+A **logarithm** undoes a power. The logarithm of 100 to base 10 is 2,
+because 10 to the power 2 is 100. `log`
+with one argument uses the natural base, and a second argument names another.
+A logarithm to base 10 grows by one each time a number grows tenfold, so it
+puts numbers of very different sizes on one short scale:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [base_ten] as log([revenue], 10), [natural] as log([revenue])
+    then pick [product, revenue, base_ten, natural]
+    then take 4
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(base_ten = log(revenue, 10), natural = log(revenue)) |>
+  pick(product, revenue, base_ten, natural) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(base_ten = log(col.revenue, 10), natural = log(col.revenue))
+  >> pick(col.product, col.revenue, col.base_ten, col.natural)
+  >> take(4))
+```
+
+:::
+
+*`sales then add [base_ten] as log([revenue], 10), [natural] as log([revenue])`*
+
+## Where there is no answer
+
+A negative number has no square root, and neither zero nor a negative number
+has a logarithm. The grammar answers missing there, on every target. The
+table `steps` holds two numbers on each side of zero:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  steps
+    then add [size] as absolute([n]),
+         [root] as square_root([n]),
+         [base_ten] as log([n], 10)
+', steps = steps)
+```
+
+### R
+
+```{r}
+steps |>
+  add(size = absolute(n), root = square_root(n), base_ten = log(n, 10))
+```
+
+### Python
+
+```{python}
+(steps
+  >> add(size = absolute(col.n), root = square_root(col.n),
+         base_ten = log(col.n, 10)))
+```
+
+:::
+
+*`steps then add [root] as square_root([n]), [base_ten] as log([n], 10)`*
+
+Left to themselves, the engines answer `NaN`, an error or minus infinity, and
+which one you get depends on where the sentence runs. A missing value is the
+same answer on all of them. pandas prints a missing decimal as `NaN`, which is
+pandas' own spelling of a missing value rather than a different answer.
+[Missing values](missing-values.qmd) shows how to drop or fill one.
+
+## The spellings you already know
+
+R reads its own `abs()`, `sqrt()`, `^` and `log(x, base = 10)` as `absolute`,
+`square_root`, `power` and `log`. Python reads its own `abs()` and `**`, and
+numpy's `np.abs`, `np.sqrt`, `np.log` and `np.power`. So the call you would
+write anyway is a call the grammar reads, and the sentence is the same
+sentence:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [gap] as absolute([revenue] - median([revenue])),
+         [squared] as power([quantity], 2),
+         [root] as square_root([quantity])
+    then pick [quantity, revenue, gap, squared, root]
+    then take 4
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(gap = abs(revenue - median(revenue)), squared = quantity^2,
+      root = sqrt(quantity)) |>
+  pick(quantity, revenue, gap, squared, root) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(gap = abs(col.revenue - median(col.revenue)),
+         squared = col.quantity ** 2, root = np.sqrt(col.quantity))
+  >> pick(col.quantity, col.revenue, col.gap, col.squared, col.root)
+  >> take(4))
+```
+
+:::
+
+numpy's functions that are an operator under another name, such as
+`np.square` and `np.reciprocal`, are read as that operator. R's `%%` and
+`%/%`, and Python's `%` and `//`, are read as `remainder` and as `round_below`
+of a division, which [Adding a column](adding-a-column.qmd) shows.
+
+A name the grammar does not have is refused. Where the grammar has a word for
+the same idea, the refusal names it and shows your call written with it, with
+your column and your number of places. R's `mean` and numpy's `np.mean` are
+told `average`, and `floor` and `ceiling` are told `round_below` and
+`round_above`. A `round` is
+told `round_to` in both languages:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> add(r = round(revenue, 1)) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> add(r = round(col.revenue, 1)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+`round` is refused rather than read, unlike `abs` and `sqrt`, because it
+would not mean what you meant. R's and Python's `round` send a half to the
+even number, and `round_to` sends it away from zero. Reading one as the other
+would give a different answer on the halves without a word.
+
+pandas' methods are told the same words. A pandas reader writes
+`col.revenue.mean()` or `col.revenue.round(1)`, and a column in a pipeline
+holds no values for a method to read, so the refusal shows the call with the
+grammar's word:
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> summarize(typical = col.revenue.mean()))
+except GodError as refusal:
+    print(refusal)
+```
+
+R has no method to write here. Its `mean(revenue)` is a function, and is told
+`average` the way `round` was told `round_to` above, so this refusal is
+Python's alone.
+
+## What stays in the host
+
+The number words stop here. There is no `exp`, no trigonometry and no
+rounding to a number of significant figures, and asking for one is refused
+with the list of words the grammar has. When a step needs one,
+[What it wrote](what-it-wrote.qmd) shows the exit: god writes your pipeline
+in the host's own code, and you finish that one step there.

@@ -1314,6 +1314,17 @@ check_error("R's round is told round_to, with the reader's own places", collect(
             "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([n], 1)`")
 check_error("round_to's places are written out", collect(words |> add(r = round_to(n, n))),
             "the second thing `round_to` takes is how many places to keep after the point")
+# R's `%%` and `%/%` (2026-12-04), which were refused as a `%` the grammar did
+# not have: god's `remainder` and a division rounded below, with R's own signs.
+mods <- data.frame(n = c(7, -7, 6, -6))
+moded <- collect(mods |> add(r = n %% 3, w = n %/% 2, z = 10 %% n, v = 10 %/% n))
+check("%% is remainder, with the divisor's sign as R's", moded$r, mods$n %% 3)
+check("%/% is the whole number below, as R's", moded$w, mods$n %/% 2)
+check("and a number before a column", c(moded$z, moded$v), c(10 %% mods$n, 10 %/% mods$n))
+check("%% and %/% are written as the grammar's words", god:::god_expr(quote(n %/% 2 + n %% 3)),
+      "(round_below(([n] / 2)) + remainder([n], 3))")
+check_error("as.POSIXct says what to_date drops", collect(words |> add(d = as.POSIXct(a))),
+            "`to_date` keeps the day and drops the time of day")
 # What the eighteenth test round found: R's own spellings reach the grammar's
 # word, a named argument and a dotted name included, and a date's `-` is told
 # the word for it.

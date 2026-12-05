@@ -1054,6 +1054,29 @@ fn round_eighteen_examples_answer_where_their_carets_point() {
     assert!(refusal("sales then add [x] as as").starts_with("`as` is a bare word"));
 }
 
+/// 2026-12-04: R's `is.na` is told `is missing`, as pandas' `isna` was, and
+/// a conversion that keeps the time of day is told `to_date` with what
+/// `to_date` drops.
+#[test]
+fn is_na_and_a_date_with_its_time_are_told_their_words() {
+    assert_refused(
+        "sales then keep where is.na([cost])",
+        "there is no function called `is.na`; the grammar's word for it is `is missing`: `[cost] is missing`",
+    );
+    for name in ["to_datetime", "pd.to_datetime", "as.POSIXct", "ymd_hms", "as_datetime"] {
+        assert_refused(
+            &format!("sales then add [x] as {name}([product])"),
+            &format!(
+                "there is no function called `{name}`; the grammar's word for it is `to_date`: `to_date([product])`. \
+                 `to_date` keeps the day and drops the time of day. Where `hour` is wanted, convert the column in R or \
+                 Python before the pipeline, and god reads it as a date and a time"
+            ),
+        );
+    }
+    // `as.Date` keeps no time, so it is told the word alone.
+    assert!(refusal("sales then add [x] as as.Date([product])").ends_with("`to_date([product])`"));
+}
+
 /// Round 19: a date less a sum keeps the sum's parentheses, a date and a time
 /// is told the days through `to_date`, another library's name inside another
 /// is told in the grammar's words, and `case_when`'s and numpy's `select`'s

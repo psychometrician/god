@@ -290,7 +290,9 @@ same words: what it reads is the column, not the spelling that made it.
 So a time has to reach the table as a time. Where the values are text, the
 conversion belongs to the language you are calling from, above the pipeline: R
 has `as.POSIXct` and Python has `pd.to_datetime`, and that is how `at` above
-became a timestamp before any of these examples ran.
+became a timestamp before any of these examples ran. Write either one inside a
+pipeline instead, and the refusal offers `to_date` and says that it drops the
+time.
 
 The four calendar words are untouched by all of this. A year, a month, a day and
 a weekday are parts of the calendar, and every date has them whether or not a
@@ -298,7 +300,7 @@ time came with it.
 
 ## Text is not yet a date
 
-The five words read a date, and text is not one until `to_date` has said so.
+These words read a date, and text is not one until `to_date` has said so.
 Skip the conversion and the refusal points straight at it:
 
 ::: {.panel-tabset}
@@ -322,6 +324,7 @@ except GodError as refusal:
 
 :::
 
-That is the whole date vocabulary: `to_date` reads the text, five words take
-the part you ask for, and the answers agree wherever the sentence runs,
-Monday counting as 1 on every engine.
+That is the whole date vocabulary. `to_date` reads the text, five words take
+the part you ask for, and `days_between` and `days_after` count the days. The
+answers agree wherever the sentence runs, and Monday counts as 1 on every
+engine.
