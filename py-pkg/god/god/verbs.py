@@ -20,6 +20,7 @@ executes and report a bad column at step two rather than failing at step seven.
 from __future__ import annotations
 
 import inspect
+import keyword
 import numbers
 import os
 
@@ -854,7 +855,7 @@ def drop_missing(*names):
     return _Verb("drop_missing", lambda: f"drop_missing [{listed}]")
 
 
-def fill_missing(**values):
+def fill_missing(*columns, **values):
     """Replace missing values: ``fill_missing(price = 0)``.
 
     Examples
@@ -868,6 +869,19 @@ def fill_missing(**values):
     0  Widget    100.0
     1  Gadget      0.0
     """
+    # **A column given without its value** (2026-12-05), `fill_missing(col.revenue)`,
+    # was Python's own `TypeError`, "takes 0 positional arguments". It is told
+    # the shape, with the reader's column, as R's `fill_missing(revenue)` is.
+    if columns:
+        given = columns[0]
+        name = given if isinstance(given, str) else getattr(given, "_column", None)
+        if name is None:
+            example = "fill_missing(column = 0)"
+        elif name.isidentifier() and not keyword.iskeyword(name):
+            example = f"fill_missing({name} = 0)"
+        else:
+            example = f"fill_missing(**{{{name!r}: 0}})"
+        raise GodError(f"`fill_missing` takes each column with the value to put in its holes: `{example}`")
     written = _assignments(values, "fill_missing")
     return _Verb("fill_missing", lambda: f"fill_missing {written}")
 

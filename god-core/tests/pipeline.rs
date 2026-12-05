@@ -2171,7 +2171,7 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
         .ends_with("`then add [v] as year(to_date(missing)) then add [r] as rolling(total([v]), 3)`"));
     assert!(refused("sales then add [x] as previous([cost] + missing, 1)")
         .message
-        .contains("`then sort [when] then add [x] as previous([cost] + to_number(missing), 1)`"));
+        .contains("`then sort [ordered_on] then add [x] as previous([cost] + to_number(missing), 1)`"));
 
     // Each wrap `summarize` offers answers what was asked.
     assert!(refused("sales then summarize [a] as 2 by [region]").message.ends_with("Wrap it: `first(2)`, or count the rows with `row_count()`"));

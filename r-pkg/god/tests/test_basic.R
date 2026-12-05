@@ -1325,6 +1325,16 @@ check("%% and %/% are written as the grammar's words", god:::god_expr(quote(n %/
       "(round_below(([n] / 2)) + remainder([n], 3))")
 check_error("as.POSIXct says what to_date drops", collect(words |> add(d = as.POSIXct(a))),
             "`to_date` keeps the day and drops the time of day")
+# A column given to `fill_missing` without its value (2026-12-05) was told the
+# words for `add`, with an example that makes a column.
+check_error("fill_missing without a value is told its own shape, with the reader's column",
+            collect(words |> fill_missing(n)),
+            "`fill_missing` takes each column with the value to put in its holes: `fill_missing(n = 0)`")
+check_error("and add keeps its own", collect(words |> add(n)), "`add` names the column it makes")
+# A refusal asking for a sort names a column the table has (2026-12-05).
+check_error("a sort is asked for by the table's own time column",
+            collect(data.frame(year = c(2001, 2002), life = c(1, 2)) |> add(c = life - previous(life))),
+            "Sort before it: `then sort [year] then add [c]")
 # What the eighteenth test round found: R's own spellings reach the grammar's
 # word, a named argument and a dotted name included, and a date's `-` is told
 # the word for it.

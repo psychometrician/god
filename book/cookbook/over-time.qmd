@@ -325,8 +325,9 @@ refused. A table has no row order until a `sort` gives it one. Another engine
 may read the rows in another order. Each change would then be measured
 against the wrong year, and the output would give no sign of it.
 
-The refusal names the repair, a `sort`, and writes the sentence with `[when]`
-standing for the column that holds the time. It also names `rank`, which
+The refusal names the repair, a `sort` by `year`, and writes the sentence
+out with it. It takes `year` from the table, because the name says the column
+holds a time. It also names `rank`, which
 needs no sort, because its argument states the order.
 [Each row a place](../chapters/each-row-a-place.qmd) shows it. Every other
 word on this page reads the rows in order, and each one has a `sort` in

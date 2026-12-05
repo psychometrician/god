@@ -260,15 +260,16 @@ pub fn check_tables(
             // Each example is the reader's own step with a sort before it. The
             // column to sort on is the one thing the step cannot say.
             let span = *span;
+            let (when, by_what) = order_by(&schema);
             if *ties && !ordered {
                 return Err(Diagnostic::illegal(
-                    format!("`with ties` keeps the rows level with the last one taken, and nothing has said what they would be level *on*. Sort before it: `then sort [when] descending then {}`", said(step)),
+                    format!("`with ties` keeps the rows level with the last one taken, and nothing has said what they would be level *on*. Sort before it{by_what}: `then sort {when} descending then {}`", said(step)),
                     span,
                 ));
             }
             if !by.is_empty() && !ordered {
                 return Err(Diagnostic::illegal(
-                    format!("`take ... by` gives the first rows of each group, and nothing has said what order the rows are in, so there is no first. Sort before it: `then sort [when] descending then {}`", said(step)),
+                    format!("`take ... by` gives the first rows of each group, and nothing has said what order the rows are in, so there is no first. Sort before it{by_what}: `then sort {when} descending then {}`", said(step)),
                     span,
                 ));
             }
@@ -279,7 +280,7 @@ pub fn check_tables(
             // table has no end until something says which way it runs.
             if *last && by.is_empty() && !ordered {
                 return Err(Diagnostic::illegal(
-                    format!("`take_last` gives the rows at the far end, and nothing has said which end that is. Sort before it: `then sort [when] then {}`. For the rows a pipeline reaches first, `take` needs no sort", said(step)),
+                    format!("`take_last` gives the rows at the far end, and nothing has said which end that is. Sort before it{by_what}: `then sort {when} then {}`. For the rows a pipeline reaches first, `take` needs no sort", said(step)),
                     span,
                 ));
             }
@@ -305,8 +306,9 @@ pub fn check_tables(
                     }
                     None => said(&typed_step(step, &schema)),
                 };
+                let (when, by_what) = order_by(&schema);
                 return Err(Diagnostic::illegal(
-                    format!("`{word}` reads the rows in the order they are in, and nothing has said what that order is. Sort before it: `then sort [when] then {shown}`. `rank([when] descending)` is the one that says what it goes by, so it needs no sort"),
+                    format!("`{word}` reads the rows in the order they are in, and nothing has said what that order is. Sort before it{by_what}: `then sort {when} then {shown}`. `rank({when} descending)` is the one that says what it goes by, so it needs no sort"),
                     span,
                 ));
             }
@@ -319,9 +321,10 @@ pub fn check_tables(
                     "last(...)" => "`last` reads the rows in the order they are in",
                     _ => "`join_rows` joins the values in the order the rows are in",
                 };
-                let instead = format!("`then sort [when] then {}`", said(step));
+                let (when, by_what) = order_by(&schema);
+                let instead = format!("`then sort {when} then {}`", said(step));
                 return Err(Diagnostic::illegal(
-                    format!("{reads}, and a `join` hands its rows back in the order the engine matched them, which is not the same on every engine, or in R and in Python. Sort after the join, so the order is one you chose: {instead}"),
+                    format!("{reads}, and a `join` hands its rows back in the order the engine matched them, which is not the same on every engine, or in R and in Python. Sort after the join{by_what}, so the order is one you chose: {instead}"),
                     span,
                 ));
             }
@@ -1311,6 +1314,34 @@ fn convert_one(a: Type, b: Type) -> &'static str {
     }
 }
 
+/// The column a refusal asking for a `sort` names in its example, and what
+/// to say before the example where it names none (2026-12-05). It was
+/// `[when]` in every such message, a column no table has, while the reader's
+/// `gapminder` had `year` beside it: the table's first date, or else a column
+/// named for a time, is one the reader can paste. Where no column says it
+/// holds the time, `[when]` stays, and the words before the example say what
+/// it stands for, so the example is still the message's last.
+fn order_by(schema: &Schema) -> (String, &'static str) {
+    // A name is read without the underscores at its ends, so the book's
+    // `diary`, whose date is `on_`, is read as `on`.
+    let timed = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        let name = name.trim_matches('_');
+        ["year", "month", "week", "day", "date", "time", "when", "period", "quarter", "at", "on"].contains(&name)
+            || ["_date", "_time", "_at", "_on", "_year", "_month", "_day"].iter().any(|end| name.ends_with(end))
+            || ["date_", "time_"].iter().any(|start| name.starts_with(start))
+    };
+    let column = schema
+        .columns
+        .iter()
+        .find(|(_, kind)| matches!(kind, Type::Date | Type::Timestamp))
+        .or_else(|| schema.columns.iter().find(|(name, _)| timed(name)));
+    match column {
+        Some((name, _)) => (format!("[{}]", crate::parse::piece(name)), ""),
+        None => ("[when]".to_string(), ", by the column that holds the order"),
+    }
+}
+
 /// Choices for a message, the last after "or": `a`, `b` or `c`.
 fn or_list(choices: &[String]) -> String {
     match choices {
@@ -2241,7 +2272,7 @@ fn check_step(
                         crate::parse::piece(&k.column.text),
                         if k.descending { " descending" } else { "" }
                     ),
-                    _ => "[when] descending".to_string(),
+                    _ => format!("{} descending", order_by(schema).0),
                 };
                 return Err(Diagnostic::illegal(
                     format!("a place is worked out over the rows that are left, so it cannot be what chooses them. Make it a column first: {first}. For the first rows of each group, `then sort {order} then take {count} by [g]` says it in one step"),
@@ -2700,9 +2731,10 @@ fn check_step(
                 // would replace every value, holes or not.
                 if value.windows() {
                     let column = crate::parse::piece(&name.text);
+                    let (when, by_what) = order_by(schema);
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`fill_missing` fills each hole from its own row, and a value that looks along the rows needs their order settled first. Fill down in `add`, where the sort is asked for: `then sort [when] then add [{column}] as latest([{column}])`"
+                            "`fill_missing` fills each hole from its own row, and a value that looks along the rows needs their order settled first. Fill down in `add`, where the sort is asked for{by_what}: `then sort {when} then add [{column}] as latest([{column}])`"
                         ),
                         value.span(),
                     ));

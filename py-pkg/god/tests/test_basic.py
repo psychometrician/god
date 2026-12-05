@@ -594,6 +594,20 @@ check("a name pandas does not have is still Python's own", hasattr(god.col.regio
 check("and .str answers hasattr with no, as before", hasattr(god.col.region, "str"), False)
 check_error("pd.to_datetime says what to_date drops", lambda: pd.to_datetime(god.col.at),
             "`to_date` keeps the day and drops the time of day")
+# A column given to `fill_missing` without its value (2026-12-05) was
+# Python's own TypeError, "takes 0 positional arguments".
+check_error("fill_missing without a value is told its shape, with the reader's column",
+            lambda: god.fill_missing(god.col.n),
+            "`fill_missing` takes each column with the value to put in its holes: `fill_missing(n = 0)`")
+try:
+    god.fill_missing(god.col.n)
+except Exception as caught:
+    check("and is a GodError, so one except catches it", isinstance(caught, god.GodError), True)
+# A refusal asking for a sort names a column the table has (2026-12-05).
+check_error("a sort is asked for by the table's own time column",
+            lambda: god.collect(pd.DataFrame({"year": [2001, 2002], "life": [1.0, 2.0]})
+                                >> god.add(c=god.col.life - god.previous(god.col.life))),
+            "Sort before it: `then sort [year] then add [c]")
 check_error("round_to's places are written out", lambda: god.collect(words >> god.add(r=god.round_to(god.col.n, god.col.n))),
             "the second thing `round_to` takes is how many places to keep after the point")
 # What the eighteenth test round found: a date's `-` is told the word for it,

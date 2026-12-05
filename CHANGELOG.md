@@ -6,6 +6,22 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Two messages that pointed the wrong way
+
+- **A refusal asking for a `sort` names a column the table has.** Every such
+  message wrote `sort [when]`, a column no table has. It now names the
+  table's first date, or else a column named for a time, such as `year` or
+  `date`, so the example can be pasted as it stands. Where no column says it
+  holds the time, `[when]` stays and the message says what it stands for.
+  This covers `previous`, `following`, `running_total`, `rolling`,
+  `row_number`, `take ... by`, `take_last`, `with ties`, the order after a
+  join, and filling down with `latest`.
+- **`fill_missing` with a column and no value is told its own shape.** R's
+  `fill_missing(revenue)` was given the message for `add`, whose example
+  makes a new column, and Python's `fill_missing(col.revenue)` was Python's
+  own `TypeError`. Both now say `fill_missing(revenue = 0)`, with the
+  reader's column.
+
 ### The cookbook, from two pages to five
 
 - **Three recipe pages**, by the question: "How did it change over time?" (a

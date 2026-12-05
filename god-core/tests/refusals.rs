@@ -1054,6 +1054,36 @@ fn round_eighteen_examples_answer_where_their_carets_point() {
     assert!(refusal("sales then add [x] as as").starts_with("`as` is a bare word"));
 }
 
+/// 2026-12-05: a refusal asking for a `sort` names a column the table has,
+/// its first date or else one named for a time, where it named `[when]`, a
+/// column no table has. Only where none says it holds the time does `[when]`
+/// stay, and the words before the example say what it stands for.
+#[test]
+fn a_sort_is_asked_for_by_a_column_the_table_has() {
+    let told = |columns: Vec<(&str, Type)>, sentence: &str| match compile(sentence, &Schema::new(columns), "sql") {
+        Ok(_) => panic!("{sentence} answered"),
+        Err(d) => d.message,
+    };
+    // The table's date first, wherever it stands.
+    assert!(refusal("sales then add [p] as previous([revenue])")
+        .contains("Sort before it: `then sort [ordered_on] then add [p] as previous([revenue])`"));
+    assert!(refusal("sales then take 1 by [region]").contains("`then sort [ordered_on] descending then take 1 by [region]`"));
+    // A year held as a number, as gapminder holds it.
+    let gapminder = vec![("country", Type::Text), ("year", Type::Number), ("life", Type::Number)];
+    assert!(told(gapminder, "g then add [c] as [life] - previous([life])")
+        .contains("Sort before it: `then sort [year] then add [c] as [life] - previous([life])`. `rank([year] descending)`"));
+    // A date held as text, as the book's sales holds it.
+    let texted = vec![("date", Type::Text), ("revenue", Type::Number)];
+    assert!(told(texted, "s then add [r] as running_total([revenue])").contains("`then sort [date] then add [r]"));
+    // A date held as text under a name with an underscore, as the book's diary holds it.
+    let diary = vec![("g", Type::Text), ("on_", Type::Text), ("x", Type::Number)];
+    assert!(told(diary, "d then add [s] as running_total([x])").contains("`then sort [on_] then add [s]"));
+    // No column says it holds the time.
+    let plain = vec![("a", Type::Number), ("b", Type::Text)];
+    assert!(told(plain, "t then add [c] as previous([a])")
+        .contains("Sort before it, by the column that holds the order: `then sort [when] then add [c] as previous([a])`"));
+}
+
 /// 2026-12-04: R's `is.na` is told `is missing`, as pandas' `isna` was, and
 /// a conversion that keeps the time of day is told `to_date` with what
 /// `to_date` drops.

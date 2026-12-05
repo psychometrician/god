@@ -1075,6 +1075,28 @@ god_assignments <- function(values, verb) {
 
   names <- names(values)
   if (is.null(names) || any(!nzchar(names))) {
+    # **`fill_missing` fills a column that is there already** (2026-12-05):
+    # told the words for `add`, `fill_missing(revenue)` was shown an example
+    # that makes a column, `margin = revenue - cost`. Its own example carries
+    # the reader's column, with a value for its holes.
+    if (identical(verb, "fill_missing")) {
+      unnamed <- values[if (is.null(names)) seq_along(values) else !nzchar(names)][[1L]]
+      column <- if (is.symbol(unnamed)) {
+        as.character(unnamed)
+      } else if (is.character(unnamed) && length(unnamed) == 1L) {
+        unnamed
+      } else {
+        "column"
+      }
+      if (!identical(make.names(column), column)) column <- sprintf("`%s`", column)
+      stop(
+        sprintf(
+          "`fill_missing` takes each column with the value to put in its holes: `fill_missing(%s = 0)`",
+          column
+        ),
+        call. = FALSE
+      )
+    }
     stop(
       sprintf(
         "`%s` names the column it makes: %s(margin = revenue - cost)",
