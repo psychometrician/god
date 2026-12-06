@@ -402,3 +402,7 @@ sales >> drop_missing(col.product) >> summarize(l = log(total(col.revenue)), s =
 sales >> add(m = (col.cost - col.revenue) % 7, w = (col.cost - col.revenue) // 7, n = col.revenue % -7) >> pick(col.revenue, col.cost, col.m, col.w, col.n)
 ---
 sales >> drop_missing(col.cost) >> widen(name = "c{cost}", value = total(col.revenue), by = col.region, giving = [col.c40, col.c50, col.c75, col.c100, col.c120])
+---
+sales >> drop_missing(col.cost) >> widen(name = "c{cost}", value = total(col.revenue), by = col.region)
+---
+sales >> drop_missing(col.cost) >> widen(name = col.cost, value = total(col.revenue), by = col.region)

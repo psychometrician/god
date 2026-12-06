@@ -469,6 +469,13 @@ impl Backend for PySpark {
                         ));
                         format!("F.max({})", text(&held))
                     });
+                    // **A value worked out per cell is grouped just before the
+                    // pivot, and is held here until then** (2026-12-06): where
+                    // the columns are put in order below, the grouping goes
+                    // inside the same `transform`, because its frame still
+                    // holds the parts the names are ordered by, and the
+                    // grouping's does not.
+                    let mut per_cell: Option<String> = None;
                     // **`join_rows` and `row_count()` are spelled as in
                     // `summarize`**, and neither is wrapped: a pivot's `agg`
                     // takes an aggregate, and `F.first` around one is an
@@ -504,7 +511,7 @@ impl Backend for PySpark {
                             let keys: Vec<String> = taken.iter().map(|t| text(t)).collect();
                             let worked = expr(value);
                             let worked = if worked.starts_with('~') { format!("({worked})") } else { worked };
-                            calls.push(format!(
+                            per_cell = Some(format!(
                                 "groupBy({}).agg({worked}.alias({}))",
                                 keys.join(", "),
                                 text(&held)
@@ -517,28 +524,66 @@ impl Backend for PySpark {
                         (None, _) if super::constant(value) => format!("F.first({})", as_value_column(value, Over::default())),
                         (None, _) => format!("F.first({})", column_text(value)),
                     };
-                    let mut pivot = format!("pivot({on}");
-                    if !made.is_empty() {
-                        pivot.push_str(&format!(", [{}]", made.join(", ")));
+                    // **Without `giving`, the columns come in the order of the
+                    // values they are named from** (2026-12-06), which is the
+                    // query's rule: a number as a number, so `wk1, wk2, wk10`,
+                    // and a name in parts by its first part, then the next.
+                    // Left to find its own values, `pivot` sorts the names, and
+                    // a name worked out as text sorts as text, `wk1, wk10,
+                    // wk2`. So the names are listed for it, each once, in the
+                    // order of its parts' smallest values, as the query lists
+                    // them. That needs the rows the name was worked out of, so
+                    // it is asked inside a `transform`, of the frame `d` that
+                    // still holds them, before a computed cell groups them away.
+                    let by_parts_order = built.is_some() && made.is_empty();
+                    if by_parts_order {
+                        let parts = pattern.named_parts();
+                        let least: Vec<String> = parts
+                            .iter()
+                            .map(|p| format!("F.min({0}).alias({0})", text(p)))
+                            .collect();
+                        let sorted_by: Vec<String> = parts.iter().map(|p| text(p)).collect();
+                        let cells = per_cell.map(|c| format!("{c}.")).unwrap_or_default();
+                        calls.push(format!(
+                            "transform(lambda d: d.{cells}groupBy({}).pivot({on}, [r[0] for r in d.groupBy({on}).agg({}).orderBy({}).collect()]).agg({aggregate}))",
+                            groups.join(", "),
+                            least.join(", "),
+                            sorted_by.join(", ")
+                        ));
+                    } else {
+                        let mut pivot = format!("pivot({on}");
+                        if !made.is_empty() {
+                            pivot.push_str(&format!(", [{}]", made.join(", ")));
+                        }
+                        pivot.push(')');
+                        if let Some(cell) = per_cell {
+                            calls.push(cell);
+                        }
+                        calls.push(format!(
+                            "groupBy({}).{pivot}.agg({aggregate})",
+                            groups.join(", ")
+                        ));
                     }
-                    pivot.push(')');
-                    calls.push(format!(
-                        "groupBy({}).{pivot}.agg({aggregate})",
-                        groups.join(", ")
-                    ));
                     // **A count of nothing is 0**, which is what the query's
                     // `count(DISTINCT ...)` answers for a combination the table
                     // never had, and Spark's pivot leaves that cell null.
                     let counts = aggregate.starts_with("F.countDistinct(")
                         || matches!(value, Expr::Call { name, .. } if name == "row_count");
+                    // **Each name in the fill goes in backticks** (2026-12-06):
+                    // `na.fill`'s `subset` reads a dot as a field inside a
+                    // column, so a count named `wk2.5` was Spark's
+                    // `UNRESOLVED_COLUMN`. The pivot's own list is values, and
+                    // keeps them bare.
                     if counts && !made.is_empty() {
-                        calls.push(format!("na.fill(0, subset=[{}])", made.join(", ")));
+                        let fenced: Vec<String> =
+                            giving.iter().map(|n| text(&format!("`{}`", n.text.replace('`', "``")))).collect();
+                        calls.push(format!("na.fill(0, subset=[{}])", fenced.join(", ")));
                     } else if counts {
                         // Without `giving` the columns are the data's, so the
                         // frame is asked for them, and every one but the rows'
                         // own is a count.
                         calls.push(format!(
-                            "transform(lambda d: d.na.fill(0, subset=[c for c in d.columns if c not in [{}]]))",
+                            "transform(lambda d: d.na.fill(0, subset=[\"`\" + c.replace(\"`\", \"``\") + \"`\" for c in d.columns if c not in [{}]]))",
                             groups.join(", ")
                         ));
                     }

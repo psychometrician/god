@@ -310,6 +310,27 @@ impl Backend for Polars {
                         calls.push(format!("with_columns({}.alias({}))", receiver(&named), text(&column)));
                         column
                     });
+                    // **Without `giving`, the columns come in the order of the
+                    // values they are named from** (2026-12-06), which is the
+                    // query's rule: a number as a number, so `wk1, wk2, wk10`,
+                    // and a name in parts by its first part, then the next.
+                    // `sort_columns=True` sorts the names, and a name worked
+                    // out as text sorts as text, `wk1, wk10, wk2`. So the rows
+                    // are sorted by the parts first, and `pivot` keeps the
+                    // order it meets the names in; the rows are sorted again
+                    // after it, so this one moves no row of the answer.
+                    //
+                    // **A value that reads the rows in order keeps its cell's
+                    // order through it.** Every row of one cell holds the same
+                    // parts, so a sort that keeps ties as they stood leaves
+                    // `first` reading the row the earlier `sort` put first,
+                    // and polars keeps ties only when asked.
+                    let by_parts_order = built.is_some() && giving.is_empty();
+                    if by_parts_order {
+                        let parts: Vec<String> = pattern.named_parts().iter().map(|p| p.to_string()).collect();
+                        let kept = if super::reads_order(value) { ", maintain_order=True" } else { "" };
+                        calls.push(format!("sort({}{kept})", strings(&parts)));
+                    }
                     let named: Vec<&str> = match &built {
                         Some(column) => vec![column.as_str()],
                         None => pattern.named_parts(),
@@ -402,8 +423,9 @@ impl Backend for Polars {
                     }
                     // **Without `giving`, the new columns come in the order the
                     // query gives them, which is sorted**; `pivot` keeps the
-                    // order it first meets them in unless told.
-                    if giving.is_empty() {
+                    // order it first meets them in unless told. A name worked
+                    // out of its parts was put in order above instead.
+                    if giving.is_empty() && !by_parts_order {
                         args.push("sort_columns=True".to_string());
                     }
                     calls.push(format!("pivot({})", args.join(", ")));

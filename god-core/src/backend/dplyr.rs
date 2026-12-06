@@ -266,10 +266,21 @@ impl Backend for Dplyr {
                     // in parts kept only the text between them, so `"x{a}_{b}"`
                     // lost its `x`. `names_sep` says the pattern only where
                     // nothing stands outside the parts.
+                    //
+                    // **A number names its column whole, by `to_text`'s rule**
+                    // (2026-12-06): tidyr writes a name with R's own
+                    // `as.character`, which writes 100000 as `1e+05`, where
+                    // the query names it `wk100000`. So a part holding a
+                    // number is written out in the glue, and `names_from`
+                    // still hands tidyr the number, which `names_sort` sorts
+                    // as one.
                     let ends = &pattern.literals[..];
                     let outside = !ends[0].is_empty() || !ends[ends.len() - 1].is_empty();
                     let between = &pattern.literals[1..pattern.literals.len() - 1];
-                    if pieces.len() > 1 && !outside && between.iter().all(|s| s == &between[0]) {
+                    let numbered = pattern.named_parts().iter().any(|p| holds_number(p));
+                    if numbered {
+                        args.push(format!("names_glue = {}", text(&glue_for(pattern))));
+                    } else if pieces.len() > 1 && !outside && between.iter().all(|s| s == &between[0]) {
                         args.push(format!("names_sep = {}", text(&between[0])));
                     } else if pieces.len() > 1 || outside {
                         args.push(format!("names_glue = {}", text(&glue_for(pattern))));
@@ -543,10 +554,24 @@ fn glue_for(pattern: &Pattern) -> String {
     // Each part as R names it, so a column that is not a bare R name is
     // backticked inside its braces, which is where glue reads R code. A
     // literal cannot hold a brace: the pattern refuses one.
+    //
+    // **A part holding a number is written whole, by `to_text`'s rule**
+    // (2026-12-06), where glue alone writes 100000 as `1e+05`. It is base R's
+    // `ifelse` and not dplyr's `if_else`, because glue reads the braces in
+    // tidyr's own scope, where `if_else` is not found unless dplyr is attached;
+    // and its text is in single quotes, because the braces sit inside a string
+    // in double ones.
     let mut out = String::new();
     for (i, part) in pattern.named_parts().iter().enumerate() {
         out.push_str(&pattern.literals[i]);
-        out.push_str(&format!("{{{}}}", name(part)));
+        let n = name(part);
+        if holds_number(part) {
+            out.push_str(&format!(
+                "{{ifelse({n} == floor({n}) & abs({n}) < 1e15, sprintf('%.0f', {n}), as.character({n}))}}"
+            ));
+        } else {
+            out.push_str(&format!("{{{n}}}"));
+        }
     }
     out.push_str(pattern.literals.last().map(String::as_str).unwrap_or(""));
     out
@@ -563,6 +588,11 @@ fn aggregate_of(value: &Expr) -> Option<(&str, Vec<Expr>)> {
         }
         _ => None,
     }
+}
+
+/// Whether the step being written receives `column` holding numbers.
+fn holds_number(column: &str) -> bool {
+    super::holds_number(&Expr::Column(Name { text: column.to_string(), span: Span::new(0, 0) }))
 }
 
 /// A column, bare where R allows it and in backticks where it does not.

@@ -229,6 +229,41 @@ column names are values sitting in the `question` column, and nothing has read
 a row yet. That is also why `widen` comes last here, and the next section
 explains it.
 
+When the names come from the data, the new columns come in the order of the
+values they are named from. Numbers go in number order, so a count of each
+order's `quantity`, region by region, runs from `q1` to `q10`, with `q10` at
+the end:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then widen name "q{quantity}", value row_count() by [region]
+')
+```
+
+### R
+
+```{r}
+sales |> widen(name = "q{quantity}", value = row_count(), by = region)
+```
+
+### Python
+
+```{python}
+sales >> widen(name = "q{quantity}", value = row_count(), by = col.region)
+```
+
+:::
+
+*`sales then widen name "q{quantity}", value row_count() by [region]`*
+
+Text and dates go in their own order. A name made from two columns follows
+the first column, then the second.
+
 ## Saying what it makes
 
 The columns `widen` produces come from the data, which nothing can know before

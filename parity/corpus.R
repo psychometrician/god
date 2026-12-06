@@ -395,3 +395,7 @@ sales |> drop_missing(product) |> summarize(l = log(total(revenue)), s = square_
 sales |> add(m = (cost - revenue) %% 7, w = (cost - revenue) %/% 7, n = revenue %% -7) |> pick(revenue, cost, m, w, n)
 ---
 sales |> drop_missing(cost) |> widen(name = "c{cost}", value = total(revenue), by = region, giving = c(c40, c50, c75, c100, c120))
+---
+sales |> drop_missing(cost) |> widen(name = "c{cost}", value = total(revenue), by = region)
+---
+sales |> drop_missing(cost) |> widen(name = cost, value = total(revenue), by = region)

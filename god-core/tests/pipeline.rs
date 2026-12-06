@@ -2339,6 +2339,30 @@ fn a_widen_name_keeps_its_own_text_without_giving() {
     }
 }
 
+/// **A `widen` without `giving` orders its columns by the values they are
+/// named from** (2026-12-06): a number as a number, so `wk1, wk2, wk10`, where
+/// the pivot sorted the names as text, `wk1, wk10, wk2`, even for a bare
+/// number column. A name from two columns sorts by the first, then the next.
+#[test]
+fn a_widen_orders_its_columns_by_the_values_they_are_named_from() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE marks AS SELECT * FROM (VALUES ('ann', 1.0, 1.0), ('ann', 2.0, 2.0), ('ann', 10.0, 3.0), ('bob', 2.5, 4.0), ('bob', 100000.0, 5.0)) t(student, week, mark);
+         CREATE TABLE two AS SELECT * FROM (VALUES ('ann', 'x', 10.0, 1.0), ('ann', 'x', 9.0, 2.0), ('ann', 'a', 10.0, 3.0)) t(student, k, week, mark);",
+    )
+    .expect("the fixture tables");
+    for (table, sentence, names) in [
+        ("marks", "marks then widen name \"wk{week}\", value [mark] by [student]", vec!["student", "wk1", "wk2", "wk2.5", "wk10", "wk100000"]),
+        ("marks", "marks then widen name [week], value [mark] by [student]", vec!["student", "1", "2", "2.5", "10", "100000"]),
+        ("two", "two then widen name \"{k}_{week}\", value [mark] by [student]", vec!["student", "a_10", "x_9", "x_10"]),
+    ] {
+        let schema = schema_of(&conn, table);
+        let compiled = compile(sentence, &schema, "sql").unwrap_or_else(|d| panic!("{}", d.render(sentence)));
+        let got: Vec<String> = describe(&conn, &compiled.text).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(got, names, "{sentence}");
+    }
+}
+
 /// **Printed PySpark carries a `sort` into `first`, `last` and `join_rows` the
 /// way the query does** (2026-12-06): each is worked out as a window holding
 /// the sort's keys, across the whole group, and the group collapsed after with

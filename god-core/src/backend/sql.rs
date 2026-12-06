@@ -1088,8 +1088,23 @@ impl Dialect {
                         // sentence away for one that cannot, which is why this
                         // arm may assume rather than check.
                         debug_assert!(self.dynamic_pivot, "a dialect without a dynamic pivot refuses this sentence before it is rendered");
+                        // **The columns come in the order of the values they
+                        // are named from** (2026-12-06): a number as a
+                        // number, so `wk1, wk2, wk10`. A pivot left to find
+                        // its own values sorts the names as text, `wk1, wk10,
+                        // wk2`, and does even for a bare number column, which
+                        // a reader takes for a wrong sort. So the values are
+                        // listed, read from the rows before the guard, and
+                        // without a missing one, whose own message comes from
+                        // the guard. dplyr's `names_sort` orders them so too.
+                        //
+                        // The name is in a pair of its own: DuckDB 2.0 reads
+                        // `ON 'wk' || ... IN (...)` as one comparison, `IN`
+                        // binding tighter than `||`, and refused to pivot on it.
+                        let order: Vec<String> = labelled.iter().map(|w| format!("min({w})")).collect();
                         format!(
-                                "SELECT * FROM (PIVOT {counted} ON {on} USING {aggregate} GROUP BY {}) ORDER BY {}",
+                                "SELECT * FROM (PIVOT {counted} ON ({on}) IN (SELECT {on} FROM {chain} WHERE {on} IS NOT NULL GROUP BY 1 ORDER BY {}) USING {aggregate} GROUP BY {}) ORDER BY {}",
+                                order.join(", "),
                                 groups.join(", "),
                                 settled(&groups)
                             )

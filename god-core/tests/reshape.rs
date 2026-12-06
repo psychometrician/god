@@ -267,30 +267,35 @@ fn printed_code_keeps_a_names_own_text_round_its_columns() {
     let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore")"#;
     let whole_polars = r#"pl.when((pl.col("week") % 1 == 0) & (pl.col("week").abs() < 1e15)).then(pl.col("week").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col("week").cast(pl.String))"#;
     let whole_spark = r#"F.when((F.col("week") == F.floor(F.col("week"))) & (F.abs(F.col("week")) < 1e15), F.col("week").cast("bigint").cast("string")).otherwise(F.col("week").cast("string"))"#;
+    let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', week), as.character(week))}";
     for giving in ["", " giving [wk1, wk2]"] {
         let sentence = format!(r#"marks then widen name "wk{{week}}", value [mark] by [student]{giving}"#);
         let dplyr = printed(&sentence, "dplyr");
-        assert!(dplyr.contains(r#"names_from = week, names_glue = "wk{week}""#), "{dplyr}");
+        assert!(dplyr.contains(&format!(r#"names_from = week, names_glue = "wk{whole_r}""#)), "{dplyr}");
         let pandas = printed(&sentence, "pandas");
         assert!(pandas.contains(&format!(r#".assign(name=lambda d: ("wk" + {whole}))"#)), "{pandas}");
-        assert!(pandas.contains(r#".groupby(["student", "name"], dropna=False)"#) && pandas.contains(r#".unstack("name")"#), "{pandas}");
+        assert!(pandas.contains(r#".groupby(["student", "name"], dropna=False"#) && pandas.contains(r#".unstack("name")"#), "{pandas}");
         let polars = printed(&sentence, "polars");
         assert!(polars.contains(&format!(r#".with_columns(pl.concat_str([pl.lit("wk"), {whole_polars}]).alias("name"))"#)), "{polars}");
         assert!(polars.contains(r#".pivot(on="name", index=["student"], values="mark""#), "{polars}");
         let spark = printed(&sentence, "pyspark");
         assert!(spark.contains(&format!(r#".withColumn("name", F.concat(F.lit("wk"), {whole_spark}))"#)), "{spark}");
-        let pivot = if giving.is_empty() { r#"pivot("name")"# } else { r#"pivot("name", ["wk1", "wk2"])"# };
+        let pivot = if giving.is_empty() { r#"pivot("name", [r[0] for r in d.groupBy("name")"# } else { r#"pivot("name", ["wk1", "wk2"])"# };
         assert!(spark.contains(pivot), "{spark}");
     }
 
     // Text after the part, and around a name in parts. `names_sep` is the
     // pattern only where nothing stands outside the parts.
-    assert!(printed(r#"marks then widen name "{week}th", value [mark] by [student]"#, "dplyr").contains(r#"names_glue = "{week}th""#));
+    assert!(printed(r#"marks then widen name "{week}th", value [mark] by [student]"#, "dplyr").contains(&format!(r#"names_glue = "{whole_r}th""#)));
     assert!(printed(r#"marks then widen name "{week}th", value [mark] by [student]"#, "pandas").contains(&format!(r#"({whole} + "th")"#)));
     let parts = r#"marks then widen name "x{term}_{week}", value [mark] by [student]"#;
     let dplyr = printed(parts, "dplyr");
-    assert!(dplyr.contains(r#"names_from = c(term, week), names_glue = "x{term}_{week}""#) && !dplyr.contains("names_sep"), "{dplyr}");
-    assert!(printed(r#"marks then widen name "{term}_{week}", value [mark] by [student]"#, "dplyr").contains(r#"names_sep = "_""#));
+    assert!(dplyr.contains(&format!(r#"names_from = c(term, week), names_glue = "x{{term}}_{whole_r}""#)) && !dplyr.contains("names_sep"), "{dplyr}");
+    assert!(printed(r#"marks then widen name "{term}_{student}", value [mark] by [week]"#, "dplyr").contains(r#"names_sep = "_""#));
+    // A number among the parts is written whole in the glue, which
+    // `names_sep` cannot do.
+    let numbered = printed(r#"marks then widen name "{term}_{week}", value [mark] by [student]"#, "dplyr");
+    assert!(numbered.contains(&format!(r#"names_glue = "{{term}}_{whole_r}""#)) && !numbered.contains("names_sep"), "{numbered}");
     let spark = printed(parts, "pyspark");
     assert!(spark.contains(r#"F.concat(F.lit("x"), F.col("term"), F.lit("_"), "#) && !spark.contains("concat_ws"), "{spark}");
 
@@ -300,6 +305,132 @@ fn printed_code_keeps_a_names_own_text_round_its_columns() {
     assert!(printed(plain, "polars").contains(r#"pivot(on="term""#), "{}", printed(plain, "polars"));
     assert!(printed(plain, "pyspark").contains(r#"pivot("term")"#), "{}", printed(plain, "pyspark"));
     assert!(!printed(plain, "dplyr").contains("names_glue"), "{}", printed(plain, "dplyr"));
+}
+
+/// **The printed code puts a `widen`'s columns in the order of the values they
+/// are named from** (2026-12-06), as the query does: a number as a number, so
+/// `wk1, wk2, wk10`, and a name in parts by its first part, then the next.
+/// pandas, polars and PySpark each sorted the names they were handed, and a
+/// name worked out as text sorts as text, `wk1, wk10, wk2`, so the corpus's
+/// two `widen`s on `[cost]` came back in another order in all three. dplyr's
+/// `names_sort` already sorted the values, and named 100000 `1e+05`.
+/// `parity/printed.py` runs the corpus's own; these pin the shapes.
+#[test]
+fn printed_code_orders_a_widens_columns_by_what_names_them() {
+    let schema = Schema::new([
+        ("student", Type::Text),
+        ("week", Type::Number),
+        ("term", Type::Text),
+        ("mark", Type::Number),
+    ]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("the sentence checks").text;
+    let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore")"#;
+    let whole_polars = r#"pl.when((pl.col("week") % 1 == 0) & (pl.col("week").abs() < 1e15)).then(pl.col("week").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col("week").cast(pl.String))"#;
+    let whole_spark = r#"F.when((F.col("week") == F.floor(F.col("week"))) & (F.abs(F.col("week")) < 1e15), F.col("week").cast("bigint").cast("string")).otherwise(F.col("week").cast("string"))"#;
+    let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', week), as.character(week))}";
+
+    // The whole of each, for a name with a number in it.
+    let weeks = r#"marks then widen name "wk{week}", value [mark] by [student]"#;
+    assert_eq!(
+        printed(weeks, "pandas"),
+        format!(
+            r#"(marks
+    .assign(name=lambda d: ("wk" + {whole}))
+    .assign(name=lambda d: pd.Categorical(d["name"], categories=d.sort_values(["week"])["name"].unique()))
+    .groupby(["student", "name"], dropna=False, observed=True)["mark"].agg("first")
+    .unstack("name")
+    .reset_index()
+    .rename_axis(columns=None))"#
+        )
+    );
+    assert_eq!(
+        printed(weeks, "polars"),
+        format!(
+            r#"(marks
+    .with_columns(pl.concat_str([pl.lit("wk"), {whole_polars}]).alias("name"))
+    .sort(["week"])
+    .pivot(on="name", index=["student"], values="mark")
+    .sort(["student"], nulls_last=True))"#
+        )
+    );
+    assert_eq!(
+        printed(weeks, "pyspark"),
+        format!(
+            r#"(marks
+    .withColumn("name", F.concat(F.lit("wk"), {whole_spark}))
+    .transform(lambda d: d.groupBy("student").pivot("name", [r[0] for r in d.groupBy("name").agg(F.min("week").alias("week")).orderBy("week").collect()]).agg(F.first("mark")))
+    .orderBy(F.col("student").asc_nulls_last()))"#
+        )
+    );
+    assert_eq!(
+        printed(weeks, "dplyr"),
+        format!(
+            r#"marks |>
+  pivot_wider(id_cols = student, names_from = week, names_glue = "wk{whole_r}", values_from = mark, names_sort = TRUE) |>
+  arrange(student)"#
+        )
+    );
+
+    // A name in parts is ordered by its first part, then the next, and listed
+    // once each in Spark's list, by the smallest of each part.
+    let parts = r#"marks then widen name "{term}_{week}", value total([mark]) by [student]"#;
+    assert!(printed(parts, "pandas").contains(r#"d.sort_values(["term", "week"])["name"].unique()"#), "{}", printed(parts, "pandas"));
+    assert!(printed(parts, "polars").contains(".sort([\"term\", \"week\"])\n    .pivot("), "{}", printed(parts, "polars"));
+    let spark = printed(parts, "pyspark");
+    assert!(
+        spark.contains(r#"d.groupBy("name").agg(F.min("term").alias("term"), F.min("week").alias("week")).orderBy("term", "week").collect()"#),
+        "{spark}"
+    );
+
+    // A value that reads the rows in order keeps its cell's order through
+    // polars' sort, which keeps ties only when asked.
+    let first = r#"marks then sort [mark] then widen name "wk{week}", value first([mark]) by [student]"#;
+    assert!(printed(first, "polars").contains(r#".sort(["week"], maintain_order=True)"#), "{}", printed(first, "polars"));
+
+    // A cell worked out first is grouped inside Spark's `transform`, where the
+    // frame still holds the week; pandas' `apply` is asked of observed groups.
+    let computed = r#"marks then widen name "wk{week}", value total([mark]) + 1 by [student]"#;
+    let spark = printed(computed, "pyspark");
+    assert!(
+        spark.contains(r#".transform(lambda d: d.groupBy("student", "name").agg((F.sum(F.col("mark")) + 1).alias("value")).groupBy("student").pivot("name", [r[0] for r in d.groupBy("name")"#),
+        "{spark}"
+    );
+    assert!(printed(computed, "pandas").contains(r#".groupby(["student", "name"], dropna=False, observed=True).apply("#), "{}", printed(computed, "pandas"));
+
+    // A lone number column is ordered the same way, and dplyr writes it whole.
+    let bare = "marks then widen name [week], value [mark] by [student]";
+    assert!(printed(bare, "dplyr").contains(&format!(r#"names_from = week, names_glue = "{whole_r}""#)), "{}", printed(bare, "dplyr"));
+    assert!(printed(bare, "polars").contains(".sort([\"week\"])\n    .pivot("), "{}", printed(bare, "polars"));
+
+    // `giving` sets the order itself, so none of this is written.
+    let given = r#"marks then widen name "wk{week}", value [mark] by [student] giving [wk1, wk2]"#;
+    assert!(!printed(given, "pandas").contains("Categorical") && !printed(given, "pandas").contains("observed"), "{}", printed(given, "pandas"));
+    assert!(!printed(given, "polars").contains(".sort([\"week\"])"), "{}", printed(given, "polars"));
+    assert!(printed(given, "pyspark").contains(r#".groupBy("student").pivot("name", ["wk1", "wk2"])"#) && !printed(given, "pyspark").contains("transform"), "{}", printed(given, "pyspark"));
+
+    // A lone text column sorts the same as text or as itself, so its printed
+    // code is what it was.
+    let plain = "marks then widen name [term], value [mark] by [student]";
+    assert_eq!(
+        printed(plain, "pandas"),
+        r#"(marks
+    .groupby(["student", "term"], dropna=False)["mark"].agg("first")
+    .unstack("term")
+    .reset_index()
+    .rename_axis(columns=None))"#
+    );
+    assert_eq!(
+        printed(plain, "polars"),
+        r#"(marks
+    .pivot(on="term", index=["student"], values="mark", sort_columns=True)
+    .sort(["student"], nulls_last=True))"#
+    );
+    assert_eq!(
+        printed(plain, "pyspark"),
+        r#"(marks
+    .groupBy("student").pivot("term").agg(F.first("mark"))
+    .orderBy(F.col("student").asc_nulls_last()))"#
+    );
 }
 
 #[test]

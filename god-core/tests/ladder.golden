@@ -1434,3 +1434,19 @@ sales                                   region:text  product:text  revenue:numbe
                                         -product  -revenue  -cost  -ordered_on
     fewer rows — one per group
 ---
+sales then drop_missing [cost] then widen name "c{cost}", value total([revenue]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [cost]                   region  product  revenue  cost  ordered_on
+└ widen name "c{cost}", value total([revenue]) by [region]
+                                        region
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---
+sales then drop_missing [cost] then widen name [cost], value total([revenue]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_missing [cost]                   region  product  revenue  cost  ordered_on
+└ widen name [cost], value total([revenue]) by [region]
+                                        region
+                                        -product  -revenue  -cost  -ordered_on
+    fewer rows — one per group
+---

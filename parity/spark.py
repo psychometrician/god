@@ -51,6 +51,11 @@ EXPECTED_REFUSALS: dict[str, str] = {
         "Spark has to be told which columns a widen makes",
     "sales then drop_missing [product] then widen name [product], value round_below(average([cost])) by [region]":
         "Spark has to be told which columns a widen makes",
+    # The two that hold the order of columns named from numbers to the query's.
+    "sales then drop_missing [cost] then widen name \"c{cost}\", value total([revenue]) by [region]":
+        "Spark has to be told which columns a widen makes",
+    "sales then drop_missing [cost] then widen name [cost], value total([revenue]) by [region]":
+        "Spark has to be told which columns a widen makes",
 }
 
 

@@ -527,6 +527,31 @@ impl Backend for Pandas {
                         calls.push(format!("assign({})", assignment(&column, &expr_over(&named, Over::default()))));
                         column
                     });
+                    // **Without `giving`, the columns come in the order of the
+                    // values they are named from** (2026-12-06), which is the
+                    // query's rule: a number as a number, so `wk1, wk2, wk10`,
+                    // and a name in parts by its first part, then the next.
+                    // `unstack` sorts the names it is handed, and a name worked
+                    // out as text sorts as text, `wk1, wk10, wk2`. So the name
+                    // becomes a category whose order is the names' order once
+                    // the rows are sorted by their parts, and `unstack` keeps
+                    // a category's order. `observed=True` is pandas 3's default
+                    // and is written out for pandas 2, which answers the same
+                    // table without it but warns, on every run, that its own
+                    // default is deprecated (measured on 2.3.3).
+                    let by_parts_order = built.is_some() && giving.is_empty();
+                    if let Some(column) = built.as_ref().filter(|_| by_parts_order) {
+                        let parts: Vec<String> = pattern.named_parts().iter().map(|p| p.to_string()).collect();
+                        let held = text(column);
+                        calls.push(format!(
+                            "assign({})",
+                            assignment(
+                                column,
+                                &format!("lambda d: pd.Categorical(d[{held}], categories=d.sort_values({})[{held}].unique())", strings(&parts))
+                            )
+                        ));
+                    }
+                    let observed = if by_parts_order { ", observed=True" } else { "" };
                     let pieces: Vec<&str> = match &built {
                         Some(column) => vec![column.as_str()],
                         None => pattern.named_parts(),
@@ -602,7 +627,7 @@ impl Backend for Pandas {
                         };
                         let (handed, include) = handed(&keys, &[value]);
                         calls.push(format!(
-                            "groupby({}, dropna=False){handed}.apply(lambda d: {cell}{include}){kind}",
+                            "groupby({}, dropna=False{observed}){handed}.apply(lambda d: {cell}{include}){kind}",
                             strings(&keys)
                         ));
                     } else {
@@ -613,7 +638,7 @@ impl Backend for Pandas {
                             format!("agg({how})")
                         };
                         calls.push(format!(
-                            "groupby({}, dropna=False)[{held}].{reduce}",
+                            "groupby({}, dropna=False{observed})[{held}].{reduce}",
                             strings(&keys)
                         ));
                     }

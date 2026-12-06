@@ -6,6 +6,21 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A `widen`'s columns come in the order of their values
+
+- **Without `giving`, the new columns come in the order of the values they
+  are named from**: a number as a number, `wk1, wk2, wk10`, where the
+  query put them in the order of the names as text, `wk1, wk10, wk2`, even
+  for a bare number column. A name from two columns follows the first, then
+  the second. dplyr already gave this order; pandas, polars and PySpark
+  print code that gives it too, and printed dplyr names 100000 `100000`,
+  not `1e+05`.
+- Printed PySpark fills a count `widen` whose column name holds a dot, such
+  as `wk2.5`, where Spark read the dot as a field and refused.
+- The chapter on `widen` shows the order on the book's `sales`, and the
+  corpus has two `widen`s without `giving`, so parity compares the order in
+  every printer.
+
 ### The review's logged items, taken
 
 - **A misspelled column is told before the want of a sort in every step**,

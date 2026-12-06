@@ -269,7 +269,8 @@ fn a_widened_cell_is_an_aggregate_like_any_other() {
     let polars_count = printed(count, "polars");
     assert!(polars_count.contains("aggregate_function=pl.element().drop_nulls().n_unique()"), "{polars_count}");
     assert!(!polars_count.contains("\"len\""), "{polars_count}");
-    assert!(printed(count, "pyspark").contains("na.fill(0, subset=[\"Widget\", \"Gadget\"])"));
+    // Each name in backticks, since `subset` reads a dot as a field.
+    assert!(printed(count, "pyspark").contains("na.fill(0, subset=[\"`Widget`\", \"`Gadget`\"])"));
     let dplyr_average = printed(average, "dplyr");
     assert!(dplyr_average.contains("values_fn = \\(x) mean(x, na.rm = TRUE)"), "{dplyr_average}");
     let dplyr_count = printed(count, "dplyr");
