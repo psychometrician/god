@@ -1,297 +1,117 @@
 ---
-title: "The two languages"
+title: "The two languages, side by side"
 ---
 
 {{< include ../_setup.qmd >}}
 
-A pipeline is the same sentence in both languages.
-[Your first pipeline](../chapters/first-pipeline.qmd) showed the two
-places they differ. This appendix is the rest of it: why the pipe is what it
-is, the three rules Python adds, and how R's own habits are read. Then it
-turns to names: the ones god takes over, the ones other packages take back,
-and the one god shares with gog.
+Where do R and Python spell the same sentence differently? This appendix sets
+the main differences side by side, with the text form beside them. [Writing it
+in R](../languages/r.qmd) and [Writing it in Python](../languages/python.qmd)
+explain each row.
 
-Everything else in the book is written once, with a tab for each language,
-because everywhere else the two really are the same sentence.
+No word of the vocabulary is spelled differently in the two languages. Every
+row below shows how each host language writes the code around those words.
+When the book is built, most cells of the first table are given to the verbs.
+If one stops giving the text form beside it, the build stops.
 
-## The two differences
+## Spellings inside a sentence
 
-`>>` is the pipe in Python, and it is an operator rather than a method call for
-the reason the preface gives. An arrow points at the next step, and a dot ends
-a sentence. Python cannot have `|>` itself. Its operator set is fixed by the
-language, and `|>` does not even tokenize.
-
-Only two operators are left free by pandas, polars and PySpark alike: `>>` and
-`<<`, the same arrow in two directions. The one that points at the next step
-is the pipe, which makes it the choice rather than a preference. `|` was
-considered and rejected, because pandas defines it, so `frame | verb` never
-reaches the verb at all. It tries an elementwise *or* with the verb as one more
-value, and the error that stops it comes from inside pandas, saying nothing
-about the pipe you meant.
-
-`col.name` is how Python names a column. R hands a verb the expression you
-wrote, unevaluated, so a bare `revenue` can be read as a column. Python
-evaluates every argument before god sees it: a bare `revenue` there is a
-session variable or an error, so a column says that it is one.
-
-A name that is not a Python identifier is still a column. Write it in
-brackets, `col["order date"]`, and it is the same expression the dot would
-have made:
-
-```{python}
-orders = god_table("orders")
-orders >> keep(col["order date"] > "2026-01-03")
-```
-
-R's spelling for the same name is its own, backticks, and R removes them
-before god ever sees the name:
+| What you want | R | Python | Text form |
+|---|---|---|---|
+| The next step | <code>sales &#124;&gt; take(3)</code> | `sales >> take(3)` | `sales then take 3` |
+| A column | `revenue` | `col.revenue` | `[revenue]` |
+| A name with a space, or made of digits | `` `order date` ``, `` `2007` `` | `col["order date"]`, `col["2007"]` | `[order date]`, `[2007]` |
+| A new name with a comma | `` add(`total, with tax` = …) `` | `add(**{"total, with tax": …})` | `add ["total, with tax"] as …` |
+| A sentence over several lines | End each line with <code>&#124;&gt;</code> | Put the sentence in parentheses | Break a line between any two words |
+| Yes and no | `TRUE`, `FALSE` | `True`, `False` | `yes`, `no` |
+| A missing value | `NA` | `None` | `missing` |
+| Equal, not equal | `==`, `!=` | `==`, `!=` | `is`, `is not` |
+| And, or, not | `&`, <code>&#124;</code>, `!` | `&`, <code>&#124;</code>, `~`, with each comparison in parentheses | `and`, `or`, `not` |
+| One of several values | `region %in% c("West", "East")` | `col.region.is_in(["West", "East"])` | `[region] in {"West", "East"}` |
+| A test for a missing value | `is.na(cost)` | `col.cost.is_missing()` | `[cost] is missing` |
+| Remainder, whole division | `revenue %% 7`, `revenue %/% 7` | `col.revenue % 7`, `col.revenue // 7` | `remainder([revenue], 7)`, `round_below([revenue] / 7)` |
+| Largest first | `descending(revenue)` | `descending(col.revenue)` | `[revenue] descending` |
+| Several columns in one argument | `c(region, product)` | `[col.region, col.product]` | `[region, product]` |
 
 ```{r}
+#| include: false
+# The first table's R column, handed to the verbs. Each row's text form must
+# be in what `format` writes, or the page stops building.
 orders <- god_table("orders")
-orders |> keep(`order date` > "2026-01-03")
-```
-
-A space inside a name needs nothing in the text form, `[order date]`. A comma
-does, and so does a space at either end, because a bracket reads a comma as the
-start of the next name and trims the spaces around one. The text form writes
-such a name in quotes inside the bracket. In R and in Python you spell the name
-as you always would, and god writes the quotes:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('orders then add ["total, with tax"] as [total] * 1.2', orders = orders)
-```
-
-### R
-
-```{r}
-orders |> add(`total, with tax` = total * 1.2)
-```
-
-### Python
-
-```{python}
-orders >> add(**{"total, with tax": col.total * 1.2})
-```
-
-:::
-
-Python's keyword arguments cannot hold a comma, so the new name goes in a
-dictionary, and `**` hands it over as a keyword. That is Python's own way of
-passing a name it cannot write bare. A double quote is the one character a
-quoted name cannot hold, as a text value cannot, so a name that needs the
-quotes and also holds a double quote is renamed in R or Python before the
-pipeline.
-
-## Three rules Python adds
-
-None of them comes from the grammar, and this book states them here rather
-than letting you find them in an error message.
-
-Comparisons joined by `&` need parentheses, because `&` binds more tightly
-than a comparison in Python. Negation is `~`, because `not` is a keyword whose
-result Python turns into a bool, so an object cannot see it.
-
-```{python}
-sales >> keep((col.revenue > 150) & (col.cost < 100))
-```
-
-```{python}
-sales >> keep(~(col.product == "Widget"))
-```
-
-Asking whether a value is one of several is a method, since Python makes the
-answer of `in` one yes or no, as it does for `not`.
-
-```{python}
-sales >> keep(col.region.is_in(["West", "East"]))
-```
-
-Leaving those values out puts `~` in front: `~col.region.is_in([...])`.
-Python's own `in` and `not in` are refused, and told these two spellings.
-
-Write the values as a list when the order matters to you. A set works too, and
-gets sorted before it is written, because Python's hashing changes between runs
-and the same pipeline has to read the same way every time.
-
-Asking whether a value is missing is a method of the same shape:
-`col.cost.is_missing()`, where R writes `is.na(cost)`. Python answers its own
-`is` once, for the column as a whole, so `col.cost is None` is refused with
-this word.
-
-The third rule is a refusal rather than a spelling. Python's own `and`, `or`,
-`in` and `if` all ask a value to become one plain yes or no, and a column
-expression refuses, because its honest answer is one per row:
-
-```{python}
-#| classes: refusal
-try:
-    if col.revenue > 150:
-        print("large")
-except GodError as refusal:
-    print(refusal)
-```
-
-The message names `&`, `|` and `~`, or `is_in` for an `in`, at the moment you
-reach the wrong spelling, which is earlier than a wrong answer would have told you.
-
-One word used to be on this list and no longer is. The marker that inverts a
-`pick` was `except`, which Python had to spell `except_`, because `except` is a
-keyword here. It is `all_but` in both languages now, and in the text form. No
-word in the vocabulary is spelled differently in the two languages.
-
-Two host-side calls do differ, and neither is a word of the vocabulary.
-Asking a pipeline for its text form is `format(p)` in R and `p.written()` in
-Python. `format` is the word R already owns for turning a thing into text,
-and Python's `format` means something else, so its method says what it
-gives. And `show_as` prints in R while it returns in Python, for the
-notebook reason [What it wrote](../chapters/what-it-wrote.qmd) explains.
-
-## R's habits, in the grammar's words
-
-The grammar has one spelling for each idea, and some of R's spellings are not it.
-You still write R, and the verbs translate as they build the sentence. `format`
-shows what they wrote.
-
-```{r}
-cat(format(sales |> keep(region != "West" & !is.na(cost))))
-```
-
-`!=` became `is not` and `is.na` became `is missing`. The everyday
-replacements fit in one table.
-
-```{r}
-#| echo: false
-translations <- data.frame(
-  `You write` = c("==", "!=", "&", "|", "!", "%in%", "is.na(x)", "TRUE", "NA"),
-  `god writes` = c("is", "is not", "and", "or", "not", "in { }",
-                   "x is missing", "yes", "missing"),
-  check.names = FALSE
+said_r <- function(p) paste(format(p), collapse = "\n")
+checks_r <- list(
+  list(sales |> take(3), "sales\n  then take 3"),
+  list(orders |> keep(`order date` > "2026-01-03"), "[order date]"),
+  list(orders |> add(`total, with tax` = total * 1.2), "add [\"total, with tax\"] as"),
+  list(sales |> add(flag = TRUE, none = FALSE, gap = NA), "[flag] as yes, [none] as no, [gap] as missing"),
+  list(sales |> keep(region == "West"), "[region] is \"West\""),
+  list(sales |> keep(region != "West"), "[region] is not \"West\""),
+  list(sales |> keep(revenue > 100 & cost < 80), "and"),
+  list(sales |> keep(revenue > 100 | cost < 80), "or"),
+  list(sales |> keep(!(region == "West")), "not"),
+  list(sales |> keep(region %in% c("West", "East")), "[region] in {\"West\", \"East\"}"),
+  list(sales |> keep(is.na(cost)), "[cost] is missing"),
+  list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "remainder([revenue], 7)"),
+  list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "round_below([revenue] / 7)"),
+  list(sales |> sort(descending(revenue)), "[revenue] descending"),
+  list(sales |> widen(name = product, value = total(revenue), by = region,
+                      giving = c(Gadget, Widget)), "giving [Gadget, Widget]")
 )
-knitr::kable(translations)
-```
-
-R's text spellings translate the same way: `startsWith` becomes `starts`,
-`endsWith` becomes `ends`, `grepl` becomes `contains`, and `tolower` and
-`toupper` become `lower` and `upper`. So do its spellings for numbers: `abs`
-becomes `absolute`, `sqrt` becomes `square_root`, `^` becomes `power`, and
-`log(x, base = 10)` becomes `log` with 10 second. Where R's name is not one
-the verbs read, the refusal names the grammar's word: `mean(revenue)` is told
-`average([revenue])`, and `round(revenue, 1)` is told `round_to([revenue], 1)`.
-
-A set of values is written out, because the grammar has no variables yet and
-will not guess at one.
-
-```{r}
-sales |>
-  keep(region %in% c("West", "East")) |>
-  summarize(n = row_count(), by = region)
-```
-
-A dot in a variable's name is another of R's habits. To the grammar, a dot
-joins the parts of a table's name in a catalog, as in `shop.orders`, so a table
-held in `my.data` is written with an underscore instead, and `format` shows
-it:
-
-```{r}
-my.data <- sales
-cat(format(my.data |> take(3)))
-```
-
-## The names god takes over
-
-Attaching god in R replaces `sort` for the rest of your session. That is
-deliberate: a prefix on every sentence is a worse trade than a good message on
-the few calls that go wrong. The message names what was shadowed and how to reach
-it.
-
-```{r}
-#| error: true
-sort(c(3, 1, 2))
-```
-
-What it does not take over is every other package you have. R looks a name up
-inside a package through that package's own namespace, never through the search
-path you attached to, so a function that calls `sort` in its own body is
-untouched. `median` and `quantile` both do.
-
-```{r}
-c(median(c(3, 1, 2)), quantile(1:9, 0.5))
-```
-
-So the cost is your own calls to `sort`, at the console or in a script, and
-nothing further. `base::sort` is always there, and the message above says so at
-the moment you need it.
-
-Python has no attach step. `import god` adds one name to your session, so it
-collides with nothing at all, and only `from god import *` can.
-
-## The names other packages take back
-
-Four of god's names are dplyr's as well: `collect`, `pick`, `rename` and
-`summarize`. `keep` is purrr's. Attach one of those packages after god and its
-version of the name is what your next line reaches.
-
-**Three of the four cost you nothing.** `collect`, `rename` and `summarize` are
-generics, and god gives each of them a method for a pipeline, so the sentence
-runs whichever package you attached last.
-
-```{r}
-sales |>
-  keep(region == "West") |>
-  dplyr::summarize(takings = total(revenue), by = product)
-```
-
-That is dplyr's `summarize`, handed a god pipeline and answering as god's. Which
-order you wrote your `library()` calls in is not visible from here.
-
-`pick` is the exception, and the reason belongs to dplyr rather than to god: its
-`pick` is not a generic, so there is no method to give it. Write `god::pick` when
-both packages are attached.
-
-`keep` after purrr is the same case: purrr's `keep` is not a generic either, so
-attaching purrr last takes the word back. The repair is the same shape,
-`god::keep`.
-
-## If you also use gog
-
-`col` is a good enough name that other people picked it too. polars uses it, and
-so does gog, this project's sibling for drawing plots, where it does the same job
-for the same reason. `from god import *` and `from gog import *` in one file
-means the second one wins and the first is gone.
-
-Import them by name when you want both, which is what Python's namespaces are
-for:
-
-```python
-import god
-import gog
-
-sales_by_product = god.collect(
-    sales >> god.summarize(revenue = god.total(god.col.revenue), by = god.col.product)
-)
-```
-
-Or bring in one of them and reach for the other by name. The failure is loud if
-you forget: god's verbs cannot read a gog column, so a mixed-up pipeline stops
-rather than guessing.
-
-## Asking which god you have
-
-Each language answers in its own idiom, and a release is refused when the two
-would disagree.
-
-```{r}
-packageVersion("god")
+for (check in checks_r) {
+  written <- said_r(check[[1]])
+  if (!grepl(check[[2]], written, fixed = TRUE)) {
+    stop("the R spelling no longer writes ", check[[2]], ":\n", written)
+  }
+}
 ```
 
 ```{python}
-import god
-god.__version__
+#| include: false
+# The same rows in Python, checked against what `written()` gives.
+orders = god_table("orders")
+checks_py = [
+    (sales >> take(3), "sales\n  then take 3"),
+    (orders >> keep(col["order date"] > "2026-01-03"), "[order date]"),
+    (orders >> add(**{"total, with tax": col.total * 1.2}), 'add ["total, with tax"] as'),
+    (sales >> add(flag = True, none = False, gap = None), "[flag] as yes, [none] as no, [gap] as missing"),
+    (sales >> keep(col.region == "West"), '[region] is "West"'),
+    (sales >> keep(col.region != "West"), '[region] is not "West"'),
+    (sales >> keep((col.revenue > 100) & (col.cost < 80)), "and"),
+    (sales >> keep((col.revenue > 100) | (col.cost < 80)), "or"),
+    (sales >> keep(~(col.region == "West")), "not"),
+    (sales >> keep(col.region.is_in(["West", "East"])), '[region] in {"West", "East"}'),
+    (sales >> keep(col.cost.is_missing()), "[cost] is missing"),
+    (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "remainder([revenue], 7)"),
+    (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "round_below([revenue] / 7)"),
+    (sales >> sort(descending(col.revenue)), "[revenue] descending"),
+    (sales >> widen(name = col.product, value = total(col.revenue), by = col.region,
+                    giving = [col.Gadget, col.Widget]), "giving [Gadget, Widget]"),
+]
+for pipeline, expected in checks_py:
+    written = pipeline.written()
+    if expected not in written:
+        raise AssertionError(f"the Python spelling no longer writes {expected}:\n{written}")
 ```
 
-Same number, two idioms, which is this appendix in one line: the differences
-between the languages are spellings, and never the sentence.
+`&` needs parentheses around each comparison in Python, because Python's `&`
+binds more tightly than a comparison. In R, `&` binds more loosely, so R
+needs none. Python's own `and`, `or`, `not` and `in` cannot work on a
+column, so god refuses them and names the spelling to write instead.
+
+## Running, refusals and installing
+
+In the table below, `p` is any pipeline.
+
+| What you want | R | Python |
+|---|---|---|
+| A table from this book | `god_table("sales")` | `god_table("sales")` |
+| The answer | `collect(p)`, a data frame | `collect(p)`, a pandas DataFrame |
+| The sentence's text form | `format(p)` | `p.written()` |
+| Code in another language | `show_as(p, "sql")`, which prints it | `show_as(p, "sql")`, which returns it |
+| A refusal | An R error, caught with `tryCatch` | A `GodError`, caught with `except GodError` |
+| Every verb in your session | `library(god)` | `from god import *` |
+| Installing | `install.packages("god", repos = …)` | `pip install grammar-of-data` |
+| Which version you have | `packageVersion("god")` | `god.__version__` |
+
+The differences between the two languages are spellings, and the sentence is
+the same.

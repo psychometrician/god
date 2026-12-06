@@ -95,12 +95,11 @@ sales >> keep(~matching(stocked, by = col.product))
 :::
 
 `by` works here exactly as it does on `join`, and leaving it out means the
-same thing: god matches on the column names both tables share. The note
-naming its choice arrives beside the answer, as it does for `join`.
+same thing: god matches on the column names both tables share.
 
-That sameness is the whole point, so it extends to keys the two tables name
+The sameness is deliberate, so it extends to keys the two tables name
 differently. Write `is` between them, this table's name first, exactly as
-[another table](another-table.qmd) does.
+`join` does in [Another table](another-table.qmd).
 
 `listed` names the same products under a column of its own:
 
@@ -166,10 +165,10 @@ sales >> keep(matching(stocked))
 
 *`sales then keep where matching(stocked)`*
 
-There is one thing `matching` guarantees that `join` cannot. If the other table
-has three rows for a product, a join gives you three rows back for each of
-yours. A question does not: a row either has a partner or it does not, and how
-many it has never reaches the answer. In `restocks`, Widget has three rows:
+There is one thing `matching` guarantees that `join` cannot. A join repeats
+your row once for every partner it finds. A question keeps the row once: a row
+either has a partner or it does not, and how many it has never reaches the
+answer. In `restocks`, Widget has three rows:
 
 ```{r}
 #| echo: false
@@ -194,6 +193,9 @@ print(len(collect(
 ```
 
 :::
+
+The question keeps each Widget sale once. The join returns each one three
+times, once for every restock.
 
 `matching` is the whole question `keep` asks rather than one part of it, so
 it does not combine with `and` or `or`. Ask it in its own step.
@@ -274,5 +276,7 @@ show_steps(sales >> keep(matching(products, by = col.product)))
 
 `products` gets a line of its own, the same as it would under a join, and its
 `maker` column stays where it is. Nothing crossed over, and the last line says
-the rows can only be fewer. A join in the same place says they may multiply.
-That difference is the whole reason both words exist.
+the rows can never be more than it started with. A join in the same place says
+they may multiply. That difference is why the grammar has both words. [Adding
+rows](adding-rows.qmd) turns to the third way two tables meet: one stacked
+under the other.

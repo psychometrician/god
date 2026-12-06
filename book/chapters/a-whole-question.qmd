@@ -8,9 +8,10 @@ The chapters that teach the verbs take one verb at a time, which is the right
 way to meet them and not how anyone uses them. Here is a question that needs most of
 the book.
 
-The table is a set of survey returns. Each respondent answered three questions,
-some answers are missing, a backup file fills one of the gaps, and the
-regions have long names that a lookup table holds.
+The table is a set of survey returns. Each respondent answered three
+questions, and some answers are missing. A backup column, `q1_alt`, fills one
+of the gaps. Each `code` has a longer name, its area, and a lookup table holds
+those names.
 
 ```{r}
 #| include: false
@@ -77,7 +78,7 @@ run('
 ### R
 
 ```{r}
-answers <- returns |>
+result <- returns |>
   keep(matching(places, by = code)) |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
@@ -86,13 +87,13 @@ answers <- returns |>
   add(place = rank(descending(q1))) |>
   sort(place)
 
-answers
+result
 ```
 
 ### Python
 
 ```{python}
-answers = (returns
+result = (returns
   >> keep(matching(places, by = col.code))
   >> add(q1 = first_present(col.q1, col.q1_alt))
   >> pick(all_but(col.q1_alt))
@@ -101,7 +102,7 @@ answers = (returns
   >> add(place = rank(descending(col.q1)))
   >> sort(col.place))
 
-answers
+result
 ```
 
 :::
@@ -113,10 +114,10 @@ average every column whose name starts with `q`. Rank the areas by question
 one, highest first. Sort by that rank.
 
 Two things that would have been easy to get wrong are done by single clauses.
-`matching` drops respondent 5, whose code `N` is in no lookup row, and it cannot
-multiply the rows the way a join could. And the `summarize` names no question
-column at all, so a fourth question arriving next month is included without this
-line changing.
+`matching` drops respondent 5, whose code `N` is in no lookup row. Without it,
+the `join` would keep that row, and the answer would gain an area that is
+missing. And the `summarize` names no question column at all, so a fourth
+question arriving next month is included without this line changing.
 
 Here is the whole thing as SQL, which is what actually ran.
 
@@ -175,6 +176,6 @@ except GodError as refusal:
 The columns it lists are the table as it stands at that step, which is why
 `q1_alt` is not among them. The third step dropped it.
 
-Seven steps became one query. The query is the proof rather than the point:
-the sentence above it is the version a person can read aloud, and still
-write, a year from now.
+Seven steps became one query. The query is evidence that the sentence ran, not
+the part you need to write: the sentence above it is the version a person can
+read aloud, and still write, a year from now.

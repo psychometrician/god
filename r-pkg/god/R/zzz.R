@@ -134,3 +134,22 @@ god_register_with_knitr <- function(...) {
   god_register_with_dplyr()
   setHook(packageEvent("dplyr", "onLoad"), god_register_with_dplyr)
 }
+
+# **magrittr attached after god puts its `add` in front of god's** (2026-12-05),
+# and magrittr's `add` is R's `+`: `sales |> add(margin = revenue - cost)` was
+# then told "object 'revenue' not found", which says nothing about why. R names
+# the mask when it happens, and this says what it costs, once, where it
+# happens. A startup message, so `suppressPackageStartupMessages` hides it as
+# it hides R's own note.
+.onAttach <- function(libname, pkgname) {
+  setHook(packageEvent("magrittr", "attach"), god_magrittr_attached)
+}
+
+god_magrittr_attached <- function(...) {
+  if (!"package:god" %in% search()) return(invisible(NULL))
+  packageStartupMessage(
+    "god: magrittr's `add` is R's `+`, and attached after god it stands in front of god's `add`. ",
+    "Write god::add(...) for god's, or attach god after magrittr."
+  )
+  invisible(NULL)
+}

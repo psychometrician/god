@@ -44,18 +44,18 @@ sales >> summarize(sold = total(col.revenue), by = [col.region, col.product])
 
 *`sales then summarize [sold] as total([revenue]) by [region, product]`*
 
-Eleven rows, for three regions and four products. Three fours are twelve. The
-missing row is North and Sprocket, and the reason it is missing is that the
-North never sold one. That is the very thing the question was asking, and it
-is the only answer that did not survive to be read.
+Eleven rows, for three regions and four products. Three times four is twelve.
+The missing row is North and Sprocket, and the reason it is missing is that
+the North never sold one. That row is the answer to the question, and it is
+the one row the table does not show.
 
-This is the quiet failure of grouping. A group is made from the rows that are
-there, so a group with no rows is not empty: it is absent. A total that
-should read zero is not shown at all, and nothing tells you that a line is
-missing. Sort the answer and the gap moves. Chart it and the bar is not
-short, it is not drawn.
+This is how grouping fails without an error. A group is made from the rows
+that are there, so a group with no rows is not empty: it is absent. A total
+that should read zero is not shown at all, and nothing tells you that a line
+is missing. Sorting the answer does not show the gap. In a chart, the bar is
+not short; it is not drawn at all.
 
-## Making them appear
+## Making the missing rows appear
 
 `add_combinations` takes the values two columns already hold and makes every
 combination of them a row.
@@ -89,10 +89,10 @@ sales >> add_combinations(col.region, col.product) \
 
 :::
 
-Twelve rows now, and North/Sprocket is one of them. It reads as missing
-rather than as zero, and that is right so far: the verb added a row and no
-value, because nothing in the table says what the North sold. `fill_missing`
-is where that gets said.
+Twelve rows now, and North/Sprocket is one of them. It reads as missing rather
+than as zero, and that is right so far. The verb added a row but no value,
+because nothing in the table says what the North sold. `fill_missing` is the
+step that says it.
 
 ::: {.panel-tabset}
 
@@ -135,7 +135,7 @@ A region that sold no Sprockets sold zero of them. A sensor that was switched
 off did not record a zero. The grammar cannot tell those apart, so it
 declines to guess, and the second step is where you say which one you have.
 
-## The values come from the table
+## Where the crossed values come from
 
 Only the values already in a column are crossed. That is the boundary of what
 this verb can do. A product nobody has ever sold anywhere is not in the
@@ -151,7 +151,7 @@ the holes.
 
 Crossing every value against every other is right for regions and products,
 and wrong as soon as a third column says which combinations are real. Every
-student took their own school's paper:
+student answered their own school's questions:
 
 ```{r}
 #| echo: false
@@ -186,19 +186,20 @@ sittings >> add_combinations(col.student, col.question, by = col.school)
 *`sittings then add_combinations [student, question] by [school]`*
 
 `by` names the columns to hold fixed, and the crossing happens inside each
-group. Bob is given q2, because a student at bob's school took it; nobody is
-given q3, because that is the west's paper. Cal gains nothing at all.
+group. `bob` is given `q2`, because `ann` answered it at the same school.
+Nobody is given `q3`, because only the `west` school asks it. `cal` gains
+nothing at all.
 
 Without `by`, the same sentence would cross all three students against all
-three questions and hand back nine rows with the school column empty in every
-one that was made. That is a table saying something false in a shape that
+three questions. It would hand back nine rows, and every new row would have an
+empty school column. That is a table saying something false in a shape that
 looks tidy.
 
 ## What it refuses
 
-Two columns or more, always. One column crossed with nothing is the values it
-already holds, so the sentence would hand the table straight back, and a step
-that cannot do anything is better refused than obeyed in silence.
+Two columns or more, always. One column crossed with nothing gives only the
+values it already holds, so the table would come back unchanged. A step that
+cannot change anything is refused rather than run.
 
 ::: {.panel-tabset}
 
@@ -247,19 +248,18 @@ except GodError as refusal:
 :::
 
 Another verb in the vocabulary takes a table rather than columns, and the two
-words start alike. Writing a table's name here is answered by the verb that
-wanted one:
+words start alike. In the text form, a table's name here is refused with a
+message that names `add_rows`:
 
 ```{r}
 #| error: true
 run('sales then add_combinations more')
 ```
 
-That message belongs to the sentence rather than to either language. Written
-in R or in Python, a bare name in this position is a *column*, so the two
-bindings hand the grammar `add_combinations [more]`. The reply is the one for
-a column that is not there. That is also the truth, and it leads to the same
-repair.
+That message belongs to the text form. In R, a bare name in this position is a
+*column*, so R hands the grammar `add_combinations [more]`, and the reply says
+there is no column called `more`. In Python, a table here is refused before
+the grammar sees it, and the message says that a column is written `col.name`.
 
 `add_rows` stacks another table underneath this one; `add_combinations` works
 on this table's own values and uses nothing outside it. Both make the table

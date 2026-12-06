@@ -200,11 +200,14 @@ book:
       chapters:
         - cookbook/how-much.qmd
         - cookbook/which-rows.qmd
+        - cookbook/comparing-groups.qmd
         - cookbook/over-time.qmd
         - cookbook/two-tables.qmd
         # After the page on two tables, because its recipe for holes starts
         # from the join that page teaches.
         - cookbook/cleaning.qmd
+        # Last, because it shapes an answer the pages before it have found.
+        - cookbook/for-a-report.qmd
 
     - part: parts/how-it-works.qmd
       chapters:
@@ -218,6 +221,11 @@ book:
         - chapters/what-it-does.qmd
         - chapters/every-refusal.qmd
         - chapters/design-laws.qmd
+
+    - part: parts/languages.qmd
+      chapters:
+        - languages/r.qmd
+        - languages/python.qmd
 
     # Outside every part, because they belong to all of them: one question
     # answered with most of the vocabulary at once, and then where this grammar
@@ -242,6 +250,7 @@ book:
     # prose cites by name. This one is the "can it do what I already do?" page,
     # and it is the only one that runs another library's code and compares.
     - appendices/i-the-same-task.qmd
+    - appendices/j-the-tables.qmd
 
 # The provenance layer: the grammar's ideas are old, and the book says whose
 # they are. APA because the sibling book uses it, and one style across the two

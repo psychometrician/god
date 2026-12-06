@@ -18,10 +18,10 @@ overlap = god_table("overlap")
 codes = god_table("codes")
 ```
 
-The sale knows its product, so who knows the maker? Another table does.
+Each sale names its product, so where do you find its maker? In another table.
 `join` adds that table's columns to this one, matching rows by the columns
-that say which rows correspond. `products` holds a maker for each product
-it lists.
+that say which rows correspond. `products` holds a maker for each product it
+lists.
 
 ::: {.panel-tabset}
 
@@ -58,10 +58,10 @@ sales |>
 
 *`sales then join products by [product] then pick [product, maker, revenue] then sort [product], [revenue]`*
 
-The Sprocket rows come back with `maker` missing. `sales` sold a product
-that `products` does not list, so there was no row to bring columns
-from. The rows themselves stay: a join keeps this table's rows whether or
-not they matched, until you say otherwise.
+The Sprocket rows come back with `maker` missing. `sales` sold a product that
+`products` does not list, so there was no row to bring columns from. The rows
+themselves stay: a join keeps this table's rows whether or not they matched,
+unless you set `unmatched`, shown below.
 
 Leave `by` out and god matches on the column names both tables share, then
 prints the choice back as a note beside the answer, the way [the
@@ -95,8 +95,9 @@ sales >> join(products) >> sort(descending(col.revenue)) >> take(2)
 
 :::
 
-Often the two tables call the key different things. A table of sales names its
-region `region`, and `managers` names the same thing `area`:
+The columns that say which rows correspond are the **key**. Often the two
+tables call the key different things. A table of sales names its region
+`region`, and `managers` names the same thing `area`:
 
 ```{r}
 #| echo: false
@@ -152,7 +153,8 @@ lets the rest of the sentence go on saying `region`.
 writes `==` and Python writes `==`: R has no `is` operator, and Python's `is`
 already means something else. That one word is the only difference.
 
-Keys of both kinds mix in one `by`, separated by commas.
+A key with one name and a key with two names can share one `by`, separated by
+commas: `by [product], [region] is [area]`.
 
 What arrives is a column like any other. The next step groups by `manager`,
 a column `sales` never had.
@@ -230,10 +232,10 @@ sales |>
 :::
 
 The examples above sort before they take, and the sort is not decoration. A
-join hands its rows back in the order the engine matched them, and that order
-is not the same on every engine, or even in R and in Python on the same one.
-So `take` straight after a join is refused, because "the first three rows"
-would be a different three in each place:
+join hands its rows back in the order the engine matched them. That order
+differs between engines, and even between R and Python on the same engine. So
+`take` straight after a join is refused, because "the first three rows" would
+be a different three in each place:
 
 ::: {.panel-tabset}
 
@@ -290,10 +292,10 @@ except GodError as refusal:
 
 :::
 
-Two more refusals guard the key itself. A join that could never match finds
-no partner for any row, and that looks like a fact about your data. The key
-must hold the same kind of thing in both tables. In `codes`, `product` holds
-numbers:
+Two more refusals protect the key itself. The key must hold the same kind of
+thing in both tables. A text key never matches a number key, so no row would
+find a partner, and that empty result would look like a fact about your data.
+In `codes`, `product` holds numbers:
 
 ```{r}
 #| echo: false
@@ -366,15 +368,14 @@ show_steps(sales >> join(products, by = col.product))
 :::
 
 The arriving table gets a line of its own. The column both tables matched on
-carries an `=`, and it carries it twice, once on each side, because it is on
-both and arrives once rather than as two columns with invented names. What
-crossed over carries a `+`.
+carries an `=` on each side. It is on both tables, and it arrives once rather
+than as two columns with invented names. What crossed over carries a `+`.
 
-One thing the checker cannot see is a key that repeats. If the other table
-holds two rows for one key, your rows multiply, and that is a fact about the
-rows rather than about the sentence. The checker reads column names and
-never a row, so this one stays yours to know. The drawing says so on its last
-line rather than promising a number it cannot know.
+One thing god cannot check is a key that repeats. If the other table holds two
+rows for one key, your rows multiply, and that is a fact about the rows rather
+than about the sentence. god reads column names and never a row, so you have
+to know this about your data yourself. The drawing says so on its last line
+rather than promising a number it cannot know.
 
 When the question is only which rows have a partner over there, nothing
 needs to arrive at all. [The next chapter](has-a-partner.qmd) asks it with a

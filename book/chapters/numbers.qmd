@@ -17,9 +17,10 @@ edges = god_table("edges")
 steps = god_table("steps")
 ```
 
-How do you round a share to two places, or a revenue to the nearest hundred?
-`round_to` does both. Its second argument is the number of places to keep
-after the point. A negative number of places rounds to tens, hundreds and on.
+How do you round a share to two decimal places, or a revenue to the nearest
+hundred? `round_to` does both. Its second argument is the number of decimal
+places, the digits kept after the point. A negative number of decimal places
+rounds to tens, to hundreds, and so on.
 
 Here the share is each sale's cost divided by its revenue:
 
@@ -60,17 +61,17 @@ sales |>
 
 *`sales then add [share] as round_to([cost] / [revenue], 2), [hundreds] as round_to([revenue], -2)`*
 
-The Gadget's share is two thirds, which never ends after the point, so
-`round_to` keeps two places and rounds what is left. A half goes away from
-zero, so a share of 0.625 becomes 0.63 and a revenue of 150 becomes 200.
+The Gadget's share is two thirds, and its digits after the point never end, so
+`round_to` keeps two decimal places and rounds what is left. A half goes away
+from zero, so a share of 0.625 becomes 0.63 and a revenue of 150 becomes 200.
 
 ## Below, above and nearest
 
 A number can go to a whole number in three ways, and the grammar has a word
-for each. `round_below` takes the whole number below it, `round_above` the
-one above it, and `round_to` with 0 places the nearest one. The first two
+for each. `round_below` takes the whole number below it, `round_above` the one
+above it, and `round_to` with 0 decimal places the nearest one. The first two
 arrive in [Adding a column](adding-a-column.qmd). Here are all three, side by
-side, on numbers chosen to sit near a half:
+side, on two halves, two numbers that are not halves, and one whole number:
 
 ::: {.panel-tabset}
 
@@ -104,9 +105,8 @@ edges |>
 
 *`edges then add [below] as round_below([n]), [above] as round_above([n]), [nearest] as round_to([n], 0)`*
 
-Below always means the smaller number, so `round_below` makes -5.5 into -6,
-not -5. A half goes away from zero under `round_to`, so 5.5 becomes 6 and -5.5
-becomes -6.
+`round_below` still means the smaller number, so -5.5 becomes -6. A half goes
+away from zero under `round_to`, so 5.5 becomes 6 and -5.5 becomes -6.
 
 That is a decision, not a default. R's and Python's own `round` take a half
 to the even number beside it, so they make 2.5 into 2 where `round_to` makes
@@ -285,7 +285,7 @@ steps |>
 
 *`steps then add [root] as square_root([n]), [base_ten] as log([n], 10)`*
 
-Left to themselves, the engines answer `NaN`, an error or minus infinity, and
+Without this rule, the engines answer `NaN`, an error or minus infinity, and
 which one you get depends on where the sentence runs. A missing value is the
 same answer on all of them. pandas prints a missing decimal as `NaN`, which is
 pandas' own spelling of a missing value rather than a different answer.
@@ -336,17 +336,17 @@ sales |>
 
 :::
 
-numpy's functions that are an operator under another name, such as
-`np.square` and `np.reciprocal`, are read as that operator. R's `%%` and
-`%/%`, and Python's `%` and `//`, are read as `remainder` and as `round_below`
-of a division, which [Adding a column](adding-a-column.qmd) shows.
+numpy's functions that are an operator under another name, such as `np.square`
+and `np.reciprocal`, are read as that operator. R's `%%` and `%/%`, and
+Python's `%` and `//`, are read as `remainder` and as `round_below` of a
+division, which Adding a column shows.
 
 A name the grammar does not have is refused. Where the grammar has a word for
 the same idea, the refusal names it and shows your call written with it, with
-your column and your number of places. R's `mean` and numpy's `np.mean` are
-told `average`, and `floor` and `ceiling` are told `round_below` and
-`round_above`. A `round` is
-told `round_to` in both languages:
+your column and your number of decimal places. The refusal of R's `mean` or
+numpy's `np.mean` names `average`. The refusal of R's `floor` and `ceiling`,
+or numpy's `np.floor` and `np.ceil`, names `round_below` and `round_above`. A
+`round` is refused in both languages, and the message names `round_to`:
 
 ::: {.panel-tabset}
 
@@ -369,14 +369,13 @@ except GodError as refusal:
 
 :::
 
-`round` is refused rather than read, unlike `abs` and `sqrt`, because it
-would not mean what you meant. R's and Python's `round` send a half to the
-even number, and `round_to` sends it away from zero. Reading one as the other
-would give a different answer on the halves without a word.
+`round` is refused rather than read, unlike `abs` and `sqrt`, because its rule
+for a half is not `round_to`'s. Reading one as the other would silently give a
+different answer on the halves, as the section above shows.
 
-pandas' methods are told the same words. A pandas reader writes
-`col.revenue.mean()` or `col.revenue.round(1)`, and a column in a pipeline
-holds no values for a method to read, so the refusal shows the call with the
+The refusal of a pandas method names the same words. A pandas reader writes
+`col.revenue.mean()` or `col.revenue.round(1)`. A column in a pipeline holds
+no values for a method to read, so the refusal shows the call with the
 grammar's word:
 
 ```{python}
@@ -387,9 +386,9 @@ except GodError as refusal:
     print(refusal)
 ```
 
-R has no method to write here. Its `mean(revenue)` is a function, and is told
-`average` the way `round` was told `round_to` above, so this refusal is
-Python's alone.
+R has no method to write here. Its `mean(revenue)` is a function, and its
+refusal names `average`, as the refusal of `round` named `round_to` above. So
+this refusal is Python's alone.
 
 ## What stays in the host
 

@@ -57,28 +57,30 @@ orders. Sort by margin, largest first. That is the whole sentence. The table
 under it is what the engine returned when this page was built, and its top
 row is the answer to the question you started with.
 
-Notice what you did not have to know. No method names, no order of clauses
-to memorize. You read a sentence in plain English, and if you can read this
-one you can already read most of the pipelines in this book, including the
-ones no page has shown you yet.
+Notice what you did not have to know. No method names, no order of clauses to
+memorize. You read a sentence in plain English. If you can read this one, you
+can already read most of the pipelines in this book, including ones no page
+has shown you yet.
 
 ## The gloss, and why it runs
 
-The italic line under the example is the same sentence again, in the
-grammar's own words. This book prints one under the first example of every
-teaching chapter. Reading it aloud is not a ritual for its own sake: it is
-the preface's retention promise being rehearsed. A sentence you can say is a
-sentence you can still say after a year away.
+The italic line under the example is the same sentence again, in the grammar's
+own words. This book prints one under the first example of every teaching
+chapter. Reading it aloud has a purpose: it practices the preface's promise
+that you will still know the grammar after a year away. A sentence you can say
+is a sentence you can still say after a year away.
 
 The gloss is not decoration, and it is not pseudocode. The text form is the
 grammar's main spelling, the one `run` takes, and the one this book points a
 new reader at first. It is also the only spelling that still means something
 where there is neither R nor Python: a database cell, a configuration file, a
-stored pipeline. In it, `then` is the pipe, written as a word. A column goes
-in square brackets, `[margin]`, so that any name at all can be a column. And
-because it is real, this book's build hands every gloss on every page to the
-engine and refuses to publish if one stops parsing. A gloss cannot quietly
-go stale; the build will not let it.
+stored pipeline. In it, `then` is the pipe, written as a word. The `run` tab
+puts parentheses around the comparison and the subtraction, the way the engine
+prints a sentence back. The gloss leaves them out, and both mean the same. A
+column goes in square brackets, `[margin]`, so that any name at all can be a
+column. And because it is real, this book's build hands every gloss on every
+page to the engine and refuses to publish if one stops parsing. So a gloss the
+engine cannot read stops the build.
 
 ## The table
 
@@ -122,35 +124,36 @@ leaves free that is the one available everywhere.
 
 The second is how a column is named. R can look a name up in your data before
 it looks in your session, so a bare `revenue` is unambiguous there. Python
-has no such hook, so a column says that it is one: `col.revenue`.
+cannot do that, so a column says that it is one: `col.revenue`.
 
-Every verb, every keyword and every argument position is the same. Someone
-who learned the grammar in one language has learned it in the other. Every
-tab on every page of this book is executed when the book is built, so that
-claim is checked on every page rather than asserted once here.
+The verbs, the grammar words and the order of arguments do not change between
+the two languages. Someone who learned the grammar in one language has learned
+it in the other. Every tab on every page of this book is executed when the
+book is built, so that claim is checked on every page rather than asserted
+once here.
 
 [Appendix A](../appendices/a-two-languages.qmd) has the rest of the
 differences between the two languages, and you do not need it yet.
 
 ## What a step is
 
-Each step in the sentence takes a table and gives a table back. That one
-fact matters more than it looks like it should. It means you can stop the
-pipeline anywhere and look at what you have so far. It means the order you
-read is the order things happen, top to bottom. Nothing runs earlier than
-it reads, the way a SQL `WHERE` runs before the `SELECT` written above it.
-And it means every chapter in this book can teach one verb at a time,
-because a verb never needs to know which verbs came before it.
+Each step in the sentence takes a table and gives a table back. That one fact
+has large consequences. It means you can stop the pipeline anywhere and look
+at what you have so far. It means the order you read is the order things
+happen, top to bottom. Nothing runs earlier than it reads. SQL is different:
+its `WHERE` runs before the `SELECT` written above it. And it means every
+chapter in this book can teach one verb at a time, because a verb never needs
+to know which verbs came before it.
 
 There is one more fact about the sentence you just read, and it can wait for
 its own chapter: nothing ran until the page asked to see the answer. A
-pipeline is a plan, not a command, and [the chapter on
-laziness](nothing-runs-yet.qmd) shows what that buys you.
+pipeline is a plan, not a command, and [Nothing runs until you
+ask](nothing-runs-yet.qmd) shows what that buys you.
 
 ## The first refusal, met on purpose
 
-You will mistype something within the hour, so see now what that costs. A
-`keep` needs a question, and a column on its own is not one:
+You will mistype something soon, so see now what happens. A `keep` needs a
+question, and a column on its own is not one:
 
 ::: {.panel-tabset}
 

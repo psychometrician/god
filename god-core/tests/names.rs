@@ -108,7 +108,7 @@ fn an_unclosed_quoted_name_is_named() {
 fn a_quoted_name_is_the_whole_of_its_piece() {
     assert_eq!(
         refusal(r#"sales then pick ["price" (USD)]"#),
-        "a quoted name is the whole of its place in the bracket. Follow it with `]`, or with `,` and the next name"
+        "a quoted name ends at its second `\"`, and is the whole of its place in the bracket. Follow it with `]`, or with `,` and the next name. A name that needs quotes and holds a `\"` of its own cannot be written in a bracket at all: rename that column in R or Python before the pipeline"
     );
 }
 

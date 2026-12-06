@@ -16,9 +16,9 @@ terms = god_table("terms")
 readings = god_table("readings")
 ```
 
-A survey arrives with a row per person and a column per question, so how do
-you total by question? Most things you want to ask of a wide table need the
-opposite shape.
+A table arrives with a row per student and a column per question, so how do
+you total by question? Most things you want to ask of a wide table, such as a
+total for each question, need the opposite shape.
 
 The table is `answers`, two students and three questions:
 
@@ -54,14 +54,13 @@ answers >> lengthen(col.q1, col.q2, col.q3)
 
 *`answers then lengthen [q1, q2, q3]`*
 
-The table grew taller, which is what the verb's name says. Direction is in the
-name because the alternative is a pair of words you have to look up every time.
+The table grew taller, which is what the verb's name says.
 
-Two new columns arrived, called `name` and `value`. Those are the grammar's own
-words for what a column is called and what it holds, and they are the defaults
-here, so the shortest sentence is also the one that teaches the vocabulary.
+Two new columns arrived, called `name` and `value`. Those are the grammar's
+own words for what a column is called and what it holds. They are the defaults
+here, so the shortest sentence also teaches the vocabulary.
 
-Give them names of your own when the table is about something:
+Give them names that say what the values are:
 
 ::: {.panel-tabset}
 
@@ -92,9 +91,9 @@ answers |> lengthen(q1, q2, q3, name = question, value = mark)
 
 ## Choosing the columns
 
-The columns are chosen the same three ways `pick` chooses them, so there is
-nothing new to learn. The most common one by far is everything except the
-column that identifies a row:
+The columns are chosen the same ways `pick` chooses them, and you already know
+two of them: a list and `all_but`. The most common one by far is everything
+except the column that identifies a row:
 
 ::: {.panel-tabset}
 
@@ -126,8 +125,9 @@ answers |>
 
 :::
 
-A question about the name works too, and it is the same `where` that chooses
-columns anywhere else:
+A question about the names works too. `where (name starts "q")` chooses the
+columns whose names begin with `q`, and [The shape of a
+name](shape-of-a-name.qmd) teaches this form in full:
 
 ::: {.panel-tabset}
 
@@ -209,9 +209,9 @@ show_steps(answers
 
 :::
 
-Three columns leave and two arrive. The note underneath says the rows went
-the other way, which is the trade this verb makes: a table gets taller by
-getting narrower.
+Three columns leave and two arrive. The note underneath says the table gained
+rows, one for each column stacked. This verb always does both: the table gets
+taller and narrower.
 
 ## When a name holds two things
 
@@ -253,17 +253,16 @@ terms |>
 
 :::
 
-*`terms then lengthen all_but [id] as name "{question}_{year}", value [mark]`*
+*`terms then lengthen all_but [id] as name "{question}_{year}", value [mark] then take 4`*
 
-The braces mark a piece, and everything outside them is the text that separates
-the pieces. That is the whole rule. It is not a regular expression, and it is not
-going to become one: a pattern you cannot read two months later is a pattern that
-costs more than it saves.
+The braces mark a piece, and everything outside them is the text that
+separates the pieces. That is the whole rule. It is not a regular expression,
+and it will not become one. A pattern you cannot read two months later costs
+more than it saves.
 
-A piece written `{value}` says something different. It says that piece picks
-which value column the row belongs to, rather than becoming a value itself. That
-is what to write when the names encode both what was measured and which measure
-it is:
+A piece written `{value}` says something different. It says that piece names a
+value column, rather than becoming a value itself. That is what to write when
+the names encode both what was measured and which measure it is:
 
 ```{r}
 #| echo: false

@@ -1,0 +1,344 @@
+---
+title: "How do the groups compare?"
+---
+
+{{< include ../_setup.qmd >}}
+
+How do the groups compare with one another? Every recipe on this page names
+its groups with `by`, and the verb that holds the `by` decides the shape of
+the answer. `summarize` gives one row per group. `add` keeps every row and
+gives each one its group's answer. `widen` gives one row per group and
+spreads a second grouping across the columns. The owning chapters are
+[Summarizing by group](../chapters/summarizing-by-group.qmd),
+[The words that repeat](../chapters/words-that-repeat.qmd) and
+[Rows into columns](../chapters/rows-into-columns.qmd).
+
+## How do the groups compare on several measures? {#several-measures}
+
+One `summarize` holds as many answers as you name. Each answer becomes a
+column, so the regions can be read side by side.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [orders] as row_count(), [total] as total([revenue]),
+         [average] as average([revenue]), [median] as median([revenue]),
+         [smallest] as smallest([revenue]), [largest] as largest([revenue])
+         by [region]
+    then sort [total] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(orders = row_count(), total = total(revenue),
+            average = average(revenue), median = median(revenue),
+            smallest = smallest(revenue), largest = largest(revenue),
+            by = region) |>
+  sort(descending(total))
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(orders = row_count(), total = total(col.revenue),
+               average = average(col.revenue), median = median(col.revenue),
+               smallest = smallest(col.revenue), largest = largest(col.revenue),
+               by = col.region)
+  >> sort(descending(col.total)))
+```
+
+:::
+
+*`sales then summarize [orders] as row_count(), [total] as total([revenue]), [average] as average([revenue]), [median] as median([revenue]), [smallest] as smallest([revenue]), [largest] as largest([revenue]) by [region] then sort [total] descending`*
+
+Fifteen orders become three rows, one per region. `summarize` returns the
+groups in the order of their `by` column, here alphabetical, so the `sort`
+puts the largest total first. The West has the largest total, 785, because it
+has the most orders. But its typical order is the smallest of the three. Its
+average is about 131 and its median is 110. The average is well above the
+median because one order of 300 raises it. The East's orders are the largest
+by both measures, with an average of 146 and a median of 150.
+
+**One verb away.** Each region's place by its total: a `rank` after the
+`summarize`, as [the groups ranked](#groups-ranked) shows. The same measures
+for each product: `by = product`, or `by = col.product` in Python. How spread
+out each region's orders are: add `standard_deviation([revenue])` to the list.
+The most orders first instead of the most money: sort by `orders`.
+
+## Which groups pass a threshold? {#groups-above-a-bar}
+
+Summarize first, then keep. The `keep` then tests each group, not each order.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [orders] as row_count(), [revenue] as total([revenue])
+         by [product]
+    then keep where ([orders] >= 4)
+    then sort [revenue] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(orders = row_count(), revenue = total(revenue), by = product) |>
+  keep(orders >= 4) |>
+  sort(descending(revenue))
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(orders = row_count(), revenue = total(col.revenue),
+               by = col.product)
+  >> keep(col.orders >= 4)
+  >> sort(descending(col.revenue)))
+```
+
+:::
+
+*`sales then summarize [orders] as row_count(), [revenue] as total([revenue]) by [product] then keep where [orders] >= 4 then sort [revenue] descending`*
+
+Two products have at least four orders, Gadget and Widget. The `keep` reads
+`orders`, a column that exists only after the `summarize`. So its question is
+about a whole product, not about one order. A `keep` in front of the
+`summarize` would test each order instead, and every total would change. SQL
+has a separate word for a filter on groups, `HAVING`. Here it is the same
+`keep`, written after the `summarize`. Gadget has more revenue than Widget,
+720 against 700, from four orders against six.
+
+**One verb away.** A threshold on money instead of on orders:
+`keep where [revenue] > 500`. The groups below the threshold: `<` instead of
+`>=`.
+
+## How does each row compare with its group? {#against-its-group}
+
+An aggregate inside an `add` with `by` is computed for each group. Each row
+then gets its own group's answer, and no row is removed.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [gap] as ([revenue] - average([revenue])) by [region]
+    then pick [region, date, revenue, gap]
+    then sort [region], [gap] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(gap = revenue - average(revenue), by = region) |>
+  pick(region, date, revenue, gap) |>
+  sort(region, descending(gap))
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(gap = col.revenue - average(col.revenue), by = col.region)
+  >> pick(col.region, col.date, col.revenue, col.gap)
+  >> sort(col.region, descending(col.gap)))
+```
+
+:::
+
+*`sales then add [gap] as [revenue] - average([revenue]) by [region] then pick [region, date, revenue, gap] then sort [region], [gap] descending`*
+
+Each `gap` is the order's revenue minus the average revenue of its region. A
+positive gap is an order above its region's average, and a negative gap is an
+order below it. All fifteen orders are still here, because `add` never
+collapses rows. The West's order of 300 is about 169 above its region's
+average. The other five West orders are all below that average, because the
+one large order raises it.
+
+**One verb away.** Only the orders above their region's average: add `keep
+where [gap] > 0` at the end. A comparison with the median instead of the
+average: replace `average` with `median`. A place in the region instead of a
+distance: `rank([revenue] descending)` with the same `by`.
+
+## How do the groups rank? {#groups-ranked}
+
+A `summarize` gives each group its answer, and a `rank` after it gives each
+group its place. The place is a column of its own, so a reader sees it beside
+the answer.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [orders] as row_count(), [total] as total([revenue]) by [product]
+    then add [place] as rank([total] descending)
+    then sort [place]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(orders = row_count(), total = total(revenue), by = product) |>
+  add(place = rank(descending(total))) |>
+  sort(place)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(orders = row_count(), total = total(col.revenue), by = col.product)
+  >> add(place = rank(descending(col.total)))
+  >> sort(col.place))
+```
+
+:::
+
+*`sales then summarize [orders] as row_count(), [total] as total([revenue]) by [product] then add [place] as rank([total] descending) then sort [place]`*
+
+Gadget comes first, with 720, and Widget second, with 700. Widget has more
+orders, six against four, so the place depends on the measure you rank by. The
+`rank` needs no `sort` in front of it, because `[total] descending` inside it
+says which value sets the place. The `sort` after it only puts the rows in the
+order of their places. Two products with the same total would share a place,
+and the place after them would be skipped.
+
+**One verb away.** The most orders first: rank by `[orders]` instead. The
+last place first: leave out `descending`. Only the top two: add
+`keep where [place] <= 2` at the end. A place within each region: summarize
+by both `region` and `product`, then give the `rank` a `by [region]`.
+[Each row a place](../chapters/each-row-a-place.qmd) teaches `rank` and its
+ties.
+
+## How much did each group change? {#change-per-group}
+
+Put the two periods side by side, then subtract one from the other.
+`gapminder` holds each country's life expectancy every five years, and the
+groups are its continents.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  gapminder
+    then keep where ([year] in {1952, 2007})
+    then widen name [year], value average([life]) by [continent]
+         giving [1952, 2007]
+    then add [gain] as ([2007] - [1952])
+    then sort [gain] descending
+')
+```
+
+### R
+
+```{r}
+gapminder |>
+  keep(year %in% c(1952, 2007)) |>
+  widen(name = year, value = average(life), by = continent,
+        giving = c(`1952`, `2007`)) |>
+  add(gain = `2007` - `1952`) |>
+  sort(descending(gain))
+```
+
+### Python
+
+```{python}
+(gapminder
+  >> keep(col.year.is_in([1952, 2007]))
+  >> widen(name = col.year, value = average(col.life), by = col.continent,
+           giving = [col["1952"], col["2007"]])
+  >> add(gain = col["2007"] - col["1952"])
+  >> sort(descending(col.gain)))
+```
+
+:::
+
+*`gapminder then keep where [year] in {1952, 2007} then widen name [year], value average([life]) by [continent] giving [1952, 2007] then add [gain] as [2007] - [1952] then sort [gain] descending`*
+
+The `widen` makes one column for each year. `giving` names those two columns,
+so the `add` after it can use them. Each cell holds the average life
+expectancy of a continent's countries, and each country counts once, whatever
+its population. The `add` then subtracts the `1952` column from the `2007`
+column. Every continent gained. Asia gained the most, more than 24 years.
+Oceania gained the least, about 11.5 years, but it started highest, at about
+69.
+
+The new columns are named by years, and a year is a number. The text form
+writes that name like any other, `[2007]`. R writes it in backticks, and
+Python writes `col["2007"]`, because neither language reads a bare number as a
+column. [Appendix A](../appendices/a-two-languages.qmd) shows both spellings.
+
+**One verb away.** The change as a share of the start: divide the `gain` by
+`[1952]`. Two other years: change the years in the `keep`, in `giving` and in
+the `add`. The change at every five-year step: summarize by `continent` and
+`year`, sort by `year`, then use `previous` with `by` on the `add`. [The total
+so far](../chapters/the-total-so-far.qmd) teaches `previous`, and [the change
+since the period before](over-time.qmd#change-since-before) uses it on one
+country.
+
+## What this section refuses
+
+A first attempt at each row's distance from its group's average is often a
+`summarize`. It uses `[revenue]` bare, beside `average([revenue])`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |>
+  summarize(gap = revenue - average(revenue), by = region) |>
+  collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales
+     >> summarize(gap = col.revenue - average(col.revenue), by = col.region))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+`summarize` returns one row for each region, and a region holds several
+revenues. The bare `[revenue]` has no single value for its group, so god
+refuses the sentence before anything runs. Some tools accept this mistake and
+silently take one of the group's values, and the answer can look right.
+
+The message names aggregates that would give `[revenue]` one value for the
+group, such as `average([revenue])`. None of them is what this sentence meant.
+With `average`, the gap is an average minus itself, 0 in every region. A
+distance for each order needs a row for each order, and that is an `add` with
+`by`, as in [the recipe above](#against-its-group). Choose the verb by the
+rows you want back. One row per group is `summarize`, and every row kept is
+`add`.

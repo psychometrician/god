@@ -137,11 +137,12 @@ except GodError as refusal:
 :::
 
 Where something beside it says the kind, `missing` takes that kind and needs
-nothing more: the column `fill_missing` fills, or the other answer of a `when`.
-Handed to a function or an operator, as in `year(missing)` or `[revenue] +
-missing`, it is refused as well. The answer would be missing on every row, and
-the hole it was handed has no kind, so the refusal shows what you wrote with
-the hole given one, `year(to_date(missing))` or `[revenue] + to_number(missing)`:
+nothing more: the column `fill_missing` fills, or the other answer of a
+`when`. Handed to a function or an operator, as in `year(missing)` or
+`[revenue] + missing`, it is refused as well. The answer would be missing on
+every row, and the hole it was handed has no kind. So the refusal shows what
+you wrote with the hole given a kind, `year(to_date(missing))` or `[revenue] +
+to_number(missing)`:
 
 ::: {.panel-tabset}
 
@@ -259,11 +260,11 @@ contacts >> add(reach = first_present(col.mobile, col.landline, col.email))
 
 Two things about it surprise people, and both matter before you rely on it.
 
-The order is a priority rather than a set. It reads left to right and stops at the
-first column that has a value, so ana is reached on the mobile number even though
-a landline and an email are there too. Writing the same three columns in another
-order gives a different answer, which is the point of writing them in an order at
-all.
+The order is a priority rather than a set. It reads left to right and stops at
+the first column that has a value. So ana is reached on the mobile number,
+even though a landline and an email are there too. Writing the same three
+columns in another order gives a different answer, which is the point of
+writing them in an order at all.
 
 The only thing it skips is a missing value. A zero, an empty text and a `no`
 are all values, and they come back. `sensors` holds a reading and its backup
@@ -360,10 +361,10 @@ It fills a run of holes, not just one. That is the difference between this
 and reaching for `previous`, which looks back exactly one row and leaves the
 second hole of a pair still open.
 
-Like every value that walks the rows, it needs a `sort` first, because "the
-last value" means nothing until something has said last in what order. And
-`by` restarts it for each group, so one group never borrows another's value.
-`logged` holds two sensors, each with holes of its own:
+Like every value that reads the rows in order, it needs a `sort` first,
+because "the last value" means nothing until something has said last in what
+order. And `by` restarts it for each group, so one group never borrows
+another's value. `logged` holds two sensors, each with holes of its own:
 
 ```{r}
 #| echo: false
@@ -494,15 +495,17 @@ sales |>
 This is a place where the tools underneath genuinely disagree, and the grammar
 picks one answer for all of them. By default, DuckDB, dplyr and pandas put the
 absent rows last; polars puts them first; Spark puts them first going up and
-last coming down. The same question, five tools, three answers. So every tool
-that would put them anywhere else is told where they go. The sentence means the
-same thing wherever it runs, which is the whole of what this grammar is for.
+last coming down. The same question, five tools, three answers. So the query
+god writes says where they go, for every tool. The sentence means the same
+thing wherever it runs, which is the whole of what this grammar is for.
 
 ## The same answer, wherever an order is read
 
 A sort settles more than the row order. Anything that reads the rows *in* that
-order reads them the way the sort left them, so `row_number` counts the row with
-no maker where the sort put it, which is last:
+order reads them the way the sort left them. Such words are called windows,
+and [Looking along the rows](../parts/along-the-rows.qmd) teaches them. One of
+them, `row_number`, numbers the rows 1, 2, 3, and it counts the row with no
+maker where the sort put it, which is last:
 
 ::: {.panel-tabset}
 
@@ -583,9 +586,9 @@ sales |>
 
 *`sales then join products by [product] then summarize [total] as total([revenue]) by [maker] then sort [maker] missing first then add [place] as row_number()`*
 
-`previous`, `running_total`, `latest` and a grouped `take` all read that same
-line, and all of them move with it. The rule is worth stating once: a window
-frames the way the sort above it framed, holes and all.
+`previous`, `running_total`, `latest` and a grouped `take` all read the rows
+in that same order, so all of them move with it. The rule is this: a window
+reads the rows in the order the sort above it left them, holes included.
 
 ## When a window reads the hole
 

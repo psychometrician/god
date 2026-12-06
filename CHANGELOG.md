@@ -6,6 +6,178 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What the book's reading left open, closed
+
+- **`first` and `last` of each group need a `sort` before them**, as `take
+  ... by` does: in a `summarize` or an `add` with a `by`, and in a `widen`,
+  each group has no first row until something says what order the rows are
+  in, and the engines do not promise one. The refusal names the table's date
+  column. Ungrouped, and of a constant such as `first(missing)`, they answer
+  as before. A bare column in a `summarize` is offered `largest` and
+  `smallest` first, and `first` "after a `sort`".
+- **`widen` names a column from a number whole**: a `[year]` made the columns
+  `2002.0` in R, which holds a year as a double, and `2002` in Python. Both
+  now write `2002`.
+- **A column kept as it is in a `summarize`**, `summarize [revenue], [t] as
+  total([revenue]) by [region]`, is told which of its values the row keeps
+  and that every row with its group's total beside it is `add [t] as
+  total([revenue]) by [region]`. A `by` column named there is told it is in
+  the answer already.
+- **`widen` without `giving` names the column its names come from** in place
+  of `giving [q1, q2, q3]` alone, here and for Spark.
+- **A value computed along the rows inside a function** is told with the
+  reader's own value: "`rolling(average([revenue]), 3)` is computed along the
+  rows, so it has to be a column of its own before `round_to(...)` can use
+  it".
+- **An empty value read as a column**, R's `otherwise = missing`, is told
+  that the text form writes it `missing`, R `NA` and Python `None`.
+- **A quoted name followed by more text** says that a name needing quotes and
+  holding a `"` cannot be written in a bracket, and to rename it; a binding
+  writing one met the bare syntax message.
+- `drop_duplicates [region]`'s message says what `[when]` stands for, and the
+  message for two rows wanting one cell offers `value first(...)` "after a
+  `sort`".
+- **R**: a refusal is a condition of class `god_error`, which `tryCatch(...,
+  god_error = )` catches; a `Date` R holds is written `to_date("2026-01-15")`,
+  and a date with a time of day is refused, naming the day; `!!limit` is told
+  `bquote` instead of being read as two `not`s; magrittr's `%>%` names the
+  table (it was `_`); `drop_duplicates(region)`, `summarize(revenue, ...)` and
+  `otherwise = missing` reach the engine's messages instead of R's own;
+  a function's argument is written without its operator's parentheses,
+  `round_below([revenue] / 7)`; R's arithmetic on a pipeline is refused, and
+  magrittr attached after god says that its `add`, which is R's `+`, now
+  stands in front of god's; the message for a text value holding a double
+  quote no longer says "cannot yet".
+- **Python**: a note is a warning of god's own kind, `GodNote`, which
+  `warnings.simplefilter("ignore", GodNote)` hides; it was printed, twice in
+  a notebook, which asked a pipeline for two views and ran it for each, and
+  not at all in a rendered page. A notebook now shows a pipeline, or its
+  refusal, once. `"large" if col.revenue > 150 else "small"` is told `when`,
+  with the reader's question and both values. A `datetime.date` is written
+  `to_date("2026-01-15")`, and a `datetime` is refused, naming the day; `NaT`
+  is `missing`. A frame whose index holds data, a named index or several
+  levels, is refused, naming `reset_index()` on the reader's own variable; an
+  unnamed index is row positions and is left behind as before.
+  `drop_duplicates(col.region)` reaches the engine's message instead of a
+  `TypeError`. `keep(sales.cost is None)` and `sales["cost"]` are told
+  `col.cost.is_missing()` rather than dots. A function's argument is written
+  without its operator's parentheses, as in R. The message for a text value
+  holding a double quote no longer says "cannot yet".
+- The parity corpus's one grouped `first` gained the `sort` it now needs, in
+  all three spellings.
+- The book's R and Python chapters say what changed: `god_error`, a `Date`
+  and `!!` in R; `GodNote`, dates, the ternary and the index in Python; and
+  `summarizing-by-group` says `first` by a group needs its sort.
+
+### Three wrong answers that came without a word, now refused
+
+- **R's `grepl` reads a regular expression**, and was read as `contains`,
+  which reads text as itself: `grepl("^W", product)` kept no rows, and
+  `ignore.case = TRUE` was dropped. A `grepl` is now read as `contains` only
+  where the two mean the same, the pattern being plain text or `fixed =
+  TRUE`. Any other is refused, and the message names the test the pattern
+  means: `^W` is `[product] starts "W"`, `t$` is `ends`, `^W|^G` is two
+  `starts` joined by `or`, and `ignore.case` is `lower(...)`. A pattern that
+  needs more says the grammar reads no patterns. stringr's `str_detect` is
+  told the same way.
+- **Python's `str(col.x)`, an f-string with a column, and text joined to one
+  with `+`** were the text `"[x]"`, kept as a value. Each is refused, naming
+  `to_text(col.x)` for one column, or `join_text(col.region, "-",
+  col.product)` with the reader's own pieces.
+- **A column of another package compared in a Python `keep`**, such as gog's
+  `gog.col.region == "West"`, handed `keep` Python's own `False`, which kept
+  no rows (`!=` kept every row). It is refused, naming god's `col`.
+
+### Messages that pointed the wrong way
+
+- `sort [revenue] desc`, `DESC` and `desc([revenue])` were told a `then` is
+  missing, or to write `sort [desc]`; each now shows `sort [revenue]
+  descending`. `asc` is told what `ascending` is told. In R,
+  `sort(desc(revenue))` and `sort(-revenue)` name `descending()`, and so does
+  Python's `sort(-col.revenue)`.
+- `sort all_but [cost]` was told `sort [when]`, and `drop_missing all_but
+  [cost]` that a `then` is missing. Each now says what the verb takes.
+- `look_up` with a question as a value, `look_up([region], [revenue] > 100,
+  ...)`, was shown a `when` the engine refuses; it now shows `when([revenue]
+  > 100, ...)`.
+- An unsorted `latest`, `previous`, `following`, `running_total` or `rolling`
+  no longer ends on a sentence about `rank`, which is `row_number`'s
+  neighbour and answers another question.
+- R's `if (...) ... else ...` was given the whole word list; it is told
+  `when`, with the reader's question and answers. R's `trimws` is told
+  `trim`.
+- `otherwise missing` was described as dropping values; it leaves them
+  empty, and no row is dropped.
+- The message for `to_whole` no longer speaks of what the grammar used to
+  have.
+- "Worked out" is gone from every message, as it is from the book:
+  "computed" in its place.
+- Python's `.str` refusal names the text tests, `.starts`, `.ends` and
+  `.contains`, beside the functions; Python's `add_combinations` handed a
+  table names `add_rows`, as the text form's does.
+- `god-cli --help` says `--needs` prints every table a pipeline reads, and
+  shows how `--columns` describes a second table, with an example of a
+  `join`.
+
+### Seven rulings on the book's words
+
+- A refused spelling is no longer said to be "told" the grammar's word: the
+  refusal *names* it.
+- "Place" is a rank's; rounding says "decimal places" everywhere.
+- The chapter "Saying what something is" is now "Converting kinds", which is
+  what every link to it already said.
+- "Tied" replaces "level" for rows that share a value.
+- "The checker" is not used before How it works introduces it.
+- The chapter "Every refusal is the grammar's" is now "Where every refusal
+  comes from"; the law keeps its name.
+- The shape part's "same facts, either shape" is called a fact of the part,
+  not a law, and is tied to the law it rests on, *say the subject*.
+- The drawing of the machine lists `god` among the targets that print.
+
+### The book, grown by four pieces and read again
+
+- **Two more cookbook pages**: "How do the groups compare?" (several measures
+  per group, the groups above a threshold, each row against its group, the
+  groups ranked, the change per group between two years) and "How do you
+  shape a table for a report?" (one row per thing, a grid of totals, what
+  goes in an empty cell, one row per value, rounded numbers, the columns in
+  order with plain names). Each ends on a refusal, in both languages, and
+  the part page's table links every recipe.
+- **A part on the two languages**, with a chapter for R and one for Python:
+  the pipe, how a column is named, how values, operators and the language's
+  own functions reach the grammar, the names god shares with other packages,
+  where a table comes from, refusals, the written sentence, and installing.
+  The former appendix "The two languages" is now "The two languages, side by
+  side": two tables, the first checked against both packages whenever the
+  book is built.
+- **An appendix of the book's tables**: each table, its columns with their
+  kinds and its number of rows, read from the data files when the page is
+  built, with the pages that use each of the smaller tables.
+- **A card of the sixteen verbs** in the vocabulary appendix: each verb as
+  one step in the text form, R and Python. The build stops if a spelling no
+  longer writes its text form, or if a verb is missing from the card.
+- **Every page was read for clarity and checked against the engine**, in
+  both languages. Among what the reading corrected: two pages saying that
+  `summarize` leaves its rows unordered (it orders the groups by their `by`,
+  and the chapter teaching it now says so); R's refusals called a
+  `GodError`; a `row_number` example
+  that left a tie for the engine to settle, on the page that refuses an
+  unsorted `row_number` for that reason; a quoted refusal listing columns
+  the table does not have; `by` and `color` said to mean the same in god
+  and gog; a query for the wrong engine said to run silently; and several
+  "One verb away" variations that were refused, or changed nothing, when
+  followed.
+- **The vocabulary card now runs every row**, so a spelling the engine
+  refuses stops the build. The index of names from other tools gained `in`,
+  `is missing`, `starts`, `ends`, `contains`, `pick where ... kind`, `any`
+  and `every`, and `slice_max()` now points at `take ... with ties`.
+- **Plainer words across the book**: "without a word", "the way out", "than
+  it looks", "the right way round", "worked out", "famously", "lean on" and
+  "runs out" are gone, and the prose check now refuses them and a dozen
+  more. "A bar" became "a threshold" in the cookbook, the column `dearest`
+  became `costliest`, and a few headings now name what their section does,
+  such as "The tests read text literally".
+
 ### Two messages that pointed the wrong way
 
 - **A refusal asking for a `sort` names a column the table has.** Every such

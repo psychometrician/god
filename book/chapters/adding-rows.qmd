@@ -17,8 +17,9 @@ late = god_table("late")
 ```
 
 A late order arrives in a table of its own, so where do its rows go?
-`add_rows` stacks another table underneath this one. Nothing is matched and
-no column is added; the answer holds every row of both tables.
+`add_rows` stacks another table underneath this one. No rows are matched and
+no column is added; columns are lined up by name, so their order does not
+matter. The answer holds every row of both tables.
 
 The late order is `more`, one row with the same columns as `sales`:
 
@@ -92,8 +93,8 @@ anything. Dropping repeats has a verb of its own, `drop_duplicates`.
 
 Both tables need the same columns, and each column has to hold the same kind
 of thing on both sides. A column on one side only is refused rather than
-filled in with missing values, because a half-empty column that says nothing
-is how a mistake survives to the end of a pipeline.
+filled in with missing values. A column that is half missing hides the mistake
+until the end of the pipeline.
 
 `late` has a `region` column and nothing else:
 
@@ -123,7 +124,9 @@ except GodError as refusal:
 
 :::
 
-The message names the columns one side lacks, and shows the steps that make
-this table match the other. A sentence changes only its own table, so a
-change to the other table is made before it is passed in. Make the two agree,
-and the verb has nothing left to refuse.
+The message names the columns one side lacks, and shows the step that makes
+this table match the other. A sentence changes only its own table, so a change
+to the other table is made before it is passed in. Make the two agree, and the
+verb has nothing left to refuse. That ends the part on more than one table;
+[Looking along the rows](../parts/along-the-rows.qmd) turns to values that
+read the other rows of the same table.

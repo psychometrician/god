@@ -694,6 +694,8 @@ def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
         said = _foreign(name, frame)
         if said and (reads is None or name in reads):
             raise GodError(said)
+        if reads is None or name in reads:
+            _refuse_index(name, frame)
         # A table nothing reads, and god could not read, is left out. The
         # rest are described all the same, so a misspelled table is offered
         # the one a letter away.
@@ -701,6 +703,59 @@ def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
             args += ["--columns", f"{name}={_columns_of(frame)}"]
     args[1] = _columns_of(tables[source])
     return args
+
+
+def _refuse_index(name: str | None, frame) -> None:
+    """**A pandas index that holds data is refused** (2026-12-05), where the
+    binding first receives the table. The engine reads a table's columns and
+    never its index, so `sales.set_index("region")` or a `groupby` answer lost
+    the grouping column without a word. An index with a name, or with more
+    than one level, holds data; an unnamed index of one level is the row
+    positions, a fresh table's or those a pandas filter leaves, and is passed
+    over as it always was. ``name`` is the table's name in the sentence, or
+    None where it has none; the fix names the reader's own name for the
+    frame, which differs where it was passed as ``run(..., s=by_region)``."""
+    try:
+        import pandas
+    except ImportError:
+        return
+    if not isinstance(frame, pandas.DataFrame):
+        return
+    index = frame.index
+    if index.nlevels == 1 and index.name is None:
+        return
+    held = [f"`{n}`" for n in index.names if n is not None]
+    unnamed = sum(n is None for n in index.names)
+    if unnamed:
+        held.append("a level with no name" if unnamed == 1 else f"{unnamed} levels with no name")
+    listed = held[0] if len(held) == 1 else ", ".join(held[:-1]) + " and " + held[-1]
+    lost = "it" if index.nlevels == 1 else "they"
+    table = f"the table `{name}`" if name else "this table"
+    held_as = _held_as(frame)
+    fix = (f"`{held_as}.reset_index()` makes the index " if held_as
+           else "pandas' `reset_index()` on the table makes the index ")
+    raise GodError(
+        f"{table} has {listed} in its index, and god reads only a table's columns, so {lost} "
+        f"would be lost without a word. {fix}{'a column' if index.nlevels == 1 else 'columns'}"
+    )
+
+
+def _held_as(table) -> str | None:
+    """The reader's own name for this very table, at the first line outside
+    god, or None where none holds it."""
+    frame = inspect.currentframe()
+    try:
+        while frame is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "god":
+            frame = frame.f_back
+        if frame is None:
+            return None
+        for scope in (frame.f_locals, frame.f_globals):
+            for name, value in scope.items():
+                if value is table and not name.startswith("_"):
+                    return name
+        return None
+    finally:
+        del frame
 
 
 def _foreign(name: str, frame) -> str | None:
@@ -836,8 +891,84 @@ def _call(args: list[str], pipeline: str) -> str:
     # An assumption is not a failure and never stops anything, but it is never
     # silent either.
     if result.stderr.strip():
-        print(result.stderr.rstrip())
+        _note(result.stderr.rstrip())
     return result.stdout
+
+
+class GodNote(UserWarning):
+    """What the grammar decided that the sentence did not say.
+
+    **A note is a Python warning of its own kind** (2026-12-05), as a refusal
+    is an exception of its own kind. It was printed, so nothing could silence
+    it but taking all of standard output away, and a notebook showed it twice,
+    once for each view of the table it asked for. A warning is what Python's
+    own guidance names for something the caller can change to make it go
+    away, and a note goes away when the sentence says what was assumed. R
+    says the same thing with `message()`, and `suppressMessages` silences it
+    there; here it is ``warnings.simplefilter("ignore", GodNote)``, or the
+    same inside ``with warnings.catch_warnings():`` for one pipeline.
+
+    Examples
+    --------
+    >>> import warnings
+    >>> import pandas as pd
+    >>> from god import *
+    >>> from god import GodNote
+    >>> marks = pd.DataFrame({"student": ["ann", "ann"], "question": ["q1", "q2"],
+    ...                       "mark": [1, 2]})
+    >>> with warnings.catch_warnings():
+    ...     warnings.simplefilter("ignore", GodNote)
+    ...     wide = collect(marks >> widen(name=col.question, value=col.mark))
+    >>> wide
+      student  q1  q2
+    0     ann   1   2
+    """
+
+    __module__ = "god"
+
+
+# The notebook machinery between a reader's line and god's own, which a note
+# skips past to point at the line that showed the table.
+_DISPLAY = ("IPython", "ipykernel")
+
+
+def _note(said: str) -> None:
+    """One note, said as a `GodNote` warning at the reader's own line.
+
+    **Said the way `warnings.warn` says one**, with the registry of the module
+    the reader's line is in, so every filter a reader sets applies, and a line
+    that says the same note again is treated as Python treats any warning. The
+    frame is found rather than counted: a notebook shows a table from inside
+    its own display code, and the first line outside god is then a line of
+    IPython's, which is not where the pipeline was written.
+    """
+    import warnings
+
+    frame = inspect.currentframe()
+    first = None
+    try:
+        while frame is not None:
+            top = frame.f_globals.get("__name__", "").partition(".")[0]
+            if top != "god":
+                first = first or frame
+                if top not in _DISPLAY:
+                    break
+            frame = frame.f_back
+        frame = frame or first
+        if frame is None:
+            warnings.warn(said, GodNote)
+            return
+        reader = frame.f_globals
+        warnings.warn_explicit(
+            said,
+            GodNote,
+            frame.f_code.co_filename,
+            frame.f_lineno,
+            module=reader.get("__name__", "<string>"),
+            registry=reader.setdefault("__warningregistry__", {}),
+        )
+    finally:
+        del frame, first
 
 
 def _unset(binary: str) -> str:

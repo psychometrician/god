@@ -10,7 +10,7 @@ questions follow, each answered by one sentence built only from the words of
 this part. Read each pipeline aloud before you look at its table, then check
 the table against what you said. Nothing here is new; that is the point.
 
-## Which orders were larger than usual?
+## Which orders were worth 200 or more?
 
 ::: {.panel-tabset}
 
@@ -39,8 +39,8 @@ sales >> keep(col.revenue >= 200)
 
 *`sales then keep where [revenue] >= 200`*
 
-Four orders survive, and every region appears at least once, so size is
-not a story about one place.
+Four orders survive, and every region appears at least once, so large orders
+are not limited to one region.
 
 ## What did each region sell, product by product?
 
@@ -120,10 +120,10 @@ sales |>
 
 *`sales then add [price] as [revenue] / [quantity] then summarize [price] as average([price]), [sold] as total([quantity]) by [product] then sort [price] descending`*
 
-Three verbs you know, in an order you can hear: work out each order's unit
-price, average it per product, read the dearest first. The averages come out
-whole because each product held one price all year, which you can verify
-from the table faster than you can doubt it.
+Three verbs you know, in an order you can hear: compute each order's unit
+price, average it per product, read the most expensive first. The averages
+come out whole because each product held one price all year, and you can check
+this in the table.
 
 ## Which two orders cost the most to fulfill?
 
@@ -189,9 +189,9 @@ survey |> keep(joined < "2026-04-01") |> pick(name, region, joined)
 
 *`survey then keep where [joined] < "2026-04-01" then pick [name, region, joined]`*
 
-The comparison is on text, and it works because these dates are written
-largest unit first; [the chapter on dates](dates.qmd) gives you the real
-date words for when text alone is not enough.
+The comparison is on text. It works because these dates are written with the
+largest unit first. [The chapter on dates](dates.qmd) gives you the real date
+words for when text alone is not enough.
 
 ## How many countries does each continent hold?
 
@@ -264,8 +264,8 @@ sales |> sort(cost) |> take(1, by = region) |> pick(region, product, cost)
 
 *`sales then sort [cost] then take 1 by [region] then pick [region, product, cost]`*
 
-The sort has no `descending` this time, so first means smallest. One word's
-absence flipped the question, which is what reading aloud is for.
+The sort has no `descending` this time, so first means smallest. One missing
+word reversed the question, and reading aloud is how you notice it.
 
 ## How much of its region is each order?
 
@@ -305,15 +305,14 @@ sales |>
 *`sales then add [share] as [revenue] / total([revenue]) by [region] then sort [region], [share] descending then pick [region, product, revenue, share]`*
 
 Each region's shares sum to one, and the biggest single share in the table
-sits in the North, where one Gadget order carries nearly half its region.
-This is the hardest sentence in the chapter, and it is made of a verb from
-[adding a column](adding-a-column.qmd) and a word from [the words that
+sits in the North, where one Gadget order is nearly half of its region's
+revenue. This is the hardest sentence in the chapter, and it is made of a verb
+from [adding a column](adding-a-column.qmd) and a word from [the words that
 repeat](words-that-repeat.qmd).
 
 ## What you just did
 
-Eight questions, no new words. Every sentence was the everyday core doing
-its everyday work, and if you read them aloud, you have now heard the
-grammar more times than you will need to keep it. Reading was recognition.
-The next chapter asks for the harder thing, and it is the last thing this
-part asks of you: writing.
+Eight questions, no new words. Every sentence used only the everyday core. If
+you read them aloud, you have now heard the grammar often enough to remember
+it. Reading was recognition. The next chapter asks for the harder thing, and
+it is the last thing this part asks of you: writing.

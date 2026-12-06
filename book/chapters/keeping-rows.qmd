@@ -72,21 +72,21 @@ sales >> keep((col.revenue >= 150) & (col.cost < 100))
 :::
 
 Python needs the parentheses and R does not, because Python's `&` binds more
-tightly than its `==`. That rule is Python's rather than the grammar's: the
-preface holds the short list of rules Python brings of its own, and that
-list is the whole of the subject.
+tightly than its `>=` and `<`. That rule is Python's rather than the
+grammar's. The preface lists every such rule, and the list is short. [Writing
+it in Python](../languages/python.qmd) explains each rule.
 
-## The words where the hosts disagree
+## Words in place of symbols
 
 Look at what the text form did to the R sentences above: `==` became `is`,
 and `&` became `and`. That is not a style choice; it is a decision about
 which words can be in a grammar at all.
 
-A symbol that means different things in different tools is a word this
-grammar refuses to own. `=` assigns in one language, compares in another, and
-half the world's beginners have confused the two. So the text form spells
-every contested symbol as the English word that means only one thing, and
-each binding translates its host's habit into that word:
+A symbol that means different things in different tools is a word this grammar
+refuses to own. `=` assigns in one language, compares in another, and many
+beginners confuse the two. So the text form spells every contested symbol as
+the English word that means only one thing, and the R and Python packages
+translate their own habit into that word:
 
 | you write in R | you write in Python | the grammar's word |
 |---|---|---|
@@ -137,11 +137,11 @@ sales >> keep(~(col.product == "Widget"))
 
 :::
 
-This is the first appearance of a rule you will meet on every page: if the
-grammar can already say something, it does not grow a second way to say it. A
-`drop` verb would cost a word, and every reader who met `drop(x)` beside
-`keep(!x)` would have to learn, and then remember, that they are the same
-thing. The grammar spends its words on meanings, not on synonyms.
+Here is a rule you will meet on every page. If the grammar can already say
+something, it does not add a second way to say it. A `drop` verb would cost a
+word, and every reader who met `drop(x)` beside `keep(!x)` would have to
+learn, and then remember, that they are the same thing. The grammar spends its
+words on meanings, not on synonyms.
 
 ## What travels with it
 
@@ -186,9 +186,10 @@ instead answered with zero rows would have told you something false about
 your data, quietly, and you would have believed it.
 
 A set with a hole in it is refused for the same reason. `[cost] in {40,
-missing}` reads as "40, or missing", and no tool underneath answers that.
-SQL answers missing, not no, for every row the set does not hold, while dplyr,
-pandas and polars answer no. The refusal asks the two questions separately:
+missing}` reads as "40, or missing", and the tools underneath do not agree on
+what it means. SQL answers missing, not no, for every row the set does not
+hold, while dplyr, pandas and polars answer no. The refusal asks the two
+questions separately:
 
 ::: {.panel-tabset}
 

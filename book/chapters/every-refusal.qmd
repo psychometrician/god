@@ -1,5 +1,5 @@
 ---
-title: "Every refusal is the grammar's"
+title: "Where every refusal comes from"
 ---
 
 {{< include ../_setup.qmd >}}
@@ -30,8 +30,8 @@ except GodError as refusal:
 
 :::
 
-The whole pipeline is read before any of it runs, so a mistake at step two is
-reported as a mistake at step two rather than partway through the work.
+The whole pipeline is read before any of it runs. So a mistake at step two is
+reported at step two, before step one has run.
 
 Because the reading happens before anything runs, a sentence that will not run
 can still be drawn, as far as the reading got.
@@ -57,13 +57,15 @@ show_steps(sales
 
 :::
 
-The message says `product` is not a column, and it is right. The drawing says
-where it went: the `summarize` above took it away, along with everything else
-that was not grouped by. That is the question a message on its own cannot
-answer, and it is why the refusal and the drawing belong together.
+The message names the missing column. The drawing says where it went: the
+`summarize` above took it away, along with everything else that was not
+grouped by. That is the question a message on its own cannot answer, and it is
+why the refusal and the drawing belong together.
 
-Not every refusal can work this way. When `widen` finds two rows wanting
-the same cell, a value that `giving` does not list, or a row with no name to
-go under, that is a fact about the data rather than about the sentence. The grammar reads column names
-rather than rows, so those refusals arrive while the query runs. The words
-are still the grammar's, and they still name what to write instead.
+Not every refusal can arrive before the query runs. `widen` has three refusals
+like this: two rows that want the same cell, a value that `giving` does not
+list, and a row whose name is missing. Each is a fact about the data rather
+than about the sentence. The grammar reads column names rather than rows, so
+those refusals arrive while the query runs. The words are still the grammar's,
+and they still name what to write instead. [The laws](design-laws.qmd) say why
+each refusal exists.

@@ -1,0 +1,481 @@
+---
+title: "Writing it in R"
+---
+
+{{< include ../_setup.qmd >}}
+
+What belongs to R rather than to the grammar? A sentence of god is the same
+sentence in R and in Python. The parts that differ belong to the **host
+language**, the language you type the sentence in. This chapter collects R's
+part in one place. It covers the pipe, a column written as a bare name, and
+how R's values, operators and functions are read. Then it covers the names god
+shares with other packages, and where a table comes from. Last come refusals,
+the sentence god wrote, and installing the package.
+
+Every example here is R alone, so none of them has a Python tab. [Writing it
+in Python](python.qmd) follows the same order, with one extra section on what
+Python decides before god sees it, so you can read the two side by side.
+
+## The pipe
+
+`|>` is R's own pipe, part of the language since R 4.1, and it is the pipe this
+book writes. It hands the value on its left to the call on its right, as that
+call's first argument. R does this rewriting while it reads your code, before
+anything runs, and `quote` shows the call R builds:
+
+```{r}
+quote(sales |> keep(region == "West") |> take(2))
+```
+
+So each verb receives what the step before it returned. The first verb
+receives your table. Every later one receives a **pipeline**, the plan a verb
+returns in place of a table. A pipeline runs only when you ask for its answer
+([Nothing runs until you ask](../chapters/nothing-runs-yet.qmd)).
+
+A pipeline over several lines ends each line with `|>`. R treats a line that is
+complete on its own as finished. A `|>` at the start of the next line is
+therefore a syntax error rather than a continuation.
+
+```{r}
+sales |>
+  keep(region == "West") |>
+  summarize(takings = total(revenue), by = product) |>
+  sort(descending(takings))
+```
+
+magrittr's `%>%`, which dplyr also provides, works too. The chunk below takes
+only the pipe from magrittr, for a reason [the section on
+names](#names-god-shares-with-other-packages) gives:
+
+```{r}
+`%>%` <- magrittr::`%>%`
+piped <- sales %>% keep(region == "West") %>% take(2)
+piped
+cat(format(piped))
+```
+
+The rows are the ones `|>` gives. `format` shows the **text form**, the
+grammar's own spelling of the sentence, with `then` between steps and every
+column in square brackets. magrittr hands the first verb a placeholder, `.`,
+where `|>` hands it the name you wrote. god reads the name from the left of
+the pipe instead, so with either pipe the sentence names your table.
+
+## Columns as bare names
+
+Inside a verb, a bare name is a column. R hands a verb the expression you wrote
+before it evaluates anything, so `region` arrives as a name, and god looks it
+up among the table's columns. Python evaluates every argument first, which is
+why Python writes `col.region` where R writes `region`.
+
+A name is a column even when your session holds a value by that name. A number
+kept in `limit` is read as a column called `limit`, and the table has none:
+
+```{r}
+#| error: true
+limit <- 150
+sales |> keep(revenue > limit) |> collect()
+```
+
+Write the value itself, `revenue > 150`. When the value has to come from your session, R's own `bquote` puts it into the expression before the verb reads it. The sentence then holds the number rather than the name:
+
+```{r}
+kept <- eval(bquote(sales |> keep(revenue > .(limit))))
+cat(format(kept))
+```
+
+A day held in a `Date` goes in the same way, and the sentence writes it as `to_date("2026-01-15")`. A date with a time of day is refused, because the grammar has no value for a time of day. rlang's `!!`, which dplyr reads, is refused too, and the message names `bquote`:
+
+```{r}
+#| error: true
+sales |> keep(revenue > !!limit)
+```
+
+A name that R cannot write bare goes in backticks, which is R's own spelling
+for such a name. R removes the backticks before god sees the name. The
+`orders` table has a column called `order date`:
+
+```{r}
+orders <- god_table("orders")
+orders |> keep(`order date` > "2026-01-03")
+```
+
+In the text form, a name with a space inside it needs no quotes, as in `[order
+date]`. A name with a comma needs double quotes inside the bracket, because a
+bracket reads a comma as the start of the next name. A name that starts or
+ends with a space needs them too. In R you write such a name in backticks as
+usual, and god adds the quotes the text form needs:
+
+```{r}
+cat(format(orders |> add(`total, with tax` = total * 1.2)))
+```
+
+A double quote is the one character a quoted name cannot hold. If a column's
+name needs the quotes and also holds a double quote, rename it in R before the
+pipeline.
+
+## How values are written
+
+R's values keep their R spelling, and the verbs write each one in the
+grammar's word. `TRUE` and `FALSE` become `yes` and `no`, and `NA` becomes
+`missing`. Text goes in quotes, single or double, and the sentence always
+writes double. A set of values is `c(...)` after `%in%`, and the sentence
+writes it in braces. `format` shows the sentence without running it:
+
+```{r}
+reviewed <- sales |>
+  keep(region %in% c('West', 'East') & !is.na(cost)) |>
+  add(large = revenue > 150, checked = FALSE,
+      size = when(revenue > 150, "large", otherwise = NA))
+cat(format(reviewed))
+```
+
+The set has to be written out. A name after `%in%` is refused while the verb
+reads it, even when the name holds a vector in your session. god would have to
+run your code to know what the sentence says:
+
+```{r}
+#| error: true
+wanted <- c("West", "East")
+sales |> keep(region %in% wanted)
+```
+
+`bquote` works here as it did for one number, with `.(wanted)` in place of the
+name.
+
+## R's operators, in the grammar's words
+
+The grammar has one spelling for each idea, and some of R's operators are not
+that spelling. You still write R, and the verbs translate as they build the
+sentence. Each row below was handed to a verb when this page was built, and
+the right column is what `format` wrote for it:
+
+```{r}
+#| echo: false
+as_code <- function(x) {
+  x <- gsub("&", "&amp;", x, fixed = TRUE)
+  x <- gsub("<", "&lt;", x, fixed = TRUE)
+  sprintf("<code>%s</code>", gsub(">", "&gt;", x, fixed = TRUE))
+}
+unwrap <- function(s) {
+  chars <- strsplit(s, "")[[1]]
+  depth <- cumsum((chars == "(") - (chars == ")"))
+  if (chars[1] == "(" && all(depth[-length(depth)] > 0)) substr(s, 2, nchar(s) - 1) else s
+}
+written_as <- function(e) {
+  sentence <- format(eval(bquote(sales |> add(x = .(e)))))
+  unwrap(sub("^.*then add \\[x\\] as ", "", sentence))
+}
+operators <- c(
+  'region == "West"', 'region != "West"', 'quantity > 2 & cost < 100',
+  'region == "West" | cost < 100', '!(quantity > 2)',
+  'region %in% c("West", "East")', '!(region %in% c("West", "East"))',
+  'is.na(cost)', '!is.na(cost)', 'quantity %% 3', 'quantity %/% 3',
+  'quantity^2', 'TRUE', 'FALSE', 'NA'
+)
+knitr::kable(
+  data.frame(
+    r = as_code(operators),
+    god = as_code(vapply(lapply(operators, str2lang), written_as, character(1)))
+  ),
+  format = "html", escape = FALSE, col.names = c("You write", "god writes")
+)
+```
+
+`&&` and `||` are read as `and` and `or` as well. The verbs put parentheses
+around each comparison, so the sentence groups the way R grouped. A `!` in
+front of `is.na` or `%in%` becomes the grammar's own `is not missing` or
+`not in`, which is what a person would write by hand. `%%` and `%/%` give R's
+own answers, signs included, as [Adding a column](../chapters/adding-a-column.qmd)
+shows.
+
+## R's functions, read or refused
+
+R's own functions fall into two groups. A few are read as the grammar's word,
+the way the operators are, so the call you would write anyway is a call god
+reads:
+
+```{r}
+sales |>
+  add(gap = abs(revenue - cost), root = sqrt(quantity),
+      lowered = tolower(product)) |>
+  pick(product, gap, root, lowered) |>
+  take(3)
+```
+
+The others are refused, and most refusals name the grammar's word. It also
+writes your call with that word, with your columns and values in it. `ifelse`
+is the one R users most often write:
+
+```{r}
+#| error: true
+sales |> add(size = ifelse(revenue > 150, "large", "small")) |> collect()
+```
+
+The table below was made the same way as the one above. Each call was run on
+`sales` when this page was built. A call that was read shows the word `format`
+wrote. A call that was refused shows the word the refusal named.
+
+```{r}
+#| echo: false
+spellings <- alist(
+  abs(cost), sqrt(quantity), log(revenue, base = 10), startsWith(product, "W"),
+  endsWith(product, "t"), grepl("dg", product, fixed = TRUE), grepl("^W", product), tolower(product),
+  toupper(product), mean(revenue), sum(revenue), n(), min(revenue),
+  max(revenue), sd(revenue), n_distinct(product), round(revenue, 1),
+  floor(revenue), ceiling(revenue), log10(revenue), log2(revenue),
+  nchar(product), trimws(product), paste(region, product), paste0(region, product),
+  substr(product, 1, 3), gsub("W", "w", product), sub("W", "w", product),
+  as.numeric(quantity), as.character(quantity), as.Date(date), ymd(date),
+  as.POSIXct(date), ifelse(revenue > 150, "large", "small"),
+  if (revenue > 150) "large" else "small",
+  if_else(revenue > 150, "large", "small"),
+  case_when(revenue > 150 ~ "large", .default = "small"), coalesce(cost, 0),
+  lag(revenue), lead(revenue), cumsum(revenue)
+)
+read_or_told <- function(e) {
+  said <- tryCatch({ collect(eval(bquote(sales |> add(x = .(e))))); "" },
+                   error = conditionMessage)
+  told <- regmatches(said, regexec("the grammar's word for it is `([^`]+)`", said))[[1]]
+  word <- if (nzchar(said)) told[2] else sub("^(\\[[^]]*\\] )?([a-z_]+).*$", "\\2", written_as(e))
+  if (is.na(word)) stop("`", deparse(e), "` was neither read nor told: ", said)
+  data.frame(r = as.character(e[[1]]), god = word,
+             how = if (nzchar(said)) "refused, naming it" else "read")
+}
+found <- do.call(rbind, lapply(spellings, read_or_told))
+rows <- unique(found[c("god", "how")])
+knitr::kable(
+  data.frame(
+    r = mapply(function(w, h) paste(sprintf("`%s`", found$r[found$god == w & found$how == h]),
+                                    collapse = ", "), rows$god, rows$how),
+    god = sprintf("`%s`", rows$god), how = rows$how
+  ),
+  col.names = c("You write", "god's word", "What happens"), row.names = FALSE
+)
+```
+
+`grepl` reads its pattern as a regular expression, and the grammar's tests
+read text as itself. So `grepl` is read as `contains` only where the two mean
+the same: the pattern is plain text, or `fixed = TRUE` says it is. Any other
+`grepl` is refused, and the message names the test the pattern means. [The
+tests read text
+literally](../chapters/what-a-column-holds.qmd#the-tests-read-text-literally)
+explains why.
+
+```{r}
+#| error: true
+sales |> keep(grepl("^W", product)) |> collect()
+```
+
+`round` is refused rather than read for a reason of its own. R's `round`
+rounds a half to the even number, and `round_to` rounds it away from zero, as
+[Numbers](../chapters/numbers.qmd) shows. A function missing from the table
+above, such as `exp`, is refused with a list of every function the grammar
+has.
+
+## Names god shares with other packages
+
+Attaching god masks R's `sort` for the rest of your session. Writing `god::`
+before every verb would cost more than a clear message on the few calls that
+fail. So the message says what god's `sort` does and how to call R's own:
+
+```{r}
+#| error: true
+sort(c(3, 1, 2))
+```
+
+Other packages keep R's `sort`. R looks up a name used inside a package in
+that package's namespace, its imports and base R, all before the search path
+where god is attached. A function that calls `sort` in its own body still
+reaches R's, and `median` and `quantile` both do:
+
+```{r}
+c(median(c(3, 1, 2)), quantile(1:9, 0.5))
+```
+
+So the cost is your own calls to `sort`, at the console or in a script, and
+`base::sort` is always there.
+
+The opposite case is more common. Some of god's names are also names in other
+packages, and a package attached after god masks god's verb of that name. This
+function lists the names god shares with a package. It calls `base::sort`,
+because attaching god masked `sort`:
+
+```{r}
+shared <- function(package) {
+  base::sort(intersect(getNamespaceExports("god"), getNamespaceExports(package)))
+}
+shared("dplyr")
+shared("purrr")
+shared("magrittr")
+shared("gog")
+```
+
+dplyr's `collect`, `rename` and `summarize` cause no conflict. They are
+generics in dplyr, and god defines a method of each for a pipeline. So the
+sentence runs whichever package you attached last:
+
+```{r}
+sales |>
+  keep(region == "West") |>
+  dplyr::summarize(takings = total(revenue), by = product)
+```
+
+That call went to dplyr's `summarize`, which passed the pipeline to god's
+method.
+
+`pick` is different. dplyr's `pick` is not a generic, so god cannot add a
+method to it. dplyr's own message is what you see:
+
+```{r}
+#| error: true
+sales |> dplyr::pick(region, revenue)
+```
+
+Write `god::pick` when both packages are attached:
+
+```{r}
+sales |> god::pick(region, revenue) |> take(2)
+```
+
+purrr's `keep` and magrittr's `add` are the same case. Neither is a generic,
+so attaching purrr or magrittr after god masks god's verb. The error then
+comes from R, which looks for your column in your session and does not find
+it, so it says nothing about god. magrittr's `add` is R's `+`, so when
+magrittr is attached after god, god says what happened at that moment, beside
+R's own note about the masked name. The repair is the same: write `god::keep`
+and `god::add`. That is why the pipe section took only `%>%` from magrittr.
+
+gog, the sibling package for drawing plots, shares no name with god in R, so
+the two attach together in either order. [With gog](../chapters/with-gog.qmd)
+uses both.
+
+## Where the table comes from
+
+A verb takes any data frame you hold. A tibble or a data.table works as well
+as a `data.frame`, and `collect` returns a plain `data.frame`, whatever kind
+went in:
+
+```{r}
+held <- tibble::as_tibble(sales)
+class(held)
+class(collect(held |> take(2)))
+```
+
+`as.data.frame` gives the same table as `collect`, for code that already calls
+it.
+
+The sentence names a table by the name you wrote at the start of the pipeline.
+A dot has a meaning of its own in the grammar: it joins the parts of a table's
+name in a database, as in `shop.orders`. So a table held in `my.data` is
+written `my_data`. When the start is an expression rather than a name, such as
+a call to `subset`, the sentence writes `table`:
+
+```{r}
+my.data <- sales
+cat(format(my.data |> take(3)))
+cat(format(subset(sales, quantity > 2) |> take(3)))
+```
+
+A table in a database is reached through a DBI connection, with `use_engine`.
+The sentence does not change, and [Somewhere
+else](../chapters/somewhere-else.qmd) shows one run on a warehouse.
+
+## Refusals and notes
+
+A refusal is an ordinary R error. Building a pipeline does not check the
+sentence. The error arrives when you ask for the answer, by printing the
+pipeline or handing it to `collect`. The engine checks the whole sentence
+before it writes any query, so nothing has run when the error arrives. A few
+mistakes stop the verb itself, earlier, because the verb cannot read what you
+wrote. The name after `%in%` above was one.
+
+R's `tryCatch` catches a refusal with `error =`, as it catches any other
+error. The error object R hands to the handler is called a **condition**, and
+a refusal's condition carries the class `god_error`:
+
+```{r}
+refusal <- tryCatch(
+  collect(sales |> add(r = round(revenue, 1))),
+  error = function(condition) condition
+)
+class(refusal)
+```
+
+So a handler written with `god_error =` in place of `error =` catches a
+refusal and lets any other error through. The message is the whole refusal,
+with a caret (`^`) under the part that was refused:
+
+```{r}
+cat(conditionMessage(refusal))
+```
+
+A note is not a refusal. Where the grammar decided something you did not say,
+it tells you in an R message, and the answer still arrives. `suppressMessages`
+hides the note, as it hides any other message:
+
+```{r}
+#| message: true
+marks |> widen(name = question, value = mark)
+```
+
+[Where every refusal comes from](../chapters/every-refusal.qmd) shows what the
+engine refuses and why.
+
+## Seeing the sentence god wrote
+
+Every section above used `format`. It is R's usual function for turning a
+thing into text, so god uses it for a pipeline's text form. It returns one
+string, which `cat` prints with its line breaks. It shows what the verbs wrote
+without checking it, so it works on a sentence the engine would refuse. That
+makes it a quick way to see what a verb made of R's spelling. The string is
+the text form, and `run` runs it:
+
+```{r}
+sentence <- format(sales |> keep(region == "West") |> take(2))
+sentence
+run(sentence)
+```
+
+`show_as` writes the pipeline in another language instead, such as `"sql"` or
+`"dplyr"`:
+
+```{r}
+sales |> keep(region == "West") |> take(2) |> show_as("dplyr")
+```
+
+In R, `show_as` prints the code and returns it invisibly, as R's own print
+methods do. So `query <- show_as(p, "sql")` prints the query and also keeps
+it. [What it wrote](../chapters/what-it-wrote.qmd) shows every language it
+writes, and why Python returns the text instead.
+
+## Installing god and checking the version
+
+god installs from R-universe:
+
+```r
+install.packages("god",
+  repos = c("https://psychometrician.r-universe.dev",
+            "https://cloud.r-project.org"))
+```
+
+On Windows, and on macOS with CRAN's build of R, this installs a binary with
+the engine inside, and nothing else is needed. An R that installs packages
+from source, as Homebrew's R and most Linux builds do, compiles the engine
+during the install. That needs [Rust](https://rustup.rs/). god needs R 4.1 or
+newer, the first R with `|>`.
+
+`library(god)` attaches the verbs, and `packageVersion` says which god you
+have:
+
+```{r}
+packageVersion("god")
+```
+
+The Python package reports the same number. The release process checks that
+the two numbers agree.
+
+Nothing in this chapter is the grammar. The pipe, the bare name, `TRUE`, `NA`,
+`ifelse` and the packages you attach all belong to R. The verbs read R's
+spellings into the grammar's words, or refuse them and name the word to write.
+What reaches the engine is the text form. Writing it in Python shows Python's
+spellings giving the same text.

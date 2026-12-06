@@ -4,11 +4,11 @@ title: "Which rows do you want?"
 
 {{< include ../_setup.qmd >}}
 
-Which rows does the question actually need? Half of daily work is narrowing.
-The recipes here are the narrowings that recur: the top few, the top one per
-group, the ones above a bar, the ones without a twin. The owning chapters
-are [Keeping rows](../chapters/keeping-rows.qmd) and
-[Sorting and taking](../chapters/sorting-and-taking.qmd).
+Which rows does the question actually need? Much daily work is choosing rows.
+The recipes here are the choices that recur: the top few, the top one per
+group, the ones above a threshold, the ones without a twin. The owning
+chapters are [Keeping rows](../chapters/keeping-rows.qmd) and [Sorting and
+taking](../chapters/sorting-and-taking.qmd).
 
 ## The top few {#the-top-few}
 
@@ -41,10 +41,10 @@ sales >> sort(descending(col.revenue)) >> take(5)
 *`sales then sort [revenue] descending then take 5`*
 
 **One verb away.** The bottom few: `take_last(5)`, with the sort left as it
-is. Dropping `descending` instead reaches the same rows in the opposite
-order, which is a different table. The top few of a different measure: change
-the sort key, and nothing else. The top five *scores* rather than five rows:
-`take(5, ties = TRUE)`, which keeps every row level with the fifth.
+is. Dropping `descending` instead reaches the same rows in the opposite order,
+which is a different table. The top few of a different measure: change the
+sort key, and nothing else. Every row tied with the fifth as well: `take(5,
+ties = TRUE)`, or `ties = True` in Python, so a tie at the cut is kept whole.
 
 ## The top one per group {#the-top-one-per-group}
 
@@ -76,11 +76,11 @@ sales >> sort(descending(col.revenue)) >> take(1, by = col.region)
 
 *`sales then sort [revenue] descending then take 1 by [region]`*
 
-**One verb away.** The top two: `take(2, by = region)`. The most recent per
-group instead of the largest: sort by `date` instead of `revenue`, which has
-its own section in sorting and taking.
+**One verb away.** The top two: `take(2, by = region)`, or `by = col.region`
+in Python. The most recent per group instead of the largest: sort by `date`
+instead of `revenue`, which has its own section in sorting and taking.
 
-## The rows above a bar {#above-a-bar}
+## The rows above a threshold {#above-a-bar}
 
 ::: {.panel-tabset}
 
@@ -110,12 +110,10 @@ sales >> keep(col.quantity >= 5) >> sort(descending(col.quantity))
 
 *`sales then keep where [quantity] >= 5 then sort [quantity] descending`*
 
-**One verb away.** A bar on a derived number: `add` the number first, then
-keep on it. A bar per group ("orders above their region's average") is the
-same two steps with `by` on the `add`:
-`add(avg = average(revenue), by = region)`, then keep the rows above it.
-[The words that repeat](../chapters/words-that-repeat.qmd) teaches that use
-of `by`.
+**One verb away.** A threshold on a derived number: `add` the number first,
+then keep on it. A threshold per group, such as the orders above their
+region's average: [How does each row compare with its
+group?](comparing-groups.qmd#against-its-group)
 
 ## The rows without a twin {#without-a-twin}
 
@@ -155,13 +153,13 @@ that never occurred are the opposite question, which
 [the rows that are not there](../chapters/rows-that-are-not-there.qmd)
 answers.
 
-**One verb away.** Whole rows, one per group, is a different question with a
-forced honesty in it: `sort` then `take 1 by`, saying which row you mean.
+**One verb away.** Whole rows, one per group, is a different question: `sort`
+then `take 1 by`, where the `sort` says which row you mean.
 
 ## What this section refuses
 
-"Some rows" is not a question, and the grammar declines to pretend it is.
-The first of each group, with nothing said about order:
+"Some rows" does not say which rows, so the grammar refuses it. The first of
+each group, with nothing said about order:
 
 ::: {.panel-tabset}
 
@@ -186,7 +184,7 @@ except GodError as refusal:
 
 The repair is one sort, and the refusal names it. Every recipe on this page
 that took a first or a top said its order aloud. Saying the order is what
-makes a sentence mean the same thing on every run, on every engine, this
-year and next. One pick is still the engine's: a cut that falls inside a
-tie. `with ties`, from sorting and taking, keeps the whole tie, so nothing
-is left to pick.
+makes a sentence mean the same thing on every run, on every engine, this year
+and next. In one case the engine still chooses: when the cut falls inside a
+tie. `with ties` (`ties = TRUE` in R), from sorting and taking, keeps the
+whole tie, so the engine has nothing to choose.

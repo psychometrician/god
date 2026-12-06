@@ -44,7 +44,7 @@ sales |>
 
 *`sales then keep where [revenue] > 150 then summarize [sold] as total([quantity]) by [region] then sort [sold] descending`*
 
-One sentence, and it already drew on three of the five shelves below. The lists
+One sentence, and it already drew on three of the five lists below. The lists
 are asked from the engine while this page is built. So what you are reading is
 the vocabulary, not a summary of one.
 
@@ -60,8 +60,8 @@ shelf <- function(kind) {
 ```
 
 **The verbs**, each a step that takes a table and gives a table back. The next
-chapters of this part carry the six that do most of the work. The rest arrive
-in the parts that own them.
+chapters of this part carry the six that do most of the work, then `rename`
+and `drop_duplicates`. The rest arrive in the parts that own them.
 
 ```{r}
 #| echo: false
@@ -85,30 +85,30 @@ a place, a running total, the value one row back.
 shelf("window") |> cat()
 ```
 
-**The scalar functions**, which work out one value for each row: arithmetic
-and rounding, text repairs and text by position, conversions, the parts of a
-date and the days between dates, one conditional companion.
+**The scalar functions**, which compute one value for each row: arithmetic and
+rounding, text repairs and text by position, conversions, the parts of a date
+and the days between dates, a range test, and the first value present.
 
 ```{r}
 #| echo: false
 shelf("scalar") |> cat()
 ```
 
-**The grammar words**, the joints that say how the words on either side
-relate. Five of them travel between the verbs so often they get a chapter of
-their own at the end of this part.
+**The grammar words**, which say how the words on either side relate. Five of
+them travel between the verbs so often they get a chapter of their own near
+the end of this part.
 
 ```{r}
 #| echo: false
 shelf("word") |> cat()
 ```
 
-That is all of it. There is no second list waiting after this one, no helper
-family, and no extra dialect on a cluster. A word that is not on this page is
-not in the grammar, and asking for one gets a refusal that names the nearest
-word that is. The count is the argument. A vocabulary this size can be met in
-a sitting and carried whole, and the rest of this book is those shelves taken
-down one or two words at a time, each with the design decision that put it
-there. When you want this page again as a reference,
-[every word in the grammar](../appendices/b-every-word.qmd) is the same list
-with a map of where each word first runs.
+That is all of it. There is no second list after this one, no family of helper
+functions, and no extra dialect on a cluster. A word that is not on this page
+is not in the grammar, and asking for one gets a refusal that names the
+nearest word or lists the words there are. The size of the list is the
+argument. A vocabulary this size can be read in an hour and remembered whole.
+The rest of this book teaches these lists one or two words at a time, each
+with the design decision that put it there. When you want this page again as a
+reference, [every word in the grammar](../appendices/b-every-word.qmd) is the
+same list with a map of where each word first runs.

@@ -1,0 +1,130 @@
+---
+title: "The book's tables"
+---
+
+{{< include ../_setup.qmd >}}
+
+Which tables does this book read, and what is in each one? This appendix lists
+every table the book reads from a file: the cast that most pages use, and the
+smaller tables that only a few pages need. [The
+preface](../index.qmd#the-cast) says why each table in the cast exists. This
+page says what each one holds.
+
+The two tables below are not typed by hand. The page reads the book's own data
+files when it is built, so a column that is added or renamed appears here the
+next time the book is built. Each column is followed by its kind, in the
+grammar's words: `text` or `number`.
+
+```{r}
+#| include: false
+# Every table the book reads is a CSV in `book/data/`, and `god_table` reads it
+# by name. The kinds are the ones `god_table` gives, written in the grammar's
+# words, so a date held as text says `text`, which is what a reader meets.
+data_dir <- dirname(find_up("book/data/sales.csv"))
+names_all <- sub("[.]csv$", "", list.files(data_dir, pattern = "[.]csv$"))
+kind_of <- function(x) {
+  if (inherits(x, "Date")) return("date")
+  if (inherits(x, "POSIXt")) return("timestamp")
+  if (is.logical(x)) return("yes or no")
+  if (is.numeric(x)) return("number")
+  "text"
+}
+describe <- function(name) {
+  t <- god_table(name)
+  data.frame(
+    Table = sprintf("`%s`", name),
+    Rows = nrow(t),
+    Columns = paste(sprintf("`%s` (%s)", names(t), vapply(t, kind_of, "")),
+                    collapse = ", "),
+    check.names = FALSE
+  )
+}
+
+# The pages that read a table, in the book's own order, found by the call that
+# loads it. A table loaded in a hidden chunk counts, because the page still
+# reads it.
+book_dir <- dirname(find_up("book/_quarto.yml"))
+listed <- readLines(file.path(book_dir, "_quarto.yml"), warn = FALSE)
+entries <- grep("^\\s*-\\s*(part:\\s*)?[A-Za-z0-9_/.-]+\\.qmd\\s*(#.*)?$",
+                listed, value = TRUE)
+entries <- sub("\\s*#.*$", "", sub("^\\s*-\\s*(part:\\s*)?", "", trimws(entries)))
+entries <- entries[file.exists(file.path(book_dir, entries))]
+page_text <- vapply(entries, function(f)
+  paste(readLines(file.path(book_dir, f), warn = FALSE), collapse = "\n"), "")
+page_title <- vapply(entries, function(f) {
+  lines <- readLines(file.path(book_dir, f), warn = FALSE)
+  found <- grep("^title:", lines, value = TRUE)[1]
+  if (is.na(found)) found <- sub("^#\\s*", "", grep("^# ", lines, value = TRUE)[1])
+  gsub('^title:\\s*"?|"?\\s*$', "", found)
+}, "")
+read_on <- function(name) {
+  hits <- which(grepl(sprintf('god_table("%s"', name), page_text, fixed = TRUE))
+  hits <- hits[entries[hits] != "appendices/j-the-tables.qmd"]
+  if (!length(hits)) return("")
+  paste(sprintf("[%s](../%s)", page_title[hits], entries[hits]), collapse = ", ")
+}
+```
+
+## The cast
+
+The book loads these tables in a hidden step at the top of every chapter, so
+an example uses them without a `god_table` call.
+
+```{r}
+#| echo: false
+knitr::kable(do.call(rbind, lapply(god_cast, describe)), row.names = FALSE)
+```
+
+The dates in `sales` (`date`), `survey` (`joined`) and `diary` (`on_`) arrive
+as text, because a CSV file cannot say that a column holds dates.
+[Dates](../chapters/dates.qmd) shows `to_date` reading them. `gapminder`'s
+`year` is a number, so you can compare years and subtract one from another
+without converting anything.
+
+## The smaller tables
+
+When a chapter needs a table of a particular shape, such as one with a single
+column, it uses the smallest table that has it. Its next example uses the cast
+again. Each of these tables is loaded by the pages that use it, and the last
+column links those pages.
+
+```{r}
+#| echo: false
+others <- setdiff(names_all, god_cast)
+rows <- do.call(rbind, lapply(others, describe))
+rows$`Pages that read it` <- vapply(others, read_on, "")
+knitr::kable(rows, row.names = FALSE)
+```
+
+## Reading a table yourself
+
+`god_table` reads any of these by name, in either language. Without a `data/`
+folder of your own, it reads the copy published with this book, so the rows in
+your session are the rows this book computed from. A `data/` folder in your
+working directory, or in any directory above it, is read first.
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+marks <- god_table("marks")
+marks |> sort(student, question)
+```
+
+### Python
+
+```{python}
+marks = god_table("marks")
+marks >> sort(col.student, col.question)
+```
+
+:::
+
+*`marks then sort [student], [question]`*
+
+Each file is also published on its own, at
+`https://psychometrician.github.io/god-book/data/` followed by the table's
+name and `.csv`. Any program that reads a CSV file can read it. The files hold
+the same rows this page counts, because the book and the files are published
+together.

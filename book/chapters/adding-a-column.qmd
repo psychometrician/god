@@ -5,7 +5,7 @@ title: "Adding a column"
 {{< include ../_setup.qmd >}}
 
 What did each order actually earn, and what was the price per unit? Neither
-number is in the table, but everything needed to work them out is. `add`
+number is in the table, but the columns needed to compute them are. `add`
 makes a column from the ones already there, and one `add` can make several at
 once.
 
@@ -51,18 +51,17 @@ sortable, and summable like anything the table arrived with.
 ## The name goes first
 
 `as` is the word that names what was made, and the name comes first: new name,
-then the value. In R and Python you type `=`, and it is playing `as`'s part;
-the text form writes the word out. That is the order assignment reads in
-almost every language, and `rename` and `summarize` will use it too. There
-is one direction to remember across the whole grammar rather than one per
-verb.
+then the value. In R and Python you type `=`, and it does the job of `as`; the
+text form writes the word out. That is the order assignment reads in almost
+every language, and `rename` and `summarize` will use it too. There is one
+direction to remember across the whole grammar rather than one per verb.
 
-## A step is one step
+## Columns made in one step
 
-A column made in a step is not there yet for the rest of that same step.
-Every value in a step is worked out from the table as it arrives, so a second
-value cannot read the first. When one column needs another, give it a step of
-its own, and the pipeline says what it does in the order it does it:
+A column made in a step is not there yet for the rest of that same step. Every
+value in a step is computed from the table as it arrives, so a second value
+cannot read the first. When one column needs another, give it a step of its
+own, and the pipeline says what it does in the order it does it:
 
 ::: {.panel-tabset}
 
@@ -101,19 +100,18 @@ sales |>
 :::
 
 This matters most if you are arriving from dplyr or pandas, because `mutate`
-and `assign` both let the second column read the first. This grammar
-does not, for the same reason SQL does not: a step is one step, not a
-sequence hiding inside one. The moment two values in a step can depend on
-each other, the order they are written in starts to matter, and a reader has
-to trace a hidden pipeline inside every line. Two short steps cost you
-nothing now: no step runs until the whole pipeline is asked for, which is
-[the chapter on laziness](nothing-runs-yet.qmd), so the two become one
-query. And they read as what they are.
+and `assign` both let the second column read the first. This grammar does not,
+for the same reason SQL does not: a step is one step, not a sequence hiding
+inside one. If two values in a step could depend on each other, their order
+would matter. A reader would then have to trace a hidden pipeline inside every
+line. Two short steps cost nothing: no step runs until the whole pipeline is
+asked for, so the two become one query ([Nothing runs until you
+ask](nothing-runs-yet.qmd)). And they read as what they are.
 
 ## Replacing a column
 
-Replacing is a different thing from self-reference, and it is allowed,
-because the old value is on the table when the step begins:
+Replacing a column is different from reading a column made in the same step,
+and it is allowed, because the old value is on the table when the step begins:
 
 ::: {.panel-tabset}
 
@@ -146,13 +144,12 @@ a new column goes after all of them. The doubled `revenue` exists only in the
 pipeline's answer. The `sales` your session holds is unchanged, the way every
 verb leaves its table.
 
-## What is left over
+## `remainder`: what is left after dividing
 
 Everything so far was written with the four arithmetic signs. One operation
 needs a word of its own. `remainder` divides and hands back what did not
-divide evenly. It is how you
-say "every third row", or sort rows into a fixed number of buckets, or ask
-whether a number is even.
+divide evenly. It is how you say "every third row", or split rows into a fixed
+number of groups, or ask whether a number is even.
 
 ::: {.panel-tabset}
 
@@ -190,7 +187,7 @@ sales |>
 
 :::
 
-*`sales then sort [date] then add [n] as row_number() then keep where remainder([n], 3) is 0`*
+*`sales then sort [date] then add [n] as row_number() then keep where remainder([n], 3) is 0 then pick [n, product, revenue]`*
 
 The answer takes the sign of what you divided by, so a negative number still
 gives a remainder between 0 and one less than the divisor. The table below
@@ -228,7 +225,7 @@ two ways depending on where it ran. It is the same decision
 [`weekday`](dates.qmd) needed, for the same reason: a difference that never
 announces itself is worse than one that stops you.
 
-Whole division has no word of its own. It is `round_below([n] / 3)`, using a
+Integer division has no word of its own. It is `round_below([n] / 3)`, using a
 word the next section introduces.
 
 You do not have to write either one. R's `%%` and `%/%` are read as
@@ -261,8 +258,8 @@ steps >> add(left_over = col.n % 3, thirds = col.n // 3)
 
 :::
 
-A column of -7 gives -3 thirds, because the whole number below -2.33 is -3.
-R's `%/%` and Python's `//` answer the same.
+A value of -7 gives -3 thirds, because the whole number below -2.33 is -3. R's
+`%/%` and Python's `//` answer the same.
 
 ## `round_below` and `round_above`
 
@@ -304,11 +301,11 @@ sales |>
 
 :::
 
-*`sales then add [each] as round_below([revenue] / 7)`*
+*`sales then add [each] as round_below([revenue] / 7), [pages] as round_above([revenue] / 7) then pick [revenue, each, pages] then take 4`*
 
 The words say `below` and `above` rather than down and up, and the reason is
-negative numbers. Below always means the smaller number, so `round_below(-5.5)`
-is -6, not -5. Spreadsheets round "down" the other way, toward zero. That
+negative numbers. `round_below(-5.5)` is -6, the smaller of the two whole
+numbers beside it. Spreadsheets round "down" the other way, toward zero. That
 gives one word two opposite meanings on two screens, and nobody notices a
 difference like that until an invoice is wrong.
 
@@ -341,21 +338,20 @@ edges >> add(below = round_below(col.n), above = round_above(col.n))
 
 :::
 
-For the nearest whole number, or a number kept to so many places, the word is
-`round_to`. It has a chapter of its own, [Numbers](numbers.qmd), in the part
-on values, beside the words for a number's sign, its powers, its roots and its
-logarithms.
+For the nearest whole number, or a number kept to a given number of decimal
+places, the word is `round_to`. It has a chapter of its own,
+[Numbers](numbers.qmd), in the part on values, beside the words for a number's
+sign, its powers, its roots and its logarithms.
 
 ## What travels with it
 
 - `as` names what a step makes, name first, and it means exactly this again
   in `summarize` and in `rename`.
-- The whole expression language rides inside `add`: arithmetic here, and in
-  [the part on values](../parts/values.qmd) the text repairs, conversions,
+- The whole expression language works inside `add`: arithmetic here, and in [What goes in a column](../parts/values.qmd) the text repairs, conversions,
   rounding and powers, dates, and conditionals, all written in this same seat.
 - `by` can follow an `add` whose value summarizes a group, which turns a
   collapse into a broadcast: the group's one answer written onto every row
-  of the group. [The chapter on the small words](words-that-repeat.qmd)
+  of the group. [The words that repeat](words-that-repeat.qmd)
   shows it, and share-of-group is the idiom it exists for.
 
 ## What it refuses
@@ -385,10 +381,10 @@ except GodError as refusal:
 
 :::
 
-The message does more than refuse: it names the two-step spelling that
-works. The same law refuses a second mistake, one only the text form can
-spell: making one name twice in a single step. It is refused just as
-directly, because a column silently thrown away is work silently thrown
+The message does more than refuse: it names the two-step spelling that works.
+The same law refuses a second mistake, one that R and the text form can spell
+and Python cannot: making one name twice in a single step. It is refused just
+as directly, because a column silently thrown away is work silently thrown
 away. If you remember that a step is one step, you will never meet either
 message again.
 
@@ -419,7 +415,7 @@ except GodError as refusal:
 
 :::
 
-The message gives both ways out: a name of its own, or the existing name,
-written as the table writes it, to replace that column. A table that arrives
-already holding two such names is refused before any step runs, and there the
-fix is outside the pipeline: rename one before the table is passed in.
+The message gives both fixes: a name of its own, or the existing name, written
+as the table writes it, to replace that column. A table that arrives already
+holding two such names is refused before any step runs. There the fix is
+outside the pipeline: rename one before you pass the table in.

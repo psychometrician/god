@@ -58,8 +58,8 @@ tool.
 Forgetting `collect` is covered by the same protection. Ask a plan a table's
 question and R's own answers would be quietly wrong. `names(answer)` would
 list the plan's own parts, and `nrow(answer)` and `answer$revenue` would be
-NULL. NULL flows onward: `sum(answer$revenue)` would be 0, with no complaint
-anywhere. So a pipeline refuses the question and names the repair:
+NULL. Later steps would use that NULL: `sum(answer$revenue)` would be 0, with
+no error anywhere. So a pipeline refuses the question and names the repair:
 
 ::: {.panel-tabset}
 
@@ -117,5 +117,5 @@ real table rather than as monospaced text. Each binding tells its notebook
 how to display one, so the answer is the same everywhere and only the
 rendering differs.
 
-The whole rule is one sentence. Display runs a pipeline for free; anything
-else asks with `collect`.
+The whole rule is one sentence. Displaying a pipeline runs it; anything else
+asks with `collect`.

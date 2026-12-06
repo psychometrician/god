@@ -1,10 +1,11 @@
 # Recipes, by the question
 
 The other parts of this book follow the grammar: most of their chapters teach
-one verb, or one kind of value. This part follows the questions you bring to
-a table. How much is there? Which rows do you want? How did it change over
-time? What does the other table know? Is the table clean enough to use? You
-start work with a question, not with a verb.
+one verb, or one kind of value. This part follows the questions you bring to a
+table. How much is there? Which rows do you want? How do the groups compare?
+How did it change over time? What does the other table know? Is the table
+clean enough to use? How do you shape a table for a report? You start work
+with a question, not with a verb.
 
 Each recipe is one question, answered in one sentence. The `run` tab shows
 the sentence in the grammar's own words, and the R and Python tabs show the
@@ -27,10 +28,15 @@ below. Each row links to the recipe, or to the chapter, that shows it:
 | A total, an average or a count for each group | [How much, in total, per group?](../cookbook/how-much.qmd#how-much-per-group) |
 | Each group's share of the whole | [How much of the whole is each group?](../cookbook/how-much.qmd#share-of-the-whole) |
 | How many different values a column holds | [How many different values does a column hold?](../cookbook/how-much.qmd#how-many-different) |
-| A total of a number you work out first, such as a margin | [How much, after a cost comes out?](../cookbook/how-much.qmd#after-a-cost) |
+| A total of a number you compute first, such as a margin | [How much is left after the cost?](../cookbook/how-much.qmd#after-a-cost) |
 | The largest few rows, or the largest in each group | [The top few](../cookbook/which-rows.qmd#the-top-few), [The top one per group](../cookbook/which-rows.qmd#the-top-one-per-group) |
-| The rows above a threshold | [The rows above a bar](../cookbook/which-rows.qmd#above-a-bar) |
+| The rows above a threshold | [The rows above a threshold](../cookbook/which-rows.qmd#above-a-bar) |
 | Each combination of values once | [The rows without a twin](../cookbook/which-rows.qmd#without-a-twin) |
+| Several measures for each group, side by side | [How do the groups compare on several measures?](../cookbook/comparing-groups.qmd#several-measures) |
+| The groups above a threshold, after a summarize | [Which groups pass a threshold?](../cookbook/comparing-groups.qmd#groups-above-a-bar) |
+| Each row against its own group's average | [How does each row compare with its group?](../cookbook/comparing-groups.qmd#against-its-group) |
+| The groups in order, each with its place | [How do the groups rank?](../cookbook/comparing-groups.qmd#groups-ranked) |
+| How much each group changed between two periods | [How much did each group change?](../cookbook/comparing-groups.qmd#change-per-group) |
 | A total for each month or each year | [How much came in each month?](../cookbook/over-time.qmd#each-month) |
 | A running total in date order | [What is the total so far?](../cookbook/over-time.qmd#total-so-far) |
 | The change from the period before | [What changed since the period before?](../cookbook/over-time.qmd#change-since-before) |
@@ -45,7 +51,11 @@ below. Each row links to the recipe, or to the chapter, that shows it:
 | Holes to label, fill or drop | [Does a column have holes?](../cookbook/cleaning.qmd#holes), [Missing values](../chapters/missing-values.qmd) |
 | Rows that appear twice | [Does a row appear twice?](../cookbook/cleaning.qmd#repeated-rows) |
 | Clearer column names | [Does a column have an unhelpful name?](../cookbook/cleaning.qmd#unhelpful-names) |
-| A long table made wide, or a wide one long | [Rows into columns](../chapters/rows-into-columns.qmd), [Columns into rows](../chapters/columns-into-rows.qmd) |
+| One row per thing and a column per category, from a long table | [How do you get one row per student?](../cookbook/for-a-report.qmd#one-row-per-thing) |
+| A grid of totals, one category down and another across | [How do you make a grid of totals?](../cookbook/for-a-report.qmd#a-grid-of-totals), [What goes in an empty cell?](../cookbook/for-a-report.qmd#empty-cells) |
+| A wide table made long, one row per value | [How do you get one row per value?](../cookbook/for-a-report.qmd#one-row-per-value) |
+| Numbers rounded to the decimal places a reader needs | [How do you round numbers for a reader?](../cookbook/for-a-report.qmd#rounded-numbers) |
+| Columns in a reader's order, with plain names | [How do you order and name the columns?](../cookbook/for-a-report.qmd#order-and-headers) |
 | A rank or a place within each group | [Each row a place](../chapters/each-row-a-place.qmd) |
 | A value that depends on a condition | [One way or another](../chapters/one-way-or-another.qmd) |
 

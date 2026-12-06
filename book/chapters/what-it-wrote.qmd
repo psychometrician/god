@@ -4,8 +4,8 @@ title: "What it wrote"
 
 {{< include ../_setup.qmd >}}
 
-A small vocabulary covers most of what people do and never all of it, so the
-question is not whether you reach its edge but what happens there. Ask any
+A small vocabulary covers most of what people do, but never all of it. So the
+question is what happens when you need a word it does not have. Ask any
 pipeline what it would be in dplyr, or ask for the query. There are seven
 answers: `sql`, `spark`, `dplyr`, `pandas`, `polars`, `pyspark`, and `god`
 itself.
@@ -30,12 +30,12 @@ show_as(sales >> keep(col.region == "West") >> take(10), "dplyr")
 :::
 
 `show_as` also takes the sentence itself, with any tables passed by name, as
-`show_as('sales then take 3', "dplyr", sales = sales)`; the
-[phrasebook appendix](../appendices/c-phrasebook.qmd) is generated that way.
-And the two languages hand the result back differently, on purpose. R prints
-the code and returns it invisibly, the way R's print methods behave. Python
-returns it as a string, for `print` or for storing, because printing and
-returning both made a notebook say everything twice.
+`show_as('sales then take 3', "dplyr", sales = sales)`; the [phrasebook
+appendix](../appendices/c-phrasebook.qmd) is generated that way. And the two
+languages hand the result back differently, on purpose. R prints the code and
+returns it invisibly, the way R's print methods behave. Python returns it as a
+string, for `print` or for storing, because printing it as well would make a
+notebook show everything twice.
 
 ::: {.panel-tabset}
 
@@ -56,13 +56,13 @@ show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
 
 :::
 
-The query has a shape nobody would write by hand, and the shape is
-deliberate. Each `then` becomes one named step in a `WITH` chain, so the
-sentence and the query match line for line, and a longer pipeline is more
-named steps rather than a deeper nest. A person would fuse steps and name
-them after their meaning; a machine's first duty is that you can check its
-work. The engine flattens the chain into one plan before reading a row, so
-the shape costs nothing at run time.
+The query has a shape nobody would write by hand, and the shape is deliberate.
+Each `then` becomes one named step in a `WITH` chain, so the sentence and the
+query match line for line. A longer pipeline adds more named steps, not deeper
+nesting. A person would fuse steps and name them after their meaning; a
+machine's first duty is that you can check its work. The engine flattens the
+chain into one plan before reading a row, so the shape costs nothing at run
+time.
 
 ## The same sentence, on a cluster
 
@@ -91,29 +91,29 @@ show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
 
 The two dialects differ in twelve ways, and the queries above show the first.
 A column is `` `revenue` `` on Spark and `"revenue"` here, and that one
-matters. A double-quoted name on Spark is not a column at all: it is the
-text `'revenue'`. A query written for the wrong engine would therefore run
-without error and put the column's own name in every row. Two more are
-spelling: dropping a column is `EXCEPT` rather than `EXCLUDE`, and stopping
-a query is `raise_error` rather than `error`. A backslash inside a text
-value has to be written twice on Spark. The word `weekday` is asked for
-through a different function on each engine, so that Monday can stay 1 on
-both. `latest`, a rolling `median`, `join_rows`, and a distinct count inside
-an `add` are four more, each written differently on the two engines.
-`days_between` and `days_after` are two more: DuckDB subtracts with
-`date_diff` and adds a number to a date, where Spark writes `datediff` and
-`date_add`. And a
-`widen` that names no columns is a sentence Spark cannot be given at all,
-which is the refusal staged later on this page.
+matters. A double-quoted name on Spark is not a column at all: it is the text
+`'revenue'`. So a column named in double quotes on Spark runs without error
+and puts the column's own name in every row. A whole query from god stops
+sooner, on its first line, where the table is named. Two more are spelling:
+dropping a column is `EXCEPT` rather than `EXCLUDE`, and stopping a query is
+`raise_error` rather than `error`. A backslash inside a text value has to be
+written twice on Spark. The word `weekday` is asked for through a different
+function on each engine, so that Monday can stay 1 on both. `latest`, a
+rolling `median`, `join_rows`, and a distinct count inside an `add` are four
+more, each written differently on the two engines. `days_between` and
+`days_after` are two more: DuckDB subtracts with `date_diff` and adds a number
+to a date, where Spark writes `datediff` and `date_add`. And a `widen` that
+names no columns is a sentence Spark cannot be given at all, which is the
+refusal staged later on this page.
 
 None of that is yours to remember. It is the difference between writing a
 pipeline and writing a query.
 
 ## In a dataframe library instead
 
-A query is one answer. The other is the dataframe library you already use, which
-is what you want when the table is in front of you and there is no engine to hand
-anything to. The same pipeline, three ways:
+A query is one answer. The other is the dataframe library you already use.
+Choose it when the table is already in your session and there is no engine to
+send a query to. The same pipeline, three ways:
 
 ::: {.panel-tabset}
 
@@ -189,11 +189,10 @@ changes is how a column is named. polars writes `pl.col`, PySpark writes `F.col`
 and pandas has no name of its own, so it borrows the frame it was handed and
 writes `d["margin"]` inside a small function.
 
-That last one is why the pandas rendering reads the least like the other
-two, and it is the honest answer rather than a failure to find a plainer
-one. pandas has no single way to chain steps, so the idiom that does chain
-is `.assign` and `.loc[lambda d: ...]`, and a column inside either of those
-has to name the frame again. The grammar says `[margin]` once.
+That is why the pandas code reads least like the other two. A plainer form was
+not missed; pandas has none. pandas has no single way to chain steps. Its
+chaining form uses `.assign` and `.loc[lambda d: ...]`, and a column inside
+either one has to name the frame again. The grammar says `[margin]` once.
 
 One R dialect is missing from the list on purpose, and the reason is meaning
 rather than effort. Idiomatic data.table works by reference: `:=` changes
@@ -260,17 +259,17 @@ print(god_sql(
 
 :::
 
-No table is attached and none is needed. The column list is the contract, and
-the same checks run against it before anything is written out.
+No table is attached and none is needed. The column list stands in for the
+table, and the same checks run against it before anything is written out.
 
 ## The same engine at the command line
 
 Everything on this page is one binary, `god-cli`, which the transcripts in
 this book shorten to `god`. Both installed packages carry a copy, and the
-repository builds one with `cargo build --release`; put it on your `PATH`
-and the transcripts run as shown. It reads a sentence and writes text, so it
-needs no R and no Python: give it the columns, and name the target with
-`--as`.
+repository builds one with `cargo build --release`; put it on your `PATH`, and
+type `god-cli` wherever a transcript says `god`. It reads a sentence and
+writes text, so it needs no R and no Python: give it the columns, and name the
+target with `--as`.
 
 ```
 $ god --columns 'region:text,revenue:number' --as dplyr 'sales then keep where [region] is "West" then take 3'
@@ -344,10 +343,10 @@ as `run(pipeline, sales = last_quarter)`.
 
 ## One rule for quotes
 
-The grammar has exactly one rule about quotes: a text value inside a
-sentence is written with double quotes, always. Every other quote you will
-ever type belongs to your own language, and your language's habits apply.
-Three seats, one rule each:
+The grammar has exactly one rule about quotes: a text value inside a sentence
+is written with double quotes, always. Every other quote you will ever type
+belongs to your own language, and your language's habits apply. Three places,
+one rule each:
 
 - **In your own code.** R and Python read `'West'` and `"West"` as the same
   string, and that stays true here. The grammar receives the value, never
@@ -359,7 +358,7 @@ Three seats, one rule each:
 - **Around a sentence.** Single quotes, by convention: the double quotes
   inside need no escape, in a shell, in R, or in Python.
 
-Look at the first seat, because the rule about double quotes is easy to
+Look at the first place, because the rule about double quotes is easy to
 over-apply. In the native spellings, your language's quotes are your
 language's business:
 
@@ -383,13 +382,9 @@ Both tabs answer, single quotes and all, because by the time the grammar
 sees this sentence the value is `"West"` either way. This book writes double
 quotes in host code as one habit fewer, and nothing depends on it.
 
-Around a sentence, single quotes are the transcripts' convention, kept for
-the same reason everywhere. The sentence's own double quotes need no escape,
-and the string pastes into a shell, an R script or a Python one unchanged.
-
-Swap the two out of habit and the grammar catches the half that reaches it.
-A text value in single quotes is refused with the spelling named, so the
-mistake costs a message rather than a wrong answer:
+If habit makes you swap the two kinds of quote, the grammar catches the
+mistake inside the sentence. A text value in single quotes is refused with the
+spelling named, so the mistake costs a message rather than a wrong answer:
 
 ::: {.panel-tabset}
 
@@ -433,11 +428,11 @@ sales
   then summarize [total] as total([revenue]) by [product]
 ```
 
-The `#` starts a comment that runs to the end of its line, here exactly as it
-does in both languages, so a stored sentence can carry its reasoning along.
-An analyst calls `run` on it later, or a scheduled job does. The sentence
-crosses that handoff intact, because it is not code in either language, and it
-is still readable by the person who wrote it.
+The `#` starts a comment that runs to the end of its line, exactly as in R and
+Python. So a stored sentence can carry a note on what it asks and why. An
+analyst calls `run` on it later, or a scheduled job does. The sentence passes
+from one person to the other unchanged, because it is not code in either
+language. The person who wrote it can still read it.
 
 One boundary matters here. `run` is an R function and a Python function, so
 calling it needs one of those two languages installed. What travels without

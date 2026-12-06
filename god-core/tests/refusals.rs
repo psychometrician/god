@@ -231,7 +231,7 @@ fn filtering_on_a_group_is_answered_with_the_sentence_that_works() {
 fn a_summarized_value_that_does_not_span_the_group_is_refused_with_the_fix() {
     assert_refused(
         r#"sales then summarize [r] as [revenue] by [product]"#,
-        "`summarize` returns one row for each group, so `[r]` has to be a value that spans the group. Wrap it: `total([revenue])`, `average([revenue])`, `first([revenue])`, or count the rows with `row_count()`",
+        "`summarize` returns one row for each group, so `[r]` has to be a value that spans the group. Wrap it: `total([revenue])`, `average([revenue])`, `largest([revenue])`, or count the rows with `row_count()`",
     );
 }
 
@@ -282,7 +282,7 @@ fn a_column_made_in_a_step_is_not_visible_to_the_rest_of_that_step() {
     // writing one clause to the left.
     assert_refused(
         r#"sales then add [margin] as [revenue] - [cost], [doubled] as [margin] * 2"#,
-        "`[margin]` is made by this same `add`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `then add [margin] as [revenue] - [cost] then add [doubled] as [margin] * 2`",
+        "`[margin]` is made by this same `add`, so it is not on the table yet. Every value in one step is computed from the table as it arrives. Make it in a step of its own: `then add [margin] as [revenue] - [cost] then add [doubled] as [margin] * 2`",
     );
 }
 
@@ -290,7 +290,7 @@ fn a_column_made_in_a_step_is_not_visible_to_the_rest_of_that_step() {
 fn summarize_says_the_same_thing_in_its_own_words() {
     assert_refused(
         r#"sales then summarize [t] as total([revenue]), [half] as [t] / 2 by [product]"#,
-        "`[t]` is made by this same `summarize`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `then summarize [t] as total([revenue]) by [product] then add [half] as [t] / 2`",
+        "`[t]` is made by this same `summarize`, so it is not on the table yet. Every value in one step is computed from the table as it arrives. Make it in a step of its own: `then summarize [t] as total([revenue]) by [product] then add [half] as [t] / 2`",
     );
 }
 
@@ -847,7 +847,7 @@ fn rolling_names_the_aggregates_it_takes() {
     let window = refusal(
         "sales then sort [ordered_on] then add [r] as rolling(running_total([revenue]), 7)",
     );
-    assert!(window.contains("already a value worked out along them"), "{window}");
+    assert!(window.contains("already a value computed along them"), "{window}");
 }
 
 /// The width is judged the way `previous` judges how far: a plain whole
@@ -862,7 +862,7 @@ fn rolling_judges_its_width_by_shape() {
     assert!(refusal(&format!("{sorted}rolling(average([revenue]), -3)"))
         .contains("cannot be negative"));
     assert!(refusal(&format!("{sorted}rolling(average([revenue]), [cost])"))
-        .contains("cannot be worked out per row"));
+        .contains("cannot be computed per row"));
 }
 
 /// The computed value is an `add` away, which is the ruling an ordering
@@ -884,11 +884,11 @@ fn a_window_cannot_stand_inside_a_functions_arguments() {
     let aggregate = refusal(
         "sales then sort [ordered_on] then add [r] as total(rank([revenue]))",
     );
-    assert!(aggregate.contains("cannot stand inside `total(...)`"), "{aggregate}");
+    assert!(aggregate.contains("has to be a column of its own before `total(...)` can use it"), "{aggregate}");
     let scalar = refusal(
         "sales then sort [ordered_on] then add [r] as round_below(running_total([revenue]))",
     );
-    assert!(scalar.contains("cannot stand inside `round_below(...)`"), "{scalar}");
+    assert!(scalar.contains("has to be a column of its own before `round_below(...)` can use it"), "{scalar}");
     assert!(scalar.contains("Make it a column first"), "{scalar}");
 }
 
@@ -1070,8 +1070,12 @@ fn a_sort_is_asked_for_by_a_column_the_table_has() {
     assert!(refusal("sales then take 1 by [region]").contains("`then sort [ordered_on] descending then take 1 by [region]`"));
     // A year held as a number, as gapminder holds it.
     let gapminder = vec![("country", Type::Text), ("year", Type::Number), ("life", Type::Number)];
-    assert!(told(gapminder, "g then add [c] as [life] - previous([life])")
-        .contains("Sort before it: `then sort [year] then add [c] as [life] - previous([life])`. `rank([year] descending)`"));
+    let previous = told(gapminder.clone(), "g then add [c] as [life] - previous([life])");
+    assert!(previous.ends_with("Sort before it: `then sort [year] then add [c] as [life] - previous([life])`"), "{previous}");
+    // `rank` is named beside `row_number` alone, the place that carries its
+    // own order (2026-12-05); beside `previous` it answered another question.
+    assert!(told(gapminder, "g then add [n] as row_number()")
+        .contains("Sort before it: `then sort [year] then add [n] as row_number()`. `rank([year] descending)` is the one that says what it goes by"));
     // A date held as text, as the book's sales holds it.
     let texted = vec![("date", Type::Text), ("revenue", Type::Number)];
     assert!(told(texted, "s then add [r] as running_total([revenue])").contains("`then sort [date] then add [r]"));
@@ -1257,4 +1261,138 @@ fn a_count_beside_a_date_and_a_time_says_it_counts_days() {
         let m = told(sentence);
         assert!(!m.contains("time of day") && !m.contains("seconds"), "{sentence}\n  {m}");
     }
+}
+
+/// 2026-12-05: a message that pointed the wrong way, each found by a reader
+/// of the book and reproduced. Every example is pasted back where the caret
+/// points and must then be accepted, or the message is still pointing wrong.
+#[test]
+fn messages_found_pointing_the_wrong_way_point_at_the_fix() {
+    let pasted = |sentence: &str, example: &str| {
+        let Err(d) = compile(sentence, &sales(), "sql") else { panic!("{sentence} answered") };
+        let at = d.span.expect("a caret");
+        let mended = format!("{}{example}{}", &sentence[..at.start], &sentence[at.start + at.len..]);
+        assert!(compile(&mended, &sales(), "sql").is_ok(), "pasted where the caret points, it was refused: {mended}");
+        d.message
+    };
+    // SQL's `DESC`, dplyr's `desc`, after the key and around it, were told a
+    // `then` is missing, or `sort [desc]([revenue])`.
+    assert_eq!(
+        pasted("sales then sort [revenue] desc", "descending"),
+        "there is no word `desc`. The other direction is written in full: `sort [revenue] descending`"
+    );
+    assert!(refusal("sales then sort [revenue] DESC, [cost]").contains("`sort [revenue] descending, [cost]`"));
+    assert_eq!(
+        pasted("sales then sort desc([revenue])", "[revenue] descending"),
+        "there is no word `desc`. The other direction is written after the column, in full: `sort [revenue] descending`"
+    );
+    assert!(refusal("sales then sort [cost], [revenue] asc").ends_with("Write `sort [cost], [revenue]`"));
+    // `all_but` was told `sort [when]` in a `sort` and a missing `then` in a
+    // `drop_missing`.
+    assert_eq!(
+        pasted("sales then sort all_but [cost, region]", "[cost], [region]"),
+        "`all_but` chooses columns, and `sort` takes the columns it orders by, each in its own brackets, the first one deciding first: `sort [cost], [region]`"
+    );
+    assert!(refusal("sales then drop_missing all_but [cost]").starts_with("`drop_missing` takes the columns to look in"));
+    // `look_up` of a question was shown `when([region] is [revenue] > 100, ...)`.
+    assert!(refusal("sales then add [x] as look_up([region], [revenue] > 100, \"big\", otherwise [region])")
+        .ends_with("`when([revenue] > 100, \"big\", otherwise [region])`"));
+    // `latest` was told about `rank`; R's `if` was given the whole word list.
+    assert!(!refusal("sales then add [x] as latest([revenue])").contains("rank("));
+    assert!(refusal("sales then add [x] as if([revenue] > 100, 1, 2)")
+        .ends_with("the grammar's word for it is `when`: `when([revenue] > 100, 1, otherwise 2)`"));
+    assert!(refusal("sales then add [x] as trimws([region])").ends_with("`trim([region])`"));
+    // `otherwise missing` empties a value; it drops no row.
+    assert!(refusal("sales then add [x] as look_up([region], \"West\", \"w\")").contains("leave them empty with `otherwise missing`"));
+    // The phrase the book swept, and the history voice of `to_whole`.
+    for sentence in [
+        "sales then add [x] as look_up([region], [revenue] > 100, \"big\", otherwise [region])",
+        "sales then add [m] as [revenue] - [cost], [d] as [m] * 2",
+        "sales then add [x] as to_whole([revenue])",
+    ] {
+        let m = refusal(sentence);
+        assert!(!m.contains("worked out") && !m.contains(" is now ") && !m.contains("wearing"), "{sentence}\n  {m}");
+    }
+}
+
+/// 2026-12-05: R's `grepl` and stringr's `str_detect` read a regular
+/// expression, and the grammar's tests read text as itself. R's binding read
+/// every `grepl` as `contains`, so `grepl("^W", product)` kept no rows without
+/// a word; now it hands the engine the ones that would mean something else,
+/// and each is told the test it means, or that the grammar has none.
+#[test]
+fn a_pattern_is_told_the_test_it_means_or_that_there_is_none() {
+    let told = |sentence: &str| refusal(sentence);
+    assert!(told("sales then keep where grepl(\"^W\", [product], no, no, no)")
+        .starts_with("there is no function called `grepl`; the grammar's word for it is `starts`: `[product] starts \"W\"`"));
+    assert!(told("sales then keep where grepl(\"et$\", [product])").contains("`[product] ends \"et\"`"));
+    assert!(told("sales then keep where grepl(\"^Widget$\", [product])").contains("`[product] is \"Widget\"`"));
+    // Text with a space in it is one piece of text.
+    assert!(told("sales then keep where grepl(\"a b$\", [product])")
+        .starts_with("there is no function called `grepl`; the grammar's word for it is `ends`: `[product] ends \"a b\"`"));
+    assert!(told("sales then keep where grepl(\"^W|^G\", [product])")
+        .contains("`([product] starts \"W\") or ([product] starts \"G\")`"));
+    // A character a pattern reads specially, written with its backslash, is itself.
+    assert!(told("sales then keep where grepl(\"\\.\", [product])").contains("`[product] contains \".\"`"));
+    // `ignore.case` lowers the column and the text.
+    assert!(told("sales then keep where grepl(\"W\", [product], yes, no, no)").contains("`lower([product]) contains \"w\"`"));
+    // stringr's order is the other way round, and `negate` is a `not`.
+    assert!(told("sales then keep where str_detect([product], \"^G\", yes)").contains("`not ([product] starts \"G\")`"));
+    // A pattern that needs more than text and its two ends has no test.
+    let more = told("sales then keep where grepl(\"W.d\", [product])");
+    assert!(more.contains("the grammar reads no patterns") && more.contains("made in R or Python"), "{more}");
+    // Every example offered is a sentence the grammar accepts.
+    for (sentence, test) in [
+        ("sales then keep where grepl(\"^W|^G\", [product])", "([product] starts \"W\") or ([product] starts \"G\")"),
+        ("sales then keep where grepl(\"W\", [product], yes, no, no)", "lower([product]) contains \"w\""),
+    ] {
+        assert!(told(sentence).contains(test));
+        let mended = format!("sales then keep where {test}");
+        assert!(compile(&mended, &sales(), "sql").is_ok(), "{mended}");
+    }
+}
+
+/// **The open items the book's reading logged, each told what it means**
+/// (2026-12-05, later): a grouped `first` with no order, a bare column in a
+/// `summarize`, `widen`'s `giving` example, the window inside a function, an
+/// empty value read as a column, and a quoted name holding a quote.
+#[test]
+fn the_reading_items_are_told_what_they_mean() {
+    let pasted = |sentence: &str, example: &str| {
+        let Err(d) = compile(sentence, &sales(), "sql") else { panic!("{sentence} answered") };
+        let at = d.span.expect("a caret");
+        let mended = format!("{}{example}{}", &sentence[..at.start], &sentence[at.start + at.len..]);
+        assert!(compile(&mended, &sales(), "sql").is_ok(), "pasted where the caret points, it was refused: {mended}");
+        d.message
+    };
+    // `first` and `last` of each group ask what `take 1 by` asks.
+    for sentence in [
+        "sales then summarize [f] as first([product]) by [region]",
+        "sales then add [l] as last([cost]) by [region]",
+        "sales then widen name [region], value first([revenue])",
+    ] {
+        let m = refusal(sentence);
+        assert!(m.contains("nothing has said what order the rows are in") && m.contains("`then sort [ordered_on] then "), "{sentence}\n  {m}");
+        let sorted = sentence.replacen("sales then ", "sales then sort [ordered_on] then ", 1);
+        assert!(compile(&sorted, &sales(), "sql").is_ok(), "{sorted}");
+    }
+    // Ungrouped, they read the rows the pipeline reached, as `take` does; a
+    // join still unsettles that.
+    assert!(compile("sales then summarize [f] as first([product])", &sales(), "sql").is_ok());
+    // A bare column beside an aggregate: say which value, or `add ... by`.
+    assert!(pasted("sales then summarize [revenue], [t] as total([revenue]) by [region]", "[revenue] as total([revenue])")
+        .ends_with("the verb is `add`: `add [t] as total([revenue]) by [region]`"));
+    assert!(refusal("sales then summarize [region], [t] as total([revenue]) by [region]")
+        .starts_with("`[region]` is one of the columns in `by`"));
+    // `giving` names the column its names come from.
+    assert!(refusal("sales then widen name [region], value [revenue] missing 0")
+        .ends_with("the names the values in `[region]` make, as `giving [q1, q2, q3]` does where they are q1, q2 and q3"));
+    // The window inside a function, said plainly with the reader's own value.
+    assert!(refusal("sales then sort [ordered_on] then add [r] as round_to(rolling(average([revenue]), 3), 1)")
+        .starts_with("`rolling(average([revenue]), 3)` is computed along the rows, so it has to be a column of its own before `round_to(...)` can use it"));
+    // R's `otherwise = missing` arrives as `[missing]`.
+    assert!(refusal("sales then add [k] as look_up([region], \"West\", \"w\", otherwise [missing])")
+        .contains("An empty value is not a column: the text form writes it `missing`, without brackets, R writes `NA`, and Python `None`."));
+    // A name that needs quotes and holds one, as a binding writes it.
+    assert!(refusal("sales then keep where [\"x,\"y\"] > 1").ends_with("rename that column in R or Python before the pipeline"));
 }

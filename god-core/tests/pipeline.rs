@@ -894,7 +894,7 @@ fn an_example_names_the_readers_own_columns() {
         (r#"sales then summarize [r] as join_rows(to_text([cost]), "; ")"#, r#"`then add [t] as to_text([cost]) then summarize [r] as join_rows([t], "; ")`"#),
         ("sales then keep where matching(products, by [product]) and [revenue] > 1", "`then keep where matching(products, by [product]) then keep where [revenue] > 1`"),
         ("sales then widen name [product], value rank([revenue]) by [region]", "`then add [place] as rank([revenue]) then widen name [product], value [place] by [region]`"),
-        ("sales then summarize [r] as rank([revenue] descending)", "`largest([revenue])`, `first([revenue])`"),
+        ("sales then summarize [r] as rank([revenue] descending)", "`largest([revenue])`, `smallest([revenue])`"),
     ] {
         let refused = compile_tables(sentence, &schema, &others, "sql").err().expect("refused");
         assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
@@ -1652,13 +1652,13 @@ fn a_function_round_a_groups_answer_answers_where_arithmetic_round_one_does() {
         "sales then widen name [product], value total([revenue]) + [cost] by [region] giving [Widget, Gadget]",
     ] {
         let (message, followed) = followed(sentence);
-        assert!(message.contains("`[cost]`") && message.ends_with("`total([cost])`, `average([cost])` or `first([cost])`"), "{sentence}\n  {message}");
+        assert!(message.contains("`[cost]`") && message.ends_with("`total([cost])`, `average([cost])` or `largest([cost])`"), "{sentence}\n  {message}");
         let (_, rows) = run(&conn, &followed.replace("`total([cost])`, `average([cost])` or ", ""));
         assert!(!rows.is_empty(), "{followed}");
     }
     // Text is offered what text takes.
-    let r = refused("sales then summarize [x] as join_text(first([region]), [product]) by [region]");
-    assert!(r.message.ends_with("`first([product])`, `last([product])` or `largest([product])`"), "{}", r.message);
+    let r = refused("sales then sort [revenue] then summarize [x] as join_text(first([region]), [product]) by [region]");
+    assert!(r.message.ends_with("`largest([product])`, `smallest([product])`, or `first([product])` after a `sort`"), "{}", r.message);
 
     // An aggregate inside an aggregate is still refused, and a window still
     // may not hold one.
@@ -1848,7 +1848,7 @@ fn round_fourteen_examples_fit_their_carets_and_the_printers_keep_kinds() {
     };
     assert!(printed(r#"sales then add [r] as replace_text([product], "-", [region])"#, "dplyr")
         .contains("if_else(is.na(region), NA_character_, stringr::str_replace_all(product, stringr::fixed(\"-\"), region))"));
-    assert!(printed("sales then add [a] as not first([b]) by [region, product]", "pandas").contains(".transform(lambda s: s.iloc[0]).astype(\"boolean\")"));
+    assert!(printed("sales then sort [d] then add [a] as not first([b]) by [region, product]", "pandas").contains(".transform(lambda s: s.iloc[0]).astype(\"boolean\")"));
     assert!(printed(r#"sales then add [p] as split_text([product], "-", 2)"#, "pandas").contains(".str[1].astype(\"string\")"));
     assert!(printed(r#"sales then keep where join_text("Widget", "-") is "Widget-""#, "pandas").contains("loc[lambda d: pd.Series("));
     assert!(printed("sales then fill_missing [cost] as -1", "pyspark").contains("F.coalesce(F.col(\"cost\"), F.lit((0 - 1)))"));
@@ -2177,7 +2177,7 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     assert!(refused("sales then summarize [a] as 2 by [region]").message.ends_with("Wrap it: `first(2)`, or count the rows with `row_count()`"));
     assert!(refused("sales then summarize [a] as [region] by [product]")
         .message
-        .ends_with("Wrap it: `first([region])`, `last([region])`, `largest([region])`, or count the rows with `row_count()`"));
+        .ends_with("Wrap it: `largest([region])`, `smallest([region])`, `first([region])` after a `sort`, or count the rows with `row_count()`"));
 
     // The printers: an aggregate of a value that reads no row is worked out
     // over the rows; a written subject is one per row beside a column; a
@@ -2210,7 +2210,7 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     // 3.1 does not warn of; a written one keeps `fillna`.
     assert!(printed("sales then fill_missing [cost] as round_below([revenue])", "pandas").contains(r#"d["cost"].where(d["cost"].notna(), np.floor(d["revenue"])"#));
     assert!(printed("sales then fill_missing [cost] as 0", "pandas").contains(r#"d["cost"].fillna(0)"#));
-    let grouped = printed("sales then summarize [a] as first([product]) starts first([region]) by [region]", "pandas");
+    let grouped = printed("sales then sort [ordered_on] then summarize [a] as first([product]) starts first([region]) by [region]", "pandas");
     assert!(!grouped.contains("}, index=d.index).apply("), "{grouped}");
 }
 

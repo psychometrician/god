@@ -32,23 +32,24 @@ Each part is quoted on its own, because each part is a name in its own right.
 Quoting the whole of `shop.orders` would ask for one table called `shop.orders`,
 which is not a table anybody has.
 
-A dot means this and nothing else. It joins the parts of a table's name, in the
-four places a table is named: at the head of a pipeline, and in `join`,
-`add_rows` and `matching`. Anywhere else it is refused, the way it always was.
+A dot means this and nothing else. It joins the parts of a table's name, in
+the four places a table is named: at the head of a pipeline, and in `join`,
+`add_rows` and `matching`. Anywhere else it is refused.
 
 ## Where the pipeline runs
 
 The sentence does not change. What changes is which engine answers it, and each
 language says so in its own way, because the two reach a cluster differently.
 
-In R, hand `use_engine` a connection, and say which SQL to write for it:
-`"sql"` for DuckDB, or `"spark"` for Spark and Databricks. It assumes the
-first. Anything `DBI` speaks will do, which includes `sparklyr` and an `odbc`
-connection to a warehouse. None of them says which dialect it wants. Naming
-the wrong one is loud: Spark reads a double-quoted name as text, so the query
-stops on its first line. Tables the connection already holds are found by
-name, and nothing is copied up to it. The connection below is a local database
-standing in for a remote one, so that this page runs what it describes:
+In R, give `use_engine` a connection, and name the SQL to write for it with
+`dialect`: `"sql"` for DuckDB, or `"spark"` for Spark and Databricks. Without
+`dialect`, it writes `"sql"`. Any `DBI` connection works, including `sparklyr`
+and an `odbc` connection to a warehouse. None of them says which dialect it
+wants. Naming the wrong one fails with an error: Spark reads a double-quoted
+name as text, so the query stops on its first line. Tables the connection
+already holds are found by name, and nothing is copied up to it. The
+connection below is a local database standing in for a remote one, so that
+this page runs what it describes:
 
 ```{r}
 warehouse <- DBI::dbConnect(duckdb::duckdb())
@@ -85,10 +86,10 @@ with it. Give the verbs Spark tables and the pipeline runs on Spark; give them
 pandas tables and it runs here. `orders >> summarize(total = total(col.revenue),
 by = col.region)` picks its engine from `orders`.
 
-The answer comes back in the same currency as the question. Ask with pandas
-frames and you get a pandas frame. Ask with Spark frames and you get a Spark
-frame, still on the cluster. Bringing the answer of a pipeline over a warehouse
-table down to one machine is rarely what you meant.
+The answer comes back in the same kind of frame as the question. Ask with
+pandas frames and you get a pandas frame. Ask with Spark frames and you get a
+Spark frame, still on the cluster. Bringing the answer of a pipeline over a
+warehouse table down to one machine is rarely what you meant.
 
 A pipeline that mixes the two is refused. One query cannot read a table on a
 cluster and a table in your session at the same time. Saying so is better than
@@ -96,9 +97,9 @@ quietly moving one of them.
 
 ## When the table is nowhere
 
-The lookups above are spoken about as if they always succeed. When neither
-finds the table, the sentence is refused before any engine is asked, and the
-message says how to hand the table over:
+So far every table was found. When a table is neither where you call from nor
+on the engine, the sentence is refused before it runs, and the message says
+how to hand the table over:
 
 ::: {.panel-tabset}
 

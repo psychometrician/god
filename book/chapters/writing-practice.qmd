@@ -5,18 +5,17 @@ title: "Writing practice"
 {{< include ../_setup.qmd >}}
 
 Reading back a sentence and producing one are different skills, so which one
-do you actually have? Recognition came free with the chapters behind you.
-Recall is the day-two promise, the one you will use every working day. The
-only way to get it is the way this chapter is built: you write, look, and
-refine.
+do you actually have? You gained recognition by reading the chapters before
+this one. Recall is the day-two promise, the one you will use every working
+day. The only way to get it is the way this chapter is built: you write, look,
+and refine.
 
-The method is always the same. Start from the smallest legal sentence, which
-is the table's name and one verb. Look at what came back. Add one word or one
-step, and look again. A pipeline is a plan, so every intermediate look is
-free, and nobody who works this way needs to hold a whole sentence in their
-head before typing.
+The method is always the same. Start from a small sentence: the table's name
+and one verb. Look at what came back. Add one word or one step, and look
+again. Each step is quick to add and quick to look at, so you never need to
+hold a whole sentence in your head before typing.
 
-## First question: what is slow-moving stock?
+## First question: which products sell slowly?
 
 Say the products that sold fewer than fifteen units all year. Start smaller
 than the question: totals per product.
@@ -124,10 +123,10 @@ sales |>
 
 *`sales then add [margin] as [revenue] - [cost] then summarize [margin] as total([margin]) by [region] then sort [margin] descending`*
 
-## Third question: who is the strongest respondent?
+## Third question: who scored highest on q1?
 
-From the survey, read the top three people by the first question's score.
-You have not seen this question, and you own every word it needs.
+From the survey, read the top three people by the first question's score. You
+have not seen this question, and you already know every word it needs.
 
 ::: {.panel-tabset}
 
@@ -164,25 +163,24 @@ survey |>
 
 *`survey then pick [name, region, q1_score] then sort [q1_score] descending, [name] then take 3`*
 
-The second sort key is doing quiet work: two respondents share a score at
-the cut, and without a tiebreak "top three" would be leaving the choice to
-chance. Naming the tiebreak is naming the choice.
+The second sort key matters here. Two respondents share a score at the cut,
+and without a tiebreak the engine would choose which one is third. Naming the
+tiebreak is naming the choice.
 
-One limitation is in view: this sentence reads one score column, and the
-survey has eight. The strongest respondent across all eight, without naming
-them one by one, is a question this part cannot say yet.
-[Columns into rows](columns-into-rows.qmd) can, in one sentence, by turning
-the eight into one column a `largest` can read. Knowing exactly where your
-current words stop is part of owning them.
+This sentence has a limit: this sentence reads one score column, and the
+survey has eight. Finding the strongest respondent across all eight, without
+naming the columns one by one, needs a verb this part has not taught. [Columns
+into rows](columns-into-rows.qmd) teaches that verb, `lengthen`: it turns the
+eight columns into one, and `total` can then add each respondent's scores.
+Knowing which questions your words cannot answer yet is part of knowing them.
 
 ## When the engine says no
 
-Writing means meeting refusals, so meet four on purpose. Each is the
-grammar keeping a promise from an earlier chapter, and each message carries
-its own repair.
+Writing means meeting refusals, so meet four on purpose. Each one keeps a
+promise from an earlier chapter, and each message says how to fix the
+sentence.
 
-A column that a step removed is gone for every later step, because each step
-sees only the table the last one made:
+A column removed by one step cannot be read by any step after it:
 
 ::: {.panel-tabset}
 
@@ -211,7 +209,7 @@ except GodError as refusal:
 :::
 
 The message lists what the table holds *at that step*: two columns, not six.
-Read the list and the mistake explains itself.
+Read the list and you can see the mistake.
 
 A grouped `take` still needs its order, in any pipeline, however long:
 
@@ -237,8 +235,8 @@ except GodError as refusal:
 
 :::
 
-And a typo is a typo wherever it happens, with the nearest real name
-offered back:
+A misspelled column name is refused in any step, and the message offers the
+nearest real name:
 
 ::: {.panel-tabset}
 
@@ -292,21 +290,19 @@ answering with `all_but`.
 None of these cost you anything. Nothing ran, nothing half-completed, and in
 each case the message is shorter than the documentation you did not have to
 open. Refusals are how this grammar teaches at the moment of need, which is
-why this book keeps putting them on stage.
+why this book shows so many of them.
 
-## The checkpoint
+## Checking what you can do
 
-This part made three claims about you, and they are now checkable. Read any
-pipeline in this part aloud, cold. Given a question about one table, name
-the verbs that answer it before typing. And predict, before running, whether
-a sentence will answer or refuse. If any of the three fails, the chapter
-that repairs it is never far back, and they are all short.
+You can now check this part's promise with three tests. Read any pipeline in
+this part aloud, without preparing first. Given a question about one table,
+name the verbs that answer it before typing. And predict, before running,
+whether a sentence will answer or refuse. If any of the three fails, go back
+to the chapter that teaches it. Every chapter in this part is short.
 
-From here the book forks, and both branches are honest. Read on in order,
-and [the next part](../parts/shape.qmd) changes the shape of a table. Or
-jump to [the cookbook](../parts/cookbook.qmd) near the end of the book,
-which answers questions in the book's small vocabulary, most of it already
-yours, and come
-back to the middle parts as your questions demand them. A grammar is not a
-syllabus; from this page on, you are allowed to need things in your own
-order.
+From here you can take one of two paths, and both work. Read on in order, and
+[the next part](../parts/shape.qmd) changes the shape of a table. Or jump to
+[the cookbook](../parts/cookbook.qmd) near the end of the book. It answers
+questions with the book's small vocabulary, and you already know most of it.
+Return to the middle parts when a question needs them. From this page on, you
+can learn the rest in the order your questions need it.

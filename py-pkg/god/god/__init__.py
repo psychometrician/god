@@ -24,7 +24,7 @@ configuration file, the same grammar is written as text and `run` executes it.
 """
 
 from .columns import Expr, col
-from .run import GodError, god_sql, run, show_as, show_steps
+from .run import GodError, GodNote, god_sql, run, show_as, show_steps
 from .tables import god_table
 from .verbs import (
     add,

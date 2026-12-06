@@ -1,0 +1,394 @@
+---
+title: "How do you shape a table for a report?"
+---
+
+{{< include ../_setup.qmd >}}
+
+How do you shape a correct answer so that someone else can read it? The person
+reading it expects one row for each thing and one column for each category.
+They also expect numbers rounded to the decimal places that matter, columns in
+a useful order, and column names in plain words. Apart from rounding, none of
+the recipes here changes a value. Each one changes the shape of the table, or
+how its numbers and names are written. Two verbs change the shape: `widen`,
+from [Rows into columns](../chapters/rows-into-columns.qmd), and `lengthen`,
+from [Columns into rows](../chapters/columns-into-rows.qmd). `round_to` comes
+from [Numbers](../chapters/numbers.qmd), `pick` from [Choosing
+columns](../chapters/choosing-columns.qmd), and `rename` from [Renaming and
+repeats](../chapters/renaming-and-repeats.qmd).
+
+## How do you get one row per student? {#one-row-per-thing}
+
+`marks` holds one row for each mark: a student, a question and the mark. A
+report usually wants one row for each student, with the questions side by
+side.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  marks
+    then widen name [question], value [mark] by [student]
+')
+```
+
+### R
+
+```{r}
+marks |> widen(name = question, value = mark, by = student)
+```
+
+### Python
+
+```{python}
+marks >> widen(name = col.question, value = col.mark, by = col.student)
+```
+
+:::
+
+*`marks then widen name [question], value [mark] by [student]`*
+
+`name` says which column holds the new column names, and `value` says which
+column fills the cells. `by` says what each row of the answer stands for, here
+a student. Each pair of a student and a question is one row of `marks`, so
+every cell receives exactly one mark. The values of `question` became the
+column names, `q1` and `q2`.
+
+**One verb away.** A row per question and a column per student: swap the two
+names, `name [student]` and `by [question]`. The wide table made long again:
+`lengthen`, which [the recipe for one row per value](#one-row-per-value) uses.
+A table with more than one row for a cell, such as `sales`: an aggregate in
+`value`, which the next recipe shows.
+
+## How do you make a grid of totals? {#a-grid-of-totals}
+
+A grid of totals is what spreadsheets call a pivot table: one category down
+the side, another across the top, and a number in each cell. In `sales`, some
+pairs of a region and a product have more than one row. The East sold a Gadget
+twice. So `value` takes an aggregate, which combines the rows of each cell
+into one number.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then widen name [product], value total([revenue]) by [region]
+')
+```
+
+### R
+
+```{r}
+sales |> widen(name = product, value = total(revenue), by = region)
+```
+
+### Python
+
+```{python}
+sales >> widen(name = col.product, value = total(col.revenue), by = col.region)
+```
+
+:::
+
+*`sales then widen name [product], value total([revenue]) by [region]`*
+
+Each cell holds the revenue of one region from one product. The East's Gadget
+cell holds 180, the total of its two sales, 120 and 60. The North never sold a
+Sprocket, so that cell is empty: R prints `NA` and pandas prints `NaN`. The
+`widen` sorts the rows by `region`, the column in `by`. The product columns
+come in alphabetical order here, and the next recipe chooses an order of its
+own.
+
+**One verb away.** Units instead of money: `total([quantity])`. The number of
+orders in each cell: `row_count()`. A count of no rows is 0, so that grid has
+no empty cell. Products down the side and regions across the top: swap the
+names, `name [region]` and `by [product]`.
+
+## What goes in an empty cell? {#empty-cells}
+
+A reader of a grid of revenue expects a 0 where nothing was sold, not an
+empty cell. `missing` says what fills an empty cell. It needs `giving`, the
+list of columns the `widen` makes, because a cell can be filled only when
+the grammar knows which cells there are.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then widen name [product], value total([revenue]) by [region]
+         missing 0 giving [Gadget, Widget, Doohickey, Sprocket]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  widen(name = product, value = total(revenue), by = region,
+        missing = 0, giving = c(Gadget, Widget, Doohickey, Sprocket))
+```
+
+### Python
+
+```{python}
+(sales
+  >> widen(name = col.product, value = total(col.revenue), by = col.region,
+           missing = 0,
+           giving = [col.Gadget, col.Widget, col.Doohickey, col.Sprocket]))
+```
+
+:::
+
+*`sales then widen name [product], value total([revenue]) by [region] missing 0 giving [Gadget, Widget, Doohickey, Sprocket]`*
+
+The North's Sprocket cell now holds 0. `giving` also sets the order of the
+columns: they come in the order you list them. Here the products are listed by
+their total revenue, largest first, so Gadget, with 720, comes before Widget,
+with 700. A product in the data that `giving` does not list stops the query,
+so no product is silently left out of the grid.
+
+Fill an empty cell with 0 only when having no rows really means zero. No sales
+means no revenue, so 0 is right here. An average of no sales is not zero. It
+has no value at all, so a grid of averages should keep its empty cells.
+
+**One verb away.** A column for a product that was never sold, such as the
+Gizmo in `products`: add `Gizmo` to `giving`, and its column holds 0 in every
+row. A step after the `widen`, such as a `rename`: it needs `giving` too,
+because no later step can name a column the grammar does not know. [Saying
+what it makes](../chapters/rows-into-columns.qmd#saying-what-it-makes)
+explains why.
+
+## How do you get one row per value? {#one-row-per-value}
+
+A chart often wants the opposite shape: one row for each value, and a column
+that says what the value is. A spreadsheet builds its pivot tables from this
+shape too. `survey` holds a row for each respondent and a column for each of
+eight scores. The recipe keeps only the two respondents from the West, so that
+the answer stays short.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then keep where ([region] is "West")
+    then lengthen where (name ends "_score") as name "q{question}_score", value [score]
+    then pick [name, question, score]
+')
+```
+
+### R
+
+```{r}
+survey |>
+  keep(region == "West") |>
+  lengthen(where(endsWith(name, "_score")),
+           name = "q{question}_score", value = score) |>
+  pick(name, question, score)
+```
+
+### Python
+
+```{python}
+(survey
+  >> keep(col.region == "West")
+  >> lengthen(where(name.ends("_score")),
+              name = "q{question}_score", value = col.score)
+  >> pick(col.name, col.question, col.score))
+```
+
+:::
+
+*`survey then keep where [region] is "West" then lengthen where (name ends "_score") as name "q{question}_score", value [score] then pick [name, question, score]`*
+
+`where (name ends "_score")` chooses the score columns by the end of their
+names. Inside `where`, `name` is the name of each column, not the column that
+`survey` calls `name`. The pattern `"q{question}_score"` reads a name such as
+`q3_score`. The part where the braces stand, `3`, goes into a new column,
+`question`. `value [score]` names the column that holds the scores. Each
+respondent becomes eight rows: ana's eight come first, then dee's.
+
+**One verb away.** Every respondent: leave out the `keep`, and the answer has
+48 rows. The average score for each question: a `summarize` with `by
+[question]` after the `lengthen`. A wide table again, one column per question,
+named `1` to `8`: `widen name [question], value [score] by [name]`, as [the
+first recipe](#one-row-per-thing) does with `marks`.
+
+## How do you round numbers for a reader? {#rounded-numbers}
+
+An average usually has more than one or two decimal places. Oceania's average
+life expectancy in 2007 is 80.7195 years, and a reader needs only 80.7.
+`round_to` keeps as many decimal places as you give it.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  gapminder
+    then keep where ([year] is 2007)
+    then summarize [life] as round_to(average([life]), 1),
+         [millions] as round_to(total([population]) / 1000000, 0)
+      by [continent]
+    then sort [life] descending
+')
+```
+
+### R
+
+```{r}
+gapminder |>
+  keep(year == 2007) |>
+  summarize(
+    life = round_to(average(life), 1),
+    millions = round_to(total(population) / 1000000, 0),
+    by = continent
+  ) |>
+  sort(descending(life))
+```
+
+### Python
+
+```{python}
+(gapminder
+  >> keep(col.year == 2007)
+  >> summarize(life = round_to(average(col.life), 1),
+               millions = round_to(total(col.population) / 1000000, 0),
+               by = col.continent)
+  >> sort(descending(col.life)))
+```
+
+:::
+
+*`gapminder then keep where [year] is 2007 then summarize [life] as round_to(average([life]), 1), [millions] as round_to(total([population]) / 1000000, 0) by [continent] then sort [life] descending`*
+
+`round_to` wraps each aggregate, so it rounds the average and the total once
+they are known. `life` keeps one decimal place. The population is divided by a
+million and kept to no decimal places, so `millions` reads 3812 for Asia, not
+3811953827.
+
+Round in the last step that does arithmetic on a number. A sum of rounded
+numbers can differ from the rounded sum. The five rounded totals here add up
+to 6252 million, while the total of all five, rounded once, is 6251 million. A
+later step that added up `millions` would carry that difference into its
+answer.
+
+**One verb away.** Two decimal places instead of one:
+`round_to(average([life]), 2)`. `millions` to the nearest hundred: `-2`
+decimal places. The total of all five continents: leave out the `by`, and
+`millions` reads 6251. A column name that gives the unit, such as `People
+(millions)`: a `rename`, which [the next recipe](#order-and-headers) shows.
+
+## How do you order and name the columns? {#order-and-headers}
+
+Which country had the highest life expectancy on each continent in 2007? The
+answer has one row for each continent, so a reader looks for the continent
+first. `gapminder` has `country` before `continent`, and `pick` names them in
+the order the reader wants. `rename` then gives each column a name in plain
+words.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  gapminder
+    then keep where ([year] is 2007)
+    then sort [life] descending
+    then take 1 by [continent]
+    then pick [continent, country, life]
+    then rename [Continent] as [continent], [Country] as [country],
+         [Life expectancy] as [life]
+')
+```
+
+### R
+
+```{r}
+gapminder |>
+  keep(year == 2007) |>
+  sort(descending(life)) |>
+  take(1, by = continent) |>
+  pick(continent, country, life) |>
+  rename(Continent = continent, Country = country, `Life expectancy` = life)
+```
+
+### Python
+
+```{python}
+(gapminder
+  >> keep(col.year == 2007)
+  >> sort(descending(col.life))
+  >> take(1, by = col.continent)
+  >> pick(col.continent, col.country, col.life)
+  >> rename(Continent = col.continent, Country = col.country,
+            **{"Life expectancy": col.life}))
+```
+
+:::
+
+*`gapminder then keep where [year] is 2007 then sort [life] descending then take 1 by [continent] then pick [continent, country, life] then rename [Continent] as [continent], [Country] as [country], [Life expectancy] as [life]`*
+
+`pick` returns the columns in the order you name them, so `continent` now
+comes first. `rename` changes the names and nothing else. A new name may hold
+a space. The text form writes it inside the brackets as it is, `[Life
+expectancy]`, and R writes it in backticks. In Python a keyword argument
+cannot hold a space, so that one name goes in a dictionary, passed with `**`.
+[Writing it in Python](../languages/python.qmd) explains the dictionary.
+
+Put the `rename` last. Every step after it would have to write the new names,
+including the spaces. The rows stay in the order of the `sort`, from the
+highest life expectancy to the lowest.
+
+**One verb away.** The rows in continent order: `sort [continent]` before the
+`rename`. The same three columns, in the table's own order: `pick all_but
+[year, population, gdp]`. The two countries with the highest life expectancy
+on each continent: `take 2 by [continent]`, as [the top one per
+group](which-rows.qmd#the-top-one-per-group) shows with `take 1`.
+
+## What this section refuses
+
+The mistake made most often with a grid is a `value` with no aggregate. Here
+is the grid of revenue again, with `[revenue]` where `total([revenue])` was:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> widen(name = product, value = revenue, by = region) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> widen(name = col.product, value = col.revenue,
+                           by = col.region))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+As the grid of totals showed, the East has two Gadget rows, so both want the
+East's Gadget cell. A cell holds one value. Silently choosing one of the two
+rows would put a wrong number in the report, so the query stops. Here the
+refusal comes from the running query, not from the check before it. Whether
+two rows meet in one cell is a fact about the rows, and the grammar checks a
+sentence against the columns alone. The message names `average` and `first` as
+repairs. Any aggregate can go in `value`, and a grid of revenue needs `total`,
+as in [the grid of totals](#a-grid-of-totals).

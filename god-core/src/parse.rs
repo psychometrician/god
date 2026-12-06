@@ -142,7 +142,7 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                             Some(',') | Some(']') => {}
                             Some(_) => {
                                 return Err(Diagnostic::illegal(
-                                    "a quoted name is the whole of its place in the bracket. Follow it with `]`, or with `,` and the next name",
+                                    "a quoted name ends at its second `\"`, and is the whole of its place in the bracket. Follow it with `]`, or with `,` and the next name. A name that needs quotes and holds a `\"` of its own cannot be written in a bracket at all: rename that column in R or Python before the pipeline",
                                     Span::new(byte_at(i), 1),
                                 ));
                             }
@@ -1686,7 +1686,7 @@ impl<'a> Parser<'a> {
                         names.iter().map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ");
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`drop_duplicates` takes no columns, because naming some means two different things and one of them has no answer. For the distinct values of {joined}: `pick [{bracketed}] then drop_duplicates`. To keep whole rows, one per group: `sort [when] then take 1 by [{bracketed}]`",
+                            "`drop_duplicates` takes no columns, because naming some means two different things and one of them has no answer. For the distinct values of {joined}: `pick [{bracketed}] then drop_duplicates`. To keep whole rows, one per group: `sort [when] then take 1 by [{bracketed}]`, with the column that holds the order in place of `[when]`",
                         ),
                         self.peek_span(),
                     ));
@@ -1697,6 +1697,15 @@ impl<'a> Parser<'a> {
             "drop_missing" => {
                 // Bare means every column, which is the common case and reads as
                 // what it does. Named columns narrow it.
+                //
+                // **`all_but` is not one of its words** (2026-12-05): it was
+                // told a `then` is missing, under the `all_but`.
+                if self.at_word("all_but") {
+                    return Err(Diagnostic::illegal(
+                        "`drop_missing` takes the columns to look in, named in brackets, or none at all to look in every column. It takes no `all_but`: `drop_missing [revenue, cost]`",
+                        self.peek_span(),
+                    ));
+                }
                 let names = if matches!(self.peek(), Some(Tok::Columns(_))) {
                     self.expect_columns("")?
                 } else {
@@ -1816,9 +1825,44 @@ impl<'a> Parser<'a> {
 
                 let mut values = Vec::new();
                 loop {
+                    let bracket = self.peek_span();
                     let name = self.one_column(&word, &format!(
                         "`{word}` names the column it is making, in brackets: `{word} [name] as ...`"
                     ))?;
+                    // **A column kept as it is, beside a group's aggregate**
+                    // (2026-12-05), as SQL's `SELECT revenue, sum(revenue)`
+                    // would write it, is most often a reader who wants every
+                    // row with its group's value beside it, which is `add`'s.
+                    let bare = word == "summarize"
+                        && !self.at_word("as")
+                        && (matches!(self.peek(), None | Some(Tok::Comma)) || self.at_word("by") || self.at_word("then"));
+                    if bare {
+                        let column = crate::parse::piece(&name.text);
+                        let by: Option<Vec<String>> = self.tokens[self.at..]
+                            .windows(2)
+                            .take_while(|pair| !matches!(&pair[0].tok, Tok::Word(w) if w == "then"))
+                            .find_map(|pair| match (&pair[0].tok, &pair[1].tok) {
+                                (Tok::Word(w), Tok::Columns(names)) if w == "by" => Some(names.iter().map(|n| n.text.clone()).collect()),
+                                _ => None,
+                            });
+                        if by.as_ref().is_some_and(|by| by.contains(&name.text)) {
+                            return Err(Diagnostic::illegal(
+                                format!("`[{column}]` is one of the columns in `by`, so each row of the answer already holds it. Leave it out here, and name only the values `summarize` computes"),
+                                bracket,
+                            ));
+                        }
+                        let add = match by {
+                            Some(by) => format!(
+                                " To keep every row, with its group's total beside it, the verb is `add`: `add [t] as total([{column}]) by [{}]`",
+                                by.iter().map(|n| crate::parse::piece(n)).collect::<Vec<_>>().join(", ")
+                            ),
+                            None => String::new(),
+                        };
+                        return Err(Diagnostic::illegal(
+                            format!("`summarize` gives one row for each group, so `[{column}]` has to say which of its values the row keeps: `[{column}] as total([{column}])`.{add}"),
+                            bracket,
+                        ));
+                    }
                     self.expect_word(
                         "as",
                         &format!("`{word} [{}]` has to say what it is: write `as` and then the value", name.text),
@@ -1888,6 +1932,53 @@ impl<'a> Parser<'a> {
                 let mut keys = Vec::new();
                 loop {
                     if let Some(Tok::Word(w)) = self.peek() {
+                        // **dplyr's `desc([revenue])`**, a reader's first
+                        // guess at the other direction (2026-12-05), is the
+                        // key written the grammar's way round.
+                        if w.eq_ignore_ascii_case("desc") {
+                            let at = self.peek_span();
+                            let wrapped = match (
+                                self.tokens.get(self.at + 1).map(|t| &t.tok),
+                                self.tokens.get(self.at + 2),
+                                self.tokens.get(self.at + 3),
+                            ) {
+                                (
+                                    Some(Tok::OpenParen),
+                                    Some(Token { tok: Tok::Columns(names), .. }),
+                                    Some(Token { tok: Tok::CloseParen, span: close }),
+                                ) if names.len() == 1 => Some((names[0].text.clone(), at.to(*close))),
+                                _ => None,
+                            };
+                            if let Some((name, through)) = wrapped {
+                                let key = format!("[{}] descending", piece(&name));
+                                let example = self.step_with(through, &key).unwrap_or_else(|| format!("sort {key}"));
+                                return Err(Diagnostic::illegal(
+                                    format!("there is no word `{w}`. The other direction is written after the column, in full: `{example}`"),
+                                    through,
+                                ));
+                            }
+                        }
+                        // **`all_but` chooses columns, and `sort` names the
+                        // ones it orders by** (2026-12-05). The parser has no
+                        // table to name a column from, and was showing
+                        // `sort [when]` for any word here.
+                        if w == "all_but" {
+                            let at = self.peek_span();
+                            // The caret takes the columns in too, so the
+                            // example stands where it points.
+                            let (example, through) = match self.tokens.get(self.at + 1) {
+                                Some(Token { tok: Tok::Columns(names), span }) if !names.is_empty() => {
+                                    let keys: Vec<String> = names.iter().map(|n| format!("[{}]", piece(&n.text))).collect();
+                                    (self.step_with(at.to(*span), &keys.join(", ")), at.to(*span))
+                                }
+                                _ => (None, at),
+                            };
+                            let example = example.map(|e| format!(": `{e}`")).unwrap_or_default();
+                            return Err(Diagnostic::illegal(
+                                format!("`all_but` chooses columns, and `sort` takes the columns it orders by, each in its own brackets, the first one deciding first{example}"),
+                                through,
+                            ));
+                        }
                         if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) {
                             let at = self.peek_span();
                             let example = self
@@ -1904,7 +1995,29 @@ impl<'a> Parser<'a> {
                         "`sort` needs the column to order by, in brackets: `sort [when]`",
                     )?;
                     let descending = self.eat_word("descending");
-                    if self.at_word("ascending") {
+                    // **SQL's `DESC` and dplyr's `desc`**, written after the
+                    // key (2026-12-05), were told a `then` is missing, which
+                    // sent the reader to the wrong end of the step.
+                    if !descending {
+                        if let Some(Tok::Word(w)) = self.peek() {
+                            if w.eq_ignore_ascii_case("desc") || w == "decreasing" {
+                                let w = w.clone();
+                                let word = self.peek_span();
+                                let example = self
+                                    .step_with(word, "descending")
+                                    .unwrap_or_else(|| "sort [column] descending".to_string());
+                                return Err(Diagnostic::illegal(
+                                    format!("there is no word `{w}`. The other direction is written in full: `{example}`"),
+                                    word,
+                                ));
+                            }
+                        }
+                    }
+                    let up = match self.peek() {
+                        Some(Tok::Word(w)) if w == "ascending" || w.eq_ignore_ascii_case("asc") || w == "increasing" => Some(w.clone()),
+                        _ => None,
+                    };
+                    if let Some(w) = up {
                         // The word goes, with the space before it.
                         let word = self.peek_span();
                         let before = self.tokens[self.at - 1].span;
@@ -1913,7 +2026,7 @@ impl<'a> Parser<'a> {
                             .step_with(Span::new(gap, word.start + word.len - gap), "")
                             .unwrap_or_else(|| "sort [column]".to_string());
                         return Err(Diagnostic::illegal(
-                            format!("there is no word `ascending`, because ascending is what `sort` does when nothing is asked of it. Write `{example}`"),
+                            format!("there is no word `{w}`, because ascending is what `sort` does when nothing is asked of it. Write `{example}`"),
                             word,
                         ));
                     }
@@ -3163,7 +3276,7 @@ impl<'a> Parser<'a> {
 
         let Some(otherwise) = otherwise else {
             return Err(Diagnostic::illegal(
-                format!("`look_up` says where a value with no pair goes, so it ends with `otherwise`: keep those values with `otherwise {theirs}`, drop them with `otherwise missing`, or write a default"),
+                format!("`look_up` says where a value with no pair goes, so it ends with `otherwise`: keep those values with `otherwise {theirs}`, leave them empty with `otherwise missing`, or write a default"),
                 whole,
             ));
         };
@@ -3208,7 +3321,7 @@ impl<'a> Parser<'a> {
             // shown the general shape.
             Expr::Window { span, .. } => {
                 return Err(Diagnostic::illegal(
-                    "`rolling` holds an aggregate — a value that spans rows — and this is already a value worked out along them. The aggregates are `total`, `average`, `median`, `smallest`, `largest` and `standard_deviation`",
+                    "`rolling` holds an aggregate — a value that spans rows — and this is already a value computed along them. The aggregates are `total`, `average`, `median`, `smallest`, `largest` and `standard_deviation`",
                     span,
                 ));
             }
@@ -3233,7 +3346,7 @@ impl<'a> Parser<'a> {
                     if let Some(step) = self.step_with(call, &format!("rolling(average([v]), {count})")) {
                         return Err(Diagnostic::illegal(
                             format!(
-                                "`rolling` asks an aggregate of a column over the last few rows, and `{}` is worked out from one, so it is a column first: `then add [v] as {} then {step}`",
+                                "`rolling` asks an aggregate of a column over the last few rows, and `{}` is computed from one, so it is a column first: `then add [v] as {} then {step}`",
                                 crate::check::written(&other),
                                 crate::check::written(&other)
                             ),

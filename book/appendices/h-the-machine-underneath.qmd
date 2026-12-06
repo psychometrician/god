@@ -14,12 +14,11 @@ sentence: god compiles, and an engine executes.
 A pipeline here is compiled into a single query, a few milliseconds of work,
 and [the appendix on speed](g-where-the-speed-lives.qmd) clocks it live. The
 query is then executed by software built for executing queries: DuckDB on this
-machine, Spark SQL or a warehouse wherever
-[Somewhere else](../chapters/somewhere-else.qmd) points. god never touches a
-row. It owns the sentence, the checking, and the writing out, while the
-scanning, joining and grouping are the engine's. That is why
-[the appendix on speed](g-where-the-speed-lives.qmd) credits the engine by
-name.
+machine, Spark SQL or a warehouse wherever [Somewhere
+else](../chapters/somewhere-else.qmd) points. god never touches a row. It owns
+the sentence, the checking, and the writing out, while the scanning, joining
+and grouping are the engine's. That is why the appendix on speed credits the
+engine by name.
 
 The whole pipeline reaches the engine as one query, never a step at a time:
 
@@ -56,42 +55,42 @@ single row.
 ## Always lazy, one surface
 
 Some tools keep two interfaces: an eager one that runs each step as it is
-typed, and a lazy one that plans. god has one, and it is the lazy one. A
-verb returns a plan, printing runs it, and `collect` hands over the table,
-which is the whole of
-[Nothing runs until you ask](../chapters/nothing-runs-yet.qmd). There is no
-eager mode to be caught in by accident, and the difference is not cosmetic:
-an engine given steps one at a time cannot plan across them. The dated
-record in [the appendix on speed](g-where-the-speed-lives.qmd) carries an
-eager and a lazy spelling of the same library, and the gap between them is
-the price of running step by step.
+typed, and a lazy one that plans. god has one, and it is the lazy one. A verb
+returns a plan, printing runs it, and `collect` hands over the table, which is
+the whole of [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd).
+There is no eager mode to switch into by accident, and the difference is not
+cosmetic: an engine given steps one at a time cannot plan across them. The
+dated record in the appendix on speed times polars both ways, eager and lazy.
+The gap between the two is the price of running step by step.
 
 ## What the engine optimizes
 
 Because the query arrives whole, the planning belongs to the engine: which
 filter to push into which scan, which join to run first, which columns never
-to read at all. Those are decades of database work, and god's job is to stay
-out of their way. The steps it writes are flattened by the engine into one
-plan, so a pipeline of eight steps is not eight passes over the data.
+to read at all. Those are decades of database work, and god leaves those
+decisions to the engine. The steps it writes are flattened by the engine into
+one plan, so a pipeline of eight steps is not eight passes over the data.
 Nothing about this needed a word in the vocabulary, which is the point: the
 grammar buys the optimizer by handing over text.
 
 ## When the data outgrows the machine
 
-Two sizes of big, two answers.
+Big data comes in two sizes, and each has its own answer.
 
 A table bigger than memory, held as a frame: the engine can spill its work to
-disk. But a pipeline here begins at a table the host already holds, so on one
-machine the frame is as large as the data can get. god has no word for reading
-a file into a pipeline, and [the coverage appendix](e-coverage.qmd) records
-that gap beside the others, with what to do today.
+disk. But a pipeline here starts from a table the host already holds in
+memory, so on one machine the data can be no larger than that table. god has
+no word for reading a file into a pipeline, and [the coverage
+appendix](e-coverage.qmd) records that gap beside the others, with what to do
+today.
 
 A table bigger than the machine is the second answer, and it is the warehouse
 and the cluster named at the top of this page. The table stays where it is,
-the sentence goes there as text, and no data moves at all. At that size the
-honest question is not whether one process can stream one file, and the
-grammar's answer is to run where the data lives.
+the sentence goes there as text, and no data moves at all. At that size, one
+process reading one file is not the answer. The grammar's answer is to run the
+query where the data already is.
 
 Compiling to text has one more property: everything above is inspectable.
-`show_as` prints the exact query the engine will run, and the same pipeline in
-every other target beside it, so nothing on this page is taken on faith.
+`show_as` prints the exact query the engine will run, or the same pipeline in
+any other target you ask for, so you can check everything on this page
+yourself.

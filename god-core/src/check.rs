@@ -243,10 +243,10 @@ pub fn check_tables(
         // say what it makes is allowed to be the answer and not allowed to be
         // the middle of one — which keeps the contract at one mode rather than
         // leaking an unknown schema through every step after it.
-        if let Step::Widen { giving, span, .. } = step {
+        if let Step::Widen { name, giving, span, .. } = step {
             if giving.is_empty() && at != last {
                 return Err(Diagnostic::illegal(
-                    "the columns `widen` makes come from the data, so the grammar cannot know their names until the query runs, and a step after it would be naming columns nothing has checked. Say what it makes: `giving [q1, q2, q3]`, or let the `widen` be the last step",
+                    format!("the columns `widen` makes come from the data, so the grammar cannot know their names until the query runs, and a step after it would be naming columns nothing has checked. {}. Or let the `widen` be the last step", say_giving(name)),
                     *span,
                 ));
             }
@@ -307,8 +307,16 @@ pub fn check_tables(
                     None => said(&typed_step(step, &schema)),
                 };
                 let (when, by_what) = order_by(&schema);
+                // `rank` is `row_number`'s neighbour, the place that carries
+                // its own order; beside `running_total` or `latest` it named
+                // a word that answers another question.
+                let neighbour = if word.starts_with("row_number") {
+                    format!(". `rank({when} descending)` is the one that says what it goes by, so it needs no sort")
+                } else {
+                    String::new()
+                };
                 return Err(Diagnostic::illegal(
-                    format!("`{word}` reads the rows in the order they are in, and nothing has said what that order is. Sort before it{by_what}: `then sort {when} then {shown}`. `rank({when} descending)` is the one that says what it goes by, so it needs no sort"),
+                    format!("`{word}` reads the rows in the order they are in, and nothing has said what that order is. Sort before it{by_what}: `then sort {when} then {shown}`{neighbour}"),
                     span,
                 ));
             }
@@ -325,6 +333,28 @@ pub fn check_tables(
                 let instead = format!("`then sort {when} then {}`", said(step));
                 return Err(Diagnostic::illegal(
                     format!("{reads}, and a `join` hands its rows back in the order the engine matched them, which is not the same on every engine, or in R and in Python. Sort after the join{by_what}, so the order is one you chose: {instead}"),
+                    span,
+                ));
+            }
+        }
+        // After a join, the message above says why there is no order.
+        // **`first` and `last` of each group ask what `take 1 by` asks**, and
+        // took no sort while it took one (2026-12-05). Each group's first row
+        // means nothing until something has said first by what: a group's
+        // rows reach an aggregate or a window in an order SQL does not
+        // promise, which Spark and a parallel scan both show. Ungrouped, they
+        // read the rows the pipeline reached, as an ungrouped `take` does.
+        if !ordered {
+            if let Some((word, span)) = first_or_last_by_group(step) {
+                let (when, by_what) = order_by(&schema);
+                let (gives, none) = match (word, matches!(step, Step::Widen { .. })) {
+                    ("first", false) => ("gives each group the value in its first row", "first"),
+                    ("first", true) => ("fills each cell from the first of the rows that want it", "first"),
+                    (_, false) => ("gives each group the value in its last row", "last"),
+                    (_, true) => ("fills each cell from the last of the rows that want it", "last"),
+                };
+                return Err(Diagnostic::illegal(
+                    format!("`{word}` {gives}, and nothing has said what order the rows are in, so there is no {none}. Sort before it{by_what}: `then sort {when} then {}`", said(step)),
                     span,
                 ));
             }
@@ -1039,7 +1069,7 @@ fn asked_of_rows(condition: &Expr, in_pick: bool) -> Option<(Diagnostic, bool)> 
     });
     let chooses = "the `where` that chooses columns asks about each column's `name` or `kind`, before any row is read";
     Some(if grouped {
-        (Diagnostic::illegal(format!("{chooses}, so a value worked out from the rows cannot stand there"), part.span()), false)
+        (Diagnostic::illegal(format!("{chooses}, so a value computed from the rows cannot stand there"), part.span()), false)
     } else if in_pick && !of_names {
         let shown = Diagnostic::illegal(
             format!(
@@ -1141,10 +1171,12 @@ fn group_wraps(column: &Expr, schema: &Schema) -> String {
         Expr::Column(n) => schema.get(&n.text).unwrap_or(Type::Unknown).agrees_with(Type::Number),
         _ => true,
     };
+    // `first` and `last` of each group need a sort before them, so the wraps
+    // offered first are the ones that need none.
     if number {
-        format!("`total({c})`, `average({c})` or `first({c})`")
+        format!("`total({c})`, `average({c})` or `largest({c})`")
     } else {
-        format!("`first({c})`, `last({c})` or `largest({c})`")
+        format!("`largest({c})`, `smallest({c})`, or `first({c})` after a `sort`")
     }
 }
 
@@ -1342,6 +1374,28 @@ fn order_by(schema: &Schema) -> (String, &'static str) {
     }
 }
 
+/// **What a `widen` without `giving` is told to write**, naming the column its
+/// names come from. Every such message showed `giving [q1, q2, q3]`, the
+/// survey's names, to a reader widening `[region]` (2026-12-05). The values
+/// are the data's, which the grammar cannot see, so the example says what
+/// its names stand for.
+pub(crate) fn say_giving(name: &Pattern) -> String {
+    let columns: Vec<String> = name
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            PatternPart::Named(c) => Some(format!("`[{}]`", crate::parse::piece(c))),
+            PatternPart::Value => None,
+        })
+        .collect();
+    let from = match columns.as_slice() {
+        [] => "the data".to_string(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    format!("Say what it makes with `giving` and the names the values in {from} make, as `giving [q1, q2, q3]` does where they are q1, q2 and q3")
+}
+
 /// Choices for a message, the last after "or": `a`, `b` or `c`.
 fn or_list(choices: &[String]) -> String {
     match choices {
@@ -1349,6 +1403,96 @@ fn or_list(choices: &[String]) -> String {
         [one] => one.clone(),
         [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
     }
+}
+
+/// **A test written with a pattern, as the grammar's test that means the same**
+/// (2026-12-05). R's `grepl` and stringr's `str_detect` read their pattern as a
+/// regular expression, and R's binding read `grepl` as `contains`, which reads
+/// text as itself: `grepl("^W", product)` looked for the two characters `^W`
+/// and kept no rows, without a word. The binding now reads only a `grepl`
+/// whose pattern means the same either way, and hands any other here, in R's
+/// own argument order: pattern, column, `ignore.case`, `perl`, `fixed`.
+///
+/// A pattern that is text with a `^` before it, a `$` after it, or both, or
+/// several of those joined by `|`, is a test the grammar has, and the message
+/// shows it. Anything more is a pattern language the grammar does not have
+/// (§14.1), and the message says where that test is made instead.
+fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
+    let yes = |e: Option<&Expr>| matches!(e, Some(Expr::Truth { value: true, .. }));
+    let (subject, pattern, ignore, fixed, negate) = match name {
+        "grepl" if args.len() >= 2 => (&args[1], &args[0], yes(args.get(2)), yes(args.get(4)), false),
+        "str_detect" if args.len() >= 2 => (&args[0], &args[1], false, false, yes(args.get(2))),
+        _ => return None,
+    };
+    // stringr's `fixed("W")` says the pattern is text, as R's `fixed = TRUE`.
+    let (pattern, fixed) = match pattern {
+        Expr::Call { name, args, .. } if name == "fixed" && args.len() == 1 => (&args[0], true),
+        other => (other, fixed),
+    };
+    let subject = if ignore { format!("lower({})", written(subject)) } else { written(subject) };
+    let Expr::Text { value, .. } = pattern else {
+        return Some(format!(
+            "there is no function called `{name}`, and the grammar reads no patterns. Its tests read text as itself, written in double quotes: `{subject} contains \"...\"`, or `starts` or `ends` in place of `contains`"
+        ));
+    };
+    let value = if ignore { value.to_lowercase() } else { value.clone() };
+    const SPECIAL: &str = ".^$*+?()[]{}|\\";
+    // One alternative as a test, or None where it needs more than text and its
+    // two ends.
+    let one = |alt: &str| -> Option<(&'static str, String)> {
+        let (starts, rest) = match alt.strip_prefix('^') {
+            Some(rest) => (true, rest),
+            None => (false, alt),
+        };
+        let mut text = String::new();
+        let mut ends = false;
+        let mut chars = rest.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => match chars.next() {
+                    Some(next) if SPECIAL.contains(next) => text.push(next),
+                    _ => return None,
+                },
+                '$' if chars.peek().is_none() => ends = true,
+                c if SPECIAL.contains(c) => return None,
+                c => text.push(c),
+            }
+        }
+        if text.is_empty() || text.contains('"') {
+            return None;
+        }
+        let word = match (starts, ends) {
+            (true, true) => "is",
+            (true, false) => "starts",
+            (false, true) => "ends",
+            (false, false) => "contains",
+        };
+        Some((word, format!("{subject} {word} \"{text}\"")))
+    };
+    let tests: Option<Vec<(&'static str, String)>> = if fixed {
+        (!value.contains('"')).then(|| vec![("contains", format!("{subject} contains \"{value}\""))])
+    } else if value.contains(['(', '[', '{']) {
+        None
+    } else {
+        value.split('|').map(one).collect()
+    };
+    let Some(tests) = tests else {
+        return Some(format!(
+            "there is no function called `{name}`, and the grammar reads no patterns: `{value}` asks more of the text than its tests can. `starts`, `ends` and `contains` read text as itself, as in `{subject} contains \"...\"`. A test that needs a pattern is made in R or Python, as a column of yes and no, before the pipeline"
+        ));
+    };
+    let word = tests[0].0;
+    let mut example = if tests.len() == 1 {
+        tests[0].1.clone()
+    } else {
+        tests.iter().map(|(_, t)| format!("({t})")).collect::<Vec<_>>().join(" or ")
+    };
+    if negate {
+        example = format!("not ({example})");
+    }
+    Some(format!(
+        "there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`. The grammar reads no patterns, so the text after `{word}` is read as itself"
+    ))
 }
 
 /// God's word for a function another library calls `name`, and an example in
@@ -1458,7 +1602,9 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
         "median" | "nanmedian" => ("median", Some("")),
         "absolute" => ("absolute", Some("")),
         "power" => ("power", Some(exponent.as_str())),
-        "ifelse" | "if_else" | "where" | "iif" => ("when", choice.as_deref()),
+        // R's `if (test) yes else no` arrives as `if(test, yes, no)`, the same
+        // three, and was offered the whole word list (2026-12-05).
+        "ifelse" | "if_else" | "where" | "iif" | "if" => ("when", choice.as_deref()),
         "case_when" | "select" => ("when", None),
         // numpy's names that have a word (round 19's question 20). `rint`
         // rounds a half to the even neighbour, as R's `round` does, so it is
@@ -1491,7 +1637,7 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
         "cumsum" => ("running_total", Some("")),
         "coalesce" => ("first_present", Some(", 0")),
         "nchar" | "length" | "len" | "str_length" => ("characters", Some("")),
-        "str_trim" | "strip" => ("trim", Some("")),
+        "str_trim" | "strip" | "trimws" => ("trim", Some("")),
         "paste" | "paste0" | "str_c" | "concat" => ("join_text", Some(", \"-\"")),
         "gsub" | "sub" | "str_replace" | "str_replace_all" | "replace" => ("replace_text", None),
         "str_split" | "split_part" | "str_split_i" => ("split_text", None),
@@ -1905,7 +2051,7 @@ fn quoted_whole(condition: &Expr, refusal: Diagnostic) -> Diagnostic {
             condition.span(),
         ),
         None if in_words => Diagnostic::illegal(
-            "this compares a column's name against text written in double quotes, and a value worked out from the rows cannot stand there, because the columns are chosen before any row is read",
+            "this compares a column's name against text written in double quotes, and a value computed from the rows cannot stand there, because the columns are chosen before any row is read",
             at,
         ),
         None => refusal,
@@ -1944,7 +2090,7 @@ fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnosti
                 };
                 let Some(theirs) = theirs else {
                     return Err(Diagnostic::illegal(
-                        "this compares a name against text written in double quotes, and a value worked out from the rows cannot stand there, because the columns are chosen before any row is read",
+                        "this compares a name against text written in double quotes, and a value computed from the rows cannot stand there, because the columns are chosen before any row is read",
                         *span,
                     ));
                 };
@@ -2044,6 +2190,11 @@ fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnosti
             ),
             caret_of(condition),
         )),
+        // A pattern asked of the name, `grepl("^q", name)`, is told the test
+        // it means, as it is in a `keep`.
+        Expr::Call { name, args, span } if pattern_test(name, args).is_some() => {
+            Err(Diagnostic::illegal(pattern_test(name, args).unwrap_or_default(), *span))
+        }
         other => Err(Diagnostic::illegal(
             "the `where` that chooses columns asks a question about each column's name or what it holds, with `name` or `kind`, such as whether the name starts with some text, and joins questions with `and`, `or` and `not`",
             other.span(),
@@ -2169,6 +2320,37 @@ fn reads_rows_in_order(step: &Step) -> Option<(&'static str, Span)> {
     found
 }
 
+/// A `first` or `last` in a step that groups its rows: a `summarize` or an
+/// `add` with a `by`, and every `widen`, whose cells are its groups. A
+/// `rolling` carries its own demand for a sort, refused before this is asked.
+fn first_or_last_by_group(step: &Step) -> Option<(&'static str, Span)> {
+    fn find(e: &Expr) -> Option<(&'static str, Span)> {
+        let mut found = None;
+        e.walk(&mut |e| {
+            if let (None, Expr::Call { name, span, args, .. }) = (&found, e) {
+                // `first(missing)` or `first(2)` is the same in every row.
+                let mut reads = false;
+                for a in args {
+                    a.walk(&mut |e| reads |= matches!(e, Expr::Column(_)));
+                }
+                found = match name.as_str() {
+                    "first" if reads => Some(("first", *span)),
+                    "last" if reads => Some(("last", *span)),
+                    _ => None,
+                };
+            }
+        });
+        found
+    }
+    match step {
+        Step::Add { values, by, .. } | Step::Summarize { values, by, .. } if !by.is_empty() => {
+            values.iter().find_map(|Named { value, .. }| find(value))
+        }
+        Step::Widen { value, missing, .. } => find(value).or_else(|| missing.as_ref().and_then(find)),
+        _ => None,
+    }
+}
+
 fn check_step(
     step: &mut Step,
     schema: &Schema,
@@ -2275,7 +2457,7 @@ fn check_step(
                     _ => format!("{} descending", order_by(schema).0),
                 };
                 return Err(Diagnostic::illegal(
-                    format!("a place is worked out over the rows that are left, so it cannot be what chooses them. Make it a column first: {first}. For the first rows of each group, `then sort {order} then take {count} by [g]` says it in one step"),
+                    format!("a place is computed over the rows that are left, so it cannot be what chooses them. Make it a column first: {first}. For the first rows of each group, `then sort {order} then take {count} by [g]` says it in one step"),
                     condition.span(),
                 ));
             }
@@ -2413,7 +2595,7 @@ fn check_step(
                     let column = first_column(value).unwrap_or_else(|| "...".into());
                     return Err(Diagnostic::illegal(
                         format!(
-                            "`summarize` returns one row for each group, and a place is worked out for every row, so `[{}]` has nowhere to go. Add it before the summarize, or ask for the value you want here: `largest({column})`, `first({column})`, `row_count()`",
+                            "`summarize` returns one row for each group, and a place is computed for every row, so `[{}]` has nowhere to go. Add it before the summarize, or ask for the value you want here: `largest({column})`, `smallest({column})`, `row_count()`",
                             crate::parse::piece(&name.text)
                         ),
                         value.span(),
@@ -2438,9 +2620,9 @@ fn check_step(
                     let wraps = if crate::backend::reads_no_row(value) {
                         format!("`first({v})`")
                     } else if kind.agrees_with(Type::Number) {
-                        format!("`total({v})`, `average({v})`, `first({v})`")
+                        format!("`total({v})`, `average({v})`, `largest({v})`")
                     } else {
-                        format!("`first({v})`, `last({v})`, `largest({v})`")
+                        format!("`largest({v})`, `smallest({v})`, `first({v})` after a `sort`")
                     };
                     return Err(Diagnostic::illegal(
                         format!(
@@ -3089,7 +3271,7 @@ fn check_widen(
             None => format!("`then add [place] as {}`, then widen from that", written(value)),
         };
         return Err(Diagnostic::illegal(
-            format!("a place is worked out over the rows that are left, so it cannot be what fills a cell. Make it a column first: {example}"),
+            format!("a place is computed over the rows that are left, so it cannot be what fills a cell. Make it a column first: {example}"),
             value.span(),
         ));
     }
@@ -3166,7 +3348,7 @@ fn check_widen(
         // this is one clause requiring another rather than a rule of its own.
         if giving.is_empty() {
             return Err(Diagnostic::illegal(
-                "to say what an empty cell holds, the grammar has to know which cells there are, and these column names come from the data. Say what this makes: `giving [q1, q2, q3]`",
+                format!("to say what an empty cell holds, the grammar has to know which cells there are, and these column names come from the data. {}", say_giving(pattern)),
                 filler.span(),
             ));
         }
@@ -3586,7 +3768,7 @@ fn made_here_is_not_visible(
             let name = crate::parse::piece(&name);
             return Err(Diagnostic::illegal(
                 format!(
-                    "`[{name}]` is made by this same `{verb}`, so it is not on the table yet. Every value in one step is worked out from the table as it arrives. Make it in a step of its own: `{example}`"
+                    "`[{name}]` is made by this same `{verb}`, so it is not on the table yet. Every value in one step is computed from the table as it arrives. Make it in a step of its own: `{example}`"
                 ),
                 span,
             ));
@@ -3790,9 +3972,17 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
             format!(" Did you mean {} or {last}?", rest.join(", "))
         }
     };
+    // **An empty value read as a column** (2026-12-05): R's `otherwise =
+    // missing` reaches here as `[missing]`, since a bare name in R is a column,
+    // and was told only that there is no such column.
+    let empty = if suggestion.is_empty() && ["missing", "NA", "None", "null", "NULL"].contains(&name.text.as_str()) {
+        " An empty value is not a column: the text form writes it `missing`, without brackets, R writes `NA`, and Python `None`."
+    } else {
+        ""
+    };
     Err(Diagnostic::illegal(
         format!(
-            "there is no column called `{}`.{suggestion} The table has: {}",
+            "there is no column called `{}`.{suggestion}{empty} The table has: {}",
             name.text,
             list_columns(&names)
         ),
@@ -4244,10 +4434,25 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             let subject_kind = check_expr(subject, schema)?;
             // A computed value or answer is shown the reader's whole
             // `look_up` written as the `when` it means, under the whole call.
+            //
+            // **A value looked up that is itself a question is the question
+            // `when` asks** (2026-12-05). `look_up([region], [revenue] > 100,
+            // "big", ...)` was shown `when([region] is [revenue] > 100, ...)`,
+            // which asks whether a region is a yes or a no and is refused
+            // when pasted. A question stands in `when` as it was written.
             let as_when = || {
                 let arms: Vec<String> = pairs
                     .iter()
-                    .map(|(from, to)| format!("{} is {}, {}", written(subject), written(from), written(to)))
+                    .map(|(from, to)| match from {
+                        Expr::Compare { .. }
+                        | Expr::Logic { .. }
+                        | Expr::Not { .. }
+                        | Expr::In { .. }
+                        | Expr::IsMissing { .. }
+                        | Expr::TextTest { .. }
+                        | Expr::Quantified { .. } => format!("{}, {}", written(from), written(to)),
+                        _ => format!("{} is {}, {}", written(subject), written(from), written(to)),
+                    })
                     .collect();
                 format!("when({}, otherwise {})", arms.join(", "), written(otherwise))
             };
@@ -4279,7 +4484,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     other => {
                         return Err(Diagnostic::illegal(
                             format!(
-                                "`look_up` pairs written values, so each value looked up is written out, and `{}` is worked out. To test anything computed, `when` is the word: `{}`",
+                                "`look_up` pairs written values, so each value looked up is written out, and `{}` is computed. To test anything computed, `when` is the word: `{}`",
                                 written(other),
                                 as_when()
                             ),
@@ -4317,7 +4522,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                     other => {
                         return Err(Diagnostic::illegal(
                             format!(
-                                "what a value becomes is written out too, and `{}` is worked out. For a computed answer, `when` is the word: `{}`",
+                                "what a value becomes is written out too, and `{}` is computed. For a computed answer, `when` is the word: `{}`",
                                 written(other),
                                 as_when()
                             ),
@@ -4400,7 +4605,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             match function.kind {
                 vocabulary::Kind::Window => {
                     return Err(Diagnostic::illegal(
-                        format!("`rolling` holds an aggregate — a value that spans rows — and `{agg}` is already a value worked out along them. The aggregates are {ROLLING_AGGREGATES}"),
+                        format!("`rolling` holds an aggregate — a value that spans rows — and `{agg}` is already a value computed along them. The aggregates are {ROLLING_AGGREGATES}"),
                         *agg_span,
                     ));
                 }
@@ -4525,7 +4730,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             }
             let Expr::Whole { value, .. } = count.as_ref() else {
                 return Err(Diagnostic::illegal(
-                    "the second thing `rolling` takes is how many rows the window holds, written as a plain whole number, such as `7`. It cannot be worked out per row",
+                    "the second thing `rolling` takes is how many rows the window holds, written as a plain whole number, such as `7`. It cannot be computed per row",
                     caret_of(count),
                 ));
             };
@@ -4558,7 +4763,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         _ => "[x]".into(),
                     };
                     return Err(Diagnostic::illegal(
-                        format!("`to_whole` is now `round_below` and `round_above`, which say which way they go. It converted nothing — the grammar has one number type — so it was a rounding wearing a conversion's name, and nobody could tell from the name whether -5.5 came back as -5 or -6. `round_below(-5.5)` is -6 and `round_above(-5.5)` is -5. For the nearest whole number, `round_to({number}, 0)`"),
+                        format!("there is no function called `to_whole`. The grammar has one kind of number, so a whole number is a rounding, and the words say which way it goes: `round_below({number})` goes down, so -5.5 becomes -6, and `round_above({number})` goes up, so -5.5 becomes -5. For the nearest whole number, `round_to({number}, 0)`"),
                         *span,
                     ));
                 }
@@ -4566,6 +4771,9 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // arriving from R, pandas, polars or SQL writes the name their
                 // hands know, and the nearest spelling of god's own was rarely
                 // it: `mean` was offered nothing, and `paste` was offered `last`.
+                if let Some(message) = pattern_test(name, args) {
+                    return Err(Diagnostic::illegal(message, *span));
+                }
                 if let Some((word, example)) = host_word(name, args, &|e| type_of(e, schema).ok()) {
                     // numpy's deviation is the population's, where R's `sd`,
                     // pandas' `.std()` and god's word take the sample's
@@ -4774,7 +4982,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 if arg.windows() {
                     let then = reading_with(arg.span(), &made("t")).unwrap_or_else(|| format!("... {name}([t])"));
                     return Err(Diagnostic::illegal(
-                        format!("a value worked out along the rows cannot stand inside `{name}(...)`, because the order it walks does not reach it there. Make it a column first: `then add [t] as {} then {then}`", written(arg)),
+                        format!("`{}` is computed along the rows, so it has to be a column of its own before `{name}(...)` can use it. Make it a column first: `then add [t] as {} then {then}`", written(arg), written(arg)),
                         arg.span(),
                     ));
                 }
@@ -4971,7 +5179,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         let message = if matches!(args[0], Expr::Missing { .. }) {
                             format!("`join_rows` is handed `missing` here, a hole with no kind, and it runs a column's values together. Make the hole a column first, with its kind: `then add [t] as to_text(missing) then {then}`")
                         } else {
-                            format!("`join_rows` runs a column's values together, so it takes the column itself rather than a value worked out from one. Make it a column first: `then add [t] as {} then {then}`", written(&args[0]))
+                            format!("`join_rows` runs a column's values together, so it takes the column itself rather than a value computed from one. Make it a column first: `then add [t] as {} then {then}`", written(&args[0]))
                         };
                         return Err(Diagnostic::illegal(message, args[0].span()));
                     }
@@ -5332,7 +5540,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         }
                         let Expr::Whole { value, .. } = step else {
                             return Err(Diagnostic::illegal(
-                                format!("the second thing `{name}` takes is how many rows to look, written as a plain whole number, such as `12`. It cannot be worked out per row"),
+                                format!("the second thing `{name}` takes is how many rows to look, written as a plain whole number, such as `12`. It cannot be computed per row"),
                                 caret_of(step),
                             ));
                         };

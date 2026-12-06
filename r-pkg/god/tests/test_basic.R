@@ -778,6 +778,82 @@ check("the same three words test a value, with the subject written",
 check("and they run",
       nrow(collect(wide |> keep(grepl("e", region, fixed = TRUE)))), 0L)
 
+# **`grepl` reads a regular expression, and `contains` reads text as itself**
+# (2026-12-05). Every `grepl` was read as `contains`, so `grepl("^W", region)`
+# looked for the two characters `^W` and kept no rows without a word. Only a
+# pattern that means the same either way is read now; any other is refused by
+# the engine, naming the test it means.
+check("a grepl of plain text is read as contains",
+      format(wide |> keep(grepl("es", region))),
+      "wide\n  then keep where ([region] contains \"es\")")
+check_error("a grepl with an anchor is told the test it means",
+            collect(wide |> keep(grepl("^W", region))),
+            "the grammar's word for it is `starts`: `[region] starts \"W\"`")
+check_error("and ignore.case is not dropped",
+            collect(wide |> keep(grepl("w", region, ignore.case = TRUE))),
+            "`lower([region]) contains \"w\"`")
+check_error("a pattern with no test of its own is refused, not matched as text",
+            collect(wide |> keep(grepl("W.st", region))),
+            "the grammar reads no patterns")
+check_error("and so it is where columns are chosen",
+            collect(wide |> pick(where(grepl("^q", name)))),
+            "`name starts \"q\"`")
+check_error("dplyr's desc() in sort is told descending()",
+            wide |> sort(desc(region)),
+            "god writes `descending()` around it: sort(descending(region))")
+check_error("and so is a minus sign",
+            wide |> sort(-region),
+            "sort(descending(region))")
+
+# **What the book's reading left open, each told what it means** (2026-12-05,
+# later).
+limit <- 2
+check_error("rlang's !! is told bquote, not read as two nots",
+            wide |> keep(revenue > !!limit),
+            "write `.(limit)` in its place and build the pipeline with `bquote`")
+dated <- data.frame(on = as.Date(c("2026-01-10", "2026-01-20")), n = 1:2)
+day <- as.Date("2026-01-15")
+check("a day R holds is written as to_date",
+      format(eval(bquote(dated |> keep(on > .(day))))),
+      "dated\n  then keep where ([on] > to_date(\"2026-01-15\"))")
+check("and it answers",
+      collect(eval(bquote(dated |> keep(on > .(day)))))$n, 2L)
+stamp <- as.POSIXct("2026-01-15 10:00:00", tz = "UTC")
+check_error("a date with a time of day is refused, naming the day",
+            eval(bquote(dated |> keep(on > .(stamp)))),
+            "a date with a time of day, 2026-01-15 10:00:00, cannot be written into a sentence: the grammar writes a day, as to_date(\"2026-01-15\")")
+check("a function's argument keeps no parentheses of its operator's",
+      format(wide |> add(w = round_below(revenue / 7), s = when(revenue > 1, "big", otherwise = "small"))),
+      "wide\n  then add [w] as round_below([revenue] / 7), [s] as when([revenue] > 1, \"big\", otherwise \"small\")")
+check("but an operator beside another keeps its own",
+      format(wide |> add(w = round_below((revenue - q1) / (q2 - q1)))),
+      "wide\n  then add [w] as round_below(([revenue] - [q1]) / ([q2] - [q1]))")
+check_error("drop_duplicates with columns is the engine's to tell",
+            collect(wide |> drop_duplicates(region)),
+            "For the distinct values of region: `pick [region] then drop_duplicates`")
+check_error("a bare column in summarize is told add ... by",
+            collect(wide |> summarize(revenue, t = total(revenue), by = region)),
+            "the verb is `add`: `add [t] as total([revenue]) by [region]`")
+check_error("otherwise = missing is told NA",
+            collect(wide |> add(k = look_up(region, "W", "w", otherwise = missing))),
+            "R writes `NA`")
+check_error("a grouped first with no sort is told to sort",
+            collect(wide |> summarize(f = first(revenue), by = region)),
+            "nothing has said what order the rows are in, so there is no first")
+check_error("a text value holding a double quote is told so, plainly",
+            wide |> keep(region == 'a"b'),
+            "a text value cannot hold a double quote")
+check("a refusal carries the class god_error",
+      inherits(tryCatch(collect(wide |> keep(nope > 1)), error = identity), "god_error"), TRUE)
+check("and a verb's own refusal too",
+      inherits(tryCatch(wide |> keep(revenue > !!limit), error = identity), "god_error"), TRUE)
+check("magrittr's pipe names the table it was handed",
+      format(magrittr::`%>%`(wide, keep(region == "W"))),
+      "wide\n  then keep where ([region] is \"W\")")
+check_error("arithmetic on a pipeline is refused in god's words",
+            (wide |> keep(revenue > 1)) + 1,
+            "a pipeline is a sentence, not a column of values")
+
 # **R and Python differ here, and both are right.** `where()` has its own reader
 # in R, so a bare `name` anywhere else is an ordinary column reference, which is
 # what keeps a column actually called `name` reachable. Python has no such
@@ -1155,7 +1231,7 @@ check("and in an add, every row its group's",
       c(100, 45, 45))
 check_error("a column read from one row beside a group's answer is told to be wrapped",
             run("priced then summarize [x] as total([cost]) + [cost] by [region]", priced = priced),
-            "`total([cost])`, `average([cost])` or `first([cost])`")
+            "`total([cost])`, `average([cost])` or `largest([cost])`")
 
 # A table DuckDB cannot take leaves nothing behind it, and is named in god's
 # words: the tables before it stayed registered, and every later run naming
@@ -1322,7 +1398,7 @@ check("%% is remainder, with the divisor's sign as R's", moded$r, mods$n %% 3)
 check("%/% is the whole number below, as R's", moded$w, mods$n %/% 2)
 check("and a number before a column", c(moded$z, moded$v), c(10 %% mods$n, 10 %/% mods$n))
 check("%% and %/% are written as the grammar's words", god:::god_expr(quote(n %/% 2 + n %% 3)),
-      "(round_below(([n] / 2)) + remainder([n], 3))")
+      "(round_below([n] / 2) + remainder([n], 3))")
 check_error("as.POSIXct says what to_date drops", collect(words |> add(d = as.POSIXct(a))),
             "`to_date` keeps the day and drops the time of day")
 # A column given to `fill_missing` without its value (2026-12-05) was told the

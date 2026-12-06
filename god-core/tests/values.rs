@@ -598,7 +598,7 @@ fn previous_and_following_take_how_far_to_look() {
 fn how_far_has_to_be_a_written_number() {
     let conn = diary();
     let message = refusal(&conn, "diary", "diary then sort [on_] then add [v] as previous([x], [x])");
-    assert!(message.contains("cannot be worked out per row"), "{message}");
+    assert!(message.contains("cannot be computed per row"), "{message}");
 }
 
 /// Three mistakes, three sentences. **A negative is the interesting one**,
@@ -667,7 +667,7 @@ fn latest_fills_a_run_of_holes_where_previous_fills_one() {
         "gaps then sort [d] then add [v] as first_present([x], previous([x])) then pick [v]",
     );
     assert!(
-        message.contains("cannot stand inside `first_present(...)`"),
+        message.contains("has to be a column of its own before `first_present(...)` can use it"),
         "the old workaround is refused rather than half-answered: {message}"
     );
 }

@@ -149,23 +149,23 @@ shown once, because all seven produce the same table and the page refuses to
 build if any of them does not.
 
 god's three come first: the text form that `run` takes, then R, then Python.
-They are one sentence, and this page is where that is checked rather than
-claimed: all three execute and all three are compared against each other
-before any neighbor is looked at.
+They are one sentence, and this page checks that rather than claiming it. All
+three run, and all three are compared with each other before any neighbor is
+compared.
 
 That last part is the difference between this appendix and a comparison table.
 Nothing here is asserted. Every cell runs when the book is built, and the
 tables are compared value by value; a disagreement stops the build rather than
 reaching you. The code in each neighbor's column is written the way somebody
 fluent in it would write it, not generated. What you are reading is a fair
-comparison rather than god's own output wearing five costumes.
+comparison rather than god's own output printed five ways.
 
 This page is not a claim that god does everything these libraries do. It does
-not, on purpose, and [what this grammar does not do](e-coverage.qmd) is the
-list: regular expressions, arbitrary functions in a cell, and nine more, each
-with the exit named. What this page claims is narrower and more useful: the
-ordinary work, the operations that fill most days, can all be said in one
-small vocabulary that reads the same in two languages.
+not, on purpose. [What this grammar does not do](e-coverage.qmd) lists the
+gaps: regular expressions, arbitrary functions in a cell, and nine more, each
+with its exit. What this page claims is narrower and more useful. The ordinary
+operations of most working days can all be said in one small vocabulary, and
+it reads the same in two languages.
 
 The tables are the book's usual cast, described in
 [the preface](../index.qmd). `sales` is fifteen rows of orders.
@@ -385,7 +385,7 @@ above it, naming `student` and offering the phrasing that would have removed
 the doubt. That is the behavior, not a warning about it. It is written out
 above so that all three of god's spellings on this page are the same sentence.
 
-## Keep the rows matching a word
+## Keep the rows with a given word
 
 Which orders came from the West?
 
@@ -712,8 +712,8 @@ by_dt <- as.data.table(sales)[, .(typical = mean(revenue)), by = region]
 answer
 ```
 
-`by` is an argument in god rather than a step, so grouping cannot outlive the
-sentence that asked for it.
+`by` is an argument of one step in god, not a step of its own, so the grouping
+ends with that step.
 
 ## Sort and take the top few
 
@@ -792,14 +792,12 @@ answer
 Every library here spells *reverse the order* differently: `desc`,
 `ascending=False`, `descending=True`, a minus sign. god says `descending`.
 
-The second sort key is not decoration, and this page needed it to build.
-Two orders earned 150, so the fifth row of a top five is a tie, and which of
-them wins is whatever each library's sort happened to do. pandas sorts with an
-unstable algorithm by default, so it answered one way on one machine and the
-other way on another. The comparison here refused to build until the question
-was made a fair one. A top five over a column with repeats is not a settled
-answer, which is the law this grammar is built on. The repair is the same in
-all seven spellings: name a second key.
+The second sort key is needed. Two orders earned 150, so the fifth row of a
+top five is a tie, and without a second key each library picks one of them its
+own way. pandas sorts with an unstable algorithm by default, so it can pick
+differently on two machines. A top five over a column with repeats is not a
+settled answer in any of the seven spellings. The repair is the same in all
+seven spellings: name a second key.
 
 ## Take the rows at the far end
 
@@ -871,9 +869,9 @@ by_dt <- tail(as.data.table(sales)[order(-revenue)], 3)[, .(product, revenue)]
 answer
 ```
 
-This is the entry that produced a word. polars and pandas both call this end
-`tail`. Before `take_last`, god's only spelling was to sort the other way and
-take the first three, which returns the same rows backwards.
+All four neighbors call this end `tail`. Sorting the other way and taking the
+first three gives the same rows in reverse order, which is why god has
+`take_last`.
 
 ## Bring in a column from another table
 
@@ -947,10 +945,10 @@ answer
 ```
 
 god has one `join` and an `unmatched` word for whose rows survive, where the
-neighbors have a verb for each kind or an argument for it. Note which way the
-default falls: god keeps the rows it started with, so `Sprocket` survives with
-no maker rather than disappearing. Writing this entry with `inner_join` is
-what the page's own comparison caught, on the row count.
+neighbors have a verb for each kind or an argument for it. Note what the
+default does: god keeps the rows it started with, so `Sprocket` stays, with no
+maker, rather than disappearing. An `inner_join` here would drop that row, and
+the page's comparison would stop the build on the row count.
 
 ## Ask whether a row has a partner
 
@@ -1021,8 +1019,8 @@ answer
 ```
 
 `matching` is a question rather than a join, so it cannot multiply rows. A
-`merge` makes no such promise: when the other table repeats a key, the rows
-multiply.
+`join` or a pandas `merge` makes no such promise: when the other table repeats
+a key, the rows multiply.
 
 ## Turn columns into rows
 
@@ -1185,7 +1183,7 @@ polars needs `pl.lit` around every one of those words, because a bare string
 there is read as a column name. That is a mistake a printed example can carry
 without looking wrong, and it is why this page runs everything it shows.
 
-## Number the rows in order
+## Rank the rows
 
 Where does each order place, biggest first?
 
@@ -1547,9 +1545,9 @@ by_dt <- as.data.table(sales)[, .(product,
 answer
 ```
 
-god counts pieces from 1, and says which piece it wants in the call. The two
-R spellings need a `vapply` around a list, which is the shape this grammar is
-trying to spare you.
+god counts pieces from 1, and says which piece it wants in the call. The two R
+spellings need a `vapply` around a list, which is the shape this grammar is
+written to avoid.
 
 ## Put text back together
 
@@ -1872,8 +1870,9 @@ by_dt <- merge(as.data.table(sales), as.data.table(products),
 answer
 ```
 
-`drop_missing` names the column it is judging. A bare `dropna()` judges every
-column at once, which is a different question wearing the same name.
+Here `drop_missing` names the column it is judging, as `subset=` does in
+pandas. Without a column, both judge every column at once, which is a
+different question.
 
 ## Remove exact repeats
 
@@ -2042,6 +2041,6 @@ cat(sprintf(
   .checked))
 ```
 
-Whichever of the five you arrived with, the sentence you would write in god
-is the same sentence, in either language. It was checked against your own
-tool's answer before this page reached you.
+Whichever of those five libraries you arrived with, the sentence you would
+write in god is the same sentence, in either language. It was checked against
+your own tool's answer before this page reached you.

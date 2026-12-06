@@ -297,7 +297,7 @@ sales >> add(x = round_below(average(col.cost)), by = col.region) >> sort(col.re
 ---
 sales >> add(x = to_text(total(col.revenue)), y = first_present(largest(col.cost), 0) - col.cost) >> pick(col.region, col.x, col.y)
 ---
-sales >> summarize(x = round_below(average(col.cost)), y = first_present(largest(col.cost), 0), z = upper(first(col.product)), by = col.region)
+sales >> sort(col.ordered_on) >> summarize(x = round_below(average(col.cost)), y = first_present(largest(col.cost), 0), z = upper(first(col.product)), by = col.region)
 ---
 sales >> summarize(x = round_below(average(col.cost)), n = to_text(row_count()))
 ---

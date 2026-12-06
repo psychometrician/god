@@ -1,0 +1,536 @@
+---
+title: "Writing it in Python"
+---
+
+{{< include ../_setup.qmd >}}
+
+What belongs to Python rather than to the grammar? The verbs and the sentence
+they build are the grammar's. The code around them belongs to the **host
+language**, the language you type the sentence in, and here that language is
+Python. This chapter collects Python's part in one place. It covers the pipe,
+a column written `col.name`, and how Python's values, operators and functions
+reach the grammar. Then it covers the words Python evaluates before god sees
+them, and the names god shares with other packages. It ends with where a table
+comes from, refusals, the written sentence, and installing.
+
+The examples are in Python only, so this page has no tabs. Each one runs after
+`import pandas as pd` and `from god import *`, with the book's tables already
+loaded, and [The book's tables](../appendices/j-the-tables.qmd) lists them.
+[Writing it in R](r.qmd) follows the same order without this chapter's extra
+section, for a reader who moves between the two.
+
+## The pipe
+
+`>>` is the pipe in Python. Python cannot have R's `|>`, because Python's set
+of operators is fixed and `|>` is not in it. So god uses an operator Python
+already has, and only a few are free.
+
+The operator has to be one that the table on its left does not define.
+Otherwise the table's own operator runs, and the verb never does. `>>` and
+`<<` are the only two that pandas, polars and PySpark all leave undefined.
+They are one arrow in two directions, and `>>` points at the next step.
+
+god cannot use `|`, because pandas defines it. `sales | keep(...)` never
+reaches `keep`. pandas tries an elementwise *or*, with the verb as one more
+value, and the error that stops it says nothing about a pipe.
+
+A pipeline over several lines goes inside parentheses. Python ends a statement
+at the end of a line, unless a bracket is still open. Inside the parentheses,
+every line can begin with its `>>`, so each step starts a line of its own:
+
+```{python}
+(sales
+  >> keep(col.region == "West")
+  >> summarize(takings = total(col.revenue), by = col.product)
+  >> sort(descending(col.takings)))
+```
+
+Without the parentheses, Python reads `sales` as a whole statement and stops
+at the next line with a syntax error. A backslash at the end of each line also
+works, but this book uses parentheses.
+
+## Columns as `col.name`
+
+`col.revenue` names the column `revenue`. R hands a verb the expression you
+wrote before evaluating it, so a bare `revenue` can be looked up in the table.
+Python evaluates every argument first. A bare `revenue` there is a variable in
+your session, or a `NameError`, so a column is marked with `col.`.
+
+The same rule has a useful result. A bare name is always Python's, so a
+variable already holds its value when god sees it. A threshold that pandas
+computed goes into the sentence as one number:
+
+```{python}
+typical = sales["revenue"].median()
+print((sales >> keep(col.revenue > typical)).written())
+```
+
+`written()` shows the **text form**, which is the sentence in the grammar's
+own spelling: `then` starts each step, and each column is in square brackets.
+
+A name that is not a Python identifier is still a column. Write it in
+brackets, `col["order date"]`, and it is the same expression the dot would
+make. A name that is one of Python's keywords, such as `class`, goes in
+brackets too. The first column of the `orders` table is called `order date`:
+
+```{python}
+orders = god_table("orders")
+orders >> keep(col["order date"] > "2026-01-03")
+```
+
+A new name goes before `=`, as a keyword argument, and a keyword argument
+cannot hold a space or a comma. So a name with a space or a comma goes in a
+dictionary, and `**` passes it as a keyword argument. That is Python's own way
+of passing a name it cannot write bare, and `rename` and `summarize` take a
+new name the same way:
+
+```{python}
+print((orders >> add(**{"total, with tax": col.total * 1.2})).written())
+```
+
+Inside a name, a space needs nothing in the text form, as `[order date]`
+shows. A comma is different, and so is a space at either end, because inside
+brackets a comma separates two names. So the name is written in quotes inside
+the bracket, and god writes the quotes for you. A quoted name cannot hold a
+double quote, so a column whose name needs both is renamed in pandas before
+the pipeline.
+
+## How values are written
+
+Python's values keep their Python spelling, and the verbs write each one in
+the grammar's word. `True` and `False` become `yes` and `no`. `None` becomes
+`missing`, and so do the two values pandas uses for a hole, `NaN` and `pd.NA`.
+Text can be in single or double quotes, and the sentence always writes double
+quotes. Several values for `is_in` are a list, and the sentence writes them in
+braces:
+
+```{python}
+reviewed = (sales
+  >> keep(col.region.is_in({'West', 'East'}) & ~col.cost.is_missing())
+  >> add(large = col.revenue > 150, checked = False,
+         cost = when(col.cost > 100, None, otherwise = col.cost)))
+print(reviewed.written())
+```
+
+The values were written as a Python set here, and the sentence lists them
+sorted. Python's hashing can order a set differently from one run to the next,
+and one pipeline has to give the same sentence every time. Write a list when
+the order you typed should stay.
+
+A yes-or-no argument takes `True`, as in `take(2, ties = True)`, and the
+sentence writes the words `with ties`. Several columns in one argument are a
+list, as in `by = [col.region, col.product]`, where R writes `c()`.
+
+A `datetime.date` is written the way the grammar writes a day, as in
+`to_date("2026-01-01")`. A `datetime`, which holds a time of day too, is
+refused, because the grammar has no value for a time of day.
+[Dates](../chapters/dates.qmd) shows how a column of text becomes a column of
+dates.
+
+## Python's operators, in the grammar's words
+
+The grammar has one spelling for each idea, and Python's operators are not
+always that spelling. You still write Python, and the verbs write the grammar's
+word as they build the sentence. Each row below was handed to `add` when this
+page was built, and the right column is what god wrote for it:
+
+```{python}
+#| include: false
+def unwrap(text):
+    """The text without one pair of parentheses around all of it."""
+    depth = 0
+    for at, character in enumerate(text):
+        depth += (character == "(") - (character == ")")
+        if depth == 0 and at < len(text) - 1:
+            return text
+    return text[1:-1] if text.startswith("(") else text
+
+def as_written(spelling):
+    """What the verbs wrote for one spelling, handed to `add`."""
+    sentence = (sales >> add(x = eval(spelling))).written()
+    return unwrap(sentence.split("then add [x] as ", 1)[1])
+
+operators = [
+    'col.region == "West"', 'col.region != "West"',
+    '(col.quantity > 2) & (col.cost < 100)',
+    '(col.region == "West") | (col.cost < 100)', '~(col.quantity > 2)',
+    'col.region.is_in(["West", "East"])', '~col.region.is_in(["West", "East"])',
+    'col.cost.is_missing()', '~col.cost.is_missing()',
+    'col.quantity % 3', 'col.quantity // 3', 'col.quantity ** 2',
+    'True', 'False', 'None',
+]
+operators_written = [as_written(s) for s in operators]
+```
+
+```{r}
+#| echo: false
+as_code <- function(x) {
+  x <- gsub("&", "&amp;", x, fixed = TRUE)
+  x <- gsub("<", "&lt;", x, fixed = TRUE)
+  sprintf("<code>%s</code>", gsub(">", "&gt;", x, fixed = TRUE))
+}
+knitr::kable(
+  data.frame(python = as_code(unlist(py$operators)),
+             god = as_code(unlist(py$operators_written))),
+  format = "html", escape = FALSE, col.names = c("You write", "god writes")
+)
+```
+
+`<`, `>`, `<=`, `>=`, `+`, `-`, `*` and `/` keep their symbols, and `==` and
+`!=` become `is` and `is not`. `%`, `//` and `**` become words, and `%` and
+`//` give Python's own answers, signs included, as [Adding a
+column](../chapters/adding-a-column.qmd) shows. Asking whether a value is one
+of several, or whether it is missing, is a method on the column. Python's own
+`in` and `is` cannot ask either question, and [What Python decides before god
+sees it](#what-python-decides-before-god-sees-it) says why.
+
+Comparisons joined by `&` or `|` need parentheses, as in the table. Python's
+`&` binds more tightly than a comparison. So without them,
+`col.revenue > 150 & col.cost < 100` reads as
+`col.revenue > (150 & col.cost) < 100`. That is a chained comparison, which
+Python joins with its own `and`, and god refuses it:
+
+```{python}
+#| classes: refusal
+try:
+    sales >> keep(col.revenue > 150 & col.cost < 100)
+except GodError as refusal:
+    print(refusal)
+```
+
+The message names `&`, `|` and `~`. With each comparison in its own
+parentheses, the sentence is the one you meant:
+
+```{python}
+sales >> keep((col.revenue > 150) & (col.cost < 100))
+```
+
+## Python's functions, read or refused
+
+Python's functions fall into two groups. A few mean exactly what a word of the
+grammar means, and god reads them as that word. Python's own `abs` is one, and
+so are numpy's `np.sqrt` and `np.mod`:
+
+```{python}
+import numpy as np
+(sales
+  >> add(gap = abs(col.revenue - col.cost), root = np.sqrt(col.quantity),
+         left_over = np.mod(col.quantity, 3))
+  >> pick(col.product, col.gap, col.root, col.left_over)
+  >> take(3))
+```
+
+Most of the rest are refused, and the refusal names the grammar's word. It
+also writes your call with that word, using your columns and values. pandas'
+functions work on the values a table holds, and a column in a pipeline holds
+none until the pipeline runs. So `pd.to_datetime` is refused, and the message
+names `to_date`:
+
+```{python}
+#| classes: refusal
+try:
+    diary >> add(on = pd.to_datetime(col.on_))
+except GodError as refusal:
+    print(refusal)
+```
+
+pandas' methods on a column are refused in the same way. The table below was
+made the same way as the one above. What came back decided each row: read,
+with the word god wrote, or refused, with the word the refusal named. A call
+that reached neither would have stopped the build.
+
+```{python}
+#| include: false
+#| classes: refusal
+# Each call, and the grammar's word it has to reach: read as that word, or
+# refused with that word named. Anything else stops the page from building.
+# The class is the refusal guard's mark for a chunk that catches a refusal;
+# this one shows nothing.
+functions = [
+    ("abs(col.cost)", "absolute"), ("np.abs(col.cost)", "absolute"),
+    ("np.sqrt(col.quantity)", "square_root"), ("np.log(col.revenue)", "log"),
+    ("np.power(col.quantity, 2)", "power"), ("np.mod(col.quantity, 3)", "remainder"),
+    ("np.floor_divide(col.quantity, 3)", "round_below"),
+    ("round(col.revenue, 1)", "round_to"), ("np.round(col.revenue, 1)", "round_to"),
+    ("col.revenue.round(1)", "round_to"),
+    ("np.floor(col.revenue)", "round_below"), ("np.ceil(col.revenue)", "round_above"),
+    ("np.log10(col.revenue)", "log"),
+    ("sum(col.revenue)", "total"), ("col.revenue.sum()", "total"),
+    ("np.mean(col.revenue)", "average"), ("col.revenue.mean()", "average"),
+    ("max(col.revenue)", "largest"), ("min(col.revenue)", "smallest"),
+    ("col.revenue.std()", "standard_deviation"),
+    ("col.product.nunique()", "unique_count"),
+    ("len(col.product)", "characters"),
+    ("float(col.quantity)", "to_number"), ("pd.to_numeric(col.quantity)", "to_number"),
+    ("col.revenue.astype(str)", "to_text"), ("str(col.revenue)", "to_text"),
+    ("pd.to_datetime(col.date)", "to_date"), ("col.date.dt.year", "year"),
+    ("col.product.str.lower()", "lower"),
+    ("np.where(col.revenue > 150, 'large', 'small')", "when"),
+    ("col.cost.fillna(0)", "fill_missing"),
+    ("col.revenue.shift()", "previous"), ("col.revenue.cumsum()", "running_total"),
+]
+
+def reached(spelling, word):
+    try:
+        pipeline = sales >> add(x = eval(spelling))
+        collect(pipeline)
+    except GodError as refusal:
+        if f"`{word}" not in str(refusal):
+            raise AssertionError(f"{spelling} was refused without naming {word}")
+        return "refused, naming it"
+    if f"{word}(" not in pipeline.written():
+        raise AssertionError(f"{spelling} was read as something other than {word}")
+    return "read"
+
+function_spellings = [s for s, _ in functions]
+function_words = [w for _, w in functions]
+function_how = [reached(s, w) for s, w in functions]
+```
+
+```{r}
+#| echo: false
+found <- data.frame(python = unlist(py$function_spellings),
+                    god = unlist(py$function_words),
+                    how = unlist(py$function_how))
+rows <- unique(found[c("god", "how")])
+knitr::kable(
+  data.frame(
+    python = mapply(function(w, h) paste(as_code(found$python[found$god == w & found$how == h]),
+                                         collapse = ", "), rows$god, rows$how),
+    god = as_code(rows$god), how = rows$how
+  ),
+  format = "html", escape = FALSE, row.names = FALSE,
+  col.names = c("You write", "god's word", "What happens")
+)
+```
+
+`round` is refused, unlike `abs`, for a reason of its own. Python's `round`,
+numpy's and pandas' all round a half to the even number, and `round_to` rounds
+it away from zero, as [Numbers](../chapters/numbers.qmd) shows. `np.floor`,
+`np.ceil` and `np.log10` are refused too, and each names its word.
+`np.floor_divide` is read, because it is Python's `//` under another name.
+Reading one as the other would silently change the result for every half.
+
+Some pandas methods missing from the table are refused the same way, such as
+`.abs()`, which names `absolute`. The rest raise Python's own
+`AttributeError`, as on any object without that method. A function the grammar
+has no word for, such as `np.exp`, is refused with the list of every function
+the grammar has. For a step like that, [What it
+wrote](../chapters/what-it-wrote.qmd) shows another route: god writes the
+pipeline as pandas code, and you write that step in pandas.
+
+## What Python decides before god sees it
+
+Python evaluates some of its own words itself. `and`, `or`, `not` and `if`
+each ask a value for one plain `True` or `False`, and Python asks before god
+can see the word. A column expression has no such answer, because its answer
+is one per row. So god refuses the question and names the spelling that works.
+Without the refusal, Python would count every column expression as true, and
+each of these words would give a wrong answer and say nothing.
+
+That is why negation is `~` rather than `not`, and why conditions are joined
+with `&` and `|`. `in` and `not in` ask the same plain question. Both are
+refused, and the message names `.is_in([...])`, with `~` in front for `not
+in`:
+
+```{python}
+#| classes: refusal
+try:
+    sales >> keep(col.region in ["West", "East"])
+except GodError as refusal:
+    print(refusal)
+```
+
+`is None` is different, because Python answers `is` without asking the object
+at all. It answers `False`, once, for the whole column. god reads the code
+that made that `False`, finds the `is`, refuses it, and names `.is_missing()`,
+as [Missing values](../chapters/missing-values.qmd) shows. `is not None` is
+refused the same way, and the message names `~col.cost.is_missing()`.
+
+`if` has a second form, a value such as `"large" if col.revenue > 150 else
+"small"`. It asks the same plain question and is refused in the same way, and
+the message names the grammar's word for choosing a value by a condition,
+`when`, with your question and your two values. [One way or
+another](../chapters/one-way-or-another.qmd) teaches `when`.
+
+None of these is a rule of the grammar. Each one exists because Python
+evaluates an expression before god sees it, so god can answer only what Python
+asks.
+
+## Names god shares with other packages
+
+`import god` adds one name to your session, `god`, and you reach every word
+through it. It collides with nothing:
+
+```{python}
+import god
+sales >> god.keep(god.col.region == "West") >> god.take(2)
+```
+
+`from god import *` adds the vocabulary as bare names, with `col`, `collect`,
+`run`, `show_as`, `show_steps`, `god_sql`, `god_table`, `GodError` and `Expr`
+beside it. This book uses it. When two packages are both imported with `*` and
+share a name, the name belongs to the one imported second, and nothing warns
+you. So it is worth knowing which names god shares, and this was measured when
+the page was built:
+
+```{python}
+import builtins, gog, polars
+for package, names in [("builtins", dir(builtins)), ("polars", polars.__all__),
+                       ("gog", gog.__all__)]:
+    print(f"{package}:", sorted(set(god.__all__) & set(names)))
+```
+
+None of god's names is one of Python's builtins, so the star import hides none
+of Python's own names. polars shares several, but polars is usually imported
+as `import polars as pl`, which shares none.
+
+`col` and `median` are the names that matter. gog, this project's sibling for
+drawing plots, uses `col` for the same job and for the same reason. Import god
+with `*` and gog by its name, so gog's words are written `gog.col` and
+`gog.median`. [With gog](../chapters/with-gog.qmd) shows that arrangement, and
+why god is the one imported with `*`.
+
+## Where the table comes from
+
+A verb takes a pandas DataFrame you hold. `pd.read_csv` makes one, and
+`god_table` reads one of the book's tables by name. god reads a frame's
+columns and not its index. An index with a name holds data, so a frame with
+one is refused, and the message names `reset_index()`, which makes the index a
+column. An index without a name only numbers the rows, and god leaves it
+behind.
+
+A polars DataFrame works as well, wherever pyarrow is installed, because DuckDB
+reads a polars table through pyarrow. `collect` gives back a pandas DataFrame
+whichever went in:
+
+```{python}
+import polars as pl
+fast = pl.from_pandas(sales)
+type(fast), type(collect(fast >> take(2)))
+```
+
+A polars LazyFrame and a pyarrow Table are refused, and each refusal names the
+method that converts it: `.collect()` for the first, `.to_pandas()` for the
+second.
+
+A pipeline is not a table but a plan for one, and nothing runs until the
+answer is wanted. Printing a pipeline runs it, which is why a notebook shows a
+table where a pipeline ends a cell. Any other code gets the table with
+`collect`. [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd)
+explains the difference between a plan and a table.
+
+A pipeline over Spark DataFrames runs on Spark, and `collect` returns a Spark
+DataFrame. [Somewhere else](../chapters/somewhere-else.qmd) shows it, and why
+one pipeline cannot mix Spark tables with pandas ones.
+
+## Refusals and notes
+
+A refusal is a `GodError`, the one exception god raises to refuse a sentence.
+Catch it with `try` and `except GodError`, as every refusal on this page does.
+`except GodError` catches only refusals, so any other error still stops your
+program.
+
+A refusal arrives at one of two moments, and both come before anything runs.
+Python's own spellings are refused at the line that writes them, while the
+pipeline is being built. Every refusal so far on this page was one of those.
+The grammar's refusals, such as a column the table does not have, come when
+the pipeline is handed to the engine, at `collect` or when it is printed. This
+pipeline is built without an error and refused when it is asked for its
+answer:
+
+```{python}
+#| classes: refusal
+misspelled = sales >> keep(col.reveune > 100)
+try:
+    collect(misspelled)
+except GodError as refusal:
+    print(refusal)
+```
+
+The engine checked the whole sentence against the table's columns before it
+wrote any query. It found a column the table does not have, and suggested
+`revenue`, the closest name the table has.
+
+Before it has run, a pipeline also refuses the questions you would ask a
+table. `misspelled.revenue`, `len(misspelled)` and `misspelled["revenue"]`
+would ask the plan rather than the table, so each is refused, and the message
+names `collect`.
+
+In Jupyter, a refused cell shows `GodError:` and the message, with no
+traceback from inside god. [Where every refusal comes
+from](../chapters/every-refusal.qmd) shows which part of god refuses, and
+when.
+
+Not everything god says is a refusal. Where the grammar decided something you did not say, god tells you in a **note**, and the answer still arrives. A note is a Python warning of god's own kind, `GodNote`:
+
+```{python}
+#| warning: true
+collect(marks >> widen(name = col.question, value = col.mark))
+```
+
+Python writes a warning after the place it came from, which is `<string>:1`
+here because the book runs each example as a string. In your own script it
+names your file and line. A warning never stops a script. To make the decision
+yourself, add the `by` the note suggests. To hide notes, filter them as you
+would any other warning: `from god import GodNote`, then
+`warnings.simplefilter("ignore", GodNote)`. For one pipeline only, put the
+same line inside `with warnings.catch_warnings():`.
+
+## Seeing the sentence god wrote
+
+`written()`, used throughout this page, returns the text form of a pipeline.
+It returns a plain string, so `print` shows it with its line breaks. It does
+not check the sentence, so it also shows one the engine would refuse. That
+makes it a quick way to see what the verbs made of your Python. R calls the
+same thing `format`, but Python already uses that word, so Python's method is
+named for what it returns. The string is a sentence, and `run` runs it:
+
+```{python}
+answer = sales >> keep(col.region == "West") >> take(2)
+sentence = answer.written()
+print(sentence)
+run(sentence)
+```
+
+`show_as` gives the same pipeline as code for another tool, such as `"sql"` or
+`"pandas"`:
+
+```{python}
+show_as(answer, "pandas")
+```
+
+In Python, `show_as` returns the code rather than printing it, so a notebook
+does not show it twice. The string displays as code when it ends a cell. *What
+it wrote* shows every language god writes.
+
+## Installing god and checking the version
+
+god installs from PyPI:
+
+```bash
+pip install grammar-of-data
+```
+
+Each platform has its own **wheel**, a ready-built package with the engine
+inside, so nothing is compiled and no Rust is needed. The wheels cover macOS,
+Linux and 64-bit Windows, and god needs Python 3.10 or newer.
+
+The name you install and the name you import differ. `god` was taken on PyPI
+in 2016 by an unrelated package, so you install `grammar-of-data` and write
+`import god`. `god.__version__` says which god you have:
+
+```{python}
+god.__version__
+```
+
+`packageVersion("god")` gives the same number in R. The release process checks
+that the two numbers agree. To use an engine you built yourself, set the
+`GOD_CLI` environment variable to its path. If nothing is at that path, god
+refuses rather than using another engine.
+
+Everything on this page belongs to Python rather than to the grammar. `>>`,
+`col.`, `True` and `None`, `&` and `~`, numpy's functions and pandas' methods
+are Python's spellings. Each is read as the grammar's word or refused with that
+word named, and what reaches the engine is the text form. It is the same text
+that [Writing it in R](r.qmd) arrives at from R's spellings.

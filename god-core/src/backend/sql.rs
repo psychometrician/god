@@ -322,10 +322,10 @@ impl Backend for SparkSql {
     /// a clause the grammar already has rather than anything new.
     fn refuses(&self, plan: &Plan) -> Option<Diagnostic> {
         for step in &plan.steps {
-            if let Step::Widen { giving, span, .. } = step {
+            if let Step::Widen { name, giving, span, .. } = step {
                 if giving.is_empty() {
                     return Some(Diagnostic::illegal(
-                        "Spark has to be told which columns a `widen` makes, and this one takes them from the data. Say what it makes: `giving [q1, q2, q3]`",
+                        format!("Spark has to be told which columns a `widen` makes, and this one takes them from the data. {}", crate::check::say_giving(name)),
                         *span,
                     ));
                 }
@@ -860,7 +860,7 @@ impl Dialect {
                                 self.raise,
                                 // No em dash: this text is printed in the manual, so
                                 // it is the book's prose as much as the engine's.
-                                self.refusal("two rows want the same cell, and nothing here says which of them wins. Say what to do about that with `value average(...)` or `value first(...)`, or summarize before widening")
+                                self.refusal("two rows want the same cell, and nothing here says which of them wins. Say what to do about that with `value average(...)`, with `value first(...)` after a `sort`, or summarize before widening")
                             ));
                     }
 
@@ -952,11 +952,32 @@ impl Dialect {
                         );
                         let counted = rows_of(&chain);
                         nested = true;
-                        let on = if labelled.len() == 1 {
-                            labelled[0].clone()
+                        // **A number names its column whole, however the
+                        // host stored it** (2026-12-05), by `to_text`'s rule:
+                        // the pivot cast the value as stored, so `widen` on a
+                        // `[year]` named the columns `2002.0` from R, which
+                        // holds a year as a double, and `2002` from Python.
+                        let spelled: Vec<String> = pattern
+                            .named_parts()
+                            .iter()
+                            .zip(&labelled)
+                            .map(|(column, written)| {
+                                let read = Expr::Column(Name { text: column.to_string(), span: Span::new(0, 0) });
+                                if super::holds_number(&read) {
+                                    format!(
+                                        "(CASE WHEN {x} = floor({x}) AND abs({x}) < 1e15 THEN CAST(CAST({x} AS BIGINT) AS STRING) ELSE CAST({x} AS STRING) END)",
+                                        x = written
+                                    )
+                                } else {
+                                    written.clone()
+                                }
+                            })
+                            .collect();
+                        let on = if spelled.len() == 1 {
+                            spelled[0].clone()
                         } else {
                             let mut parts = Vec::new();
-                            for (i, column) in labelled.iter().enumerate() {
+                            for (i, column) in spelled.iter().enumerate() {
                                 if !pattern.literals[i].is_empty() {
                                     parts.push(self.text(&pattern.literals[i]));
                                 }

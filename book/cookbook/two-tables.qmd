@@ -221,11 +221,11 @@ the difference between `matching` and `join`. A row is kept once, even when
 it has several partners. So `matching` can remove rows but never repeats
 one.
 
-**One verb away.** The partner's columns as well: `join` with
-`unmatched = "none"` adds `maker`. Here it keeps the same rows, because
-`products` lists each product once. A join repeats a row when the other table
-repeats its key, and `matching` never does. The rows with *no* partner: put `not` in front of `matching`, which
-the next recipe does.
+**One verb away.** The partner's columns as well: `join` with `unmatched =
+"none"` adds `maker`. Here it keeps the same rows, because `products` lists
+each product once. A join would repeat a row if `products` listed a product
+twice. The rows with *no* partner: put `not` in front of `matching`, which the
+next recipe does.
 
 ## Which products were never sold? {#rows-without-a-partner}
 

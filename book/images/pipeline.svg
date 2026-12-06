@@ -4,7 +4,7 @@
   <desc id="pipeline-desc">Three spellings of one grammar, R with its pipe, Python with its
   pipe, and the plain text form, all build the same plan. One checker reads the whole plan
   before anything runs. From there the plan is either executed, on DuckDB or Spark, or printed
-  as SQL, Spark SQL, dplyr, pandas, polars or PySpark.</desc>
+  as SQL, Spark SQL, the text form, dplyr, pandas, polars or PySpark.</desc>
 
   <!-- The ground is the hex sticker's slate, so one file serves a light and a dark
        page alike. A tinted panel does not need a second copy of itself the way a
@@ -80,12 +80,14 @@
     <text x="930" y="92" text-anchor="middle" font-family="Helvetica,Arial,sans-serif"
           font-size="13" fill="#3c4650">DuckDB · Spark</text>
 
-    <rect x="828" y="134" width="204" height="76" rx="12" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
+    <rect x="828" y="134" width="204" height="90" rx="12" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
     <text x="930" y="159" text-anchor="middle" font-family="Menlo,Consolas,monospace"
           font-size="16" font-weight="700" fill="#12171c">PRINT</text>
     <text x="930" y="178" text-anchor="middle" font-family="Helvetica,Arial,sans-serif"
-          font-size="13" fill="#3c4650">SQL · Spark SQL · dplyr</text>
+          font-size="13" fill="#3c4650">SQL · Spark SQL · god</text>
     <text x="930" y="196" text-anchor="middle" font-family="Helvetica,Arial,sans-serif"
-          font-size="13" fill="#3c4650">pandas · polars · PySpark</text>
+          font-size="13" fill="#3c4650">dplyr · pandas</text>
+    <text x="930" y="214" text-anchor="middle" font-family="Helvetica,Arial,sans-serif"
+          font-size="13" fill="#3c4650">polars · PySpark</text>
   </g>
 </svg>

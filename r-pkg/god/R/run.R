@@ -39,7 +39,7 @@ run <- function(pipeline, ...) {
   if (missing(pipeline)) {
     given <- names(list(...))
     near <- given[nzchar(given) & utils::adist(given, "pipeline")[, 1] <= 2]
-    stop(
+    god_stop(
       "`run` takes the pipeline first, and was given none.",
       if (length(near)) sprintf(" `%s` was taken for a table. Did you mean `pipeline`?", near[[1L]]),
       call. = FALSE
@@ -104,19 +104,19 @@ god_check_pipeline <- function(pipeline, called, tables) {
   if (is.character(pipeline) && length(pipeline) && !anyNA(pipeline)) return(invisible(NULL))
   if (inherits(pipeline, "god_pipeline")) {
     if (called != "run") return(invisible(NULL))
-    stop("`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.",
+    god_stop("`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.",
          call. = FALSE)
   }
   table <- is.data.frame(pipeline)
   unnamed <- if (is.null(names(tables))) rep(TRUE, length(tables)) else !nzchar(names(tables))
   if (table && any(unnamed & vapply(tables, is.character, NA))) {
-    stop(sprintf(
+    god_stop(sprintf(
       "`pipeline` is the name of `%s`'s own argument, so a table passed under it is taken for the pipeline. Name the table something else, in the pipeline and in the call.",
       called
     ), call. = FALSE)
   }
   run <- called == "run"
-  stop(sprintf(
+  god_stop(sprintf(
     "`%s` takes the pipeline first, as text%s, and what came first is %s.",
     called, if (run) "" else " or built from the verbs",
     if (table) "a table" else if (run) "not text" else "neither"
@@ -204,7 +204,7 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
     # at the prompt. It is refused for what it is. Taken for a table, a vector
     # was called "the table `sales`" with "no columns".
     if (!is.null(found) && !is.data.frame(found)) {
-      stop(
+      god_stop(
         sprintf(
           "the pipeline reads a table called `%s`, and the `%s` nearest it is not a table.\n  Pass the table by name: %s(pipeline, %s = your_data)",
           source, source, called, source
@@ -223,7 +223,7 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
       # once every table is found, so without this the reader was told to pass
       # a table they had passed.
       unread <- setdiff(names(tables), sources)
-      stop(
+      god_stop(
         sprintf(
           "the pipeline reads a table called `%s`, and there is no such table here.%s%s\n  Pass it by name: %s(pipeline, %s = your_data)",
           source,
@@ -258,7 +258,7 @@ god_check_tables <- function(tables, own = character()) {
         sprintf(" Apart from %s, everything named here is a table the pipeline reads.",
                 paste0("`", own, "`", collapse = ", "))
       } else ""
-      stop(sprintf("`%s` is not a table.%s", name, besides), call. = FALSE)
+      god_stop(sprintf("`%s` is not a table.%s", name, besides), call. = FALSE)
     }
   }
   invisible(NULL)
@@ -311,11 +311,11 @@ use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
   # A connection, or nothing (round 14): a table was taken without a word,
   # and the next pipeline failed in DBI's words.
   if (!is.null(connection) && !inherits(connection, "DBIConnection")) {
-    stop(sprintf("`use_engine` takes a DBI connection, or NULL for the engine here, and this is %s",
+    god_stop(sprintf("`use_engine` takes a DBI connection, or NULL for the engine here, and this is %s",
                  god_handed(connection)), call. = FALSE)
   }
   if (!is.character(dialect) || !length(dialect) || !all(dialect %in% c("sql", "spark"))) {
-    stop(sprintf("`use_engine(dialect = )` takes \"sql\" or \"spark\", and this is %s", god_handed(dialect)),
+    god_stop(sprintf("`use_engine(dialect = )` takes \"sql\" or \"spark\", and this is %s", god_handed(dialect)),
          call. = FALSE)
   }
   dialect <- match.arg(dialect)
@@ -365,7 +365,7 @@ god_query <- function(text, tables, source, reads = names(tables)) {
       duckdb::duckdb_register(con, name, tables[[name]]),
       error = function(e) {
         try(duckdb::duckdb_unregister(con, name), silent = TRUE)
-        stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
+        god_stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
       }
     )
     registered <- c(registered, name)
@@ -378,7 +378,7 @@ god_query <- function(text, tables, source, reads = names(tables)) {
       DBI::dbGetQuery(con, sql),
       warning = function(w) if (god_rows_miscounted(w)) invokeRestart("muffleWarning")
     ),
-    error = function(e) stop(god_refusal_inside(conditionMessage(e)), call. = FALSE)
+    error = function(e) god_stop(god_refusal_inside(conditionMessage(e)), call. = FALSE)
   )
 }
 
@@ -528,7 +528,7 @@ show_as <- function(pipeline, as = "dplyr", ...) {
   # words from inside the package, `NA` among them, and two names were handed
   # to the engine as two arguments, so it wrote the second as a pipeline.
   if (!(is.character(as) && length(as) == 1L && !is.na(as))) {
-    stop(if (is.data.frame(as)) {
+    god_stop(if (is.data.frame(as)) {
       "`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as`, which is the language's own."
     } else {
       "`show_as` takes the language to write second, as one name in quotes such as `\"sql\"`, and what came second is not one."
@@ -615,7 +615,7 @@ format.god_steps <- function(x, as = "text", ...) {
   if (length(extra)) {
     named <- names(extra)
     named[!nzchar(named)] <- "(unnamed)"
-    stop(sprintf("`format` on a drawing takes `as` and nothing else, and was also given %s",
+    god_stop(sprintf("`format` on a drawing takes `as` and nothing else, and was also given %s",
                  paste0("`", named, "`", collapse = ", ")), call. = FALSE)
   }
   # The engine says which ways of drawing there are, and refuses the rest. A
@@ -669,11 +669,11 @@ god_sql <- function(pipeline, columns) {
   # columns was handed as one argument per value, and the engine read the
   # second as a pipeline and printed its whole usage.
   if (!is.character(pipeline) || length(pipeline) != 1L) {
-    stop(sprintf("`god_sql` takes the pipeline as one text, and this is %s", god_handed(pipeline)),
+    god_stop(sprintf("`god_sql` takes the pipeline as one text, and this is %s", god_handed(pipeline)),
          call. = FALSE)
   }
   if (!is.character(columns) || length(columns) != 1L) {
-    stop(sprintf("`god_sql` takes the columns as one text, as in \"region:text,revenue:number\", and this is %s",
+    god_stop(sprintf("`god_sql` takes the columns as one text, as in \"region:text,revenue:number\", and this is %s",
                  god_handed(columns)), call. = FALSE)
   }
   god_call(c("--columns", columns), pipeline)
@@ -751,7 +751,7 @@ god_call <- function(args, pipeline) {
       ""
     }
     if (!length(messages)) {
-      stop(sprintf("the engine at %s could not be started%s", binary, unset), call. = FALSE)
+      god_stop(sprintf("the engine at %s could not be started%s", binary, unset), call. = FALSE)
     }
     # **The shell's words are not the engine's** (round 15): a file that will
     # not run was passed on as `sh: <path>: Permission denied`. The shell
@@ -760,9 +760,9 @@ god_call <- function(args, pipeline) {
     # it.
     if (status %in% c(126L, 127L)) {
       reason <- sub(".*: ", "", messages[[length(messages)]])
-      stop(sprintf("the engine at %s could not be started: %s%s", binary, reason, unset), call. = FALSE)
+      god_stop(sprintf("the engine at %s could not be started: %s%s", binary, reason, unset), call. = FALSE)
     }
-    stop("\n", paste(messages, collapse = "\n"), call. = FALSE)
+    god_stop("\n", paste(messages, collapse = "\n"), call. = FALSE)
   }
   # An assumption is not a failure and never stops anything, but it is never
   # silent either.
@@ -802,13 +802,13 @@ god_binary <- function() {
     # bundled engine and was never told the variable did nothing; and a folder,
     # which exists, was started and failed in the shell's words.
     if (dir.exists(named)) {
-      stop(sprintf(
+      god_stop(sprintf(
         "GOD_CLI is set to `%s`, which is a folder, not the engine. Point it at the god-cli file inside, or unset it to use the engine this package carries",
         named
       ), call. = FALSE)
     }
     if (!file.exists(named)) {
-      stop(sprintf(
+      god_stop(sprintf(
         "GOD_CLI is set to `%s`, and no file is there. Point it at a god-cli, or unset it to use the engine this package carries",
         named
       ), call. = FALSE)
@@ -829,7 +829,7 @@ god_binary <- function() {
   on_path <- unname(Sys.which(god_exe()))
   if (nzchar(on_path)) return(on_path)
 
-  stop(
+  god_stop(
     "the god engine was not found. Build it with `cargo build --release`, or point GOD_CLI at it",
     call. = FALSE
   )
@@ -930,3 +930,43 @@ god_type <- function(column) {
   if (is.factor(column)) return("text")
   "unknown"
 }
+
+# **Every refusal is a condition of class `god_error`** (2026-12-05), as
+# Python's is a `GodError`. It was a plain `simpleError`, so a handler could
+# not tell a refusal from any other error by its class:
+# `tryCatch(collect(p), god_error = function(refusal) ...)` now can. Errors R
+# raises itself, such as a misspelled argument, keep R's own class.
+god_stop <- function(..., call. = FALSE, domain = NULL) {
+  given <- list(...)
+  if (length(given) == 1L && inherits(given[[1L]], "condition")) {
+    condition <- given[[1L]]
+    class(condition) <- unique(c(setdiff(class(condition), c("error", "condition")), "god_error", "error", "condition"))
+    stop(condition)
+  }
+  stop(structure(
+    class = c("god_error", "error", "condition"),
+    list(message = .makeMessage(..., domain = domain), call = NULL)
+  ))
+}
+
+# A pipeline is a sentence, so R's arithmetic has nothing to work on in one.
+#
+# **magrittr's `add` is R's `+`** (2026-12-05), and magrittr attached after
+# god puts it in front of god's `add`: `sales |> add(n = 1)` was told
+# "non-numeric argument to binary operator". Where the masking is what
+# happened, the refusal says so.
+#' @export
+Ops.god_pipeline <- function(e1, e2) {
+  masked <- identical(.Generic, "+") && "package:magrittr" %in% search() &&
+    match("package:magrittr", search()) < match("package:god", search(), nomatch = length(search()) + 1L)
+  if (masked) {
+    god_stop(
+      "`add` here is magrittr's, which is R's `+`: magrittr was attached after god, so its `add` stands in front of god's. Write god::add(...), or attach god after magrittr"
+    )
+  }
+  god_stop(sprintf(
+    "a pipeline is a sentence, not a column of values, so `%s` has nothing to work on. Inside a verb, `%s` works on the columns: add(margin = revenue - cost)",
+    .Generic, .Generic
+  ))
+}
+

@@ -290,7 +290,7 @@ sales |> add(x = round_below(average(cost)), by = region) |> sort(region, cost) 
 ---
 sales |> add(x = to_text(total(revenue)), y = first_present(largest(cost), 0) - cost) |> pick(region, x, y)
 ---
-sales |> summarize(x = round_below(average(cost)), y = first_present(largest(cost), 0), z = upper(first(product)), by = region)
+sales |> sort(ordered_on) |> summarize(x = round_below(average(cost)), y = first_present(largest(cost), 0), z = upper(first(product)), by = region)
 ---
 sales |> summarize(x = round_below(average(cost)), n = to_text(row_count()))
 ---

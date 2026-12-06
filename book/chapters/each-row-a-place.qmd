@@ -19,7 +19,7 @@ gives every row its place by some column. It is a value like any other, so it
 goes in `add`.
 
 The table below has a tie in it on purpose, because the tie is where ranking
-functions differ from each other and where most of the confusion lives:
+functions differ from each other and where most readers get confused:
 
 ```{r}
 #| echo: false
@@ -54,17 +54,17 @@ races >> add(place = rank(col.score)) >> sort(col.place)
 
 *`races then add [place] as rank([score]) then sort [place]`*
 
-Read the places down the column: 1, 2, 2, 4. The lowest score is first, the two
-20s *share* second place, and the next value takes fourth. Third place is not
-awarded, because two rows already stand ahead of the 50.
+Read the places down the column: 1, 2, 2, 4. The lowest score is first, the
+two 20s *share* second place, and the next value takes fourth. Third place is
+not awarded, because three rows already stand ahead of the 50.
 
 The `sort` at the end matters. Adding a column says nothing about what order
 the rows come back in, so a sentence that wants a particular order asks for it.
 
 That is how a race is scored, and it is what people mean when they say rank.
 The alternative is just as common in other tools: numbering the *distinct
-values* instead would give 1, 2, 2, 3 and award a third place to the runner
-who came fourth.
+values*. That gives 1, 2, 2, 3, and awards third place to the runner who came
+fourth.
 
 `descending` reverses it, and it is the same word `sort` takes, because a column
 in an ordering position is one idea wherever it appears.
@@ -138,7 +138,7 @@ from `rank` only where rows tie, and it shows on the same table.
 ```{r}
 run('
   races
-    then sort [score]
+    then sort [score], [name]
     then add [n] as row_number()
     then sort [n]
 ')
@@ -147,21 +147,22 @@ run('
 ### R
 
 ```{r}
-races |> sort(score) |> add(n = row_number()) |> sort(n)
+races |> sort(score, name) |> add(n = row_number()) |> sort(n)
 ```
 
 ### Python
 
 ```{python}
-races >> sort(col.score) >> add(n = row_number()) >> sort(col.n)
+races >> sort(col.score, col.name) >> add(n = row_number()) >> sort(col.n)
 ```
 
 :::
 
-`row_number()` takes no argument, so it can only mean the order the rows are
-already in, and a table has no order until a `sort` gives it one. Without one it
-is refused rather than answered, because two runs could disagree and both look
-right.
+The two 20s tie, so the sort names `[name]` as well; without it, the engine
+would choose which of them is 2. `row_number()` takes no argument, so it can
+only mean the order the rows are already in, and a table has no order until a
+`sort` gives it one. Without one it is refused rather than answered, because
+two runs could disagree and both look right.
 
 ::: {.panel-tabset}
 
@@ -189,9 +190,9 @@ so it never needs a `sort`. `row_number()` says nothing, so it needs one.
 
 ## Where a place can stand
 
-A place is worked out by looking at every row in the group, which means it cannot
-be the thing that decides which rows are in the group. Asking for the top two
-inside `keep` is refused, and the message names both ways to say it.
+A place is computed by looking at every row in the group, so it cannot also
+decide which rows are kept. Asking for the top two inside `keep` is refused,
+and the message names both ways to say it.
 
 ::: {.panel-tabset}
 
@@ -242,8 +243,8 @@ races >> add(place = rank(descending(col.score))) >> keep(col.place <= 2)
 
 :::
 
-If you only want the top rows and not the place itself, `take` says it in one
-step and leaves no extra column behind.
+If you only want the top row of each heat, and not the place itself, `take`
+says it in one step and leaves no extra column behind.
 
 ::: {.panel-tabset}
 
@@ -271,35 +272,34 @@ races >> sort(descending(col.score)) >> take(1, by = col.heat)
 
 :::
 
-That answer hides a choice. The two rows of heat x are level at 20, and
-`take 1` kept one of them; nothing in the sentence says which. When the cut
-falls inside a tie the engine picks, and [sorting and
-taking](sorting-and-taking.qmd) has the word for keeping both:
-`take 1 by [heat] with ties`.
+That answer hides a choice. The two rows of heat x tie at 20, and `take 1`
+kept one of them; nothing in the sentence says which. When the limit splits a
+tie, the engine picks, and [sorting and taking](sorting-and-taking.qmd) has
+the word for keeping both: `take 1 by [heat] with ties`.
 
-`summarize` also refuses a place, for the opposite reason: it returns one row per
-group, and a place is worked out for every row, so there is nowhere to put the
-answer. Ask for the value you actually want instead, with `largest`, `first` or
-`row_count`.
+`summarize` also refuses a place, for the opposite reason. It returns one row
+per group, but a place is computed for every row, so there is nowhere to put
+the answer. Ask for the value you actually want instead, with `largest`,
+`first` or `row_count`.
 
 ## Two words where dplyr has six
 
-dplyr offers `row_number`, `min_rank`, `dense_rank`, `percent_rank`, `cume_dist`
-and `ntile`. This grammar has two, and the other four are refused until somebody
-asks for one.
+dplyr offers `row_number`, `min_rank`, `dense_rank`, `percent_rank`,
+`cume_dist` and `ntile`. This grammar has two. The other four have no word
+here, so writing one is refused as an unknown function.
 
 The reason is that `rank` is already what a person means by the word. dplyr calls
 this one `min_rank`, which names how it is computed rather than what it is, and
 leaves the plain word `rank` free to mean something else. Here the plain word
 means the plain thing.
 
-The other four are real but specialized. `dense_rank` is the 1, 2, 2, 3 numbering
-described above; `percent_rank` and `cume_dist` are positions expressed as a
-fraction; `ntile` cuts the rows into buckets. Carrying four more words so that
-every reader has to learn which is which, in order to serve the cases that
-occasionally need one, is a poor trade. If you need one of them, `rank` plus
-arithmetic covers most of it, and `show_as` will print the query for you to
-finish by hand.
+The other four are real but specialized. `dense_rank` is the 1, 2, 2, 3
+numbering described above; `percent_rank` and `cume_dist` are positions
+expressed as a fraction; `ntile` cuts the rows into buckets. Four more words
+would make every reader learn which is which, to serve cases that need one
+only occasionally. The grammar does not spend its words that way. If you need
+one of them, `rank` plus arithmetic covers most of it, and `show_as` will
+print the query for you to finish by hand.
 
 `rank` and `row_number` are two of the grammar's seven windows. The next
 chapter, [the total so far](the-total-so-far.qmd), teaches the ones that walk

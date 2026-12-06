@@ -56,7 +56,7 @@ keep <- function(.data, condition) {
   for (name in god_tables_named(condition)) {
     found <- god_look_up(name, here)
     if (is.null(found)) {
-      stop(sprintf("`matching` names a table called `%s`, and there is no such table here", name), call. = FALSE)
+      god_stop(sprintf("`matching` names a table called `%s`, and there is no such table here", name), call. = FALSE)
     }
     pipeline <- god_use_table(pipeline, god_sentence_name(name), found)
   }
@@ -80,7 +80,7 @@ god_keep_condition <- function(e) {
     if (identical(word, "where_any") || identical(word, "where_every")) {
       parts <- god_match_arguments(word, as.list(e)[-1L])
       if (length(parts) != 2L) {
-        stop(
+        god_stop(
           sprintf(
             "`%s` takes a question about a column's name and then the question to ask of each one: %s(startsWith(name, \"q\"), value > 3)",
             word, word
@@ -112,14 +112,14 @@ god_across <- function(given, verb) {
     return(NULL)
   }
   if (length(given) > 1L) {
-    stop(
+    god_stop(
       sprintf("`%s` takes named columns, or one `where(...)` and nothing beside it", verb),
       call. = FALSE
     )
   }
   parts <- god_match_arguments("where", as.list(first)[-1L])
   if (length(parts) != 2L) {
-    stop(
+    god_stop(
       sprintf(
         "`%s(where(...))` has to say what to make of each column: where(startsWith(name, \"q\"), value * 2)",
         verb
@@ -140,11 +140,11 @@ god_across <- function(given, verb) {
 # gets the same treatment as a table named by a verb.
 god_use_table <- function(pipeline, name, other) {
   if (!is.data.frame(other)) {
-    stop(sprintf("`%s` is not a table", name), call. = FALSE)
+    god_stop(sprintf("`%s` is not a table", name), call. = FALSE)
   }
   tables <- .subset2(pipeline, "tables")
   if (!is.null(tables[[name]]) && !identical(tables[[name]], other)) {
-    stop(
+    god_stop(
       sprintf("this pipeline already reads a different table called `%s`", name),
       call. = FALSE
     )
@@ -212,21 +212,21 @@ pick <- function(.data, ...) {
   god_columns_only(chosen, "pick")
 
   if (!length(chosen)) {
-    stop("`pick` needs at least one column", call. = FALSE)
+    god_stop("`pick` needs at least one column", call. = FALSE)
   }
 
   # `where` chooses the columns by the shape of their name, so it stands alone.
   first <- chosen[[1L]]
   if (is.call(first) && identical(as.character(first[[1L]]), "where")) {
     if (length(chosen) > 1L) {
-      stop(
+      god_stop(
         "`where` chooses the columns on its own, so nothing goes beside it: pick(where(startsWith(name, \"q\")))",
         call. = FALSE
       )
     }
     inner <- as.list(first)[-1L]
     if (length(inner) != 1L) {
-      stop("`where` takes one question about a column's name", call. = FALSE)
+      god_stop("`where` takes one question about a column's name", call. = FALSE)
     }
     return(god_step(pipeline, sprintf("pick where %s", god_pick_condition(inner[[1L]]))))
   }
@@ -236,14 +236,14 @@ pick <- function(.data, ...) {
   inverted <- is.call(first) && identical(as.character(first[[1L]]), "all_but")
   if (inverted) {
     if (length(chosen) > 1L) {
-      stop(
+      god_stop(
         "write the columns inside `all_but()`, all of them: pick(all_but(cost, region))",
         call. = FALSE
       )
     }
     chosen <- as.list(first)[-1L]
     if (!length(chosen)) {
-      stop("`all_but` needs at least one column", call. = FALSE)
+      god_stop("`all_but` needs at least one column", call. = FALSE)
     }
   }
 
@@ -364,11 +364,11 @@ sort <- function(.data, ..., missing = "last") {
   ))
 
   if (!length(keys)) {
-    stop("`sort` needs at least one column to order by", call. = FALSE)
+    god_stop("`sort` needs at least one column to order by", call. = FALSE)
   }
   if (!identical(missing, "last") && !identical(missing, "first")) {
     # What it was handed, named (round 15), as Python's twin says it.
-    stop(
+    god_stop(
       sprintf("`sort(missing = )` takes \"last\" or \"first\", saying where the rows with no value go, and this is %s", god_handed(missing)),
       call. = FALSE
     )
@@ -378,9 +378,21 @@ sort <- function(.data, ..., missing = "last") {
     if (is.call(key) && identical(as.character(key[[1L]]), "descending")) {
       inner <- as.list(key)[-1L]
       if (length(inner) != 1L) {
-        stop("`descending` takes one column: sort(descending(revenue))", call. = FALSE)
+        god_stop("`descending` takes one column: sort(descending(revenue))", call. = FALSE)
       }
       return(sprintf("[%s] descending", god_name(inner[[1L]], "sort")))
+    }
+    # **dplyr's `desc(revenue)` and a minus sign in front of a column**
+    # (2026-12-05) were told only that they are not column names.
+    if (is.call(key) && length(key) == 2L && is.symbol(key[[2L]]) &&
+        as.character(key[[1L]]) %in% c("desc", "-")) {
+      said <- if (identical(as.character(key[[1L]]), "desc")) {
+        "`desc()` is dplyr's word for the other direction"
+      } else {
+        "a minus sign in front of a column does not turn the order round"
+      }
+      god_stop(sprintf("`sort` names a column, and %s. god writes `descending()` around it: sort(descending(%s))",
+                   said, as.character(key[[2L]])), call. = FALSE)
     }
     sprintf("[%s]", god_name(key, "sort"))
   }, character(1))
@@ -423,13 +435,13 @@ take <- function(.data, n, by, ties = FALSE) {
   pipeline <- god_head(.data, substitute(.data), "take")
   count <- n
   if (!is.numeric(count) || length(count) != 1L || is.na(count) || count != trunc(count)) {
-    stop(sprintf("`take` needs a whole number of rows: take(10), and this is %s", god_handed(count)), call. = FALSE)
+    god_stop(sprintf("`take` needs a whole number of rows: take(10), and this is %s", god_handed(count)), call. = FALSE)
   }
   # **`ties` is TRUE or FALSE** (round 15), as Python's is: `isTRUE` read a
   # table, a list or a number as FALSE and took the rows without ties and
   # without a word.
   if (!is.logical(ties) || length(ties) != 1L || is.na(ties)) {
-    stop(sprintf("`take(ties = )` takes TRUE or FALSE, and this is %s", god_handed(ties)), call. = FALSE)
+    god_stop(sprintf("`take(ties = )` takes TRUE or FALSE, and this is %s", god_handed(ties)), call. = FALSE)
   }
   grouping <- if (missing(by)) character() else god_names(substitute(by), "by")
   god_step(
@@ -467,13 +479,13 @@ take_last <- function(.data, n, by, ties = FALSE) {
   pipeline <- god_head(.data, substitute(.data), "take_last")
   count <- n
   if (!is.numeric(count) || length(count) != 1L || is.na(count) || count != trunc(count)) {
-    stop(sprintf("`take_last` needs a whole number of rows: take_last(10), and this is %s", god_handed(count)), call. = FALSE)
+    god_stop(sprintf("`take_last` needs a whole number of rows: take_last(10), and this is %s", god_handed(count)), call. = FALSE)
   }
   # **`ties` is TRUE or FALSE** (round 15), as Python's is: `isTRUE` read a
   # table, a list or a number as FALSE and took the rows without ties and
   # without a word.
   if (!is.logical(ties) || length(ties) != 1L || is.na(ties)) {
-    stop(sprintf("`take_last(ties = )` takes TRUE or FALSE, and this is %s", god_handed(ties)), call. = FALSE)
+    god_stop(sprintf("`take_last(ties = )` takes TRUE or FALSE, and this is %s", god_handed(ties)), call. = FALSE)
   }
   grouping <- if (missing(by)) character() else god_names(substitute(by), "by")
   god_step(
@@ -529,7 +541,7 @@ join <- function(.data, other, by, unmatched = "this") {
   name <- substitute(other)
   if (!is.symbol(name)) {
     # What it was handed, named (round 15), as Python's twin says it.
-    stop(
+    god_stop(
       sprintf("`join` needs the other table by name: join(products, by = id), and this is %s", god_handed(name)),
       call. = FALSE
     )
@@ -542,7 +554,7 @@ join <- function(.data, other, by, unmatched = "this") {
   # One text, or a table's first column was written into the sentence
   # (round 14).
   if (!is.character(unmatched) || length(unmatched) != 1L || is.na(unmatched)) {
-    stop(sprintf(
+    god_stop(sprintf(
       "`join(unmatched = )` takes \"this\", \"none\" or \"both\", saying whose unmatched rows survive, and this is %s",
       god_handed(unmatched)
     ), call. = FALSE)
@@ -590,7 +602,7 @@ add_rows <- function(.data, other) {
   pipeline <- god_head(.data, substitute(.data), "add_rows")
   name <- substitute(other)
   if (!is.symbol(name)) {
-    stop(sprintf("`add_rows` needs the other table by name: add_rows(more_sales), and this is %s", god_handed(name)), call. = FALSE)
+    god_stop(sprintf("`add_rows` needs the other table by name: add_rows(more_sales), and this is %s", god_handed(name)), call. = FALSE)
   }
   name <- god_sentence_name(as.character(name))
   pipeline <- god_use_table(pipeline, name, other)
@@ -635,7 +647,7 @@ add_combinations <- function(.data, ..., by) {
   chosen <- as.list(substitute(list(...)))[-1L]
   god_columns_only(chosen, "add_combinations", "by")
   if (!length(chosen)) {
-    stop(
+    god_stop(
       "`add_combinations` needs the columns whose combinations to make: add_combinations(region, product)",
       call. = FALSE
     )
@@ -670,8 +682,17 @@ add_combinations <- function(.data, ..., by) {
 #' #> 1   East  Gadget
 #' #> 2   West  Widget
 #' @export
-drop_duplicates <- function(.data) {
-  god_step(god_head(.data, substitute(.data), "drop_duplicates"), "drop_duplicates")
+drop_duplicates <- function(.data, ...) {
+  pipeline <- god_head(.data, substitute(.data), "drop_duplicates")
+  # **Columns here are the engine's to refuse** (2026-12-05): R said "unused
+  # argument". Naming some means two things, and the engine's message says
+  # both, with the reader's columns.
+  chosen <- as.list(substitute(list(...)))[-1L]
+  if (length(chosen)) {
+    return(god_step(pipeline, sprintf("drop_duplicates [%s]",
+                                      paste(vapply(chosen, function(e) god_piece(paste(deparse(e), collapse = "")), character(1)), collapse = ", "))))
+  }
+  god_step(pipeline, "drop_duplicates")
 }
 
 #' Rename a column
@@ -698,7 +719,7 @@ rename <- function(.data, ...) {
   pairs <- as.list(substitute(list(...)))[-1L]
   names <- names(pairs)
   if (!length(pairs) || is.null(names) || any(!nzchar(names))) {
-    stop("`rename` takes `new = old` pairs: rename(margin = profit)", call. = FALSE)
+    god_stop("`rename` takes `new = old` pairs: rename(margin = profit)", call. = FALSE)
   }
   written <- vapply(seq_along(pairs), function(i) {
     sprintf("[%s] as [%s]", god_piece(names[[i]]), god_name(pairs[[i]], "rename"))
@@ -790,7 +811,7 @@ lengthen <- function(.data, ..., name, value) {
   god_columns_only(chosen, "lengthen", c("name", "value"))
 
   if (!length(chosen)) {
-    stop(
+    god_stop(
       "`lengthen` needs the columns that become rows: lengthen(q1, q2, q3). `all_but(id)` names the ones to leave instead",
       call. = FALSE
     )
@@ -801,28 +822,28 @@ lengthen <- function(.data, ..., name, value) {
   first <- chosen[[1L]]
   if (is.call(first) && identical(as.character(first[[1L]]), "where")) {
     if (length(chosen) > 1L) {
-      stop(
+      god_stop(
         "`where` chooses the columns on its own, so nothing goes beside it: lengthen(where(startsWith(name, \"q\")))",
         call. = FALSE
       )
     }
     inner <- as.list(first)[-1L]
     if (length(inner) != 1L) {
-      stop("`where` takes one question about a column's name", call. = FALSE)
+      god_stop("`where` takes one question about a column's name", call. = FALSE)
     }
     selector <- sprintf("where %s", god_pick_condition(inner[[1L]]))
   } else {
     inverted <- is.call(first) && identical(as.character(first[[1L]]), "all_but")
     if (inverted) {
       if (length(chosen) > 1L) {
-        stop(
+        god_stop(
           "write the columns inside `all_but()`, all of them: lengthen(all_but(id, region))",
           call. = FALSE
         )
       }
       chosen <- as.list(first)[-1L]
       if (!length(chosen)) {
-        stop("`all_but` needs at least one column", call. = FALSE)
+        god_stop("`all_but` needs at least one column", call. = FALSE)
       }
     }
     names <- vapply(chosen, god_name, character(1), where = "lengthen")
@@ -964,8 +985,24 @@ god_columns_only <- function(chosen, verb, takes = character(), hints = list()) 
   } else {
     " Its columns go in unnamed."
   }
-  stop(sprintf("`%s` takes no argument called `%s`.%s%s", verb, wrong, own, suggestion),
+  god_stop(sprintf("`%s` takes no argument called `%s`.%s%s", verb, wrong, own, suggestion),
        call. = FALSE)
+}
+
+god_piped_name <- function() {
+  pipes <- c("%>%", "%T>%", "%<>%", "%!>%")
+  piped <- function(head) {
+    if (is.call(head) && identical(head[[1L]], as.name("::"))) head <- head[[3L]]
+    is.symbol(head) && as.character(head) %in% pipes
+  }
+  for (call in rev(sys.calls())) {
+    if (is.call(call) && piped(call[[1L]])) {
+      left <- call[[2L]]
+      while (is.call(left) && piped(left[[1L]])) left <- left[[2L]]
+      return(left)
+    }
+  }
+  quote(.)
 }
 
 god_head <- function(data, expr, verb) {
@@ -977,6 +1014,10 @@ god_head <- function(data, expr, verb) {
     god_not_a_table(data, expr, verb)
   }
 
+  # **magrittr's `%>%` hands the table as `.`** (2026-12-05), which named
+  # the sentence's table `_`. The name the reader wrote is on the left of the
+  # pipe, the innermost one of a chain.
+  if (identical(expr, quote(.))) expr <- god_piped_name()
   name <- if (is.symbol(expr)) god_sentence_name(as.character(expr)) else "table"
   tables <- list(data)
   names(tables) <- name
@@ -1017,7 +1058,7 @@ god_not_a_table <- function(data, expr, verb) {
     } else {
       sprintf("call `%s()` with it", shadowed)
     }
-    stop(
+    god_stop(
       sprintf(
         "god's `%s` orders the rows of a table, and %s is not a table.\n  For R's own, %s.",
         verb, written, own
@@ -1026,7 +1067,7 @@ god_not_a_table <- function(data, expr, verb) {
     )
   }
 
-  stop(
+  god_stop(
     sprintf("`%s` works on a table, and %s is not one", verb, written),
     call. = FALSE
   )
@@ -1070,7 +1111,7 @@ god_pattern <- function(e) {
 
 god_assignments <- function(values, verb) {
   if (!length(values)) {
-    stop(sprintf("`%s` needs at least one column", verb), call. = FALSE)
+    god_stop(sprintf("`%s` needs at least one column", verb), call. = FALSE)
   }
 
   names <- names(values)
@@ -1089,7 +1130,7 @@ god_assignments <- function(values, verb) {
         "column"
       }
       if (!identical(make.names(column), column)) column <- sprintf("`%s`", column)
-      stop(
+      god_stop(
         sprintf(
           "`fill_missing` takes each column with the value to put in its holes: `fill_missing(%s = 0)`",
           column
@@ -1097,7 +1138,25 @@ god_assignments <- function(values, verb) {
         call. = FALSE
       )
     }
-    stop(
+    # **A column kept as it is in a `summarize` is the engine's to tell**
+    # (2026-12-05): `summarize(revenue, t = total(revenue), by = region)` is
+    # most often a reader who wants every row with its group's total, and the
+    # engine's message names `add ... by` with the reader's columns.
+    bare <- if (is.null(names)) rep(TRUE, length(values)) else !nzchar(names)
+    if (identical(verb, "summarize") && all(vapply(values[bare], is.symbol, logical(1)))) {
+      return(paste(
+        vapply(
+          seq_along(values),
+          function(i) {
+            if (bare[[i]]) god_column(as.character(values[[i]]))
+            else sprintf("[%s] as %s", god_piece(names[[i]]), god_expr(values[[i]]))
+          },
+          character(1)
+        ),
+        collapse = ", "
+      ))
+    }
+    god_stop(
       sprintf(
         "`%s` names the column it makes: %s(margin = revenue - cost)",
         verb, verb
@@ -1156,7 +1215,7 @@ collect <- function(pipeline) {
   if (!inherits(pipeline, "god_pipeline")) {
     # **What it was handed, named** (round 15): a whole table is the usual
     # one, meant as the pipeline that starts from it.
-    stop(sprintf("`collect` runs a god pipeline, and this is %s", god_handed(pipeline)), call. = FALSE)
+    god_stop(sprintf("`collect` runs a god pipeline, and this is %s", god_handed(pipeline)), call. = FALSE)
   }
   god_query(god_written(pipeline),
             .subset2(pipeline, "tables"), .subset2(pipeline, "source"))
@@ -1200,7 +1259,7 @@ format.god_pipeline <- function(x, ...) {
 # so. The package reads its own fields with `.subset2`, which does not
 # dispatch here, so the door is locked from the outside only.
 god_not_yet_a_table <- function(asked, repair) {
-  stop(
+  god_stop(
     sprintf(
       "a pipeline is a plan for a table, and %s. Nothing has run yet: %s",
       asked, repair

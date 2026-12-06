@@ -58,16 +58,18 @@ sales |>
 
 Fifteen orders become twelve rows, one per month. The year goes in the `by`
 beside the month. This table covers November 2025 to October 2026, so each
-month belongs to one year only. A longer table would merge every January into one row
-if the year were left out. The `sort` at the end is needed because
-`summarize` does not set the order of its rows. January 2026 has the most
+month belongs to one year only. A longer table would merge every January into
+one row if the year were left out. `summarize` already returns its groups in
+the order of its `by`, year then month. The `sort` at the end states that
+order in the sentence, where a reader can see it. January 2026 has the most
 revenue: two orders with a total of 500.
 
-**One verb away.** A year at a time: take `month` out of the `by`, and two
-rows come back. The day of the week instead of the month: `weekday([d])` in
-place of `month([d])`, which counts Monday as 1. The number of orders beside
-the revenue: add `row_count()` to the `summarize`. Each region's months: add
-`region` to the `by`.
+**One verb away.** A year at a time: take `month` out of the `by` and out of
+the `sort`, and two rows come back. The day of the week instead of the month:
+`[weekday] as weekday([d])` in place of `[month] as month([d])`, with
+`weekday` for `month` in the `by` and the `sort`. Monday counts as 1. The
+number of orders beside the revenue: add `row_count()` to the `summarize`.
+Each region's months: add `region` to the `by`.
 
 ## What is the total so far? {#total-so-far}
 
@@ -178,9 +180,9 @@ one row ahead rather than behind: `following`.
 
 ## What is the average of recent orders? {#average-of-the-last-few}
 
-A moving average is the average of the last few rows. It makes sharp rises
-and falls easier to read. `rolling` takes an aggregate and a number of rows,
-called the window. It gives a value on every row.
+A moving average is the average of the last few rows. It makes sharp rises and
+falls easier to read. `rolling` takes an aggregate and a number of rows,
+called the window. It keeps every row and adds one value beside each.
 
 ::: {.panel-tabset}
 

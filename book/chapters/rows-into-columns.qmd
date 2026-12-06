@@ -18,8 +18,8 @@ twice = god_table("twice")
 
 How do you get the wide table back, one row per student again? `widen` is the
 inverse, and it reads the same two words the other way. `name` points at the
-column holding column names in both verbs. Here it is being read rather than
-made, and the verb is what says which.
+column holding column names in both verbs. `lengthen` makes that column, and
+`widen` reads it.
 
 The table is `marks`, two students and two questions in the tall shape the
 last chapter made:
@@ -125,9 +125,9 @@ try:
     collect(twice
       >> widen(name = col.question, value = col.mark, by = col.student))
 except GodError as refusal:
-    # This refusal is raised by the engine as the query runs, and the
-    # binding hands it over as a `GodError` like every other one. The words
-    # are the grammar's, wrapped in the engine's report.
+        # This refusal is raised by the engine as the query runs, and the
+    # binding hands it over as a `GodError` like every other one, in the
+    # grammar's own words.
     print(refusal)
 ```
 
@@ -165,9 +165,9 @@ twice |> widen(name = question, value = average(mark), by = student)
 
 *`twice then widen name [question], value average([mark]) by [student]`*
 
-Any aggregate can stand there, with everything it is given. To keep both marks
-rather than one number worked out from them, make them text and join them, with
-the words you want between:
+Any aggregation can go there, with its usual arguments. To keep both marks
+rather than one number computed from them, turn them into text with `to_text`
+and join them with `join_rows`, which puts the text you choose between them:
 
 ::: {.panel-tabset}
 
@@ -224,10 +224,10 @@ show_steps(marks >> widen(name = col.question, value = col.mark, by = col.studen
 :::
 
 `question` and `mark` leave, `student` stays, and the drawing says nothing at
-all about what arrives. That silence is honest rather than a gap: the new column
-names are values sitting in the `question` column, and nothing has read a row
-yet. It is also why this is the last step here, and what the next section is
-about.
+all about what arrives. This is correct, not a gap in the drawing: the new
+column names are values sitting in the `question` column, and nothing has read
+a row yet. That is also why `widen` comes last here, and the next section
+explains it.
 
 ## Saying what it makes
 
@@ -235,8 +235,8 @@ The columns `widen` produces come from the data, which nothing can know before
 the query runs. Every other step in the grammar is checked against columns that
 are known in advance, and this one cannot be.
 
-So a `widen` that says nothing about what it makes is allowed to be the answer,
-and is not allowed to be the middle of one:
+So a `widen` that says nothing about what it makes is allowed as the last
+step, and refused when another step follows it:
 
 ::: {.panel-tabset}
 
@@ -344,12 +344,13 @@ and a sparse table widens with no surprise in it.
 ## When a row has no name
 
 A column is named by a value, and a missing value names nothing. A row whose
-name is missing has nowhere to go. Dropping it would change the answer
-without a word, so the grammar refuses it, the way it refuses a value that
-`giving` does not list. This refusal also arrives when the query runs.
+name is missing has nowhere to go. Dropping it would silently change the
+answer, so the grammar refuses it, the way it refuses a value that `giving`
+does not list. This refusal also arrives when the query runs.
 
-`products` lists no maker for Sprocket, so after the join the Sprocket sales
-have no maker to go under:
+`join` adds another table's columns to each row, and [Another
+table](another-table.qmd) teaches it. `products` has no row for Sprocket, so
+after the join the Sprocket sales have no maker to go under:
 
 ::: {.panel-tabset}
 
@@ -379,9 +380,9 @@ except GodError as refusal:
 
 :::
 
-Nothing in the table says whether those sales belong to no maker or to one
-the table forgot. So the answer is a step you write. Fill the hole, and list
-what fills it in `giving`:
+Nothing in the table says whether those sales have no maker or a maker that
+`products` does not list. So the answer is a step you write. Fill the hole
+with `fill_missing`, and list what fills it in `giving`:
 
 ::: {.panel-tabset}
 
@@ -420,5 +421,9 @@ sales |>
 
 *`sales then join products by [product] then fill_missing [maker] as "unlisted" then widen name [maker], value total([revenue]) by [region] giving [Acme, Globex, Initech, unlisted]`*
 
-If the answer should leave those sales out, drop them first with
-`drop_missing [maker]`. Either way the sentence says what happens to them.
+If the answer should leave those sales out, drop them first with `drop_missing
+[maker]`. Either way the sentence says what happens to them. The North sold no
+Sprocket, so its `unlisted` cell is empty, and `missing 0` before `giving`
+fills it, as the section above shows. [The rows that are not
+there](rows-that-are-not-there.qmd) closes this part with the rows a table
+never held.

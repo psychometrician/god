@@ -1023,8 +1023,9 @@ sales                                   region:text  product:text  revenue:numbe
 └ pick [region, x, y]                   region  x  y
                                         -product  -revenue  -cost  -ordered_on
 ---
-sales then summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
+sales then sort [ordered_on] then summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
 └ summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
                                         region  +x:number  +y:number  +z:text
                                         -product  -revenue  -cost  -ordered_on

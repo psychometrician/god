@@ -23,9 +23,10 @@ import inspect
 import keyword
 import numbers
 import os
+import re
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
-from .columns import _refuse_python_is
+from .columns import _argument, _bare, _refuse_python_compared, _refuse_python_is
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -147,7 +148,45 @@ class Pipeline:
         rather than anything the table says, and R's side of the same example
         does not show them either.
         """
-        return collect(self).to_html(index=False, border=0, classes="table")
+        return _as_html(collect(self))
+
+    def _ipython_display_(self):
+        """The table, shown in a notebook from one run.
+
+        **A notebook asks an object for each of its views in turn**, the text
+        and the HTML, and each of `__repr__` and `_repr_html_` runs the query
+        on its own. So a note was said twice under one table and a refusal
+        was shown twice (2026-12-05). IPython asks this first and asks nothing
+        else of an object that has it, so the query runs once and both views
+        are made from its one answer. Quarto's Python never asks for this and
+        still reaches `_repr_html_`.
+        """
+        from IPython.display import display
+
+        from .run import _query
+
+        try:
+            frame = _query(self.written(), self.tables, self.source)
+        except GodError:
+            from IPython import get_ipython
+
+            shell = get_ipython()
+            if shell is None:
+                raise
+            # Shown as IPython shows any refusal raised while it displays a
+            # value, and then nothing else is asked of this pipeline.
+            shell.showtraceback()
+            return
+        if not hasattr(frame, "to_html"):
+            # A Spark table shows itself.
+            display(frame)
+            return
+        display({"text/plain": repr(frame), "text/html": _as_html(frame)}, raw=True)
+
+
+def _as_html(frame) -> str:
+    """A pandas table as a notebook shows it, without pandas' row numbers."""
+    return frame.to_html(index=False, border=0, classes="table")
 
 
 class _NotYetATable(GodError, AttributeError):
@@ -193,6 +232,9 @@ class _Verb:
         out = pipeline._then(self._write())
         if self._brings is not None:
             name, frame = self._brings
+            from .run import _refuse_index
+
+            _refuse_index(name, frame)
             existing = out.origins.get(name)
             if existing is not None and existing is not frame:
                 raise GodError(
@@ -240,7 +282,13 @@ def _open(table, verb: str) -> Pipeline:
             f"`{verb}` works on a table, and this is {type(table).__name__}"
         )
 
-    name = _name_in_caller(table)
+    named = _name_in_caller(table, None)
+    # A pandas index holding data is refused here, at the reader's own line,
+    # rather than where the engine would never have seen it.
+    from .run import _refuse_index
+
+    _refuse_index(named, table)
+    name = named or "table"
     return Pipeline(name, {name: _as_built(table)}, origins={name: table})
 
 
@@ -272,7 +320,7 @@ def _as_built(frame):
     return frame.copy(deep=not on_write)
 
 
-def _name_in_caller(table) -> str:
+def _name_in_caller(table, unnamed="table"):
     frame = inspect.currentframe()
     try:
         # Walk out of this module before looking, rather than counting frames.
@@ -288,13 +336,13 @@ def _name_in_caller(table) -> str:
         while caller is not None and os.path.dirname(caller.f_code.co_filename) == here:
             caller = caller.f_back
         if caller is None:
-            return "table"
+            return unnamed
 
         for scope in (caller.f_locals, caller.f_globals):
             for name, value in scope.items():
                 if value is table and not name.startswith("_"):
                     return name
-        return "table"
+        return unnamed
     finally:
         del frame
 
@@ -324,6 +372,7 @@ def keep(condition):
     # One Python's `is` made of a column is not (round 20's finding 7).
     if isinstance(condition, bool):
         _refuse_python_is(condition, "keep")
+        _refuse_python_compared(condition, "keep")
         return _Verb("keep", lambda: f"keep where {_value(condition)}")
     if not isinstance(condition, Expr):
         raise GodError(
@@ -392,7 +441,7 @@ def add(*across, by=None, **values):
     """Add or replace a column.
 
     A column made in one step is not there yet for the rest of that same step;
-    every value is worked out from the table as it arrives. Use two steps.
+    every value is computed from the table as it arrives. Use two steps.
 
     One value can be applied to every column whose name matches, which is
     dplyr's `across`::
@@ -506,8 +555,19 @@ def sort(*keys, missing="last"):
     for key in keys:
         if isinstance(key, _Descending):
             written.append(f"[{key.name}] descending")
-        else:
-            written.append(f"[{name_of(key, 'sort')}]")
+            continue
+        # **A minus sign in front of a column**, pandas' and data.table's way
+        # round (2026-12-05), was told it is a computed value to make a
+        # column first, which sorts the right way only for numbers.
+        if isinstance(key, Expr) and key._column is None:
+            minus = re.fullmatch(r"-\[([^\[\]]*)\]", key._text)
+            if minus is not None:
+                spelled = Expr("", column=minus.group(1))._spelled("the column")[0]
+                raise GodError(
+                    "`sort` names a column, and a minus sign in front of it does not turn the order "
+                    f"round. `descending()` around the column does: `sort(descending({spelled}))`"
+                )
+        written.append(f"[{name_of(key, 'sort')}]")
     line = ", ".join(written)
     # Only the clause that was asked for is written. `missing="last"` is what a
     # bare sort already means, so spelling it would put a word into the sentence
@@ -782,12 +842,20 @@ def add_combinations(*names, by=None):
             "`add_combinations` needs the columns whose combinations to make: "
             "add_combinations(col.region, col.product)"
         )
+    # **A table here is told `add_rows`, as the text form's is** (2026-12-05):
+    # a reader handing it one usually meant to stack the two.
+    if any(data_named(n) is not None for n in names):
+        raise GodError(
+            "`add_combinations` works on this table's own values, so it takes columns rather than "
+            "a table: add_combinations(col.region, col.product). To put the rows of another table "
+            "underneath this one's, the verb is `add_rows`"
+        )
     listed = ", ".join(name_of(n, "add_combinations") for n in names)
     grouping = _grouping(by)
     return _Verb("add_combinations", lambda: f"add_combinations [{listed}]{grouping}")
 
 
-def drop_duplicates():
+def drop_duplicates(*columns):
     """Drop rows that are identical across every column.
 
     The answer comes back in a settled order, because dropping duplicates says
@@ -804,7 +872,15 @@ def drop_duplicates():
     0   East  Gadget
     1   West  Widget
     """
-    return _Verb("drop_duplicates", lambda: "drop_duplicates")
+    # **Columns named here are written into the sentence** (2026-12-05), so
+    # the grammar refuses them in its own words: naming columns could mean
+    # the distinct values of those columns or one whole row for each, and the
+    # grammar says which sentence asks for which. `drop_duplicates(col.region)`
+    # was Python's own `TypeError` about positional arguments.
+    if not columns:
+        return _Verb("drop_duplicates", lambda: "drop_duplicates")
+    listed = ", ".join(name_of(c, "drop_duplicates") for c in columns)
+    return _Verb("drop_duplicates", lambda: f"drop_duplicates [{listed}]")
 
 
 def rename(**pairs):
@@ -1163,8 +1239,9 @@ def upper(column):
 
 
 def _written(value, where: str) -> str:
-    """One argument, whether it is a column or an ordinary value."""
-    return value._text if isinstance(value, Expr) else _value(value)
+    """One argument, whether it is a column or an ordinary value, without the
+    pair of parentheses an operator put around it (`_argument`)."""
+    return _argument(value)
 
 
 # -- converting ---------------------------------------------------------------
@@ -1480,7 +1557,7 @@ def _column_or_word(column, verb: str) -> str:
     if isinstance(column, Expr) and str(column) in ("name", "kind"):
         return str(column)
     if isinstance(column, Expr) and column._column is None:
-        return column._text
+        return _bare(column._text)
     if isinstance(column, Expr):
         return f"[{name_of(column, verb)}]"
     # **Data and lists are told what the function takes**, as they were before
@@ -1598,12 +1675,10 @@ def when(*pairs, otherwise=None):
                 f"{handed(test)} is not a question. Compare something: "
                 "when(col.score >= 90, \"A\")"
             )
-        written.append(test._text)
-        written.append(value._text if isinstance(value, Expr) else _value(value))
+        written.append(_bare(test._text))
+        written.append(_argument(value))
     if otherwise is not None:
-        written.append(
-            f"otherwise {otherwise._text if isinstance(otherwise, Expr) else _value(otherwise)}"
-        )
+        written.append(f"otherwise {_argument(otherwise)}")
     return Expr("when({})".format(", ".join(written)))
 
 
@@ -1656,11 +1731,9 @@ def look_up(subject, *pairs, otherwise=_UNSAID):
     """
     written = [_written(subject, "look_up")]
     for part in pairs:
-        written.append(part._text if isinstance(part, Expr) else _value(part))
+        written.append(_argument(part))
     if otherwise is not _UNSAID:
-        written.append(
-            f"otherwise {otherwise._text if isinstance(otherwise, Expr) else _value(otherwise)}"
-        )
+        written.append(f"otherwise {_argument(otherwise)}")
     return Expr("look_up({})".format(", ".join(written)))
 
 
@@ -1802,7 +1875,7 @@ def remainder(column, divisor):
     0  2
     1  4
     """
-    return Expr(f"remainder({_written(column, 'remainder')}, {_value(divisor)})")
+    return Expr(f"remainder({_written(column, 'remainder')}, {_argument(divisor)})")
 
 
 # -- the everyday arithmetic shelf (2026-11-14) --------------------------------
@@ -1832,7 +1905,7 @@ def round_to(column, places):
     1    14.285    14.0     0.0
     2  1234.000  1234.0  1200.0
     """
-    return Expr(f"round_to({_written(column, 'round_to')}, {_value(places)})")
+    return Expr(f"round_to({_written(column, 'round_to')}, {_argument(places)})")
 
 
 def absolute(column):
@@ -1885,7 +1958,7 @@ def power(column, exponent):
     0  3.0   9.0  1.732051
     1  4.0  16.0  2.000000
     """
-    return Expr(f"power({_written(column, 'power')}, {_value(exponent)})")
+    return Expr(f"power({_written(column, 'power')}, {_argument(exponent)})")
 
 
 def log(column, base=None):
@@ -1904,7 +1977,7 @@ def log(column, base=None):
     """
     if base is None:
         return Expr(f"log({_written(column, 'log')})")
-    return Expr(f"log({_written(column, 'log')}, {_value(base)})")
+    return Expr(f"log({_written(column, 'log')}, {_argument(base)})")
 
 
 # -- dates, in whole days (2026-11-14) ------------------------------------------
@@ -1961,7 +2034,7 @@ def first_characters(column, count):
          code   f
     0  AB-120  AB
     """
-    return Expr(f"first_characters({_written(column, 'first_characters')}, {_value(count)})")
+    return Expr(f"first_characters({_written(column, 'first_characters')}, {_argument(count)})")
 
 
 def last_characters(column, count):
@@ -1976,7 +2049,7 @@ def last_characters(column, count):
          code    l
     0  AB-120  120
     """
-    return Expr(f"last_characters({_written(column, 'last_characters')}, {_value(count)})")
+    return Expr(f"last_characters({_written(column, 'last_characters')}, {_argument(count)})")
 
 
 def characters_from(column, start, count=None):
@@ -1993,8 +2066,8 @@ def characters_from(column, start, count=None):
     0  AB-120  12
     """
     if count is None:
-        return Expr(f"characters_from({_written(column, 'characters_from')}, {_value(start)})")
-    return Expr(f"characters_from({_written(column, 'characters_from')}, {_value(start)}, {_value(count)})")
+        return Expr(f"characters_from({_written(column, 'characters_from')}, {_argument(start)})")
+    return Expr(f"characters_from({_written(column, 'characters_from')}, {_argument(start)}, {_argument(count)})")
 
 
 def digits_of(column):
@@ -2070,7 +2143,7 @@ def previous(column, how_far=1):
 
     `how_far` says how many rows back, and one is the default. A year-over-year
     comparison on monthly rows is `previous(col.revenue, 12)`. It is a plain
-    whole number and cannot be worked out per row.
+    whole number and cannot be computed per row.
 
     Examples
     --------
@@ -2093,7 +2166,7 @@ def following(column, how_far=1):
     The last row of each group has nothing after it, so it is missing.
 
     `how_far` says how many rows on, and one is the default. It is a plain whole
-    number and cannot be worked out per row.
+    number and cannot be computed per row.
 
     Examples
     --------
@@ -2135,7 +2208,7 @@ def rolling(value, rows):
     1  2  2  3.0
     2  3  4  6.0
     """
-    return Expr(f"rolling({_written(value, 'rolling')}, {_value(rows)})")
+    return Expr(f"rolling({_written(value, 'rolling')}, {_argument(rows)})")
 
 
 def _how_far(how_far):
@@ -2155,7 +2228,7 @@ def _how_far(how_far):
     # argument has to be.
     if isinstance(how_far, int) and not isinstance(how_far, bool) and how_far == 1:
         return ""
-    return f", {_value(how_far)}"
+    return f", {_argument(how_far)}"
 
 
 def rank(column):
@@ -2248,7 +2321,7 @@ def all_but(*columns):
 
 
 def _function(name: str, *args) -> Expr:
-    written = ", ".join(a._text if isinstance(a, Expr) else _value(a) for a in args)
+    written = ", ".join(_argument(a) for a in args)
     return Expr(f"{name}({written})")
 
 

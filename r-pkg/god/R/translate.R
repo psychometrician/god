@@ -41,6 +41,17 @@ god_expr <- function(e) {
     return(god_column(as.character(e)))
   }
 
+  # **A day R holds is written as the grammar writes one** (2026-12-05).
+  # `bquote(date > .(d))` hands the `Date` itself, which was refused as
+  # `structure(20468, class = "Date")`. A date with a time of day has no value
+  # in the grammar, and `to_date` would drop the time without a word.
+  if (inherits(e, "Date")) {
+    return(god_date(e))
+  }
+  if (inherits(e, c("POSIXct", "POSIXlt"))) {
+    god_refuse_time(e)
+  }
+
   if (is.character(e)) {
     return(god_text(e))
   }
@@ -99,7 +110,7 @@ god_pick_condition <- function(e) {
   shape <- "`where` asks about a column's name or what it holds: pick(where(startsWith(name, \"q\"))), or pick(where(kind == \"number\"))"
 
   if (!is.call(e)) {
-    stop(shape, call. = FALSE)
+    god_stop(shape, call. = FALSE)
   }
   op <- as.character(e[[1L]])
   args <- as.list(e)[-1L]
@@ -151,7 +162,7 @@ god_pick_condition <- function(e) {
     return(sprintf("(%s %s %s)", subject(args[[1L]]), word, god_expr(args[[2L]])))
   }
   if (identical(op, "grepl") && length(args) >= 2L && !is.null(subject(args[[2L]]))) {
-    return(sprintf("(%s contains %s)", subject(args[[2L]]), god_expr(args[[1L]])))
+    return(god_grepl(e, subject(args[[2L]])))
   }
   if (op %in% c("==", "!=") && length(args) == 2L && !is.null(subject(args[[1L]]))) {
     return(sprintf(
@@ -159,13 +170,43 @@ god_pick_condition <- function(e) {
     ))
   }
 
-  stop(shape, call. = FALSE)
+  god_stop(shape, call. = FALSE)
+}
+
+# The characters a regular expression reads as something other than themselves.
+god_pattern_marks <- strsplit(".^$*+?()[]{}|\\", "")[[1L]]
+
+# `grepl(pattern, x)`, read as `contains` where that means the same.
+#
+# **`grepl` reads its pattern as a regular expression unless `fixed = TRUE`**,
+# and `contains` reads text as itself. This file read every `grepl` as
+# `contains` until 2026-12-05, so `grepl("^W", product)` looked for the two
+# characters `^W` and kept no rows, without a word, and `ignore.case = TRUE`
+# was dropped. The two agree where the pattern is written text holding no
+# character a regular expression reads specially, or `fixed = TRUE` says it is
+# text, and case is not ignored. Any other `grepl` goes on to the engine under
+# its own name, in R's argument order, and the engine refuses it naming the
+# test the pattern means: `^W` is `starts "W"`.
+god_grepl <- function(e, subject = NULL) {
+  called <- tryCatch(match.call(base::grepl, e), error = function(err) NULL)
+  if (is.null(called)) god_stop("`grepl` takes a pattern and then the text to look in: grepl(\"dg\", product, fixed = TRUE)", call. = FALSE)
+  pattern <- called$pattern
+  x <- if (is.null(subject)) god_expr(called$x) else subject
+  flag <- function(v) isTRUE(v) || identical(v, quote(T))
+  # `fixed = TRUE` says the pattern is text, whatever computes it.
+  written <- is.character(pattern) && length(pattern) == 1L && !is.na(pattern)
+  plain <- !flag(called$ignore.case) &&
+    (flag(called$fixed) || (written && !any(strsplit(pattern, "")[[1L]] %in% god_pattern_marks)))
+  if (plain) return(sprintf("(%s contains %s)", x, god_expr(pattern)))
+  word <- function(v) if (flag(v)) "yes" else "no"
+  sprintf("grepl(%s, %s, %s, %s, %s)", god_expr(pattern), x,
+          word(called$ignore.case), word(called$perl), word(called$fixed))
 }
 
 god_call_expr <- function(e) {
   head <- e[[1L]]
   if (!is.symbol(head)) {
-    stop(
+    god_stop(
       "god does not know how to read this expression: only a plain function name can be called here",
       call. = FALSE
     )
@@ -236,7 +277,7 @@ god_call_expr <- function(e) {
   # `to`, since it reserves that prefix for converting between kinds of value.
   if (op %in% c("tolower", "toupper") && length(args) == 1L) {
     word <- if (identical(op, "tolower")) "lower" else "upper"
-    return(sprintf("%s(%s)", word, god_expr(args[[1L]])))
+    return(sprintf("%s(%s)", word, god_argument(args[[1L]])))
   }
 
   # R's own spellings of three of the arithmetic shelf's words (2026-11-14):
@@ -244,10 +285,10 @@ god_call_expr <- function(e) {
   # half to the even neighbour, and `round_to` takes it away from zero.
   if (op %in% c("abs", "sqrt") && length(args) == 1L) {
     word <- if (identical(op, "abs")) "absolute" else "square_root"
-    return(sprintf("%s(%s)", word, god_expr(args[[1L]])))
+    return(sprintf("%s(%s)", word, god_argument(args[[1L]])))
   }
   if (identical(op, "^") && length(args) == 2L) {
-    return(sprintf("power(%s, %s)", god_expr(args[[1L]]), god_expr(args[[2L]])))
+    return(sprintf("power(%s, %s)", god_argument(args[[1L]]), god_argument(args[[2L]])))
   }
   # R's `%%` and `%/%` (2026-12-04). R's remainder takes the sign of the
   # divisor and its whole division goes to the whole number below, which is
@@ -255,14 +296,14 @@ god_call_expr <- function(e) {
   # those words, as `^` is read as `power`. They were written `%%(…)` for the
   # engine, which said `%` means nothing in the grammar.
   if (identical(op, "%%") && length(args) == 2L) {
-    return(sprintf("remainder(%s, %s)", god_expr(args[[1L]]), god_expr(args[[2L]])))
+    return(sprintf("remainder(%s, %s)", god_argument(args[[1L]]), god_argument(args[[2L]])))
   }
   if (identical(op, "%/%") && length(args) == 2L) {
-    return(sprintf("round_below(%s)", god_infix("/", args[[1L]], args[[2L]])))
+    return(sprintf("round_below(%s / %s)", god_expr(args[[1L]]), god_expr(args[[2L]])))
   }
 
   if (identical(op, "grepl") && length(args) >= 2L) {
-    return(sprintf("(%s contains %s)", god_expr(args[[2L]]), god_expr(args[[1L]])))
+    return(god_grepl(e))
   }
 
   # `matching` is the one expression whose first argument is a table rather than
@@ -312,14 +353,14 @@ god_call_expr <- function(e) {
         sides <- c(sides, list(a))
       }
     }
-    return(sprintf("case_when(%s)", paste(vapply(sides, god_expr, character(1)), collapse = ", ")))
+    return(sprintf("case_when(%s)", paste(vapply(sides, god_argument, character(1)), collapse = ", ")))
   }
 
   # Anything else is a function in the grammar's own vocabulary. Whether it is
   # one is the grammar's question, not this file's: guessing here would mean a
   # list of function names maintained in three places that could drift apart.
   args <- god_match_arguments(op, args)
-  sprintf("%s(%s)", op, paste(vapply(args, god_expr, character(1)), collapse = ", "))
+  sprintf("%s(%s)", op, paste(vapply(args, god_argument, character(1)), collapse = ", "))
 }
 
 # The names the grammar's functions take their arguments by, in order.
@@ -384,18 +425,18 @@ god_match_arguments <- function(op, args) {
   takes <- god_arguments[[op]]
   if (is.null(takes)) {
     if (!op %in% god_positional) return(unname(args))
-    stop(sprintf("`%s` takes its arguments by position, and was given `%s` by name",
+    god_stop(sprintf("`%s` takes its arguments by position, and was given `%s` by name",
                  op, given[nzchar(given)][[1L]]), call. = FALSE)
   }
   for (name in given[nzchar(given)]) {
     if (!name %in% takes) {
       distance <- utils::adist(name, takes, ignore.case = TRUE)[1L, ]
       near <- if (min(distance) <= 2L) sprintf(" Did you mean `%s`?", takes[which.min(distance)]) else ""
-      stop(sprintf("`%s` takes no argument called `%s`. It takes %s.%s",
+      god_stop(sprintf("`%s` takes no argument called `%s`. It takes %s.%s",
                    op, name, paste0("`", takes, "`", collapse = ", "), near), call. = FALSE)
     }
     if (sum(given == name) > 1L) {
-      stop(sprintf("`%s` was given `%s` twice", op, name), call. = FALSE)
+      god_stop(sprintf("`%s` was given `%s` twice", op, name), call. = FALSE)
     }
   }
   slots <- vector("list", length(takes))
@@ -418,7 +459,7 @@ god_match_arguments <- function(op, args) {
   last <- max(c(0L, which(filled)))
   gap <- which(!filled[seq_len(last)])
   if (length(gap)) {
-    stop(sprintf("`%s` needs `%s`, which comes before `%s`",
+    god_stop(sprintf("`%s` needs `%s`, which comes before `%s`",
                  op, takes[[gap[[1L]]]], takes[[last]]), call. = FALSE)
   }
   # More than the function takes is the grammar's to refuse, so it is passed on.
@@ -432,7 +473,7 @@ god_lookup <- function(e) {
 
   extra <- setdiff(named[nzchar(named)], "otherwise")
   if (length(extra)) {
-    stop(
+    god_stop(
       sprintf(
         "`look_up` takes the column, pairs of written values, and `otherwise` for the rest. It does not take `%s`",
         extra[[1L]]
@@ -444,15 +485,15 @@ god_lookup <- function(e) {
   fallback <- parts[named == "otherwise"]
   positional <- parts[named != "otherwise"]
   if (!length(positional)) {
-    stop(
+    god_stop(
       "`look_up` needs the value being looked up: look_up(code, \"W\", \"West\", otherwise = code)",
       call. = FALSE
     )
   }
 
-  written <- vapply(positional, god_expr, character(1))
+  written <- vapply(positional, god_argument, character(1))
   if (length(fallback)) {
-    written <- c(written, sprintf("otherwise %s", god_expr(fallback[[1L]])))
+    written <- c(written, sprintf("otherwise %s", god_argument(fallback[[1L]])))
   }
   sprintf("look_up(%s)", paste(written, collapse = ", "))
 }
@@ -476,6 +517,27 @@ god_negate <- function(inner) {
     op <- as.character(inner[[1L]])
     args <- as.list(inner)[-1L]
 
+    # **`!!` is rlang's, and was read as two `not`s** (2026-12-05), so
+    # `revenue > !!limit` asked for a column called `limit`. A bare name in a
+    # pipeline is a column; a value R holds goes in by `bquote`.
+    if (identical(op, "!") && length(args) == 1L) {
+      held <- god_ungroup(args[[1L]])
+      while (is.call(held) && identical(as.character(held[[1L]]), "!")) held <- god_ungroup(held[[2L]])
+      name <- paste(deparse(held), collapse = " ")
+      god_stop(
+        sprintf(
+          paste0(
+            "`!!%s` is rlang's way to put a value into an expression, and god reads `!` as `not`, ",
+            "so this reads as `not not %s`. A bare name in a pipeline is a column. To put the value ",
+            "R holds in `%s` into the sentence, write `.(%s)` in its place and build the pipeline with ",
+            "`bquote`, as in eval(bquote(sales |> keep(revenue > .(%s))))"
+          ),
+          name, name, name, name, name
+        ),
+        call. = FALSE
+      )
+    }
+
     if (identical(op, "is.na") && length(args) == 1L) {
       return(sprintf("(%s is not missing)", god_expr(args[[1L]])))
     }
@@ -497,7 +559,7 @@ god_membership <- function(left, right, negated) {
     # `region %in% wanted` would mean running the caller's code to find out what
     # their pipeline says. Refusing names the one spelling that works; guessing
     # would put a column reference inside a set and let it fail further in.
-    stop(
+    god_stop(
       sprintf(
         "god cannot read `%s` as a set of values. Write them out: c(\"West\", \"East\")",
         paste(deparse(right), collapse = " ")
@@ -509,7 +571,7 @@ god_membership <- function(left, right, negated) {
     # 16): `bquote(region %in% .(sales))` hands the table itself, whose
     # columns were read as the set, and the first was told "god expected one
     # text value here, not several", naming nothing.
-    stop(
+    god_stop(
       sprintf("god cannot read %s as a set of values. Write them out: c(\"West\", \"East\")", god_handed(right)),
       call. = FALSE
     )
@@ -532,6 +594,29 @@ god_membership <- function(left, right, negated) {
 # They are a node in R's syntax tree, not punctuation, so a rule that matches on
 # the shape of an expression has to see past them or it silently stops applying
 # the moment someone adds a pair.
+# A function's argument, without the parentheses its operator put round it.
+#
+# **`round_below(revenue / 7)` was written `round_below(([revenue] / 7))`**
+# (2026-12-05): an operator writes itself in parentheses, so it reads right
+# beside another, and a function's own parentheses already hold it. Only an
+# operator's pair is taken off, and it is the whole of what it wrote.
+god_argument <- function(e) {
+  written <- god_expr(e)
+  # Asked before anything holds `e`: an empty argument, `x[i, ]`'s, cannot be
+  # held in a variable without R refusing to read it back.
+  if (!is.call(e)) return(written)
+  inner <- god_ungroup(e)
+  operator <- is.call(inner) && is.symbol(inner[[1L]]) &&
+    as.character(inner[[1L]]) %in% c("+", "-", "*", "/", "^", "%%", "%/%", "==", "!=", "<", ">",
+                                    "<=", ">=", "&", "&&", "|", "||", "!", "%in%", "is.na") &&
+    length(inner) == 3L - (as.character(inner[[1L]]) %in% c("!", "is.na"))
+  if (operator && startsWith(written, "(") && endsWith(written, ")")) {
+    substr(written, 2L, nchar(written) - 1L)
+  } else {
+    written
+  }
+}
+
 god_ungroup <- function(e) {
   while (is.call(e) && identical(as.character(e[[1L]]), "(")) {
     e <- e[[2L]]
@@ -554,30 +639,57 @@ god_piece <- function(name) {
 
 god_text <- function(value) {
   if (length(value) != 1L) {
-    stop("god expected one text value here, not several", call. = FALSE)
+    god_stop("god expected one text value here, not several", call. = FALSE)
   }
   # The grammar closes a text value at the first `"` and has no escape, so a
   # value containing one cannot be written at all. Refusing here names the
   # problem; passing it through would produce a sentence that ends somewhere
   # the caller did not intend.
   if (grepl('"', value, fixed = TRUE)) {
-    stop(
-      "god cannot yet write a text value containing a double quote, and will not guess where it ends",
+    god_stop(
+      "a text value cannot hold a double quote, because the grammar ends a text value at the first one and has no escape. Replace the double quote in R before the pipeline",
       call. = FALSE
     )
   }
   sprintf('"%s"', value)
 }
 
+god_date <- function(value) {
+  if (length(value) != 1L) {
+    god_stop("god expected one date here, not several", call. = FALSE)
+  }
+  if (is.na(value)) {
+    return("missing")
+  }
+  sprintf('to_date("%s")', format(value, "%Y-%m-%d"))
+}
+
+god_refuse_time <- function(value) {
+  if (length(value) != 1L) {
+    god_stop("god expected one date here, not several", call. = FALSE)
+  }
+  god_stop(
+    sprintf(
+      paste0(
+        "a date with a time of day, %s, cannot be written into a sentence: the grammar writes a day, ",
+        "as to_date(\"%s\"), and has no value for a time of day. A question about the time is asked ",
+        "in R, as a column of yes and no, before the pipeline"
+      ),
+      format(value, "%Y-%m-%d %H:%M:%S"), format(value, "%Y-%m-%d")
+    ),
+    call. = FALSE
+  )
+}
+
 god_number <- function(value) {
   if (length(value) != 1L) {
-    stop("god expected one number here, not several", call. = FALSE)
+    god_stop("god expected one number here, not several", call. = FALSE)
   }
   if (is.na(value)) {
     return("missing")
   }
   if (!is.finite(value)) {
-    stop(sprintf("god cannot write `%s` as a number", value), call. = FALSE)
+    god_stop(sprintf("god cannot write `%s` as a number", value), call. = FALSE)
   }
   # **Plain digits, and never fewer than the number holds.** The grammar reads
   # digits and at most one point, so `1e+05` is not a number to it. This used
@@ -635,7 +747,7 @@ god_decimal <- function(value, digits) {
 }
 
 god_refuse_node <- function(e) {
-  stop(
+  god_stop(
     sprintf("god does not know how to read %s in a pipeline%s", god_handed(e), god_handed_fix(e)),
     call. = FALSE
   )
@@ -678,7 +790,7 @@ god_name <- function(e, where) {
   }
   # **The verb was named twice**: `sort` names a column in sort. `where` is
   # already the verb, so saying it once is the whole fix.
-  stop(
+  god_stop(
     sprintf("`%s` names a column, and %s is not a column name", where, god_handed(e)),
     call. = FALSE
   )
@@ -692,14 +804,14 @@ god_rank <- function(args) {
   args <- god_match_arguments("rank", args)
   shape <- "`rank` ranks by one column: rank(revenue), or rank(descending(revenue))"
   if (length(args) != 1L) {
-    stop(shape, call. = FALSE)
+    god_stop(shape, call. = FALSE)
   }
 
   key <- args[[1L]]
   if (is.call(key) && identical(as.character(key[[1L]]), "descending")) {
     inner <- as.list(key)[-1L]
     if (length(inner) != 1L) {
-      stop("`descending` takes one column: rank(descending(revenue))", call. = FALSE)
+      god_stop("`descending` takes one column: rank(descending(revenue))", call. = FALSE)
     }
     return(sprintf("rank([%s] descending)", god_name(inner[[1L]], "rank")))
   }
@@ -719,15 +831,15 @@ god_matching <- function(args) {
   positional <- args[named == ""]
   # **What it was handed, named** (round 15), as Python's twin says it.
   if (length(positional) == 1L && !is.symbol(positional[[1L]])) {
-    stop(sprintf("%s, and this is %s", shape, god_handed(positional[[1L]])), call. = FALSE)
+    god_stop(sprintf("%s, and this is %s", shape, god_handed(positional[[1L]])), call. = FALSE)
   }
   if (length(positional) != 1L) {
-    stop(shape, call. = FALSE)
+    god_stop(shape, call. = FALSE)
   }
 
   extra <- setdiff(named[named != ""], "by")
   if (length(extra)) {
-    stop(
+    god_stop(
       sprintf(
         "`matching` takes the table and `by`, and does not take `%s`",
         extra[[1L]]
@@ -815,7 +927,7 @@ god_names <- function(e, where) {
 god_no_empty_place <- function(parts, where) {
   for (i in seq_along(parts)) {
     if (identical(parts[[i]], quote(expr = ))) {
-      stop(sprintf("`%s` holds an empty place, a comma with nothing beside it. Take that comma out", where), call. = FALSE)
+      god_stop(sprintf("`%s` holds an empty place, a comma with nothing beside it. Take that comma out", where), call. = FALSE)
     }
   }
   invisible(NULL)
@@ -833,7 +945,7 @@ god_when <- function(e) {
 
   extra <- setdiff(named[nzchar(named)], "otherwise")
   if (length(extra)) {
-    stop(
+    god_stop(
       sprintf(
         "`when` takes its questions and answers in pairs, and `otherwise` for the rest. It does not take `%s`",
         extra[[1L]]
@@ -846,21 +958,21 @@ god_when <- function(e) {
   pairs <- parts[named != "otherwise"]
 
   if (!length(pairs)) {
-    stop(
+    god_stop(
       "`when` needs at least one question and the answer that goes with it: when(score >= 90, \"A\", otherwise = \"C\")",
       call. = FALSE
     )
   }
   if (length(pairs) %% 2L != 0L) {
-    stop(
+    god_stop(
       "each question `when` asks needs the answer that goes with it, right after it: when(score >= 90, \"A\", otherwise = \"C\")",
       call. = FALSE
     )
   }
 
-  written <- vapply(pairs, god_expr, character(1))
+  written <- vapply(pairs, god_argument, character(1))
   if (length(fallback)) {
-    written <- c(written, sprintf("otherwise %s", god_expr(fallback[[1L]])))
+    written <- c(written, sprintf("otherwise %s", god_argument(fallback[[1L]])))
   }
   sprintf("when(%s)", paste(written, collapse = ", "))
 }

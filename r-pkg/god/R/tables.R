@@ -54,7 +54,7 @@ god_walk_up_data <- function(start, name) {
 # book's refusal guard tell "this page never got its table" from "the grammar
 # said no", which before this were the same red text.
 god_table_stop <- function(message) {
-  stop(structure(class = c("god_table_error", "error", "condition"),
+  god_stop(structure(class = c("god_table_error", "error", "condition"),
                  list(message = message, call = NULL)))
 }
 
@@ -129,7 +129,7 @@ god_read_csv <- function(name, path, text) {
     if (length(absent)) {
       # Each name as a bracket writes it, so `amount, net` reads as one name in
       # the list and not two.
-      stop("god: `", name, "` has no column called `", absent[[1L]], "` to keep ",
+      god_stop("god: `", name, "` has no column called `", absent[[1L]], "` to keep ",
            "as text. The table has: ", paste(god_piece(have), collapse = ", "), call. = FALSE)
     }
   }
@@ -181,7 +181,7 @@ god_read_csv <- function(name, path, text) {
 #' @export
 god_table <- function(name, text = character()) {
   if (!is.character(name) || length(name) != 1L || is.na(name)) {
-    stop("god: `god_table()` takes one table name, as in ",
+    god_stop("god: `god_table()` takes one table name, as in ",
          "`god_table(\"sales\")`. The cast is declared in the book's ",
          "preface.", call. = FALSE)
   }
@@ -189,7 +189,7 @@ god_table <- function(name, text = character()) {
   # could do was make a bad URL; now that it also names a file on disk, a `/`
   # or a `..` would reach outside `data/` entirely.
   if (!grepl("^[A-Za-z0-9_-]+$", name)) {
-    stop("god: `", name, "` is not a table name. A name is letters, digits, ",
+    god_stop("god: `", name, "` is not a table name. A name is letters, digits, ",
          "`_` and `-`, as in `god_table(\"sales\")`. It is not a path and not ",
          "a file name.", call. = FALSE)
   }
@@ -197,7 +197,7 @@ god_table <- function(name, text = character()) {
   # table here was read as its first column's values run together, and
   # written back whole.
   if (!is.character(text) || anyNA(text)) {
-    stop(sprintf(
+    god_stop(sprintf(
       "god: `god_table(text = )` names the columns to keep as text, one name or several, as in `text = \"id\"`, and this is %s",
       god_handed(text)
     ), call. = FALSE)

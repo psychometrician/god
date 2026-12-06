@@ -1,5 +1,5 @@
 ---
-title: "Saying what something is"
+title: "Converting kinds"
 ---
 
 {{< include ../_setup.qmd >}}
@@ -37,9 +37,9 @@ messy >> add(word = to_text(col.n)) >> add(digits = characters(col.word))
 
 *`messy then add [word] as to_text([n]) then add [digits] as characters([word])`*
 
-**Every conversion begins `to_`**, and nothing else does: `to_number`,
-`to_text`, `to_date`. Ask for the characters in a number without converting it
-first and you are told which conversion you wanted:
+**Every conversion begins `to_`.** No other word does: `to_number`, `to_text`,
+`to_date`. Ask for the characters in a number without converting it first and
+you are told which conversion you wanted:
 
 ::: {.panel-tabset}
 
@@ -68,15 +68,13 @@ except GodError as refusal:
 makes rather than what it takes, so there is nothing to remember about
 direction.
 
-There were four of these, and the fourth was a mistake of the kind that hides.
-`to_whole` turned a number into a whole one, which sounds like a conversion
-and is not: this grammar has one kind of number, so `to_whole` converted
-nothing. It was a rounding wearing a conversion's name, and because the name
-said nothing about direction, no reader could tell whether -5.5 came back as
--5 or as -6. It is two words now, `round_below` and `round_above`, and they
-are in [the chapter on adding a column](adding-a-column.qmd), where the
-arithmetic lives. `round_to`, for the nearest number, is in
-[the next chapter](numbers.qmd).
+Making a number whole sounds like a conversion, and it is not. This grammar
+has one kind of number, so the step converts nothing; it rounds. A rounding
+has to say its direction, or no reader can tell whether -5.5 becomes -5 or -6.
+So there are two words, `round_below` and `round_above`, and they are in [the
+chapter on adding a column](adding-a-column.qmd), where the arithmetic lives.
+`to_whole` is refused, and its message names both. `round_to`, for the nearest
+number, is in [the next chapter](numbers.qmd).
 
 ::: {.panel-tabset}
 
@@ -108,20 +106,19 @@ messy |>
 
 :::
 
-A conversion that cannot be made is the one answer this grammar does not own.
-`to_number("abc")` goes to the engine underneath, and engines disagree: one
-stops with an error, another hands back a missing value. It is one of the few
-places where the answer depends on where the pipeline ran, and the honest
-sentence is exactly that one.
+A conversion that cannot be made is the one answer this grammar does not
+decide. `to_number("abc")` goes to the engine underneath, and engines
+disagree: one stops with an error, another hands back a missing value. It is
+one of the few places where the answer depends on where the pipeline ran.
 
 Text that holds a number among other characters, such as `"Order 1,204"`,
 is text `to_number` cannot read. `digits_of` takes the number out of it, and
 [Tidying text](tidying-text.qmd) shows how.
 
 Some conversions have nothing to read at all, and those are refused before a
-row is read. A number holds no date, and a date holds no number: one library
-counts the days since 1970 and another a smaller unit, so no answer would mean
-one thing. The refusal names the numbers a date does hold:
+row is read. A number holds no date, and a date holds no number. One library
+stores a date as days since 1970 and another in a smaller unit, so no number
+would mean one thing. The refusal names the numbers a date does hold:
 
 ::: {.panel-tabset}
 
@@ -176,8 +173,7 @@ sales >> keep(between(col.revenue, 150, 400)) >> sort(col.revenue)
 
 :::
 
-Both ends are included, the way SQL and dplyr both have it, so nothing here
-needs checking against a manual.
+Both ends are included, the way SQL and dplyr both have it.
 
 `to_date` is the conversion this chapter has not run. It reads a date out of
 text, and [the chapter on dates](dates.qmd) opens with it.

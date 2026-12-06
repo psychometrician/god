@@ -5,10 +5,15 @@ title: "The shape of a name"
 {{< include ../_setup.qmd >}}
 
 How do you pick eight score columns without writing eight names? Naming
-columns one by one is tedious in a wide table, and the written list goes
-stale the moment a ninth score arrives. `pick where` takes a question about
-a column's **name** instead. The `survey` table is the example: six
-respondents, eight score columns, and four columns of everything else.
+columns one by one is tedious in a wide table, and the written list is wrong
+as soon as a ninth score column arrives. `pick where` takes a question about a
+column's **name** instead. The `survey` table is the example: six respondents,
+eight score columns, and four columns of everything else. Its first two rows:
+
+```{r}
+#| echo: false
+survey |> take(2)
+```
 
 ::: {.panel-tabset}
 
@@ -24,16 +29,12 @@ run('
 ### R
 
 ```{r}
-survey |> take(2)
-
 survey |> pick(where(startsWith(name, "q")))
 ```
 
 ### Python
 
 ```{python}
-survey >> take(2)
-
 survey >> pick(where(name.starts("q")))
 ```
 
@@ -42,9 +43,10 @@ survey >> pick(where(name.starts("q")))
 *`survey then pick where (name starts "q")`*
 
 `name` is the word for whichever column is being considered. There are three
-tests of its shape, `starts`, `ends` and `contains`, and they join with
-`and`, `or` and `not` like any other condition. `is` still means an exact
-match, so one named column can sit in the same question:
+tests of its shape, `starts`, `ends` and `contains`, and they combine with
+`and`, `or` and `not` like any other condition. R spells them with base R's
+`startsWith`, `endsWith` and `grepl`. `is` still means an exact match, so a
+column named in full can be part of the same question:
 
 ::: {.panel-tabset}
 

@@ -56,10 +56,9 @@ and inside `rank` alike. The computed key is one `add` away, and the grammar
 refuses to offer a second spelling of that `add`.
 
 A **filler** in `fill_missing` holds one value, and only a scalar may stand
-there. A **cell** in `widen` takes a scalar or an aggregate, and the
-aggregate is the answer when two rows want the same cell. Neither seat takes
-a look along the rows, and for anything else that is refused, make it a
-column first.
+there. A **cell** in `widen` takes a scalar or an aggregate, and the aggregate
+is the answer when two rows want the same cell. Neither seat takes a window.
+Whatever a seat refuses, make it a column first with `add`.
 
 Some cells carry one more sentence, and the engine says those too:
 

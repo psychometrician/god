@@ -1,0 +1,32 @@
+# The two languages
+
+Everything so far has been the grammar, and the grammar is the same in R and
+in Python. One engine reads every sentence, so the same sentence gives the
+same table in either language. The tabs beside each example show that.
+
+Some things belong to the language you type in rather than to the grammar.
+That language is the **host language**. How does a step reach the next one?
+How do you name a column? How are yes, no and a missing value written? What
+happens to the language's own functions, such as R's `mean` or Python's
+`round`? What happens when god refuses a sentence? Each language answers
+these questions in its own way, so the grammar chapters cannot answer them
+once for both.
+
+This part has a chapter for each language, in the same order as the tabs, R
+first and then Python. A sentence differs most visibly in two places: the
+pipe, `|>` or `>>`, and the way a column is named, a bare `revenue` or
+`col.revenue`. Values and a few operators also take each language's own
+spelling, such as `TRUE` and `True`. If you have read the R tabs, you can
+read the Python ones already.
+
+The two chapters follow the same order, and the Python chapter has one extra
+section, on what Python decides before god sees a sentence. You can read the
+chapter for your language alone, or read the two side by side when you move
+between languages. Every verb and function keeps one spelling in both
+languages. Only the host language around it differs.
+
+The claim that one sentence gives one table is tested, not only stated. A
+collection of sentences is written in both languages and run by both
+packages. The queries and the tables must agree, row for row, before a
+release is published. [Appendix A](../appendices/a-two-languages.qmd) sets
+the main differences side by side in two tables.

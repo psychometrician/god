@@ -79,6 +79,11 @@ check_prose <- function(dirs = "book") {
     "catches it out", "catch it out", "catching out",
     "trips people up", "trip people up", "trips you up", "trip you up",
     "tripped up",
+    "without a word", "the way out", "than it looks", "way round",
+    "ways out", "work out", "works out", "worked out", "working out",
+    "famously", "forced honesty", "declines to pretend", "the way it always was",
+    "flows onward", "handoff", "lean on", "runs out", "catches the half",
+    "work them out", "work it out",
     # Not an idiom but a fixed shape, and worth making mechanical: it is always
     # ambiguous (does "three times shorter" mean a third, or three times as
     # long?) and translators split on it. The literal form is "less than a third

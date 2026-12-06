@@ -5,8 +5,8 @@ title: "Every word in the grammar"
 {{< include ../_setup.qmd >}}
 
 The whole vocabulary, on one page. If you are deciding whether to learn this,
-read the list and see how long it takes. That is the argument, and it is
-shorter than the argument for it.
+read the list and see how long it takes. The list is the argument, and it
+takes less time to read than any case made for it.
 
 Nothing here is typed by hand. The engine is asked what words it has when this
 page is built, so the list cannot describe a word that was removed or miss one
@@ -32,7 +32,7 @@ knitr::kable(
       "Collapse a group to one value",
       "Answer for every row by looking at the other rows",
       "Answer for one row from that row",
-      "The small words that join the rest together"
+      "The small words that connect the rest"
     ),
     check.names = FALSE
   )
@@ -41,7 +41,8 @@ knitr::kable(
 
 ## The verbs
 
-A pipeline is a table, then `then`, then one of these, repeated.
+A pipeline is a table followed by steps, and each step is `then` and one of
+these verbs.
 
 ```{r}
 #| echo: false
@@ -51,14 +52,120 @@ paste0("`", vocabulary$word[vocabulary$kind == "verb"], "`", collapse = " · ") 
 
 `keep` and `pick` are the two that choose: rows and columns. `add` and
 `summarize` are the two that make a column: one per row, and one per group.
-`sort` and `take` order and cut, and `take_last` cuts from the other end.
-Everything after those seven is a second table, a missing value, a change of
-shape, or the housekeeping pair that renames a column and drops repeated
-rows.
+`sort` puts the rows in order, `take` keeps the first few, and `take_last`
+keeps the last few. Everything after those seven is a second table, a missing
+value, a change of shape, or the housekeeping pair that renames a column and
+drops repeated rows.
+
+The card below writes each verb once, as one step, in the text form and in
+both languages. Each step follows `sales`, with two exceptions: `lengthen`
+follows `answers`, and `take_last` needs a `sort` before it, such as `sort
+[date]`. `products`, `more` and `answers` are in [The book's
+tables](j-the-tables.qmd). Most verbs take more than the card shows, such as a
+`by` or a name for a new column, and each verb's chapter shows the rest.
+
+```{r}
+#| echo: false
+card <- data.frame(
+  verb = c("keep", "pick", "add", "summarize", "sort", "take", "take_last",
+           "join", "add_rows", "drop_duplicates", "rename", "drop_missing",
+           "fill_missing", "add_combinations", "lengthen", "widen"),
+  does = c("Keeps the rows that pass a test", "Keeps some of the columns",
+           "Adds a column, one value per row", "Gives one row per group",
+           "Puts the rows in order", "Keeps the first rows",
+           "Keeps the last rows, after a `sort`",
+           "Adds the columns of a second table", "Adds the rows of a second table",
+           "Drops repeated rows", "Gives a column a new name",
+           "Drops the rows with a missing value", "Fills the missing values",
+           "Adds the combinations no row has", "Turns columns into rows",
+           "Turns rows into columns"),
+  table = c(rep("sales", 14), "answers", "sales"),
+  text = c("keep where [revenue] > 100", "pick [region, revenue]",
+           "add [margin] as [revenue] - [cost]",
+           "summarize [total] as total([revenue]) by [region]",
+           "sort [revenue] descending", "take 3", "take_last 3",
+           "join products by [product]", "add_rows more", "drop_duplicates",
+           "rename [earned] as [revenue]", "drop_missing [cost]",
+           "fill_missing [cost] as 0", "add_combinations [region, product]",
+           "lengthen [q1, q2, q3]",
+           "widen name [product], value total([revenue]) by [region]"),
+  r = c("keep(revenue > 100)", "pick(region, revenue)",
+        "add(margin = revenue - cost)",
+        "summarize(total = total(revenue), by = region)",
+        "sort(descending(revenue))", "take(3)", "take_last(3)",
+        "join(products, by = product)", "add_rows(more)", "drop_duplicates()",
+        "rename(earned = revenue)", "drop_missing(cost)",
+        "fill_missing(cost = 0)", "add_combinations(region, product)",
+        "lengthen(q1, q2, q3)",
+        "widen(name = product, value = total(revenue), by = region)"),
+  python = c("keep(col.revenue > 100)", "pick(col.region, col.revenue)",
+             "add(margin = col.revenue - col.cost)",
+             "summarize(total = total(col.revenue), by = col.region)",
+             "sort(descending(col.revenue))", "take(3)", "take_last(3)",
+             "join(products, by = col.product)", "add_rows(more)",
+             "drop_duplicates()", "rename(earned = col.revenue)",
+             "drop_missing(col.cost)", "fill_missing(cost = 0)",
+             "add_combinations(col.region, col.product)",
+             "lengthen(col.q1, col.q2, col.q3)",
+             "widen(name = col.product, value = total(col.revenue), by = col.region)"),
+  stringsAsFactors = FALSE
+)
+
+# A verb the engine has and the card lacks stops the build, so a new verb
+# cannot ship with a card that does not show it.
+missing_verbs <- setdiff(vocabulary$word[vocabulary$kind == "verb"], card$verb)
+if (length(missing_verbs) > 0) {
+  stop("the card has no row for: ", paste(missing_verbs, collapse = ", "))
+}
+
+# Each R spelling must write the text form beside it, and the engine must
+# accept it: `collect` runs it, so a row the grammar refuses stops the build.
+# Parentheses are set aside on both sides, because `format` writes
+# `([revenue] > 100)` where the card writes `[revenue] > 100`, and both are
+# the same sentence. `take_last` is given the sort the prose says it needs.
+more <- god_table("more")
+bare <- function(s) gsub("[()]", "", s)
+for (i in seq_len(nrow(card))) {
+  lead <- if (card$verb[i] == "take_last") "sort(date) |>" else ""
+  p <- eval(parse(text = paste(card$table[i], "|>", lead, card$r[i])))
+  collect(p)
+  # `then` as a whole word: "lengthen" ends in the same four letters.
+  last <- sub("(?s).*\\bthen ", "", paste(format(p), collapse = " "), perl = TRUE)
+  if (bare(trimws(last)) != bare(card$text[i])) {
+    stop("the R spelling of ", card$verb[i], " writes ", last)
+  }
+}
+
+knitr::kable(data.frame(
+  Verb = paste0("`", card$verb, "`"),
+  `What it does` = card$does,
+  `Text form` = paste0("`", card$text, "`"),
+  R = paste0("`", card$r, "`"),
+  Python = paste0("`", card$python, "`"),
+  check.names = FALSE
+))
+```
+
+```{python}
+#| include: false
+# The same check for the Python column, read from the R data frame above.
+import re
+more = god_table("more")
+def bare(s):
+    return s.replace("(", "").replace(")", "")
+for row in r.card.itertuples():
+    lead = "sort(col.date) >> " if row.verb == "take_last" else ""
+    p = eval(f"{row.table} >> {lead}{row.python}")
+    collect(p)
+    last = re.split(r"\bthen ", p.written())[-1].strip()
+    if bare(last) != bare(row.text):
+        raise AssertionError(f"the Python spelling of {row.verb} writes {last}")
+```
 
 ## The aggregations
 
-These go inside `summarize`, and inside `add` when it carries a `by`.
+These go inside `summarize`, inside `add` (with or without a `by`), and in the
+`value` of `widen`.
 
 ```{r}
 #| echo: false
@@ -68,9 +175,9 @@ paste0("`", vocabulary$word[vocabulary$kind == "aggregate"], "`", collapse = " �
 
 ## The windows
 
-These answer once per row by looking along the other rows. Several of them
-require a `sort` in front, because they mean nothing until something has said in
-what order.
+These answer once per row by looking along the other rows. All of them except
+`rank` need a `sort` in front, because they mean nothing until something has
+said in what order.
 
 ```{r}
 #| echo: false
@@ -90,8 +197,8 @@ paste0("`", vocabulary$word[vocabulary$kind == "scalar"], "`", collapse = " · "
 
 ## The grammar words
 
-Not verbs and not functions. These are the joints: they say how the words on
-either side of them are related.
+Not verbs and not functions. They connect the other words and say how the
+words on either side are related.
 
 ```{r}
 #| echo: false
@@ -102,10 +209,10 @@ paste0("`", vocabulary$word[vocabulary$kind == "word"], "`", collapse = " · ") 
 ## Where each word is first used
 
 Each verb and function below links to the page whose running example uses it
-first, in the book's own order. The table is worked out from the chapters
-when the page is built, the same way the lists above come from the engine. A
-moved example moves its link, and a word no chapter runs cannot ship at all,
-because a build check refuses the book first.
+first, in the book's own order. The table is computed from the chapters when
+the page is built, the same way the lists above come from the engine. A moved
+example moves its link, and a word no chapter runs cannot ship at all, because
+a build check refuses the book first.
 
 ```{r}
 #| echo: false
@@ -135,7 +242,10 @@ title_of <- vapply(teaching, function(f) {
 
 written <- vocabulary[vocabulary$kind != "word", ]
 home <- vapply(written$word, function(w) {
-  hit <- which(grepl(paste0("\\b", w, "\\b"), chunk_text, perl = TRUE))[1]
+  # A function is met where it is called; `year` alone is often a column.
+  is_verb <- w %in% vocabulary$word[vocabulary$kind == "verb"]
+  pat <- paste0("\\b", w, if (is_verb) "\\b" else "\\s*\\(")
+  hit <- which(grepl(pat, chunk_text, perl = TRUE))[1]
   if (is.na(hit)) "the appendices"
   else sprintf("[%s](../%s)", title_of[[hit]], teaching[[hit]])
 }, character(1))
@@ -147,14 +257,14 @@ knitr::kable(data.frame(
 ))
 ```
 
-The grammar words are not in the table on purpose. `in`, `is`, `not` and their
-siblings are also words the host languages use, so a scan would confidently
-attribute the wrong page. They are everywhere above instead.
+The grammar words are not in the table on purpose. `in`, `is`, `not` and the
+other grammar words are also words the host languages use, so a scan would
+name the wrong page. They appear on almost every page of the book.
 
-## Every word answers for itself
+## Help pages for each verb
 
-You do not have to come back here. Each word above has a page where you are
-already sitting, and every one of them carries an example you can paste.
+You do not have to come back here. Each verb has a help page in your own R or
+Python session, and every one carries an example you can paste.
 
 ```r
 ?keep
@@ -181,9 +291,10 @@ whole numbers arrives there as `250.0` rather than `250`. The Python help pages 
 
 ## That is all of it
 
-There is no second list, no set of helpers, and no dialect that adds a few more
-on a cluster. A word that is not above is not in the grammar. Asking for one gets a refusal
-that lists the words it could have been, and names the nearest when the
-spelling is close. Another tool's name for a word the grammar has is told
-that word, with your column in it: `mean([revenue])` is told
-`average([revenue])`, and `round` is told `round_to`.
+There is no second list, no set of helpers, and no dialect that adds a few
+more on a cluster. A word that is not above is not in the grammar. Asking for
+one gets a refusal that lists the words it could have been, and names the
+nearest when the spelling is close. When another tool's name means a word the
+grammar has, the refusal names that word, with your column in it. The refusal
+of `mean([revenue])` names `average([revenue])`, and the refusal of `round`
+names `round_to`.

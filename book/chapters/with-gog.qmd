@@ -142,8 +142,8 @@ gains >> take(5)
 Oman gained more than thirty years of life expectancy in half a century. That is
 one sentence of god: sort, summarize by two columns, subtract, sort again.
 
-The other end of the same table is a different question and the same pipeline
-with one word changed.
+The other end of the same table is a different question, and one more `sort`
+answers it.
 
 ::: {.panel-tabset}
 
@@ -197,12 +197,12 @@ So the rule is short. If you want to *look* at it, print it. If you want to
 
 ## The picture
 
-Now gog. The table goes in, a mark and some channels say what to draw, and the
-sentence reads the way a god pipeline does. The table going in is `top`, the
-first twelve rows of the ranking you have already read. On the Python side
-every gog name arrives through the module, as `gog.point` and `gog.col`. The
-section near the end of this chapter says why, and why R needs no prefix at
-all.
+Now gog. The table goes in, a mark (`bar`) and some channels (`x`, `y`,
+`color`) say what to draw, and the sentence reads the way a god pipeline does.
+The table going in is `top`, the first twelve rows of the ranking you have
+already read. On the Python side every gog name arrives through the module, as
+`gog.bar` and `gog.col`. The section near the end of this chapter says why,
+and why R needs no prefix at all.
 
 ::: {.panel-tabset}
 
@@ -302,8 +302,9 @@ data(gapminder) + point + x(gdp, scale = "log") + y(life) +
 
 :::
 
-That is the Rosling chart, and neither package needed a special case to draw it.
-`play` is a channel like any other, so the year binds the way a color does.
+That is the Rosling chart, the animated chart Hans Rosling used in his talks
+on world health, and neither package needed a special case to draw it. `play`
+is a channel like any other, so the year binds the way a color does.
 
 ## One panel per continent
 
@@ -444,7 +445,8 @@ needs a third package, and the cube and the brush a fourth.
 
 The saving is not the line count. It is that `summarize` and `play` come from
 the same design, so the second half of the analysis does not ask you to change
-how you are thinking. `by` means in gog what it means here. So does `color`.
+how you are thinking. A column is named the same way in both: a bare name in
+R, and through `col` in Python.
 
 ## The one thing to know about using both
 
@@ -461,10 +463,11 @@ import gog
 
 Then `col.life` is god's and `gog.col.life` is gog's, and nothing is ambiguous.
 
-Two things make that the right way round, rather than a preference for whichever
-book you happen to be reading. Two names are claimed by both: `col`, which is how
-each of them names a column, and `median`, a word both vocabularies wanted.
-Bringing in both whole would leave you holding gog's pair and no warning.
+Two things make that the right arrangement, rather than a preference for
+whichever book you happen to be reading. Two names are claimed by both: `col`,
+which is how each of them names a column, and `median`, a word both
+vocabularies wanted. Bringing in both whole would leave you holding gog's pair
+and no warning.
 
 The second reason would still apply if god did not exist. A grammar of graphics
 wants words the language has already spent. `sum`, `max` and several more are
@@ -480,15 +483,15 @@ through its name, and take back the builtins you use with `from builtins import
 sum`. What does not reverse is taking both whole, which is the one arrangement
 here that fails without saying so.
 
-[Appendix A](../appendices/a-two-languages.qmd) says the same thing about every
-other name god takes over.
+[Writing it in Python](../languages/python.qmd#names-god-shares-with-other-packages)
+lists every name god shares with Python's builtins, polars and gog.
 
 ## The question that needs two steps
 
-Halfway between the table and the plot, a tempting shortcut appears: keep
-the countries above the average, in one step. `keep` decides one row at a
-time, so it cannot ask a question about a whole group, and the refusal says
-which two steps to write instead:
+Halfway between the table and the plot, a tempting shortcut appears: keep the
+countries whose average life expectancy is above 50, in one step. `keep`
+decides one row at a time, so it cannot ask a question about a whole group,
+and the refusal says which two steps to write instead:
 
 ::: {.panel-tabset}
 
@@ -523,8 +526,8 @@ The graphics grammar has its own manual, at
 one is. Every plot on the page was drawn by the engine while the page was
 built.
 
-Read it in the order you would use them. You start in god, with a table that is
-the wrong shape. You end in gog, looking at the answer.
+Use the two grammars in this order. You start in god, with a table that is the
+wrong shape. You end in gog, looking at the answer.
 
 The table on this page is the Gapminder panel, in the excerpt that Jennifer
 Bryan's `gapminder` R package made standard [@bryan2025gapminder]. The figures

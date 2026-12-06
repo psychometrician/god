@@ -198,7 +198,7 @@ fn a_comparison_kept_as_a_value_can_be_missing() {
 /// whatever it holds, where pandas' own words skip a hole.
 #[test]
 fn an_aggregate_of_nothing_answers_as_the_query_does() {
-    let summary = "sales then summarize [t] as total([revenue]), [lo] as smallest([revenue]), [j] as join_rows([product], \", \"), [u] as unique_count([product]), [f] as first([product]) by [region]";
+    let summary = "sales then sort [ordered_on] then summarize [t] as total([revenue]), [lo] as smallest([revenue]), [j] as join_rows([product], \", \"), [u] as unique_count([product]), [f] as first([product]) by [region]";
 
     let pandas = printed(summary, "pandas");
     for wanted in [

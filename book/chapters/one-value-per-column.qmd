@@ -6,7 +6,7 @@ title: "One value per column"
 
 Why write the same calculation eight times? Repeating a thing for eight
 columns is eight chances to write it slightly differently. `add where` takes
-the same pattern the last two chapters used and one value to apply to each
+the same condition the last two chapters used and one value to apply to each
 column it matches. Inside that value, `value` stands for the column being
 worked on.
 
@@ -37,14 +37,15 @@ survey >> add(where(name.starts("q"), value * 10))
 
 *`survey then add where (name starts "q") as (value * 10)`*
 
-The matched columns keep their names and their places. That is not a rule
-`add where` had to invent: `add` already covers making a column and replacing one, so replacing
-`q1_score` with a new `q1_score` is the ordinary case.
+The matched columns keep their names and their places. `add where` did not
+need a new rule for this. `add` already makes a column or replaces one, so
+replacing `q1_score` with a new `q1_score` is the ordinary case.
 
 `name` and `value` are a pair. One is what the column is called, the other is
 what it holds, and they are the same two words the reshaping verbs use.
 
-`summarize where` works the same way and collapses instead.
+`summarize where`, met in the last chapter, works the same way and collapses
+instead.
 
 ::: {.panel-tabset}
 
@@ -73,14 +74,14 @@ survey |>
 
 :::
 
-dplyr calls this `across`. Here it needed no verb and only one word,
-`where`, because the selector was already there for `pick` and `where`
-already introduces a condition.
+dplyr calls this `across`. Here it needed no verb and only one word, `where`,
+because the condition was already there for `pick` and `where` already
+introduces a condition.
 
 Every rule that applies to a value written out by hand applies to this one,
-because the grammar expands it before checking anything. Asking `summarize` for
-something that does not collapse a group is refused, and the message names the
-column it refused rather than the pattern.
+because the grammar expands it before checking anything. Asking `summarize`
+for something that does not collapse a group is refused, and the message names
+the column it refused rather than the condition.
 
 ::: {.panel-tabset}
 
@@ -103,9 +104,9 @@ except GodError as refusal:
 
 :::
 
-The first few times, look at what the pattern expanded to. `format` in R
-and `written()` in Python show the sentence you wrote; `show_as` shows the
-one the grammar settled on.
+The first few times, look at what the condition expanded to. `format` in R and
+`written()` in Python show the sentence you wrote; `show_as` shows the one the
+grammar runs.
 
 ::: {.panel-tabset}
 
@@ -125,16 +126,16 @@ show_as(survey >> add(where(name.starts("q"), value * 10)), "god")
 
 :::
 
-The grammar's own printing expands the rule into the columns it matched, so
-what actually ran is on the page rather than implied, which is honest to
-whoever reads the pipeline after you.
+The grammar's own printing expands the condition into the columns it matched.
+What actually ran is on the page, so the next person who reads the pipeline
+does not have to guess.
 
 ## Asking one question of every column
 
 The same argument works for a question. If eight columns hold scores, "who
-answered above 4 anywhere?" is one question about eight columns, and writing
-it eight times joined by `or` is eight chances to miss one. `keep` takes the
-same selector, with `any` in front of it.
+answered below 3 anywhere?" is one question about eight columns. Writing it
+eight times, joined by `or`, is eight chances to miss one. `keep` takes the
+same condition, with `any` in front of it.
 
 ::: {.panel-tabset}
 
@@ -143,8 +144,8 @@ same selector, with `any` in front of it.
 ```{r}
 run('
   survey
-    then keep where any name starts "q" as value > 4
-    then pick [name, q1_score, q2_score]
+    then keep where any name starts "q" as value < 3
+    then pick [respondent, q1_score, q2_score]
 ')
 ```
 
@@ -152,21 +153,21 @@ run('
 
 ```{r}
 survey |>
-  keep(where_any(startsWith(name, "q"), value > 4)) |>
-  pick(name, q1_score, q2_score)
+    keep(where_any(startsWith(name, "q"), value < 3)) |>
+  pick(respondent, q1_score, q2_score)
 ```
 
 ### Python
 
 ```{python}
 (survey
-  >> keep(where_any(name.starts("q"), value > 4))
-  >> pick(col.name, col.q1_score, col.q2_score))
+    >> keep(where_any(name.starts("q"), value < 3))
+  >> pick(col.respondent, col.q1_score, col.q2_score))
 ```
 
 :::
 
-*`survey then keep where any name starts "q" as value > 4`*
+*`survey then keep where any name starts "q" as value < 3 then pick [respondent, q1_score, q2_score]`*
 
 `every` is the other half, and it asks the harder question: which respondents
 scored above 2 on all eight?
@@ -179,31 +180,31 @@ scored above 2 on all eight?
 run('
   survey
     then keep where every name starts "q" as value > 2
-    then pick [name]
+    then pick [respondent]
 ')
 ```
 
 ### R
 
 ```{r}
-survey |> keep(where_every(startsWith(name, "q"), value > 2)) |> pick(name)
+survey |> keep(where_every(startsWith(name, "q"), value > 2)) |> pick(respondent)
 ```
 
 ### Python
 
 ```{python}
-survey >> keep(where_every(name.starts("q"), value > 2)) >> pick(col.name)
+survey >> keep(where_every(name.starts("q"), value > 2)) >> pick(col.respondent)
 ```
 
 :::
 
-The two are `or` and `and` written once instead of seven times, and the
-expansion is on the page if you ask for it, exactly as it is for `add`.
+The two are `or` and `and` written once instead of seven times. `show_as`
+prints the expansion, exactly as it does for `add`.
 
-A selector that matches no column is refused rather than answered. Both
-answers would be defensible: an `any` over no columns is false, and an
-`every` over no columns is true. Neither is guessable, so a mistyped
-selector would otherwise empty your table or leave it whole without a word.
+A condition that matches no column is refused rather than answered. Both
+answers would be defensible: an `any` over no columns is false, and an `every`
+over no columns is true. Neither is guessable, so a mistyped condition would
+otherwise silently empty your table or leave it whole.
 
 ::: {.panel-tabset}
 
@@ -226,9 +227,10 @@ except GodError as refusal:
 
 :::
 
-The words are `any` and `every` in the sentence, and `where_any` and
-`where_every` in both languages. `any` is a function R and Python both
-already have, and god leaves the name to them.
+The words are `any` and `every` in the text form, and `where_any` and
+`where_every` in both languages. `any` is a function R and Python both already
+have, so god leaves that name to them and spells the pair `where_any` and
+`where_every`.
 
 This chapter closes the part on choosing columns. The
 [cookbook](../parts/cookbook.qmd) comes next, and it is organized by the

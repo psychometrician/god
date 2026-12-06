@@ -5,8 +5,8 @@ title: "How much is there?"
 {{< include ../_setup.qmd >}}
 
 How much of something does the table hold? Every recipe on this page is that
-question in different words, and every answer is `summarize` with a
-word or two around it. Every verb here arrived in [the six
+question in different words, and every answer is `summarize` with a word or
+two around it. Every verb here is taught in [the six
 verbs](../parts/six-verbs.qmd); the chapter that owns the arguments is
 [Summarizing by group](../chapters/summarizing-by-group.qmd).
 
@@ -39,10 +39,11 @@ sales >> summarize(revenue = total(col.revenue), by = col.product)
 
 *`sales then summarize [revenue] as total([revenue]) by [product]`*
 
-**One verb away.** Group by two things: `by = c(region, product)` in R,
-`by = [col.region, col.product]` in Python. Average instead of total: swap
-`total` for `average`. Count instead of sum: `row_count()`, which takes no
-column at all. An average kept to two places: `round_to(average([revenue]), 2)`.
+**One verb away.** Group by two things: `by = c(region, product)` in R, `by =
+[col.region, col.product]` in Python. Average instead of total: swap `total`
+for `average`. A count instead of a total: `row_count()`, which takes no
+column at all. An average kept to two decimal places:
+`round_to(average([revenue]), 2)`.
 
 ## How much of the whole is each group? {#share-of-the-whole}
 
@@ -88,9 +89,8 @@ table: each region's total over the grand total. The shares sum to one,
 which is the check to run by eye before you trust any share column.
 
 **One verb away.** Share within a group instead of the whole: leave the
-`summarize` out, so every row stays a row, and put the `by` on the `add`,
-which is the idiom
-[the small-words chapter](../chapters/words-that-repeat.qmd) reads aloud.
+`summarize` out, so every row stays a row. Then put the `by` on the `add`, as
+[The words that repeat](../chapters/words-that-repeat.qmd) shows.
 
 ## How many different values does a column hold? {#how-many-different}
 
@@ -123,11 +123,11 @@ sales |> summarize(products = unique_count(product), orders = row_count())
 
 *`sales then summarize [products] as unique_count([product]), [orders] as row_count()`*
 
-**One verb away.** The values themselves rather than their count:
-`pick` then `drop_duplicates`, from
-[the housekeeping chapter](../chapters/renaming-and-repeats.qmd).
+**One verb away.** The values themselves rather than their count: `pick` then
+`drop_duplicates`, from [Renaming and
+repeats](../chapters/renaming-and-repeats.qmd).
 
-## How much, after a cost comes out? {#after-a-cost}
+## How much is left after the cost? {#after-a-cost}
 
 Make the derived number first, then collapse it like any other column.
 
@@ -163,13 +163,13 @@ sales |>
 
 *`sales then add [margin] as [revenue] - [cost] then summarize [margin] as total([margin]) by [region]`*
 
-**One verb away.** Only profitable orders in the totals: a
-`keep(margin > 0)` between the two steps, and nothing else moves.
+**One verb away.** Only the larger margins in the totals: a `keep(margin >
+50)` between the two steps (`keep(col.margin > 50)` in Python), and nothing
+else moves.
 
 ## What this section refuses
 
-The recipe most often tried and least often meant: a total of a column that
-is not a number.
+A common mistake: a total of a column that is not a number.
 
 ::: {.panel-tabset}
 
@@ -192,8 +192,8 @@ except GodError as refusal:
 
 :::
 
-Some tools would concatenate the text, some would error from inside the
-engine, and one famously returns zero. Here the sentence is refused whole,
-with the column's kind named, before anything runs. If the column *should*
-be a number, the conversion words in
-[saying what something is](../chapters/converting-kinds.qmd) are the repair.
+Some tools would join the text together, some would stop with an error from
+inside the engine, and one returns zero. Here the sentence is refused whole,
+with the column's kind named, before anything runs. If the column *should* be
+a number, the conversion words in [Converting
+kinds](../chapters/converting-kinds.qmd) are the repair.

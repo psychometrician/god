@@ -35,9 +35,9 @@ show_steps(
 :::
 :::
 
-Nothing ran. The grammar reads a whole sentence against the table's columns
-before any of it executes, which is the rule the rest of this part is built on,
-and the drawing is that reading rather than a second one.
+Nothing ran. The grammar checks a whole sentence against the table's columns
+before any of it runs, and the rest of this part depends on that rule. The
+drawing shows that check; it does not run a second one.
 
 ## What the marks mean
 
@@ -46,9 +46,9 @@ band after it is one step, showing the table as it stands once that step has
 run.
 
 Beside each step is what the table holds at that point, one name per column. A
-column the step **makes** carries a `+`. A column the step **takes away**
-carries a `-`, drawn on a line under the names that stayed, against the step
-that removed it, not later. Everything else was already there and still is.
+column the step *makes* carries a `+`. A column the step *takes away* carries
+a `-`, drawn on a line under the names that stayed, against the step that
+removed it, not later. Everything else was already there and still is.
 
 **The width is the point.** A step's columns are drawn as one block, so the
 block is as wide as the table is. A `summarize` that takes five columns away
@@ -94,9 +94,9 @@ One step makes `gross`, and the same step takes away everything that was not
 grouped by. Here you can see it happen instead of finding out later.
 
 The note underneath says what became of the rows. It appears only where you
-could not have guessed: that `keep` returns fewer rows surprises nobody, so
-no line says it, but `summarize` collapsing a table to one row per group gets
-one.
+could not have guessed. Nobody is surprised that `keep` returns fewer rows, so
+no line says it. A `summarize` that collapses the table to one row per group
+gets a line.
 
 ## A second table
 
@@ -121,15 +121,14 @@ show_steps(sales >> join(products, by = col.product))
 :::
 :::
 
-Four things show here. The column both tables matched on carries an `=`, and
-it carries it **twice**, once in each table's row: it is on both sides and it
-arrives once, not as two columns with invented names. The column that crossed
-over carries a `+`, the same mark any new column gets. One line says every
-row of this table is kept: a `sales` row with no match in `products`
-survives, with `maker` missing. And the last line says the rows may multiply,
-because they may: whether `products` holds a product name more than once is a
-fact about the data, and the grammar has read the column names without
-reading a single row.
+Four things show here. The column both tables matched on carries an `=`
+*twice*, once in each table's line. It is on both sides, but it arrives once,
+not as two columns with invented names. The column that crossed over carries a
+`+`, the same mark any new column gets. One line says every row of this table
+is kept: a `sales` row with no match in `products` survives, with `maker`
+missing. And the last line says the rows may multiply, because they may.
+Whether `products` lists a product more than once is a fact about the data.
+The grammar has read only the column names, not a single row.
 
 ## What a second table sends
 
@@ -157,8 +156,8 @@ show_steps(sales >> keep(matching(products, by = col.product)))
 Compare the last line with the join above. A join *may multiply* the rows; a
 `matching` never can, because it only decides which rows to keep. The two
 sentences that ask for them read almost the same and mean different things,
-and confusing them is the most common mistake anyone makes with two tables.
-The drawing says which one you wrote.
+and confusing them is a common mistake with two tables. The drawing says which
+one you wrote.
 
 `add_rows` is the third case, and it sends rows rather than columns: the two
 tables already hold the same columns, so nothing arrives and the table only
@@ -233,4 +232,5 @@ it to somebody gives them the drawing you saw. `format(x, "svg")` in R, and
 `.svg` in Python, hand you that file as text.
 
 That is the whole drawing: the marks, the notes, and the two forms it takes.
-The refusal's own words are [the next chapter](every-refusal.qmd).
+[The next chapter](every-refusal.qmd) is about the words of the refusal
+itself.

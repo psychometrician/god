@@ -62,9 +62,10 @@ diary |>
 
 *`diary then add [d] as to_date([on_]) then add [year] as year([d]), [month] as month([d]), [weekday] as weekday([d])`*
 
-**`weekday` counts Monday as 1**, wherever you run it. That is the grammar's
-numbering rather than the engine's, and it has to be: asked plainly, one engine
-calls a Friday 5 and another calls it 4, and neither says anything is wrong.
+**Monday is 1.** `weekday` counts from Monday wherever you run it. That is the
+grammar's numbering rather than the engine's, and it has to be. With their own
+defaults, one engine calls a Friday 5 and another calls it 4, and neither says
+anything is wrong.
 
 ## The five parts
 
@@ -152,9 +153,9 @@ stamps |>
 ## Days between, and days after
 
 A date holds no number, so one date cannot be taken from another with `-`. Two
-words count the days instead. `days_between` gives the whole days from one date
-to another, the end minus the start, and `days_after` moves a date on by so many
-days, or back by a negative number:
+words count the days instead. `days_between` gives the whole days from one
+date to another, the end minus the start. `days_after` moves a date forward by
+so many days, or back by a negative number:
 
 ::: {.panel-tabset}
 
@@ -188,7 +189,7 @@ diary |>
 
 :::
 
-*`diary then add [d] as to_date([on_]) then add [due] as days_after([d], 30)`*
+*`diary then add [d] as to_date([on_]) then add [since] as days_between(to_date("2026-01-01"), [d]), [due] as days_after([d], 30)`*
 
 Both count whole days. A date and time is made a date with `to_date` first, so
 neither ever counts part of a day.
@@ -254,38 +255,15 @@ except GodError as refusal:
 
 :::
 
-That refusal is the right shape. The sentence reads as though it should
-work, the answer would have been a number, and nothing about a column of
-zeros would have looked wrong on the page. Handing one back is what the
-grammar will not do.
+That refusal is the right behavior. The sentence reads as though it should
+work, the answer would have been a number, and nothing about a column of zeros
+would have looked wrong on the page. Handing one back is what the grammar will
+not do.
 
-`to_date` does not help, and it is the repair everybody reaches for. It makes
-a **date**, which is the thing that has no time in it, so the same refusal
-comes back:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-diary |> add(h = hour(to_date(on_))) |> collect()
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-try:
-    collect(diary >> add(h = hour(to_date(col.on_))))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
-Splitting it over two steps does not help either, and the grammar says so in the
-same words: what it reads is the column, not the spelling that made it.
+`to_date` is the repair everybody reaches for, and here it is the cause: it
+makes a **date**, which has no time in it. Splitting it over two steps does
+not help either, and the refusal uses the same words. What the grammar reads
+is the column, not the spelling that made it.
 
 So a time has to reach the table as a time. Where the values are text, the
 conversion belongs to the language you are calling from, above the pipeline: R
@@ -325,6 +303,6 @@ except GodError as refusal:
 :::
 
 That is the whole date vocabulary. `to_date` reads the text, five words take
-the part you ask for, and `days_between` and `days_after` count the days. The
-answers agree wherever the sentence runs, and Monday counts as 1 on every
-engine.
+the part you ask for, `days_between` counts the days between two dates, and
+`days_after` moves a date by days. The answers agree wherever the sentence
+runs, and Monday counts as 1 on every engine.

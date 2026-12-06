@@ -53,10 +53,11 @@ pupils >> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
 
 *`pupils then add [band] as when(([score] >= 90), "A", ([score] >= 70), "B", otherwise "C")`*
 
-The arguments come in pairs: a question, then what it gives. **The first question
-that is true wins**, so the order is part of what the sentence means. Ask the
-same two the other way around and the answers change, which is not a danger
-but the thing you are choosing when you write them in an order:
+The arguments come in pairs: a question, then what it gives. The first
+question that is true gives the answer, so the order is part of what the
+sentence means. Ask the same two questions the other way around and the
+answers change. That is not a danger; it is the choice you make when you write
+them in an order:
 
 ::: {.panel-tabset}
 
@@ -86,7 +87,8 @@ pupils >> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
 
 :::
 
-`ann` scored 95, met the first question that was asked, and got a B.
+`ann` scored 95, so the first question, `score >= 70`, was already true, and
+she got a B.
 
 Leave out `otherwise` and a row that matched nothing is missing:
 
@@ -141,21 +143,22 @@ except GodError as refusal:
 
 Python has a conditional of its own. Here is why god does not use it. Writing
 `"A" if col.score >= 90 else "B"` would decide the answer once, while the
-pipeline was being built, and throw the question away. A column expression
-therefore refuses to become a plain yes or no: that line is an error before
-any row is read, and [Appendix A](../appendices/a-two-languages.qmd) shows
-the message. R's `if` wants a single yes or no, so a column of answers is an
-error there. So the word is `when` in both, and it is the same word in the text
-form. R's `ifelse`, dplyr's `if_else` and `case_when`, and numpy's `where` are
-each refused, and the message shows your own question and answers written
-with `when`.
+pipeline was being built, and never ask the question of a row. So a column
+expression refuses to become a plain yes or no. That line is an error before
+any row is read, and its message names `when`, with your question and your two
+values. [Writing it in
+Python](../languages/python.qmd#what-python-decides-before-god-sees-it) shows
+it. R's `if` is refused too, and the message names `when`. So the word is
+`when` in both, and it is the same word in the text form. R's `ifelse`,
+dplyr's `if_else` and `case_when`, and numpy's `where` are each refused, and
+the message shows your own question and answers written with `when`.
 
-## The lookup table
+## `look_up`: pairs of written values
 
 Often the question is the same question repeated: is the value this, is it
 that. Recoding survey answers, expanding country codes, and tidying a
-categorical all have that shape. `look_up` is that special case with the
-pairs side by side, each written value next to what it becomes:
+categorical column all have that shape. `look_up` is that special case with
+the pairs side by side, each written value next to what it becomes:
 
 ::: {.panel-tabset}
 
@@ -192,10 +195,11 @@ sales |>
 :::
 
 `North` has no pair, and the `otherwise` said what happens to it: naming the
-column keeps it as it was. Naming `missing` drops it instead, and a written
-value is a default. Those three endings are the whole difference between the
-two functions dplyr gives this idea and the two polars gives it, so god writes
-the ending rather than naming the word twice.
+column keeps it as it was. Naming `missing` leaves a hole there instead, and a
+written value is a default. Those three endings are the whole difference
+between dplyr's `replace_values` and `recode_values`, and between polars'
+`replace` and `replace_strict`. So god writes the ending rather than having
+two words.
 
 The ending is required, and leaving it off is refused rather than guessed:
 
@@ -220,17 +224,15 @@ except GodError as refusal:
 
 :::
 
-Half of the neighboring tools keep an unpaired value and half send it
-missing, so whichever way god chose, the sentence would surprise someone
-arriving from the other half. Writing the ending is how you say you thought
-about it, exactly as `unmatched` says it for a join's rows.
+Half of the neighboring tools keep an unpaired value and half make it missing,
+so whichever way god chose, the sentence would surprise someone arriving from
+the other half. Writing the ending is how you say you thought about it.
 
-A pair may send a value missing, which is how "this value means absent" is
+A pair may make a value missing. That is how "this value means absent" is
 written: `look_up([code], "", missing, otherwise [code])` turns empty text
-into a proper hole and leaves everything else alone. The pairs are written
-values on both sides, and that is the boundary between the two words: the
-moment a question is a comparison, or an answer is computed, the sentence
-belongs to `when`.
+into a hole and leaves everything else alone. The pairs are written values on
+both sides, and that is the boundary between the two words. When a question is
+a comparison, or an answer is computed, the sentence needs `when`.
 
 Either word can leave a hole in the column on purpose. What a hole means for
 your answer is [the next chapter](missing-values.qmd).

@@ -111,10 +111,10 @@ for (language in c("sql", "spark", "dplyr", "pandas", "polars", "pyspark")) {
 }
 ```
 
-## A whole pipeline, all seven
+## A longer pipeline in all seven targets
 
-The sentence above is two steps, chosen to stay readable. The translation
-does not thin as a pipeline grows, and a technical reader deciding whether
+The sentence above is two steps, chosen to stay readable. The translation does
+not lose detail as a pipeline grows, and a technical reader deciding whether
 to trust that should see it on a hard case. Six steps this time: a join, a
 computed column, a grouped total, a sort, a rank, and a cut. The seventh
 answer is the grammar's own text form, and it is printed first. It is what
@@ -148,13 +148,15 @@ Read down a column and you are reading one library's idea of how a pipeline is
 written. Read one god sentence across all three tables and you are reading one idea,
 six ways.
 
-The lengths differ, and the differences are the honest result rather than a
-selection. polars and PySpark have a method per verb, so a pipeline maps onto a
-chain and stays short. pandas has no single way to chain, so the idiom that does
-is `.assign` and `.loc[lambda d: ...]`, and every column inside one of those
-names the frame again. SQL puts the steps in an order that is not the order they
-happen in.
+The lengths differ, and these are the real outputs, not chosen examples.
+dplyr's lines are the shortest, because R reads a bare column name. pandas,
+polars and PySpark name every column through the frame or as a string, so
+their lines are longer, and pandas, with no single way to chain, writes its
+steps as `.assign` and `.loc[lambda d: ...]`. SQL is longest: each step
+becomes a named query of its own, and inside each one `SELECT` is written
+before the `FROM` it reads.
 
-This is also the way out. A small vocabulary covers most of what people do and
-never all of it. When you reach the end of what god can say, ask it what your
-pipeline would have been in the tool you already use, and carry on there.
+The other spellings are also where to go when god has no word for a step. A
+small vocabulary covers most of what people do and never all of it. When you
+reach the end of what god can say, ask it what your pipeline would have been
+in the tool you already use, and continue there.

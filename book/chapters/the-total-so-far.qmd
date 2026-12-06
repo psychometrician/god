@@ -36,8 +36,8 @@ diary >> sort(col.on_) >> add(so_far = running_total(col.x))
 
 *`diary then sort [on_] then add [so_far] as running_total([x])`*
 
-`by` restarts it for each group, and `previous` and `following` look back and
-on by one row:
+`by` restarts it for each group, and `previous` and `following` look one row
+back and one row forward:
 
 ::: {.panel-tabset}
 
@@ -112,11 +112,11 @@ diary |>
 
 :::
 
-How far is written out rather than worked out. A distance that changed from
-row to row would be a different question, and no engine underneath answers it
-here, so a column in that place is refused. Nought is refused too, because
-that is the column itself, and a negative is refused with the name of the word
-that goes the other way.
+How far to look is a number you write, not one computed from the rows. A
+distance that changed from row to row would be a different question, and no
+engine underneath answers it here, so a column in that place is refused. Zero
+is refused too, because that is the column itself, and a negative is refused
+with the name of the word that goes the other way.
 
 ::: {.panel-tabset}
 
@@ -139,10 +139,13 @@ except GodError as refusal:
 
 :::
 
-`rolling` asks an aggregate of the last few rows and answers on every row, so
-a moving average is one word wrapping another. The aggregate goes inside, one of `total`,
-`average`, `median`, `smallest`, `largest` and `standard_deviation`. The number
-says how many rows the window holds, the row itself included:
+## `rolling`: an aggregate of the last few rows
+
+`rolling` computes an aggregate over the last few rows, once for every row, so
+a moving average is one function inside another. The aggregate goes inside,
+one of `total`, `average`, `median`, `smallest`, `largest` and
+`standard_deviation`. The number says how many rows the window holds, the row
+itself included:
 
 ::: {.panel-tabset}
 
@@ -177,17 +180,17 @@ diary |>
 
 :::
 
-The first row is missing, and that is the answer rather than a gap: one row is
-not the two-row average, it is a different question wearing its name. A window
-that is not yet full answers `missing`, and so does a full window with a
-missing value inside it. That is how every library with a rolling word answers
-too. `by` restarts the window inside each group, exactly as it does for the
-totals above. The aggregate inside reads a plain column, so a computed value is
-one `add` away, in a step of its own.
+The first row is missing, and that is the answer rather than a gap: the
+average of one row is not a two-row average, so answering with it would answer
+a different question. A window that is not yet full answers `missing`, and so
+does a full window with a missing value inside it. pandas and polars answer
+the same way by default. A SQL window frame and R's slider answer the first
+rows from fewer values instead. `by` restarts the window inside each group,
+exactly as it does for the totals above. The aggregate inside reads a plain
+column, so a computed value is one `add` away, in a step of its own.
 
 Every word here needs a `sort` in front of it, and says so if it does not get
-one. A total *so far* means nothing until something has said so far in what
-order:
+one. A running total needs an order to run in, and only a `sort` gives one:
 
 ::: {.panel-tabset}
 
@@ -210,8 +213,7 @@ except GodError as refusal:
 
 :::
 
-`rank` is the exception, because its argument *is* the order: `rank(x)` says what
-it goes by, so it needs no sort in front of it. The words this chapter added
-never get that shortcut. A total so far, the value before, the value after,
-an aggregate of the last few rows: every one begins with `sort` saying in
-what order the rows are read.
+`rank` is the exception, because its argument *is* the order. The words this
+chapter added never get that shortcut. A total so far, the value before, the
+value after, an aggregate of the last few rows: every one begins with `sort`
+saying in what order the rows are read.

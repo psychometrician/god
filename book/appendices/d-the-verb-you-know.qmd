@@ -2,10 +2,10 @@
 title: "The verb you know"
 ---
 
-You arrive holding another tool's word for it. This appendix is the index
-for that direction: find the name you know, read the god words beside it,
-and follow the link to the chapter that owns the idea. The other appendices
-run the opposite way, from god's sentence outward.
+You arrive holding another tool's word for it. This appendix is the index for
+that direction. Find the name you know, read the god words beside it, and
+follow the link to the chapter that teaches the idea. The other appendices run
+the opposite way, from god's sentence outward.
 
 The god column shows words, not whole pipelines, because most of these names
 map to a word plus a place to put it rather than to a verb alone.
@@ -15,11 +15,15 @@ map to a word plus a place to put it rather than to a verb alone.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `%in%` | `in` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is.na()` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
+| `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts`, `ends`, `contains`, which R writes with these same functions | [What a column holds](../chapters/what-a-column-holds.qmd) |
+
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `arrange()`, `desc()` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by()` + `summarise()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `slice_head(n)`, `slice_max()` | `take`, `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `slice_head(n)`, `slice_max()` | `take`, and `sort` then `take ... with ties` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `slice_tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `distinct()` | `pick` then `drop_duplicates` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `rename(new = old)` | `rename`, same direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
@@ -30,16 +34,20 @@ map to a word plus a place to put it rather than to a verb alone.
 | `bind_rows()` | `add_rows` | [Adding rows](../chapters/adding-rows.qmd) |
 | `complete()`, `expand()` | `add_combinations`, with `by` | [The rows that are not there](../chapters/rows-that-are-not-there.qmd) |
 | `case_when()`, `if_else()`, `ifelse()` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
-| `replace_values()`, `recode_values()` | `look_up`, with the ending written | [One way or another](../chapters/one-way-or-another.qmd) |
+| `replace_values()`, `recode_values()` | `look_up`, ending with `otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `coalesce()` | `first_present` | [Missing values](../chapters/missing-values.qmd) |
+| `select(starts_with())`, `select(ends_with())` | `pick where`, `name`, `starts`, `ends` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `select(where(is.numeric))` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `across(starts_with())` | `where`, `name`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `if_any()`, `if_all()` | `any`, `every`, which R writes `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
+
 | `row_number()`, `min_rank()` | `row_number`, `rank` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cumsum()`, `lag()`, `lead()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `n()`, `n_distinct()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `sd()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `as.numeric()`, `as.character()`, `as.Date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
-| `as.POSIXct()`, `ymd_hms()` | none: `to_date` drops the time, so convert above the pipeline | [Dates](../chapters/dates.qmd) |
+| `as.POSIXct()`, `ymd_hms()` | none: `to_date` drops the time, so convert in the host before the pipeline | [Dates](../chapters/dates.qmd) |
 | `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `round()`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log(base = )` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `floor()`, `ceiling()`, `%%`, `%/%` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%%` and `%/%` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -49,7 +57,7 @@ map to a word plus a place to put it rather than to a verb alone.
 | `str_replace_all()`, `str_split_i()`, `str_c()` | `replace_text`, `split_text`, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
 | `str_sub()`, `readr::parse_number()` | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
 | `paste(collapse = )`, `stringr::str_flatten()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
-| `slider::slide_dbl()`, `zoo::rollmean()` | `rolling(average(...), n)` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `slider::slide_dbl()`, `zoo::rollmean()` | `rolling(average(...), n)`, missing until the window is full | [The total so far](../chapters/the-total-so-far.qmd) |
 | `tidyr::replace_na()`, `tidyr::drop_na()` | `fill_missing`, `drop_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `tidyr::fill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `show_query()` | `show_as`, with seven targets | [What it wrote](../chapters/what-it-wrote.qmd) |
@@ -58,14 +66,19 @@ map to a word plus a place to put it rather than to a verb alone.
 If you keep dplyr attached, four of the names in that column are also dplyr's:
 `collect`, `pick`, `rename` and `summarize`. Three of them answer the same way
 whichever package you attached last, and `pick` is the one that does not.
-[The names other packages take
-back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it.
+[Names god shares with other
+packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole of it.
 
 ## From pandas
 
 | you know | god says | the chapter |
 |---|---|---|
 | `query()`, boolean mask | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `isin([...])` of values | `in`, which Python writes `.is_in([...])` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `isna()` | `is missing`, which Python writes `.is_missing()` | [Missing values](../chapters/missing-values.qmd) |
+| `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
@@ -81,7 +94,7 @@ back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it
 | `concat()` | `add_rows` | [Adding rows](../chapters/adding-rows.qmd) |
 | `reindex(MultiIndex.from_product())` | `add_combinations` | [The rows that are not there](../chapters/rows-that-are-not-there.qmd) |
 | `np.select`, nested `where` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
-| `.replace({...})`, `.map({...})` | `look_up`, with the ending written | [One way or another](../chapters/one-way-or-another.qmd) |
+| `.replace({...})`, `.map({...})` | `look_up`, ending with `otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `fillna()`, `dropna()` | `fill_missing`, `drop_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `ffill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `cumsum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
@@ -89,7 +102,7 @@ back](a-two-languages.qmd#the-names-other-packages-take-back) is the whole of it
 | `size()`, `nunique()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `pd.to_numeric()`, `astype(str)`, `pd.to_datetime()` of a date | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
-| `pd.to_datetime()` of a date and a time | none: `to_date` drops the time, so convert above the pipeline | [Dates](../chapters/dates.qmd) |
+| `pd.to_datetime()` of a date and a time | none: `to_date` drops the time, so convert in the host before the pipeline | [Dates](../chapters/dates.qmd) |
 | `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()`, `**`, `np.abs`, `np.sqrt`, `np.log` and `np.power` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `np.floor`, `np.ceil`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -112,6 +125,10 @@ runs, so there is nothing for the method to read.
 | you know | god says | the chapter |
 |---|---|---|
 | `WHERE` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `IN (1, 2)` | `in` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `IS NULL` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
+| `LIKE 'W%'` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+
 | `SELECT a, b` | `pick` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | computed column in `SELECT` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `ORDER BY ... DESC`, `LIMIT` | `sort ... descending`, `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
@@ -140,10 +157,9 @@ runs, so there is nothing for the method to read.
 | `STRING_AGG`, `GROUP_CONCAT`, `LISTAGG` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
 | `NULLS FIRST`, `NULLS LAST` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |
 | `LAST_VALUE(x IGNORE NULLS) OVER` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
-| `AVG() OVER (ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` | `rolling(average(...), 7)` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `AVG() OVER (ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` | `rolling(average(...), 7)`, missing until the window is full | [The total so far](../chapters/the-total-so-far.qmd) |
 
 One absence from all three tables is deliberate. There is no row for your
 tool's way of applying an arbitrary function to a column, because god has no
-word for it. The scalar vocabulary is closed, and the honest translation of
-`apply` is the exit the last table in
-[Appendix E](e-coverage.qmd) points at.
+word for it. The scalar vocabulary is closed, and the accurate translation of
+`apply` is the exit that the table in [Appendix E](e-coverage.qmd) names.

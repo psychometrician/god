@@ -19,13 +19,12 @@ repeats = god_table("repeats")
 What has to be repaired before a table can answer a question? Tables arrive
 with spaces around their text, numbers inside their text, holes (missing
 values), repeated rows and unclear column names. Every recipe here repairs one
-of those, and every repair is one word: a function inside an `add`, or a
-verb. The words come from [Tidying text](../chapters/tidying-text.qmd),
-[Saying what something is](../chapters/converting-kinds.qmd),
-[Missing values](../chapters/missing-values.qmd) and
-[Renaming and repeats](../chapters/renaming-and-repeats.qmd). Two recipes
-borrow a small table from one of those chapters, and each shows its table
-before using it.
+of those, and every repair is one word: a function inside an `add`, or a verb.
+The words come from [Tidying text](../chapters/tidying-text.qmd), [Converting
+kinds](../chapters/converting-kinds.qmd), [Missing
+values](../chapters/missing-values.qmd) and [Renaming and
+repeats](../chapters/renaming-and-repeats.qmd). Two recipes borrow a small
+table from one of those chapters, and each shows its table before using it.
 
 ## Does the text have extra spaces? {#stray-spaces}
 
@@ -75,7 +74,8 @@ so `raw` keeps its name and its position.
 count as two values: wrap the `trim` in `lower` or `upper`. A word that is
 wrong rather than untidy: `replace_text([raw], "old", "new")`, which looks for
 the text itself and not for a pattern. One piece of the text, such as a first
-name: `split_text([raw], " ", 1)`. All three are in *Tidying text*.
+name: `split_text([raw], " ", 1)`, in an `add` after the `trim`. All three are
+in *Tidying text*.
 
 ## Is a number written inside text? {#number-in-text}
 
@@ -122,10 +122,11 @@ gives 12: the dash inside a code is not a minus. The last label
 holds no digits, and its answer is missing.
 
 **One verb away.** Text that holds a number and nothing else, such as `"42"`:
-`to_number([label])`, from *Saying what something is*. It expects the whole text
-to be the number, so it cannot read `Order 1,204`. A date written as text:
-`to_date`, which [the chapter on dates](../chapters/dates.qmd) opens with. The
-missing value in the last row: see the next recipe.
+`to_number([label])`, from *Converting kinds*. It expects the whole text to be
+the number. On `labels`, the query stops at `Order 1,204` with an error from
+the engine. A date written as text: `to_date`, which [the chapter on
+dates](../chapters/dates.qmd) opens with. The missing value in the last row:
+see the next recipe.
 
 ## Does a column have holes? {#holes}
 

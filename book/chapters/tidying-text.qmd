@@ -52,10 +52,10 @@ messy |>
 
 *`messy then add [name] as trim([raw]) then add [first] as split_text([name], " ", 1), [size] as characters([name]), [fixed] as replace_text([name], "a", "A")`*
 
-`split_text` says which piece it wants, counting from 1, because every value in
-the grammar is one value. A value with no separator is all one piece, so asking
-`bob` for piece 1 gives back `bob`. Asking it for piece 2 finds no such piece,
-and the answer is missing:
+`split_text` asks for one piece by its number, counting from 1, because a cell
+holds one value, not a list. A value with no separator is all one piece, so
+asking `bob` for piece 1 gives back `bob`. Asking it for piece 2 finds no such
+piece, and the answer is missing:
 
 ::: {.panel-tabset}
 
@@ -96,9 +96,8 @@ missing` tells the two apart.
 
 `replace_text` looks for the text itself, not for a pattern, so no character
 in it has a special meaning. `characters` counts characters; it is not called
-`length`, because R's `length` counts the elements of a vector. A word that
-reads as one thing and does another is the trap this vocabulary is built to
-avoid.
+`length`, because R's `length` counts the elements of a vector. This
+vocabulary avoids any word whose name says one thing while it does another.
 
 ## Putting text back together
 
@@ -167,13 +166,14 @@ except GodError as refusal:
 :::
 
 A missing value anywhere makes the whole answer missing. That is the rule that
-addition already follows. It is the one engines disagree about most quietly:
+addition already follows. Engines disagree about it without any warning:
 several of them drop the absent part and hand back the rest. So a label built
 from a name nobody recorded comes back looking finished. If you would rather
-fill the hole than lose the row, say what to fill it with:
-`join_text([first], " ", first_present([last], ""))`.
+fill the hole than lose the whole label, say what to fill it with:
+`join_text([first], " ", first_present([last], ""))`. Here `first_present`
+takes `[last]` where it has a value and empty text where it does not.
 
-## A whole group, run together
+## Joining the rows of a group
 
 `join_text` reaches across the columns of one row. `join_rows` reaches down the
 rows of a group, and hands back one piece of text for all of them. The names
@@ -215,23 +215,23 @@ sales |>
 
 The `sort` is what makes the answer the same every time. `join_rows` joins the
 rows in the order they stand, and without a sort that order is whatever the
-engine had them in. `first` and `last` make the same promise.
+engine had them in. `first` and `last` need a sort for the same reason.
 
 A missing value is skipped here, where `join_text` would have made the whole
 answer missing. The two words answer differently on purpose. An aggregate
 reduces the rows it is handed, and `total` already ignores the absent ones: it
-does not come back missing because a single row was empty. A scalar
-builds one value out of parts you named, and quietly dropping one would hand
-back a label that looks finished.
+does not come back missing because a single row was empty. A scalar builds one
+value out of parts you named, so one missing part makes the whole value
+missing.
 
 The separator is written out rather than read from a column. The rows are being
 collapsed into one answer, so a separator that varied by row would have no row
 left to come from.
 
-## Case, both ways
+## Upper and lower case
 
-`lower` and `upper` fold a value's case. They are ordinary functions on a value,
-so they go anywhere a value goes.
+`lower` and `upper` change a value to lower case or to upper case. They are
+ordinary functions on a value, so they go anywhere a value goes.
 
 ::: {.panel-tabset}
 

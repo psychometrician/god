@@ -249,7 +249,7 @@ sales then add [x] as round_below(average([cost])) by [region] then sort [region
 ---
 sales then add [x] as to_text(total([revenue])), [y] as first_present(largest([cost]), 0) - [cost] then pick [region, x, y]
 ---
-sales then summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
+sales then sort [ordered_on] then summarize [x] as round_below(average([cost])), [y] as first_present(largest([cost]), 0), [z] as upper(first([product])) by [region]
 ---
 sales then summarize [x] as round_below(average([cost])), [n] as to_text(row_count())
 ---

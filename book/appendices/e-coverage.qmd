@@ -5,8 +5,8 @@ title: "What this grammar does not do"
 A tool's marketing lists what it has. A manual you can trust also lists what
 it lacks, so here are both directions, measured against dplyr and pandas in
 August 2026. The first list will shrink as the vocabulary grows under its
-laws. The honest way to read it today is as the price of the small grammar
-the rest of this book sells.
+laws. The fair way to read it today is as the price of the small grammar the
+rest of this book sells.
 
 ## The gaps, and their exits
 
@@ -30,18 +30,18 @@ code you can read because you watched it being written.
 
 One of these is a refusal with a law behind it rather than an absence, and the
 distinction matters. An arbitrary function in a cell will not arrive later,
-because the closed-cell law refuses it on purpose.
+because the grammar's closed vocabulary refuses it on purpose.
 
 Random sampling is the row to read carefully, because it is neither a refusal
-nor an ordinary absence. Randomly chosen rows are everyday work, and the
-seed is what stands in the way. A seed written into a sentence is a value that
+nor an ordinary absence. Randomly chosen rows are everyday work, and the seed
+is what stands in the way. A seed written into a sentence is a value that
 changes the answer without changing the question, which is the thing the
 settled-answer law forbids. Refusing it outright is not obviously right
-either, so it is recorded as a lead and left open. If it is ever taken, this
-page says so rather than quietly changing.
+either, so it is left as an open question. If it is ever taken, this page says
+so rather than quietly changing.
 
-The others are ordinary absences, candidates like any other word, waiting on
-the growth test every candidate faces.
+The others are ordinary absences, candidates like any other word, waiting,
+like every proposed word, to show it is needed often enough to be added.
 
 ## What god does that they do not
 
@@ -54,8 +54,7 @@ the growth test every candidate faces.
   stack trace, whichever engine it was.
 - **Assumptions printed back.** Where the grammar decided something you did
   not say, the decision is printed beside the answer.
-- **`matching`: the join that cannot multiply rows**, so the question "has a
-  partner?" is a different word from the act "bring columns in".
+- **`matching`, a question rather than a join.** It cannot multiply rows, so "has a partner?" is a different word from "add its columns".
 - **The same sentence wherever it goes.** DuckDB and Spark execute it; dplyr,
   pandas, polars and PySpark receive it as readable code; a warehouse runs
   it where the table lives.
@@ -63,9 +62,10 @@ the growth test every candidate faces.
   pipeline. That is the strongest promise a small tool can make, and the reason
   its smallness is safe to depend on.
 
-## How this list stays honest
+## How this list is kept correct
 
-Both halves of this page age, in opposite directions. The plan is the same
-as for every claim in this book: dated, and corrected in public when it
-drifts. If you catch either list out of date, that is a defect worth an
-issue, exactly like a refusal that stopped refusing.
+Both lists on this page become wrong over time: the first when god gains a
+word, the second when another tool gains a feature. The plan is the same as
+for every claim in this book: dated, and corrected in public when it drifts.
+If you find either list out of date, that is a defect worth an issue, exactly
+like a refusal that stopped refusing.

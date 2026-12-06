@@ -31,6 +31,71 @@ from decimal import Decimal
 __all__ = ["col", "Expr"]
 
 
+# Around each column an f-string or a `+` made into text: an invisible
+# separator, so the text still reads as written where it is printed.
+_MARK = "\u2063"
+
+
+class _Written(str):
+    """`str(col.x)`: the expression's text, as it always was, kept apart from
+    text a reader wrote, so that handing it to a pipeline is refused."""
+
+    __slots__ = ()
+
+    def __add__(self, other):
+        if isinstance(other, str):
+            return _marked(self) + _marked(other)
+        return NotImplemented
+
+    def __radd__(self, other):
+        if isinstance(other, str):
+            return _marked(other) + _marked(self)
+        return NotImplemented
+
+
+def _inside_god() -> bool:
+    """Whether the code asking for an expression's text is god's own, two
+    frames up: the caller of the method that asks."""
+    return sys._getframe(2).f_globals.get("__name__", "").partition(".")[0] == "god"
+
+
+def _marked(text: str) -> str:
+    """Text with each column in it marked: `str(col.x)` marked whole."""
+    plain = str.__str__(text)
+    return f"{_MARK}{plain}{_MARK}" if isinstance(text, _Written) else plain
+
+
+def _refuse_written(value: str) -> None:
+    """Text Python made of a column is refused, with the word that makes text
+    of each row's value: `to_text` for one column, `join_text` for more."""
+    if not isinstance(value, _Written) and _MARK not in value:
+        return
+    parts = _marked(value).split(_MARK)
+    pieces = []
+    for k, part in enumerate(parts):
+        if k % 2:
+            # A bare column is spelled as the reader spells one; anything
+            # else stands in the grammar's own words.
+            bare = part[1:-1] if part.startswith("[") and part.endswith("]") and part.count("[") == 1 else None
+            pieces.append(Expr("", column=bare)._spelled("x")[0] if bare is not None else part)
+        elif part:
+            pieces.append(json.dumps(part, ensure_ascii=False))
+    columns = len(parts) // 2
+    if len(pieces) == 1:
+        word, example = "to_text", f"to_text({pieces[0]})"
+    else:
+        word, example = "join_text", f"join_text({', '.join(pieces)})"
+    held = (
+        "a column in it is only its name in brackets, not its values"
+        if columns == 1
+        else "the columns in it are only their names in brackets, not their values"
+    )
+    raise GodError(
+        f"Python made this text itself, once, before the pipeline ran, so {held}. "
+        f"The grammar's word for text made from each row is `{word}`: `{example}`"
+    )
+
+
 class Expr:
     """A piece of a sentence, in the grammar's words.
 
@@ -85,7 +150,23 @@ class Expr:
         self._subject = subject
 
     def __str__(self) -> str:
-        return self._text
+        # **Python's `str(col.x)` and an f-string with a column in it** were
+        # the text `"[x]"`, handed to a pipeline as a value without a word
+        # (2026-12-05). Python makes that text itself, once, before anything
+        # runs, so it holds the column's name and none of its values. It is
+        # still the expression's text, so it prints and compares as before,
+        # and `_value` refuses it with `to_text` or `join_text`. god's own
+        # code writes its sentences this way, and gets the plain text.
+        if _inside_god():
+            return self._text
+        return _Written(self._text)
+
+    def __format__(self, spec) -> str:
+        # An f-string joins its pieces into plain text, so each column in it
+        # is marked, invisibly, for `_value` to find and name.
+        if _inside_god():
+            return format(self._text, spec)
+        return f"{_MARK}{self._text}{_MARK}"
 
     def __repr__(self) -> str:
         return f"god expression: {self._text}"
@@ -115,6 +196,34 @@ class Expr:
             raise GodError(
                 f"Python's `{asked}` asks each value whether it is the column, and wants one yes or no, "
                 f"where a column has one on every row. Ask it of each row: `{invert}{subject}.is_in([...])`{where}"
+            )
+        # **Python's `if` is told `when`** (2026-12-05), as R's is: `"large"
+        # if col.revenue > 150 else "small"` was told only `&`, `|` and `~`,
+        # which never reach a choice made on each row. The reader's condition
+        # is this expression, spelled back in Python, and the two values are
+        # read from the statement where it chose between two written out.
+        chose = _python_choosing()
+        if chose is not None:
+            condition = _in_python(self._text)
+            dots = [] if condition is not None else ["the condition"]
+            if chose:
+                yes, no = chose
+            else:
+                yes = no = '"..."'
+                dots.append("the value for yes and the value for no")
+            example = f"when({condition or '...'}, {yes}, otherwise={no})"
+            where = f", with {' and '.join(dots)} where the dots are" if dots else ""
+            if chose:
+                raise GodError(
+                    "this is a column expression, not a yes or no, so Python's `if ... else` cannot "
+                    "choose with it: a column has a yes or no on every row. The grammar's word for a "
+                    f"choice on each row is `when`: `{example}`{where}"
+                )
+            raise GodError(
+                "this is a column expression, not a yes or no, so Python's `if` cannot choose with "
+                "it: a column has a yes or no on every row. The grammar's word for a choice on each "
+                f"row is `when`: `{example}`{where}. Combine conditions with `&`, `|` and `~`, and "
+                "hand the whole expression to a verb"
             )
         raise GodError(
             "this is a column expression, not a yes or no. Combine conditions "
@@ -221,16 +330,16 @@ class Expr:
     # (round 18).
     def __abs__(self):
         """``abs(col.n)`` is god's ``absolute(col.n)``."""
-        return Expr(f"absolute({self._text})")
+        return Expr(f"absolute({_bare(self._text)})")
 
     def __pow__(self, exponent):
         """``col.n ** 2`` is god's ``power(col.n, 2)``."""
-        return Expr(f"power({self._text}, {_value(exponent)})")
+        return Expr(f"power({_bare(self._text)}, {_argument(exponent)})")
 
     def __rpow__(self, base):
         """``2 ** col.n`` is god's ``power(2, col.n)``, which the grammar
         refuses with the words for an exponent: it is written out."""
-        return Expr(f"power({_value(base)}, {self._text})")
+        return Expr(f"power({_argument(base)}, {_bare(self._text)})")
 
     # Python's `%` and `//` (2026-12-04), as R's `%%` and `%/%` are read.
     # Python's remainder takes the sign of the divisor and its whole division
@@ -239,19 +348,19 @@ class Expr:
     # Python's own `TypeError`.
     def __mod__(self, divisor):
         """``col.n % 3`` is god's ``remainder(col.n, 3)``."""
-        return Expr(f"remainder({self._text}, {_value(divisor)})")
+        return Expr(f"remainder({_bare(self._text)}, {_argument(divisor)})")
 
     def __rmod__(self, number):
         """``10 % col.n`` is god's ``remainder(10, col.n)``."""
-        return Expr(f"remainder({_value(number)}, {self._text})")
+        return Expr(f"remainder({_argument(number)}, {_bare(self._text)})")
 
     def __floordiv__(self, divisor):
         """``col.n // 3`` is god's ``round_below(col.n / 3)``."""
-        return Expr(f"round_below({_infix(self, '/', divisor)._text})")
+        return Expr(f"round_below({_argument(_infix(self, '/', divisor))})")
 
     def __rfloordiv__(self, number):
         """``10 // col.n`` is god's ``round_below(10 / col.n)``."""
-        return Expr(f"round_below({_infix(number, '/', self)._text})")
+        return Expr(f"round_below({_argument(_infix(number, '/', self))})")
 
     def __round__(self, places=None):
         """What Python's `round` is told: god's word is `round_to`, which
@@ -321,12 +430,12 @@ class Expr:
                 return getattr(left, ahead)(right)
             return getattr(right, behind)(left)
         if len(inputs) == 1 and name in _NUMPY_READ:
-            return Expr(f"{_NUMPY_READ[name]}({_value(inputs[0])})")
+            return Expr(f"{_NUMPY_READ[name]}({_argument(inputs[0])})")
         through = _NUMPY_THROUGH.get(name)
         if through is not None and len(inputs) == 1:
             return through(inputs[0])
         if name == "power" and len(inputs) == 2:
-            return Expr(f"power({_value(inputs[0])}, {_value(inputs[1])})")
+            return Expr(f"power({_argument(inputs[0])}, {_argument(inputs[1])})")
         return _numpy_named(name, inputs)
 
     def __array_function__(self, func, types, args, kwargs):
@@ -372,7 +481,7 @@ class Expr:
         # and every aggregate of god's skips them.
         rows = kwargs.get("where")
         if isinstance(rows, Expr) and given:
-            given[0] = Expr(f"when({rows._text}, {_value(given[0])})")
+            given[0] = Expr(f"when({_bare(rows._text)}, {_argument(given[0])})")
         return _numpy_named(name, given)
 
     def __array__(self, dtype=None, copy=None):
@@ -523,7 +632,7 @@ class Expr:
             subject, where = self._spelled("the column")
             raise _PandasMethod(
                 f"`.{name}` is pandas' {accessor[0]}, and a column in a pipeline holds no values "
-                f"until the pipeline runs. The grammar's words for it are functions of the column: "
+                f"until the pipeline runs. The grammar's words for it are "
                 f"{accessor[1].format(s=subject)}{where}"
             )
         told = _PANDAS_METHODS.get(name)
@@ -653,6 +762,157 @@ def _python_asking_in():
     if not (0 <= at < len(code) - 1) or code[at] != opcode.opmap.get("CONTAINS_OP"):
         return None
     return "not in" if code[at + 1] & 1 else "in"
+
+
+# The jumps an `if` reads its yes or no with, on Pythons 3.10 to 3.14, and
+# which way round each goes: the ones that jump on a yes put the value for no
+# first.
+_IF_JUMPS = {
+    "POP_JUMP_IF_FALSE": True, "POP_JUMP_FORWARD_IF_FALSE": True, "POP_JUMP_BACKWARD_IF_FALSE": True,
+    "POP_JUMP_IF_TRUE": False, "POP_JUMP_FORWARD_IF_TRUE": False, "POP_JUMP_BACKWARD_IF_TRUE": False,
+}
+_JUMPS_OVER = ("JUMP_FORWARD", "JUMP", "JUMP_NO_INTERRUPT", "JUMP_ABSOLUTE")
+_CONSTANTS = ("LOAD_CONST", "LOAD_SMALL_INT")
+
+
+def _python_choosing():
+    """Whether Python's `if` asked for the yes or no, and what it chose
+    between: None where no `if` asked, the two values as Python writes them,
+    for yes and for no, where `... if ... else ...` chose between two values
+    written out, and `()` where it chose between anything else.
+
+    **Read from the reader's statement, as `_python_asking_in` reads `in`.**
+    The step that asked is the test, or the jump after it, and an `if` is a
+    jump that reads the yes or no and keeps nothing: `and` and `or` copy the
+    value first, since they hand it on, and `not` is a step of its own. The
+    two values are the steps on either side of the jump, each a value written
+    out, and each followed by the same rest of the statement: on 3.12 the
+    rest is written twice, once under each value, and on every other Python
+    the first value jumps over the second to reach it. The reader's own line
+    is two frames up, from `__bool__`."""
+    frame = sys._getframe(2)
+    if frame.f_globals.get("__name__", "").partition(".")[0] == "god":
+        return None
+    try:
+        return _choosing(frame)
+    except Exception:
+        return None
+
+
+def _choosing(frame):
+    steps, place, _ = _instructions(frame.f_code)
+    at = frame.f_lasti
+    while at > 0 and at not in place:
+        at -= 2
+    k = place.get(at)
+    if k is None:
+        return None
+    start, j = k, k
+    if steps[j].opname not in _IF_JUMPS:
+        j += 1
+        while j < len(steps) and steps[j].opname in ("TO_BOOL", "NOT_TAKEN"):
+            j += 1
+    if j >= len(steps) or steps[j].opname not in _IF_JUMPS:
+        return None
+    if start > 0 and steps[start - 1].opname == "COPY":
+        return None
+    passed = j + 1
+    while passed < len(steps) and steps[passed].opname == "NOT_TAKEN":
+        passed += 1
+    jumped = place.get(steps[j].argval)
+    if jumped is None or passed + 1 >= len(steps) or jumped + 1 >= len(steps):
+        return ()
+    if steps[passed].opname not in _CONSTANTS or steps[jumped].opname not in _CONSTANTS:
+        return ()
+    after = steps[passed + 1]
+    over = after.opname in _JUMPS_OVER and place.get(after.argval) == jumped + 1
+    rest = [(s.opname, s.argval) for s in steps[passed + 1:passed + 4]]
+    if not over and rest != [(s.opname, s.argval) for s in steps[jumped + 1:jumped + 4]]:
+        return ()
+    values = [_in_python_value(steps[passed].argval), _in_python_value(steps[jumped].argval)]
+    if None in values:
+        return ()
+    return tuple(values) if _IF_JUMPS[steps[j].opname] else tuple(reversed(values))
+
+
+def _in_python_value(value):
+    """A value written out in Python, as a reader would paste it; None where
+    it is not one the grammar writes."""
+    if isinstance(value, bool) or value is None:
+        return repr(value)
+    if isinstance(value, str):
+        return None if '"' in value else json.dumps(value, ensure_ascii=False)
+    if isinstance(value, (int, float)) and value == value and abs(value) != float("inf"):
+        return repr(value)
+    return None
+
+
+def _in_python(text: str):
+    """A condition in the grammar's words, spelled back as Python writes it,
+    for an example: one column, or one column compared with a value or with
+    another column. None for anything longer, which an example shows as dots."""
+    import re
+
+    def column(written):
+        bare = re.fullmatch(r"\[([^\[\]]*)\]", written)
+        return Expr("", column=bare.group(1))._spelled("x")[0] if bare else None
+
+    if column(text) is not None:
+        return column(text)
+    compared = re.fullmatch(r"\((\[[^\[\]]*\]) (is not|is|>=|<=|>|<) (.+)\)", text)
+    if compared is None:
+        return None
+    left, word, right = compared.groups()
+    words = {"is": "==", "is not": "!="}
+    if column(right) is not None:
+        right = column(right)
+    elif right in ("yes", "no"):
+        right = "True" if right == "yes" else "False"
+    elif not (re.fullmatch(r"-?\d+(\.\d+)?", right) or re.fullmatch(r'"[^"]*"', right)):
+        return None
+    return f"{column(left)} {words.get(word, word)} {right}"
+
+
+def _refuse_python_compared(value, seat: str) -> None:
+    """**A truth Python's own `==` or `!=` made is refused where a verb is
+    handed it whole** (2026-12-05). A column of another package, gog's
+    `gog.col.region` beside god's `col.region` on one page, has no `==` of
+    god's, so Python compared the two objects itself and handed `keep` one
+    `False`: the sentence `keep where no` kept no rows without a word, and
+    `!=` kept every row. The reader's statement is read as `_python_asking_in`
+    reads `in`: the step before the call is the comparison. `keep(True)`,
+    written out, has none, and is a sentence, as R's `keep(TRUE)` is."""
+    if not isinstance(value, bool):
+        return
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "god":
+        frame = frame.f_back
+    if frame is None:
+        return
+    try:
+        steps, place, _ = _instructions(frame.f_code)
+    except Exception:
+        return
+    # Python 3.11 and 3.12 point past the call, into the caches after it.
+    at = frame.f_lasti
+    while at > 0 and at not in place:
+        at -= 2
+    k = place.get(at)
+    if k is None:
+        return
+    k -= 1
+    while k >= 0 and steps[k].opname in ("PRECALL", "CACHE", "TO_BOOL"):
+        k -= 1
+    if k < 0 or steps[k].opname != "COMPARE_OP":
+        return
+    asked = "!=" if "!=" in steps[k].argrepr else "==" if "==" in steps[k].argrepr else None
+    if asked is None:
+        return
+    raise GodError(
+        f"`{seat}` was handed one `{value}` for the whole table: neither side of the `{asked}` is a "
+        f"column of god's, so Python compared the two itself. A column is written `col.region`; "
+        f"a column of another package, such as gog's `gog.col`, is not one of god's"
+    )
 
 
 def _refuse_python_is(value, seat: str | None = None) -> None:
@@ -1142,7 +1402,7 @@ def _read_back(span, frame):
             elif _host_column(value, name):
                 # The reader's own column, where it is the whole operand: one
                 # of its values, `sales.cost.iloc[2]`, is a value of theirs.
-                value = _HOST_COLUMN if n == len(span) - 1 else _MISSING
+                value = _HostColumn(name) if n == len(span) - 1 else _MISSING
             else:
                 try:
                     value = vars(value).get(name, _MISSING)
@@ -1159,7 +1419,7 @@ def _read_back(span, frame):
             if value is col and isinstance(key, str):
                 value = col[key]
             elif isinstance(key, str) and _host_column(value, key):
-                value = _HOST_COLUMN if n + 1 == len(span) - 1 else _MISSING
+                value = _HostColumn(key) if n + 1 == len(span) - 1 else _MISSING
             elif isinstance(value, dict):
                 value = dict.get(value, key, _MISSING)
             elif isinstance(value, (list, tuple)) and type(key) is int and -len(value) <= key < len(value):
@@ -1183,8 +1443,26 @@ def _read_back(span, frame):
     return (value, spelled) if value is not _MISSING else None
 
 
-# A column of the reader's own table, `sales.cost`, named rather than read.
-_HOST_COLUMN = object()
+class _HostColumn:
+    """A column of the reader's own table, `sales.cost` or `sales["cost"]`,
+    named rather than read, with the name it was named by.
+
+    **The name is carried to the example** (ruled 2026-12-02): a reader who
+    wrote `sales.cost is None` is told `col.cost.is_missing()`, god's own
+    spelling of their column, where the dots filled with `sales.cost` would be
+    pandas' `AttributeError`. A column kept in a name of the reader's, or
+    computed, is not one of these: `s` cannot be told from `sales.cost * 2`.
+    """
+
+    __slots__ = ("name",)
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def spelled(self) -> str:
+        if self.name.isidentifier() and not keyword.iskeyword(self.name):
+            return f"col.{self.name}"
+        return f"col[{_written(self.name)}]"
 
 
 def _written(value) -> str:
@@ -1216,7 +1494,9 @@ def _is_operand(before, end: int, frame):
         value, spelled = found
         if isinstance(value, Expr):
             return ("column", spelled), start
-        if value is col or value is _HOST_COLUMN or (_of_host(value) and _column_of_data(value)):
+        if isinstance(value, _HostColumn):
+            return ("column", value.spelled()), start
+        if value is col or (_of_host(value) and _column_of_data(value)):
             return ("column", None), start
         return (("hole",) if _is_hole(value) else ("other",)), start
     # Made by more than a name: a column where god's own made it.
@@ -1354,7 +1634,14 @@ _PANDAS_METHODS = {
 # pandas' accessors, which are attributes rather than calls, so they are told
 # at once: what each is, and the grammar's functions for it.
 _PANDAS_ACCESSORS = {
-    "str": ("accessor for text", "`lower({s})`, `trim({s})`, `characters({s})` or `replace_text({s}, ...)`"),
+    # The tests are named too (2026-12-05): `.str.startswith` and
+    # `.str.contains` are what a pandas reader reaches for first, and the
+    # message named only the functions that change text.
+    "str": (
+        "accessor for text",
+        "`lower({s})`, `trim({s})`, `characters({s})` or `replace_text({s}, ...)`, "
+        'and its tests are `{s}.starts("...")`, `{s}.ends("...")` and `{s}.contains("...")`',
+    ),
     "dt": ("accessor for dates", "`year({s})`, `month({s})`, `day({s})` or `weekday({s})`"),
 }
 
@@ -1363,7 +1650,7 @@ def _numpy_named(name: str, args) -> Expr:
     """A numpy function the grammar does not read, written under numpy's own
     name, so the engine refuses it at the reader's line and tells the word:
     `np.mean([revenue])` is told `average([revenue])`."""
-    return Expr(f"np.{name}({', '.join(_value(a) for a in args)})")
+    return Expr(f"np.{name}({', '.join(_argument(a) for a in args)})")
 
 
 class GodError(Exception):
@@ -1578,6 +1865,47 @@ def _operand(value) -> str:
     return _grouped(value._text) if isinstance(value, Expr) else _value(value)
 
 
+def _argument(value) -> str:
+    """One argument of a function, as the grammar writes it.
+
+    **Without the pair of parentheses its operator put around it**
+    (2026-12-05): `round_below(col.revenue / 7)` was written
+    `round_below(([revenue] / 7))`, two pairs where the reader wrote one,
+    since the function's own pair already holds the argument whole. R's half
+    writes the same sentence."""
+    return _bare(value._text) if isinstance(value, Expr) else _value(value)
+
+
+def _bare(text: str) -> str:
+    """`text` without its outer pair of parentheses, where one pair encloses
+    the whole of it: `([a] - [b]) / ([c] - [d])` keeps both of its pairs. A
+    quantifier keeps its pair, since `any ... as ...` runs on to the end of
+    what holds it (`_grouped`). Brackets and text values are read past, as a
+    name or a text value may hold a parenthesis."""
+    if not (text.startswith("(") and text.endswith(")")):
+        return text
+    depth, quoted, bracket = 0, False, False
+    for k, ch in enumerate(text):
+        if quoted:
+            quoted = ch != '"'
+        elif ch == '"':
+            quoted = True
+        elif bracket:
+            bracket = ch != "]"
+        elif ch == "[":
+            bracket = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                inner = text[1:-1]
+                if k != len(text) - 1 or inner.startswith(("any ", "every ")):
+                    return text
+                return inner
+    return text
+
+
 def _grouped(text: str) -> str:
     """A quantifier in parentheses, wherever it is a part and not the whole.
 
@@ -1609,20 +1937,40 @@ def _value(value) -> str:
     # the same way, and this refused both of pandas', so one sentence was
     # writable in one language and not the other. Infinity is still refused in
     # both: it is a number the grammar has no digits for, not an absent one.
-    if value is None or type(value).__name__ == "NAType":
+    if value is None or type(value).__name__ in ("NAType", "NaTType"):
         return "missing"
     if isinstance(value, numbers.Real) and value != value:
         return "missing"
 
+    # **A day Python holds is written as the grammar writes a day**
+    # (2026-12-05): `datetime.date(2026, 1, 15)` was refused as a value god
+    # could not write, where the grammar has `to_date("2026-01-15")`. A date
+    # with a time of day is refused, since the grammar has no value for one,
+    # and dropping the time would compare a different moment without a word.
+    # pandas' `Timestamp` is one of those, and its `NaT` is missing above.
+    if isinstance(value, datetime.datetime):
+        raise GodError(
+            f"a date with a time of day, {value:%Y-%m-%d %H:%M:%S}, cannot be written into a "
+            f'sentence: the grammar writes a day, as to_date("{value:%Y-%m-%d}"), and has no value '
+            "for a time of day. A question about the time is asked in Python, as a column of yes "
+            "and no, before the pipeline"
+        )
+    if isinstance(value, datetime.date):
+        return f'to_date("{value.isoformat()}")'
+
     if isinstance(value, str):
+        _refuse_written(value)
         # The grammar closes a text value at the first `"` and has no escape, so
         # a value containing one cannot be written at all. Refusing here names
         # the problem; passing it through would end the sentence somewhere the
-        # caller did not intend.
+        # caller did not intend. **The way round is Python's** (2026-12-05):
+        # `contains` on the text around the quote was considered and left out,
+        # since it answers a comparison alone, and loosely, where this value
+        # may be an answer, a filling or a piece of `replace_text`.
         if '"' in value:
             raise GodError(
-                "god cannot yet write a text value containing a double quote, "
-                "and will not guess where it ends"
+                "a text value cannot hold a double quote, because the grammar ends a text value at "
+                "the first one and has no escape. Replace the double quote in Python before the pipeline"
             )
         return f'"{value}"'
 

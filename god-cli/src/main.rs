@@ -51,6 +51,11 @@ Options
                        A name holding `,` `=` `:` `%` or a space writes it as
                        %XX (`%2C`, `%3D`, `%3A`, `%25`, `%20`), which is how
                        the bindings send any name whole.
+                       Without a name in front, the list describes the table
+                       at the head of the pipeline. Every other table the
+                       pipeline reads, in `join`, `add_rows` or `matching`,
+                       is described by its own `--columns`, its name first:
+                       --columns 'products=product:text,maker:text'
     --columns-from <path>
                        the same descriptions, read from a file, one per line.
                        A table wide enough to pass the command line's limit
@@ -60,9 +65,10 @@ Options
                        and run nothing. `text` for a terminal, `svg` for a page.
                        A sentence that will not check is drawn as far as it
                        checked, with the refusal under the words that stopped it.
-    --needs            print the table this pipeline reads, and stop. A launcher
-                       asks this first, so it knows which table to describe
-                       without having to read the pipeline itself.
+    --needs            print every table this pipeline reads, one per line, the
+                       head table first, and stop. A launcher asks this first,
+                       so it knows which tables to describe without having to
+                       read the pipeline itself.
     --vocabulary       print every word the grammar has, one per line, tagged
                        with what kind of word it is. Nothing else should keep
                        its own copy of this list.
@@ -88,6 +94,10 @@ Examples
     quotes, so single quotes around the whole thing keep the shell out of it.
 
     god --columns 'a:number' --as dplyr 't then sort [a] descending'
+
+    god --columns 'product:text,revenue:number' \\
+        --columns 'products=product:text,maker:text' \\
+        'sales then join products by [product]'
 ";
 
 fn main() -> ExitCode {

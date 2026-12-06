@@ -4,14 +4,14 @@ title: "Where the speed lives"
 
 {{< include ../_setup.qmd >}}
 
-A benchmark of god against another tool is really a benchmark of god's
-engine against that tool, because god's own work ends when the query is
-written. So this page refuses to blur the two. The half that belongs to god
-is measured live, while this page is built. The half that belongs to the
-engines is a dated record, run once on real data with the date printed
-beside it. A speed table without its date is a rumor.
+A benchmark of god against another tool is really a benchmark of god's engine
+against that tool, because god's own work ends when the query is written. So
+this page refuses to blur the two. The half that belongs to god is measured
+live, while this page is built. The half that belongs to the engines is a
+dated record, run once on real data with the date printed beside it. A speed
+table without its date cannot be checked.
 
-## The grammar's toll, clocked on this render
+## What the grammar costs, timed live
 
 What god costs is compiling a pipeline: reading the sentence, checking it
 against the columns, writing the query. That cost is fixed per pipeline
@@ -40,16 +40,16 @@ A hundred rows and a hundred million compile in the same time, because the
 compiler reads the sentence and the column names, never the data.
 Everything after that belongs to the engine.
 
-## The engines' race, on record
+## The engines, measured once
 
 The record below was measured on 2026-08-10: six operations on twenty million
 real rows of New York taxi trips. They run from a simple filter-and-group to a
-seven-step capstone that filters, derives, joins, groups, ranks within each
-borough and takes the top two. Seven implementations were run, and
-every answer was proven identical across all seven before any time was
-read. A benchmark whose answers are not first proven equal measures
-nothing. The numbers are read from the measurement files, not typed, so
-this table cannot drift from what was measured.
+final seven-step pipeline that filters, derives, joins, groups, ranks within
+each borough and takes the top two. Seven implementations were run, and every
+answer was proven identical across all seven before any time was read. A
+benchmark whose answers are not first proven equal measures nothing. The
+numbers are read from the measurement files, not typed, so this table cannot
+drift from what was measured.
 
 ```{r}
 #| echo: false
@@ -88,33 +88,31 @@ knitr::kable(data.frame(
 ))
 ```
 
-## What the table says, read honestly
+## What the table shows
 
-The engine is the story, not the language. The fastest columns above are god
-through DuckDB and polars run lazily, one reached from R and text, one from
-Python. The widest gap in the whole table is not between the two languages
-people argue about. pandas and dplyr finish within a second of each other,
-and R's own data.table beats both. Whoever hands their rows to a columnar
-engine wins, from either language. The folk ranking of languages is a decade
-out of date; the ranking that holds is a ranking of engines.
+The engine decides the speed, not the language. The two fastest columns are
+god from R and polars run lazily from Python. The widest gap in the table is
+not between R and Python at all: it is between two ways of running polars.
+pandas and dplyr finish within a second of each other, and R's own data.table
+beats both. A tool that hands its rows to a columnar engine is fast, from
+either language. What ranks these times is the engine, not the language.
 
 Both spellings of polars are shown on purpose. The eager style people
 type interactively and the lazy style that lets the planner fuse steps
 differ by more than four times here. A table that showed only one of them
 would be marketing.
 
-god's two columns are one engine. The same sentences, the same DuckDB,
-identical answers; the R side hands a frame across the boundary more
-cheaply than the Python side, and that boundary is the whole difference.
-What the grammar itself adds is the toll clocked live above, in either
-language.
+god's two columns are one engine. They run the same sentences on the same
+DuckDB and give identical answers. The R side hands its frame to DuckDB more
+cheaply than the Python side, and that is the whole difference. What the
+grammar itself adds is the toll clocked live above, in either language.
 
-And the number that matters most is not a time. Seven implementations,
-six operations, twenty million rows, identical answers, checked before the
-clock was trusted. Speed varies by machine and by release; that agreement
-is the part this book stakes its name on.
+And the number that matters most is not a time. Seven implementations, six
+operations, twenty million rows, identical answers, checked before the clock
+was trusted. Speed varies by machine and by release; that agreement is the
+part this book guarantees.
 
-The record ages, and it says so: the date sits in the caption, the
-libraries move, and a number this page shows is a photograph rather than a
-law. When you want today's number for your own engine, ask `show_as` for
-the exact query this grammar writes, and measure it where your data lives.
+The record ages, and it says so: the date sits in the caption, the libraries
+move, and a number on this page records one day rather than a rule. When you
+want today's number for your own engine, ask `show_as` for the exact query
+this grammar writes, and measure it where your data lives.
