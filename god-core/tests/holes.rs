@@ -224,10 +224,20 @@ fn an_aggregate_of_nothing_answers_as_the_query_does() {
         assert!(polars.contains(wanted), "wanted {wanted}\n{polars}");
     }
 
+    // After a sort, PySpark joins each group's rows in a window that holds the
+    // sort's keys and collapses after, as the query does; the join of nothing
+    // is still asked for only where `count` finds a value.
     let pyspark = printed(summary, "pyspark");
+    let over = "Window.partitionBy(\"region\").orderBy(F.col(\"ordered_on\").asc_nulls_last()).rowsBetween(Window.unboundedPreceding, Window.unboundedFollowing)";
     assert!(
-        pyspark.contains("F.when(F.count(F.col(\"product\")) > 0, F.array_join(F.collect_list(F.col(\"product\")), \", \"))"),
+        pyspark.contains(&format!("F.when(F.count(F.col(\"product\")).over({over}) > 0, F.array_join(F.collect_list(F.col(\"product\")).over({over}), \", \"))"))
+            && pyspark.contains("F.max(\"j\").alias(\"j\")"),
         "{pyspark}"
+    );
+    let unsorted = printed("sales then summarize [j] as join_rows([product], \", \") by [region]", "pyspark");
+    assert!(
+        unsorted.contains("F.when(F.count(F.col(\"product\")) > 0, F.array_join(F.collect_list(F.col(\"product\")), \", \"))"),
+        "{unsorted}"
     );
 
     let dplyr = printed(summary, "dplyr");

@@ -512,14 +512,26 @@ impl Backend for Pandas {
                 }
 
                 Step::Widen { name: pattern, value, by, missing, giving, .. } => {
-                    let pieces = pattern.named_parts();
-                    let columns = if pieces.len() == 1 {
-                        text(pieces[0])
-                    } else {
-                        let owned: Vec<String> =
-                            pieces.iter().map(|p| p.to_string()).collect();
-                        strings(&owned)
+                    // **A name made of more than one column's values is worked
+                    // out into a column first**, its own text and all, as the
+                    // query writes it, and unstacked from there (2026-12-06).
+                    // Unstacked on `week` itself, `"wk{week}"` named its
+                    // columns by the numbers `1` and `2`, or `1.0` and `2.0`
+                    // where a hole made the week a float, so `giving [wk1,
+                    // wk2]` asked for columns nothing had made; and a name in
+                    // parts unstacked into two levels of columns, which
+                    // `rename_axis` refused, so it did not run at all.
+                    let built = super::widen_name(pattern).map(|named| {
+                        let taken: Vec<String> = entering[i].columns.iter().map(|(c, _)| c.clone()).collect();
+                        let column = super::name_column(&taken);
+                        calls.push(format!("assign({})", assignment(&column, &expr_over(&named, Over::default()))));
+                        column
+                    });
+                    let pieces: Vec<&str> = match &built {
+                        Some(column) => vec![column.as_str()],
+                        None => pattern.named_parts(),
                     };
+                    let columns = text(pieces[0]);
                     // **A cell is reduced by the function `summarize` reduces a
                     // group with**, so a word means one thing in both seats.
                     // This arm had a list of its own, which spelled `first` as

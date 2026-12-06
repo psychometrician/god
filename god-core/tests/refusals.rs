@@ -1288,12 +1288,18 @@ fn messages_found_pointing_the_wrong_way_point_at_the_fix() {
     );
     assert!(refusal("sales then sort [cost], [revenue] asc").ends_with("Write `sort [cost], [revenue]`"));
     // `all_but` was told `sort [when]` in a `sort` and a missing `then` in a
-    // `drop_missing`.
+    // `drop_missing`. Then its example was the columns it had left out
+    // (2026-12-06), and it is now every other column, from the table.
     assert_eq!(
-        pasted("sales then sort all_but [cost, region]", "[cost], [region]"),
-        "`all_but` chooses columns, and `sort` takes the columns it orders by, each in its own brackets, the first one deciding first: `sort [cost], [region]`"
+        pasted("sales then sort all_but [cost, region]", "sort [product], [revenue], [ordered_on]"),
+        "`all_but` chooses columns, and `sort` takes the columns it orders by, each in its own brackets, the first one deciding first. To sort by every column but `[cost]` and `[region]`: `sort [product], [revenue], [ordered_on]`"
     );
-    assert!(refusal("sales then drop_missing all_but [cost]").starts_with("`drop_missing` takes the columns to look in"));
+    assert_eq!(
+        pasted("sales then drop_missing all_but [cost]", "drop_missing [region, product, revenue, ordered_on]"),
+        "`drop_missing` takes the columns to look in, named in brackets, or none at all to look in every column. It takes no `all_but`. To look in every column but `[cost]`: `drop_missing [region, product, revenue, ordered_on]`"
+    );
+    assert!(refusal("sales then drop_missing all_but").ends_with("It takes no `all_but`: `drop_missing`"));
+    assert!(refusal("sales then sort all_but [cots]").starts_with("there is no column called `cots`"));
     // `look_up` of a question was shown `when([region] is [revenue] > 100, ...)`.
     assert!(refusal("sales then add [x] as look_up([region], [revenue] > 100, \"big\", otherwise [region])")
         .ends_with("`when([revenue] > 100, \"big\", otherwise [region])`"));
@@ -1395,4 +1401,144 @@ fn the_reading_items_are_told_what_they_mean() {
         .contains("An empty value is not a column: the text form writes it `missing`, without brackets, R writes `NA`, and Python `None`."));
     // A name that needs quotes and holds one, as a binding writes it.
     assert!(refusal("sales then keep where [\"x,\"y\"] > 1").ends_with("rename that column in R or Python before the pipeline"));
+}
+
+/// What a review of the reading's fixes found in their messages (2026-12-06):
+/// each is pasted back where it points, or said in the order a reader meets it.
+#[test]
+fn the_review_of_those_items_is_told_what_it_means() {
+    let pasted = |sentence: &str, example: &str| {
+        let Err(d) = compile(sentence, &sales(), "sql") else { panic!("{sentence} answered") };
+        let at = d.span.expect("a caret");
+        let mended = format!("{}{example}{}", &sentence[..at.start], &sentence[at.start + at.len..]);
+        assert!(compile(&mended, &sales(), "sql").is_ok(), "pasted where the caret points, it was refused: {mended}");
+        d.message
+    };
+    // A bare text column is offered what text can take, and `add` is written
+    // from the reader's own values, not from the bare column.
+    let m = pasted("sales then summarize [product], [t] as total([revenue]) by [region]", "[product] as largest([product])");
+    assert!(m.contains("`[product] as largest([product])`") && m.ends_with("`add [t] as total([revenue]) by [region]`"), "{m}");
+    let m = pasted("sales then summarize [ordered_on] by [region]", "[ordered_on] as largest([ordered_on])");
+    assert!(!m.contains("total") && !m.contains("`add"), "{m}");
+    assert!(refusal("sales then summarize [cost], [t] as total([revenue]) by [region]")
+        .ends_with("`add [t] as total([revenue]) by [region]`"));
+    // A misspelled column is told before the want of a sort.
+    assert!(refusal("sales then summarize [f] as first([revenue]) by [regoin]").starts_with("there is no column called `regoin`"));
+    assert!(refusal("sales then summarize [f] as first([revnue]) by [region]").starts_with("there is no column called `revnue`"));
+    // A `pick` or a `rename` that takes the sort's column away takes its order.
+    for sentence in [
+        "sales then sort [ordered_on] then pick [region, revenue] then add [f] as first([revenue]) by [region]",
+        "sales then sort [ordered_on] then pick [region, revenue] then take 1 by [region]",
+        "sales then sort [ordered_on] then pick all_but [ordered_on] then add [n] as row_number() by [region]",
+    ] {
+        assert!(refusal(sentence).ends_with("keep `[ordered_on]` in the `pick`, or sort after it"), "{sentence}");
+    }
+    assert!(refusal("sales then sort [ordered_on] then rename [day] as [ordered_on] then take 1 by [region]")
+        .ends_with("sort after the `rename`, by the new name"));
+    assert!(compile("sales then sort [ordered_on] then pick [region, revenue, ordered_on] then add [f] as first([revenue]) by [region]", &sales(), "sql").is_ok());
+    // And a step that sets its own order says nothing about a lost one.
+    let m = refusal("sales then sort [ordered_on] then pick [region, revenue] then summarize [t] as total([revenue]) by [region] then take 1 by [region]");
+    assert!(!m.contains("took that column away"), "{m}");
+}
+
+/// What a second pass over the review's logged items settled (2026-12-06).
+#[test]
+fn the_logged_items_are_told_in_the_right_order() {
+    // A misspelled column is told before the want of an order, in the
+    // refusals that run before the step's own check as well.
+    for pipeline in [
+        "sales then take 1 by [regoin]",
+        "sales then add [r] as row_number() by [regoin]",
+        "sales then add [r] as rolling(average([revnue]), 3)",
+        "sales then take 2 by [regoin] with ties",
+    ] {
+        let m = refusal(pipeline);
+        assert!(m.starts_with("there is no column called"), "{pipeline}\n{m}");
+    }
+    // With every column there, the order is what is asked for.
+    assert!(refusal("sales then take 1 by [region]").contains("Sort before it"));
+
+    // A group of one row has a first row without a sort.
+    let one = "sales then summarize [r] as total([revenue]) by [region, product]";
+    for after in [
+        "widen name [product], value first([r]) by [region] giving [Widget, Gadget]",
+        "add [x] as [r] * 2 then keep where [r] > 0 then widen name [product], value last([r]) by [region] giving [Widget, Gadget]",
+        "add [f] as first([r]) by [region, product]",
+    ] {
+        let pipeline = format!("{one} then {after}");
+        assert!(compile(&pipeline, &sales(), "sql").is_ok(), "{pipeline}");
+    }
+    // A minus sign before a sort key is told the direction in full, where
+    // its caret points.
+    for (sentence, example) in [
+        ("sales then sort -[revenue]", "sort [revenue] descending"),
+        ("sales then sort -revenue", "sort [revenue] descending"),
+        ("sales then sort [region], -[revenue] missing first", "sort [region], [revenue] descending missing first"),
+    ] {
+        let Err(d) = compile(sentence, &sales(), "sql") else { panic!("{sentence} answered") };
+        assert!(d.message.ends_with(&format!("in full: `{example}`")), "{sentence}\n{}", d.message);
+        let at = d.span.expect("a caret");
+        let mended = format!("{}{example}{}", &sentence[..at.start], &sentence[at.start + at.len..]);
+        let step = sentence.find("sort").unwrap();
+        let mended = if mended.matches("sort").count() > 1 { format!("{}{example}", &sentence[..step]) } else { mended };
+        assert!(compile(&mended, &sales(), "sql").is_ok(), "{mended}");
+    }
+
+    // Not when a group holds more than one, or a key column was written over.
+    for after in [
+        "summarize [f] as first([r]) by [region]",
+        "add [product] as \"x\" then widen name [product], value first([r]) by [region] giving [x]",
+        "rename [p] as [product] then widen name [p], value first([r]) by [region] giving [Widget, Gadget]",
+    ] {
+        let m = refusal(&format!("{one} then {after}"));
+        assert!(m.contains("nothing has said what order"), "{after}\n{m}");
+    }
+}
+
+/// The engine's edges from the same review (2026-12-06).
+#[test]
+fn the_review_edges_are_told_what_they_are() {
+    // `missing` is told its own message, not the want of a sort.
+    let m = refusal("sales then widen name [product], value total([revenue]) by [region] missing first([cost]) giving [Widget, Gadget]");
+    assert!(m.starts_with("`missing` fills one cell at a time"), "{m}");
+    // A group's own column is the same in every row of the group.
+    assert!(compile("sales then summarize [f] as first([region]), [t] as total([revenue]) by [region]", &sales(), "sql").is_ok());
+    // A sort by the group's own columns orders nothing inside a group.
+    for pipeline in [
+        "sales then sort [region] then take 1 by [region]",
+        "sales then sort [region] then summarize [f] as first([product]) by [region]",
+        "sales then sort [region] then add [n] as row_number() by [region]",
+        "sales then sort [region] then take 1 by [region, product]",
+    ] {
+        let m = refusal(pipeline);
+        assert!(m.contains("which is the same in every row of a group") && m.ends_with("`sort [region], [ordered_on]`"), "{pipeline}\n{m}");
+    }
+    for pipeline in [
+        "sales then sort [region], [revenue] then take 1 by [region]",
+        "sales then sort [region] then add [n] as row_number()",
+    ] {
+        assert!(compile(pipeline, &sales(), "sql").is_ok(), "{pipeline}");
+    }
+    // `desc(...)` around several columns, bracketed or bare.
+    for pipeline in ["sales then sort desc([revenue], [cost])", "sales then sort desc([revenue, cost])", "sales then sort desc(revenue, cost)"] {
+        assert!(refusal(pipeline).ends_with("`sort [revenue] descending, [cost] descending`"), "{pipeline}");
+    }
+    // A value named like a `by` column is told so, not that two names differ
+    // in case, and the step it is given is accepted.
+    let m = refusal("sales then summarize [region] as total([revenue]) by [region]");
+    assert!(m.ends_with("`summarize [total_revenue] as total([revenue]) by [region]`"), "{m}");
+    assert!(compile("sales then summarize [total_revenue] as total([revenue]) by [region]", &sales(), "sql").is_ok());
+    // A name read from a column of numbers is a number; text around it is the
+    // pattern's, and the step it is given is accepted.
+    let marks = Schema::new([("student", Type::Text), ("year", Type::Number), ("mark", Type::Number)]);
+    let Err(d) = compile("marks then widen name [year], value [mark] by [student] giving [y2002, y2003]", &marks, "sql") else {
+        panic!("a text name from a number column was accepted")
+    };
+    let fixed = "widen name \"y{year}\", value [mark] by [student] giving [y2002, y2003]";
+    assert!(d.message.ends_with(&format!("`{fixed}`")), "{}", d.message);
+    assert!(compile(&format!("marks then {fixed}"), &marks, "sql").is_ok());
+    // The engine's own printer writes an argument without a pair of its own,
+    // as both bindings do.
+    let printed = compile("sales then add [k] as when([product] starts \"W\", round_below([revenue] / 7), otherwise 0)", &sales(), "god").unwrap().text;
+    assert!(printed.contains("when([product] starts \"W\", round_below([revenue] / 7), otherwise 0)"), "{printed}");
 }

@@ -462,7 +462,9 @@ fn a_grouped_take_needs_a_sort_and_says_so() {
 #[test]
 fn a_grouped_take_keeps_one_row_of_each_group() {
     let conn = tables();
-    let (names, rows) = run(&conn, "sales then sort [id] then take 1 by [id]");
+    // A sort by `[id]` alone orders nothing inside a group of one `[id]`, and
+    // is refused for that (2026-12-06), so the sort says which row as well.
+    let (names, rows) = run(&conn, "sales then sort [id], [revenue] then take 1 by [id]");
     assert_eq!(names, ["id", "revenue"], "the row number never survives the step");
     assert_eq!(rows.len(), 4, "sales has four distinct ids");
 }

@@ -283,6 +283,31 @@ check_error("and points at descending()",
 check_error("a near miss of sort's own argument suggests it",
             sales |> sort(revenue, mising = "first"),
             "Did you mean `missing`?")
+# 2026-12-06: a table handed to `add_combinations` is told `add_rows`, as
+# Python tells it, where the engine had said there is no such column.
+local({
+  products <- data.frame(product = c("Widget", "Gadget"))
+  check_error("add_combinations given a table is told add_rows",
+              sales |> add_combinations(products),
+              "the verb is `add_rows`")
+  product <- data.frame(x = 1)
+  check("a column named like a table stays a column in add_combinations",
+        grepl("add_combinations [region, product]", format(sales |> add_combinations(region, product)), fixed = TRUE),
+        TRUE)
+})
+
+# 2026-12-06: a trailing comma in `summarize` or `add` is an empty place, as
+# in every other verb, and a missing day or time is `missing`.
+check_error("a trailing comma in summarize is an empty place",
+            sales |> summarize(t = total(revenue), ),
+            "holds an empty place")
+check_error("a trailing comma in add is an empty place",
+            sales |> add(t = 1, ),
+            "holds an empty place")
+check("a missing time spliced in is missing",
+      grepl("is missing", format(do.call(keep, list(sales, bquote(revenue == .(as.POSIXct(NA))))))),
+      TRUE)
+
 check_error("add_combinations does not take a misspelled by for a column",
             sales |> add_combinations(region, product, bye = cost),
             "Did you mean `by`?")
@@ -811,6 +836,13 @@ limit <- 2
 check_error("rlang's !! is told bquote, not read as two nots",
             wide |> keep(revenue > !!limit),
             "write `.(limit)` in its place and build the pipeline with `bquote`")
+# A double negation in parentheses is R's, not rlang's (2026-12-06): R's tree
+# keeps the `(` node between the two `!`, and it was refused as `!!`.
+check("!(!x) with its parentheses is two nots",
+      format(wide |> keep(!(!(revenue > 1)))),
+      "wide\n  then keep where (not (not ([revenue] > 1)))")
+check("and it answers",
+      collect(wide |> keep(!(!(revenue > 1))))$revenue, 3)
 dated <- data.frame(on = as.Date(c("2026-01-10", "2026-01-20")), n = 1:2)
 day <- as.Date("2026-01-15")
 check("a day R holds is written as to_date",
@@ -828,9 +860,40 @@ check("a function's argument keeps no parentheses of its operator's",
 check("but an operator beside another keeps its own",
       format(wide |> add(w = round_below((revenue - q1) / (q2 - q1)))),
       "wide\n  then add [w] as round_below(([revenue] - [q1]) / ([q2] - [q1]))")
+# Any outer pair holding the whole argument comes off, as Python's `_bare`
+# takes it off (2026-12-06): the text tests and a quantifier kept theirs in R,
+# so the two languages wrote two sentences. These are Python's, byte for byte.
+check("a text test as a function's argument keeps no parentheses, as in Python",
+      format(wide |> add(s = when(startsWith(region, "W"), 1, otherwise = 0),
+                         e = to_text(endsWith(region, "W")),
+                         c = when(grepl("W", region, fixed = TRUE), 1, otherwise = 0))),
+      paste0("wide\n  then add [s] as when([region] starts \"W\", 1, otherwise 0), ",
+             "[e] as to_text([region] ends \"W\"), [c] as when([region] contains \"W\", 1, otherwise 0)"))
+check("a parenthesis inside a text value is read past",
+      format(wide |> add(s = when(startsWith(region, "W)"), 1, otherwise = 0))),
+      "wide\n  then add [s] as when([region] starts \"W)\", 1, otherwise 0)")
+check("a quantifier as a function's argument is written as Python writes it",
+      format(wide |> add(s = when(where_any(startsWith(name, "q"), value > 1), 1, otherwise = 0))),
+      "wide\n  then add [s] as when(any (name starts \"q\") as (value > 1), 1, otherwise 0)")
+check("and the table does not change",
+      collect(wide |> add(s = when(startsWith(region, "W"), 1, otherwise = 0)))$s, 1)
 check_error("drop_duplicates with columns is the engine's to tell",
             collect(wide |> drop_duplicates(region)),
             "For the distinct values of region: `pick [region] then drop_duplicates`")
+# Its columns are named as `pick` names them (2026-12-06): each was written
+# with `deparse`, so a name in quotes kept its quotes inside the brackets.
+check("drop_duplicates takes a column's name in quotes, as pick does",
+      format(wide |> drop_duplicates("region")),
+      "wide\n  then drop_duplicates [region]")
+check_error("and it is the engine's to tell, with the reader's column",
+            collect(wide |> drop_duplicates("region")),
+            "For the distinct values of region: `pick [region] then drop_duplicates`")
+check_error("dplyr's .keep_all is refused by name, as pick refuses it",
+            wide |> drop_duplicates(region, .keep_all = TRUE),
+            "`drop_duplicates` takes no argument called `.keep_all`. Its columns go in unnamed.")
+check_error("and a vector of columns is told it is not a column's name",
+            wide |> drop_duplicates(c(region, q1)),
+            "`drop_duplicates` names a column, and `c(region, q1)` is not a column name")
 check_error("a bare column in summarize is told add ... by",
             collect(wide |> summarize(revenue, t = total(revenue), by = region)),
             "the verb is `add`: `add [t] as total([revenue]) by [region]`")
@@ -850,6 +913,35 @@ check("and a verb's own refusal too",
 check("magrittr's pipe names the table it was handed",
       format(magrittr::`%>%`(wide, keep(region == "W"))),
       "wide\n  then keep where ([region] is \"W\")")
+# **The name on the left is the table only when it holds the table the verb
+# was handed** (2026-12-06). Anything else between them was lost: the sentence
+# said `sales` for a subset of it, and `add_rows(sales)` was refused as a
+# second table of the same name. Otherwise the sentence writes `table`, as `|>`
+# does for a call. `sales` rather than `wide`, whose one row a `head` or a
+# split hands back whole.
+local({
+  `%>%` <- magrittr::`%>%`
+  check("magrittr's pipe names the table, through its own operator",
+        format(sales %>% keep(revenue > 100)),
+        "sales\n  then keep where ([revenue] > 100)")
+  check("but not once subset has made another table of it",
+        format(sales %>% subset(region == "East") %>% keep(revenue > 100)),
+        "table\n  then keep where ([revenue] > 100)")
+  check("or head",
+        format(sales %>% head(2) %>% keep(revenue > 100)),
+        "table\n  then keep where ([revenue] > 100)")
+  check("so adding the table's own rows to its head is not refused",
+        nrow(collect(sales %>% head(2) %>% add_rows(sales))), 7L)
+  # purrr's `~ keep(., ...)` hands a piece the same way.
+  pieces <- sales %>% split(.$region) %>% lapply(function(.) keep(., revenue > 100))
+  check("a piece of a split is not the table it was split from",
+        format(pieces$West), "table\n  then keep where ([revenue] > 100)")
+  firsts <- . %>% keep(revenue > 100)
+  check("a functional sequence hands a table no pipe names",
+        format(firsts(sales)), "table\n  then keep where ([revenue] > 100)")
+  check("and piped into one, the table is the one named",
+        format(sales %>% firsts()), "sales\n  then keep where ([revenue] > 100)")
+})
 check_error("arithmetic on a pipeline is refused in god's words",
             (wide |> keep(revenue > 1)) + 1,
             "a pipeline is a sentence, not a column of values")

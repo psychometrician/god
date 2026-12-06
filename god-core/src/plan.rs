@@ -199,7 +199,11 @@ pub enum Step {
     /// single value for the call, where polars' `nulls_last` takes a list.
     /// Measured. A per-key clause would have been a shape one backend could not
     /// write, which is the thing Law 7 exists to prevent.
-    Sort { keys: Vec<SortKey>, missing_first: bool, span: Span },
+    ///
+    /// `all_but` is read so that the checker, which holds the table, can
+    /// refuse it with the columns the reader meant (2026-12-06). No sort that
+    /// carries it reaches a backend.
+    Sort { keys: Vec<SortKey>, missing_first: bool, all_but: bool, span: Span },
 
     /// `take 10`, or `take 1 by [id]` for the first n rows of each group.
     ///
@@ -293,8 +297,9 @@ pub enum Step {
     /// grammar gains a verb and no syntax.
     Rename { values: Vec<Named>, span: Span },
 
-    /// `drop_missing [cost]`, or bare for every column.
-    DropMissing { names: Vec<Name>, span: Span },
+    /// `drop_missing [cost]`, or bare for every column. `all_but` is read
+    /// only to be refused by the checker, with the table's other columns.
+    DropMissing { names: Vec<Name>, all_but: bool, span: Span },
 
     /// `fill_missing [cost] as 0`
     FillMissing { values: Vec<Named>, span: Span },
@@ -478,7 +483,7 @@ impl Step {
                 across: across.as_ref().map(Across::without_spans),
                 span: flat,
             },
-            Step::Sort { keys, missing_first, .. } => Step::Sort {
+            Step::Sort { keys, missing_first, all_but, .. } => Step::Sort {
                 keys: keys
                     .iter()
                     .map(|k| SortKey {
@@ -487,6 +492,7 @@ impl Step {
                     })
                     .collect(),
                 missing_first: *missing_first,
+                all_but: *all_but,
                 span: flat,
             },
             Step::Take { count, by, last, ties, .. } => {
@@ -497,8 +503,8 @@ impl Step {
             }
             Step::DropDuplicates { .. } => Step::DropDuplicates { span: flat },
             Step::Rename { values: vs, .. } => Step::Rename { values: values(vs), span: flat },
-            Step::DropMissing { names: ns, .. } => {
-                Step::DropMissing { names: names(ns), span: flat }
+            Step::DropMissing { names: ns, all_but, .. } => {
+                Step::DropMissing { names: names(ns), all_but: *all_but, span: flat }
             }
             Step::FillMissing { values: vs, .. } => {
                 Step::FillMissing { values: values(vs), span: flat }

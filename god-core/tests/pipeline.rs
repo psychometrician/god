@@ -2246,3 +2246,149 @@ fn round_eighteen_printed_programs_run_where_the_query_answers() {
     }
 }
 
+
+/// What a reference query returns, every column cast to text by the query
+/// itself, read the way `run` reads a table.
+fn texts(conn: &Connection, sql: &str) -> Vec<Vec<String>> {
+    let mut stmt = conn.prepare(sql).expect("the reference query");
+    stmt.query_map([], |row| {
+        (0..row.as_ref().column_count()).map(|i| row.get::<_, String>(i)).collect::<Result<Vec<_>, _>>()
+    })
+        .expect("rows")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("rows")
+}
+
+/// **A `sort` reaches `first`, `last` and `join_rows` past one row group**
+/// (2026-12-06). Written straight into a `GROUP BY` they read each group in the
+/// order a parallel aggregate met its rows: DuckDB kept the sort while the table
+/// fit in one row group, 122,880 rows, and lost it past that, in every group.
+/// Small tables cannot show it, which is why every other test here passed, so
+/// this one is 200,000 rows on four threads. Each answer is checked against a
+/// query that says its order outright.
+#[test]
+fn a_sort_reaches_first_last_and_join_rows_past_one_row_group() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "SET threads = 4;
+         CREATE TABLE orders AS
+             SELECT 'r' || (i % 7) AS region, 'p' || (i % 3) AS product,
+                    ((i * 7919) % 200000)::DOUBLE AS k, i::DOUBLE AS revenue
+             FROM range(200000) t(i);",
+    )
+    .expect("the fixture table");
+    let cases = [
+        (
+            "orders then sort [k] then summarize [f] as first([revenue]), [l] as last([revenue]) by [region]",
+            "SELECT region, arg_min(revenue, k)::VARCHAR, arg_max(revenue, k)::VARCHAR FROM orders GROUP BY region ORDER BY region",
+        ),
+        (
+            "orders then sort [k] descending then summarize [f] as first([revenue]) + 1",
+            "SELECT (arg_max(revenue, k) + 1)::VARCHAR FROM orders",
+        ),
+        (
+            "orders then sort [k] then add [t] as to_text([revenue]) then summarize [j] as join_rows([t], \",\") by [region]",
+            "SELECT region, string_agg(revenue::BIGINT::VARCHAR, ',' ORDER BY k) FROM orders GROUP BY region ORDER BY region",
+        ),
+        (
+            "orders then sort [k] then widen name [product], value first([revenue]) by [region] giving [p0, p1, p2]",
+            "SELECT region, arg_min(revenue, k) FILTER (product = 'p0')::VARCHAR, arg_min(revenue, k) FILTER (product = 'p1')::VARCHAR, arg_min(revenue, k) FILTER (product = 'p2')::VARCHAR FROM orders GROUP BY region ORDER BY region",
+        ),
+    ];
+    for (sentence, by_hand) in cases {
+        let (_, got) = run_on(&conn, sentence, "orders");
+        assert_eq!(got, texts(&conn, by_hand), "{sentence}");
+    }
+}
+
+/// **A sort whose column is gone orders nothing, and asks the engine for
+/// nothing** (2026-12-06). Its keys were restated in every later window and
+/// closing `ORDER BY`, so these were DuckDB's binder error, "Referenced column
+/// not found". Neither needs the order, so both now run.
+#[test]
+fn a_sort_whose_column_is_gone_is_not_asked_for() {
+    let conn = sales();
+    for sentence in [
+        "sales then sort [cost] then pick [region, revenue] then add [s] as [revenue] / total([revenue]) by [region]",
+        "sales then sort [cost] then summarize [t] as total([revenue]) by [region] then add [s] as [t] / total([t])",
+    ] {
+        let (_, rows) = run(&conn, sentence);
+        assert_eq!(rows.len(), if sentence.contains("summarize") { 2 } else { 5 }, "{sentence}");
+    }
+}
+
+/// **A name's own text is kept round a lone column** (2026-12-06):
+/// `"wk{week}"` named the columns `1` and `2` wherever `giving` did not list
+/// them.
+#[test]
+fn a_widen_name_keeps_its_own_text_without_giving() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE marks AS SELECT * FROM (VALUES ('ann', 1.0, 10.0), ('ann', 2.0, 12.0), ('bob', 1.0, 9.0)) t(student, week, mark);",
+    )
+    .expect("the fixture table");
+    let schema = schema_of(&conn, "marks");
+    for (sentence, names) in [
+        ("marks then widen name \"wk{week}\", value [mark] by [student]", ["student", "wk1", "wk2"]),
+        ("marks then widen name \"{week}th\", value [mark] by [student]", ["student", "1th", "2th"]),
+        ("marks then widen name [week], value [mark] by [student]", ["student", "1", "2"]),
+    ] {
+        let compiled = compile(sentence, &schema, "sql").unwrap_or_else(|d| panic!("{}", d.render(sentence)));
+        let got: Vec<String> = describe(&conn, &compiled.text).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(got, names, "{sentence}");
+    }
+}
+
+/// **Printed PySpark carries a `sort` into `first`, `last` and `join_rows` the
+/// way the query does** (2026-12-06): each is worked out as a window holding
+/// the sort's keys, across the whole group, and the group collapsed after with
+/// `F.max`. `orderBy(...).groupBy(...).agg(F.first(...))` read each group in
+/// the order the shuffle handed its pieces back, which keeps the sort on one
+/// machine and loses it on a cluster: at 200,000 rows on three executors,
+/// every sentence here answered wrongly, `first` in six groups of seven.
+#[test]
+fn printed_pyspark_carries_a_sort_into_values_that_read_the_rows_in_order() {
+    let schema = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("k", Type::Number),
+        ("revenue", Type::Number),
+        ("t", Type::Text),
+    ]);
+    let printed = |sentence: &str| compile(sentence, &schema, "pyspark").expect("legal").text;
+    let frame = |keys: &str| format!(".orderBy({keys}).rowsBetween(Window.unboundedPreceding, Window.unboundedFollowing)");
+
+    let grouped = printed("sales then sort [k] then summarize [f] as first([revenue]), [l] as last([revenue]), [j] as join_rows([t], \",\") by [region]");
+    let over = format!("Window.partitionBy(\"region\"){}", frame("F.col(\"k\").asc_nulls_last()"));
+    for held in [
+        format!(".withColumn(\"f\", F.first(F.col(\"revenue\")).over({over}))"),
+        format!(".withColumn(\"l\", F.last(F.col(\"revenue\")).over({over}))"),
+        format!(".withColumn(\"j\", F.when(F.count(F.col(\"t\")).over({over}) > 0, F.array_join(F.collect_list(F.col(\"t\")).over({over}), \",\")))"),
+        ".groupBy(\"region\").agg(F.max(\"f\").alias(\"f\"), F.max(\"l\").alias(\"l\"), F.max(\"j\").alias(\"j\"))".to_string(),
+    ] {
+        assert!(grouped.contains(&held), "{held}\n  {grouped}");
+    }
+
+    // Descending, with the holes first, and over the whole table. A value
+    // named like a column another value reads is parked under a name of its
+    // own, so `total` still reads the rows' revenue.
+    let whole = printed("sales then sort [k] descending missing first then summarize [revenue] as first([revenue]) + 1, [n] as total([revenue])");
+    let over = format!("Window.partitionBy(){}", frame("F.col(\"k\").desc_nulls_first()"));
+    assert!(whole.contains(&format!(".withColumn(\"__revenue\", (F.first(F.col(\"revenue\")).over({over}) + 1))")), "{whole}");
+    assert!(whole.contains(".agg(F.max(\"__revenue\").alias(\"revenue\"), F.sum(F.col(\"revenue\")).alias(\"n\"))"), "{whole}");
+
+    // A pivot's cell is the group and the name together.
+    let wide = printed("sales then sort [k] then widen name [product], value last([revenue]) by [region] giving [p0, p1]");
+    let over = format!("Window.partitionBy(\"region\", \"product\"){}", frame("F.col(\"k\").asc_nulls_last()"));
+    assert!(wide.contains(&format!(".withColumn(\"value\", F.last(F.col(\"revenue\")).over({over}))")), "{wide}");
+    assert!(wide.contains(".pivot(\"product\", [\"p0\", \"p1\"]).agg(F.max(\"value\"))"), "{wide}");
+
+    // A value that does not read the order is collapsed as it always was.
+    let total = printed("sales then sort [k] then summarize [s] as total([revenue]) by [region]");
+    assert!(total.contains(".groupBy(\"region\").agg(F.sum(F.col(\"revenue\")).alias(\"s\"))") && !total.contains("Window"), "{total}");
+
+    // And a sort whose column a `summarize` took away is not said again after
+    // an `add`: `orderBy` of it was Spark's `UNRESOLVED_COLUMN`.
+    let gone = printed("sales then sort [k] then summarize [t] as total([revenue]) by [region] then add [s] as [t] / total([t])");
+    assert_eq!(gone.matches("F.col(\"k\")").count(), 1, "{gone}");
+}

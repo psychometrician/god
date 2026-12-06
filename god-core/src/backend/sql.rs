@@ -52,6 +52,11 @@ const RANK: &str = "__god_row";
 /// checks it. Reserved the same way `RANK` is, and it never survives its step.
 const CELL: &str = "__god_cell";
 
+/// What a `summarize` value that reads the rows in order is parked under,
+/// numbered by the value's place, while the groups are collapsed. Reserved the
+/// same way, and it never survives its step.
+const IN_ORDER: &str = "__god_in_order";
+
 /// What each column's distinct values are called while `add_combinations`
 /// crosses them. Numbered, one per crossed column, and reserved the same way.
 const GRID: &str = "__god_grid";
@@ -69,14 +74,24 @@ const ROWS: &str = "__god_rows";
 /// on both engines, `rank([x])` over `10, missing, 30, 20` answered `1, 4, 3,
 /// 2` on DuckDB and `2, 1, 4, 3` on Spark — every rank different — and
 /// `previous([x])` handed back different values in the same sentence.
-fn last_sort(plan: &Plan, before: usize) -> Option<(&[SortKey], bool)> {
-    plan.steps[..before]
-        .iter()
-        .rev()
-        .find_map(|step| match step {
-            Step::Sort { keys, missing_first, .. } => Some((keys.as_slice(), *missing_first)),
-            _ => None,
-        })
+///
+/// **A sort whose columns are gone is no sort at all** (2026-12-06). Its keys
+/// were restated by name in every later window and closing `ORDER BY`, so
+/// `sort [date] then pick [region, revenue] then add ... by [region]`, and
+/// `sort [date] then summarize ... then add [s] as [t] / total([t])`, asked
+/// the engine for a `date` the step no longer had, and the reader was handed
+/// DuckDB's binder error. The checker refuses what needs that order; what does
+/// not need it is written as if nothing had been sorted.
+fn last_sort<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(&'p [SortKey], bool)> {
+    let found = plan.steps[..before].iter().rev().find_map(|step| match step {
+        Step::Sort { keys, missing_first, .. } => Some((keys.as_slice(), *missing_first)),
+        _ => None,
+    })?;
+    let held = entering.get(before).map(|s| s.names());
+    match held {
+        Some(names) if !found.0.iter().all(|k| names.contains(&k.column.text)) => None,
+        _ => Some(found),
+    }
 }
 
 /// God's own ordering, added wherever an engine promises nothing about row
@@ -381,7 +396,7 @@ impl Dialect {
                             // An aggregate written in `add` spans the group and
                             // hands the same answer back to every row in it,
                             // which is a window rather than a collapse.
-                            let sorted = last_sort(plan, i);
+                            let sorted = last_sort(plan, entering, i);
                             let over = Over {
                                 partition: by,
                                 order: sorted.map(|(keys, _)| keys),
@@ -458,7 +473,7 @@ impl Dialect {
                     // 2026-10-01, so `sort [when] then add [share] as [x] /
                     // total([x]) by [g]` came back grouped in the engine's order.
                     let ordered = if values.iter().any(|v| v.value.windows() || v.value.aggregates()) {
-                        last_sort(plan, i)
+                        last_sort(plan, entering, i)
                             .map(|(keys, missing_first)| {
                                 let written: Vec<String> = keys
                                     .iter()
@@ -479,11 +494,54 @@ impl Dialect {
                     format!("SELECT {projection} FROM {from}{ordered}")
                 }
                 Step::Summarize { values, by, .. } => {
+                    // **A value that reads the rows in order is worked out as a
+                    // window first, and the groups collapsed after** (2026-12-06).
+                    // `first`, `last` and `join_rows` written straight into a
+                    // `GROUP BY` read each group in the order the aggregate
+                    // happened to meet its rows, and the `sort` before it was
+                    // one step up, where nothing carried it in. DuckDB kept it
+                    // while the table fit in one row group and lost it past
+                    // that: `sort [k] then summarize [f] as first([revenue]) by
+                    // [region]` was wrong in all seven groups at 125,000 rows,
+                    // and ungrouped, `first` answered 195520 where the first
+                    // row held 0, at 200,000. Measured by a review, then here.
+                    // A window takes the sort's keys inside it, as `add ... by`
+                    // always has, so each row holds its group's answer; every
+                    // row of a group holds the same one, so `max` hands it on.
+                    let sorted = last_sort(plan, entering, i);
+                    let in_order: Vec<bool> = values
+                        .iter()
+                        .map(|v| sorted.is_some() && super::reads_order(&v.value))
+                        .collect();
+                    let parked = |k: usize| self.name(&format!("{IN_ORDER}{k}"));
+                    let source = match sorted {
+                        Some((keys, missing_first)) if in_order.contains(&true) => {
+                            let over = Over {
+                                partition: by,
+                                order: Some(keys),
+                                missing_first,
+                                windowed: true,
+                            };
+                            let worked: Vec<String> = values
+                                .iter()
+                                .enumerate()
+                                .filter(|(k, _)| in_order[*k])
+                                .map(|(k, v)| format!("{} AS {}", self.expr_over(&v.value, over), parked(k)))
+                                .collect();
+                            format!("(SELECT *, {} FROM {from})", worked.join(", "))
+                        }
+                        _ => from.clone(),
+                    };
                     let mut selected: Vec<String> = by.iter().map(|n| self.name(&n.text)).collect();
-                    selected.extend(values.iter().map(|v| {
-                        format!("{} AS {}", self.expr(&v.value), self.name(&v.name.text))
+                    selected.extend(values.iter().enumerate().map(|(k, v)| {
+                        let value = if in_order[k] {
+                            format!("max({})", parked(k))
+                        } else {
+                            self.expr(&v.value)
+                        };
+                        format!("{value} AS {}", self.name(&v.name.text))
                     }));
-                    let mut out = format!("SELECT {} FROM {from}", selected.join(", "));
+                    let mut out = format!("SELECT {} FROM {source}", selected.join(", "));
                     if !by.is_empty() {
                         let groups: Vec<String> = by.iter().map(|n| self.name(&n.text)).collect();
                         out.push_str(&format!(" GROUP BY {}", groups.join(", ")));
@@ -871,10 +929,39 @@ impl Dialect {
                         Some(arg) => arg,
                         None => value.clone(),
                     };
+                    // **A value that reads the rows in order is worked out per
+                    // cell as a window, with the sort's keys inside it**, for the
+                    // reason `summarize` gives above: `first` in a pivot read
+                    // each cell's rows in the order the engine met them, and at
+                    // 200,000 rows three runs of one sentence gave three tables.
+                    // Every row of a cell then holds the cell's answer, and the
+                    // pivot hands it on with `max`, as it does a lone value.
+                    let sorted = last_sort(plan, entering, i).filter(|_| super::reads_order(value));
+                    let worked = match sorted {
+                        Some((keys, missing_first)) => {
+                            let cell_names: Vec<Name> = by
+                                .iter()
+                                .cloned()
+                                .chain(pattern.named_parts().iter().map(|c| Name {
+                                    text: c.to_string(),
+                                    span: Span::new(0, 0),
+                                }))
+                                .collect();
+                            let over = Over {
+                                partition: &cell_names,
+                                order: Some(keys),
+                                missing_first,
+                                windowed: true,
+                            };
+                            self.expr_over(value, over)
+                        }
+                        None => self.expr(&inner),
+                    };
+                    let in_order = sorted.is_some();
                     let held = if guards.is_empty() {
-                        self.expr(&inner)
+                        worked
                     } else {
-                        format!("CASE {} ELSE {} END", guards.join(" "), self.expr(&inner))
+                        format!("CASE {} ELSE {} END", guards.join(" "), worked)
                     };
                     // **A value worked out round a group's answer is worked
                     // out per cell first, then spread.** `value total([revenue])
@@ -884,7 +971,7 @@ impl Dialect {
                     // DuckDB asked for a `GROUP BY` nobody wrote. Grouped by
                     // the rows and the names, each cell is one row, and the
                     // guards still read the names, which are what it groups by.
-                    let computed = value.aggregates() && aggregate_argument(value).is_none();
+                    let computed = !in_order && value.aggregates() && aggregate_argument(value).is_none();
                     let rows_of = |source: &str| -> String {
                         if computed {
                             format!(
@@ -906,7 +993,7 @@ impl Dialect {
                     let aggregate = match value {
                         Expr::Call {
                             name: fname, args, ..
-                        } if !computed && value.aggregates() => {
+                        } if !computed && !in_order && value.aggregates() => {
                             if args.is_empty() {
                                 // `row_count()` asks about rows rather than a
                                 // column, and the guarded cell stands in for the
@@ -973,7 +1060,13 @@ impl Dialect {
                                 }
                             })
                             .collect();
-                        let on = if spelled.len() == 1 {
+                        // **A name's own text is kept round a lone column**
+                        // (2026-12-06): `widen name "wk{week}"` named its
+                        // columns `1` and `2`, dropping the `wk`, wherever
+                        // `giving` did not list them, because one column was
+                        // taken to mean the name was that column alone.
+                        let bare_name = spelled.len() == 1 && pattern.literals.iter().all(|l| l.is_empty());
+                        let on = if bare_name {
                             spelled[0].clone()
                         } else {
                             let mut parts = Vec::new();
@@ -1013,7 +1106,7 @@ impl Dialect {
                                     // syntax error, where it belongs to
                                     // `collect_list` inside it.
                                     Expr::Call { name: fname, args, .. }
-                                        if !computed && fname == "join_rows" =>
+                                        if !computed && !in_order && fname == "join_rows" =>
                                     {
                                         self.group_concat
                                             .replace("{value}", &self.expr(&guarded))
@@ -1185,7 +1278,7 @@ impl Dialect {
                         // `ROW_NUMBER` is what the untied case uses and is
                         // exactly the wrong function here, since it breaks ties
                         // arbitrarily and silently.
-                        let (sorted, absent) = last_sort(plan, i)
+                        let (sorted, absent) = last_sort(plan, entering, i)
                             .expect("ties are only reached after a sort");
                         let keys = written(sorted, absent, *last);
                         let restore = restored(sorted, absent);
@@ -1203,7 +1296,7 @@ impl Dialect {
                         )
                     } else if by.is_empty() {
                         if *last {
-                            let (keys, absent) = last_sort(plan, i)
+                            let (keys, absent) = last_sort(plan, entering, i)
                                 .expect("take_last is only reached after a sort");
                             // Restored with the same tiebreak the grouped and
                             // tied shapes use. The sort's keys alone left two
@@ -1227,7 +1320,7 @@ impl Dialect {
                         // query that works and a query that works here. The
                         // checker has already refused this without a sort before
                         // it, so there is always something to find.
-                        let (sorted, absent) = last_sort(plan, i)
+                        let (sorted, absent) = last_sort(plan, entering, i)
                             .expect("a grouped take is only reached after a sort");
                         // Numbering from the far end is the same window counting
                         // the other way, which is why this needs no second query
@@ -2033,6 +2126,7 @@ struct Over<'a> {
     /// columns is a `GROUP BY` nobody wrote.
     windowed: bool,
 }
+
 /// What an aggregate in `widen`'s `value` is working on.
 ///
 /// `value average([answer])` has to come apart, because the guarded cell holds

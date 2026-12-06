@@ -248,6 +248,60 @@ fn printed_code_follows_the_column_order_giving_sets() {
     assert!(!open.contains("select("), "{open}");
 }
 
+/// **The printed code names a `widen`'s columns as the query does, its own
+/// text and all** (2026-12-06). All four printers pivoted on the column alone,
+/// so `"wk{week}"` named the columns `1` and `2`, and with `giving [wk1, wk2]`
+/// selected columns nothing had made. pandas, polars and PySpark now work the
+/// name out into a column first, writing a number whole by `to_text`'s rule,
+/// so a week held as a double names `wk1` rather than `wk1.0`; dplyr hands
+/// the pattern to `names_glue`. `parity/printed.py` runs the corpus's own.
+#[test]
+fn printed_code_keeps_a_names_own_text_round_its_columns() {
+    let schema = Schema::new([
+        ("student", Type::Text),
+        ("week", Type::Number),
+        ("term", Type::Text),
+        ("mark", Type::Number),
+    ]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("the sentence checks").text;
+    let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore")"#;
+    let whole_polars = r#"pl.when((pl.col("week") % 1 == 0) & (pl.col("week").abs() < 1e15)).then(pl.col("week").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col("week").cast(pl.String))"#;
+    let whole_spark = r#"F.when((F.col("week") == F.floor(F.col("week"))) & (F.abs(F.col("week")) < 1e15), F.col("week").cast("bigint").cast("string")).otherwise(F.col("week").cast("string"))"#;
+    for giving in ["", " giving [wk1, wk2]"] {
+        let sentence = format!(r#"marks then widen name "wk{{week}}", value [mark] by [student]{giving}"#);
+        let dplyr = printed(&sentence, "dplyr");
+        assert!(dplyr.contains(r#"names_from = week, names_glue = "wk{week}""#), "{dplyr}");
+        let pandas = printed(&sentence, "pandas");
+        assert!(pandas.contains(&format!(r#".assign(name=lambda d: ("wk" + {whole}))"#)), "{pandas}");
+        assert!(pandas.contains(r#".groupby(["student", "name"], dropna=False)"#) && pandas.contains(r#".unstack("name")"#), "{pandas}");
+        let polars = printed(&sentence, "polars");
+        assert!(polars.contains(&format!(r#".with_columns(pl.concat_str([pl.lit("wk"), {whole_polars}]).alias("name"))"#)), "{polars}");
+        assert!(polars.contains(r#".pivot(on="name", index=["student"], values="mark""#), "{polars}");
+        let spark = printed(&sentence, "pyspark");
+        assert!(spark.contains(&format!(r#".withColumn("name", F.concat(F.lit("wk"), {whole_spark}))"#)), "{spark}");
+        let pivot = if giving.is_empty() { r#"pivot("name")"# } else { r#"pivot("name", ["wk1", "wk2"])"# };
+        assert!(spark.contains(pivot), "{spark}");
+    }
+
+    // Text after the part, and around a name in parts. `names_sep` is the
+    // pattern only where nothing stands outside the parts.
+    assert!(printed(r#"marks then widen name "{week}th", value [mark] by [student]"#, "dplyr").contains(r#"names_glue = "{week}th""#));
+    assert!(printed(r#"marks then widen name "{week}th", value [mark] by [student]"#, "pandas").contains(&format!(r#"({whole} + "th")"#)));
+    let parts = r#"marks then widen name "x{term}_{week}", value [mark] by [student]"#;
+    let dplyr = printed(parts, "dplyr");
+    assert!(dplyr.contains(r#"names_from = c(term, week), names_glue = "x{term}_{week}""#) && !dplyr.contains("names_sep"), "{dplyr}");
+    assert!(printed(r#"marks then widen name "{term}_{week}", value [mark] by [student]"#, "dplyr").contains(r#"names_sep = "_""#));
+    let spark = printed(parts, "pyspark");
+    assert!(spark.contains(r#"F.concat(F.lit("x"), F.col("term"), F.lit("_"), "#) && !spark.contains("concat_ws"), "{spark}");
+
+    // A lone text column names the columns as it stands, as it always has.
+    let plain = "marks then widen name [term], value [mark] by [student]";
+    assert!(printed(plain, "pandas").contains(r#".unstack("term")"#), "{}", printed(plain, "pandas"));
+    assert!(printed(plain, "polars").contains(r#"pivot(on="term""#), "{}", printed(plain, "polars"));
+    assert!(printed(plain, "pyspark").contains(r#"pivot("term")"#), "{}", printed(plain, "pyspark"));
+    assert!(!printed(plain, "dplyr").contains("names_glue"), "{}", printed(plain, "dplyr"));
+}
+
 #[test]
 fn a_pattern_splits_one_name_into_two_columns() {
     let conn = Connection::open_in_memory().expect("a database");

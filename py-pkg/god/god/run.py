@@ -32,7 +32,7 @@ __all__ = ["run", "show_as", "show_steps", "god_sql", "GodError"]
 # **Re-exported rather than defined here**, so that the binding's own refusals
 # can be `GodError`s too. `columns.py` is the lower module and cannot import
 # this one; the class moved down and this name keeps working.
-from .columns import GodError, _door  # noqa: F401  (re-exported for callers)
+from .columns import GodError, _door, _module_name  # noqa: F401  (re-exported for callers)
 
 
 class _Unsaid:
@@ -185,10 +185,7 @@ def _outside() -> int:
     level = 0
     frame = inspect.currentframe()
     try:
-        while frame is not None and (
-            frame.f_globals.get("__name__", "") == "god"
-            or frame.f_globals.get("__name__", "").startswith("god.")
-        ):
+        while frame is not None and _module_name(frame).partition(".")[0] == "god":
             frame = frame.f_back
             level += 1
         return level
@@ -724,20 +721,48 @@ def _refuse_index(name: str | None, frame) -> None:
     index = frame.index
     if index.nlevels == 1 and index.name is None:
         return
-    held = [f"`{n}`" for n in index.names if n is not None]
-    unnamed = sum(n is None for n in index.names)
+    # **A level that is a column too is not data that would be lost**
+    # (2026-12-06). `sales.set_index("region", drop=False)` keeps `region` as
+    # a column, and pandas 2's `groupby(...).apply(...)` keeps its grouping
+    # column the same way; both were refused, with a fix, `reset_index()`,
+    # that pandas refuses for a column that is there already. What is left
+    # is read as an index always was: nothing, or one level with no name,
+    # which is the row positions, is passed over.
+    names = list(index.names)
+    rest = [k for k, n in enumerate(names) if n is None or n not in frame.columns]
+    if not rest or (len(rest) == 1 and names[rest[0]] is None):
+        return
+    held = [f"`{names[k]}`" for k in rest if names[k] is not None]
+    unnamed = sum(names[k] is None for k in rest)
     if unnamed:
         held.append("a level with no name" if unnamed == 1 else f"{unnamed} levels with no name")
     listed = held[0] if len(held) == 1 else ", ".join(held[:-1]) + " and " + held[-1]
-    lost = "it" if index.nlevels == 1 else "they"
+    lost = "it" if len(rest) == 1 else "they"
     table = f"the table `{name}`" if name else "this table"
     held_as = _held_as(frame)
-    fix = (f"`{held_as}.reset_index()` makes the index " if held_as
-           else "pandas' `reset_index()` on the table makes the index ")
+    if len(rest) == index.nlevels:
+        call, made = "reset_index()", "the index " + ("a column" if len(rest) == 1 else "columns")
+    else:
+        # Only the levels that are not columns already, which is all pandas
+        # will make columns of: each by its name, or by its place.
+        levels = [_level_spelled(names[k], k) for k in rest]
+        call = f"reset_index({levels[0] if len(levels) == 1 else '[' + ', '.join(levels) + ']'})"
+        made = "that level a column" if len(rest) == 1 else "those levels columns"
+    fix = f"`{held_as}.{call}` makes " if held_as else f"pandas' `{call}` on the table makes "
     raise GodError(
         f"{table} has {listed} in its index, and god reads only a table's columns, so {lost} "
-        f"would be lost without a word. {fix}{'a column' if index.nlevels == 1 else 'columns'}"
+        f"would be lost without a word. {fix}{made}"
     )
+
+
+def _level_spelled(name, place: int) -> str:
+    """An index level as `reset_index` is handed it: its name, or its place
+    where it has none."""
+    if name is None:
+        return str(place)
+    if isinstance(name, str) and '"' not in name:
+        return f'"{name}"'
+    return repr(name)
 
 
 def _held_as(table) -> str | None:
@@ -745,13 +770,13 @@ def _held_as(table) -> str | None:
     god, or None where none holds it."""
     frame = inspect.currentframe()
     try:
-        while frame is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "god":
+        while frame is not None and _module_name(frame).partition(".")[0] == "god":
             frame = frame.f_back
         if frame is None:
             return None
         for scope in (frame.f_locals, frame.f_globals):
             for name, value in scope.items():
-                if value is table and not name.startswith("_"):
+                if value is table and isinstance(name, str) and not name.startswith("_"):
                     return name
         return None
     finally:
@@ -908,6 +933,12 @@ class GodNote(UserWarning):
     there; here it is ``warnings.simplefilter("ignore", GodNote)``, or the
     same inside ``with warnings.catch_warnings():`` for one pipeline.
 
+    **A blanket ``warnings.filterwarnings("ignore")`` hides notes too**
+    (2026-12-06), and many notebooks begin with that line. Python follows
+    the filter added last, so
+    ``warnings.filterwarnings("always", category=GodNote)`` after it shows
+    god's notes again, and every other warning stays hidden.
+
     Examples
     --------
     >>> import warnings
@@ -929,7 +960,18 @@ class GodNote(UserWarning):
 
 # The notebook machinery between a reader's line and god's own, which a note
 # skips past to point at the line that showed the table.
-_DISPLAY = ("IPython", "ipykernel")
+#
+# **`decorator` is part of it under IPython 8** (2026-12-06): its formatter
+# calls through that package, so a note on a displayed pipeline pointed into
+# `decorator/__init__.py` rather than at the cell, for every reader on
+# Python 3.10, which IPython 9 does not support. IPython 9 calls directly.
+_DISPLAY = ("IPython", "ipykernel", "decorator")
+
+# **VS Code's terminal REPL puts a display hook of its own in front of
+# Python's** (2026-12-06), from its startup file `pythonrc.py`, and a note on
+# a displayed pipeline pointed at that file's line 88. A startup file runs as
+# `__main__`, the reader's own module, so it is known by its file.
+_DISPLAY_FILES = ("pythonrc.py",)
 
 
 def _note(said: str) -> None:
@@ -948,10 +990,10 @@ def _note(said: str) -> None:
     first = None
     try:
         while frame is not None:
-            top = frame.f_globals.get("__name__", "").partition(".")[0]
+            top = _module_name(frame).partition(".")[0]
             if top != "god":
                 first = first or frame
-                if top not in _DISPLAY:
+                if top not in _DISPLAY and os.path.basename(frame.f_code.co_filename) not in _DISPLAY_FILES:
                     break
             frame = frame.f_back
         frame = frame or first
@@ -959,12 +1001,13 @@ def _note(said: str) -> None:
             warnings.warn(said, GodNote)
             return
         reader = frame.f_globals
+        module = reader.get("__name__", "<string>")
         warnings.warn_explicit(
             said,
             GodNote,
             frame.f_code.co_filename,
             frame.f_lineno,
-            module=reader.get("__name__", "<string>"),
+            module=module if isinstance(module, str) else "<string>",
             registry=reader.setdefault("__warningregistry__", {}),
         )
     finally:
@@ -1155,7 +1198,8 @@ def _table_near(name: str, caller) -> str:
         for other, value in list(scope.items()):
             if scope is not hidden and other in hidden:
                 continue
-            if other != name and not other.startswith("_") and _near(other, name) and _is_table(value):
+            if (isinstance(other, str) and other != name and not other.startswith("_")
+                    and _near(other, name) and _is_table(value)):
                 return other
     return ""
 

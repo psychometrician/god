@@ -19,7 +19,7 @@ use std::cell::RefCell;
 
 use crate::check::{type_of, Schema, Type};
 use crate::diagnostic::Diagnostic;
-use crate::plan::{Expr, Plan};
+use crate::plan::{Expr, Name, Pattern, Plan, Span};
 
 thread_local! {
     /// The columns the step being written receives, kept for the one function
@@ -122,6 +122,71 @@ pub(crate) fn cell_column(taken: &[String]) -> String {
     let mut n = 1;
     while taken.contains(&held) {
         held = format!("value_{n}");
+        n += 1;
+    }
+    held
+}
+
+/// Whether a value reads the rows in the order they are in: `first`, `last` and
+/// `join_rows`, anywhere inside it.
+pub(crate) fn reads_order(value: &Expr) -> bool {
+    let mut found = false;
+    value.walk(&mut |e| {
+        if let Expr::Call { name, .. } = e {
+            found |= matches!(name.as_str(), "first" | "last" | "join_rows");
+        }
+    });
+    found
+}
+
+/// **What a `widen`'s column names are worked out by, where they are more than
+/// one text column's values** (2026-12-06): the pattern's own text round each
+/// part, and a number written whole by `to_text`'s rule, which is how the query
+/// writes them. `None` where a text column alone names the columns, which every
+/// printer pivots on as it stands.
+///
+/// pandas, polars and PySpark each pivot on one column's values, so `widen name
+/// "wk{week}"` was pivoted on `week` and named its columns `1` and `2`: the `wk`
+/// was dropped, `giving [wk1, wk2]` then asked for columns nothing had made, and
+/// a week stored as a double named them `1.0`. Worked out into a column of its
+/// own first, the pivot is handed exactly the names the query makes.
+pub(crate) fn widen_name(pattern: &Pattern) -> Option<Expr> {
+    let zero = Span::new(0, 0);
+    let column = |c: &str| Expr::Column(Name { text: c.to_string(), span: zero });
+    let parts = pattern.named_parts();
+    let alone = parts.len() == 1 && pattern.literals.iter().all(|l| l.is_empty());
+    if alone && !holds_number(&column(parts[0])) {
+        return None;
+    }
+    let mut pieces = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if !pattern.literals[i].is_empty() {
+            pieces.push(Expr::Text { value: pattern.literals[i].clone(), span: zero });
+        }
+        let read = column(part);
+        pieces.push(if holds_text(&read) {
+            read
+        } else {
+            Expr::Call { name: "to_text".to_string(), args: vec![read], span: zero }
+        });
+    }
+    if let Some(tail) = pattern.literals.last().filter(|t| !t.is_empty()) {
+        pieces.push(Expr::Text { value: tail.clone(), span: zero });
+    }
+    Some(if pieces.len() == 1 {
+        pieces.remove(0)
+    } else {
+        Expr::Call { name: "join_text".to_string(), args: pieces, span: zero }
+    })
+}
+
+/// A name for the column `widen_name` is worked out into, that none of `taken`
+/// has: `name`, which is the word the sentence names the columns with.
+pub(crate) fn name_column(taken: &[String]) -> String {
+    let mut held = "name".to_string();
+    let mut n = 1;
+    while taken.contains(&held) {
+        held = format!("name_{n}");
         n += 1;
     }
     held

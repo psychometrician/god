@@ -1110,7 +1110,7 @@ Label each order by size.
 ```{r}
 answer_run <- run('
   sales
-    then add [size] as when(([revenue] >= 200), "big", ([revenue] >= 100), "medium", otherwise "small")
+    then add [size] as when([revenue] >= 200, "big", [revenue] >= 100, "medium", otherwise "small")
     then pick [product, revenue, size]
 ')
 ```

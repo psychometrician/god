@@ -179,6 +179,26 @@ check("the positions a filter leaves are not data, and pass",
       len(god.collect(sales[sales.revenue > 100] >> god.pick(god.col.region))), int((sales.revenue > 100).sum()))
 check("and the fix it names answers, with the index as a column",
       list(god.collect(by_region.reset_index() >> god.take(1)).columns)[0], "region")
+# 2026-12-06: a level that is a column too holds nothing that would be lost,
+# and was refused, with a fix pandas refuses: `reset_index()` will not insert
+# a column that is there already.
+region_kept = sales.set_index("region", drop=False)
+check("an index that is a column too is read, as it was before the refusal",
+      list(god.collect(region_kept >> god.keep(god.col.region == "East"))["revenue"]), [500.0])
+# The shape pandas 2's `groupby("region").apply(...)` answers with: the
+# grouping column kept, and the row positions beside it in the index.
+grouped_kept = sales.copy()
+grouped_kept.index = pd.MultiIndex.from_arrays([sales["region"], sales.index], names=["region", None])
+check("and so is a grouping column kept, with the row positions beside it",
+      len(god.collect(grouped_kept >> god.take(10))), 5)
+part_kept = sales.set_index("region", drop=False).set_index("product", append=True)
+check_error("a level that is not a column is named alone, with a fix that pastes",
+            lambda: part_kept >> god.take(1),
+            "the table `part_kept` has `product` in its index, and god reads only a table's columns, so it "
+            'would be lost without a word. `part_kept.reset_index("product")` makes that level a column')
+check("and the fix it names answers",
+      list(god.collect(part_kept.reset_index("product") >> god.take(1)).columns),
+      ["product", "region", "revenue", "cost"])
 
 print("\npandas' own types reach the grammar")
 
@@ -425,6 +445,18 @@ with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("ignore", god.GodNote)
     collect(_wide >> god.widen(name=col.question, value=col.mark))
 check("a note is silenced as any warning is", caught, [])
+# 2026-12-06: `warnings.filterwarnings("ignore")`, common at the top of a
+# notebook, hides notes too. Python follows the filter added last, so one
+# for GodNote after it shows them again.
+with warnings.catch_warnings(record=True) as caught:
+    warnings.filterwarnings("ignore")
+    collect(_wide >> god.widen(name=col.question, value=col.mark))
+check("a blanket ignore hides a note", caught, [])
+with warnings.catch_warnings(record=True) as caught:
+    warnings.filterwarnings("ignore")
+    warnings.filterwarnings("always", category=god.GodNote)
+    collect(_wide >> god.widen(name=col.question, value=col.mark))
+check("and a filter for GodNote after it shows the note again", [w.category for w in caught], [god.GodNote])
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     collect(_wide >> god.widen(name=col.question, value=col.mark, by=col.student))
@@ -474,6 +506,54 @@ _Shell.shown = 0
 _page, _said = _in_a_notebook(_wide >> keep(col.mrak > 1))
 check("a refusal in a notebook's display is shown once, and nothing else is",
       (_Shell.shown, _page), (1, []))
+
+
+# 2026-12-06: IPython 8's formatter calls through the `decorator` package, so
+# a note on a table it displayed pointed into `decorator/__init__.py` rather
+# than at the cell, for every reader on Python 3.10.
+def _a_function_of(module, filename):
+    """A function of `module`'s, written in `filename`, that calls what it is
+    handed: one frame of a notebook's display machinery."""
+    space = {"__name__": module}
+    exec(compile("def call(then, *rest):\n    return then(*rest)\n", filename, "exec"), space)
+    return space["call"]
+
+
+_formatter = _a_function_of("IPython.core.formatters", "IPython/core/formatters.py")
+_decorator = _a_function_of("decorator", "decorator/__init__.py")
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    # IPython 8's road, a frame at a time: its formatter, the decorator
+    # package, its formatter again, and the table's own text.
+    _formatter(_decorator, _formatter, repr, _wide >> god.widen(name=col.question, value=col.mark))
+check("a note on a table IPython 8 shows points past the decorator package, at the reader's line",
+      [Path(w.filename).name for w in caught], [Path(__file__).name])
+
+# 2026-12-06: VS Code's terminal REPL shows a table through a display hook in
+# its startup file, `pythonrc.py`, which runs as `__main__`, and the note
+# pointed at that file's line 88.
+_vscode = _a_function_of("__main__", "/home/reader/.vscode/extensions/ms-python.python/python_files/pythonrc.py")
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    _vscode(repr, _wide >> god.widen(name=col.question, value=col.mark))
+check("a note on a table VS Code's REPL shows points past its pythonrc.py, at the reader's line",
+      [Path(w.filename).name for w in caught], [Path(__file__).name])
+
+# 2026-12-06: code run with `exec` names its own globals, and a `__name__`
+# that was not text stopped a note and `str(col.x)` with Python's
+# `AttributeError` about `partition`.
+_numbered = {"__name__": 3, "god": god, "col": col, "_wide": _wide}
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    try:
+        exec("god.collect(_wide >> god.widen(name=col.question, value=col.mark))", _numbered)
+        _said = [w.category for w in caught]
+    except Exception as _stopped:
+        _said = repr(_stopped)
+check("a note is said where the code's __name__ is not text", _said, [god.GodNote])
+check_error("and str of a column is refused there in god's words",
+            lambda: exec("god.add(x=str(col.region))", _numbered),
+            "The grammar's word for text made from each row is `to_text`: `to_text(col.region)`")
 
 check_error("a missing head table names the table that was passed under another name",
             lambda: god.run("no_such then take 3", slaes=sales),
@@ -613,6 +693,33 @@ check_error("pandas' Timestamp is one",
             "a date with a time of day, 2026-01-15 10:30:05, cannot be written")
 check("and pandas' NaT is missing, as its NaN is",
       keep(col.when == pd.NaT)._write(), "keep where ([when] is missing)")
+# 2026-12-06: pandas has no value for a day alone, so `pd.Timestamp` of a
+# day, `pd.to_datetime` and `df.day.max()` were refused as a date with a time
+# of day, 00:00:00. At midnight and with no time zone it is a day, as numpy's
+# day is, and the answer is the one pandas gives.
+import numpy as _np  # noqa: E402
+
+_timed = pd.DataFrame({"when": pd.to_datetime(["2026-01-14 00:00", "2026-01-15 00:00", "2026-01-15 10:30",
+                                               "2026-01-16 00:00"]),
+                       "n": [1, 2, 3, 4]})
+_midnight = pd.Timestamp("2026-01-15")
+check("pandas' Timestamp at midnight is a day",
+      keep(col.when > _midnight)._write(), 'keep where ([when] > to_date("2026-01-15"))')
+check("and a datetime64 column compared with it answers as pandas does",
+      [list(collect(_timed >> keep(ask(col.when, _midnight)))["n"]) for ask in (
+          lambda a, b: a > b, lambda a, b: a >= b, lambda a, b: a < b, lambda a, b: a <= b, lambda a, b: a == b)],
+      [list(_timed[ask(_timed.when, _midnight)]["n"]) for ask in (
+          lambda a, b: a > b, lambda a, b: a >= b, lambda a, b: a < b, lambda a, b: a <= b, lambda a, b: a == b)])
+check("and so does the largest day of a column, as pandas hands it back",
+      list(collect(_timed >> keep(col.when < _timed.when.max()))["n"]), [1, 2, 3])
+check("numpy's day is one, held to the day or to the nanosecond",
+      [str(col.when > _np.datetime64("2026-01-15")), str(_np.datetime64("2026-01-15T00:00:00.000000000") < col.when)],
+      ['([when] > to_date("2026-01-15"))'] * 2)
+check("and numpy's NaT is missing", keep(col.when == _np.datetime64("NaT", "ns"))._write(),
+      "keep where ([when] is missing)")
+check_error("numpy's date with a time of day is refused as pandas' is",
+            lambda: keep(col.when > _np.datetime64("2026-01-15T10:30")),
+            "a date with a time of day, 2026-01-15 10:30:00, cannot be written")
 
 print("\nthe engine is the one GOD_CLI names, or GOD_CLI is refused")
 try:
@@ -918,10 +1025,18 @@ class _Elsewhere:
 
 check_error("another package's column compared in keep is refused, not kept as no",
             lambda: god.collect(sales >> god.keep(_Elsewhere() == "West")),
-            "`keep` was handed one `False` for the whole table: neither side of the `==` is a column of god's")
+            "`keep` was handed Python's own `False`: a comparison of two Python values")
 check_error("and != is not kept as yes",
             lambda: god.keep(_Elsewhere() != "West"),
-            "one `True` for the whole table: neither side of the `!=`")
+            "`keep` was handed Python's own `True`")
+# 2026-12-06: two values of the reader's own, `n == 3`, were told "A column
+# is written `col.region`", which read as a column written wrong.
+_n = 3
+check_error("two Python values compared in keep are told what they are",
+            lambda: god.keep(_n == 3),
+            "`keep` was handed Python's own `True`: a comparison of two Python values, which Python made "
+            "before god saw it, so it is the same for every row. A condition on a column names the column "
+            'with god\'s `col`: `keep(col.region == "West")`')
 check("a truth written out is still a sentence",
       god.keep(True)._write(), "keep where yes")
 # 2026-12-05: `str(col.x)` and an f-string with a column were the text
@@ -940,6 +1055,41 @@ check("text a reader wrote with brackets in it is still text",
       god.collect(sales >> god.add(x="[draft]") >> god.take(1))["x"].tolist(), ["[draft]"])
 check("str of an expression is still its text",
       str(god.col.revenue * 2), "([revenue] * 2)")
+# 2026-12-06: a computed piece of an f-string was shown in the grammar's
+# words, `join_text("Total: ", ([revenue] * 2))`, which Python cannot read.
+
+
+def _message_of(thunk):
+    """The words of the refusal `thunk` meets, or "" where it is accepted."""
+    try:
+        thunk()
+    except GodError as refusal:
+        return str(refusal)
+    return ""
+
+
+_told = _message_of(lambda: god.add(x=f"Total: {god.col.revenue * 2}"))
+check_error("a computed piece of an f-string is spelled as Python writes it",
+            lambda: god.add(x=f"Total: {god.col.revenue * 2}"), '`join_text("Total: ", col.revenue * 2)`')
+check("and the example it gives is Python that builds the same piece",
+      str(eval(_told[_told.index("`join_text(") + 1:_told.rindex("`")], vars(god))),
+      'join_text("Total: ", [revenue] * 2)')
+_told = _message_of(lambda: god.add(x=f"Area {god.upper(god.col.region)}"))
+check("and one of text is accepted, and runs",
+      god.collect(sales >> god.add(x=eval(_told[_told.index("`join_text(") + 1:_told.rindex("`")], vars(god)))
+                  >> god.take(1))["x"].tolist(), ["Area WEST"])
+check_error("a piece it cannot spell stands as dots, with what goes there",
+            lambda: god.add(x=f"Rank {god.rank(god.descending(god.col.revenue))}"),
+            '`join_text("Rank ", ...)`, with the expression you put in the text where the dots are')
+# 2026-12-06: Python's `%` made text of a column as `"Region [region]"`,
+# handed to a pipeline without a word.
+check_error("text made with % is told join_text",
+            lambda: god.add(x="Region %s" % god.col.region), '`join_text("Region ", col.region)`')
+check_error("and with a tuple, which Python 3.11 and later make an f-string",
+            lambda: god.add(x="%s-%s" % (god.col.region, god.col.product)), '`join_text(col.region, "-", col.product)`')
+check_error("and str of a column inside an f-string",
+            lambda: god.add(x=f"Region {god.col.region!s}"), '`join_text("Region ", col.region)`')
+check("% of a column is still its remainder", str(god.col.revenue % 2), "remainder([revenue], 2)")
 # 2026-12-05: pandas' accessor names the tests a reader reached for it to make.
 check_error(".str is told the text tests as well as the functions",
             lambda: god.col.product.str,
@@ -1288,6 +1438,16 @@ check("summarize carries its grouping",
 check("several grouping columns are written as a list",
       (sales >> summarize(n = row_count(), by = [col.region, col.product])).written(),
       "sales\n  then summarize [n] as row_count() by [region, product]")
+
+# 2026-12-06: a column kept as it is was refused here, in words of Python's
+# own, where R writes `[revenue]` into the sentence and the grammar answers.
+check("a bare column in summarize is written as R writes it",
+      (sales >> summarize(col.revenue, t = total(col.revenue), by = col.region)).written(),
+      "sales\n  then summarize [revenue], [t] as total([revenue]) by [region]")
+check_error("and the grammar tells it, with a wrap that fits the column and the add that keeps every row",
+            lambda: collect(sales >> summarize(col.product, t = total(col.revenue), by = col.region)),
+            "`[product] as largest([product])`, or `smallest`, or `first` after a `sort`. To keep every "
+            "row, with its group's value beside it, the verb is `add`: `add [t] as total([revenue]) by [region]`")
 
 check("descending is a modifier on a column",
       (sales >> sort(descending(col.revenue), col.cost)).written(),
@@ -2040,6 +2200,23 @@ check_error("and anything else is named with its kind",
             lambda: sales >> sort(3.14), "is float, not a column name")
 check_error("all_but wants all its columns inside it",
             lambda: sales >> pick(all_but(col.cost), col.region), "pick(all_but(col.cost, col.region))")
+# 2026-12-06: these showed Python's name for the object,
+# `<god.verbs._AllBut object at 0x...>`, where the reader wrote `all_but`.
+check("all_but where one column goes is shown as the reader wrote it, in each verb",
+      [_message_of(lambda: sales >> verb(all_but(col.revenue)))
+       for verb in (god.drop_duplicates, sort, god.drop_missing)],
+      [f"`{verb}` names a column, and `all_but(col.revenue)` is not a column name"
+       for verb in ("drop_duplicates", "sort", "drop_missing")])
+check("and descending and where are shown as the reader wrote them",
+      [repr(descending(col["my col"])), repr(where(name.starts("q"), value * 10))],
+      ["descending(col['my col'])", 'where(name.starts("q"), value * 10)'])
+# 2026-12-06: a pipeline where a column goes was run, to print its rows into
+# the message, and a bare verb was shown as `god verb: take` of kind _Verb.
+check("a pipeline where a column goes is named, not run",
+      _message_of(lambda: sales >> sort(sales >> take(1))),
+      "`sort` names a column, and this is a pipeline, which makes a whole table. A column is written `col.region`")
+check_error("and a bare verb is named as a step",
+            lambda: sales >> sort(take(1)), "this is the verb `take`, a step of a pipeline")
 check_error("take wants a whole number", lambda: sales >> take(2.5), "take(10)")
 check_error("a verb needs a table", lambda: 3 >> take(1), "works on a table")
 # 2026-12-05: columns named in drop_duplicates were Python's own TypeError.
@@ -2051,6 +2228,25 @@ check("and with none, the sentence is as it was", god.drop_duplicates()._write()
 check_error("and the grammar refuses them in its own words, naming both sentences",
             lambda: collect(sales >> god.drop_duplicates(col.region)),
             "`pick [region] then drop_duplicates`")
+# 2026-12-06: a list of them, pandas' `subset` habit, was told to write
+# `drop_duplicates(col.a, col.b)`, which the grammar refuses too.
+check("columns named in a list are written as the columns",
+      god.drop_duplicates([col.region, col.product])._write(), "drop_duplicates [region, product]")
+check_error("so the grammar's own refusal speaks for the list as well",
+            lambda: collect(sales >> god.drop_duplicates([col.region, col.product])),
+            "`pick [region, product] then drop_duplicates`")
+# 2026-12-06: pandas' `subset=` was Python's own TypeError.
+check("pandas' subset= is written as the same columns",
+      god.drop_duplicates(subset=[col.region, col.product])._write(), "drop_duplicates [region, product]")
+check_error("so the grammar's own refusal speaks for it too",
+            lambda: collect(sales >> god.drop_duplicates(subset=[col.region])),
+            "`pick [region] then drop_duplicates`")
+check_error("and pandas' keep= is refused by name",
+            lambda: god.drop_duplicates(keep="first"),
+            "`drop_duplicates` takes no argument called `keep`. It keeps one row of each set of rows that "
+            "are the same in every column: `drop_duplicates()`")
+check_error("as is ignore_index=", lambda: god.drop_duplicates(ignore_index=True),
+            "`drop_duplicates` takes no argument called `ignore_index`")
 check_error("a text value holding a double quote is refused, with the way round",
             lambda: keep(col.note == 'say "hi"'),
             "a text value cannot hold a double quote, because the grammar ends a text value at the first "
@@ -2062,8 +2258,8 @@ check_error("an expression is not a yes or no",
 # reader's own condition and the two values it chose between.
 check_error("Python's if ... else is told when, with the reader's condition and values",
             lambda: add(s="large" if col.revenue > 150 else "small"),
-            "Python's `if ... else` cannot choose with it: a column has a yes or no on every row. "
-            "The grammar's word for a choice on each row is `when`: "
+            "this is a column expression, and Python asked it for one yes or no, where a column has a "
+            "yes or no on every row. The grammar's word for a choice on each row is `when`: "
             '`when(col.revenue > 150, "large", otherwise="small")`')
 check_error("a test written the other way round keeps its values in order",
             lambda: add(s="large" if not col.revenue > 150 else "small"),
@@ -2071,13 +2267,59 @@ check_error("a test written the other way round keeps its values in order",
 check_error("a condition spelled back as Python writes it",
             lambda: add(s=1 if col.region == "West" else 0),
             "`when(col.region == \"West\", 1, otherwise=0)`")
-check_error("a condition too long to spell back stands as dots",
-            lambda: add(s="a" if (col.revenue > 1) & (col.cost < 2) else "b"),
+check_error("a condition it cannot spell back stands as dots",
+            lambda: add(s="a" if rank(descending(col.revenue)) > 1 else "b"),
             '`when(..., "a", otherwise="b")`, with the condition where the dots are')
+# 2026-12-06: the condition is spelled as an f-string's pieces are, so `&`,
+# `|`, `~` and arithmetic are read too.
+check_error("and a condition joined with & is spelled back with its parentheses",
+            lambda: add(s="a" if (col.revenue > 1) & (col.cost < 2) else "b"),
+            '`when((col.revenue > 1) & (col.cost < 2), "a", otherwise="b")`')
 check_error("values that are not written out stand as dots",
             lambda: add(s=col.region if col.revenue > 150 else col.product),
             '`when(col.revenue > 150, "...", otherwise="...")`, with the value for yes and the value '
             "for no where the dots are. Combine conditions with `&`, `|` and `~`")
+
+
+# 2026-12-06: the values were read from the three steps after each, which ran
+# past the end of the code where the choice ended it. A `return` of one, on
+# every Python but 3.11, and an assignment ending a script or a notebook's
+# statement, on 3.12 and 3.13, were told dots for values written out; and
+# three equal steps named the values of an `if` whose branches went on to
+# differ.
+def _returned():
+    return "large" if col.revenue > 150 else "small"
+
+
+def _branches_that_differ():
+    if col.revenue > 150:
+        size = "large"
+        a = 1
+        b = 2
+        c = 3
+    else:
+        size = "small"
+        a = 1
+        b = 2
+        c = 4
+    return size, a, b, c
+
+
+def _loop_that_returns():
+    while col.revenue > 150:
+        return 1
+
+
+check_error("a choice returned is read for its values",
+            _returned, '`when(col.revenue > 150, "large", otherwise="small")`')
+check_error("and one that ends the code, as a notebook's every statement does",
+            lambda: exec(compile('size = "large" if col.revenue > 150 else "small"', "<cell>", "exec"),
+                         {"col": col}),
+            '`when(col.revenue > 150, "large", otherwise="small")`')
+check_error("an if whose branches go on to differ keeps its values as dots",
+            _branches_that_differ, '`when(col.revenue > 150, "...", otherwise="...")`')
+check_error("and the None Python returns for the reader is not a value they wrote",
+            _loop_that_returns, '`when(col.revenue > 150, "...", otherwise="...")`')
 
 
 def _if_statement():
@@ -2095,8 +2337,36 @@ def _message(thunk):
 
 check_error("an if statement is told when, and the &, | and ~ it was told before",
             _if_statement,
-            "so Python's `if` cannot choose with it: a column has a yes or no on every row. The "
+            "and Python asked it for one yes or no, where a column has a yes or no on every row. The "
             "grammar's word for a choice on each row is `when`")
+
+
+# 2026-12-06: a loop and an assert ask a column for one yes or no with the
+# step an `if` uses, and were told about an `if` they did not write; an `if`
+# statement whose two values were read was told about `if ... else`.
+def _loop_asks():
+    while col.revenue > 150:
+        pass
+
+
+def _assert_asks():
+    assert col.revenue > 150
+
+
+def _if_with_values():
+    if col.revenue > 150:
+        size = "large"
+    else:
+        size = "small"
+    return size
+
+
+_asking = [_loop_asks, _if_with_values] + ([_assert_asks] if __debug__ else [])
+check("a while, an assert and an if statement are each told that Python asked for one yes or no",
+      ["Python asked it for one yes or no" in _message(thunk) for thunk in _asking], [True] * len(_asking))
+check("and none of them is told about a statement by name",
+      [any(said in _message(thunk) for said in ("Python's `if", "`while`", "`assert`")) for thunk in _asking],
+      [False] * len(_asking))
 check_error("and keeps the &, | and ~",
             _if_statement, "Combine conditions with `&`, `|` and `~`, and hand the whole expression to a verb")
 check_error("Python's and is told &, | and ~ alone",

@@ -652,6 +652,21 @@ add_combinations <- function(.data, ..., by) {
       call. = FALSE
     )
   }
+  # **A table here is told `add_rows`, as Python's is** (2026-12-06): R wrote
+  # `[products]`, and the engine said there is no column called `products`,
+  # which is true and points away from what the reader meant, to stack the
+  # two. A name that is a column of a table in the pipeline stays a column.
+  held <- unlist(lapply(.subset2(pipeline, "tables"), names), use.names = FALSE)
+  for (n in chosen) {
+    if (is.symbol(n) && !(as.character(n) %in% held) &&
+        is.data.frame(get0(as.character(n), envir = parent.frame()))) {
+      god_stop(paste0(
+        "`add_combinations` works on this table's own values, so it takes columns rather than ",
+        "a table: add_combinations(region, product). To put the rows of another table ",
+        "underneath this one's, the verb is `add_rows`"
+      ), call. = FALSE)
+    }
+  }
   names <- vapply(chosen, god_name, character(1), where = "add_combinations")
   grouping <- if (missing(by)) character() else god_names(substitute(by), "by")
   god_step(
@@ -687,10 +702,16 @@ drop_duplicates <- function(.data, ...) {
   # **Columns here are the engine's to refuse** (2026-12-05): R said "unused
   # argument". Naming some means two things, and the engine's message says
   # both, with the reader's columns.
+  #
+  # **Named as `pick` names them** (2026-12-06). Each was written with
+  # `deparse`, so `drop_duplicates("region")` asked for a column `"region"`
+  # in its quotes, `.keep_all = TRUE` for a column called `TRUE`, and
+  # `c(region, product)` for one column of that name.
   chosen <- as.list(substitute(list(...)))[-1L]
+  god_columns_only(chosen, "drop_duplicates")
   if (length(chosen)) {
-    return(god_step(pipeline, sprintf("drop_duplicates [%s]",
-                                      paste(vapply(chosen, function(e) god_piece(paste(deparse(e), collapse = "")), character(1)), collapse = ", "))))
+    names <- vapply(chosen, god_name, character(1), where = "drop_duplicates")
+    return(god_step(pipeline, sprintf("drop_duplicates [%s]", paste(names, collapse = ", "))))
   }
   god_step(pipeline, "drop_duplicates")
 }
@@ -989,20 +1010,38 @@ god_columns_only <- function(chosen, verb, takes = character(), hints = list()) 
        call. = FALSE)
 }
 
-god_piped_name <- function() {
+# The name on the left of the magrittr pipe that handed a verb `data`, or NULL.
+#
+# **The name is the table's only when it holds the very table the verb was
+# handed** (2026-12-06). This took the leftmost name of the innermost pipe on
+# the stack whatever happened between, so `sales %>% subset(region == "W") %>%
+# keep(revenue > 100)` wrote `sales then keep ...`: `format`, `run(format(p))`
+# and `show_as` lost the subset, and `sales %>% head(2) %>% add_rows(sales)`
+# was refused as reading two tables called `sales`. The name is looked up where
+# the pipe was called, and anything but the table itself is written `table`,
+# as `|>` writes a call. So is a pipe that is not on the stack at all, which
+# is how a functional sequence, `. %>% keep(...)`, hands a table.
+god_piped_name <- function(data) {
   pipes <- c("%>%", "%T>%", "%<>%", "%!>%")
   piped <- function(head) {
     if (is.call(head) && identical(head[[1L]], as.name("::"))) head <- head[[3L]]
     is.symbol(head) && as.character(head) %in% pipes
   }
-  for (call in rev(sys.calls())) {
+  calls <- sys.calls()
+  parents <- sys.parents()
+  for (i in rev(seq_along(calls))) {
+    call <- calls[[i]]
     if (is.call(call) && piped(call[[1L]])) {
       left <- call[[2L]]
       while (is.call(left) && piped(left[[1L]])) left <- left[[2L]]
-      return(left)
+      if (!is.symbol(left)) return(NULL)
+      caller <- sys.frame(parents[[i]])
+      held <- tryCatch(get0(as.character(left), envir = caller, inherits = TRUE),
+                       error = function(e) NULL)
+      return(if (identical(held, data)) left else NULL)
     }
   }
-  quote(.)
+  NULL
 }
 
 god_head <- function(data, expr, verb) {
@@ -1016,8 +1055,8 @@ god_head <- function(data, expr, verb) {
 
   # **magrittr's `%>%` hands the table as `.`** (2026-12-05), which named
   # the sentence's table `_`. The name the reader wrote is on the left of the
-  # pipe, the innermost one of a chain.
-  if (identical(expr, quote(.))) expr <- god_piped_name()
+  # pipe, the innermost one of a chain, when it still holds this table.
+  if (identical(expr, quote(.))) expr <- god_piped_name(data)
   name <- if (is.symbol(expr)) god_sentence_name(as.character(expr)) else "table"
   tables <- list(data)
   names(tables) <- name
@@ -1113,6 +1152,9 @@ god_assignments <- function(values, verb) {
   if (!length(values)) {
     god_stop(sprintf("`%s` needs at least one column", verb), call. = FALSE)
   }
+  # A trailing comma is the empty symbol, which reads as a bare column: in a
+  # `summarize` it was written `[]` (2026-12-06).
+  god_no_empty_place(values, verb)
 
   names <- names(values)
   if (is.null(names) || any(!nzchar(names))) {

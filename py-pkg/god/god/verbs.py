@@ -26,7 +26,8 @@ import os
 import re
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
-from .columns import _argument, _bare, _refuse_python_compared, _refuse_python_is
+from .columns import _argument, _bare, _each, _refuse_python_compared, _refuse_python_is
+from .columns import _Marker, _in_python, _spelled_name
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -340,7 +341,7 @@ def _name_in_caller(table, unnamed="table"):
 
         for scope in (caller.f_locals, caller.f_globals):
             for name, value in scope.items():
-                if value is table and not name.startswith("_"):
+                if value is table and isinstance(name, str) and not name.startswith("_"):
                     return name
         return unnamed
     finally:
@@ -491,6 +492,18 @@ def summarize(*across, by=None, **values):
     0   East  120.0
     1   West  250.0
     """
+    # **A column kept as it is is the grammar's to tell** (2026-12-06), as it
+    # is in R: `summarize(col.revenue, t=total(col.revenue), by=col.region)`
+    # was refused here, in words of Python's own, where R writes `[revenue]`
+    # into the sentence and the grammar answers with a wrap that fits the
+    # column, and with `add ... by` for a reader who wanted every row.
+    if across and all(isinstance(a, Expr) and a._column is not None for a in across):
+        kept = [f"[{name_of(a, 'summarize')}]" for a in across]
+        if values:
+            kept.append(_assignments(values, "summarize"))
+        grouping = _grouping(by)
+        written = ", ".join(kept)
+        return _Verb("summarize", lambda: f"summarize {written}{grouping}")
     rule = _one_across(across, "summarize")
     grouping = _grouping(by)
     if rule is not None:
@@ -855,7 +868,7 @@ def add_combinations(*names, by=None):
     return _Verb("add_combinations", lambda: f"add_combinations [{listed}]{grouping}")
 
 
-def drop_duplicates(*columns):
+def drop_duplicates(*columns, **given):
     """Drop rows that are identical across every column.
 
     The answer comes back in a settled order, because dropping duplicates says
@@ -877,6 +890,28 @@ def drop_duplicates(*columns):
     # the distinct values of those columns or one whole row for each, and the
     # grammar says which sentence asks for which. `drop_duplicates(col.region)`
     # was Python's own `TypeError` about positional arguments.
+    #
+    # **A list of columns is written as its columns** (2026-12-06), so the
+    # grammar's own refusal speaks for it too. `drop_duplicates([col.region,
+    # col.product])`, pandas' `subset` habit, was told to write
+    # `drop_duplicates(col.a, col.b)`, which the grammar then refuses.
+    #
+    # **pandas' `subset=` is the same list** (2026-12-06), so the grammar's
+    # refusal speaks for it too; it was Python's own `TypeError` about an
+    # unexpected keyword. pandas' other arguments are refused by name, as R
+    # refuses `.keep_all`: `keep=` chooses which copy stays, and every copy
+    # is the same in every column, and god's tables have no index for
+    # `ignore_index=` to number.
+    subset = given.pop("subset", None)
+    if given:
+        raise GodError(
+            f"`drop_duplicates` takes no argument called `{next(iter(given))}`. It keeps one row of "
+            "each set of rows that are the same in every column: `drop_duplicates()`"
+        )
+    if subset is not None:
+        columns = (*columns, subset)
+    columns = [c for each in columns
+               for c in (_each(each) if isinstance(each, (list, tuple, set, frozenset)) else [each])]
     if not columns:
         return _Verb("drop_duplicates", lambda: "drop_duplicates")
     listed = ", ".join(name_of(c, "drop_duplicates") for c in columns)
@@ -965,11 +1000,14 @@ def fill_missing(*columns, **values):
 # -- the markers -------------------------------------------------------------
 
 
-class _Descending:
+class _Descending(_Marker):
     __slots__ = ("name",)
 
     def __init__(self, name: str):
         self.name = name
+
+    def __repr__(self) -> str:
+        return f"descending({_spelled_name(self.name)})"
 
 
 def descending(column):
@@ -1072,12 +1110,16 @@ kind = _Kind("kind")
 name = _Name("name")
 
 
-class _Where:
+class _Where(_Marker):
     __slots__ = ("condition", "value")
 
     def __init__(self, condition, value=None):
         self.condition = condition
         self.value = value
+
+    def __repr__(self) -> str:
+        given = [self.condition] + ([] if self.value is None else [self.value])
+        return f"where({', '.join(_in_python(part._text) or '...' for part in given)})"
 
 
 def where_any(condition, test):
@@ -2284,11 +2326,14 @@ def row_number():
     return Expr("row_number()")
 
 
-class _AllBut:
+class _AllBut(_Marker):
     __slots__ = ("names",)
 
     def __init__(self, names):
         self.names = names
+
+    def __repr__(self) -> str:
+        return f"all_but({', '.join(_spelled_name(n) for n in self.names)})"
 
 
 def all_but(*columns):

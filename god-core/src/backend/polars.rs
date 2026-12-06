@@ -296,19 +296,30 @@ impl Backend for Polars {
                 }
 
                 Step::Widen { name: pattern, value, by, missing, giving, .. } => {
-                    let pieces: Vec<String> =
-                        pattern.named_parts().into_iter().map(|p| text(&p)).collect();
-                    let on = if pieces.len() == 1 {
-                        pieces[0].clone()
-                    } else {
-                        format!("[{}]", pieces.join(", "))
+                    // **A name made of more than one column's values is worked
+                    // out into a column first**, its own text and all, as the
+                    // query writes it, and pivoted on from there (2026-12-06).
+                    // Pivoted on `week` itself, `"wk{week}"` named its columns
+                    // `1` and `2`, or `1.0` and `2.0` for a week held as a
+                    // float, so `giving [wk1, wk2]` selected columns nothing
+                    // had made; and pivoted on a name in parts, polars names a
+                    // column `{"a",1}`.
+                    let built = super::widen_name(pattern).map(|named| {
+                        let taken: Vec<String> = entering[i].columns.iter().map(|(c, _)| c.clone()).collect();
+                        let column = super::name_column(&taken);
+                        calls.push(format!("with_columns({}.alias({}))", receiver(&named), text(&column)));
+                        column
+                    });
+                    let named: Vec<&str> = match &built {
+                        Some(column) => vec![column.as_str()],
+                        None => pattern.named_parts(),
                     };
-                    let mut args = vec![format!("on={on}")];
+                    let pieces: Vec<String> = named.iter().map(|p| text(p)).collect();
+                    let mut args = vec![format!("on={}", pieces[0])];
                     // **A computed cell is worked out first**, one row per
                     // cell, and `pivot` is handed the column that makes:
                     // `values` takes a column's name, and `value total([revenue]
                     // - [cost])` had been written there whole.
-                    let named = pattern.named_parts();
                     let mut counted_into: Option<Vec<String>> = None;
                     if super::computed_cell(value) {
                         let index = super::cell_index(&named, by, value, entering.get(i));

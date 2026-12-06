@@ -284,10 +284,10 @@ pub(crate) fn expr(e: &Expr) -> String {
         Expr::When { arms, otherwise, .. } => {
             let mut parts: Vec<String> = arms
                 .iter()
-                .flat_map(|(test, value)| [expr(test), expr(value)])
+                .flat_map(|(test, value)| [argument(test), argument(value)])
                 .collect();
             if let Some(fallback) = otherwise {
-                parts.push(format!("otherwise {}", expr(fallback)));
+                parts.push(format!("otherwise {}", argument(fallback)));
             }
             format!("when({})", parts.join(", "))
         }
@@ -304,20 +304,20 @@ pub(crate) fn expr(e: &Expr) -> String {
             None => format!("{}()", kind.word()),
         },
         Expr::Call { name, args, .. } => {
-            format!("{name}({})", args.iter().map(expr).collect::<Vec<_>>().join(", "))
+            format!("{name}({})", args.iter().map(argument).collect::<Vec<_>>().join(", "))
         }
         Expr::Lookup { subject, pairs, otherwise, .. } => {
-            let mut parts = vec![expr(subject)];
+            let mut parts = vec![argument(subject)];
             for (from, to) in pairs {
-                parts.push(expr(from));
-                parts.push(expr(to));
+                parts.push(argument(from));
+                parts.push(argument(to));
             }
-            format!("look_up({}, otherwise {})", parts.join(", "), expr(otherwise))
+            format!("look_up({}, otherwise {})", parts.join(", "), argument(otherwise))
         }
         Expr::Rolling { agg, args, count, .. } => format!(
             "rolling({agg}({}), {})",
-            args.iter().map(expr).collect::<Vec<_>>().join(", "),
-            expr(count)
+            args.iter().map(argument).collect::<Vec<_>>().join(", "),
+            argument(count)
         ),
         // The key is always printed, even where the caller left it out, because
         // by the time a plan reaches a backend the checker has settled it.
@@ -342,5 +342,24 @@ pub(crate) fn expr(e: &Expr) -> String {
             expr(selector),
             expr(test)
         ),
+    }
+}
+
+/// An expression in an argument's place, between a function's own
+/// parentheses or a comma, which need no pair of its own around it:
+/// `round_below([revenue] / 7)`, not `round_below(([revenue] / 7))`. Both
+/// bindings write an argument so (2026-12-06), and this is the same sentence.
+/// Inside it, every part keeps its pair.
+fn argument(e: &Expr) -> String {
+    let written = expr(e);
+    match e {
+        Expr::Arithmetic { .. }
+        | Expr::Compare { .. }
+        | Expr::Logic { .. }
+        | Expr::Not { .. }
+        | Expr::In { .. }
+        | Expr::IsMissing { .. }
+        | Expr::TextTest { .. } => written[1..written.len() - 1].to_string(),
+        _ => written,
     }
 }

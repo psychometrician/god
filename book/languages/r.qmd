@@ -58,7 +58,9 @@ The rows are the ones `|>` gives. `format` shows the **text form**, the
 grammar's own spelling of the sentence, with `then` between steps and every
 column in square brackets. magrittr hands the first verb a placeholder, `.`,
 where `|>` hands it the name you wrote. god reads the name from the left of
-the pipe instead, so with either pipe the sentence names your table.
+the pipe instead, so with either pipe the sentence names your table. When a
+step that is not god's comes first, such as `subset`, the rows are no longer
+your table's, and the sentence writes `table`, as `|>` does for a call.
 
 ## Columns as bare names
 

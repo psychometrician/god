@@ -45,6 +45,11 @@ god_expr <- function(e) {
   # `bquote(date > .(d))` hands the `Date` itself, which was refused as
   # `structure(20468, class = "Date")`. A date with a time of day has no value
   # in the grammar, and `to_date` would drop the time without a word.
+  # **A missing day or time is `missing`** (2026-12-06), as R's `NA` is: an
+  # `NA` time was refused as a date with a time of day, `NA`.
+  if (inherits(e, c("Date", "POSIXct", "POSIXlt")) && length(e) == 1L && is.na(e)) {
+    return("missing")
+  }
   if (inherits(e, "Date")) {
     return(god_date(e))
   }
@@ -508,6 +513,31 @@ god_infix <- function(word, left, right) {
 # `not in` — and reaching them here rather than emitting `not (… is missing)`
 # matters because it is what a person would have written by hand.
 god_negate <- function(inner) {
+  # **`!!` is rlang's, and was read as two `not`s** (2026-12-05), so
+  # `revenue > !!limit` asked for a column called `limit`. A bare name in a
+  # pipeline is a column; a value R holds goes in by `bquote`.
+  #
+  # **Asked before the parentheses are looked through** (2026-12-06). It was
+  # asked after, so `!(!flag)`, a double negation R's tree keeps a `(` node in,
+  # was refused as `!!flag`. Only two `!` with nothing between them are rlang's.
+  if (is.call(inner) && identical(inner[[1L]], as.name("!")) && length(inner) == 2L) {
+    held <- god_ungroup(inner[[2L]])
+    while (is.call(held) && identical(as.character(held[[1L]]), "!")) held <- god_ungroup(held[[2L]])
+    name <- paste(deparse(held), collapse = " ")
+    god_stop(
+      sprintf(
+        paste0(
+          "`!!%s` is rlang's way to put a value into an expression, and god reads `!` as `not`, ",
+          "so this reads as `not not %s`. A bare name in a pipeline is a column. To put the value ",
+          "R holds in `%s` into the sentence, write `.(%s)` in its place and build the pipeline with ",
+          "`bquote`, as in eval(bquote(sales |> keep(revenue > .(%s))))"
+        ),
+        name, name, name, name, name
+      ),
+      call. = FALSE
+    )
+  }
+
   # `!(x %in% y)` is how anyone would write it, and the parentheses are a node in
   # R's tree rather than punctuation. Looking through them is what lets the
   # spelling below be reached by the sentence people actually type.
@@ -516,27 +546,6 @@ god_negate <- function(inner) {
   if (is.call(inner)) {
     op <- as.character(inner[[1L]])
     args <- as.list(inner)[-1L]
-
-    # **`!!` is rlang's, and was read as two `not`s** (2026-12-05), so
-    # `revenue > !!limit` asked for a column called `limit`. A bare name in a
-    # pipeline is a column; a value R holds goes in by `bquote`.
-    if (identical(op, "!") && length(args) == 1L) {
-      held <- god_ungroup(args[[1L]])
-      while (is.call(held) && identical(as.character(held[[1L]]), "!")) held <- god_ungroup(held[[2L]])
-      name <- paste(deparse(held), collapse = " ")
-      god_stop(
-        sprintf(
-          paste0(
-            "`!!%s` is rlang's way to put a value into an expression, and god reads `!` as `not`, ",
-            "so this reads as `not not %s`. A bare name in a pipeline is a column. To put the value ",
-            "R holds in `%s` into the sentence, write `.(%s)` in its place and build the pipeline with ",
-            "`bquote`, as in eval(bquote(sales |> keep(revenue > .(%s))))"
-          ),
-          name, name, name, name, name
-        ),
-        call. = FALSE
-      )
-    }
 
     if (identical(op, "is.na") && length(args) == 1L) {
       return(sprintf("(%s is not missing)", god_expr(args[[1L]])))
@@ -589,34 +598,77 @@ god_membership <- function(left, right, negated) {
   )
 }
 
-# Look through the parentheses a caller wrote.
-#
-# They are a node in R's syntax tree, not punctuation, so a rule that matches on
-# the shape of an expression has to see past them or it silently stops applying
-# the moment someone adds a pair.
 # A function's argument, without the parentheses its operator put round it.
 #
 # **`round_below(revenue / 7)` was written `round_below(([revenue] / 7))`**
 # (2026-12-05): an operator writes itself in parentheses, so it reads right
-# beside another, and a function's own parentheses already hold it. Only an
-# operator's pair is taken off, and it is the whole of what it wrote.
+# beside another, and a function's own parentheses already hold it. A pair is
+# taken off only where it is the whole of what was written.
+#
+# **Any outer pair that holds the whole of it, as Python's `_bare` takes off**
+# (2026-12-06). Only a listed set of operators lost theirs, so the text tests
+# kept a pair Python's half drops: `when(startsWith(product, "W"), 1, ...)`
+# wrote `when(([product] starts "W"), ...)` in R and `when([product] starts
+# "W", ...)` in Python, and so did `endsWith`, `grepl(fixed = TRUE)` and a
+# quantifier.
 god_argument <- function(e) {
   written <- god_expr(e)
   # Asked before anything holds `e`: an empty argument, `x[i, ]`'s, cannot be
   # held in a variable without R refusing to read it back.
   if (!is.call(e)) return(written)
+  # A quantifier is written in its pair where R builds it, and where Python
+  # uses it (`_grouped`), so in a function's argument Python's text has none.
   inner <- god_ungroup(e)
-  operator <- is.call(inner) && is.symbol(inner[[1L]]) &&
-    as.character(inner[[1L]]) %in% c("+", "-", "*", "/", "^", "%%", "%/%", "==", "!=", "<", ">",
-                                    "<=", ">=", "&", "&&", "|", "||", "!", "%in%", "is.na") &&
-    length(inner) == 3L - (as.character(inner[[1L]]) %in% c("!", "is.na"))
-  if (operator && startsWith(written, "(") && endsWith(written, ")")) {
-    substr(written, 2L, nchar(written) - 1L)
-  } else {
-    written
+  if (is.call(inner) && is.symbol(inner[[1L]]) &&
+      as.character(inner[[1L]]) %in% c("where_any", "where_every")) {
+    written <- substr(written, 2L, nchar(written) - 1L)
   }
+  god_bare(written)
 }
 
+# `text` without its outer pair of parentheses, where one pair encloses the
+# whole of it: `([a] - [b]) / ([c] - [d])` keeps both of its pairs. A
+# quantifier keeps its pair, since `any ... as ...` runs on to the end of what
+# holds it. Brackets and text values are read past, as a name or a text value
+# may hold a parenthesis. Python's `_bare`, step for step, so the two write one
+# sentence.
+god_bare <- function(text) {
+  if (!(startsWith(text, "(") && endsWith(text, ")"))) return(text)
+  chars <- strsplit(text, "", fixed = TRUE)[[1L]]
+  depth <- 0L
+  quoted <- FALSE
+  bracket <- FALSE
+  for (k in seq_along(chars)) {
+    ch <- chars[[k]]
+    if (quoted) {
+      quoted <- ch != "\""
+    } else if (ch == "\"") {
+      quoted <- TRUE
+    } else if (bracket) {
+      bracket <- ch != "]"
+    } else if (ch == "[") {
+      bracket <- TRUE
+    } else if (ch == "(") {
+      depth <- depth + 1L
+    } else if (ch == ")") {
+      depth <- depth - 1L
+      if (depth == 0L) {
+        inner <- substr(text, 2L, nchar(text) - 1L)
+        if (k != length(chars) || startsWith(inner, "any ") || startsWith(inner, "every ")) {
+          return(text)
+        }
+        return(inner)
+      }
+    }
+  }
+  text
+}
+
+# Look through the parentheses a caller wrote.
+#
+# They are a node in R's syntax tree, not punctuation, so a rule that matches on
+# the shape of an expression has to see past them or it silently stops applying
+# the moment someone adds a pair.
 god_ungroup <- function(e) {
   while (is.call(e) && identical(as.character(e[[1L]]), "(")) {
     e <- e[[2L]]

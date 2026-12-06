@@ -6,6 +6,106 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The review's logged items, taken
+
+- **A misspelled column is told before the want of a sort in every step**,
+  `take ... by`, `with ties`, `take_last` and the windows as well as `first`
+  and `last` by a group.
+- **A sort by a group's own columns orders nothing inside a group**, so
+  `sort [region] then take 1 by [region]`, and the same before `first`,
+  `last` or a window by `[region]`, is refused with a sort that does:
+  `sort [region], [ordered_on]`. It was accepted, and took whichever row the
+  engine met first.
+- **A group of one row has a first row without a sort**: `first` and `last`
+  after a `summarize` by the same columns, or of a group's own column, are
+  read.
+- `drop_missing all_but [cost]` and `sort all_but [cost]` are refused with
+  the table's other columns as the example, where the parser had shown
+  `drop_missing [revenue, cost]` and `sort [cost]`, the column left out.
+- `sort -[revenue]` and `sort desc([revenue], [cost])` are told the other
+  direction in full, every column of it.
+- A `summarize` value named like its `by` column is told so, with a name of
+  its own to paste; it was told the two names differ only in case.
+- `widen name [year] ... giving [y2002]` on a column of numbers is told to
+  write the text in the name, `name "y{year}"`, where it was DuckDB's
+  conversion error.
+- `widen`'s `missing` is told its own message, not the want of a sort.
+- The engine's own text form writes an argument without a pair of its own,
+  `round_below([revenue] / 7)`, as both bindings write it.
+- **The printed dplyr, pandas, polars and PySpark keep a `widen` name's own
+  text**, `wk1` for `name "wk{week}"`, and name a number column's cells `1`
+  rather than `1.0`; pandas and polars write names in parts that run. The
+  corpus has a prefixed `widen`.
+- **Printed PySpark follows a `sort` into `first`, `last` and `join_rows`**,
+  as a window carrying the sort's keys, where `orderBy` then `groupBy` gave
+  a wrong value in every group on a cluster. It also stops restating a sort
+  whose column is gone, which Spark refused.
+- **R**: `add_combinations(products)`, given a table, is told `add_rows`, as
+  Python is; a trailing comma in `summarize` or `add` is an empty place, as
+  in every other verb; a missing date or time spliced in with `bquote` is
+  `missing`.
+- **Python**: an f-string or `%` text made from a column is refused with a
+  `join_text` example in Python, `join_text("Total: ", col.revenue * 2)`,
+  where the example mixed in the grammar's brackets and `%` slipped through;
+  `drop_duplicates(subset=[...])`, pandas' spelling, reaches the engine's
+  message, and `keep=` is refused by name; a pandas `Timestamp` or a numpy
+  day at midnight is a date, `to_date("2026-01-15")`, and `NaT` is
+  `missing`; a nanosecond numpy date is no longer written as a number;
+  `keep(n == 3)`, `while` and `assert` are told what Python did; `all_but`
+  and `descending` read as code in a message; a pipeline or a verb handed
+  where a column goes is named, where the pipeline was run to print its
+  rows into the message; a note under VS Code's REPL names the reader's
+  line.
+- The Python chapter says how to keep god's notes after
+  `warnings.filterwarnings("ignore")`.
+
+### What a review of the reading's fixes found
+
+- **`first`, `last` and `join_rows` after a `sort` follow it on a large
+  table.** In a `summarize`, by a group or not, and in a `widen`'s value, they
+  read each group in the order the engine happened to meet its rows. DuckDB
+  kept the sort only within one row group, 122,880 rows, so `sort [k] then
+  summarize [f] as first([revenue]) by [region]` gave a wrong value in every
+  group of a 125,000-row table. Such a value is now worked out as a window
+  carrying the sort's keys, as `add ... by` always was, and the groups
+  collapsed after. Checked on DuckDB and Spark at 200,000 rows, and tested at
+  that size.
+- **A `sort` whose column a later `pick` or `rename` takes away orders
+  nothing after it.** A step that needs the order, such as `take ... by`,
+  `row_number()` or `first` by a group, is refused, and the message says
+  which step took the column away. A step that does not need it no longer
+  asks the engine for the missing column: `sort [date] then pick [region,
+  revenue] then add ... by [region]`, and `sort [date] then summarize ...
+  then add [s] as [t] / total([t])`, were DuckDB's "column not found".
+- **A bare column in `summarize` is offered a wrap that fits its kind**:
+  `[product] as largest([product])` for text or a date, where `total` was
+  offered and refused when pasted. The `add ... by` it suggests is the
+  reader's own other values, not a total of the bare column.
+- **A misspelled column is told before the want of a `sort`**, in a
+  `summarize` or `add` with `first` by a group.
+- **`widen name "wk{week}"` keeps its `wk`** when `giving` does not list the
+  columns; they were named `1` and `2`.
+- **R**: magrittr's `%>%` names your table only when the verb was handed that
+  table: after a `subset` or `head`, the sentence writes `table`, as `|>`
+  does, where it named the table the pipe began with and lost the step (and
+  `head(2) %>% add_rows(sales)` was refused as reading two tables of one
+  name). A function's argument is written without its outer parentheses by
+  Python's rule, so `when(startsWith(...))`, `endsWith`, `grepl` and
+  `where_any` write what Python writes. `drop_duplicates("region")` writes
+  `[region]`, and `.keep_all` is refused as `pick` refuses it. `!(!x)` is two
+  `not`s again, not rlang's `!!`.
+- **Python**: a frame whose index is also a column, as `set_index("region",
+  drop=False)` makes, is read, where it was refused and told a
+  `reset_index()` that pandas then refused. Under IPython 8 a note names the
+  cell, not the `decorator` package. The ternary's two values are named
+  where it ends a script, a notebook statement or a `return`, on Python 3.10
+  to 3.14, and left as dots where the two are the same. `drop_duplicates`
+  given a list reaches the engine's message, and a bare `col.x` in
+  `summarize` is written `[x]`, as R writes it, so the engine's message
+  speaks in both languages.
+- The R and Python chapters say what the two binding fixes change: a frame
+  indexed by a column it keeps, and a `%>%` after a step that is not god's.
+
 ### The magrittr notice is said once
 
 - **R**: god's notice that magrittr, attached after it, takes `add` is set

@@ -31,7 +31,7 @@ pupils
 ```{r}
 run('
   pupils
-    then add [band] as when(([score] >= 90), "A", ([score] >= 70), "B", otherwise "C")
+    then add [band] as when([score] >= 90, "A", [score] >= 70, "B", otherwise "C")
 ')
 ```
 
@@ -51,7 +51,7 @@ pupils >> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
 
 :::
 
-*`pupils then add [band] as when(([score] >= 90), "A", ([score] >= 70), "B", otherwise "C")`*
+*`pupils then add [band] as when([score] >= 90, "A", [score] >= 70, "B", otherwise "C")`*
 
 The arguments come in pairs: a question, then what it gives. The first
 question that is true gives the answer, so the order is part of what the
@@ -66,7 +66,7 @@ them in an order:
 ```{r}
 run('
   pupils
-    then add [band] as when(([score] >= 70), "B", ([score] >= 90), "A",
+    then add [band] as when([score] >= 70, "B", [score] >= 90, "A",
          otherwise "C")
 ')
 ```
@@ -99,7 +99,7 @@ Leave out `otherwise` and a row that matched nothing is missing:
 ```{r}
 run('
   pupils
-    then add [top] as when(([score] >= 90), "yes")
+    then add [top] as when([score] >= 90, "yes")
 ')
 ```
 

@@ -1699,20 +1699,23 @@ impl<'a> Parser<'a> {
                 // what it does. Named columns narrow it.
                 //
                 // **`all_but` is not one of its words** (2026-12-05): it was
-                // told a `then` is missing, under the `all_but`.
-                if self.at_word("all_but") {
+                // told a `then` is missing, under the `all_but`. It is read,
+                // and the checker refuses it with the table's other columns,
+                // which the parser cannot name (2026-12-06).
+                let all_but = self.eat_word("all_but");
+                if all_but && !matches!(self.peek(), Some(Tok::Columns(_))) {
                     return Err(Diagnostic::illegal(
-                        "`drop_missing` takes the columns to look in, named in brackets, or none at all to look in every column. It takes no `all_but`: `drop_missing [revenue, cost]`",
+                        "`drop_missing` takes the columns to look in, named in brackets, or none at all to look in every column. It takes no `all_but`: `drop_missing`",
                         self.peek_span(),
                     ));
                 }
-                let names = if matches!(self.peek(), Some(Tok::Columns(_))) {
+                let names = if all_but || matches!(self.peek(), Some(Tok::Columns(_))) {
                     self.expect_columns("")?
                 } else {
                     Vec::new()
                 };
                 let end = names.last().map(|n| n.span).unwrap_or(start);
-                Ok(Step::DropMissing { names, span: start.to(end) })
+                Ok(Step::DropMissing { names, all_but, span: start.to(end) })
             }
 
             "add_rows" => {
@@ -1851,24 +1854,23 @@ impl<'a> Parser<'a> {
                                 bracket,
                             ));
                         }
-                        let add = match by {
-                            Some(by) => format!(
-                                " To keep every row, with its group's total beside it, the verb is `add`: `add [t] as total([{column}]) by [{}]`",
-                                by.iter().map(|n| crate::parse::piece(n)).collect::<Vec<_>>().join(", ")
-                            ),
-                            None => String::new(),
-                        };
-                        return Err(Diagnostic::illegal(
-                            format!("`summarize` gives one row for each group, so `[{column}]` has to say which of its values the row keeps: `[{column}] as total([{column}])`.{add}"),
-                            bracket,
-                        ));
+                        // **What it is told depends on what kind of column it
+                        // is** (2026-12-06), which only the checker knows: told
+                        // `total` here, a text or a date column was refused
+                        // again when the reader pasted it. So it goes on as
+                        // `[x] as [x]`, name and value on the bracket's one
+                        // span, which no written value can share with its name,
+                        // and the checker says it with the column's kind.
+                        let held = Name { text: name.text.clone(), span: bracket };
+                        values.push(Named { name: held.clone(), value: Expr::Column(held) });
+                    } else {
+                        self.expect_word(
+                            "as",
+                            &format!("`{word} [{}]` has to say what it is: write `as` and then the value", name.text),
+                        )?;
+                        let value = self.expression()?;
+                        values.push(Named { name, value });
                     }
-                    self.expect_word(
-                        "as",
-                        &format!("`{word} [{}]` has to say what it is: write `as` and then the value", name.text),
-                    )?;
-                    let value = self.expression()?;
-                    values.push(Named { name, value });
                     if !matches!(self.peek(), Some(Tok::Comma)) {
                         break;
                     }
@@ -1930,54 +1932,83 @@ impl<'a> Parser<'a> {
                     return Err(Diagnostic::illegal(message, by));
                 }
                 let mut keys = Vec::new();
+                // **`all_but` chooses columns, and `sort` names the ones it
+                // orders by** (2026-12-05). It is read here and refused by
+                // the checker, which can name the other columns: the parser
+                // has no table, and its example sorted by the very column the
+                // reader had left out (2026-12-06).
+                let all_but = self.eat_word("all_but");
+                if all_but && !matches!(self.peek(), Some(Tok::Columns(_))) {
+                    return Err(Diagnostic::illegal(
+                        "`all_but` chooses columns, and `sort` takes the columns it orders by, each in its own brackets, the first one deciding first: `sort [when]`",
+                        self.peek_span(),
+                    ));
+                }
                 loop {
+                    // The columns `all_but` leaves out are one bracket, as
+                    // `pick all_but` writes them.
+                    if all_but {
+                        keys = self.expect_columns("")?.into_iter().map(|column| SortKey { column, descending: false }).collect();
+                        break;
+                    }
+                    // **A minus sign before a key**, pandas' and data.table's
+                    // way round (2026-12-06), was told `sort` needs a column,
+                    // with `sort [when]` for an example.
+                    if matches!(self.peek(), Some(Tok::Minus)) {
+                        let minus = self.peek_span();
+                        let key = match self.tokens.get(self.at + 1) {
+                            Some(Token { tok: Tok::Columns(names), span }) if names.len() == 1 => Some((names[0].text.clone(), *span)),
+                            Some(Token { tok: Tok::Word(w), span }) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => Some((w.clone(), *span)),
+                            _ => None,
+                        };
+                        if let Some((name, at)) = key {
+                            let through = minus.to(at);
+                            let written = format!("[{}] descending", piece(&name));
+                            let example = self.step_with(through, &written).unwrap_or_else(|| format!("sort {written}"));
+                            return Err(Diagnostic::illegal(
+                                format!("a minus sign does not turn the order round. The other direction is written after the column, in full: `{example}`"),
+                                through,
+                            ));
+                        }
+                    }
                     if let Some(Tok::Word(w)) = self.peek() {
                         // **dplyr's `desc([revenue])`**, a reader's first
                         // guess at the other direction (2026-12-05), is the
                         // key written the grammar's way round.
                         if w.eq_ignore_ascii_case("desc") {
                             let at = self.peek_span();
-                            let wrapped = match (
-                                self.tokens.get(self.at + 1).map(|t| &t.tok),
-                                self.tokens.get(self.at + 2),
-                                self.tokens.get(self.at + 3),
-                            ) {
-                                (
-                                    Some(Tok::OpenParen),
-                                    Some(Token { tok: Tok::Columns(names), .. }),
-                                    Some(Token { tok: Tok::CloseParen, span: close }),
-                                ) if names.len() == 1 => Some((names[0].text.clone(), at.to(*close))),
-                                _ => None,
-                            };
-                            if let Some((name, through)) = wrapped {
-                                let key = format!("[{}] descending", piece(&name));
+                            // The columns inside, bracketed or bare, up to
+                            // the closing parenthesis.
+                            let wrapped = (|| {
+                                if !matches!(self.tokens.get(self.at + 1).map(|t| &t.tok), Some(Tok::OpenParen)) {
+                                    return None;
+                                }
+                                let mut names = Vec::new();
+                                let mut i = self.at + 2;
+                                loop {
+                                    match self.tokens.get(i) {
+                                        Some(Token { tok: Tok::Columns(ns), .. }) => names.extend(ns.iter().map(|n| n.text.clone())),
+                                        Some(Token { tok: Tok::Word(w), .. }) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => names.push(w.clone()),
+                                        _ => return None,
+                                    }
+                                    match self.tokens.get(i + 1) {
+                                        Some(Token { tok: Tok::Comma, .. }) => i += 2,
+                                        Some(Token { tok: Tok::CloseParen, span: close }) => return Some((names, at.to(*close))),
+                                        _ => return None,
+                                    }
+                                }
+                            })();
+                            // Every column inside it runs the other way, so
+                            // `desc([revenue], [cost])` is two keys
+                            // (2026-12-06); it was shown `sort [desc](...)`.
+                            if let Some((names, through)) = wrapped {
+                                let key = names.iter().map(|n| format!("[{}] descending", piece(n))).collect::<Vec<_>>().join(", ");
                                 let example = self.step_with(through, &key).unwrap_or_else(|| format!("sort {key}"));
                                 return Err(Diagnostic::illegal(
                                     format!("there is no word `{w}`. The other direction is written after the column, in full: `{example}`"),
                                     through,
                                 ));
                             }
-                        }
-                        // **`all_but` chooses columns, and `sort` names the
-                        // ones it orders by** (2026-12-05). The parser has no
-                        // table to name a column from, and was showing
-                        // `sort [when]` for any word here.
-                        if w == "all_but" {
-                            let at = self.peek_span();
-                            // The caret takes the columns in too, so the
-                            // example stands where it points.
-                            let (example, through) = match self.tokens.get(self.at + 1) {
-                                Some(Token { tok: Tok::Columns(names), span }) if !names.is_empty() => {
-                                    let keys: Vec<String> = names.iter().map(|n| format!("[{}]", piece(&n.text))).collect();
-                                    (self.step_with(at.to(*span), &keys.join(", ")), at.to(*span))
-                                }
-                                _ => (None, at),
-                            };
-                            let example = example.map(|e| format!(": `{e}`")).unwrap_or_default();
-                            return Err(Diagnostic::illegal(
-                                format!("`all_but` chooses columns, and `sort` takes the columns it orders by, each in its own brackets, the first one deciding first{example}"),
-                                through,
-                            ));
                         }
                         if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) {
                             let at = self.peek_span();
@@ -2058,7 +2089,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 let span = start.to(keys.last().map(|k| k.column.span).unwrap_or(start));
-                Ok(Step::Sort { keys, missing_first, span })
+                Ok(Step::Sort { keys, missing_first, all_but, span })
             }
 
             // One arm for both ends. They differ in which rows survive and in

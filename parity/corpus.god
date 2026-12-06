@@ -352,3 +352,5 @@ sales then add [l] as log([revenue], 3), [r] as power([revenue], -1) then pick [
 sales then drop_missing [product] then summarize [l] as log(total([revenue])), [s] as square_root(smallest([revenue])), [p] as power(largest([revenue]), 0.5) by [region, product]
 ---
 sales then add [m] as remainder([cost] - [revenue], 7), [w] as round_below(([cost] - [revenue]) / 7), [n] as remainder([revenue], -7) then pick [revenue, cost, m, w, n]
+---
+sales then drop_missing [cost] then widen name "c{cost}", value total([revenue]) by [region] giving [c40, c50, c75, c100, c120]

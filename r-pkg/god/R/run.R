@@ -952,9 +952,15 @@ god_stop <- function(..., call. = FALSE, domain = NULL) {
 # A pipeline is a sentence, so R's arithmetic has nothing to work on in one.
 #
 # **magrittr's `add` is R's `+`** (2026-12-05), and magrittr attached after
-# god puts it in front of god's `add`: `sales |> add(n = 1)` was told
-# "non-numeric argument to binary operator". Where the masking is what
-# happened, the refusal says so.
+# god puts it in front of god's `add`: `sales |> keep(revenue > 1) |>
+# add(n = 1)` is R's `+` on a pipeline, and was told "non-numeric argument to
+# binary operator". Where the masking is what happened, the refusal says so.
+#
+# **Only arithmetic on a pipeline reaches this** (2026-12-06). This comment
+# cited `sales |> add(n = 1)`, which never does: `sales` is a data frame, so
+# R's `+` goes to the data frame's own method and this is not asked. The
+# startup notice said when magrittr is attached after god is what covers a
+# data frame.
 #' @export
 Ops.god_pipeline <- function(e1, e2) {
   masked <- identical(.Generic, "+") && "package:magrittr" %in% search() &&

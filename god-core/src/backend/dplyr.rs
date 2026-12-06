@@ -260,13 +260,19 @@ impl Backend for Dplyr {
                     } else {
                         format!("names_from = c({})", pieces.join(", "))
                     });
-                    if pieces.len() > 1 {
-                        let between = &pattern.literals[1..pattern.literals.len() - 1];
-                        if between.iter().all(|s| s == &between[0]) {
-                            args.push(format!("names_sep = {}", text(&between[0])));
-                        } else {
-                            args.push(format!("names_glue = {}", text(&glue_for(pattern))));
-                        }
+                    // **A name's own text is kept round its columns**
+                    // (2026-12-06): `"wk{week}"` was written as `names_from =
+                    // week` alone and named its columns `1` and `2`, and a name
+                    // in parts kept only the text between them, so `"x{a}_{b}"`
+                    // lost its `x`. `names_sep` says the pattern only where
+                    // nothing stands outside the parts.
+                    let ends = &pattern.literals[..];
+                    let outside = !ends[0].is_empty() || !ends[ends.len() - 1].is_empty();
+                    let between = &pattern.literals[1..pattern.literals.len() - 1];
+                    if pieces.len() > 1 && !outside && between.iter().all(|s| s == &between[0]) {
+                        args.push(format!("names_sep = {}", text(&between[0])));
+                    } else if pieces.len() > 1 || outside {
+                        args.push(format!("names_glue = {}", text(&glue_for(pattern))));
                     }
                     // An aggregate in `value` is what answers "two rows want one
                     // cell", and over here that is a separate argument holding a
@@ -534,8 +540,16 @@ fn regex_for(pattern: &Pattern) -> String {
 
 /// A pattern as tidyr's `names_glue`, which spells pieces the same way.
 fn glue_for(pattern: &Pattern) -> String {
-    let written = pattern.text();
-    written.trim_matches('"').to_string()
+    // Each part as R names it, so a column that is not a bare R name is
+    // backticked inside its braces, which is where glue reads R code. A
+    // literal cannot hold a brace: the pattern refuses one.
+    let mut out = String::new();
+    for (i, part) in pattern.named_parts().iter().enumerate() {
+        out.push_str(&pattern.literals[i]);
+        out.push_str(&format!("{{{}}}", name(part)));
+    }
+    out.push_str(pattern.literals.last().map(String::as_str).unwrap_or(""));
+    out
 }
 
 /// The aggregate wrapping a single column, where there is one.

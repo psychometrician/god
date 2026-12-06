@@ -397,8 +397,9 @@ A verb takes a pandas DataFrame you hold. `pd.read_csv` makes one, and
 `god_table` reads one of the book's tables by name. god reads a frame's
 columns and not its index. An index with a name holds data, so a frame with
 one is refused, and the message names `reset_index()`, which makes the index a
-column. An index without a name only numbers the rows, and god leaves it
-behind.
+column. An index that is also a column, as `set_index("region", drop=False)`
+makes, loses nothing, so it is read. An index without a name only numbers the
+rows, and god leaves it behind.
 
 A polars DataFrame works as well, wherever pyarrow is installed, because DuckDB
 reads a polars table through pyarrow. `collect` gives back a pandas DataFrame
@@ -476,6 +477,11 @@ yourself, add the `by` the note suggests. To hide notes, filter them as you
 would any other warning: `from god import GodNote`, then
 `warnings.simplefilter("ignore", GodNote)`. For one pipeline only, put the
 same line inside `with warnings.catch_warnings():`.
+
+A notebook often begins with `warnings.filterwarnings("ignore")`, which hides
+every warning, god's notes with the rest. Python uses the filter added last,
+so one more line after it brings the notes back and keeps the other warnings
+hidden: `warnings.filterwarnings("always", category=GodNote)`.
 
 ## Seeing the sentence god wrote
 
