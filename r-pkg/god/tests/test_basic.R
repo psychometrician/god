@@ -854,6 +854,24 @@ check_error("arithmetic on a pipeline is refused in god's words",
             (wide |> keep(revenue > 1)) + 1,
             "a pipeline is a sentence, not a column of values")
 
+# The magrittr hook, set twice as a second attach sets it, is there once, and a
+# detach takes it out while leaving anybody else's hook on the same event.
+local({
+  event <- packageEvent("magrittr", "attach")
+  saved <- getHook(event)
+  on.exit(setHook(event, saved, action = "replace"))
+  ours <- function() Filter(function(hook) !is.null(attr(hook, "god_hook")), getHook(event))
+  theirs <- function(...) NULL
+  setHook(event, theirs)
+  god:::god_magrittr_hook(TRUE)
+  god:::god_magrittr_hook(TRUE)
+  check("god's magrittr hook, set twice, is there once", length(ours()), 1L)
+  god:::god_magrittr_hook(FALSE)
+  check("and a detach takes it out", length(ours()), 0L)
+  check("leaving another package's hook where it was",
+        any(vapply(getHook(event), identical, logical(1), theirs)), TRUE)
+})
+
 # **R and Python differ here, and both are right.** `where()` has its own reader
 # in R, so a bare `name` anywhere else is an ordinary column reference, which is
 # what keeps a column actually called `name` reachable. Python has no such

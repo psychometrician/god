@@ -6,6 +6,14 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The magrittr notice is said once
+
+- **R**: god's notice that magrittr, attached after it, takes `add` is set
+  once however many times god is attached, and a detach takes it away. It
+  was added again at every attach, so detaching god and attaching it again
+  said the notice twice. Tested in the R suite, beside another package's
+  hook on the same event, which is left where it was.
+
 ### What the book's reading left open, closed
 
 - **`first` and `last` of each group need a `sort` before them**, as `take

@@ -142,14 +142,32 @@ god_register_with_knitr <- function(...) {
 # happens. A startup message, so `suppressPackageStartupMessages` hides it as
 # it hides R's own note.
 .onAttach <- function(libname, pkgname) {
-  setHook(packageEvent("magrittr", "attach"), god_magrittr_attached)
+  god_magrittr_hook(TRUE)
 }
 
-god_magrittr_attached <- function(...) {
+# **A hook outlives the attach that set it**, because R keeps hooks in its own
+# list and not in the package. `setHook` appends, so `detach(package:god)` and
+# `library(god)` again left two hooks and said the message twice; after a
+# `load_all` the first one even belonged to the old copy of the package. So the
+# hook carries a mark, every marked one is taken out before ours goes in, and
+# a detach takes it out too. The mark rather than `identical()`, because a
+# reloaded package's function is a new function.
+.onDetach <- function(libpath) {
+  god_magrittr_hook(FALSE)
+}
+
+god_magrittr_hook <- function(on) {
+  event <- packageEvent("magrittr", "attach")
+  others <- Filter(function(hook) is.null(attr(hook, "god_hook")), getHook(event))
+  setHook(event, if (on) c(others, list(god_magrittr_attached)) else others,
+          action = "replace")
+}
+
+god_magrittr_attached <- structure(function(...) {
   if (!"package:god" %in% search()) return(invisible(NULL))
   packageStartupMessage(
     "god: magrittr's `add` is R's `+`, and attached after god it stands in front of god's `add`. ",
     "Write god::add(...) for god's, or attach god after magrittr."
   )
   invisible(NULL)
-}
+}, god_hook = "magrittr")
