@@ -6,6 +6,88 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A second review of the day's work, and what it found
+
+**An order nobody set is refused wherever it hid.** Each of these answered
+whatever order the engine met the rows in:
+
+- a `widen` after a sort by a column its unsaid `by` holds;
+- a value made with `where name ...` (`first(value)`, `running_total(value)`,
+  `previous(value)`), which the order rules did not read;
+- an `add` or `fill_missing` that writes over a sort's column, and an
+  `add_combinations`, which puts its new rows in an order of its own: the
+  refusal names the step that lost the order;
+- an ungrouped `first` or `last`, and `join_rows`, after a sort whose order a
+  later step lost. With no sort anywhere they read the rows as they come, as
+  before.
+
+**Messages:**
+
+- A sort by a group's own columns is refused under the `sort`, and its example
+  keeps the reader's `descending` and `missing first`.
+- A misspelled column is told before it.
+- A group of one row is no longer refused there.
+- `sort -[revenue, cost]`, `sort -[revenue] descending` and
+  `sort desc([revenue], missing)` are shown the `sort` that works.
+- `sort all_but` and `drop_missing all_but` are refused under the word.
+- `summarize where ... as value` is told to wrap `value`, not one column.
+- Values named like a `by` column are each given a name new to the step.
+- A `widen` whose `giving` names cannot come from a date column is refused,
+  where it failed in DuckDB.
+
+**The query and the printed code:**
+
+- `join_rows` after a sort is one ordered aggregate, in both SQL dialects and
+  printed PySpark. Worked out as a window, it had grown with the square of a
+  group's size: 4M rows took 343 s, and take 0.14 s.
+- A column the table already has is never taken for one the query makes for
+  itself, `__god_row` and its kind, and a table named like `step1` is never
+  taken for a step of the query. Each had answered wrongly without a word.
+- One `add` that remakes a column and reads it again reads it as it arrived,
+  in pandas, PySpark and dplyr, as the query does.
+- Printed PySpark reads a name holding a dot, printed polars no longer sorts
+  by a column a `pick` took away, and printed PySpark's `lengthen` with a
+  pattern runs on Spark 4.3.
+- Printed dplyr names a `widen`'s columns from a 64-bit integer column, and
+  every printer names them from a truth column as the query does: `true` and
+  `false`.
+- `missing` in a `widen` fills a cell whose values are all missing, in dplyr,
+  and fills only the new columns, in polars and PySpark.
+- A grouped `take` on a table 60,000 columns wide is written in 0.05 s, where
+  it took 2 s.
+
+**R:**
+
+- `NA_character_` is `missing`, not the text `"NA"`. It had filled rows with
+  "NA" in a `when` or a `fill_missing`, and in a set had kept the row reading
+  "NA" and dropped the hole.
+- A column an earlier step made stays a column in `add_combinations`, though a
+  data frame of its name is in reach (`datasets::women`).
+- `drop_duplicates(region, .keep_all = TRUE)` is told what the verb keeps,
+  rather than to name its columns.
+- A leading comma in `add` or `summarize`, and a trailing one inside a
+  function, are told as an empty place.
+
+**Python:**
+
+- An index level named like a column is read only where it holds that
+  column's values, and an unnamed level only where it holds row positions.
+  Otherwise the index was lost without a word.
+- `keep(n > 3)` with `n` a Python value is refused, as `keep(n == 3)` was. It
+  had kept every row or none.
+- `drop_duplicates(subset=..., keep="first")` reaches the grammar's own
+  refusal, which names the route that keeps one row per group. `keep=False` is
+  told nothing in the grammar drops every copy. A list of columns given
+  positionally is refused, as `pick` refuses one, and `subset=` takes a pandas
+  `Index`.
+- `logging` and other libraries that format with `%` no longer put invisible
+  marks around a column's text. A format spec on `str(col.x)` is kept.
+- A `np.datetime64` finer than a nanosecond is read, and a length of time is
+  refused by name. Printing `str(col.x)` at exit no longer raises.
+- The examples for Python's `if`/`else` on a column, and for an f-string, show
+  dots where they cannot name the reader's whole value. They had shown a
+  value without its `+ unit`, its `.upper()` or its format.
+
 ### A `widen`'s columns come in the order of their values
 
 - **Without `giving`, the new columns come in the order of the values they

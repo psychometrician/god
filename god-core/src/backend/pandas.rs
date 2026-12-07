@@ -198,7 +198,7 @@ impl Backend for Pandas {
                 }
 
                 Step::Add { values, by, .. } => {
-                    let args: Vec<String> = values
+                    let args: Vec<(&str, String)> = values
                         .iter()
                         .map(|v| {
                             let value = &v.value;
@@ -221,10 +221,28 @@ impl Backend for Pandas {
                                 }
                                 _ => expr_over(value, Over { partition: by, ..Over::default() }),
                             };
-                            assignment(&v.name.text, &written)
+                            (v.name.text.as_str(), written)
                         })
                         .collect();
-                    calls.push(format!("assign({})", args.join(", ")));
+                    // **Where a value remakes a column a later one reads, every
+                    // value is worked out from the frame as it arrives**
+                    // (2026-12-06). `assign` works its values out in turn, so
+                    // `add [region] as lower([region]), [f] as total([t]) by
+                    // [region]` grouped the total by the lowered names. Each
+                    // value is then worked out from `d` before any is assigned,
+                    // which is the query's rule; anywhere else the plain form
+                    // reads the same.
+                    let by_names: Vec<String> = by.iter().map(|n| n.text.clone()).collect();
+                    if super::remade_then_read(values, &entering[i], &by_names).is_empty() {
+                        let written: Vec<String> = args.iter().map(|(name, value)| assignment(name, value)).collect();
+                        calls.push(format!("assign({})", written.join(", ")));
+                    } else {
+                        let written: Vec<String> = args
+                            .iter()
+                            .map(|(name, value)| assignment(name, value.strip_prefix("lambda d: ").unwrap_or(value)))
+                            .collect();
+                        calls.push(format!("pipe(lambda d: d.assign({}))", written.join(", ")));
+                    }
                 }
 
                 Step::Summarize { values, by, .. } => {
@@ -521,7 +539,7 @@ impl Backend for Pandas {
                     // wk2]` asked for columns nothing had made; and a name in
                     // parts unstacked into two levels of columns, which
                     // `rename_axis` refused, so it did not run at all.
-                    let built = super::widen_name(pattern).map(|named| {
+                    let built = super::widen_name(pattern, true).map(|named| {
                         let taken: Vec<String> = entering[i].columns.iter().map(|(c, _)| c.clone()).collect();
                         let column = super::name_column(&taken);
                         calls.push(format!("assign({})", assignment(&column, &expr_over(&named, Over::default()))));
@@ -693,12 +711,7 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
     }
 
     let simple = shape.name_columns.len() == 1 && shape.value_columns.len() == 1;
-    let holding = if simple { shape.name_columns[0].clone() } else { "name".to_string() };
-    let held = if shape.value_columns.len() == 1 {
-        shape.value_columns[0].clone()
-    } else {
-        "value".to_string()
-    };
+    let (holding, held, piece) = super::lengthen_names(shape);
 
     calls.push(format!(
         "melt(id_vars={}, value_vars={}, var_name={}, value_name={})",
@@ -714,7 +727,7 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
 
     let mut pieces: Vec<String> = shape.name_columns.clone();
     if shape.value_columns.len() > 1 {
-        pieces.push("__value".to_string());
+        pieces.push(piece.clone());
     }
     let separator = separator_of(&stacked, &pieces);
     for (i, piece) in pieces.iter().enumerate() {
@@ -737,13 +750,13 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
         index.extend(shape.name_columns.iter().cloned());
         // `groupby` and `unstack` for the reason `widen` gives: `pivot_table`
         // drops a row whose kept column is missing.
-        index.push("__value".to_string());
+        index.push(piece.clone());
         calls.push(format!(
             "groupby({}, dropna=False)[{}].first()",
             strings(&index),
             text(&held)
         ));
-        calls.push("unstack(\"__value\")".to_string());
+        calls.push(format!("unstack({})", text(&piece)));
         calls.push("reset_index()".to_string());
         calls.push("rename_axis(columns=None)".to_string());
     }

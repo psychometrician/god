@@ -24,6 +24,7 @@ import keyword
 import numbers
 import os
 import re
+import sys
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
 from .columns import _argument, _bare, _each, _refuse_python_compared, _refuse_python_is
@@ -868,6 +869,27 @@ def add_combinations(*names, by=None):
     return _Verb("add_combinations", lambda: f"add_combinations [{listed}]{grouping}")
 
 
+# An argument not given, where `None` and `False` are each a value a reader
+# may give.
+_UNGIVEN = object()
+
+
+def _names_given(subset) -> list:
+    """The columns pandas' `subset=` names: one column, or a list of them,
+    which may be pandas' own list of names, an `Index`. Anything else is
+    handed on whole, for `name_of` to say what it is."""
+    if isinstance(subset, (str, Expr)):
+        return [subset]
+    if isinstance(subset, (set, frozenset)):
+        return _each(subset)
+    if isinstance(subset, (list, tuple)):
+        return list(subset)
+    pandas = sys.modules.get("pandas")
+    if pandas is not None and isinstance(subset, pandas.Index) and not isinstance(subset, pandas.MultiIndex):
+        return list(subset)
+    return [subset]
+
+
 def drop_duplicates(*columns, **given):
     """Drop rows that are identical across every column.
 
@@ -902,17 +924,44 @@ def drop_duplicates(*columns, **given):
     # refuses `.keep_all`: `keep=` chooses which copy stays, and every copy
     # is the same in every column, and god's tables have no index for
     # `ignore_index=` to number.
+    #
+    # **Only a list given as `subset=` is read as its columns** (2026-12-06),
+    # as pandas writes it, and a list given in a column's place is refused,
+    # as `pick` and `sort` refuse one and R refuses `c(region, product)`.
+    # pandas' own list of names, `subset=df.columns[:2]`, is a list too.
+    #
+    # **`keep=` is refused only where no columns are named** (2026-12-06).
+    # With columns, `keep="first"` asks for one whole row of each group, and
+    # was told `drop_duplicates()`, which answers a different table: the
+    # grammar's refusal of the columns names the sentence that does it.
+    # `keep=False` keeps no copy of any row that has one, which nothing in
+    # the grammar does, and is told so.
     subset = given.pop("subset", None)
-    if given:
+    kept = given.pop("keep", _UNGIVEN)
+    if kept is False:
         raise GodError(
-            f"`drop_duplicates` takes no argument called `{next(iter(given))}`. It keeps one row of "
-            "each set of rows that are the same in every column: `drop_duplicates()`"
+            "pandas' `keep=False` drops every row that has a copy, keeping none of them. "
+            "Nothing in the grammar does that"
         )
+    named = bool(columns) or subset is not None
+    if given:
+        told = f"`drop_duplicates` takes no argument called `{next(iter(given))}`"
+        if not named:
+            told += (
+                ". It keeps one row of each set of rows that are the same in every column: "
+                "`drop_duplicates()`"
+            )
+        raise GodError(told)
+    if any(isinstance(each, (list, tuple, set, frozenset)) for each in columns):
+        raise GodError("`drop_duplicates` takes its columns one at a time rather than in a list")
     if subset is not None:
-        columns = (*columns, subset)
-    columns = [c for each in columns
-               for c in (_each(each) if isinstance(each, (list, tuple, set, frozenset)) else [each])]
+        columns = (*columns, *_names_given(subset))
     if not columns:
+        if kept is not _UNGIVEN:
+            raise GodError(
+                "`drop_duplicates` takes no argument called `keep`. It keeps one row of each set "
+                "of rows that are the same in every column: `drop_duplicates()`"
+            )
         return _Verb("drop_duplicates", lambda: "drop_duplicates")
     listed = ", ".join(name_of(c, "drop_duplicates") for c in columns)
     return _Verb("drop_duplicates", lambda: f"drop_duplicates [{listed}]")

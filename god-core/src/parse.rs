@@ -755,6 +755,16 @@ impl<'a> Parser<'a> {
         Some((first, last))
     }
 
+    /// `through`, taken on over a `descending` at token `i`, the place after
+    /// it: a key written the other way round and then turned in full as
+    /// well is replaced whole, or the example said `descending` twice.
+    fn through_descending(&self, through: Span, i: usize) -> Span {
+        match self.tokens.get(i) {
+            Some(Token { tok: Tok::Word(w), span }) if w == "descending" => through.to(*span),
+            _ => through,
+        }
+    }
+
     fn peek_span(&self) -> Span {
         self.tokens
             .get(self.at)
@@ -1702,11 +1712,16 @@ impl<'a> Parser<'a> {
                 // told a `then` is missing, under the `all_but`. It is read,
                 // and the checker refuses it with the table's other columns,
                 // which the parser cannot name (2026-12-06).
+                //
+                // **The caret is under the verb and its `all_but`**
+                // (2026-12-06), which the example replaces: it was under
+                // whatever came next, a `then` or the end of the sentence.
+                let but = self.peek_span();
                 let all_but = self.eat_word("all_but");
                 if all_but && !matches!(self.peek(), Some(Tok::Columns(_))) {
                     return Err(Diagnostic::illegal(
                         "`drop_missing` takes the columns to look in, named in brackets, or none at all to look in every column. It takes no `all_but`: `drop_missing`",
-                        self.peek_span(),
+                        start.to(but),
                     ));
                 }
                 let names = if all_but || matches!(self.peek(), Some(Tok::Columns(_))) {
@@ -1937,33 +1952,48 @@ impl<'a> Parser<'a> {
                 // the checker, which can name the other columns: the parser
                 // has no table, and its example sorted by the very column the
                 // reader had left out (2026-12-06).
+                //
+                // **The caret is under the verb and its `all_but`**
+                // (2026-12-06), as it is for `drop_missing`.
+                let but = self.peek_span();
                 let all_but = self.eat_word("all_but");
                 if all_but && !matches!(self.peek(), Some(Tok::Columns(_))) {
                     return Err(Diagnostic::illegal(
                         "`all_but` chooses columns, and `sort` takes the columns it orders by, each in its own brackets, the first one deciding first: `sort [when]`",
-                        self.peek_span(),
+                        start.to(but),
                     ));
                 }
                 loop {
                     // The columns `all_but` leaves out are one bracket, as
                     // `pick all_but` writes them.
+                    //
+                    // **A `descending` after them is read too** (2026-12-06):
+                    // it was told a `then` is missing, under the word. It
+                    // turns every column the checker's example names.
                     if all_but {
-                        keys = self.expect_columns("")?.into_iter().map(|column| SortKey { column, descending: false }).collect();
+                        let columns = self.expect_columns("")?;
+                        let descending = self.eat_word("descending");
+                        keys = columns.into_iter().map(|column| SortKey { column, descending }).collect();
                         break;
                     }
                     // **A minus sign before a key**, pandas' and data.table's
                     // way round (2026-12-06), was told `sort` needs a column,
                     // with `sort [when]` for an example.
+                    //
+                    // **Every column in its bracket is turned, and a
+                    // `descending` after it is taken in** (2026-12-06):
+                    // `-[revenue, cost]` was shown `sort [when]`, and `-[revenue]
+                    // descending` was shown `descending` twice.
                     if matches!(self.peek(), Some(Tok::Minus)) {
                         let minus = self.peek_span();
                         let key = match self.tokens.get(self.at + 1) {
-                            Some(Token { tok: Tok::Columns(names), span }) if names.len() == 1 => Some((names[0].text.clone(), *span)),
-                            Some(Token { tok: Tok::Word(w), span }) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => Some((w.clone(), *span)),
+                            Some(Token { tok: Tok::Columns(names), span }) if !names.is_empty() => Some((names.iter().map(|n| n.text.clone()).collect::<Vec<_>>(), *span)),
+                            Some(Token { tok: Tok::Word(w), span }) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => Some((vec![w.clone()], *span)),
                             _ => None,
                         };
-                        if let Some((name, at)) = key {
-                            let through = minus.to(at);
-                            let written = format!("[{}] descending", piece(&name));
+                        if let Some((names, at)) = key {
+                            let through = self.through_descending(minus.to(at), self.at + 2);
+                            let written = names.iter().map(|n| format!("[{}] descending", piece(n))).collect::<Vec<_>>().join(", ");
                             let example = self.step_with(through, &written).unwrap_or_else(|| format!("sort {written}"));
                             return Err(Diagnostic::illegal(
                                 format!("a minus sign does not turn the order round. The other direction is written after the column, in full: `{example}`"),
@@ -1978,31 +2008,51 @@ impl<'a> Parser<'a> {
                         if w.eq_ignore_ascii_case("desc") {
                             let at = self.peek_span();
                             // The columns inside, bracketed or bare, up to
-                            // the closing parenthesis.
+                            // the parenthesis that closes it. **Anything else
+                            // inside is passed over** (2026-12-06): a `missing`
+                            // there sent `desc` on to be read as a column, and
+                            // it was shown `sort [desc]([revenue], missing)`.
                             let wrapped = (|| {
                                 if !matches!(self.tokens.get(self.at + 1).map(|t| &t.tok), Some(Tok::OpenParen)) {
                                     return None;
                                 }
                                 let mut names = Vec::new();
-                                let mut i = self.at + 2;
-                                loop {
-                                    match self.tokens.get(i) {
-                                        Some(Token { tok: Tok::Columns(ns), .. }) => names.extend(ns.iter().map(|n| n.text.clone())),
-                                        Some(Token { tok: Tok::Word(w), .. }) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => names.push(w.clone()),
-                                        _ => return None,
-                                    }
-                                    match self.tokens.get(i + 1) {
-                                        Some(Token { tok: Tok::Comma, .. }) => i += 2,
-                                        Some(Token { tok: Tok::CloseParen, span: close }) => return Some((names, at.to(*close))),
-                                        _ => return None,
+                                let mut depth = 0;
+                                for (i, token) in self.tokens.iter().enumerate().skip(self.at + 1) {
+                                    match &token.tok {
+                                        Tok::OpenParen => depth += 1,
+                                        Tok::CloseParen => {
+                                            depth -= 1;
+                                            if depth == 0 {
+                                                return Some((names, at.to(token.span), i + 1));
+                                            }
+                                        }
+                                        Tok::Word(w) if w == FLOW_WORD => return None,
+                                        Tok::Columns(ns) => names.extend(ns.iter().map(|n| n.text.clone())),
+                                        // A bare name is a column, and a name
+                                        // before a `(` a function around one.
+                                        Tok::Word(w)
+                                            if depth == 1
+                                                && !vocabulary::GRAMMAR_WORDS.contains(&w.as_str())
+                                                && !matches!(self.tokens.get(i + 1).map(|t| &t.tok), Some(Tok::OpenParen)) =>
+                                        {
+                                            names.push(w.clone())
+                                        }
+                                        _ => {}
                                     }
                                 }
+                                None
                             })();
                             // Every column inside it runs the other way, so
                             // `desc([revenue], [cost])` is two keys
                             // (2026-12-06); it was shown `sort [desc](...)`.
-                            if let Some((names, through)) = wrapped {
-                                let key = names.iter().map(|n| format!("[{}] descending", piece(n))).collect::<Vec<_>>().join(", ");
+                            if let Some((names, through, after)) = wrapped {
+                                let through = self.through_descending(through, after);
+                                let key = if names.is_empty() {
+                                    "[when] descending".to_string()
+                                } else {
+                                    names.iter().map(|n| format!("[{}] descending", piece(n))).collect::<Vec<_>>().join(", ")
+                                };
                                 let example = self.step_with(through, &key).unwrap_or_else(|| format!("sort {key}"));
                                 return Err(Diagnostic::illegal(
                                     format!("there is no word `{w}`. The other direction is written after the column, in full: `{example}`"),

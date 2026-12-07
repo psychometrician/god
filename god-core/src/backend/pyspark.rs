@@ -32,10 +32,28 @@ use super::Backend;
 use crate::check::Schema;
 use crate::plan::*;
 
-/// The column a grouped `take` counts with, and drops again.
+/// The column a grouped `take` counts with, and drops again, and the one a
+/// `join_rows` after a `sort` reads each row's place from. **Made fresh against
+/// the step's columns** (2026-12-06), so a table's own `__place` is never
+/// overwritten by it.
 const RANK: &str = "__place";
 
 pub struct PySpark;
+
+/// **How a value holding `join_rows` collapses a group in order** (2026-12-06):
+/// each row's place in the sort is numbered first, and the group's values are
+/// collected beside their places, sorted by them, and joined. Each `first` and
+/// `last` beside it is worked out as a window and read back with `F.max`.
+///
+/// A window over the sort, which is how the whole value was written before,
+/// handed every row the group's whole text: 83 seconds over 160,000 rows. A
+/// numbered row and one sort of each group is the same answer in one pass, and
+/// keeps `descending` and `missing first`, which the window that numbers the
+/// rows says, where `F.listagg` takes no order at all.
+struct InOrder {
+    place: String,
+    parked: Vec<(*const Expr, String)>,
+}
 
 /// What a window is worked out over: the grouping it partitions by, and the
 /// ordering it falls back to when the expression does not carry its own.
@@ -56,6 +74,8 @@ struct Over<'a> {
     /// flag an aggregate in `withColumn` is an analysis error, and one with a
     /// `by` was silently ignoring the grouping.
     windowed: bool,
+    /// Where groups collapse in the order a `sort` gave the rows.
+    collapse: Option<&'a InOrder>,
 }
 
 impl Backend for PySpark {
@@ -88,7 +108,7 @@ impl Backend for PySpark {
                         let mut joined: Vec<&str> = keys.iter().map(|k| k.text.as_str()).collect();
                         joined.extend(held.iter().filter(|n| !keys.iter().any(|k| k.text == **n)));
                         if joined != held {
-                            let order: Vec<String> = held.iter().map(|n| text(n)).collect();
+                            let order: Vec<String> = held.iter().map(|n| col(n)).collect();
                             calls.push(format!("select({})", order.join(", ")));
                         }
                     }
@@ -97,9 +117,15 @@ impl Backend for PySpark {
                     None => calls.push(format!("filter({})", as_value_column(condition, Over::default()))),
                 },
 
+                // `drop` takes a name as it stands and `select` reads it,
+                // so only the second fences a dot: `drop("`a.b`")` quietly
+                // dropped nothing.
                 Step::Pick { names, all_but, .. } => {
-                    let listed: Vec<String> = names.iter().map(|n| text(&n.text)).collect();
-                    let verb = if *all_but { "drop" } else { "select" };
+                    let (verb, listed): (&str, Vec<String>) = if *all_but {
+                        ("drop", names.iter().map(|n| text(&n.text)).collect())
+                    } else {
+                        ("select", names.iter().map(|n| col(&n.text)).collect())
+                    };
                     calls.push(format!("{verb}({})", listed.join(", ")));
                 }
 
@@ -116,13 +142,31 @@ impl Backend for PySpark {
                         order: sorted.map(|(keys, _)| keys),
                         missing_first: sorted.is_some_and(|(_, m)| m),
                         windowed: true,
+                        collapse: None,
                     };
-                    for v in values {
-                        calls.push(format!(
-                            "withColumn({}, {})",
-                            text(&v.name.text),
-                            as_value_column(&v.value, over.clone())
-                        ));
+                    // **Where a value remakes a column a later one reads, the
+                    // values are handed over together** (2026-12-06):
+                    // `withColumns` works each of them out from the frame as it
+                    // arrives, which is the query's rule, where a chain of
+                    // `withColumn` handed the later value the earlier one's
+                    // answer, and a window grouped or ordered by the remade
+                    // column read it too.
+                    let mut also: Vec<String> = by.iter().map(|n| n.text.clone()).collect();
+                    also.extend(sorted.iter().flat_map(|(keys, _)| keys.iter().map(|k| k.column.text.clone())));
+                    if super::remade_then_read(values, &entering[i], &also).is_empty() {
+                        for v in values {
+                            calls.push(format!(
+                                "withColumn({}, {})",
+                                text(&v.name.text),
+                                as_value_column(&v.value, over.clone())
+                            ));
+                        }
+                    } else {
+                        let pairs: Vec<String> = values
+                            .iter()
+                            .map(|v| format!("{}: {}", text(&v.name.text), as_value_column(&v.value, over.clone())))
+                            .collect();
+                        calls.push(format!("withColumns({{{}}})", pairs.join(", ")));
                     }
                     // An aggregate here is a window too, and reorders the rows
                     // the same way, so the sort is said again after either.
@@ -144,26 +188,39 @@ impl Backend for PySpark {
                     // groups of seven. A window carries the sort's keys inside
                     // it, so each row holds its group's answer, and `F.max`
                     // hands on what every row of the group holds alike.
+                    //
+                    // **A value holding `join_rows` collapses in order
+                    // instead** (2026-12-06), as the query's does: a window
+                    // handed every row its group's whole text. Each row's place
+                    // is numbered once, and `first` and `last` beside it are
+                    // parked one by one.
                     let sorted = held_sort(plan, &entering[i], i);
                     let mut parked: Vec<Option<String>> = vec![None; values.len()];
+                    let mut in_order: Option<InOrder> = None;
                     if let Some((keys, missing_first)) = sorted {
                         let over = Over {
                             partition: by,
                             order: Some(keys),
                             missing_first,
                             windowed: true,
+                            collapse: None,
                         };
                         let mut taken: Vec<String> =
                             entering[i].columns.iter().map(|(c, _)| c.clone()).collect();
+                        let joining: Vec<&Expr> =
+                            values.iter().map(|v| &v.value).filter(|v| super::joins_rows(v)).collect();
+                        if !joining.is_empty() {
+                            in_order = Some(numbered(&mut calls, &mut taken, &over, &joining));
+                        }
                         for (k, v) in values.iter().enumerate() {
-                            if !super::reads_order(&v.value) {
+                            if !super::reads_order(&v.value) || super::joins_rows(&v.value) {
                                 continue;
                             }
                             // Under the value's own name where the table has
                             // no such column, so nothing another value reads
                             // is written over.
                             let mut held = v.name.text.clone();
-                            while taken.contains(&held) {
+                            while taken.iter().any(|t| t.to_lowercase() == held.to_lowercase()) {
                                 held = format!("__{held}");
                             }
                             taken.push(held.clone());
@@ -182,9 +239,12 @@ impl Backend for PySpark {
                             // **`~` binds looser than a method**, so `~(...)
                             // .alias("x")` names the column inside the `not`,
                             // and Spark called the answer `(NOT ...)`.
-                            let value = match parked {
-                                Some(held) => format!("F.max({})", text(held)),
-                                None => expr(&v.value),
+                            let value = match (parked, &in_order) {
+                                (Some(held), _) => format!("F.max({})", col(held)),
+                                (None, Some(in_order)) if super::joins_rows(&v.value) => {
+                                    expr_over(&v.value, Over { collapse: Some(in_order), ..Over::default() })
+                                }
+                                _ => expr(&v.value),
                             };
                             let value = if value.starts_with('~') { format!("({value})") } else { value };
                             format!("{value}.alias({})", text(&v.name.text))
@@ -193,7 +253,7 @@ impl Backend for PySpark {
                     if by.is_empty() {
                         calls.push(format!("agg({})", args.join(", ")));
                     } else {
-                        let groups: Vec<String> = by.iter().map(|n| text(&n.text)).collect();
+                        let groups: Vec<String> = by.iter().map(|n| col(&n.text)).collect();
                         calls.push(format!(
                             "groupBy({}).agg({})",
                             groups.join(", "),
@@ -210,6 +270,7 @@ impl Backend for PySpark {
                 }
 
                 Step::Take { count, by, last, ties, .. } if *ties => {
+                    let rank = super::fresh(RANK, &entering[i].names());
                     // Spark already needs a numbered window for a grouped
                     // `take`, so this is that machinery with `rank` in place of
                     // `row_number` — which is the one-word difference between
@@ -222,19 +283,20 @@ impl Backend for PySpark {
                     let counted_absent = if *last { !absent } else { absent };
                     calls.push(format!(
                         "withColumn({}, F.rank().over({}))",
-                        text(RANK),
+                        text(&rank),
                         window(
                             &Over {
                                 partition: by,
                                 order: Some(&counted),
                                 missing_first: counted_absent,
                                 windowed: false,
+                                collapse: None,
                             },
                             &[]
                         )
                     ));
-                    calls.push(format!("filter(F.col({}) <= {count})", text(RANK)));
-                    calls.push(format!("drop({})", text(RANK)));
+                    calls.push(format!("filter(F.col({}) <= {count})", col(&rank)));
+                    calls.push(format!("drop({})", text(&rank)));
                     calls.push(restored(sorted, absent, by, &entering[i]));
                 }
 
@@ -262,25 +324,27 @@ impl Backend for PySpark {
                         // has to be restated after the filter because a filter
                         // promises nothing about it.
                         let (keys, absent) = last_sort(plan, i).unwrap_or((&[], false));
+                        let rank = super::fresh(RANK, &entering[i].names());
                         // Numbering from the far end is the same window counting
                         // the other way, absent rows included.
                         let counted = if *last { flipped(keys) } else { keys.to_vec() };
                         let counted_absent = if *last { !absent } else { absent };
                         calls.push(format!(
                             "withColumn({}, F.row_number().over({}))",
-                            text(RANK),
+                            text(&rank),
                             window(
                                 &Over {
                                     partition: by,
                                     order: Some(&counted),
                                     missing_first: counted_absent,
                                     windowed: false,
+                                    collapse: None,
                                 },
                                 &[],
                             )
                         ));
-                        calls.push(format!("filter(F.col({}) <= {count})", text(RANK)));
-                        calls.push(format!("drop({})", text(RANK)));
+                        calls.push(format!("filter(F.col({}) <= {count})", col(&rank)));
+                        calls.push(format!("drop({})", text(&rank)));
                         if !keys.is_empty() {
                             calls.push(restored(keys, absent, by, &entering[i]));
                         }
@@ -327,12 +391,8 @@ impl Backend for PySpark {
                     for (k, n) in names.iter().enumerate() {
                         let mut wanted = held.clone();
                         wanted.push(n.text.clone());
-                        let distinct = format!(
-                            "d.select({}).dropna().distinct()",
-                            strings(&wanted)
-                                .trim_start_matches('[')
-                                .trim_end_matches(']')
-                        );
+                        let read: Vec<String> = wanted.iter().map(|c| col(c)).collect();
+                        let distinct = format!("d.select({}).dropna().distinct()", read.join(", "));
                         if k == 0 {
                             grid = distinct;
                         } else if held.is_empty() {
@@ -359,7 +419,7 @@ impl Backend for PySpark {
                     let all: Vec<String> = entering[i]
                         .columns
                         .iter()
-                        .map(|(c, _)| format!("F.col({}).asc_nulls_last()", text(c)))
+                        .map(|(c, _)| format!("F.col({}).asc_nulls_last()", col(c)))
                         .collect();
                     calls.push(format!("orderBy({})", all.join(", ")));
                 }
@@ -385,7 +445,8 @@ impl Backend for PySpark {
                     if names.is_empty() {
                         calls.push("dropna()".to_string());
                     } else {
-                        calls.push(format!("dropna(subset={})", list(names)));
+                        let read: Vec<String> = names.iter().map(|n| col(&n.text)).collect();
+                        calls.push(format!("dropna(subset=[{}])", read.join(", ")));
                     }
                 }
 
@@ -397,7 +458,7 @@ impl Backend for PySpark {
                         calls.push(format!(
                             "withColumn({}, F.coalesce(F.col({}), {}))",
                             text(&v.name.text),
-                            text(&v.name.text),
+                            col(&v.name.text),
                             as_value_column(&v.value, Over::default())
                         ));
                     }
@@ -410,13 +471,13 @@ impl Backend for PySpark {
                     // it first.
                     let keys: Vec<String> = lengthen_order(shape)
                         .iter()
-                        .map(|c| format!("F.col({}).asc_nulls_last()", text(c)))
+                        .map(|c| format!("F.col({}).asc_nulls_last()", col(c)))
                         .collect();
                     calls.push(format!("orderBy({})", keys.join(", ")));
                 }
 
                 Step::Widen { name: pattern, value, by, missing, giving, .. } => {
-                    let groups: Vec<String> = by.iter().map(|n| text(&n.text)).collect();
+                    let groups: Vec<String> = by.iter().map(|n| col(&n.text)).collect();
                     let mut taken: Vec<String> =
                         entering[i].columns.iter().map(|(c, _)| c.clone()).collect();
                     // **Spark pivots on one column, so a name made of more
@@ -426,7 +487,7 @@ impl Backend for PySpark {
                     // whatever the pattern put between them, and a lone column
                     // in `"wk{week}"` was pivoted on as it stood, so `giving
                     // [wk1, wk2]` listed values `week` never held.
-                    let built = super::widen_name(pattern).map(|named| {
+                    let built = super::widen_name(pattern, false).map(|named| {
                         let column = super::name_column(&taken);
                         calls.push(format!(
                             "withColumn({}, {})",
@@ -440,7 +501,7 @@ impl Backend for PySpark {
                         Some(column) => vec![column.as_str()],
                         None => pattern.named_parts(),
                     };
-                    let on = text(pieces[0]);
+                    let on = col(pieces[0]);
                     let made: Vec<String> = giving.iter().map(|n| text(&n.text)).collect();
                     // **A value that reads the rows in order is worked out per
                     // cell as a window, with the sort's keys inside it**
@@ -448,26 +509,30 @@ impl Backend for PySpark {
                     // `F.first` read each cell in the order the shuffle handed
                     // it over. Every row of a cell then holds the cell's
                     // answer, and the pivot hands it on with `F.max`.
+                    //
+                    // **A value holding `join_rows` collapses each cell in order
+                    // instead** (2026-12-06), as `summarize` does: each row's
+                    // place in its cell is numbered, and the pivot joins each
+                    // cell's values in that order.
                     let sorted = held_sort(plan, &entering[i], i).filter(|_| super::reads_order(value));
-                    let in_order = sorted.map(|(keys, missing_first)| {
-                        let cell: Vec<Name> = by
-                            .iter()
-                            .cloned()
-                            .chain(pattern.named_parts().iter().map(|c| Name {
-                                text: c.to_string(),
-                                span: Span::new(0, 0),
-                            }))
-                            .collect();
+                    let cell: Vec<Name> = by
+                        .iter()
+                        .cloned()
+                        .chain(pattern.named_parts().iter().map(|c| Name {
+                            text: c.to_string(),
+                            span: Span::new(0, 0),
+                        }))
+                        .collect();
+                    let mut collapse: Option<InOrder> = None;
+                    let in_order = sorted.and_then(|(keys, missing_first)| {
+                        let over = Over { partition: &cell, order: Some(keys), missing_first, windowed: true, collapse: None };
+                        if super::joins_rows(value) {
+                            collapse = Some(numbered(&mut calls, &mut taken, &over, &[value]));
+                            return None;
+                        }
                         let held = super::cell_column(&taken);
-                        calls.push(format!(
-                            "withColumn({}, {})",
-                            text(&held),
-                            as_value_column(
-                                value,
-                                Over { partition: &cell, order: Some(keys), missing_first, windowed: true }
-                            )
-                        ));
-                        format!("F.max({})", text(&held))
+                        calls.push(format!("withColumn({}, {})", text(&held), as_value_column(value, over)));
+                        Some(format!("F.max({})", col(&held)))
                     });
                     // **A value worked out per cell is grouped just before the
                     // pivot, and is held here until then** (2026-12-06): where
@@ -484,6 +549,7 @@ impl Backend for PySpark {
                     // separator inside it.
                     let aggregate = match (aggregate_of(value), value) {
                         _ if in_order.is_some() => in_order.unwrap_or_default(),
+                        _ if collapse.is_some() => expr_over(value, Over { collapse: collapse.as_ref(), ..Over::default() }),
                         // **A written value is in `F.lit` here too** (round
                         // 16): `F.sum(2)` was refused, "should be Column or
                         // str, got int", and `F.first("x")` read a column
@@ -508,7 +574,7 @@ impl Backend for PySpark {
                             let mut taken: Vec<String> = by.iter().map(|n| n.text.clone()).collect();
                             taken.extend(pieces.iter().map(|p| p.to_string()));
                             let held = super::cell_column(&taken);
-                            let keys: Vec<String> = taken.iter().map(|t| text(t)).collect();
+                            let keys: Vec<String> = taken.iter().map(|t| col(t)).collect();
                             let worked = expr(value);
                             let worked = if worked.starts_with('~') { format!("({worked})") } else { worked };
                             per_cell = Some(format!(
@@ -516,7 +582,7 @@ impl Backend for PySpark {
                                 keys.join(", "),
                                 text(&held)
                             ));
-                            format!("F.first({})", text(&held))
+                            format!("F.first({})", col(&held))
                         }
                         // **A written value is the cell's value, in `F.lit`**
                         // (round 13): `F.first(1)` and `F.first(True)` were
@@ -540,9 +606,9 @@ impl Backend for PySpark {
                         let parts = pattern.named_parts();
                         let least: Vec<String> = parts
                             .iter()
-                            .map(|p| format!("F.min({0}).alias({0})", text(p)))
+                            .map(|p| format!("F.min({}).alias({})", col(p), text(p)))
                             .collect();
-                        let sorted_by: Vec<String> = parts.iter().map(|p| text(p)).collect();
+                        let sorted_by: Vec<String> = parts.iter().map(|p| col(p)).collect();
                         let cells = per_cell.map(|c| format!("{c}.")).unwrap_or_default();
                         calls.push(format!(
                             "transform(lambda d: d.{cells}groupBy({}).pivot({on}, [r[0] for r in d.groupBy({on}).agg({}).orderBy({}).collect()]).agg({aggregate}))",
@@ -584,11 +650,18 @@ impl Backend for PySpark {
                         // own is a count.
                         calls.push(format!(
                             "transform(lambda d: d.na.fill(0, subset=[\"`\" + c.replace(\"`\", \"``\") + \"`\" for c in d.columns if c not in [{}]]))",
-                            groups.join(", ")
+                            by.iter().map(|n| text(&n.text)).collect::<Vec<_>>().join(", ")
                         ));
                     }
+                    // **`missing` fills the new columns and nothing else**
+                    // (2026-12-06): `na.fill` with no `subset` filled a `by`
+                    // column's hole too, wherever the filler was text and so
+                    // was the column. `missing` always has `giving`, and each
+                    // name is fenced, as the counts' are.
                     if let Some(filler) = missing {
-                        calls.push(format!("na.fill({})", expr(filler)));
+                        let fenced: Vec<String> =
+                            giving.iter().map(|n| text(&format!("`{}`", n.text.replace('`', "``")))).collect();
+                        calls.push(format!("na.fill({}, subset=[{}])", expr(filler), fenced.join(", ")));
                     }
                     if !by.is_empty() {
                         calls.push(ordered(by));
@@ -604,6 +677,33 @@ impl Backend for PySpark {
         }
         format!("({head}\n    .{})", calls.join("\n    ."))
     }
+}
+
+/// **Each row's place in the sort, numbered within its group, for values that
+/// collapse in order**, and each `first` and `last` among them worked out as a
+/// window over the same group and parked under a name of its own.
+fn numbered(calls: &mut Vec<String>, taken: &mut Vec<String>, over: &Over, values: &[&Expr]) -> InOrder {
+    let place = super::fresh(RANK, taken);
+    taken.push(place.clone());
+    calls.push(format!(
+        "withColumn({}, F.row_number().over({}))",
+        text(&place),
+        window(&Over { windowed: false, ..over.clone() }, &[])
+    ));
+    let mut parked = Vec::new();
+    for value in values {
+        value.walk(&mut |e| {
+            if let Expr::Call { name, .. } = e {
+                if name == "first" || name == "last" {
+                    let held = super::fresh(&format!("__{name}"), taken);
+                    taken.push(held.clone());
+                    calls.push(format!("withColumn({}, {})", text(&held), as_value_column(e, over.clone())));
+                    parked.push((e as *const Expr, held));
+                }
+            }
+        });
+    }
+    InOrder { place, parked }
 }
 
 /// The frame a table's name means, at the head of a pipeline or as the other
@@ -637,17 +737,12 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
     }
 
     let simple = shape.name_columns.len() == 1 && shape.value_columns.len() == 1;
-    let holding = if simple { shape.name_columns[0].clone() } else { "name".to_string() };
-    let held = if shape.value_columns.len() == 1 {
-        shape.value_columns[0].clone()
-    } else {
-        "value".to_string()
-    };
+    let (holding, held, piece) = super::lengthen_names(shape);
 
     calls.push(format!(
-        "unpivot(ids={}, values={}, variableColumnName={}, valueColumnName={})",
-        strings(&shape.keep),
-        strings(&stacked),
+        "unpivot(ids=[{}], values=[{}], variableColumnName={}, valueColumnName={})",
+        shape.keep.iter().map(|c| col(c)).collect::<Vec<_>>().join(", "),
+        stacked.iter().map(|c| col(c)).collect::<Vec<_>>().join(", "),
         text(&holding),
         text(&held)
     ));
@@ -658,16 +753,21 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
 
     let mut pieces: Vec<String> = shape.name_columns.clone();
     if shape.value_columns.len() > 1 {
-        pieces.push("__value".to_string());
+        pieces.push(piece.clone());
     }
     let separator = separator_of(&stacked, &pieces);
     for (i, piece) in pieces.iter().enumerate() {
         // Spark counts the pieces from 1, which is the same way the grammar
         // does, so this index needs no adjustment.
+        //
+        // **The separator and the place are each in `F.lit`** (2026-12-06):
+        // `F.split_part` takes three columns, so a bare `"_"` was read as a
+        // column's name and a bare `1` was refused, "should be Column or str,
+        // got int", and every `lengthen` with a name in parts stopped there.
         calls.push(format!(
-            "withColumn({}, F.split_part(F.col({}), {}, {}))",
+            "withColumn({}, F.split_part(F.col({}), F.lit({}), F.lit({})))",
             text(piece),
-            text(&holding),
+            col(&holding),
             text(&separator),
             i + 1
         ));
@@ -677,13 +777,14 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
     if shape.value_columns.len() > 1 {
         let mut index = shape.keep.clone();
         index.extend(shape.name_columns.iter().cloned());
-        let groups: Vec<String> = index.iter().map(|n| text(n)).collect();
+        let groups: Vec<String> = index.iter().map(|n| col(n)).collect();
         let made: Vec<String> = shape.value_columns.iter().map(|v| text(v)).collect();
         calls.push(format!(
-            "groupBy({}).pivot(\"__value\", [{}]).agg(F.first({}))",
+            "groupBy({}).pivot({}, [{}]).agg(F.first({}))",
             groups.join(", "),
+            col(&piece),
             made.join(", "),
-            text(&held)
+            col(&held)
         ));
     }
     calls
@@ -717,7 +818,7 @@ fn separator_of(stacked: &[String], pieces: &[String]) -> String {
 fn window(over: &Over, key: &[SortKey]) -> String {
     let mut out = String::from("Window");
     if !over.partition.is_empty() {
-        let groups: Vec<String> = over.partition.iter().map(|n| text(&n.text)).collect();
+        let groups: Vec<String> = over.partition.iter().map(|n| col(&n.text)).collect();
         out.push_str(&format!(".partitionBy({})", groups.join(", ")));
     }
     // The expression's own key wins where it has one: `rank` says what it ranks
@@ -751,7 +852,7 @@ fn window(over: &Over, key: &[SortKey]) -> String {
 fn sort_key(k: &SortKey, missing_first: bool) -> String {
     format!(
         "F.col({}).{}_nulls_{}()",
-        text(&k.column.text),
+        col(&k.column.text),
         if k.descending { "desc" } else { "asc" },
         if missing_first { "first" } else { "last" }
     )
@@ -766,7 +867,7 @@ fn sort_key(k: &SortKey, missing_first: bool) -> String {
 fn ordered(names: &[Name]) -> String {
     let written: Vec<String> = names
         .iter()
-        .map(|n| format!("F.col({}).asc_nulls_last()", text(&n.text)))
+        .map(|n| format!("F.col({}).asc_nulls_last()", col(&n.text)))
         .collect();
     format!("orderBy({})", written.join(", "))
 }
@@ -788,7 +889,7 @@ fn restored(keys: &[SortKey], missing_first: bool, by: &[Name], entering: &Schem
     }
     for c in rest {
         if !keys.iter().any(|k| k.column.text == c) {
-            written.push(format!("F.col({}).asc_nulls_last()", text(&c)));
+            written.push(format!("F.col({}).asc_nulls_last()", col(&c)));
         }
     }
     format!("orderBy({})", written.join(", "))
@@ -816,7 +917,7 @@ fn sort_by(keys: &[SortKey], missing_first: bool) -> String {
         .map(|k| {
             format!(
                 "F.col({}).{}_nulls_{}()",
-                text(&k.column.text),
+                col(&k.column.text),
                 if k.descending { "desc" } else { "asc" },
                 if missing_first { "first" } else { "last" }
             )
@@ -866,7 +967,7 @@ fn aggregate_of(value: &Expr) -> Option<(&'static str, Expr)> {
 
 fn column_text(e: &Expr) -> String {
     match e {
-        Expr::Column(n) => text(&n.text),
+        Expr::Column(n) => col(&n.text),
         other => expr(other),
     }
 }
@@ -915,6 +1016,26 @@ fn text(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// A column's name where Spark reads it rather than takes it as it stands:
+/// `F.col`, a function handed a name, `select`, `groupBy`, `orderBy`, a
+/// window's `partitionBy`, `pivot`, `unpivot`'s columns and `dropna`'s.
+///
+/// **Spark reads a dot there as a field inside a column** (2026-12-06), so a
+/// column called `a.b` was `UNRESOLVED_COLUMN` wherever it was named, `F.max("a.b")`
+/// as much as `F.col("a.b")`. Such a name is fenced in backticks, a backtick
+/// in it doubled, and any other name is written exactly as before. Where Spark
+/// takes a name as it stands, `withColumn`, `alias`, `drop`,
+/// `withColumnRenamed` and a join's `on`, it stays bare: fenced there, `drop`
+/// quietly dropped nothing and `on` could not find the column. Measured on
+/// pyspark 4.3.0.
+fn col(name: &str) -> String {
+    if name.contains('.') || name.contains('`') {
+        text(&format!("`{}`", name.replace('`', "``")))
+    } else {
+        text(name)
+    }
+}
+
 /// A value in a position that wants a `Column` rather than a plain Python value.
 ///
 /// **Most of Spark's functions take a `Column` and raise on anything else**, so
@@ -956,7 +1077,7 @@ fn expr(e: &Expr) -> String {
 fn expr_over(e: &Expr, over: Over) -> String {
     let go = |inner: &Expr| expr_over(inner, over.clone());
     match e {
-        Expr::Column(n) => format!("F.col({})", text(&n.text)),
+        Expr::Column(n) => format!("F.col({})", col(&n.text)),
         Expr::Text { value, .. } => text(value),
         Expr::Whole { value, .. } => value.to_string(),
         Expr::Decimal { value, .. } => {
@@ -1045,7 +1166,7 @@ fn expr_over(e: &Expr, over: Over) -> String {
             match (kind, key) {
                 (Window::Rank, Some(k)) => format!(
                     "F.when(F.col({}).isNotNull(), {windowed})",
-                    text(&k.column.text)
+                    col(&k.column.text)
                 ),
                 _ => windowed,
             }
@@ -1079,7 +1200,11 @@ fn expr_over(e: &Expr, over: Over) -> String {
             }
         }
         Expr::ColumnName { .. } => "name".to_string(),
-        Expr::Call { name: fname, args, .. } => call(fname, args, over),
+        // A `first` or `last` worked out already, read back from its window.
+        Expr::Call { name: fname, args, .. } => match over.collapse.and_then(|c| c.parked.iter().find(|(at, _)| std::ptr::eq(*at, e))) {
+            Some((_, held)) => format!("F.max({})", col(held)),
+            None => call(fname, args, over),
+        },
 
         // The conditional's own chain, one `when` per pair, and the
         // `otherwise` is always written because the sentence always has one.
@@ -1129,6 +1254,19 @@ fn expr_over(e: &Expr, over: Over) -> String {
 
 /// How PySpark spells each of the grammar's functions.
 fn call(fname: &str, args: &[Expr], over: Over) -> String {
+    // **A group's rows joined in the sort's order**: collected beside the place
+    // each row was numbered with, sorted by it, and joined. `collect_list`
+    // keeps a row whose value is missing, as a pair with a hole in it, and
+    // `array_join` skips the hole, which is this word's rule.
+    if let (Some(in_order), "join_rows", false) = (over.collapse, fname, over.windowed) {
+        let plain = Over { collapse: None, ..over.clone() };
+        let value = args.first().map(|a| as_value_column(a, plain.clone())).unwrap_or_default();
+        let separator = args.get(1).map(|a| expr_over(a, plain)).unwrap_or_default();
+        return format!(
+            "F.when(F.count({value}) > 0, F.array_join(F.sort_array(F.collect_list(F.struct({}, {value}.alias(\"value\")))).getField(\"value\"), {separator}))",
+            col(&in_order.place)
+        );
+    }
     // An aggregate standing in an `add` is a window: the plain spelling below
     // is rendered first, then given the window its position demands. No
     // `orderBy` goes in it, because an ordered window would turn `sum` into a
@@ -1137,7 +1275,7 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         let mut spec = if over.partition.is_empty() {
             "Window.partitionBy()".to_string()
         } else {
-            let groups: Vec<String> = over.partition.iter().map(|n| text(&n.text)).collect();
+            let groups: Vec<String> = over.partition.iter().map(|n| col(&n.text)).collect();
             format!("Window.partitionBy({})", groups.join(", "))
         };
         // **Except the three that read the rows in order**: `first`, `last`

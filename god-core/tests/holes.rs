@@ -224,14 +224,16 @@ fn an_aggregate_of_nothing_answers_as_the_query_does() {
         assert!(polars.contains(wanted), "wanted {wanted}\n{polars}");
     }
 
-    // After a sort, PySpark joins each group's rows in a window that holds the
-    // sort's keys and collapses after, as the query does; the join of nothing
-    // is still asked for only where `count` finds a value.
+    // After a sort, PySpark numbers each group's rows in the sort's order and
+    // joins them in that order as it collapses, as the query does (2026-12-06):
+    // a window handing every row the whole join grew with the square of the
+    // group. The join of nothing is still asked for only where `count` finds a
+    // value.
     let pyspark = printed(summary, "pyspark");
-    let over = "Window.partitionBy(\"region\").orderBy(F.col(\"ordered_on\").asc_nulls_last()).rowsBetween(Window.unboundedPreceding, Window.unboundedFollowing)";
     assert!(
-        pyspark.contains(&format!("F.when(F.count(F.col(\"product\")).over({over}) > 0, F.array_join(F.collect_list(F.col(\"product\")).over({over}), \", \"))"))
-            && pyspark.contains("F.max(\"j\").alias(\"j\")"),
+        pyspark.contains(".withColumn(\"__place\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"ordered_on\").asc_nulls_last())))")
+            && pyspark.contains("F.when(F.count(F.col(\"product\")) > 0, F.array_join(F.sort_array(F.collect_list(F.struct(\"__place\", F.col(\"product\").alias(\"value\")))).getField(\"value\"), \", \")).alias(\"j\")")
+            && !pyspark.contains("F.max(\"j\")"),
         "{pyspark}"
     );
     let unsorted = printed("sales then summarize [j] as join_rows([product], \", \") by [region]", "pyspark");
@@ -305,7 +307,7 @@ fn a_whole_number_is_written_whole_in_every_printer() {
         ("pandas", "d[\"revenue\"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action=\"ignore\")"),
         ("polars", "pl.when((pl.col(\"revenue\") % 1 == 0) & (pl.col(\"revenue\").abs() < 1e15)).then(pl.col(\"revenue\").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col(\"revenue\").cast(pl.String))"),
         ("pyspark", "F.when((F.col(\"revenue\") == F.floor(F.col(\"revenue\"))) & (F.abs(F.col(\"revenue\")) < 1e15), F.col(\"revenue\").cast(\"bigint\").cast(\"string\")).otherwise(F.col(\"revenue\").cast(\"string\"))"),
-        ("dplyr", "if_else(revenue == floor(revenue) & abs(revenue) < 1e15, sprintf(\"%.0f\", revenue), as.character(revenue))"),
+        ("dplyr", "if_else(revenue == floor(revenue) & abs(revenue) < 1e15, sprintf(\"%.0f\", as.double(revenue)), as.character(revenue))"),
     ] {
         let printed_number = printed(number, backend);
         assert!(printed_number.contains(whole), "{backend}\nwanted {whole}\n{printed_number}");

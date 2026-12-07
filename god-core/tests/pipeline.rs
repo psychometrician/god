@@ -2301,6 +2301,117 @@ fn a_sort_reaches_first_last_and_join_rows_past_one_row_group() {
     }
 }
 
+/// **`join_rows` after a `sort` is one ordered aggregate, in both dialects**
+/// (2026-12-06), where it was a window collapsed with `max`. A window hands every
+/// row of a group the group's whole joined text, so the work grew with the
+/// square of the group: 5.6 seconds over a million rows on DuckDB, and 343 over
+/// four million, where the aggregate takes 0.04 and 0.14. The cases are the
+/// ways `join_rows` stands in a value: alone, descending with the holes first,
+/// inside a larger value beside a `first`, beside `first` and `last` in one
+/// `summarize`, and as a `widen`'s cell with `missing`. Each is checked at
+/// 200,000 rows on four threads, past one row group, against a query that says
+/// its order outright.
+#[test]
+fn join_rows_after_a_sort_is_one_ordered_aggregate() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "SET threads = 4;
+         CREATE TABLE orders AS
+             SELECT 'r' || (i % 7) AS region, 'p' || (i % 3) AS product,
+                    CASE WHEN i < 7 THEN NULL ELSE ((i * 7919) % 200000)::DOUBLE END AS k,
+                    i::DOUBLE AS revenue, 'v' || i AS t
+             FROM range(200000) t(i);",
+    )
+    .expect("the fixture table");
+    let cases = [
+        (
+            "orders then sort [k] descending missing first then summarize [j] as join_rows([t], \",\") by [region]",
+            "SELECT region, string_agg(t, ',' ORDER BY k DESC NULLS FIRST) FROM orders GROUP BY region ORDER BY region",
+        ),
+        (
+            "orders then keep where [k] is not missing then sort [k] then summarize [j] as join_text(join_rows([t], \",\"), \"!\", first([t])) by [region]",
+            "SELECT region, string_agg(t, ',' ORDER BY k) || '!' || arg_min(t, k) FROM orders WHERE k IS NOT NULL GROUP BY region ORDER BY region",
+        ),
+        (
+            "orders then keep where [k] is not missing then sort [k] then summarize [f] as first([t]), [j] as join_rows([t], \"|\"), [l] as last([t]) by [region]",
+            "SELECT region, arg_min(t, k), string_agg(t, '|' ORDER BY k), arg_max(t, k) FROM orders WHERE k IS NOT NULL GROUP BY region ORDER BY region",
+        ),
+        (
+            "orders then keep where [k] is not missing then sort [k] then widen name [product], value join_rows([t], \",\") by [region] missing \"none\" giving [p0, p1, p2, p3]",
+            "SELECT region, string_agg(t, ',' ORDER BY k) FILTER (product = 'p0'), string_agg(t, ',' ORDER BY k) FILTER (product = 'p1'), string_agg(t, ',' ORDER BY k) FILTER (product = 'p2'), 'none' FROM orders WHERE k IS NOT NULL GROUP BY region ORDER BY region",
+        ),
+    ];
+    for (sentence, by_hand) in cases {
+        let (_, got) = run_on(&conn, sentence, "orders");
+        assert_eq!(got, texts(&conn, by_hand), "{sentence}");
+    }
+
+    // And the text each dialect is given: no window, and the sort's keys inside
+    // the aggregate, in the order and with the holes where the sort put them.
+    let schema = schema_of(&conn, "orders");
+    let sentence = "orders then sort [k] descending missing first then summarize [j] as join_rows([t], \",\") by [region]";
+    let duckdb = compile(sentence, &schema, "sql").expect("legal").text;
+    assert!(duckdb.contains("string_agg(\"t\", ',' ORDER BY \"k\" DESC NULLS FIRST) AS \"j\""), "{duckdb}");
+    let spark = compile(sentence, &schema, "spark").expect("legal").text;
+    assert!(spark.contains("listagg(`t`, ',') WITHIN GROUP (ORDER BY `k` DESC NULLS FIRST) AS `j`"), "{spark}");
+    for text in [&duckdb, &spark] {
+        assert!(!text.contains("OVER"), "{text}");
+    }
+    let wide = compile(
+        "orders then sort [k] then widen name [product], value join_rows([t], \",\") by [region] giving [p0, p1, p2]",
+        &schema,
+        "spark",
+    )
+    .expect("legal")
+    .text;
+    assert!(wide.contains("ELSE listagg(`t`, ',') WITHIN GROUP (ORDER BY `k` NULLS LAST) END AS `__god_cell` FROM step1 GROUP BY `region`, `product`"), "{wide}");
+}
+
+/// **A name the query parks something under is one the table does not have**
+/// (2026-12-06). Each was a fixed name, and a table holding it was answered
+/// wrongly without a word: a real `__god_in_order0` was what `first` read back,
+/// a real `__god_row` made a grouped `take` keep no rows, a real `__god_cell`
+/// was what a `widen` filled its cells with, and a table called `step1` was
+/// read as the pipeline's own second step, so `add_rows` added the pipeline to
+/// itself.
+#[test]
+fn a_parked_name_is_one_the_table_does_not_have() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE held AS SELECT region, k::DOUBLE AS k, t, __god_in_order0, __god_row::DOUBLE AS __god_row,
+                 __god_cell::DOUBLE AS __god_cell FROM (VALUES
+             ('e', 2.0, 'a', 'zz', 9.0, 0.0), ('e', 1.0, 'b', 'zz', 9.0, 0.0),
+             ('w', 4.0, 'c', 'zz', 9.0, 0.0), ('w', 3.0, 'd', 'zz', 9.0, 0.0))
+             t(region, k, t, __god_in_order0, __god_row, __god_cell);
+         CREATE TABLE step1 AS SELECT region, k::DOUBLE AS k, t FROM (VALUES ('z', 0.0, 'q')) t(region, k, t);",
+    )
+    .expect("the fixture tables");
+    for (sentence, wanted) in [
+        ("held then sort [k] then summarize [f] as first([t]) by [region]", vec![vec!["e", "b"], vec!["w", "d"]]),
+        (
+            "held then sort [k] then summarize [f] as first([t]), [j] as join_rows([t], \",\") by [region]",
+            vec![vec!["e", "b", "b,a"], vec!["w", "d", "d,c"]],
+        ),
+        ("held then sort [k] then take 1 by [region] then pick [region, t]", vec![vec!["e", "b"], vec!["w", "d"]]),
+        ("held then sort [k] then take 1 by [region] with ties then pick [region, t]", vec![vec!["e", "b"], vec!["w", "d"]]),
+        (
+            "held then sort [k] then widen name [t], value first([k]) by [region] giving [a, b, c, d]",
+            vec![vec!["e", "2.0", "1.0", "missing", "missing"], vec!["w", "missing", "missing", "4.0", "3.0"]],
+        ),
+    ] {
+        let (_, got) = run_on(&conn, sentence, "held");
+        assert_eq!(got, wanted, "{sentence}");
+    }
+
+    let schema = schema_of(&conn, "held");
+    let others = Tables::new([("step1", schema_of(&conn, "step1"))]);
+    let sentence = "held then pick [region, k, t] then sort [k] then add_rows step1";
+    let compiled = compile_tables(sentence, &schema, &others, "sql").unwrap_or_else(|d| panic!("{}", d.render(sentence)));
+    assert!(compiled.text.contains("FROM \"step1\"") && !compiled.text.contains("step1 AS"), "{}", compiled.text);
+    let rows = texts(&conn, &format!("SELECT count(*)::VARCHAR, max(t) FROM ({})", compiled.text));
+    assert_eq!(rows, vec![vec!["5".to_string(), "q".to_string()]], "{}", compiled.text);
+}
+
 /// **A sort whose column is gone orders nothing, and asks the engine for
 /// nothing** (2026-12-06). Its keys were restated in every later window and
 /// closing `ORDER BY`, so these were DuckDB's binder error, "Referenced column
@@ -2387,10 +2498,40 @@ fn printed_pyspark_carries_a_sort_into_values_that_read_the_rows_in_order() {
     for held in [
         format!(".withColumn(\"f\", F.first(F.col(\"revenue\")).over({over}))"),
         format!(".withColumn(\"l\", F.last(F.col(\"revenue\")).over({over}))"),
-        format!(".withColumn(\"j\", F.when(F.count(F.col(\"t\")).over({over}) > 0, F.array_join(F.collect_list(F.col(\"t\")).over({over}), \",\")))"),
-        ".groupBy(\"region\").agg(F.max(\"f\").alias(\"f\"), F.max(\"l\").alias(\"l\"), F.max(\"j\").alias(\"j\"))".to_string(),
+        ".groupBy(\"region\").agg(F.max(\"f\").alias(\"f\"), F.max(\"l\").alias(\"l\"), ".to_string(),
     ] {
         assert!(grouped.contains(&held), "{held}\n  {grouped}");
+    }
+    // **`join_rows` is joined as the group collapses, in the order each row's
+    // place says** (2026-12-06), rather than as a window: a window hands every
+    // row the group's whole joined text, so it grew with the square of the
+    // group, 83 seconds over 160,000 rows. `F.listagg` takes no order, so the
+    // rows are numbered in the sort's order, collected with their places, and
+    // put in order before they are joined.
+    for held in [
+        ".withColumn(\"__place\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"k\").asc_nulls_last())))",
+        "F.when(F.count(F.col(\"t\")) > 0, F.array_join(F.sort_array(F.collect_list(F.struct(\"__place\", F.col(\"t\").alias(\"value\")))).getField(\"value\"), \",\")).alias(\"j\")",
+    ] {
+        assert!(grouped.contains(held), "{held}\n  {grouped}");
+    }
+    assert!(!grouped.contains("F.collect_list(F.col(\"t\")).over("), "{grouped}");
+
+    // Descending with the holes first, a place named like a column the table
+    // has, and `join_rows` inside a larger value with `first` beside it: the
+    // `first` is worked out as a window of its own and read back by name.
+    let inside = printed(
+        "sales then rename [__place] as [product] then sort [k] descending missing first then summarize [j] as join_text(join_rows([t], \",\"), \"!\", first([t])) by [region]",
+    );
+    for held in [
+        ".withColumn(\"__place_1\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"k\").desc_nulls_first())))",
+        &format!(
+            ".withColumn(\"__first\", F.first(F.col(\"t\")).over(Window.partitionBy(\"region\"){}))",
+            frame("F.col(\"k\").desc_nulls_first()")
+        ),
+        "F.sort_array(F.collect_list(F.struct(\"__place_1\", F.col(\"t\").alias(\"value\"))))",
+        "F.max(\"__first\")",
+    ] {
+        assert!(inside.contains(held), "{held}\n  {inside}");
     }
 
     // Descending, with the holes first, and over the whole table. A value
@@ -2415,4 +2556,67 @@ fn printed_pyspark_carries_a_sort_into_values_that_read_the_rows_in_order() {
     // an `add`: `orderBy` of it was Spark's `UNRESOLVED_COLUMN`.
     let gone = printed("sales then sort [k] then summarize [t] as total([revenue]) by [region] then add [s] as [t] / total([t])");
     assert_eq!(gone.matches("F.col(\"k\")").count(), 1, "{gone}");
+}
+
+/// **Every value of one `add` reads the table as it arrives, in every printer**
+/// (2026-12-06). pandas' `assign`, PySpark's chain of `withColumn` and dplyr's
+/// `mutate` each work their values out in turn, so a later value read an
+/// earlier one's answer: `add [region] as lower([region]), [f] as total([t]) by
+/// [region]` grouped pandas' total by the lowered names, and `add [region] as
+/// upper([product]), [product] as [region]` handed `product` the new names in
+/// all three. Where nothing later reads a remade column, the plain form is
+/// printed as before.
+#[test]
+fn every_value_of_one_add_reads_the_table_as_it_arrives_in_every_printer() {
+    let schema = Schema::new([("region", Type::Text), ("product", Type::Text), ("t", Type::Number)]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("legal").text;
+    let swapped = "sales then add [region] as upper([product]), [product] as [region]";
+    assert!(
+        printed(swapped, "pandas").contains(".pipe(lambda d: d.assign(region=d[\"product\"].str.upper(), product=d[\"region\"]))"),
+        "{}",
+        printed(swapped, "pandas")
+    );
+    assert!(
+        printed(swapped, "pyspark").contains(".withColumns({\"region\": F.upper(F.col(\"product\")), \"product\": F.col(\"region\")})"),
+        "{}",
+        printed(swapped, "pyspark")
+    );
+    let dplyr = printed(swapped, "dplyr");
+    assert!(
+        dplyr.contains("mutate(`.region` = toupper(product), product = region) |>\n  mutate(region = `.region`, `.region` = NULL)"),
+        "{dplyr}"
+    );
+    // polars works the values of one `with_columns` out together already.
+    assert!(printed(swapped, "polars").contains(".with_columns(pl.col(\"product\").str.to_uppercase().alias(\"region\"), pl.col(\"region\").alias(\"product\"))"));
+
+    let regrouped = "sales then add [region] as lower([region]), [f] as total([t]) by [region]";
+    let pandas = printed(regrouped, "pandas");
+    assert!(pandas.contains(".pipe(lambda d: d.assign(region=d[\"region\"].str.lower(), f=d.groupby("), "{pandas}");
+    let pyspark = printed(regrouped, "pyspark");
+    assert!(pyspark.contains(".withColumns({\"region\": F.lower(F.col(\"region\")), \"f\": F.sum(F.col(\"t\")).over(Window.partitionBy(\"region\"))})"), "{pyspark}");
+    // dplyr settles `.by`'s groups before the first value, so nothing is held.
+    assert!(!printed(regrouped, "dplyr").contains("`.region`"));
+
+    let plain = "sales then add [region] as lower([region]), [f] as [t] * 2";
+    assert!(printed(plain, "pandas").contains(".assign(region=lambda d: d[\"region\"].str.lower(), f=lambda d: (d[\"t\"] * 2))"), "{}", printed(plain, "pandas"));
+    assert!(printed(plain, "pyspark").contains(".withColumn(\"region\", F.lower(F.col(\"region\")))\n    .withColumn(\"f\","), "{}", printed(plain, "pyspark"));
+}
+
+/// **Printed polars sorts again after a window only by columns still there**
+/// (2026-12-06), as the query does: after `pick` took the sort's column away,
+/// `rank(...) by` was followed by a sort on it, and polars stopped with
+/// `ColumnNotFoundError`.
+#[test]
+fn printed_polars_does_not_sort_by_a_column_that_is_gone() {
+    let schema = Schema::new([("region", Type::Text), ("product", Type::Text), ("k", Type::Number), ("revenue", Type::Number)]);
+    let polars = compile(
+        "sales then sort [k] then pick [region, product, revenue] then add [r] as rank([revenue]) by [region]",
+        &schema,
+        "polars",
+    )
+    .expect("legal")
+    .text;
+    assert_eq!(polars.matches("\"k\"").count(), 1, "{polars}");
+    let kept = compile("sales then sort [k] then add [r] as rank([revenue]) by [region]", &schema, "polars").expect("legal").text;
+    assert_eq!(kept.matches(".sort([\"k\"], nulls_last=True)").count(), 2, "{kept}");
 }

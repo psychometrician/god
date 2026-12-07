@@ -143,3 +143,43 @@ fn a_name_that_needs_quotes_and_holds_one_is_sent_to_the_host() {
         "{said}"
     );
 }
+
+/// **Printed PySpark fences a name holding a dot wherever Spark reads the name
+/// rather than taking it as it stands** (2026-12-06). Spark reads `a.b` there as
+/// a field `b` inside a column `a`, so `F.max("a.b")` and `F.col("a.b")` were
+/// both `UNRESOLVED_COLUMN`. A name with no dot is written exactly as before,
+/// and where Spark takes a name as it stands, `withColumn`, `alias` and `drop`,
+/// it stays bare: fenced there, `drop` dropped nothing.
+#[test]
+fn printed_pyspark_fences_a_dotted_name_where_spark_reads_it() {
+    let schema = Schema::new([
+        ("re.gion", Type::Text),
+        ("a.b", Type::Number),
+        ("k", Type::Number),
+        ("revenue", Type::Number),
+    ]);
+    let printed = |sentence: &str| {
+        compile(sentence, &schema, "pyspark")
+            .unwrap_or_else(|d| panic!("refused:\n{sentence}\n{}", d.message))
+            .text
+    };
+    let grouped = printed("sales then sort [k] then summarize [x.y] as first([revenue]), [c.d] as total([a.b]) by [re.gion]");
+    for held in [
+        ".withColumn(\"x.y\", F.first(F.col(\"revenue\")).over(Window.partitionBy(\"`re.gion`\")",
+        ".groupBy(\"`re.gion`\").agg(F.max(\"`x.y`\").alias(\"x.y\"), F.sum(F.col(\"`a.b`\")).alias(\"c.d\"))",
+        ".orderBy(F.col(\"`re.gion`\").asc_nulls_last())",
+    ] {
+        assert!(grouped.contains(held), "{held}\n  {grouped}");
+    }
+    let taken = printed("sales then drop_missing [a.b] then pick all_but [k] then sort [a.b] then take 1 by [re.gion]");
+    for held in [
+        ".dropna(subset=[\"`a.b`\"])",
+        ".drop(\"k\")",
+        ".orderBy(F.col(\"`a.b`\").asc_nulls_last())",
+        "Window.partitionBy(\"`re.gion`\").orderBy(F.col(\"`a.b`\").asc_nulls_last())",
+    ] {
+        assert!(taken.contains(held), "{held}\n  {taken}");
+    }
+    let plain = printed("sales then sort [k] then summarize [s] as total([revenue]) by [k]");
+    assert!(plain.contains(".groupBy(\"k\").agg(F.sum(F.col(\"revenue\")).alias(\"s\"))") && !plain.contains('`'), "{plain}");
+}

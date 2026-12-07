@@ -44,21 +44,26 @@ use crate::vocabulary;
 
 /// The name the row number is parked under while a grouped `take` uses it.
 ///
-/// A caller cannot collide with it: §11.2 reserves this one name, and it never
-/// survives the step that makes it.
+/// It never survives the step that makes it. **Nothing reserves it, so it is
+/// made fresh against the step's columns** (2026-12-06): on a table with a
+/// column called `__god_row`, the filter read the table's column rather than
+/// the row number, and a grouped `take` kept no rows at all.
 const RANK: &str = "__god_row";
 
-/// The name the count of rows wanting one cell is parked under while `widen`
-/// checks it. Reserved the same way `RANK` is, and it never survives its step.
+/// The name each row's cell is parked under while `widen` checks it and pivots
+/// it. Made fresh the way `RANK` is, and it never survives its step.
 const CELL: &str = "__god_cell";
 
 /// What a `summarize` value that reads the rows in order is parked under,
-/// numbered by the value's place, while the groups are collapsed. Reserved the
-/// same way, and it never survives its step.
+/// numbered by the value's place, while the groups are collapsed. Made fresh
+/// the way `RANK` is: a table's own `__god_in_order0` was read back as the
+/// answer in place of the window's, wrong and without a word.
 const IN_ORDER: &str = "__god_in_order";
 
 /// What each column's distinct values are called while `add_combinations`
-/// crosses them. Numbered, one per crossed column, and reserved the same way.
+/// crosses them. Numbered, one per crossed column. It names a table inside the
+/// step rather than a column, so no column of the table can be mistaken for
+/// it, and the step reads no other table.
 const GRID: &str = "__god_grid";
 
 /// What the rows already in the table are called while `add_combinations` asks
@@ -92,6 +97,44 @@ fn last_sort<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(
         Some(names) if !found.0.iter().all(|k| names.contains(&k.column.text)) => None,
         _ => Some(found),
     }
+}
+
+/// What the steps of the query are called: `step`, numbered, unless a table
+/// the pipeline reads is called that.
+///
+/// **A table called `step1` was read as the query's own first step**
+/// (2026-12-06). Inside a `WITH`, a name the `WITH` defines is the step and not
+/// the table, quoted or not, so `then add_rows step1` anywhere after the first
+/// step added the pipeline's own rows a second time, `join step1` joined the
+/// pipeline to an earlier copy of itself, and `matching(step1, ...)` kept every
+/// row, each without a word. The steps take a name no table the pipeline reads
+/// can be mistaken for: `step_`, `step__` and on. A table named in parts is
+/// read through its catalog and cannot be.
+fn steps_named(plan: &Plan) -> String {
+    let mut tables: Vec<String> = vec![plan.source.clone()];
+    for step in &plan.steps {
+        match step {
+            Step::Join { other, .. } | Step::AddRows { other, .. } => tables.push(other.text.clone()),
+            Step::Keep { condition, .. } => condition.walk(&mut |e| {
+                if let Expr::Matching { other, .. } = e {
+                    tables.push(other.text.clone());
+                }
+            }),
+            _ => {}
+        }
+    }
+    let mut named = "step".to_string();
+    let taken = |prefix: &str| {
+        tables.iter().any(|t| {
+            t.to_lowercase()
+                .strip_prefix(prefix)
+                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        })
+    };
+    while taken(&named) {
+        named.push('_');
+    }
+    named
 }
 
 /// God's own ordering, added wherever an engine promises nothing about row
@@ -213,6 +256,22 @@ pub struct Dialect {
     /// a join of nothing is missing on DuckDB and in the grammar, so its entry
     /// asks `count` first. Both found 2026-10-01 on a live Spark 4.2 session.
     group_concat: &'static str,
+    /// The same join, collapsing a group in the order a `sort` gave its rows.
+    ///
+    /// **The ninth entry, and an ordered aggregate rather than a window**
+    /// (2026-12-06). `join_rows` after a `sort` had been worked out as a window
+    /// carrying the sort's keys and the group collapsed after, so every row
+    /// held its group's whole text: 5.6 seconds over 1,000,000 rows on DuckDB
+    /// and 343 over 4,000,000, where this takes 0.04 and 0.14. DuckDB takes
+    /// the order inside the call, `string_agg(value, separator ORDER BY ...)`;
+    /// Spark 4 takes it after,
+    /// `listagg(value, separator) WITHIN GROUP (ORDER BY ...)`, which skips a
+    /// missing value and joins nothing into a missing one, as DuckDB's does.
+    /// Measured on DuckDB 1.5.5 and pyspark 4.3.0, descending and with the
+    /// holes first included.
+    ///
+    /// `{value}` and `{separator}` as above, and `{order}` the sort's keys.
+    ordered_concat: &'static str,
     /// A count of distinct values over a window, for `unique_count` in an
     /// `add`. Spark refuses a distinct window function outright
     /// (`DISTINCT_WINDOW_FUNCTION_UNSUPPORTED`), and the set of values it can
@@ -236,6 +295,7 @@ const DUCKDB: Dialect = Dialect {
     last_present: "last_value({} IGNORE NULLS)",
     rolling_median: "median({})",
     group_concat: "string_agg({value}, {separator}){over}",
+    ordered_concat: "string_agg({value}, {separator} ORDER BY {order})",
     distinct_over: "count(DISTINCT {value}){over}",
     days_between: "date_diff('day', {start}, {end})",
     days_after: "({date} + CAST(floor({days}) AS INTEGER))",
@@ -307,6 +367,7 @@ const SPARK: Dialect = Dialect {
     last_present: "last_value({}, true)",
     rolling_median: "percentile({}, 0.5)",
     group_concat: "CASE WHEN count({value}){over} > 0 THEN array_join(collect_list({value}){over}, {separator}) END",
+    ordered_concat: "listagg({value}, {separator}) WITHIN GROUP (ORDER BY {order})",
     distinct_over: "size(collect_set({value}){over})",
     days_between: "datediff({end}, {start})",
     days_after: "date_add({date}, CAST(floor({days}) AS INT))",
@@ -356,19 +417,20 @@ impl Backend for SparkSql {
 
 impl Dialect {
     fn render(&self, plan: &Plan, entering: &[Schema]) -> String {
+        let step = steps_named(plan);
         let mut parts = Vec::new();
         parts.push(format!(
-            "step0 AS (SELECT * FROM {})",
+            "{step}0 AS (SELECT * FROM {})",
             self.table(&plan.source)
         ));
 
-        for (i, step) in plan.steps.iter().enumerate() {
-            let from = format!("step{i}");
+        for (i, step_) in plan.steps.iter().enumerate() {
+            let from = format!("{step}{i}");
             super::entering(entering.get(i));
             // Set where a step takes every step before it inside itself, so
             // they are not written twice.
             let mut nested = false;
-            let body = match step {
+            let body = match step_ {
                 Step::Keep { condition, .. } => {
                     format!(
                         "SELECT * FROM {from} WHERE {}",
@@ -402,6 +464,7 @@ impl Dialect {
                                 order: sorted.map(|(keys, _)| keys),
                                 missing_first: sorted.is_some_and(|(_, m)| m),
                                 windowed: true,
+                                collapse: None,
                             };
                             // A window writes its own `OVER`, because it needs an
                             // `ORDER BY` inside it that the group alone cannot
@@ -508,36 +571,58 @@ impl Dialect {
                     // A window takes the sort's keys inside it, as `add ... by`
                     // always has, so each row holds its group's answer; every
                     // row of a group holds the same one, so `max` hands it on.
+                    //
+                    // **A value holding `join_rows` collapses in order
+                    // instead** (2026-12-06), because a window handed every row
+                    // its group's whole text: `join_rows` is the dialect's
+                    // ordered aggregate, and only the `first` and `last` beside
+                    // it are windows, parked one by one.
                     let sorted = last_sort(plan, entering, i);
-                    let in_order: Vec<bool> = values
-                        .iter()
-                        .map(|v| sorted.is_some() && super::reads_order(&v.value))
-                        .collect();
-                    let parked = |k: usize| self.name(&format!("{IN_ORDER}{k}"));
-                    let source = match sorted {
-                        Some((keys, missing_first)) if in_order.contains(&true) => {
-                            let over = Over {
-                                partition: by,
-                                order: Some(keys),
-                                missing_first,
-                                windowed: true,
-                            };
-                            let worked: Vec<String> = values
-                                .iter()
-                                .enumerate()
-                                .filter(|(k, _)| in_order[*k])
-                                .map(|(k, v)| format!("{} AS {}", self.expr_over(&v.value, over), parked(k)))
-                                .collect();
-                            format!("(SELECT *, {} FROM {from})", worked.join(", "))
+                    let mut taken: Vec<String> = entering.get(i).map(|s| s.names()).unwrap_or_default();
+                    let mut windows: Vec<String> = Vec::new();
+                    let mut whole: Vec<Option<String>> = vec![None; values.len()];
+                    let mut parked: Vec<(*const Expr, String)> = Vec::new();
+                    if let Some((keys, missing_first)) = sorted {
+                        let over = Over {
+                            partition: by,
+                            order: Some(keys),
+                            missing_first,
+                            windowed: true,
+                            collapse: None,
+                        };
+                        for (k, v) in values.iter().enumerate() {
+                            if super::joins_rows(&v.value) {
+                                parked.extend(park_in_order(
+                                    &v.value,
+                                    k,
+                                    &mut taken,
+                                    |e| self.expr_over(e, over),
+                                    &mut windows,
+                                    |n| self.name(n),
+                                ));
+                            } else if super::reads_order(&v.value) {
+                                let held = super::fresh(&format!("{IN_ORDER}{k}"), &taken);
+                                taken.push(held.clone());
+                                windows.push(format!("{} AS {}", self.expr_over(&v.value, over), self.name(&held)));
+                                whole[k] = Some(held);
+                            }
                         }
-                        _ => from.clone(),
+                    }
+                    let in_order = sorted.map(|(keys, missing_first)| InOrder { keys, missing_first, parked });
+                    let source = if windows.is_empty() {
+                        from.clone()
+                    } else {
+                        format!("(SELECT *, {} FROM {from})", windows.join(", "))
                     };
                     let mut selected: Vec<String> = by.iter().map(|n| self.name(&n.text)).collect();
                     selected.extend(values.iter().enumerate().map(|(k, v)| {
-                        let value = if in_order[k] {
-                            format!("max({})", parked(k))
-                        } else {
-                            self.expr(&v.value)
+                        let value = match (&whole[k], &in_order) {
+                            (Some(held), _) => format!("max({})", self.name(held)),
+                            (None, Some(in_order)) if super::joins_rows(&v.value) => self.expr_over(
+                                &v.value,
+                                Over { collapse: Some(in_order), ..Over::default() },
+                            ),
+                            _ => self.expr(&v.value),
                         };
                         format!("{value} AS {}", self.name(&v.name.text))
                     }));
@@ -936,28 +1021,53 @@ impl Dialect {
                     // 200,000 rows three runs of one sentence gave three tables.
                     // Every row of a cell then holds the cell's answer, and the
                     // pivot hands it on with `max`, as it does a lone value.
+                    //
+                    // **A value holding `join_rows` collapses each cell in order
+                    // instead** (2026-12-06), as `summarize` does and for its
+                    // reason: worked out per row, every row held its cell's whole
+                    // text. Its `first` and `last` are parked as windows, each
+                    // cell is grouped to one row with `join_rows` ordered inside
+                    // it, and the pivot hands that row on.
                     let sorted = last_sort(plan, entering, i).filter(|_| super::reads_order(value));
-                    let worked = match sorted {
-                        Some((keys, missing_first)) => {
-                            let cell_names: Vec<Name> = by
-                                .iter()
-                                .cloned()
-                                .chain(pattern.named_parts().iter().map(|c| Name {
-                                    text: c.to_string(),
-                                    span: Span::new(0, 0),
-                                }))
-                                .collect();
+                    let joins = sorted.is_some() && super::joins_rows(value);
+                    let in_order = sorted.is_some() && !joins;
+                    let cell_names: Vec<Name> = by
+                        .iter()
+                        .cloned()
+                        .chain(pattern.named_parts().iter().map(|c| Name {
+                            text: c.to_string(),
+                            span: Span::new(0, 0),
+                        }))
+                        .collect();
+                    let mut taken: Vec<String> = entering.get(i).map(|s| s.names()).unwrap_or_default();
+                    let parked_cell = super::fresh(CELL, &taken);
+                    taken.push(parked_cell.clone());
+                    let mut windows: Vec<String> = Vec::new();
+                    let collapse = sorted.filter(|_| joins).map(|(keys, missing_first)| {
+                        let over = Over {
+                            partition: &cell_names,
+                            order: Some(keys),
+                            missing_first,
+                            windowed: true,
+                            collapse: None,
+                        };
+                        let parked = park_in_order(value, 0, &mut taken, |e| self.expr_over(e, over), &mut windows, |n| self.name(n));
+                        InOrder { keys, missing_first, parked }
+                    });
+                    let worked = match (sorted, &collapse) {
+                        (Some(_), Some(collapse)) => self.expr_over(value, Over { collapse: Some(collapse), ..Over::default() }),
+                        (Some((keys, missing_first)), None) => {
                             let over = Over {
                                 partition: &cell_names,
                                 order: Some(keys),
                                 missing_first,
                                 windowed: true,
+                                collapse: None,
                             };
                             self.expr_over(value, over)
                         }
-                        None => self.expr(&inner),
+                        (None, _) => self.expr(&inner),
                     };
-                    let in_order = sorted.is_some();
                     let held = if guards.is_empty() {
                         worked
                     } else {
@@ -971,23 +1081,28 @@ impl Dialect {
                     // DuckDB asked for a `GROUP BY` nobody wrote. Grouped by
                     // the rows and the names, each cell is one row, and the
                     // guards still read the names, which are what it groups by.
-                    let computed = !in_order && value.aggregates() && aggregate_argument(value).is_none();
+                    let computed = joins || (!in_order && value.aggregates() && aggregate_argument(value).is_none());
                     let rows_of = |source: &str| -> String {
+                        let source = if windows.is_empty() {
+                            source.to_string()
+                        } else {
+                            format!("(SELECT *, {} FROM {source})", windows.join(", "))
+                        };
                         if computed {
                             format!(
                                 "(SELECT {}, {held} AS {} FROM {source} GROUP BY {})",
                                 cell.join(", "),
-                                self.name(CELL),
+                                self.name(&parked_cell),
                                 cell.join(", ")
                             )
                         } else {
-                            format!("(SELECT *, {held} AS {} FROM {source})", self.name(CELL))
+                            format!("(SELECT *, {held} AS {} FROM {source})", self.name(&parked_cell))
                         }
                     };
                     let counted = rows_of(&from);
 
                     let guarded = Expr::Column(Name {
-                        text: CELL.into(),
+                        text: parked_cell.clone(),
                         span: Span::new(0, 0),
                     });
                     let aggregate = match value {
@@ -1234,6 +1349,7 @@ impl Dialect {
                     )
                 }
                 Step::Take { count, by, last, ties, .. } => {
+                    let rank = super::fresh(RANK, &entering[i].names());
                     // The order the caller asked for, and the same order walked
                     // backwards. `take_last` is `take` over the second one, with
                     // the first restored afterwards so the answer still reads
@@ -1265,15 +1381,21 @@ impl Dialect {
                     // which of two rows tied at a group's cut is kept is still
                     // the engine's, as it is for `take` without `by`, and
                     // `with ties` is the word that keeps both.
+                    //
+                    // **Each column is asked about once** (2026-12-06): the
+                    // list was searched for every column, so the query took
+                    // the square of the table's width to write, 2.9 seconds
+                    // for a grouped `take` over 60,000 columns.
                     let restored = |sorted: &[SortKey], absent: bool| {
+                        let keyed: std::collections::HashSet<&str> =
+                            sorted.iter().map(|k| k.column.text.as_str()).collect();
+                        let mut seen: std::collections::HashSet<&str> =
+                            by.iter().map(|n| n.text.as_str()).collect();
                         let mut names: Vec<String> =
                             by.iter().map(|n| self.name(&n.text)).collect();
                         for (column, _) in &entering[i].columns {
-                            let quoted = self.name(column);
-                            if !names.contains(&quoted)
-                                && !sorted.iter().any(|k| &k.column.text == column)
-                            {
-                                names.push(quoted);
+                            if !keyed.contains(column.as_str()) && seen.insert(column.as_str()) {
+                                names.push(self.name(column));
                             }
                         }
                         let keys = written(sorted, absent, false);
@@ -1307,7 +1429,7 @@ impl Dialect {
                         format!(
                             "SELECT * {} ({rank}) FROM (SELECT *, RANK() OVER ({partition}ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
                             self.exclude,
-                            rank = self.name(RANK)
+                            rank = self.name(&rank)
                         )
                     } else if by.is_empty() {
                         if *last {
@@ -1356,7 +1478,7 @@ impl Dialect {
                                 "SELECT * {} ({rank}) FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
                                 self.exclude,
                                 groups.join(", "),
-                                rank = self.name(RANK)
+                                rank = self.name(&rank)
                             )
                     }
                 }
@@ -1364,12 +1486,12 @@ impl Dialect {
             if nested {
                 parts.clear();
             }
-            parts.push(format!("step{} AS ({body})", i + 1));
+            parts.push(format!("{step}{} AS ({body})", i + 1));
         }
         super::entering(None);
 
         format!(
-            "WITH {}\nSELECT * FROM step{}",
+            "WITH {}\nSELECT * FROM {step}{}",
             parts.join(",\n     "),
             plan.steps.len()
         )
@@ -1749,6 +1871,23 @@ impl Dialect {
             } => {
                 if !vocabulary::is_aggregate(fname) {
                     return self.call_over(fname, args, over);
+                }
+                if let Some(in_order) = over.collapse {
+                    if let Some((_, held)) = in_order.parked.iter().find(|(at, _)| std::ptr::eq(*at, e)) {
+                        return format!("max({})", self.name(held));
+                    }
+                    if fname == "join_rows" {
+                        let order: Vec<String> = in_order
+                            .keys
+                            .iter()
+                            .map(|k| window_key(&self.name(&k.column.text), k.descending, in_order.missing_first))
+                            .collect();
+                        let arg = |i: usize| args.get(i).map(|a| self.expr(a)).unwrap_or_default();
+                        return fill(
+                            self.ordered_concat,
+                            &[("value", &arg(0)), ("separator", &arg(1)), ("order", &order.join(", "))],
+                        );
+                    }
                 }
                 let written = self.call(fname, args);
                 if !over.windowed {
@@ -2140,6 +2279,27 @@ struct Over<'a> {
     /// table, and SQL still has to be told, or the bare aggregate beside plain
     /// columns is a `GROUP BY` nobody wrote.
     windowed: bool,
+    /// Where groups collapse in the order a `sort` gave the rows: what
+    /// `join_rows` is ordered by, and which `first` and `last` were worked out
+    /// already as windows.
+    collapse: Option<&'a InOrder<'a>>,
+}
+
+/// **How a value holding `join_rows` collapses a group in order** (2026-12-06):
+/// `join_rows` as the dialect's ordered aggregate, and each `first` and `last`
+/// in it worked out first as a window carrying the sort's keys, which hands
+/// every row one value, and read back with `max`.
+///
+/// The whole value used to be one window, collapsed with `max`, which is
+/// right and is still how a value with no `join_rows` is written; but a window
+/// hands every row the group's whole text, so the work grew with the square of
+/// the group. Collapsing in order is the same answer in one pass.
+struct InOrder<'a> {
+    keys: &'a [SortKey],
+    missing_first: bool,
+    /// Each `first` and `last` already worked out, by where it stands in the
+    /// plan, and the column it was parked under.
+    parked: Vec<(*const Expr, String)>,
 }
 
 /// What an aggregate in `widen`'s `value` is working on.
@@ -2159,6 +2319,53 @@ fn aggregate_argument(value: &Expr) -> Option<Expr> {
         }
         _ => None,
     }
+}
+
+/// A dialect's spelling with its holes filled in one pass, so a separator that
+/// itself reads `{order}` is written as it stands rather than filled again.
+fn fill(template: &str, holes: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find('{') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        match holes.iter().find(|(hole, _)| tail.starts_with(&format!("{{{hole}}}"))) {
+            Some((hole, value)) => {
+                out.push_str(value);
+                rest = &tail[hole.len() + 2..];
+            }
+            None => {
+                out.push('{');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The `first` and `last` calls inside a value, each worked out as a window in
+/// the sort's order and parked under a name no column has, for a value that
+/// collapses in order. `windows` gets the projections; the answer is what an
+/// `InOrder` reads them back by.
+fn park_in_order(
+    value: &Expr,
+    numbered: usize,
+    taken: &mut Vec<String>,
+    mut window: impl FnMut(&Expr) -> String,
+    windows: &mut Vec<String>,
+    name: impl Fn(&str) -> String,
+) -> Vec<(*const Expr, String)> {
+    let mut parked = Vec::new();
+    value.walk(&mut |e| {
+        if matches!(e, Expr::Call { name: f, .. } if f == "first" || f == "last") {
+            let held = super::fresh(&format!("{IN_ORDER}{numbered}_{}", parked.len()), taken);
+            taken.push(held.clone());
+            windows.push(format!("{} AS {}", window(e), name(&held)));
+            parked.push((e as *const Expr, held));
+        }
+    });
+    parked
 }
 
 /// A number written so it reads back as the same number.

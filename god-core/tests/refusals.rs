@@ -1379,9 +1379,15 @@ fn the_reading_items_are_told_what_they_mean() {
     ] {
         let m = refusal(sentence);
         assert!(m.contains("nothing has said what order the rows are in") && m.contains("`then sort [ordered_on] then "), "{sentence}\n  {m}");
-        let sorted = sentence.replacen("sales then ", "sales then sort [ordered_on] then ", 1);
+        // The example, followed in place of the step. A `widen` that said no
+        // `by` is shown its `by` without the column it is told to sort by,
+        // which would otherwise make its cells (2026-12-06).
+        let example = m.rsplit_once("Sort before it: `").map(|(_, e)| e.trim_end_matches('`')).expect("an example");
+        let sorted = format!("sales {example}");
         assert!(compile(&sorted, &sales(), "sql").is_ok(), "{sorted}");
     }
+    assert!(refusal("sales then widen name [region], value first([revenue])")
+        .ends_with("`then sort [ordered_on] then widen name [region], value first([revenue]) by [product, cost]`"));
     // Ungrouped, they read the rows the pipeline reached, as `take` does; a
     // join still unsettles that.
     assert!(compile("sales then summarize [f] as first([product])", &sales(), "sql").is_ok());
@@ -1541,4 +1547,177 @@ fn the_review_edges_are_told_what_they_are() {
     // as both bindings do.
     let printed = compile("sales then add [k] as when([product] starts \"W\", round_below([revenue] / 7), otherwise 0)", &sales(), "god").unwrap().text;
     assert!(printed.contains("when([product] starts \"W\", round_below([revenue] / 7), otherwise 0)"), "{printed}");
+}
+
+/// Paste `example` where the refusal of `sentence` puts its caret, compile
+/// the result, and hand back the message. The example must be the message's
+/// own, written at its end.
+fn pasted_at_caret(sentence: &str, example: &str) -> String {
+    let Err(d) = compile(sentence, &sales(), "sql") else { panic!("{sentence} answered") };
+    assert!(d.message.ends_with(&format!("`{example}`")), "{sentence}\n  {}", d.message);
+    let at = d.span.expect("a caret");
+    let mended = format!("{}{example}{}", &sentence[..at.start], &sentence[at.start + at.len..]);
+    assert!(compile(&mended, &sales(), "sql").is_ok(), "pasted where the caret points, it was refused: {mended}");
+    d.message
+}
+
+/// A second review of the order the checker tracks (2026-12-06): sentences
+/// accepted whose answer hung on an order nobody had set, each now refused.
+#[test]
+fn an_order_nobody_set_is_refused_wherever_it_hides() {
+    for pipeline in [
+        // A `widen` that says no `by` makes a cell of every other column, the
+        // sort's own among them, so the sort orders nothing inside one.
+        "sales then sort [ordered_on] then widen name [product], value first([revenue])",
+        // The values an `add where` or a `summarize where` makes are read by
+        // every rule about order, as values written out are.
+        "sales then sort [region] then summarize where name starts \"rev\" as first(value) by [region]",
+        "sales then add where name starts \"rev\" as running_total(value) by [region]",
+        "sales then add where name starts \"rev\" as previous(value)",
+        "sales then add where name starts \"rev\" as rolling(average(value), 3)",
+        // A step that writes over the sort's column loses its order.
+        "sales then sort [revenue] descending then add [revenue] as [revenue] * -1 then take 1 by [region]",
+        "sales then sort [revenue] then fill_missing [revenue] as 0 then summarize [f] as first([product]) by [region]",
+        "sales then sort [revenue] then add where name starts \"rev\" as value * 2 then take 1 by [region]",
+        // `add_combinations` puts its new rows among the old in an order of its own.
+        "sales then sort [ordered_on] then add_combinations [region, product] then take 1 by [region]",
+        // An order asked for and lost is refused wherever the rows are read
+        // in it, grouped or not.
+        "sales then sort [cost] then pick [region, revenue] then summarize [f] as first([revenue])",
+        "sales then sort [cost] then pick [region, revenue] then summarize [l] as last([revenue])",
+        "sales then sort [cost] then pick [region, product] then summarize [j] as join_rows([product], \",\") by [region]",
+        "sales then sort [cost] then pick [region, product] then summarize [j] as join_rows([product], \",\")",
+        "sales then sort [cost] then pick [region, product, ordered_on] then widen name [region], value join_rows([product], \",\") by [ordered_on] giving [East, West]",
+        "sales then sort [cost] then add [cost] as 0 then add [f] as first([revenue])",
+    ] {
+        assert!(compile(pipeline, &sales(), "sql").is_err(), "accepted: {pipeline}");
+    }
+    // Each says which step lost the order.
+    assert!(refusal("sales then sort [revenue] descending then add [revenue] as [revenue] * -1 then take 1 by [region]")
+        .ends_with("the `add` after it wrote new values into that column, so its order no longer holds: give the new values a name of their own, or sort after the `add`"));
+    assert!(refusal("sales then sort [revenue] then fill_missing [revenue] as 0 then summarize [f] as first([product]) by [region]")
+        .ends_with("the `fill_missing` after it wrote into that column, so its order no longer holds: sort after the `fill_missing`"));
+    assert!(refusal("sales then sort [ordered_on] then add_combinations [region, product] then take 1 by [region]")
+        .ends_with("so that order no longer holds: sort after the `add_combinations`"));
+    let m = refusal("sales then sort [cost] then pick [region, revenue] then summarize [f] as first([revenue])");
+    assert!(m.starts_with("`first` reads the rows in the order they are in") && m.ends_with("keep `[cost]` in the `pick`, or sort after it"), "{m}");
+    assert!(refusal("sales then sort [cost] then pick [region, product] then summarize [j] as join_rows([product], \",\") by [region]")
+        .starts_with("`join_rows` joins the values in the order the rows are in"));
+    // The `add where` is handed back as it was written.
+    assert!(refusal("sales then add where name starts \"rev\" as running_total(value) by [region]")
+        .ends_with("`then sort [ordered_on] then add where name starts \"rev\" as running_total(value) by [region]`"));
+
+    // Still accepted: with no sort anywhere, an ungrouped `first` reads the
+    // first row the pipeline reached, and `join_rows` the rows as they came;
+    // a value that is the same in every row needs no order; a sort that
+    // still holds is an order; and a group of one row has a first row.
+    for pipeline in [
+        "sales then summarize [f] as first([revenue])",
+        "sales then summarize [j] as join_rows([product], \",\") by [region]",
+        "sales then sort [cost] then pick [region, revenue] then summarize [f] as first(2)",
+        "sales then sort [cost] then pick [region, revenue, cost] then summarize [f] as first([revenue])",
+        "sales then sort [cost] then add [c] as [cost] * 2 then take 1 by [region]",
+        "sales then sort [ordered_on] then widen name [product], value first([revenue]) by [region, cost]",
+        "sales then summarize [t] as total([revenue]) by [region] then sort [region] then add [f] as first([t]) by [region]",
+        "sales then summarize [t] as total([revenue]) by [region, product] then sort [region] then widen name [product], value first([t]) by [region] giving [Widget, Gadget]",
+        "sales then summarize [t] as total([revenue]) by [region] then sort [region] then take 1 by [region]",
+    ] {
+        assert!(compile(pipeline, &sales(), "sql").is_ok(), "refused: {pipeline}");
+    }
+}
+
+/// The messages that review found, each pasted where its caret points
+/// (2026-12-06).
+#[test]
+fn the_second_review_of_order_is_told_where_to_mend_it() {
+    // A sort by the group's own column is mended where it stands, keeping
+    // its directions and its `missing first`, and `take_last` is named.
+    let m = pasted_at_caret("sales then sort [region] then take 1 by [region]", "sort [region], [ordered_on]");
+    assert!(m.starts_with("`take ... by` reads each group's rows in their order, and this `sort`, before it, orders the rows by `[region]`, which is the same in every row of a group"), "{m}");
+    let m = pasted_at_caret(
+        "sales then sort [region] descending missing first then take_last 1 by [region]",
+        "sort [region] descending, [ordered_on] missing first",
+    );
+    assert!(m.starts_with("`take_last ... by` reads each group's rows"), "{m}");
+    pasted_at_caret("sales then sort [region] then summarize [f] as first([product]) by [region]", "sort [region], [ordered_on]");
+    pasted_at_caret("sales then sort [region] then add [n] as row_number() by [region]", "sort [region], [ordered_on]");
+    pasted_at_caret("sales then sort [region] then summarize where name starts \"rev\" as first(value) by [region]", "sort [region], [ordered_on]");
+    // A sort column that is itself a group column is not offered.
+    assert!(refusal("sales then sort [ordered_on] then take 1 by [ordered_on]")
+        .ends_with("by the column that holds the order: `sort [ordered_on], [when]`"));
+    assert!(refusal("sales then take 1 by [ordered_on]").contains("`then sort [when] descending then take 1 by [ordered_on]`"));
+    // A `widen` that said no `by` is shown the `by` without the order.
+    let m = pasted_at_caret(
+        "sales then sort [ordered_on] then widen name [product], value first([revenue])",
+        "widen name [product], value first([revenue]) by [region, cost]",
+    );
+    assert!(m.starts_with("`widen` was not told `by`, so each cell takes the rows that agree on every other column, `[ordered_on]` among them"), "{m}");
+    // Grouped and with nothing sorted, `take_last` is named as itself.
+    assert_eq!(
+        refusal("sales then take_last 1 by [region]"),
+        "`take_last ... by` gives the last rows of each group, and nothing has said what order the rows are in, so there is no last. Sort before it: `then sort [ordered_on] then take_last 1 by [region]`"
+    );
+
+    // A misspelled column is told before a sort by the group's column.
+    assert!(refusal("sales then sort [region] then summarize [f] as first([revnue]) by [region]").starts_with("there is no column called `revnue`"));
+    assert!(refusal("sales then sort [region] then take 1 by [regoin]").starts_with("there is no column called `regoin`"));
+
+    // `all_but` is under the caret, and `descending` after its columns is read.
+    pasted_at_caret("sales then drop_missing all_but then take 1", "drop_missing");
+    let Err(d) = compile("sales then sort all_but then take 1", &sales(), "sql") else { panic!("answered") };
+    assert_eq!(d.span.map(|s| (s.start, s.len)), Some((11, 12)), "under `sort all_but`");
+    pasted_at_caret(
+        "sales then sort all_but [cost] descending",
+        "sort [region] descending, [product] descending, [revenue] descending, [ordered_on] descending",
+    );
+    pasted_at_caret("sales then sort all_but [cost, region] missing first", "sort [product], [revenue], [ordered_on] missing first");
+
+    // A minus or a `desc` with `descending` after it, several columns behind
+    // one minus, and a `desc` holding something that is not a column.
+    for (sentence, example) in [
+        ("sales then sort -[revenue] descending", "sort [revenue] descending"),
+        ("sales then sort desc([revenue]) descending", "sort [revenue] descending"),
+        ("sales then sort -[revenue, cost]", "sort [revenue] descending, [cost] descending"),
+        ("sales then sort desc([revenue], missing)", "sort [revenue] descending"),
+    ] {
+        let m = refusal(sentence);
+        assert!(m.ends_with(&format!("in full: `{example}`")), "{sentence}\n{m}");
+        assert!(compile(&format!("sales then {example}"), &sales(), "sql").is_ok(), "{example}");
+    }
+
+    // `value` in a `summarize where` is told in its own words, under itself.
+    let m = pasted_at_caret("sales then summarize where name starts \"rev\" as value by [region]", "row_count()");
+    assert!(m.contains("Wrap it: `total(value)`, `average(value)`, `largest(value)`"), "{m}");
+    let sentence = "sales then summarize where name starts \"rev\" as value by [region]";
+    let at = compile(sentence, &sales(), "sql").err().and_then(|d| d.span).expect("a caret");
+    assert_eq!(&sentence[at.start..at.start + at.len], "value");
+    assert!(compile("sales then summarize where name starts \"rev\" as total(value) by [region]", &sales(), "sql").is_ok());
+    pasted_at_caret("sales then summarize where name starts \"rev\" as total(value) + value by [region]", "largest(value)");
+
+    // `widen`'s number refusal is under the step its example replaces, and a
+    // date is refused the same way, in words where no example can be known.
+    pasted_at_caret(
+        "sales then widen name [revenue], value [cost] by [region] giving [r10, r20]",
+        "widen name \"r{revenue}\", value [cost] by [region] giving [r10, r20]",
+    );
+    pasted_at_caret(
+        "sales then widen name [ordered_on], value [revenue] by [region] giving [d2024-01-03, d2024-01-04]",
+        "widen name \"d{ordered_on}\", value [revenue] by [region] giving [d2024-01-03, d2024-01-04]",
+    );
+    assert_eq!(
+        refusal("sales then widen name [ordered_on], value [revenue] by [region] giving [d2024]"),
+        "`[ordered_on]` holds dates, so the columns it names are dates too, each written as its year, month and day with a dash between, and `d2024` is not one. Text around the date is written in the name"
+    );
+    assert!(compile("sales then widen name [ordered_on], value [revenue] by [region] giving [2024-01-03, 2024-01-04]", &sales(), "sql").is_ok());
+
+    // Every value named like a `by` column is renamed, each to a name new to
+    // the whole step.
+    pasted_at_caret(
+        "sales then summarize [product] as total([revenue]), [region] as total([cost]) by [region, product]",
+        "summarize [total_revenue] as total([revenue]), [total_cost] as total([cost]) by [region, product]",
+    );
+    pasted_at_caret(
+        "sales then summarize [region] as total([revenue]), [Total_Revenue] as total([cost]) by [region]",
+        "summarize [total_revenue_2] as total([revenue]), [Total_Revenue] as total([cost]) by [region]",
+    );
 }

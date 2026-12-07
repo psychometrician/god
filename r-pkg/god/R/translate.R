@@ -58,6 +58,14 @@ god_expr <- function(e) {
   }
 
   if (is.character(e)) {
+    # **`NA_character_` is the absent value, not the text "NA"** (2026-12-06).
+    # It is how dplyr is told a text column's hole (`if_else(..., NA_character_)`),
+    # and `sprintf` writes it as the two letters, so a `when` filled rows with
+    # "NA", a set kept the row reading "NA" and dropped the hole, and nothing
+    # said so. Every other typed `NA` was `missing` already.
+    if (length(e) == 1L && is.na(e)) {
+      return("missing")
+    }
     return(god_text(e))
   }
 
@@ -364,6 +372,12 @@ god_call_expr <- function(e) {
   # Anything else is a function in the grammar's own vocabulary. Whether it is
   # one is the grammar's question, not this file's: guessing here would mean a
   # list of function names maintained in three places that could drift apart.
+  # A trailing comma is an empty place, written as an empty column until
+  # 2026-12-06: `round_to(revenue, 1, )` was `round_to([revenue], 1, [])`, and
+  # the engine told the reader of a bracket they never wrote. Only a call by
+  # name: `priced[priced$region == "West", ]` is R's own subscript, and the
+  # engine's word on it is that it means nothing in the grammar.
+  if (grepl("^[[:alpha:]._][[:alnum:]._]*$", op)) god_no_empty_place(args, op)
   args <- god_match_arguments(op, args)
   sprintf("%s(%s)", op, paste(vapply(args, god_argument, character(1)), collapse = ", "))
 }

@@ -728,9 +728,19 @@ def _refuse_index(name: str | None, frame) -> None:
     # that pandas refuses for a column that is there already. What is left
     # is read as an index always was: nothing, or one level with no name,
     # which is the row positions, is passed over.
+    #
+    # **A level is a column only where it holds the column's values**
+    # (2026-12-06), not wherever the names agree: an index named `region`
+    # beside a `region` column of other values was passed over, and its
+    # values lost without a word. And a level with no name beside others is
+    # the row positions only where it holds them, whole numbers, each once,
+    # none below nought: one of text, made by `MultiIndex.from_arrays`, was
+    # lost the same way.
     names = list(index.names)
-    rest = [k for k, n in enumerate(names) if n is None or n not in frame.columns]
-    if not rest or (len(rest) == 1 and names[rest[0]] is None):
+    rest = [k for k in range(index.nlevels) if not _level_is_column(frame, index, k)]
+    if not rest:
+        return
+    if len(rest) == 1 and names[rest[0]] is None and _positions(index.get_level_values(rest[0])):
         return
     held = [f"`{names[k]}`" for k in rest if names[k] is not None]
     unnamed = sum(names[k] is None for k in rest)
@@ -740,14 +750,33 @@ def _refuse_index(name: str | None, frame) -> None:
     lost = "it" if len(rest) == 1 else "they"
     table = f"the table `{name}`" if name else "this table"
     held_as = _held_as(frame)
+    # A level whose name a column has already is made a column under a name
+    # of its own, since pandas refuses to make a second `region`.
+    # pandas reads `names=` by each level's place in the whole index, so the
+    # levels kept as they are keep their own names in it.
+    free, clashed = _names_free(frame, index, rest)
+    renamed = ""
+    if free:
+        every = list(names)
+        for k, n in zip(rest, free):
+            every[k] = n
+        spelled = [_level_spelled(n, None) for n in every]
+        renamed = f"names={spelled[0] if len(spelled) == 1 else '[' + ', '.join(spelled) + ']'}"
     if len(rest) == index.nlevels:
-        call, made = "reset_index()", "the index " + ("a column" if len(rest) == 1 else "columns")
+        call, made = f"reset_index({renamed})", "the index " + ("a column" if len(rest) == 1 else "columns")
     else:
         # Only the levels that are not columns already, which is all pandas
         # will make columns of: each by its name, or by its place.
-        levels = [_level_spelled(names[k], k) for k in rest]
-        call = f"reset_index({levels[0] if len(levels) == 1 else '[' + ', '.join(levels) + ']'})"
+        levels = [_level_spelled(names[k], k, names) for k in rest]
+        call = f"reset_index({levels[0] if len(levels) == 1 else '[' + ', '.join(levels) + ']'}"
+        call += f", {renamed})" if renamed else ")"
         made = "that level a column" if len(rest) == 1 else "those levels columns"
+    if clashed:
+        clash = [f"`{n}`" for n in clashed]
+        made += (
+            f", named apart from the column {clash[0]} the table has already" if len(clash) == 1
+            else f", named apart from the columns {', '.join(clash[:-1])} and {clash[-1]} the table has already"
+        )
     fix = f"`{held_as}.{call}` makes " if held_as else f"pandas' `{call}` on the table makes "
     raise GodError(
         f"{table} has {listed} in its index, and god reads only a table's columns, so {lost} "
@@ -755,10 +784,72 @@ def _refuse_index(name: str | None, frame) -> None:
     )
 
 
-def _level_spelled(name, place: int) -> str:
-    """An index level as `reset_index` is handed it: its name, or its place
-    where it has none."""
+def _level_is_column(frame, index, k: int) -> bool:
+    """Whether level `k` of the index is a column of the table too: named as
+    one, and holding that column's values, row for row."""
+    import pandas
+
+    name = index.names[k]
     if name is None:
+        return False
+    try:
+        level = index.get_level_values(k)
+        places = [j for j, column in enumerate(frame.columns) if column == name]
+        for j in places:
+            column = pandas.Index(frame.iloc[:, j])
+            # Values alike held two ways, as text pandas 2 keeps as objects
+            # in one and as its own text in the other, are alike too.
+            if level.equals(column) or level.astype(object).equals(column.astype(object)):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _positions(level) -> bool:
+    """Whether an index level holds row positions: whole numbers, each once,
+    none missing and none below nought."""
+    try:
+        return (
+            level.dtype.kind in "iu"
+            and not level.hasnans
+            and level.is_unique
+            and (len(level) == 0 or level.min() >= 0)
+        )
+    except Exception:
+        return False
+
+
+def _names_free(frame, index, rest):
+    """The names the levels `rest` would take as columns, where one of them
+    is taken already: each level's own, or pandas' `level_0`, with a name
+    that is free in place of each that is taken. Answered with the names a
+    column has already, and two empty lists where none is taken, and
+    `reset_index` needs no names."""
+    wanted = [
+        index.names[k] if index.names[k] is not None else ("index" if index.nlevels == 1 else f"level_{k}")
+        for k in rest
+    ]
+    clashed = list(dict.fromkeys(n for n in wanted if n in frame.columns))
+    if not clashed and len(set(wanted)) == len(wanted):
+        return [], []
+    columns = {c for c in frame.columns if isinstance(c, str)}
+    free = []
+    for n in wanted:
+        if n in frame.columns or n in free:
+            fresh, more = f"{n}_index", 2
+            while fresh in columns or fresh in free:
+                fresh, more = f"{n}_index{more}", more + 1
+            n = fresh
+        free.append(n)
+    return free, clashed
+
+
+def _level_spelled(name, place, names=()) -> str:
+    """An index level as `reset_index` is handed it: its name, or its place
+    where it has none or shares it with another level, since pandas refuses
+    a name two levels have."""
+    if place is not None and (name is None or list(names).count(name) > 1):
         return str(place)
     if isinstance(name, str) and '"' not in name:
         return f'"{name}"'

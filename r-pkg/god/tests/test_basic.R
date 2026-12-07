@@ -296,6 +296,32 @@ local({
         TRUE)
 })
 
+# 2026-12-06, from a review: a column an earlier step made is a column, even
+# where a data frame of its name is in reach (`datasets::women`), and the other
+# empty places and typed holes are told as the rest are.
+local({
+  women <- data.frame(x = 1)
+  check("a column an earlier step made stays a column in add_combinations",
+        grepl("add_combinations [region, women]",
+              format(sales |> add(women = region == "W") |> add_combinations(region, women)), fixed = TRUE),
+        TRUE)
+})
+check("NA_character_ is missing, not the text \"NA\"",
+      grepl("otherwise missing)", format(sales |> add(s = when(revenue > 150, "big", otherwise = NA_character_))), fixed = TRUE),
+      TRUE)
+check("NA_character_ in a set is missing, for the engine to refuse",
+      grepl("{\"West\", missing}", format(sales |> keep(region %in% c("West", NA_character_))), fixed = TRUE),
+      TRUE)
+check_error("a leading comma in add is an empty place",
+            sales |> add(, t = 1),
+            "`add` holds an empty place, a comma with nothing beside it")
+check_error("a leading comma in summarize is an empty place",
+            sales |> summarize(, t = total(revenue)),
+            "`summarize` holds an empty place, a comma with nothing beside it")
+check_error("a trailing comma inside a function is an empty place",
+            sales |> add(x = round_to(revenue, 1, )),
+            "`round_to` holds an empty place, a comma with nothing beside it")
+
 # 2026-12-06: a trailing comma in `summarize` or `add` is an empty place, as
 # in every other verb, and a missing day or time is `missing`.
 check_error("a trailing comma in summarize is an empty place",
@@ -890,7 +916,7 @@ check_error("and it is the engine's to tell, with the reader's column",
             "For the distinct values of region: `pick [region] then drop_duplicates`")
 check_error("dplyr's .keep_all is refused by name, as pick refuses it",
             wide |> drop_duplicates(region, .keep_all = TRUE),
-            "`drop_duplicates` takes no argument called `.keep_all`. Its columns go in unnamed.")
+            "`drop_duplicates` takes no argument called `.keep_all`. It keeps one row of each set of rows that are the same in every column: `drop_duplicates()`")
 check_error("and a vector of columns is told it is not a column's name",
             wide |> drop_duplicates(c(region, q1)),
             "`drop_duplicates` names a column, and `c(region, q1)` is not a column name")

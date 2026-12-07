@@ -267,7 +267,7 @@ fn printed_code_keeps_a_names_own_text_round_its_columns() {
     let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore")"#;
     let whole_polars = r#"pl.when((pl.col("week") % 1 == 0) & (pl.col("week").abs() < 1e15)).then(pl.col("week").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col("week").cast(pl.String))"#;
     let whole_spark = r#"F.when((F.col("week") == F.floor(F.col("week"))) & (F.abs(F.col("week")) < 1e15), F.col("week").cast("bigint").cast("string")).otherwise(F.col("week").cast("string"))"#;
-    let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', week), as.character(week))}";
+    let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', as.double(week)), as.character(week))}";
     for giving in ["", " giving [wk1, wk2]"] {
         let sentence = format!(r#"marks then widen name "wk{{week}}", value [mark] by [student]{giving}"#);
         let dplyr = printed(&sentence, "dplyr");
@@ -327,7 +327,7 @@ fn printed_code_orders_a_widens_columns_by_what_names_them() {
     let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore")"#;
     let whole_polars = r#"pl.when((pl.col("week") % 1 == 0) & (pl.col("week").abs() < 1e15)).then(pl.col("week").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col("week").cast(pl.String))"#;
     let whole_spark = r#"F.when((F.col("week") == F.floor(F.col("week"))) & (F.abs(F.col("week")) < 1e15), F.col("week").cast("bigint").cast("string")).otherwise(F.col("week").cast("string"))"#;
-    let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', week), as.character(week))}";
+    let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', as.double(week)), as.character(week))}";
 
     // The whole of each, for a name with a number in it.
     let weeks = r#"marks then widen name "wk{week}", value [mark] by [student]"#;
@@ -692,4 +692,101 @@ fn making_a_column_the_table_already_has_is_refused() {
         message.contains("`lengthen [q1, q2] as name [question]`"),
         "the message does not name the fix: {message}"
     );
+}
+
+/// **Every printer names a widened column as the query does** (2026-12-06):
+/// a whole number whole however R stores it, and a truth `true` or `false`.
+/// bit64's whole numbers, which a DBI connection hands back for
+/// `bigint = "integer64"`, are doubles' bits under another class, so
+/// `sprintf('%.0f', ...)` wrote every name as `wk0` and tidyr stopped on names
+/// that were not unique; glue wrote a truth `TRUE`, and pandas, pivoting on the
+/// column as it stood, Python's `True`.
+#[test]
+fn a_widened_name_is_written_as_the_query_writes_it() {
+    let schema = Schema::new([
+        ("region", Type::Text),
+        ("week", Type::Number),
+        ("flag", Type::Truth),
+        ("revenue", Type::Number),
+    ]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("legal").text;
+    let dplyr = printed("sales then widen name \"wk{week}\", value total([revenue]) by [region]", "dplyr");
+    assert!(dplyr.contains("sprintf('%.0f', as.double(week))"), "{dplyr}");
+    let bare = printed("sales then widen name [week], value total([revenue]) by [region]", "dplyr");
+    assert!(bare.contains("as.double(week)"), "{bare}");
+    for (sentence, glue) in [
+        ("sales then widen name \"f{flag}\", value total([revenue]) by [region]", "names_glue = \"f{ifelse(flag, 'true', 'false')}\""),
+        ("sales then widen name [flag], value total([revenue]) by [region]", "names_glue = \"{ifelse(flag, 'true', 'false')}\""),
+    ] {
+        let dplyr = printed(sentence, "dplyr");
+        assert!(dplyr.contains(glue), "{glue}\n  {dplyr}");
+    }
+    let pandas = printed("sales then widen name [flag], value total([revenue]) by [region]", "pandas");
+    assert!(pandas.contains(".assign(name=lambda d: d[\"flag\"].map({True: \"true\", False: \"false\"}).astype(\"string\"))"), "{pandas}");
+    // polars and Spark already name the columns `true` and `false`, and pivot
+    // on the column as before.
+    let polars = printed("sales then widen name [flag], value total([revenue]) by [region]", "polars");
+    assert!(polars.contains(".pivot(on=\"flag\""), "{polars}");
+}
+
+/// **`missing` fills every empty cell of the new columns, and nothing else**
+/// (2026-12-06). dplyr's `values_fill` fills only a cell no row reached, so a
+/// cell whose rows held only holes stayed `NA` where the query writes the
+/// filler; polars' `fill_null` and Spark's `na.fill` on the whole frame filled a
+/// `by` column's hole too, wherever the filler was text.
+#[test]
+fn missing_fills_the_new_columns_and_nothing_else() {
+    let schema = Schema::new([
+        ("region", Type::Text),
+        ("product", Type::Text),
+        ("k", Type::Number),
+        ("t", Type::Text),
+        ("revenue", Type::Number),
+    ]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("legal").text;
+    let total = "sales then widen name [product], value total([revenue]) by [region] missing 0 giving [a, b]";
+    let joined = "sales then sort [k] then widen name [product], value join_rows([t], \"|\") by [region] missing \"none\" giving [a, b]";
+    let dplyr = printed(total, "dplyr");
+    assert!(dplyr.contains("mutate(across(c(a, b), \\(x) coalesce(x, 0)))") && !dplyr.contains("values_fill"), "{dplyr}");
+    let dplyr = printed(joined, "dplyr");
+    assert!(dplyr.contains("mutate(across(c(a, b), \\(x) coalesce(x, \"none\")))"), "{dplyr}");
+    let polars = printed(joined, "polars");
+    assert!(polars.contains(".with_columns(pl.col([\"a\", \"b\"]).fill_null(\"none\"))"), "{polars}");
+    let pyspark = printed(joined, "pyspark");
+    assert!(pyspark.contains(".na.fill(\"none\", subset=[\"`a`\", \"`b`\"])"), "{pyspark}");
+    // A count already fills with 0, as it did.
+    let counted = printed("sales then widen name [product], value row_count() by [region] missing 0 giving [a, b]", "dplyr");
+    assert!(counted.contains("values_fill = 0") && !counted.contains("coalesce"), "{counted}");
+}
+
+/// **A printed `lengthen` holds its work under names the table does not have**
+/// (2026-12-06). It used `name`, `value` and `__value` whatever the table held,
+/// so a table with a column called `name` had it stacked over, and polars
+/// stopped on a duplicate column. And PySpark's `F.split_part` takes three
+/// columns, so its separator and place are in `F.lit`: a bare `"_"` was read as
+/// a column and a bare `1` refused.
+#[test]
+fn a_printed_lengthen_holds_its_work_under_names_of_its_own() {
+    let schema = Schema::new([
+        ("name", Type::Text),
+        ("value", Type::Number),
+        ("__value", Type::Text),
+        ("a_2020", Type::Number),
+        ("a_2021", Type::Number),
+    ]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("legal").text;
+    let both = "sales then lengthen [a_2020, a_2021] as name \"{medium}_{value}\"";
+    let pandas = printed(both, "pandas");
+    assert!(pandas.contains("var_name=\"name_1\", value_name=\"value_1\"") && pandas.contains(".unstack(\"__value_1\")"), "{pandas}");
+    let polars = printed(both, "polars");
+    assert!(polars.contains("variable_name=\"name_1\", value_name=\"value_1\"") && polars.contains("pivot(on=\"__value_1\""), "{polars}");
+    let pyspark = printed(both, "pyspark");
+    for held in [
+        "variableColumnName=\"name_1\", valueColumnName=\"value_1\"",
+        ".withColumn(\"medium\", F.split_part(F.col(\"name_1\"), F.lit(\"_\"), F.lit(1)))",
+        ".withColumn(\"__value_1\", F.split_part(F.col(\"name_1\"), F.lit(\"_\"), F.lit(2)))",
+        ".pivot(\"__value_1\", [\"2020\", \"2021\"]).agg(F.first(\"value_1\"))",
+    ] {
+        assert!(pyspark.contains(held), "{held}\n  {pyspark}");
+    }
 }

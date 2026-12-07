@@ -86,8 +86,14 @@ impl Backend for Polars {
                     calls.push(format!("with_columns({})", args.join(", ")));
                     // Computing a window regroups the rows and nothing puts them
                     // back, so a sort written earlier has to be said again.
+                    //
+                    // **Only where its columns are still there** (2026-12-06),
+                    // as the query says it: after `pick` took the sort's column
+                    // away, `rank(...) by` was followed by a sort on it, and
+                    // polars stopped with `ColumnNotFoundError`.
                     if values.iter().any(|v| v.value.windows()) {
-                        if let Some(keys) = last_sort(plan, i) {
+                        let names = entering[i].names();
+                        if let Some(keys) = last_sort(plan, i).filter(|keys| keys.iter().all(|k| names.contains(&k.column.text))) {
                             calls.push(sort_by(keys, last_missing_first(plan, i)));
                         }
                     }
@@ -304,7 +310,7 @@ impl Backend for Polars {
                     // float, so `giving [wk1, wk2]` selected columns nothing
                     // had made; and pivoted on a name in parts, polars names a
                     // column `{"a",1}`.
-                    let built = super::widen_name(pattern).map(|named| {
+                    let built = super::widen_name(pattern, false).map(|named| {
                         let taken: Vec<String> = entering[i].columns.iter().map(|(c, _)| c.clone()).collect();
                         let column = super::name_column(&taken);
                         calls.push(format!("with_columns({}.alias({}))", receiver(&named), text(&column)));
@@ -432,8 +438,14 @@ impl Backend for Polars {
                     if let Some(index) = counted_into {
                         calls.push(format!("with_columns(pl.exclude({}).fill_null(0))", strings(&index)));
                     }
+                    // **`missing` fills the new columns and nothing else**
+                    // (2026-12-06): `fill_null` on the whole frame filled a
+                    // `by` column's hole too, wherever the filler was text and
+                    // so was the column. `missing` always has `giving`, so the
+                    // new columns are known.
                     if let Some(filler) = missing {
-                        calls.push(format!("fill_null({})", expr(filler)));
+                        let made: Vec<String> = giving.iter().map(|n| n.text.clone()).collect();
+                        calls.push(format!("with_columns(pl.col({}).fill_null({}))", strings(&made), expr(filler)));
                     }
                     if !by.is_empty() {
                         calls.push(ordered(by));
@@ -488,13 +500,9 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
 
     let simple = shape.name_columns.len() == 1 && shape.value_columns.len() == 1;
     // A name column to split, when the pattern has more than one piece. It is
-    // dropped again below, so its name only has to survive two calls.
-    let holding = if simple { shape.name_columns[0].clone() } else { "name".to_string() };
-    let held = if shape.value_columns.len() == 1 {
-        shape.value_columns[0].clone()
-    } else {
-        "value".to_string()
-    };
+    // dropped again below, so its name only has to survive two calls, and it
+    // is one no column of the step has.
+    let (holding, held, piece) = super::lengthen_names(shape);
 
     let mut args = Vec::new();
     if !shape.keep.is_empty() {
@@ -514,7 +522,7 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
     // its own and then read back as column headings.
     let mut pieces: Vec<String> = shape.name_columns.clone();
     if shape.value_columns.len() > 1 {
-        pieces.push("__value".to_string());
+        pieces.push(piece.clone());
     }
     let separator = separator_of(&stacked, &pieces);
     let splits: Vec<String> = pieces
@@ -536,7 +544,8 @@ fn lengthen(shape: &Lengthened) -> Vec<String> {
         let mut index = shape.keep.clone();
         index.extend(shape.name_columns.iter().cloned());
         calls.push(format!(
-            "pivot(on=\"__value\", index={}, values={})",
+            "pivot(on={}, index={}, values={})",
+            text(&piece),
             strings(&index),
             text(&held)
         ));

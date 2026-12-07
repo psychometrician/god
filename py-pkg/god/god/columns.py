@@ -35,6 +35,30 @@ __all__ = ["col", "Expr"]
 # Around each column an f-string or a `+` made into text: an invisible
 # separator, so the text still reads as written where it is printed.
 _MARK = "\u2063"
+# Just inside the first mark, where Python was given a format for the column,
+# `f"{col.revenue / 3:.2f}"`: another invisible sign, so the refusal knows the
+# text it reads is not the expression's own.
+_SHAPED = "\u2062"
+
+
+def _shaped(text: str, spec: str, strict: bool) -> str:
+    """A column's text, marked, as Python's format `spec` shapes it.
+
+    **The format is kept on the text that shows** (2026-12-06): `f"{str(col.region):>12}"`
+    lost its width, since the mark took the place of the text. Text from
+    `str(col.x)` is Python's own text, so a format that text cannot take is
+    refused as Python refuses it (`strict`). An expression's text is shown
+    whole where its format is one for numbers, as it was, so the refusal
+    that follows is god's."""
+    if not spec:
+        return f"{_MARK}{text}{_MARK}"
+    try:
+        shown = format(text, spec)
+    except (TypeError, ValueError):
+        if strict:
+            raise
+        shown = text
+    return f"{_MARK}{_SHAPED}{shown}{_MARK}"
 
 
 class _Written(str):
@@ -62,7 +86,7 @@ class _Written(str):
     def __format__(self, spec) -> str:
         if _inside_god():
             return format(str.__str__(self), spec)
-        return _marked(self)
+        return _shaped(str.__str__(self), spec, strict=True)
 
     def __str__(self) -> str:
         if _python_formatting():
@@ -82,10 +106,25 @@ def _module_name(frame) -> str:
     return name if isinstance(name, str) else ""
 
 
+def _caller(depth: int):
+    """The frame `depth` frames above the function that asks, or None where
+    the stack is not that deep.
+
+    **Python can ask for a column's text with none of its own frames above**
+    (2026-12-06): `atexit.register(print, str(col.region))` prints it after
+    the reader's code has ended, and `sys._getframe(2)` there was Python's
+    `ValueError: call stack is not deep enough`."""
+    try:
+        return sys._getframe(depth + 1)
+    except ValueError:
+        return None
+
+
 def _inside_god() -> bool:
     """Whether the code asking for an expression's text is god's own, two
     frames up: the caller of the method that asks."""
-    return _module_name(sys._getframe(2)).partition(".")[0] == "god"
+    frame = _caller(2)
+    return frame is not None and _module_name(frame).partition(".")[0] == "god"
 
 
 def _python_formatting() -> bool:
@@ -97,7 +136,9 @@ def _python_formatting() -> bool:
     code of its own, so the one sign of it is the step the reader's own line
     is at when it asks for the column's text. Its text is marked then, as an f-string's
     is, for `_refuse_written` to find."""
-    frame = sys._getframe(2)
+    frame = _caller(2)
+    if frame is None:
+        return False
     try:
         if _module_name(frame).partition(".")[0] == "god":
             return False
@@ -111,13 +152,65 @@ def _python_formatting() -> bool:
         step = steps[k]
         # `%` is its own step on Python 3.10, and one kind of `BINARY_OP` from
         # 3.11: 6 for `%` and 19 for `%=`.
-        return step.opname in ("BINARY_MODULO", "INPLACE_MODULO") or (
+        modulo = step.opname in ("BINARY_MODULO", "INPLACE_MODULO") or (
             step.opname == "BINARY_OP" and step.arg in (6, 19)
         )
+        return modulo and _readers_own(frame)
     except Exception:
         return False
     finally:
         del frame
+
+
+# The folders Python's own library and the packages installed beside it are
+# read from, each as written and as the file system resolves it: read once,
+# when a `%` first asks.
+_LIBRARIES: tuple = ()
+
+
+def _readers_own(frame) -> bool:
+    """Whether a frame's code is the reader's own, rather than Python's
+    standard library or a package installed beside it.
+
+    **`logging.info("cond: %s", col.revenue > 100)` wrote invisible marks
+    into the log** (2026-12-06). logging does the `%` itself, in its own
+    code, and the text it makes goes to a log, never to a pipeline; so does
+    `warnings.warn(UserWarning(col.x))`. Only a `%` the reader wrote makes
+    text that a pipeline may be handed. The standard library is known by its
+    module's name, which Python lists, since a library's files may be
+    reached through a link; an installed package by the folder it is in."""
+    global _LIBRARIES
+    import os
+
+    module = _module_name(frame).partition(".")[0]
+    if module in getattr(sys, "stdlib_module_names", ()):
+        return False
+    filename = frame.f_code.co_filename
+    if filename.startswith("<frozen "):
+        return False
+    if not _LIBRARIES:
+        import site
+        import sysconfig
+
+        paths = sysconfig.get_paths()
+        places = [paths.get(key) for key in ("stdlib", "platstdlib", "purelib", "platlib")]
+        try:
+            places += site.getsitepackages()
+        except Exception:
+            pass
+        try:
+            places.append(site.getusersitepackages())
+        except Exception:
+            pass
+        _LIBRARIES = tuple({
+            os.path.join(os.path.normcase(written), "")
+            for place in places if place
+            for written in (place, os.path.realpath(place))
+        })
+    for written in (filename, os.path.realpath(filename)):
+        if os.path.normcase(written).startswith(_LIBRARIES):
+            return False
+    return True
 
 
 def _marked(text: str) -> str:
@@ -132,7 +225,7 @@ def _refuse_written(value: str) -> None:
     if not isinstance(value, _Written) and _MARK not in value:
         return
     parts = _marked(value).split(_MARK)
-    pieces, unread = [], 0
+    pieces, numbers_at, unread, shaped, quoted = [], [], 0, 0, 0
     for k, part in enumerate(parts):
         if k % 2:
             # **Each piece is spelled as the reader writes it in Python**
@@ -140,26 +233,63 @@ def _refuse_written(value: str) -> None:
             # `join_text("Total: ", ([revenue] * 2))`, which Python cannot
             # read. One it cannot spell stands as dots, as a condition the
             # `if` message cannot spell does.
-            spelled = _in_python(part)
+            #
+            # **One Python was given a format for stands as dots**
+            # (2026-12-06): `f"{col.revenue / 3:.2f}"` was shown
+            # `to_text(col.revenue / 3)`, which drops the `.2f` without a
+            # word. And a number is handed to `join_text` through `to_text`,
+            # where its own operator says it is one: `join_text("Total: ",
+            # col.revenue * 2)` was an example the grammar refuses, since
+            # `join_text` joins text.
+            if part.startswith(_SHAPED):
+                read = None
+                shaped += 1
+            else:
+                read = _in_python_read(part)
+            spelled = None if read is None else read[0]
+            if read is not None and _a_number(*read):
+                numbers_at.append(len(pieces))
             unread += spelled is None
             pieces.append(spelled or "...")
         elif part:
-            pieces.append(json.dumps(part, ensure_ascii=False))
+            # **A double quote cannot be written in a text value**, so a piece
+            # holding one is never offered in an example (2026-12-06): pasted,
+            # it was refused again.
+            if '"' in part:
+                quoted += 1
+                pieces.append("...")
+            else:
+                pieces.append(json.dumps(part, ensure_ascii=False))
     columns = len(parts) // 2
     if len(pieces) == 1:
         word, example = "to_text", f"to_text({pieces[0]})"
     else:
+        for k in numbers_at:
+            pieces[k] = f"to_text({pieces[k]})"
         word, example = "join_text", f"join_text({', '.join(pieces)})"
     held = (
         "a column in it is only its name in brackets, not its values"
         if columns == 1
         else "the columns in it are only their names in brackets, not their values"
     )
+    what = []
+    if unread:
+        what.append("the expression you put in the text" if unread == 1 else "the expressions you put in the text")
+    if quoted:
+        what.append("your own text")
     where = ""
-    if unread == 1:
-        where = ", with the expression you put in the text where the dots are"
-    elif unread:
-        where = ", with the expressions you put in the text where the dots are, in their order"
+    if what:
+        where = f", with {' and '.join(what)} where the dots are"
+        if unread + quoted > 1:
+            where += ", in their order"
+    if shaped:
+        where += (
+            ". The format Python was given for it is not kept, since the grammar writes each value its own way"
+            if shaped == 1
+            else ". The formats Python was given for them are not kept, since the grammar writes each value its own way"
+        )
+    if quoted:
+        where += ". A text value cannot hold a double quote, because the grammar ends one at the first and has no escape"
     raise GodError(
         f"Python made this text itself, once, before the pipeline ran, so {held}. "
         f"The grammar's word for text made from each row is `{word}`: `{example}`{where}"
@@ -240,7 +370,7 @@ class Expr:
         # is marked, invisibly, for `_value` to find and name.
         if _inside_god():
             return format(self._text, spec)
-        return f"{_MARK}{self._text}{_MARK}"
+        return _shaped(self._text, spec, strict=False)
 
     def __repr__(self) -> str:
         return f"god expression: {self._text}"
@@ -283,9 +413,12 @@ class Expr:
         # so a loop and an assert were told about an `if` they did not write,
         # and an `if` statement whose two values were read was told about
         # `if ... else`. What all of them do is ask for one yes or no.
-        chose = _python_choosing()
-        if chose is not None:
-            condition = _in_python(self._text)
+        asked = _python_choosing()
+        if asked is not None:
+            chose, whole = asked
+            # The condition is this expression only where the choice asked
+            # it; where a function in the condition asked, it stands as dots.
+            condition = _in_python(self._text) if whole else None
             dots = [] if condition is not None else ["the condition"]
             if chose:
                 yes, no = chose
@@ -299,7 +432,7 @@ class Expr:
                 "has a yes or no on every row. The grammar's word for a choice on each row is "
                 f"`when`: `{example}`{where}"
             )
-            if chose:
+            if chose and whole:
                 raise GodError(told)
             raise GodError(
                 f"{told}. Combine conditions with `&`, `|` and `~`, and hand the whole expression "
@@ -843,7 +976,9 @@ def _python_asking_in():
     # 1, in the byte after it: so on every Python from 3.9 to 3.14.
     import opcode
 
-    frame = sys._getframe(2)
+    frame = _caller(2)
+    if frame is None:
+        return None
     code, at = frame.f_code.co_code, frame.f_lasti
     if not (0 <= at < len(code) - 1) or code[at] != opcode.opmap.get("CONTAINS_OP"):
         return None
@@ -862,6 +997,12 @@ _JUMPS_ALWAYS = _JUMPS_OVER + ("JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT")
 _CONSTANTS = ("LOAD_CONST", "LOAD_SMALL_INT")
 # The steps after which nothing more of a statement runs.
 _ENDS = ("RETURN_VALUE", "RETURN_CONST", "RAISE_VARARGS", "RERAISE")
+# The steps that take a value as it is: storing it under a name, returning
+# or yielding it, and the prompt's echo of it on 3.10 and 3.11.
+_TAKES_WHOLE = (
+    "STORE_FAST", "STORE_NAME", "STORE_GLOBAL", "STORE_DEREF", "STORE_FAST_LOAD_FAST", "RETURN_VALUE", "YIELD_VALUE",
+    "PRINT_EXPR",
+)
 
 
 def _python_choosing():
@@ -878,9 +1019,16 @@ def _python_choosing():
     two values are the steps on either side of the jump, each a value written
     out, and each followed by the same rest of the statement, read to its end
     by `_same_rest`. The reader's own line is two frames up, from
-    `__bool__`."""
-    frame = sys._getframe(2)
-    if _module_name(frame).partition(".")[0] == "god":
+    `__bool__`.
+
+    Answered as the values and whether the yes or no was asked by the choice
+    itself, of the reader's whole condition. **A function in the condition
+    asks it too** (2026-12-06): `if any([col.x > 1, col.y > 2])` and
+    `if operator.not_(col.x > 1)` hand the column to `any` and `not_`, which
+    ask it for a yes or no, so the condition read from it was one piece of
+    the reader's, or its opposite."""
+    frame = _caller(2)
+    if frame is None or _module_name(frame).partition(".")[0] == "god":
         return None
     try:
         return _choosing(frame)
@@ -905,14 +1053,45 @@ def _choosing(frame):
         return None
     if start > 0 and steps[start - 1].opname == "COPY":
         return None
+    # The choice asks with its jump, or with the test just before it on 3.13
+    # and later; a call there asked for the yes or no itself. Python 3.14
+    # writes `any(...)` and `all(...)` of a generator as a loop of its own,
+    # which asks each value it is handed.
+    whole = (
+        steps[start].opname in _IF_JUMPS or steps[start].opname in ("TO_BOOL", "COMPARE_OP")
+    ) and not (start > 0 and steps[start - 1].opname == "FOR_ITER")
     passed = j + 1
     while passed < len(steps) and steps[passed].opname == "NOT_TAKEN":
         passed += 1
     jumped = place.get(steps[j].argval)
     if jumped is None or passed >= len(steps):
-        return ()
+        return (), whole
     if steps[passed].opname not in _CONSTANTS or steps[jumped].opname not in _CONSTANTS:
-        return ()
+        return (), whole
+    # **A value is shown only where it is all of its branch** (2026-12-06).
+    # The step after each value has to take it as it is: the two branches
+    # meet there, as a choice written inside a line does, or each stores or
+    # returns it in the same place. `"large" + unit if ... else "small" +
+    # unit`, `2 * rate if ...` and `"large".upper() if ...` were shown the
+    # values `"large"`, `2` and `"large"`, since what each branch did next
+    # was the same; pasted, `when` answered the values without the rest.
+    #
+    # Python often writes what follows a choice once under each value, so
+    # `add(size="large" if ... else "small")` reads `"large"` and then the
+    # call. That call works the value together with what stood before the
+    # choice, so it is outside it: the step takes two values or more, or its
+    # place in the reader's line holds the condition too.
+    ahead, behind = _landing(steps, place, passed + 1), _landing(steps, place, jumped + 1)
+    if ahead is None or behind is None:
+        return (), whole
+    if ahead != behind and not (
+        (steps[ahead].opname, steps[ahead].argval) == (steps[behind].opname, steps[behind].argval)
+        and (
+            steps[ahead].opname in _TAKES_WHOLE
+            or (_beyond_choice(steps, ahead, steps[j]) and _beyond_choice(steps, behind, steps[j]))
+        )
+    ):
+        return (), whole
     # **The rest of the statement is read to its end** (2026-12-06). It was
     # the three steps after each value, which ran past the end of the code
     # where the choice ended it: a `return "large" if ... else "small"` on
@@ -921,18 +1100,87 @@ def _choosing(frame):
     # they wrote. And three equal steps named the values of an `if` whose
     # two branches went on to differ.
     if not _same_rest(steps, place, passed + 1, jumped + 1):
-        return ()
+        return (), whole
     values = [_in_python_value(steps[passed].argval), _in_python_value(steps[jumped].argval)]
     # A `None` returned at once is also the return Python writes for code that
     # ends without one, so `while ...: return 1` read as a choice of `1` and a
     # `None` the reader never wrote. And one value on both sides is no choice:
     # `"Y" if ... or True else "N"` read as `"Y"` and `"Y"`.
     if None in values or values[0] == values[1]:
-        return ()
+        return (), whole
     for k in (passed, jumped):
         if steps[k].argval is None and k + 1 < len(steps) and steps[k + 1].opname == "RETURN_VALUE":
-            return ()
-    return tuple(values) if _IF_JUMPS[steps[j].opname] else tuple(reversed(values))
+            return (), whole
+    return (tuple(values) if _IF_JUMPS[steps[j].opname] else tuple(reversed(values))), whole
+
+
+def _beyond_choice(steps, k, jump) -> bool:
+    """Whether the steps from `k`, just after a value a choice made, belong
+    to what holds the choice rather than to the value's own branch.
+
+    Steps that work only what was loaded after the value are read past. The
+    first that takes the value is outside the choice where it takes it
+    together with one or more from before the choice, as a call takes its
+    argument or `+` its right side; where it stores it whole under a key or
+    an attribute; or where Python places it, from 3.11, on a stretch of the
+    reader's line that holds the condition as well. A call's names for its
+    arguments, written just before it, are the call's."""
+    depth = 0
+    while k < len(steps):
+        step = steps[k]
+        if step.opname in ("KW_NAMES", "PRECALL", "CACHE", "NOT_TAKEN", "NOP"):
+            k += 1
+            continue
+        if (
+            step.opname == "LOAD_CONST" and isinstance(step.argval, tuple)
+            and k + 1 < len(steps) and steps[k + 1].opname in ("CALL_KW", "CALL_FUNCTION_KW")
+        ):
+            k += 1
+            continue
+        if step.opname in ("STORE_SUBSCR", "STORE_ATTR"):
+            return depth == (2 if step.opname == "STORE_SUBSCR" else 1)
+        if depth == 0 and _takes_from_before(step):
+            return True
+        # `(size := "large" if ... else "small")` copies the value, and
+        # stores the copy whole.
+        if depth == 0 and step.opname == "COPY" and step.arg == 1:
+            return k + 1 < len(steps) and steps[k + 1].opname in _TAKES_WHOLE
+        pops, pushes = _stack_step(step)
+        if pops is None:
+            return False
+        if pops <= depth:
+            depth += pushes - pops
+            k += 1
+            continue
+        return _holds_condition(step, jump)
+    return False
+
+
+def _holds_condition(step, jump) -> bool:
+    """Whether Python places a step on a stretch of the reader's line that
+    holds the whole of the condition a jump asked; never on 3.10, which
+    places steps by line alone."""
+    here, asked = getattr(step, "positions", None), getattr(jump, "positions", None)
+    if here is None or asked is None or None in tuple(here) or None in tuple(asked):
+        return False
+    return (here.lineno, here.col_offset) <= (asked.lineno, asked.col_offset) and (
+        here.end_lineno, here.end_col_offset
+    ) >= (asked.end_lineno, asked.end_col_offset)
+
+
+def _takes_from_before(step) -> bool:
+    """Whether a step takes the value on top of Python's stack together with
+    at least one more beneath it."""
+    name, arg = step.opname, step.arg or 0
+    if name in ("CALL", "CALL_KW"):
+        return True
+    if name in ("CALL_FUNCTION", "CALL_METHOD", "CALL_FUNCTION_KW"):
+        return arg >= 1
+    if name.startswith(("BINARY_", "INPLACE_")) or name in ("COMPARE_OP", "CONTAINS_OP", "IS_OP"):
+        return True
+    if name in ("BUILD_LIST", "BUILD_TUPLE", "BUILD_SET", "BUILD_STRING"):
+        return arg >= 2
+    return name in ("BUILD_MAP", "LIST_APPEND", "SET_ADD", "MAP_ADD")
 
 
 def _same_rest(steps, place, a, b):
@@ -1005,7 +1253,36 @@ _GRAMMAR_PIECE = re.compile(
 def _in_python(text: str):
     """An expression in the grammar's words, spelled back as Python writes
     it, for an example: `([revenue] * 2)` is `col.revenue * 2`. None for
-    anything it cannot read, which an example shows as dots.
+    anything it cannot read, which an example shows as dots."""
+    read = _in_python_read(text)
+    return None if read is None else read[0]
+
+
+# The grammar's functions whose answer is always a number, so a piece of an
+# f-string made by one goes to `join_text` through `to_text`.
+_NUMBER_WORDS = frozenset({
+    "absolute", "average", "characters", "days_between", "log", "median", "power", "rank",
+    "remainder", "round_above", "round_below", "round_to", "row_count", "row_number",
+    "running_total", "square_root", "standard_deviation", "total", "unique_count",
+})
+
+
+def _a_number(spelled: str, holds: int) -> bool:
+    """Whether an expression, as `_in_python_read` spelled it, is a number
+    by its own outermost word: arithmetic, a minus sign, or a function that
+    answers only numbers. A column alone may be a number or not, and is not
+    one here, since nothing here knows the table."""
+    if holds in (_SUM, _PRODUCT):
+        return True
+    if holds == _SIGN:
+        return spelled.startswith("-")
+    word, paren, _ = spelled.partition("(")
+    return holds == _WHOLE and bool(paren) and word in _NUMBER_WORDS
+
+
+def _in_python_read(text: str):
+    """`_in_python`'s spelling, with how tightly its outermost operator
+    holds, or None where it cannot read the text.
 
     **It reads what the binding writes** (2026-12-06), where it read one
     column compared with one value, so an f-string's `{col.revenue * 2}` was
@@ -1112,10 +1389,10 @@ def _in_python(text: str):
         return f"{left} {python} {held(right, lambda h: h <= holds)}", holds
 
     try:
-        spelled, _ = whole()
+        spelled, holds = whole()
     except ValueError:
         return None
-    return spelled if place == len(pieces) else None
+    return (spelled, holds) if place == len(pieces) else None
 
 
 def _python_functions():
@@ -1142,7 +1419,15 @@ def _refuse_python_compared(value, seat: str) -> None:
     **It says what was handed, not what was misspelled** (2026-12-06):
     `n = 3; keep(n == 3)` compares two values of the reader's own and has no
     column in it, and was told "A column is written `col.region`", which
-    read as a column written wrong."""
+    read as a column written wrong.
+
+    **Every comparison of Python's is read, not only `==` and `!=`**
+    (2026-12-06): `keep(n > 3)`, with `n` a number of the reader's, was the
+    sentence `keep where yes`, which kept every row without a word. `in` and
+    `not in` make one truth for the whole table the same way. A truth an
+    `and`, an `or` or an `if` may have handed on instead is the reader's to
+    choose, `keep(everything or col.region == "West")`, and is a sentence:
+    Python lands there by a jump, past the comparison."""
     if not isinstance(value, bool):
         return
     frame = sys._getframe(1)
@@ -1161,13 +1446,14 @@ def _refuse_python_compared(value, seat: str) -> None:
     k = place.get(at)
     if k is None:
         return
+    if getattr(steps[k], "is_jump_target", False):
+        return
     k -= 1
     while k >= 0 and steps[k].opname in ("PRECALL", "CACHE", "TO_BOOL"):
+        if getattr(steps[k], "is_jump_target", False):
+            return
         k -= 1
-    if k < 0 or steps[k].opname != "COMPARE_OP":
-        return
-    asked = "!=" if "!=" in steps[k].argrepr else "==" if "==" in steps[k].argrepr else None
-    if asked is None:
+    if k < 0 or steps[k].opname not in ("COMPARE_OP", "CONTAINS_OP"):
         return
     raise GodError(
         f"`{seat}` was handed Python's own `{value}`: a comparison of two Python values, which "
@@ -1775,7 +2061,7 @@ def _pandas_asking():
     outermost of the pandas frames above the caller is the one the reader
     wrote: `to_datetime` above `should_cache`, and `Series` for its
     `__init__`."""
-    frame = sys._getframe(2)
+    frame = _caller(2)
     found = None
     while frame is not None:
         module = _module_name(frame)
@@ -2089,8 +2375,9 @@ def _infix(left, word: str, right) -> Expr:
 
 def _length(value):
     """numpy's `timedelta64` as Python's own length of time, and anything else
-    as it is. numpy is not imported: the value names its own type."""
-    if type(value).__name__ == "timedelta64":
+    as it is. numpy is not imported: the value names its own type. Its `NaT`
+    stays as it is, for `_value` to write as missing."""
+    if type(value).__name__ == "timedelta64" and not sys.modules["numpy"].isnat(value):
         return datetime.timedelta(days=float(value / type(value)(1, "D")))
     return value
 
@@ -2251,6 +2538,20 @@ def _value(value) -> str:
             )
         return f'"{value}"'
 
+    # **A length of time is refused by name** (2026-12-06), before the
+    # numbers: numpy's `timedelta64` counts as a whole number to Python, so
+    # `add(x=np.timedelta64(2, "h"))` reached `int()` and was Python's own
+    # `TypeError`, and Python's `timedelta` was "god does not know how to
+    # write". numpy's `NaT` of one is missing, as its date's is.
+    if isinstance(value, datetime.timedelta) or type(value).__name__ == "timedelta64":
+        if type(value).__name__ == "timedelta64" and sys.modules["numpy"].isnat(value):
+            return "missing"
+        raise GodError(
+            f"a length of time, {value}, cannot be written into a sentence: the grammar has no value "
+            "for one. A date moved by whole days is `days_after`, and the days between two dates "
+            "are `days_between`"
+        )
+
     # `numbers.Real` rather than `int` and `float`, so a numpy scalar is a
     # number too: `sales.revenue.max()` is an `np.int64`, which is not an `int`,
     # and handing one to a pipeline was refused as a value god could not write.
@@ -2284,9 +2585,38 @@ def _numpy_moment(value):
     numpy = sys.modules["numpy"]
     if numpy.isnat(value):
         return None
-    day = value.astype("datetime64[D]")
-    moment = day.item() if day == value else value.astype("datetime64[us]").item()
+    try:
+        day = value.astype("datetime64[D]")
+        moment = day.item() if day == value else value.astype("datetime64[us]").item()
+    except OverflowError:
+        moment = _numpy_fine_moment(numpy, value)
     return moment if isinstance(moment, datetime.date) else value
+
+
+# How many of numpy's three finest units make a second.
+_FINER_THAN_NANOSECONDS = {"ps": 10**12, "fs": 10**15, "as": 10**18}
+
+
+def _numpy_fine_moment(numpy, value):
+    """numpy's `datetime64` held to the picosecond or finer, as
+    `_numpy_moment` answers.
+
+    **numpy cannot turn one of these into a day**, so `np.datetime64(0,
+    "as")` was Python's `OverflowError` about a conversion factor
+    (2026-12-06). Such a moment lies within days of 1970, and is counted
+    here in Python's whole numbers, which do not overflow: a day where it
+    is midnight, and a date and time otherwise, refused as any is."""
+    unit, many = numpy.datetime_data(value.dtype)
+    per_second = _FINER_THAN_NANOSECONDS.get(unit)
+    if per_second is None:
+        return value
+    seconds, rest = divmod(int(value.astype("int64")) * many, per_second)
+    moment = datetime.datetime(1970, 1, 1) + datetime.timedelta(
+        seconds=seconds, microseconds=rest * 10**6 // per_second
+    )
+    if not rest and moment.time() == datetime.time():
+        return moment.date()
+    return moment
 
 
 def _pandas_day(value) -> bool:

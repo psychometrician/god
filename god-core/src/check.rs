@@ -229,10 +229,14 @@ pub fn check_tables(
     // "the first row of each group" means nothing until something has said first
     // by what, and neither does "which row is this".
     let mut ordered = false;
-    // The columns the last `sort` ordered by, and, once a `pick` or a `rename`
-    // has taken one of them away, which step did and which column it was.
+    // The columns the last `sort` ordered by, and, once a step has taken one
+    // of them away or written over it, which step did and which column it was.
     let mut sort_keys: Vec<String> = Vec::new();
     let mut lost: Option<(&'static str, String)> = None;
+    // The last `sort` as it was written, and where it stands. A refusal for a
+    // sort that says nothing inside a group mends that `sort`, so it is the
+    // step such a refusal points at.
+    let mut sorted: Option<(usize, Step)> = None;
     // The columns a `summarize` grouped by, while the table still holds one
     // row for each of their combinations. A group made of those columns, or
     // of more, holds one row, and its first row needs no order.
@@ -259,53 +263,31 @@ pub fn check_tables(
                 ));
             }
         }
-        // **A misspelled column is told before the want of an order**
-        // (2026-12-06). The refusals below come before the step's own check,
-        // and they have to, so that a `rolling` of a computed value is told
-        // both of its fixes at once; but a reader told to sort pasted the
-        // sort back and met the typo then. So the step is checked on a copy
-        // first, and a column that is not there speaks first.
-        if !ordered {
-            let mut trial = step.clone();
-            let mut noted = Vec::new();
-            if let Err(d) = reading(&mut trial, |s| check_step(s, &schema, others, &mut noted)) {
-                if d.message.starts_with("there is no column called") {
-                    return Err(d);
-                }
-            }
-        }
-        // **A sort by the group's own columns orders nothing inside a group**
-        // (2026-12-06): every row of a group holds the same `[region]`, so
-        // `sort [region] then take 1 by [region]` was accepted and took
-        // whichever row the engine met first.
-        if ordered && !sort_keys.is_empty() {
-            let groups = match step {
-                Step::Take { by, .. } => by.iter().map(|b| b.text.clone()).collect(),
-                _ => group_columns(step),
-            };
-            if !groups.is_empty() && sort_keys.iter().all(|k| groups.contains(k)) {
-                let asks = match step {
-                    Step::Take { by, span, .. } if !by.is_empty() => Some(("take ... by", *span)),
-                    Step::Add { by, .. } if !by.is_empty() => window_needing_order(step),
-                    _ => None,
-                }
-                .or_else(|| first_or_last_by_group(step));
-                if let Some((word, span)) = asks {
-                    let keys: Vec<String> = sort_keys.iter().map(|k| format!("[{}]", crate::parse::piece(k))).collect();
-                    let (when, by_what) = order_by(&schema);
-                    let more = if sort_keys.iter().any(|k| format!("[{}]", crate::parse::piece(k)) == when) {
-                        String::new()
-                    } else {
-                        format!(". Sort by a column that differs inside a group as well{by_what}: `sort {}, {when}`", keys.join(", "))
-                    };
-                    return Err(Diagnostic::illegal(
-                        format!("`{word}` reads each group's rows in their order, and the `sort` before it orders the rows by {}, which is the same in every row of a group, so it says nothing about the order inside one{more}", keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(" and ")),
-                        span,
-                    ));
-                }
-            }
-        }
-        if let Step::Take { by, last, ties, span, .. } = step {
+        // **The step is checked once, first, and the rules about order come
+        // after** (2026-12-06). Those rules used to run before the check, on
+        // the step as written, and so they could not see what the check
+        // works out: the columns an `add where` or a `summarize where`
+        // reaches, and the `by` a `widen` is given when it says none. A sort by
+        // `[ordered_on]` before `widen name [product], value first([revenue])`
+        // was taken to order the cells, when `[ordered_on]` was one of the
+        // columns that made them, and `running_total(value)` across the
+        // columns was handed to the engine with no sort at all. The step as
+        // the reader wrote it is kept, for the examples that hand it back.
+        //
+        // **A misspelled column is told before the want of an order.** A
+        // reader told to sort pasted the sort back and met the typo then.
+        // This used to be a second check of the step, on a copy, and only
+        // where nothing was sorted, so a typo behind a sort by the group's own
+        // column was hidden; one check answers both, at half the cost.
+        let reader = step.clone();
+        let outcome = match reading(step, |s| check_step(s, &schema, others, &mut assumptions)) {
+            Err(d) if d.message.starts_with("there is no column called") => return Err(d),
+            outcome => outcome,
+        };
+        // **Any other refusal of the step's own waits behind these three**,
+        // which ask for an order the step cannot do without, so that a
+        // `rolling` of a computed value is told both of its fixes at once.
+        if let Step::Take { by, last, ties, span, .. } = &reader {
             // **A tie is a tie in some ordering**, so with nothing sorted there
             // is nothing to be tied on and the word would mean nothing at all.
             // This is the sharpest of the three sort demands here: the other two
@@ -314,17 +296,25 @@ pub fn check_tables(
             // Each example is the reader's own step with a sort before it. The
             // column to sort on is the one thing the step cannot say.
             let span = *span;
-            let (when, by_what) = order_by(&schema);
+            let (when, by_what) = order_by_inside(&schema, &order_groups(&reader));
             let gone = gone_note(&lost);
             if *ties && !ordered {
                 return Err(Diagnostic::illegal(
-                    format!("`with ties` keeps the rows level with the last one taken, and nothing has said what they would be level *on*. Sort before it{by_what}: `then sort {when} descending then {}`{gone}", said(step)),
+                    format!("`with ties` keeps the rows level with the last one taken, and nothing has said what they would be level *on*. Sort before it{by_what}: `then sort {when} descending then {}`{gone}", said(&reader)),
+                    span,
+                ));
+            }
+            // **`take_last` is named as itself** (2026-12-06): grouped, it
+            // was told that `take ... by` gives the first rows of each group.
+            if !by.is_empty() && !ordered && *last {
+                return Err(Diagnostic::illegal(
+                    format!("`take_last ... by` gives the last rows of each group, and nothing has said what order the rows are in, so there is no last. Sort before it{by_what}: `then sort {when} then {}`{gone}", said(&reader)),
                     span,
                 ));
             }
             if !by.is_empty() && !ordered {
                 return Err(Diagnostic::illegal(
-                    format!("`take ... by` gives the first rows of each group, and nothing has said what order the rows are in, so there is no first. Sort before it{by_what}: `then sort {when} descending then {}`{gone}", said(step)),
+                    format!("`take ... by` gives the first rows of each group, and nothing has said what order the rows are in, so there is no first. Sort before it{by_what}: `then sort {when} descending then {}`{gone}", said(&reader)),
                     span,
                 ));
             }
@@ -335,7 +325,7 @@ pub fn check_tables(
             // table has no end until something says which way it runs.
             if *last && by.is_empty() && !ordered {
                 return Err(Diagnostic::illegal(
-                    format!("`take_last` gives the rows at the far end, and nothing has said which end that is. Sort before it{by_what}: `then sort {when} then {}`. For the rows a pipeline reaches first, `take` needs no sort{gone}", said(step)),
+                    format!("`take_last` gives the rows at the far end, and nothing has said which end that is. Sort before it{by_what}: `then sort {when} then {}`. For the rows a pipeline reaches first, `take` needs no sort{gone}", said(&reader)),
                     span,
                 ));
             }
@@ -345,13 +335,13 @@ pub fn check_tables(
         // none until a `sort` gives it one. `rank` carries its own key and is
         // never in this position, which is the difference between the two.
         if !ordered {
-            if let Some((word, span)) = window_needing_order(step) {
+            if let Some((word, span)) = window_needing_order(&reader) {
                 // A `rolling` of a computed value is refused next, so the
                 // sorted step makes the value a column too: followed, the
                 // sort alone was refused again.
-                let shown = match computed_rolling(step) {
+                let shown = match computed_rolling(&reader) {
                     Some((at, value)) => {
-                        let mut step = step.clone();
+                        let mut step = reader.clone();
                         replace_in_step(&mut step, at, &made("v"));
                         format!(
                             "add [v] as {} then {}",
@@ -359,9 +349,9 @@ pub fn check_tables(
                             said(&typed_step(&step, &schema))
                         )
                     }
-                    None => said(&typed_step(step, &schema)),
+                    None => said(&typed_step(&reader, &schema)),
                 };
-                let (when, by_what) = order_by(&schema);
+                let (when, by_what) = order_by_inside(&schema, &order_groups(&reader));
                 // `rank` is `row_number`'s neighbour, the place that carries
                 // its own order; beside `running_total` or `latest` it named
                 // a word that answers another question.
@@ -378,22 +368,50 @@ pub fn check_tables(
             }
         }
         if matched {
-            if let Some((word, span)) = reads_rows_in_order(step) {
+            if let Some((word, span)) = reads_rows_in_order(&reader) {
                 let reads = match word {
                     "take" => "`take` gives the rows the pipeline reached first",
                     "first(...)" => "`first` reads the rows in the order they are in",
                     "last(...)" => "`last` reads the rows in the order they are in",
                     _ => "`join_rows` joins the values in the order the rows are in",
                 };
-                let (when, by_what) = order_by(&schema);
-                let instead = format!("`then sort {when} then {}`", said(step));
+                let (when, by_what) = order_by_inside(&schema, &order_groups(&reader));
+                let instead = format!("`then sort {when} then {}`", said(&reader));
                 return Err(Diagnostic::illegal(
                     format!("{reads}, and a `join` hands its rows back in the order the engine matched them, which is not the same on every engine, or in R and in Python. Sort after the join{by_what}, so the order is one you chose: {instead}"),
                     span,
                 ));
             }
         }
-        schema = reading(step, |step| check_step(step, &schema, others, &mut assumptions))?;
+        let next = outcome?;
+        // The rules below read the step as the check left it, with every
+        // column it reaches and every group it makes, and hand back the step
+        // as it was written.
+        let shown = as_written(&reader, step);
+        let groups = order_groups(step);
+        // **A group of one row has a first row without a sort** (2026-12-06):
+        // `summarize ... by [region, product] then widen name [product], value
+        // first([r]) by [region]` was told to sort, by a `[when]` its table
+        // did not have, though each cell held one row.
+        let single = one_row_per.as_ref().is_some_and(|held| held.iter().all(|c| groups.contains(c)));
+        // **A sort by the group's own columns orders nothing inside a group**
+        // (2026-12-06): every row of a group holds the same `[region]`, so
+        // `sort [region] then take 1 by [region]` was accepted and took
+        // whichever row the engine met first. A group of one row needs no
+        // order inside it, so a table a `summarize` left one row to a group
+        // is not asked for one.
+        if ordered && !single && !groups.is_empty() && !sort_keys.is_empty() && sort_keys.iter().all(|k| groups.contains(k)) {
+            let asks = match step {
+                Step::Take { by, last: true, .. } if !by.is_empty() => Some("take_last ... by"),
+                Step::Take { by, .. } if !by.is_empty() => Some("take ... by"),
+                Step::Add { by, .. } if !by.is_empty() => window_needing_order(step).map(|(word, _)| word),
+                _ => None,
+            }
+            .or_else(|| first_or_last_by_group(step).map(|(word, _)| word));
+            if let (Some(word), Some((sort_at, sort))) = (asks, &sorted) {
+                return Err(sorted_by_the_groups(word, &reader, step, &groups, &sort_keys, sort, &entering[*sort_at], &schema));
+            }
+        }
         // After a join, the message above says why there is no order.
         // **`first` and `last` of each group ask what `take 1 by` asks**, and
         // took no sort while it took one (2026-12-05). Each group's first row
@@ -404,17 +422,35 @@ pub fn check_tables(
         // **Checked after the step itself** (2026-12-06), so a misspelled
         // column or a wrong kind of value in the same step is told first: told
         // to sort, a reader pasted the sort back and met the typo then.
-        // **A group of one row has a first row without a sort** (2026-12-06):
-        // `summarize ... by [region, product] then widen name [product], value
-        // first([r]) by [region]` was told to sort, by a `[when]` its table
-        // did not have, though each cell held one row.
-        let single = one_row_per
-            .as_ref()
-            .is_some_and(|held| held.iter().all(|c| group_columns(step).contains(c)));
         if !ordered && !single {
             if let Some((word, span)) = first_or_last_by_group(step) {
-                let handed = entering.last().expect("pushed above");
-                let (when, by_what) = order_by(handed);
+                // **The column to sort by is one that differs inside a
+                // group** (2026-12-06), or the sort the example adds orders
+                // nothing inside one. A `widen` that said no `by` makes its
+                // cells of every column it does not read, so the date it is
+                // told to sort by comes out of the `by` it is shown.
+                let (when, by_what, shown) = match (&reader, &*step) {
+                    (Step::Widen { by: said_by, .. }, Step::Widen { by: given, .. }) if said_by.is_empty() && given.len() > 1 => {
+                        let from = Schema { columns: schema.columns.iter().filter(|(n, _)| given.iter().any(|b| &b.text == n)).cloned().collect() };
+                        match order_column(&from) {
+                            Some(column) => {
+                                let mut narrowed = shown.clone();
+                                if let Step::Widen { by, .. } = &mut narrowed {
+                                    by.retain(|b| b.text != column);
+                                }
+                                (format!("[{}]", crate::parse::piece(&column)), "", narrowed)
+                            }
+                            None => {
+                                let (when, by_what) = order_by_inside(&schema, &groups);
+                                (when, by_what, shown.clone())
+                            }
+                        }
+                    }
+                    _ => {
+                        let (when, by_what) = order_by_inside(&schema, &groups);
+                        (when, by_what, shown.clone())
+                    }
+                };
                 let gone = gone_note(&lost);
                 let (gives, none) = match (word, matches!(step, Step::Widen { .. })) {
                     ("first", false) => ("gives each group the value in its first row", "first"),
@@ -423,11 +459,38 @@ pub fn check_tables(
                     (_, true) => ("fills each cell from the last of the rows that want it", "last"),
                 };
                 return Err(Diagnostic::illegal(
-                    format!("`{word}` {gives}, and nothing has said what order the rows are in, so there is no {none}. Sort before it{by_what}: `then sort {when} then {}`{gone}", said(step)),
+                    format!("`{word}` {gives}, and nothing has said what order the rows are in, so there is no {none}. Sort before it{by_what}: `then sort {when} then {}`{gone}", said(&shown)),
                     span,
                 ));
             }
         }
+        // **An order the reader asked for and a later step lost is refused
+        // wherever the rows are read in it** (2026-12-06). With no `sort`
+        // anywhere, an ungrouped `first` reads the first row the pipeline
+        // reached, and `join_rows` the rows as they came, and both are allowed.
+        // After a `sort` they mean the sorted order, and once a `pick`, a
+        // `rename`, an overwriting `add` or `fill_missing`, or an
+        // `add_combinations` has lost it, the query has nothing left to keep
+        // it by: `sort [k] then pick [region, revenue] then summarize [f] as
+        // first([revenue])` answered from the middle of the table on DuckDB
+        // with four threads, and a `join_rows` after the same `pick` was out of
+        // order in every group.
+        if !ordered && !single && lost.is_some() {
+            if let Some((word, span)) = read_in_lost_order(step) {
+                let reads = match word {
+                    "first" => "`first` reads the rows in the order they are in",
+                    "last" => "`last` reads the rows in the order they are in",
+                    _ => "`join_rows` joins the values in the order the rows are in",
+                };
+                let (when, by_what) = order_by_inside(&schema, &groups);
+                let gone = gone_note(&lost);
+                return Err(Diagnostic::illegal(
+                    format!("{reads}, and nothing has said what that order is. Sort before it{by_what}: `then sort {when} then {}`{gone}", said(&shown)),
+                    span,
+                ));
+            }
+        }
+        schema = next;
         if let Some((first, second)) = case_twins(&schema.names()) {
             return Err(case_twins_made(step, &first, &second, entering.last().expect("pushed above")));
         }
@@ -440,12 +503,18 @@ pub fn check_tables(
             | Step::Widen { .. } => false,
             _ => matched,
         };
+        let was_ordered = ordered;
         ordered = match step {
             Step::Sort { .. } => true,
             // These impose an order of their own, or destroy the one there was.
             Step::Summarize { .. }
             | Step::Join { .. }
             | Step::AddRows { .. }
+            // **`add_combinations` hands its new rows on beside the old ones
+            // in an order of its own** (2026-12-06), and every engine and
+            // library settles that order differently: a `take 1 by` after
+            // it answered three ways from DuckDB, pandas and polars.
+            | Step::AddCombinations { .. }
             | Step::DropDuplicates { .. }
             // Reshaping settles an order of its own, the way `summarize` does,
             // and it is not the one anybody asked for. So whatever a `sort`
@@ -458,13 +527,28 @@ pub fn check_tables(
         // then the order it set is gone with it: the engine has nothing left to
         // order a window by. Each step that needed it was handed DuckDB's
         // binder error instead (2026-12-06, found by a review).
+        //
+        // **So can an `add` or a `fill_missing` that writes over it**
+        // (2026-12-06). A step after it that reads the order reads it again
+        // from the column, and the column now holds other values: `sort
+        // [revenue] descending then add [revenue] as [revenue] * -1 then take
+        // 1 by [region]` took each region's smallest in DuckDB, which orders
+        // by the new values, and its largest in pandas, which keeps the rows
+        // where the sort left them.
         match step {
             Step::Sort { keys, .. } => {
                 sort_keys = keys.iter().map(|k| k.column.text.clone()).collect();
                 lost = None;
+                sorted = Some((at, reader));
             }
             _ if ordered => {
                 let names = schema.names();
+                let written_over: Vec<&str> = match step {
+                    Step::Add { values, .. } | Step::FillMissing { values, .. } => {
+                        values.iter().map(|v| v.name.text.as_str()).collect()
+                    }
+                    _ => Vec::new(),
+                };
                 if let Some(key) = sort_keys.iter().find(|k| !names.contains(k)) {
                     ordered = false;
                     let verb = match step {
@@ -472,17 +556,31 @@ pub fn check_tables(
                         _ => "pick",
                     };
                     lost = Some((verb, key.clone()));
+                } else if let Some(key) = sort_keys.iter().find(|k| written_over.contains(&k.as_str())) {
+                    ordered = false;
+                    let verb = match step {
+                        Step::FillMissing { .. } => "fill_missing",
+                        _ => "add",
+                    };
+                    lost = Some((verb, key.clone()));
                 }
             }
-            // A step that sets its own order says nothing about a lost one.
+            // A step that sets its own order says nothing about a lost one,
+            // except `add_combinations`, which a reader takes to hand every
+            // row on as it was, and which does, but not where it was.
             Step::Summarize { .. }
             | Step::Join { .. }
             | Step::AddRows { .. }
+            | Step::AddCombinations { .. }
             | Step::DropDuplicates { .. }
             | Step::Lengthen { .. }
             | Step::Widen { .. } => {
+                lost = match (&*step, sort_keys.first()) {
+                    (Step::AddCombinations { .. }, Some(key)) if was_ordered => Some(("add_combinations", key.clone())),
+                    _ => None,
+                };
                 sort_keys.clear();
-                lost = None;
+                sorted = None;
             }
             _ => {}
         }
@@ -558,17 +656,29 @@ fn case_twins_made(step: &Step, first: &str, second: &str, before: &Schema) -> D
         }
         // **The same name, not two cases of one** (2026-12-06): a value named
         // like a `by` column was told the two differ only in case.
-        Step::Summarize { by, .. } if first == second && by.iter().any(|b| b.text == first) => {
+        //
+        // **Every value named like a `by` column is given a name of its own,
+        // and each name is new to the whole step** (2026-12-06). Only the
+        // first was renamed, so the example, pasted, was refused again for
+        // the next; and `total_revenue` was offered beside a value the reader
+        // had already called that.
+        Step::Summarize { by, values, .. } if first == second && by.iter().any(|b| b.text == first) => {
+            let mut taken: Vec<String> = by.iter().chain(values.iter().map(|v| &v.name)).map(|n| n.text.to_lowercase()).collect();
             let mut mended = step.clone();
-            if let Step::Summarize { values: vs, .. } = &mut mended {
-                for v in vs.iter_mut().filter(|v| v.name.text == first) {
-                    let fresh = match &v.value {
+            if let Step::Summarize { values: vs, by, .. } = &mut mended {
+                for v in vs.iter_mut().filter(|v| by.iter().any(|b| b.text == v.name.text)) {
+                    let stem = match &v.value {
                         Expr::Call { name, args, .. } => match args.as_slice() {
                             [Expr::Column(c)] => format!("{name}_{}", c.text),
-                            _ => format!("{name}_{first}"),
+                            _ => format!("{name}_{}", v.name.text),
                         },
-                        _ => format!("{first}_value"),
+                        _ => format!("{}_value", v.name.text),
                     };
+                    let fresh = std::iter::once(stem.clone())
+                        .chain((2..).map(|n| format!("{stem}_{n}")))
+                        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+                        .expect("the numbers run on");
+                    taken.push(fresh.to_lowercase());
                     v.name.text = fresh;
                 }
             }
@@ -1258,7 +1368,9 @@ fn first_aggregate(e: &Expr) -> Option<(Span, String, Option<Expr>)> {
 /// so that a new variant fails to compile here instead of answering none.
 pub(crate) fn read_from_one_row(e: &Expr) -> Option<&Expr> {
     match e {
-        Expr::Column(_) => Some(e),
+        // `value` in a `summarize where` is each column in turn, read as one
+        // is, so its refusal can point at the reader's own word.
+        Expr::Column(_) | Expr::ColumnValue { .. } => Some(e),
         Expr::Call { name, args, .. } => {
             if vocabulary::is_aggregate(name) {
                 None
@@ -1298,7 +1410,6 @@ pub(crate) fn read_from_one_row(e: &Expr) -> Option<&Expr> {
         | Expr::Truth { .. }
         | Expr::Missing { .. }
         | Expr::ColumnName { .. }
-        | Expr::ColumnValue { .. }
         | Expr::ColumnKind { .. }
         | Expr::Matching { .. }
         | Expr::Quantified { .. } => None,
@@ -1308,11 +1419,15 @@ pub(crate) fn read_from_one_row(e: &Expr) -> Option<&Expr> {
 /// The wraps that make a column one answer for its group, by what it holds.
 /// A total of text is refused, so text is offered what text can take.
 fn group_wraps(column: &Expr, schema: &Schema) -> String {
-    let c = written(column);
     let number = match column {
         Expr::Column(n) => schema.get(&n.text).unwrap_or(Type::Unknown).agrees_with(Type::Number),
         _ => true,
     };
+    wraps_of(&written(column), number)
+}
+
+/// [`group_wraps`] for what is written `c`, holding numbers or not.
+fn wraps_of(c: &str, number: bool) -> String {
     // `first` and `last` of each group need a sort before them, so the wraps
     // offered first are the ones that need none.
     if number {
@@ -1447,8 +1562,20 @@ fn replace_in_step(step: &mut Step, at: Span, with: &Expr) -> bool {
 
 /// A step written back the way a reader writes one, bracketed only where the
 /// grammar needs it.
+///
+/// **An `add where` or a `summarize where` is written as it was asked**
+/// (2026-12-06). The printer is handed steps the checker has already made one
+/// value per column, and handed one it had not, it wrote `add` with nothing
+/// after it.
 fn said(step: &Step) -> String {
-    step_written(step, written)
+    match step {
+        Step::Add { across: Some(rule), by, .. } | Step::Summarize { across: Some(rule), by, .. } => {
+            let verb = if matches!(step, Step::Add { .. }) { "add" } else { "summarize" };
+            let by = if by.is_empty() { String::new() } else { format!(" by {}", crate::backend::god::columns(by)) };
+            format!("{verb} where {} as {}{by}", written(&rule.selector), written(&rule.value))
+        }
+        _ => step_written(step, written),
+    }
 }
 
 /// Whether a condition reads what is in a column, rather than only asking
@@ -1504,6 +1631,22 @@ fn gone_note(lost: &Option<(&'static str, String)>) -> String {
             let key = crate::parse::piece(key);
             format!(". The `sort` before it ordered the rows by `[{key}]`, and the `rename` after it gave that column another name, so its order no longer holds: sort after the `rename`, by the new name")
         }
+        // **A column written over keeps its name and loses the order the
+        // `sort` gave it** (2026-12-06): the rows are where the `sort` left
+        // them, and an engine that reads the order again reads it from the
+        // new values.
+        Some(("add", key)) => {
+            let key = crate::parse::piece(key);
+            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `add` after it wrote new values into that column, so its order no longer holds: give the new values a name of their own, or sort after the `add`")
+        }
+        Some(("add_combinations", key)) => {
+            let key = crate::parse::piece(key);
+            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `add_combinations` after it puts its new rows among the old in an order of its own, so that order no longer holds: sort after the `add_combinations`")
+        }
+        Some(("fill_missing", key)) => {
+            let key = crate::parse::piece(key);
+            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `fill_missing` after it wrote into that column, so its order no longer holds: sort after the `fill_missing`")
+        }
         Some((verb, key)) => {
             let key = crate::parse::piece(key);
             format!(". The `sort` before it ordered the rows by `[{key}]`, and the `{verb}` after it took that column away, so its order no longer holds: keep `[{key}]` in the `{verb}`, or sort after it")
@@ -1513,6 +1656,21 @@ fn gone_note(lost: &Option<(&'static str, String)>) -> String {
 }
 
 fn order_by(schema: &Schema) -> (String, &'static str) {
+    match order_column(schema) {
+        Some(name) => (format!("[{}]", crate::parse::piece(&name)), ""),
+        None => ("[when]".to_string(), ", by the column that holds the order"),
+    }
+}
+
+/// [`order_by`] among the columns that differ inside a step's groups: a sort
+/// by a group's own column says nothing about the order inside one, so an
+/// example that offered it was refused again when it was followed.
+fn order_by_inside(schema: &Schema, groups: &[String]) -> (String, &'static str) {
+    order_by(&Schema { columns: schema.columns.iter().filter(|(n, _)| !groups.contains(n)).cloned().collect() })
+}
+
+/// The column [`order_by`] names, as a name rather than as written.
+fn order_column(schema: &Schema) -> Option<String> {
     // A name is read without the underscores at its ends, so the book's
     // `diary`, whose date is `on_`, is read as `on`.
     let timed = |name: &str| {
@@ -1522,15 +1680,12 @@ fn order_by(schema: &Schema) -> (String, &'static str) {
             || ["_date", "_time", "_at", "_on", "_year", "_month", "_day"].iter().any(|end| name.ends_with(end))
             || ["date_", "time_"].iter().any(|start| name.starts_with(start))
     };
-    let column = schema
+    schema
         .columns
         .iter()
         .find(|(_, kind)| matches!(kind, Type::Date | Type::Timestamp))
-        .or_else(|| schema.columns.iter().find(|(name, _)| timed(name)));
-    match column {
-        Some((name, _)) => (format!("[{}]", crate::parse::piece(name)), ""),
-        None => ("[when]".to_string(), ", by the column that holds the order"),
-    }
+        .or_else(|| schema.columns.iter().find(|(name, _)| timed(name)))
+        .map(|(name, _)| name.clone())
 }
 
 /// **What a `widen` without `giving` is told to write**, naming the column its
@@ -2389,12 +2544,16 @@ fn computed_rolling(step: &Step) -> Option<(Span, Expr)> {
     found
 }
 
+/// **The value an `add where` makes of each column is read too** (2026-12-06):
+/// `add where name starts "rev" as running_total(value) by [region]` was
+/// handed to the engine with no sort, and `previous(value)` became a `lag`
+/// over no order at all.
 fn window_needing_order(step: &Step) -> Option<(&'static str, Span)> {
-    let Step::Add { values, .. } = step else {
+    let Step::Add { values, across, .. } = step else {
         return None;
     };
     let mut found = None;
-    for Named { value, .. } in values {
+    for value in values.iter().map(|v| &v.value).chain(across.iter().map(|rule| &rule.value)) {
         value.walk(&mut |e| {
             let needs = match e {
                 Expr::Window { kind: Window::RowNumber, span, .. } => {
@@ -2520,6 +2679,140 @@ fn group_columns(step: &Step) -> Vec<String> {
     }
 }
 
+/// The columns that make a step's groups where it reads rows in their order:
+/// a grouped `take` by its `by`, and every other step as [`group_columns`].
+fn order_groups(step: &Step) -> Vec<String> {
+    match step {
+        Step::Take { by, .. } => by.iter().map(|b| b.text.clone()).collect(),
+        _ => group_columns(step),
+    }
+}
+
+/// The step as the reader wrote it, for an example that hands it back, with
+/// the `by` the checker gave a `widen` that said none written in, as the
+/// assumption beside the refusal says it.
+fn as_written(reader: &Step, checked: &Step) -> Step {
+    let mut shown = reader.clone();
+    if let (Step::Widen { by, .. }, Step::Widen { by: given, .. }) = (&mut shown, checked) {
+        if by.is_empty() {
+            by.clone_from(given);
+        }
+    }
+    shown
+}
+
+/// The refusal for a step that reads each group's rows in their order after a
+/// `sort` whose every key is one of the group's own columns, and so the same in
+/// every row of a group.
+///
+/// **The example mends the `sort`, and the caret is on it** (2026-12-06). The
+/// caret was on the step that reads the order and the example was a `sort`, so
+/// put where the caret pointed it took the reader's `take` away, and the
+/// sentence was accepted without it. The `sort` keeps its own directions and its
+/// `missing first`, and gains one column that differs inside a group: one the
+/// table had where the `sort` stands and still has here, a date first.
+///
+/// **A `widen` that said no `by` is mended there instead.** Its cells are told
+/// apart by every column it does not read, the sort's own among them, and the
+/// column a reader sorted by is not one they meant to widen by: `sort
+/// [ordered_on] then widen name [product], value first([revenue])` made one cell
+/// for each day, and the `sort` ordered nothing inside one.
+#[allow(clippy::too_many_arguments)]
+fn sorted_by_the_groups(
+    word: &str,
+    reader: &Step,
+    checked: &Step,
+    groups: &[String],
+    sort_keys: &[String],
+    sort: &Step,
+    at_sort: &Schema,
+    schema: &Schema,
+) -> Diagnostic {
+    let keys = sort_keys.iter().map(|k| format!("`[{}]`", crate::parse::piece(k))).collect::<Vec<_>>().join(" and ");
+    if let (Step::Widen { by: said_by, .. }, Step::Widen { name, by: given, .. }) = (reader, checked) {
+        let named: Vec<&String> = name
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                PatternPart::Named(c) => Some(c),
+                PatternPart::Value => None,
+            })
+            .collect();
+        let left: Vec<Name> = given.iter().filter(|b| !sort_keys.contains(&b.text)).cloned().collect();
+        if said_by.is_empty() && !left.is_empty() && sort_keys.iter().any(|k| !named.contains(&k)) {
+            let mut mended = reader.clone();
+            if let Step::Widen { by, .. } = &mut mended {
+                *by = left;
+            }
+            let among = given
+                .iter()
+                .filter(|b| sort_keys.contains(&b.text))
+                .map(|b| format!("`[{}]`", crate::parse::piece(&b.text)))
+                .collect::<Vec<_>>()
+                .join(" and ");
+            return Diagnostic::illegal(
+                format!("`widen` was not told `by`, so each cell takes the rows that agree on every other column, {among} among them, and the `sort` before it orders the rows by {keys}, which is the same in every row of a cell, so `{word}` has no order inside one to read. Say which rows go together, leaving the order out: `{}`", said(&mended)),
+                checked.span(),
+            );
+        }
+    }
+    // A column that differs inside a group: one the `sort` can name, and one
+    // still here for the step that reads the order.
+    let differs = Schema {
+        columns: at_sort.columns.iter().filter(|(n, _)| !groups.contains(n) && schema.get(n).is_some()).cloned().collect(),
+    };
+    let (_, by_what) = order_by(&differs);
+    let mut mended = sort.clone();
+    if let Step::Sort { keys: written, .. } = &mut mended {
+        let text = order_column(&differs).unwrap_or_else(|| "when".to_string());
+        written.push(SortKey { column: Name { text, span: sort.span() }, descending: false });
+    }
+    Diagnostic::illegal(
+        format!("`{word}` reads each group's rows in their order, and this `sort`, before it, orders the rows by {keys}, which is the same in every row of a group, so it says nothing about the order inside one. Sort by a column that differs inside a group as well{by_what}: `{}`", said(&mended)),
+        sort.span(),
+    )
+}
+
+/// A `first`, a `last` or a `join_rows`, grouped or not, that reads a column
+/// whose values differ inside its group, in a step that makes values: what
+/// an order lost since its `sort` leaves without an answer. `first(2)`, and
+/// `first([region])` by `[region]`, are the same whatever the order.
+fn read_in_lost_order(step: &Step) -> Option<(&'static str, Span)> {
+    let groups = group_columns(step);
+    let mut found = None;
+    let mut look = |e: &Expr| {
+        if let (None, Expr::Call { name, span, args }) = (&found, e) {
+            let word = match name.as_str() {
+                "first" => "first",
+                "last" => "last",
+                "join_rows" => "join_rows",
+                _ => return,
+            };
+            let mut reads = false;
+            for a in args {
+                a.walk(&mut |e| {
+                    if let Expr::Column(c) = e {
+                        reads |= !groups.contains(&c.text);
+                    }
+                });
+            }
+            if reads {
+                found = Some((word, *span));
+            }
+        }
+    };
+    match step {
+        Step::Add { values, .. } | Step::Summarize { values, .. } => {
+            for Named { value, .. } in values {
+                value.walk(&mut look);
+            }
+        }
+        Step::Widen { value, .. } => value.walk(&mut look),
+        _ => {}
+    }
+    found
+}
+
 fn first_or_last_by_group(step: &Step) -> Option<(&'static str, Span)> {
     let groups = group_columns(step);
     let find = |e: &Expr| -> Option<(&'static str, Span)> {
@@ -2567,7 +2860,12 @@ fn check_step(
     // looks at the step**, into one ordinary value per matched column. Every
     // rule below then applies to the expansion rather than to the pattern, which
     // is why an aggregate written across many columns is checked by exactly the
-    // code that checks one written by hand.
+    // code that checks one written by hand. What the reader wrote is kept, for
+    // a refusal that has to be said in their words.
+    let across = match &*step {
+        Step::Add { across: Some(rule), .. } | Step::Summarize { across: Some(rule), .. } => Some(rule.value.clone()),
+        _ => None,
+    };
     expand_across(step, schema)?;
     // The same, for `keep where any ... as ...`. It has to happen before the
     // filtering-join peel below, so that `matching` still sees a condition it
@@ -2827,7 +3125,11 @@ fn check_step(
                 // the parser, which cannot see kinds, offered `total` to text
                 // and dates. A reader who wants every row with its group's
                 // value beside it wants `add`, written from their own values.
-                if let Expr::Column(column) = value {
+                // **Not a value `where` made**, whose column and name share
+                // the step's span too (2026-12-06): `summarize where name
+                // starts "rev" as value` was told to write `[revenue] as
+                // total([revenue])`. It is told below, in its own words.
+                if let (Expr::Column(column), None) = (value, &across) {
                     if column.span == name.span {
                         let c = crate::parse::piece(&column.text);
                         let keeps = if kind.agrees_with(Type::Number) {
@@ -2857,6 +3159,27 @@ fn check_step(
                         ));
                     }
                 }
+                // **The value a `where` makes of each column is mended where
+                // the reader wrote it, with `value` standing for the column**
+                // (2026-12-06), so the example pasted there still makes one
+                // answer for each column it reaches.
+                if let Some(rule) = across.as_ref().filter(|_| !value.aggregates()) {
+                    let v = written(rule);
+                    let wraps = if crate::backend::reads_no_row(value) {
+                        format!("`first({v})`")
+                    } else if kind.agrees_with(Type::Number) {
+                        format!("`total({v})`, `average({v})`, `largest({v})`")
+                    } else {
+                        format!("`largest({v})`, `smallest({v})`, `first({v})` after a `sort`")
+                    };
+                    return Err(Diagnostic::illegal(
+                        format!(
+                            "`summarize` returns one row for each group, so what it makes of each column, `[{}]` among them, has to be a value that spans the group. Wrap it: {wraps}, or count the rows with `row_count()`",
+                            crate::parse::piece(&name.text)
+                        ),
+                        caret_of(rule),
+                    ));
+                }
                 if !value.aggregates() {
                     let at = caret_of(value);
                     let v = written(value);
@@ -2879,6 +3202,21 @@ fn check_step(
                 // too**, and one beside an aggregate is not: `total([revenue])
                 // + [cost]` passed here, and DuckDB refused the query as it
                 // ran, saying `cost` must appear in the GROUP BY clause.
+                if let Some(one) = across.as_ref().and_then(|rule| read_from_one_row(rule)) {
+                    let number = read_from_one_row(value).map_or(true, |column| match column {
+                        Expr::Column(n) => schema.get(&n.text).unwrap_or(Type::Unknown).agrees_with(Type::Number),
+                        _ => true,
+                    });
+                    return Err(Diagnostic::illegal(
+                        format!(
+                            "`summarize` returns one row for each group, so what it makes of each column, `[{}]` among them, has to be a value that spans the group, and `{}` here is read from one row. Wrap it: {}",
+                            crate::parse::piece(&name.text),
+                            written(one),
+                            wraps_of(&written(one), number)
+                        ),
+                        caret_of(one),
+                    ));
+                }
                 if let Some(column) = read_from_one_row(value) {
                     return Err(Diagnostic::illegal(
                         format!(
@@ -2912,9 +3250,12 @@ fn check_step(
             // (2026-12-06): the parser's example sorted by the very column
             // the reader had left out.
             if *all_but {
+                // A `descending` the reader wrote after the bracket turns
+                // every column the example names.
                 let left = columns_but(schema, keys.iter().map(|k| &k.column));
+                let descending = keys.iter().any(|k| k.descending);
                 let mended = Step::Sort {
-                    keys: left.into_iter().map(|column| SortKey { column, descending: false }).collect(),
+                    keys: left.into_iter().map(|column| SortKey { column, descending }).collect(),
                     missing_first: *missing_first,
                     all_but: false,
                     span: *span,
@@ -3666,14 +4007,29 @@ fn check_widen(
         // `name [year] ... giving [y2002]` was DuckDB's conversion error, from
         // comparing `y2002` with a year. Text around the number is the
         // pattern's to write.
+        //
+        // **And one read from a column of dates is a date** (2026-12-06):
+        // `name [ordered_on] ... giving [d2024]` was accepted and refused by
+        // DuckDB as it ran, for the same reason.
+        //
+        // **The caret is under what the example replaces** (2026-12-06): the
+        // example is the whole `widen`, so the caret is under the step, and
+        // where there is none it is under the name that cannot be made.
         for (part, piece) in pattern.parts.iter().zip(&pieces) {
             let PatternPart::Named(column) = part else { continue };
-            if schema.get(column) != Some(Type::Number) || piece.parse::<f64>().is_ok() {
+            let kind = schema.get(column).unwrap_or(Type::Unknown);
+            let (fits, around): (bool, fn(&str) -> Option<Around>) = match kind {
+                Type::Number => (piece.parse::<f64>().is_ok(), number_around),
+                Type::Date => (date_around(piece).is_some_and(|(b, _, a)| b.is_empty() && a.is_empty()), date_around),
+                Type::Timestamp => (date_around(piece).is_some_and(|(b, _, a)| b.is_empty() && (a.is_empty() || is_time_of_day(&a))), date_around),
+                _ => (true, number_around),
+            };
+            if fits {
                 continue;
             }
-            let shaped = giving.iter().map(|g| number_around(&g.text)).collect::<Option<Vec<_>>>();
-            let example = match (pattern.parts.len(), shaped) {
-                (1, Some(shapes)) if shapes.windows(2).all(|w| (&w[0].0, &w[0].2) == (&w[1].0, &w[1].2)) => {
+            let shaped = giving.iter().map(|g| around(&g.text)).collect::<Option<Vec<_>>>();
+            let mended = match (pattern.parts.len(), shaped, kind) {
+                (1, Some(shapes), Type::Number | Type::Date) if shapes.windows(2).all(|w| (&w[0].0, &w[0].2) == (&w[1].0, &w[1].2)) => {
                     let (before, _, after) = &shapes[0];
                     let mended = Pattern {
                         literals: vec![before.clone(), after.clone()],
@@ -3681,25 +4037,37 @@ fn check_widen(
                         span: pattern.span,
                         quoted: true,
                     };
-                    match read_step() {
+                    Some(match read_step() {
                         Some(mut step) => {
                             if let Step::Widen { name, .. } = &mut step {
                                 *name = mended;
                             }
-                            format!(": `{}`", said(&step))
+                            said(&step)
                         }
-                        None => format!(": `name {}`", mended.text()),
-                    }
+                        None => format!("name {}", mended.text()),
+                    })
                 }
-                _ => String::new(),
+                _ => None,
+            };
+            // The values are the data's, which the checker cannot see, so the
+            // shape of a date is said in words rather than shown.
+            let (is, written) = match kind {
+                Type::Number => ("numbers", "numbers too"),
+                _ => ("dates", "dates too, each written as its year, month and day with a dash between"),
+            };
+            let what = if kind == Type::Number { "number" } else { "date" };
+            let (example, at) = match mended {
+                Some(step) if read_step().is_some() => (format!(": `{step}`"), span),
+                Some(name) => (format!(": `{name}`"), made.span),
+                None => (String::new(), made.span),
             };
             return Err(Diagnostic::illegal(
                 format!(
-                    "`[{}]` holds numbers, so the columns it names are numbers too, and `{}` is not one. Text around the number is written in the name{example}",
+                    "`[{}]` holds {is}, so the columns it names are {written}, and `{}` is not one. Text around the {what} is written in the name{example}",
                     crate::parse::piece(column),
                     made.text,
                 ),
-                made.span,
+                at,
             ));
         }
         if by.iter().any(|n| n.text == made.text) {
@@ -3721,6 +4089,42 @@ fn check_widen(
     // place that can see whether anything comes next.
     columns.extend(giving.iter().map(|n| (n.text.clone(), holds)));
     Ok(Schema { columns })
+}
+
+/// A name read apart around the piece a column gives it: the text before,
+/// the piece, and the text after.
+type Around = (String, String, String);
+
+/// A name as the text before its date, the date, and the text after:
+/// `d2024-01-31` is `("d", "2024-01-31", "")`. None where it holds no date
+/// written as four digits, two and two, with a dash between.
+fn date_around(name: &str) -> Option<Around> {
+    let bytes = name.as_bytes();
+    let shape = b"dddd-dd-dd";
+    (0..=bytes.len().checked_sub(shape.len())?)
+        .find(|&at| {
+            shape.iter().zip(&bytes[at..]).all(|(want, got)| match want {
+                b'd' => got.is_ascii_digit(),
+                _ => got == want,
+            })
+        })
+        .map(|at| {
+            let end = at + shape.len();
+            (name[..at].to_string(), name[at..end].to_string(), name[end..].to_string())
+        })
+}
+
+/// Whether what follows a date is its time of day, ` 10:30` or `T10:30:00`.
+fn is_time_of_day(after: &str) -> bool {
+    let Some(time) = after.strip_prefix(' ').or_else(|| after.strip_prefix('T')) else {
+        return false;
+    };
+    let parts: Vec<&str> = time.split(':').collect();
+    (2..=3).contains(&parts.len())
+        && parts.iter().enumerate().all(|(i, p)| {
+            let whole = if i == 2 { p.split('.').next().unwrap_or("") } else { p };
+            whole.len() == 2 && whole.chars().all(|c| c.is_ascii_digit())
+        })
 }
 
 /// A name as the text before its number, the number, and the text after:

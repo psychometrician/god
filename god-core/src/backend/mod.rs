@@ -118,13 +118,90 @@ pub(crate) fn cell_index(pieces: &[&str], by: &[crate::plan::Name], value: &Expr
 /// A name for a computed cell's column that none of `taken` has: `value`,
 /// which is the word the sentence fills its cells with.
 pub(crate) fn cell_column(taken: &[String]) -> String {
-    let mut held = "value".to_string();
+    fresh("value", taken)
+}
+
+/// **A name a backend parks something under, that no column it stands beside
+/// has** (2026-12-06): `wanted` itself, or `wanted_1`, `wanted_2` and on.
+///
+/// Every backend works some things out under names of its own, a window's
+/// answer or a row's place, and drops them again. Each was a fixed name, so a
+/// table that really had a column called `__god_in_order0` had its own column
+/// read back in place of the parked window, a wrong answer without a word, and
+/// one with `__god_row` made a grouped `take` keep no rows at all.
+/// The names are compared without regard to case, because DuckDB and Spark both
+/// read `__God_Row` and `__god_row` as one column.
+pub(crate) fn fresh(wanted: &str, taken: &[String]) -> String {
+    let clashes = |held: &str| taken.iter().any(|t| t.to_lowercase() == held.to_lowercase());
+    let mut held = wanted.to_string();
     let mut n = 1;
-    while taken.contains(&held) {
-        held = format!("value_{n}");
+    while clashes(&held) {
+        held = format!("{wanted}_{n}");
         n += 1;
     }
     held
+}
+
+/// **Which values of one `add` remake a column that a later value of it reads**
+/// (2026-12-06), by their place: every value of one `add` is computed from the
+/// table as it arrives, and pandas' `assign`, PySpark's chain of `withColumn`
+/// and dplyr's `mutate` each work their values out in turn, so a later one read
+/// the earlier one's answer. `add [region] as lower([region]), [f] as
+/// total([t]) by [region]` grouped pandas' total by the lowered names, and
+/// `add [a] as [b], [b] as [a]` swapped nothing in any of the three.
+///
+/// A later value reads what it names and the column a `rank` ranks by; `also`
+/// is what every later value reads besides, the `by` for a printer that groups
+/// again for each value.
+pub(crate) fn remade_then_read(values: &[crate::plan::Named], entering: &Schema, also: &[String]) -> Vec<usize> {
+    let held = entering.names();
+    let read: Vec<Vec<String>> = values
+        .iter()
+        .map(|v| {
+            let mut names = also.to_vec();
+            v.value.walk(&mut |e| match e {
+                Expr::Column(n) => names.push(n.text.clone()),
+                Expr::Window { key: Some(k), .. } => names.push(k.column.text.clone()),
+                _ => {}
+            });
+            names
+        })
+        .collect();
+    (0..values.len())
+        .filter(|&k| {
+            let remade = &values[k].name.text;
+            held.contains(remade) && read[k + 1..].iter().any(|names| names.contains(remade))
+        })
+        .collect()
+}
+
+/// **The three names a printed `lengthen` holds its work under** (2026-12-06):
+/// the stacked names before they are taken apart, the stacked values where a
+/// pattern names more than one value column, and the piece that says which of
+/// those a row belongs to. Each is the plain word where nothing else in the step
+/// has it, `name`, `value` and `__value`, and fresh where something does: a
+/// table that kept a column called `name` had it stacked over, and a pattern
+/// with a piece called `name` overwrote the names before the next piece was
+/// read from them.
+pub(crate) fn lengthen_names(shape: &crate::plan::Lengthened) -> (String, String, String) {
+    let mut taken: Vec<String> = shape
+        .keep
+        .iter()
+        .chain(shape.name_columns.iter())
+        .chain(shape.value_columns.iter())
+        .cloned()
+        .collect();
+    let simple = shape.name_columns.len() == 1 && shape.value_columns.len() == 1;
+    let held = if shape.value_columns.len() == 1 {
+        shape.value_columns[0].clone()
+    } else {
+        fresh("value", &taken)
+    };
+    taken.push(held.clone());
+    let holding = if simple { shape.name_columns[0].clone() } else { fresh("name", &taken) };
+    taken.push(holding.clone());
+    let piece = fresh("__value", &taken);
+    (holding, held, piece)
 }
 
 /// Whether a value reads the rows in the order they are in: `first`, `last` and
@@ -139,23 +216,46 @@ pub(crate) fn reads_order(value: &Expr) -> bool {
     found
 }
 
+/// Whether a value runs a group's rows together with `join_rows`, anywhere
+/// inside it.
+///
+/// **Such a value is collapsed in order rather than worked out as a window**
+/// (2026-12-06). A window hands every row of a group the group's whole joined
+/// text, so its size grows with the square of the group: after a `sort`,
+/// `join_rows` over 4,000,000 rows took 343 seconds on DuckDB where an ordered
+/// aggregate takes 0.14, and printed PySpark took 83 seconds over 160,000
+/// where the numbered form takes about one. `first` and `last` hand every row
+/// one value and stay windows.
+pub(crate) fn joins_rows(value: &Expr) -> bool {
+    let mut found = false;
+    value.walk(&mut |e| {
+        found |= matches!(e, Expr::Call { name, .. } if name == "join_rows");
+    });
+    found
+}
+
 /// **What a `widen`'s column names are worked out by, where they are more than
 /// one text column's values** (2026-12-06): the pattern's own text round each
 /// part, and a number written whole by `to_text`'s rule, which is how the query
 /// writes them. `None` where a text column alone names the columns, which every
 /// printer pivots on as it stands.
 ///
+/// **A truth alone is worked out too where `truths` says so** (2026-12-06),
+/// into `true` and `false`: pandas pivoted on the column as it stood and named
+/// its columns Python's `True` and `False`. polars and Spark already name them
+/// as the query does, so they pivot on the column as before.
+///
 /// pandas, polars and PySpark each pivot on one column's values, so `widen name
 /// "wk{week}"` was pivoted on `week` and named its columns `1` and `2`: the `wk`
 /// was dropped, `giving [wk1, wk2]` then asked for columns nothing had made, and
 /// a week stored as a double named them `1.0`. Worked out into a column of its
 /// own first, the pivot is handed exactly the names the query makes.
-pub(crate) fn widen_name(pattern: &Pattern) -> Option<Expr> {
+pub(crate) fn widen_name(pattern: &Pattern, truths: bool) -> Option<Expr> {
     let zero = Span::new(0, 0);
     let column = |c: &str| Expr::Column(Name { text: c.to_string(), span: zero });
     let parts = pattern.named_parts();
     let alone = parts.len() == 1 && pattern.literals.iter().all(|l| l.is_empty());
-    if alone && !holds_number(&column(parts[0])) {
+    if alone && !holds_number(&column(parts[0])) && !(truths && holds_truth(&column(parts[0]))) {
         return None;
     }
     let mut pieces = Vec::new();
@@ -183,13 +283,7 @@ pub(crate) fn widen_name(pattern: &Pattern) -> Option<Expr> {
 /// A name for the column `widen_name` is worked out into, that none of `taken`
 /// has: `name`, which is the word the sentence names the columns with.
 pub(crate) fn name_column(taken: &[String]) -> String {
-    let mut held = "name".to_string();
-    let mut n = 1;
-    while taken.contains(&held) {
-        held = format!("name_{n}");
-        n += 1;
-    }
-    held
+    fresh("name", taken)
 }
 
 /// **`round_to`'s arithmetic, written the same for every target**: halves go

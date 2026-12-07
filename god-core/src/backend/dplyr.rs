@@ -71,14 +71,43 @@ impl Backend for Dplyr {
                 }
 
                 Step::Add { values, by, .. } => {
+                    // **A value that remakes a column a later one reads is
+                    // held under a name of its own until the rest are worked
+                    // out** (2026-12-06). `mutate` works its values out in
+                    // turn, so `add [region] as upper([product]), [product] as
+                    // [region]` handed `product` the new names where every
+                    // value of one `add` reads the table as it arrives. `.by`
+                    // is not at risk: dplyr settles the groups before the first
+                    // value.
+                    let remade = super::remade_then_read(values, &entering[i], &[]);
+                    let mut taken: Vec<String> = entering[i].names();
+                    taken.extend(values.iter().map(|v| v.name.text.clone()));
+                    let mut held: Vec<(String, String)> = Vec::new();
                     let mut args: Vec<String> = values
                         .iter()
-                        .map(|v| format!("{} = {}", name(&v.name.text), expr(&v.value)))
+                        .enumerate()
+                        .map(|(k, v)| {
+                            let mut called = v.name.text.clone();
+                            if remade.contains(&k) {
+                                called = super::fresh(&format!(".{called}"), &taken);
+                                taken.push(called.clone());
+                                held.push((v.name.text.clone(), called.clone()));
+                            }
+                            format!("{} = {}", name(&called), expr(&v.value))
+                        })
                         .collect();
                     if !by.is_empty() {
                         args.push(format!(".by = {}", columns(by)));
                     }
-                    format!("mutate({})", args.join(", "))
+                    let mut call = format!("mutate({})", args.join(", "));
+                    if !held.is_empty() {
+                        let put: Vec<String> = held
+                            .iter()
+                            .map(|(to, from)| format!("{} = {}, {} = NULL", name(to), name(from), name(from)))
+                            .collect();
+                        call.push_str(&format!(" |>\n  mutate({})", put.join(", ")));
+                    }
+                    call
                 }
 
                 Step::Summarize { values, by, .. } => {
@@ -277,7 +306,10 @@ impl Backend for Dplyr {
                     let ends = &pattern.literals[..];
                     let outside = !ends[0].is_empty() || !ends[ends.len() - 1].is_empty();
                     let between = &pattern.literals[1..pattern.literals.len() - 1];
-                    let numbered = pattern.named_parts().iter().any(|p| holds_number(p));
+                    // **A truth is written out the same way** (2026-12-06):
+                    // tidyr named its columns `TRUE` and `FALSE`, where the
+                    // query writes `true` and `false`.
+                    let numbered = pattern.named_parts().iter().any(|p| holds_number(p) || holds_truth(p));
                     if numbered {
                         args.push(format!("names_glue = {}", text(&glue_for(pattern))));
                     } else if pieces.len() > 1 && !outside && between.iter().all(|s| s == &between[0]) {
@@ -359,9 +391,19 @@ impl Backend for Dplyr {
                     let counts = matches!(value, Expr::Call { name: fname, .. } if fname == "unique_count" || fname == "row_count");
                     if counts {
                         args.push("values_fill = 0".to_string());
-                    } else if let Some(filler) = missing {
-                        args.push(format!("values_fill = {}", expr(filler)));
                     }
+                    // **`missing` fills every empty cell of the new columns,
+                    // after the pivot** (2026-12-06). `values_fill` fills only a
+                    // cell no row reached, so a cell whose rows held nothing,
+                    // a total of holes or a `first` that met one, stayed `NA`
+                    // where the query writes the filler. The new columns are
+                    // the ones `giving` lists, which `missing` always has, so
+                    // nothing else on the row is touched.
+                    let filled = missing.as_ref().filter(|_| !counts).map(|filler| {
+                        let listed: Vec<String> = giving.iter().map(|n| name(&n.text)).collect();
+                        let listed = if listed.len() == 1 { listed[0].clone() } else { format!("c({})", listed.join(", ")) };
+                        format!("mutate(across({listed}, \\(x) coalesce(x, {})))", expr(filler))
+                    });
                     // **Without `giving`, the new columns come in the order
                     // the query gives them, which is sorted**; `pivot_wider`
                     // keeps the order it first meets them in.
@@ -371,6 +413,9 @@ impl Backend for Dplyr {
                     let mut wide = format!("pivot_wider({})", args.join(", "));
                     if let Some(first) = first {
                         wide = format!("{first} |>\n  {wide}");
+                    }
+                    if let Some(filled) = filled {
+                        wide = format!("{wide} |>\n  {filled}");
                     }
                     // **And then the column order `giving` sets.** The query writes the
                     // grouping columns and then the listed ones in that order;
@@ -561,14 +606,21 @@ fn glue_for(pattern: &Pattern) -> String {
     // tidyr's own scope, where `if_else` is not found unless dplyr is attached;
     // and its text is in single quotes, because the braces sit inside a string
     // in double ones.
+    //
+    // **`sprintf` is handed a double** (2026-12-06), as `to_text` is: bit64's
+    // whole numbers wrote every name as `wk0`, and tidyr stopped on names that
+    // were not unique. **A truth is written `true` or `false`** the same day,
+    // as the query names its columns, where glue wrote R's `TRUE`.
     let mut out = String::new();
     for (i, part) in pattern.named_parts().iter().enumerate() {
         out.push_str(&pattern.literals[i]);
         let n = name(part);
         if holds_number(part) {
             out.push_str(&format!(
-                "{{ifelse({n} == floor({n}) & abs({n}) < 1e15, sprintf('%.0f', {n}), as.character({n}))}}"
+                "{{ifelse({n} == floor({n}) & abs({n}) < 1e15, sprintf('%.0f', as.double({n})), as.character({n}))}}"
             ));
+        } else if holds_truth(part) {
+            out.push_str(&format!("{{ifelse({n}, 'true', 'false')}}"));
         } else {
             out.push_str(&format!("{{{n}}}"));
         }
@@ -593,6 +645,11 @@ fn aggregate_of(value: &Expr) -> Option<(&str, Vec<Expr>)> {
 /// Whether the step being written receives `column` holding numbers.
 fn holds_number(column: &str) -> bool {
     super::holds_number(&Expr::Column(Name { text: column.to_string(), span: Span::new(0, 0) }))
+}
+
+/// Whether the step being written receives `column` holding truths.
+fn holds_truth(column: &str) -> bool {
+    super::holds_truth(&Expr::Column(Name { text: column.to_string(), span: Span::new(0, 0) }))
 }
 
 /// A column, bare where R allows it and in backticks where it does not.
@@ -1116,8 +1173,13 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // the digits; anything else is left to `as.character`, which gives a
         // decimal fifteen significant digits where the query gives the
         // shortest that reads back exactly.
+        //
+        // **`sprintf` is handed a double** (2026-12-06): a DBI connection
+        // asked for `bigint = "integer64"` hands back bit64's whole numbers,
+        // which are doubles' bits under another class, and `sprintf` read
+        // every one of them as 0.
         "to_text" if args.first().is_some_and(super::holds_number) => format!(
-            "if_else({0} == floor({0}) & abs({0}) < 1e15, sprintf(\"%.0f\", {0}), as.character({0}))",
+            "if_else({0} == floor({0}) & abs({0}) < 1e15, sprintf(\"%.0f\", as.double({0})), as.character({0}))",
             operand(&args[0])
         ),
         // **A truth is written `true` or `false`, as the query writes it**:

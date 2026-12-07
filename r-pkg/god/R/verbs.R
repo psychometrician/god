@@ -107,6 +107,9 @@ god_across <- function(given, verb) {
   if (!length(given)) {
     return(NULL)
   }
+  # A leading comma is an empty first place, and reading it into `first`
+  # stopped in R's words, `argument "first" is missing` (2026-12-06).
+  god_no_empty_place(given, verb)
   first <- given[[1L]]
   if (!is.call(first) || !identical(as.character(first[[1L]]), "where")) {
     return(NULL)
@@ -656,9 +659,18 @@ add_combinations <- function(.data, ..., by) {
   # `[products]`, and the engine said there is no column called `products`,
   # which is true and points away from what the reader meant, to stack the
   # two. A name that is a column of a table in the pipeline stays a column.
+  #
+  # **So is a name an earlier step wrote as a column** (2026-12-06): `add`,
+  # `rename`, `summarize` and `lengthen` make columns no input table holds,
+  # and `add(women = ...) |> add_combinations(region, women)` was refused
+  # because `datasets::women` is a data frame on the search path. A name in
+  # brackets in a step already written is a column; the check only improves a
+  # message, so passing a doubtful name on loses nothing.
   held <- unlist(lapply(.subset2(pipeline, "tables"), names), use.names = FALSE)
+  written <- .subset2(pipeline, "steps")
   for (n in chosen) {
     if (is.symbol(n) && !(as.character(n) %in% held) &&
+        !any(grepl(paste0("[", as.character(n), "]"), written, fixed = TRUE)) &&
         is.data.frame(get0(as.character(n), envir = parent.frame()))) {
       god_stop(paste0(
         "`add_combinations` works on this table's own values, so it takes columns rather than ",
@@ -707,8 +719,19 @@ drop_duplicates <- function(.data, ...) {
   # `deparse`, so `drop_duplicates("region")` asked for a column `"region"`
   # in its quotes, `.keep_all = TRUE` for a column called `TRUE`, and
   # `c(region, product)` for one column of that name.
+  #
+  # **A named argument is told what the verb does without one** (2026-12-06),
+  # in Python's words: "its columns go in unnamed" sent a reader from
+  # `.keep_all = TRUE` to `drop_duplicates(region)`, which the engine refuses.
   chosen <- as.list(substitute(list(...)))[-1L]
-  god_columns_only(chosen, "drop_duplicates")
+  god_no_empty_place(chosen, "drop_duplicates")
+  given <- names(chosen)
+  if (!is.null(given) && any(nzchar(given))) {
+    god_stop(sprintf(paste0(
+      "`drop_duplicates` takes no argument called `%s`. It keeps one row of each set of ",
+      "rows that are the same in every column: `drop_duplicates()`"
+    ), given[nzchar(given)][[1L]]), call. = FALSE)
+  }
   if (length(chosen)) {
     names <- vapply(chosen, god_name, character(1), where = "drop_duplicates")
     return(god_step(pipeline, sprintf("drop_duplicates [%s]", paste(names, collapse = ", "))))
