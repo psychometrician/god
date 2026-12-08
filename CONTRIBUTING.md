@@ -207,6 +207,11 @@ python3 parity/spark.py                   # the corpus on DuckDB and Spark, tabl
 python3 parity/warehouse.py               # the corpus on DuckDB and a SQL warehouse, tables compared
 python3 parity/printed.py                 # the printed code executed, tables compared,
                                           # in order wherever the query settles it
+python3 parity/steady.py                  # the corpus again and again at a size DuckDB
+                                          # reads in parallel, every answer compared to
+                                          # the first. About five minutes, so it is not
+                                          # in either suite: run it after a change to
+                                          # how the grammar tracks or keeps an order
 
 Rscript book/check_grammar.R              # every pipeline and transcript the book shows, run
 Rscript book/check_prose.R                # the book's voice, the half a machine can hold
@@ -255,6 +260,15 @@ both partner tables. A missing value is where the hosts, the engines and the
 printing libraries part ways most, and the plain tables have none, so every
 harness above that reads a fixture reads both. A sentence the query refuses on
 the holed tables, a `widen` with a missing name, is reported and not compared.
+
+**Seven rows never test an order.** They sit in one of DuckDB's row groups and
+reach every aggregate in the order they were written, so a query leaning on an
+order nobody set answers rightly on the fixture and wrongly on a real table.
+`parity/steady.py` repeats `sales` past two row groups and runs each sentence
+on one thread and then on several; an answer that moves is a sentence the
+grammar accepted without the order it needed. A sentence that moves on a tie
+in the data, or because the grammar lets it read the rows as they come, is
+listed in the file with its reason.
 
 `cargo test` passing does not mean `target/release/god-cli` was rebuilt. They are
 separate artifacts. Run `cargo build --release` explicitly, and re-render the

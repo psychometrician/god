@@ -6,6 +6,25 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A check that an answer does not move with the order rows are read in
+
+**`parity/steady.py` runs the corpus at a size DuckDB reads in parallel.**
+Seven rows sit in one row group and reach every aggregate in the order they
+were written, so a query that leans on an order nobody set answers rightly
+on the fixtures and wrongly on a real table. The check repeats `sales` past
+two row groups, runs each sentence on one thread and then three times on
+several, and fails on any sentence whose answer moves. Run on both fixtures:
+350 steady, none moved.
+
+- A sentence that moves on a tie in the data, or because the grammar lets it
+  read the rows as they come, is listed in the file with its reason.
+- A sentence whose answer grows with the square of the table is measured at
+  two small sizes first and named rather than run.
+- Each query may use two gigabytes and a minute. A query that will not stop
+  stops the check, naming the sentence.
+- About five minutes, so it is in neither suite. `CONTRIBUTING.md` lists it
+  beside the other parity checks.
+
 ### A second review of the day's work, and what it found
 
 **An order nobody set is refused wherever it hid.** Each of these answered
