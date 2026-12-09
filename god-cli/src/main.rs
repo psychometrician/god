@@ -425,6 +425,11 @@ fn run() -> Result<String, Failure> {
     // **A refusal is answered in the language it was asked in.** The binding
     // says which; the examples in the message are respelled in it, and the
     // caret line stays under the text form the binding built.
+    //
+    // **A refusal from the parser is respelled too.** A binding builds a
+    // sentence that will not parse only on purpose, as Python's does for
+    // `drop_duplicates` given columns, so that the grammar refuses it in its
+    // own words; those words are the reader's to copy.
     let said = |mut d: god_core::Diagnostic| {
         if let Some(language) = language {
             d.message = god_core::respell::message(&d.message, language);
@@ -443,12 +448,18 @@ fn run() -> Result<String, Failure> {
                 "`--draw` and `--as` answer different questions, so this takes one or the other. `--as` writes the pipeline out in another language; `--draw` shows what it does to the table".into(),
             ));
         }
-        return god_core::draw_tables(&pipeline, &schema, &others, &way)
+        // The refusals and notes drawn under the steps are respelled where
+        // the drawing writes them, which is inside `draw_tables`.
+        return god_core::respell::speaking(language, || god_core::draw_tables(&pipeline, &schema, &others, &way))
             .map_err(|d| Failure::Refused(said(d)));
     }
 
-    let compiled = god_core::compile_tables(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"))
-        .map_err(|d| Failure::Refused(said(d)))?;
+    // A refusal the query raises while it runs is written into the query,
+    // so it is respelled as the query is written.
+    let compiled = god_core::respell::speaking(language, || {
+        god_core::compile_tables(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"))
+    })
+    .map_err(|d| Failure::Refused(said(d)))?;
 
     // An assumption is not a failure and does not stop anything, but it is never
     // silent: the grammar chose something the caller did not say, and saying so

@@ -412,7 +412,12 @@ pub fn check_tables(
                 Step::Add { by, .. } if !by.is_empty() => window_needing_order(step).map(|(word, _)| word),
                 _ => None,
             }
-            .or_else(|| first_or_last_by_group(step).map(|(word, _)| word));
+            .or_else(|| first_or_last_by_group(step).map(|(word, _)| word))
+            // **`join_rows` too** (2026-12-08, found by a review): `sort
+            // [region] then add [j] as join_rows([t], ",") by [region]` was
+            // accepted and joined each group in whatever order the engine met
+            // its rows, a different text on every run of a large table.
+            .or_else(|| read_in_lost_order(step).filter(|(word, _)| *word == "join_rows").map(|(word, _)| word));
             if let (Some(word), Some((sort_at, sort))) = (asks, &sorted) {
                 return Err(sorted_by_the_groups(word, &reader, step, &groups, &sort_keys, sort, &entering[*sort_at], &schema));
             }
@@ -510,8 +515,13 @@ pub fn check_tables(
             _ => matched,
         };
         let was_ordered = ordered;
+        // **A second join keeps what the first came after** (2026-12-08,
+        // found by a review): `sort [k] then join o then join p` lost the
+        // first join's `matched_sorted` at the second, where `ordered` was
+        // already false, and a `join_rows` after it was accepted and read in
+        // the order Spark matched the rows.
         matched_sorted = match step {
-            Step::Join { .. } => was_ordered,
+            Step::Join { .. } => was_ordered || matched_sorted,
             _ if matched => matched_sorted,
             _ => false,
         };
@@ -704,12 +714,16 @@ fn case_twins_made(step: &Step, first: &str, second: &str, before: &Schema) -> D
         _ => {
             let (old, new) = if had(first) { (first_piece, second_piece) } else { (second_piece, first_piece) };
             let replace = if matches!(step, Step::Add { .. }) {
-                format!(", or write `[{old}]` to replace that column")
+                format!(", or call it `{old}` to replace that column")
             } else {
                 String::new()
             };
             format!(
-                "`[{new}]` differs from `[{old}]` only in case. {CASE_BLIND}, so a table cannot hold both. Give `[{new}]` a name of its own{replace}"
+                // **The name being made is named as a name** (2026-12-08,
+                // found by a review): Python was told to give `col.Revenue`
+                // a name of its own, which is how it reads a column, not
+                // how it makes one.
+                "`[{new}]` differs from `[{old}]` only in case. {CASE_BLIND}, so a table cannot hold both. Give the new column a name of its own{replace}"
             )
         }
     };
@@ -1755,9 +1769,15 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
         other => (other, fixed),
     };
     let subject = if ignore { format!("lower({})", written(subject)) } else { written(subject) };
+    // **`grepl` is named as a pattern, never as a function nobody has**
+    // (2026-12-08): R has `grepl`, and R's own spelling of `contains` is
+    // `grepl(..., fixed = TRUE)`, so a message respelled in R showed the
+    // very function it had said was not there. Each test is shown whole,
+    // so each is respelled whole.
+    let three = format!("`{subject} contains \"...\"`, `{subject} starts \"...\"` or `{subject} ends \"...\"`");
     let Expr::Text { value, .. } = pattern else {
         return Some(format!(
-            "there is no function called `{name}`, and the grammar reads no patterns. Its tests read text as itself, written in double quotes: `{subject} contains \"...\"`, or `starts` or `ends` in place of `contains`"
+            "`{name}` reads a pattern, and the grammar reads none. Its tests read text as itself, written in double quotes: {three}"
         ));
     };
     let value = if ignore { value.to_lowercase() } else { value.clone() };
@@ -1802,11 +1822,13 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
         value.split('|').map(one).collect()
     };
     let Some(tests) = tests else {
+        // The pattern is quoted as the text it is: bare, `[a-z]` read as a
+        // column and was respelled as one (2026-12-08, found by a review).
         return Some(format!(
-            "there is no function called `{name}`, and the grammar reads no patterns: `{value}` asks more of the text than its tests can. `starts`, `ends` and `contains` read text as itself, as in `{subject} contains \"...\"`. A test that needs a pattern is made in R or Python, as a column of yes and no, before the pipeline"
+            "`{name}` reads a pattern, and the grammar reads none, and `{}` asks more of the text than its tests can. They read text as itself: {three}. A test that needs a pattern is made in R or Python, as a column of yes and no, before the pipeline",
+            written(pattern)
         ));
     };
-    let word = tests[0].0;
     let mut example = if tests.len() == 1 {
         tests[0].1.clone()
     } else {
@@ -1815,12 +1837,10 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
     if negate {
         example = format!("not ({example})");
     }
-    // **`grepl` is named as a pattern, not as a function nobody has**
-    // (2026-12-08): R has `grepl`, and R's own spelling of `contains` is
-    // `grepl(..., fixed = TRUE)`, so the example in R shows the very function
-    // the message had said was not there.
+    // The test is shown, not named: a word beside it was the text form's, and
+    // R writes `is` as `==` and `starts` as `startsWith`.
     Some(format!(
-        "`{name}` reads a pattern, and the grammar reads none. Its test for this is `{word}`, which reads the text after it as itself: `{example}`"
+        "`{name}` reads a pattern, and the grammar reads none, so the text is read as itself: `{example}`"
     ))
 }
 
@@ -3948,9 +3968,19 @@ fn check_widen(
         // **Said outright is the reader's own columns**, which the note has
         // just listed: `by [student]` was the manual's column on any table.
         let outright = rest.iter().map(|n| crate::parse::piece(n)).collect::<Vec<_>>().join(", ");
+        // **The reader's whole step, with the `by` written in** (2026-12-08,
+        // found by a review): `by [student]` alone is a fragment, which keeps
+        // the text form in R and Python, where the step is respelled whole.
+        let shown = read_step()
+            .and_then(|mut step| {
+                let Step::Widen { by: said_by, .. } = &mut step else { return None };
+                *said_by = rest.iter().map(|text| Name { text: text.clone(), span }).collect();
+                Some(said(&step))
+            })
+            .unwrap_or_else(|| format!("by [{outright}]"));
         assumptions.push(Diagnostic::assumption(
             format!(
-                "`by` was not given, so the rows that go together are the ones agreeing on every other column: {}. Say it outright if that is not what you meant: `by [{outright}]`",
+                "`by` was not given, so the rows that go together are the ones agreeing on every other column: {}. Say it outright if that is not what you meant: `{shown}`",
                 list(&rest)
             ),
             span,
@@ -5119,9 +5149,11 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         Expr::ColumnValue { span } => Err(Diagnostic::illegal(
             match reading_with(*span, &made("column")) {
                 Some(step) => format!(
-                    "`value` means the column being worked on, and only `add where`, `summarize where` and `any … as` have one. Name the column you mean, in brackets: `{step}`"
+                    "`value` means the column being worked on, and only `add where`, `summarize where` and `any … as` have one. Name the column you mean: `{step}`"
                 ),
-                None => "`value` means the column being worked on, and only `add where`, `summarize where` and `any … as` have one. Name the column you mean, in brackets".to_string(),
+                // "In brackets" was the text form's spelling, beside an example
+                // respelled in the reader's (2026-12-08, found by a review).
+                None => "`value` means the column being worked on, and only `add where`, `summarize where` and `any … as` have one. Name the column you mean in its place".to_string(),
             },
             *span,
         )),
@@ -5129,7 +5161,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         // Reaching here means `name` is somewhere other than a `pick where`,
         // because that case resolves the whole condition before this runs.
         Expr::ColumnName { span } => Err(Diagnostic::illegal(
-            "`name` means the name of a column, and `pick where` is the one place that asks about a name. To test what is *in* a column, write it in brackets: `[name]`",
+            "`name` means the name of a column, and `pick where` is the one place that asks about a name. To test what is *in* a column called name, write the column: `[name]`",
             *span,
         )),
 

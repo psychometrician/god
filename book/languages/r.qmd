@@ -237,8 +237,13 @@ spellings <- alist(
 read_or_told <- function(e) {
   said <- tryCatch({ collect(eval(bquote(sales |> add(x = .(e))))); "" },
                    error = conditionMessage)
-  told <- regmatches(said, regexec("(the grammar's word for it is|Its test for this is) `([^`]+)`", said))[[1]]
-  word <- if (nzchar(said)) told[3] else sub("^(\\[[^]]*\\] )?([a-z_]+).*$", "\\2", written_as(e))
+  # A refusal names the word, or shows the test whole in R's spelling, which
+  # is read back the way a call that was read is.
+  told <- regmatches(said, regexec("the grammar's word for it is `([^`]+)`", said))[[1]]
+  shown <- regmatches(said, regexec("is read as itself: `([^`]+)`", said))[[1]]
+  first_word <- function(x) sub("^(\\[[^]]*\\] )?([a-z_]+).*$", "\\2", written_as(x))
+  word <- if (!nzchar(said)) first_word(e) else if (length(told)) told[2] else
+    if (length(shown)) first_word(str2lang(shown[2])) else NA
   if (is.na(word)) stop("`", deparse(e), "` was neither read nor told: ", said)
   data.frame(r = as.character(e[[1]]), god = word,
              how = if (nzchar(said)) "refused, naming it" else "read")

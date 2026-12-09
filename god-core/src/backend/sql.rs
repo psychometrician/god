@@ -583,8 +583,13 @@ impl Dialect {
                             windowed: true,
                             collapse: None,
                         };
+                        // **In its own order, `join_rows` is a plain aggregate**
+                        // (2026-12-08): a step that settled an order of its own
+                        // stands between the sort and this one, so only a
+                        // `first` or a `last` beside it reads the sort.
+                        let own = super::in_own_order();
                         for (k, v) in values.iter().enumerate() {
-                            if super::joins_rows(&v.value) {
+                            if super::joins_rows(&v.value) && !own {
                                 parked.extend(park_in_order(
                                     &v.value,
                                     k,
@@ -593,7 +598,7 @@ impl Dialect {
                                     &mut windows,
                                     |n| self.name(n),
                                 ));
-                            } else if super::reads_order(&v.value) {
+                            } else if super::reads_order(&v.value) && !(own && !super::reads_first_or_last(&v.value)) {
                                 let held = super::fresh(&format!("{IN_ORDER}{k}"), &taken);
                                 taken.push(held.clone());
                                 windows.push(format!("{} AS {}", self.expr_over(&v.value, over), self.name(&held)));
@@ -611,7 +616,7 @@ impl Dialect {
                     selected.extend(values.iter().enumerate().map(|(k, v)| {
                         let value = match (&whole[k], &in_order) {
                             (Some(held), _) => format!("max({})", self.name(held)),
-                            (None, Some(in_order)) if super::joins_rows(&v.value) => self.expr_over(
+                            (None, Some(in_order)) if super::joins_rows(&v.value) && !super::in_own_order() => self.expr_over(
                                 &v.value,
                                 Over { collapse: Some(in_order), ..Over::default() },
                             ),
@@ -1022,8 +1027,10 @@ impl Dialect {
                     // cell is grouped to one row with `join_rows` ordered inside
                     // it, and the pivot hands that row on.
                     let sorted = last_sort(plan, entering, i).filter(|_| super::reads_order(value));
-                    let joins = sorted.is_some() && super::joins_rows(value);
-                    let in_order = sorted.is_some() && !joins;
+                    // In its own order (2026-12-08), `join_rows` is neither
+                    // collapsed by the sort nor read as a `first`.
+                    let joins = sorted.is_some() && super::joins_rows(value) && !super::in_own_order();
+                    let in_order = sorted.is_some() && !super::joins_rows(value);
                     let cell_names: Vec<Name> = by
                         .iter()
                         .cloned()
@@ -1510,8 +1517,13 @@ impl Dialect {
     /// the refusal from this word to the end of its line and nothing else. It
     /// was the one refusal in the corpus that read differently in the two
     /// languages.
+    ///
+    /// **Written in the reader's language** (2026-12-08, found by a review):
+    /// the message travels inside the query, so it is respelled here or never,
+    /// and `widen`'s three runtime refusals had shown the text form to a
+    /// reader of R and of Python alike.
     fn refusal(&self, message: &str) -> String {
-        self.text(&format!("illegal: {message}"))
+        self.text(&format!("illegal: {}", crate::respell::spoken(message)))
     }
 
     fn name(&self, text: &str) -> String {
@@ -1903,9 +1915,12 @@ impl Dialect {
                 // `last` into the current row and `join_rows` into a running
                 // join. Found 2026-10-01: the corpus's first `first(...) by`
                 // in an `add` came back in a different order in R and Python.
-                let framed = matches!(fname.as_str(), "first" | "last" | "join_rows")
-                    && over.order.is_some_and(|k| !k.is_empty());
-                if matches!(fname.as_str(), "first" | "last" | "join_rows") {
+                // `join_rows` past a step that settled an order of its own
+                // follows no sort, as the printers do (2026-12-08).
+                let follows = matches!(fname.as_str(), "first" | "last")
+                    || (fname == "join_rows" && !super::in_own_order());
+                let framed = follows && over.order.is_some_and(|k| !k.is_empty());
+                if follows {
                     if let Some(keys) = over.order.filter(|k| !k.is_empty()) {
                         let ordering: Vec<String> = keys
                             .iter()

@@ -162,6 +162,15 @@ local({
                         rename(`gross, before` = ` revenue`) |>
                         pick(`gross, before`, `net, after`))),
         c("gross, before", "net, after"))
+  # **The engine trims Unicode's whitespace, not only ASCII's**, so a name
+  # ending in a no-break space is quoted too. It went out bare, and the engine
+  # read it as `x` (2026-12-08).
+  spaced <- data.frame(x = 1, y = 2)
+  names(spaced)[[2L]] <- "x\u00a0"
+  picked <- eval(bquote(spaced |> pick(.(as.name("x\u00a0")))))
+  check("a name ending in a no-break space is written in quotes, and named",
+        list(format(picked), collect(picked)[[1L]]),
+        list("spaced\n  then pick [\"x\u00a0\"]", 2))
   dup <- data.frame(x = 1, x = 2, check.names = FALSE)
   check_error("two columns with one name are refused, naming the table", collect(dup |> take(1)),
               "the table `dup` has two columns called `x`")
@@ -271,7 +280,7 @@ check_error("a quantifier under ! is pointed at the other quantifier",
             "Say it the other way round, with `every` and the test turned")
 check_error("a name test's number stays a number, for the engine to refuse",
             collect(sales |> pick(where(startsWith(name, 3)))),
-            "no column's name matches `name starts \"3\"`")
+            "no column's name matches `startsWith(name, \"3\")`")
 
 cat("\na misspelled argument is refused by its own name\n")
 check_error("sort names the word, not the value it was given",
@@ -847,16 +856,16 @@ check("a grepl of plain text is read as contains",
       "wide\n  then keep where ([region] contains \"es\")")
 check_error("a grepl with an anchor is told the test it means",
             collect(wide |> keep(grepl("^W", region))),
-            "Its test for this is `starts`, which reads the text after it as itself: `startsWith(region, \"W\")`")
+            "so the text is read as itself: `startsWith(region, \"W\")`")
 check_error("and ignore.case is not dropped",
             collect(wide |> keep(grepl("w", region, ignore.case = TRUE))),
             "`grepl(\"w\", lower(region), fixed = TRUE)`")
 check_error("a pattern with no test of its own is refused, not matched as text",
             collect(wide |> keep(grepl("W.st", region))),
-            "the grammar reads no patterns")
+            "reads a pattern, and the grammar reads none")
 check_error("and so it is where columns are chosen",
             collect(wide |> pick(where(grepl("^q", name)))),
-            "`name starts \"q\"`")
+            "`startsWith(name, \"q\")`")
 check_error("dplyr's desc() in sort is told descending()",
             wide |> sort(desc(region)),
             "god writes `descending()` around it: sort(descending(region))")

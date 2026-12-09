@@ -250,6 +250,50 @@ sales |>
 
 *`sales then sort [date] then summarize [products] as join_rows([product], ", ") by [region]`*
 
+The sort holds until a step makes rows of its own. A `summarize` is one such
+step, and `add_rows`, `drop_duplicates`, `widen` and `lengthen` are others.
+After one of them, the rows are no longer in the sort's order, so `join_rows`
+joins the values in their own order again. Here the first `summarize` makes
+one row for each product in each region, and the second joins those products
+in their own order, not by date:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date]
+    then summarize [sold] as total([revenue]) by [region, product]
+    then summarize [products] as join_rows([product], ", ") by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date) |>
+  summarize(sold = total(revenue), by = c(region, product)) |>
+  summarize(products = join_rows(product, ", "), by = region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date)
+  >> summarize(sold = total(col.revenue), by = [col.region, col.product])
+  >> summarize(products = join_rows(col.product, ", "), by = col.region))
+```
+
+:::
+
+*`sales then sort [date] then summarize [sold] as total([revenue]) by [region, product] then summarize [products] as join_rows([product], ", ") by [region]`*
+
+To join values in an order there, sort after the step that made the rows.
+
 A missing value is skipped here, where `join_text` would have made the whole
 answer missing. The two words answer differently on purpose. An aggregate
 reduces the rows it is handed, and `total` already ignores the absent ones: it

@@ -697,11 +697,32 @@ god_column <- function(name) sprintf("[%s]", god_piece(name))
 # `]`, and is a quoted name when it begins with `"`, so a name that meets any
 # of those is written in quotes: `["price (USD, net)"]` (§2.3). The engine's
 # own printer follows the same rule, so the two write one sentence.
+#
+# **Trimmed of what the engine trims**, which is Unicode's whitespace and not
+# only ASCII's: `trimws` reads `\s` as ASCII alone, so a name ending in a
+# no-break space went out bare, and the engine trimmed it to another column
+# (2026-12-08, found by a review).
 god_piece <- function(name) {
-  needs <- name != trimws(name, whitespace = "[\\s]") |
+  needs <- god_spaced_at_an_end(name) |
     grepl("[],[]", name) | startsWith(name, "\"")
   ifelse(needs, sprintf("\"%s\"", name), name)
 }
+
+# Whether a name begins or ends with a character the engine trims. Read as
+# code points rather than by a pattern: PCRE refuses a code point past 255 in a
+# string R has not marked as UTF-8, and most names are not marked.
+god_spaced_at_an_end <- function(name) {
+  vapply(enc2utf8(name), function(one) {
+    codes <- utf8ToInt(one)
+    n <- length(codes)
+    n > 0L && !anyNA(codes) && (codes[[1L]] %in% god_whitespace || codes[[n]] %in% god_whitespace)
+  }, logical(1), USE.NAMES = FALSE)
+}
+
+# The characters Rust's `char::is_whitespace` answers yes to, which is what the
+# engine trims a bracket's piece of.
+god_whitespace <- c(9:13, 32L, 0x85L, 0xA0L, 0x1680L, 0x2000:0x200A, 0x2028L, 0x2029L,
+                    0x202FL, 0x205FL, 0x3000L)
 
 god_text <- function(value) {
   if (length(value) != 1L) {

@@ -152,6 +152,13 @@ check("a new column's name is quoted the same way",
                        >> god.rename(**{"gross, before": god.col[" revenue"]})
                        >> god.pick(god.col["gross, before"], god.col["net, after"])).columns),
       ["gross, before", "net, after"])
+# The engine trims Unicode's whitespace, so a name ending in a no-break space
+# is quoted, as the R suite checks of R's binding.
+spaced = pd.DataFrame({"x": [1], "x\u00a0": [2]})
+check("a name ending in a no-break space is written in quotes, and named",
+      ((spaced >> god.pick(god.col["x\u00a0"])).written(),
+       god.collect(spaced >> god.pick(god.col["x\u00a0"])).iloc[0, 0]),
+      ('spaced\n  then pick ["x\u00a0"]', 2))
 check_error("two columns with one name are refused",
             lambda: god.collect(pd.DataFrame([[1, 2]], columns=["x", "x"]) >> god.take(1)),
             "two columns called `x`")

@@ -47,7 +47,7 @@ thread_local! {
 /// still orders its rows. `None` when the steps are done.
 pub(crate) fn writing(plan: &Plan, entering: &[Schema], step: Option<usize>) {
     self::entering(step.and_then(|i| entering.get(i)));
-    let own = step.is_some_and(|i| sort_in_force(plan, entering, i).is_none());
+    let own = step.is_some_and(|i| order_in_force(plan, entering, i).is_none());
     OWN_ORDER.with(|slot| slot.set(own));
 }
 
@@ -90,6 +90,38 @@ pub(crate) fn sort_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: usi
         Some(names) if !found.0.iter().all(|k| names.contains(&k.column.text)) => None,
         _ => Some(found),
     }
+}
+
+/// The `sort` that still orders the rows a step receives, as the checker
+/// counts it: [`sort_in_force`], unless a step between the two settles an
+/// order of its own.
+///
+/// **`join_rows` follows this one, and nothing else does yet** (2026-12-08,
+/// found by a review). `sort [k] then add_rows u then summarize ...
+/// join_rows([v], ",") by [g]` joined by `[k]` in the query, which a
+/// `summarize`, a `join`, an `add_rows` or a reshape had left behind, and in
+/// row order in the printers: three answers, and the rule said a fourth, the
+/// values' own order. The checker reads no order past those steps, so neither
+/// does `join_rows`. `first`, `last` and the windows still ask
+/// [`sort_in_force`], because the checker refuses them wherever the two differ.
+pub(crate) fn order_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(&'p [SortKey], bool)> {
+    let at = plan.steps[..before].iter().rposition(|step| matches!(step, Step::Sort { .. }))?;
+    let settled = plan.steps[at + 1..before].iter().any(|step| {
+        matches!(
+            step,
+            Step::Summarize { .. }
+                | Step::Join { .. }
+                | Step::AddRows { .. }
+                | Step::AddCombinations { .. }
+                | Step::DropDuplicates { .. }
+                | Step::Lengthen { .. }
+                | Step::Widen { .. }
+        )
+    });
+    if settled {
+        return None;
+    }
+    sort_in_force(plan, entering, before)
 }
 
 /// Say which columns the step being written receives, or `None` when done.
@@ -268,6 +300,16 @@ pub(crate) fn reads_order(value: &Expr) -> bool {
         if let Expr::Call { name, .. } = e {
             found |= matches!(name.as_str(), "first" | "last" | "join_rows");
         }
+    });
+    found
+}
+
+/// Whether a value reads a group's first or last row, anywhere inside it: the
+/// two words that read the rows' order and not only the values.
+pub(crate) fn reads_first_or_last(value: &Expr) -> bool {
+    let mut found = false;
+    value.walk(&mut |e| {
+        found |= matches!(e, Expr::Call { name, .. } if name == "first" || name == "last");
     });
     found
 }

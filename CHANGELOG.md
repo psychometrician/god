@@ -6,6 +6,45 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A review of `join_rows`'s order and the respelled refusals, and what it fixed
+
+**Four readers went over the two changes below, and what they found is
+fixed here.**
+
+- **`join_rows` no longer reads an order that is gone.** After a step that
+  makes rows of its own, such as `add_rows`, `drop_duplicates`, a
+  `summarize`, `widen` or `lengthen`, an earlier `sort` no longer decides
+  the order of the values; they are joined in their own order. It had gone
+  on using the old sort on every target.
+- The text chapter shows it: a `sort`, then a `summarize` that makes rows of
+  its own, then `join_rows`, whose values come in their own order.
+- `join_rows` after a `sort` and two joins is refused as it is after one.
+- `join_rows` after a `sort` by its own group's column is refused, because
+  that sort orders nothing inside a group.
+- In pandas' printed code, a grouped `add` whose `when` holds a summary now
+  keeps its group.
+- **More of a refusal is in your language.** The refusals `widen` raises as
+  the query runs, and the notes and refusals in a drawing, are respelled.
+  So are an operator named on its own (`or` is `|`, `is` is `==`, `starts`
+  is `startsWith` in R), an example with a gap written `...`, and a question
+  about a column's name.
+- **What you wrote is quoted back as you wrote it.** A missing column called
+  `1-2` is no longer shown as `1 - 2`, and a value with a `by` is no longer
+  shown without its group.
+- Five messages were reworded so they hold in every language: two that said
+  "in brackets", the three about `grepl`, which now quote the pattern as text
+  and show each test whole, the one about two names differing only in case,
+  and the note for a `widen` with no `by`, which now shows your whole step.
+- The R and Python printers refuse four sentences they had written as a
+  different one: a comparison with `missing`, which both read back as the
+  test `is missing`; a decimal past the 15 significant digits R reads
+  exactly; a column called `value` used as a `rank` or `matching` key inside
+  R's `where(...)`; and, in Python, a table whose name starts with `_`.
+  `parity/spelled.py` holds a sentence for each.
+- R's package now quotes a column name that begins or ends with a no-break
+  space or other Unicode space, as the engine trims it. It had gone out bare
+  and named another column.
+
 ### A refusal shows its fix in the language you wrote
 
 **A refusal from R's verbs now shows what to write instead in R, and one from
@@ -19,9 +58,10 @@ reader `>> sort(col.when) >> summarize(f = first(col.product))`.
   `god-cli --language r` or `--language python`. A sentence handed to `run`
   in the text form is answered in the text form, as before.
 - What is respelled is an example that reads whole: steps, a pipeline, a
-  value, a value with its name, a column. A word of the grammar, a fragment
-  with a gap in it, and the caret line under the message stay in the text
-  form, because the caret points into the sentence the verbs built.
+  value, a value with its name, a column, a question about a column's name,
+  and an operator named on its own. A word of the grammar, a fragment, and
+  the caret line under the message stay in the text form, because the caret
+  points into the sentence the verbs built.
 - The engine can now write a sentence as R and as Python write it
   (`god-core/src/spelling.rs`). It is held to the parity corpus line by line,
   and `parity/spelled.py` hands each spelling to its package and checks that

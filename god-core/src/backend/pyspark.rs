@@ -209,7 +209,9 @@ impl Backend for PySpark {
                             entering[i].columns.iter().map(|(c, _)| c.clone()).collect();
                         let joining: Vec<&Expr> =
                             values.iter().map(|v| &v.value).filter(|v| super::joins_rows(v)).collect();
-                        if !joining.is_empty() {
+                        // In its own order (2026-12-08), `join_rows` sorts its
+                        // values and follows no sort a settled step left.
+                        if !joining.is_empty() && !super::in_own_order() {
                             in_order = Some(numbered(&mut calls, &mut taken, &over, &joining));
                         }
                         for (k, v) in values.iter().enumerate() {
@@ -514,7 +516,8 @@ impl Backend for PySpark {
                     // instead** (2026-12-06), as `summarize` does: each row's
                     // place in its cell is numbered, and the pivot joins each
                     // cell's values in that order.
-                    let sorted = held_sort(plan, &entering[i], i).filter(|_| super::reads_order(value));
+                    let sorted = held_sort(plan, &entering[i], i)
+                        .filter(|_| super::reads_order(value) && !(super::joins_rows(value) && super::in_own_order()));
                     let cell: Vec<Name> = by
                         .iter()
                         .cloned()

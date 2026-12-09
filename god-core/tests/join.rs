@@ -1123,3 +1123,18 @@ fn one_is_takes_one_column_on_each_side() {
     let message = refusal("sales then join catalog by [id, revenue] is [product_id]");
     assert!(message.contains("one column against one column"), "{message}");
 }
+
+/// **A second join keeps the sort the first came after** (2026-12-08, found by
+/// a review). The rule that refuses a `join_rows` after `sort`, then `join`,
+/// lost its memory at a second join, and the sentence was accepted and read
+/// in the order Spark matched the rows.
+#[test]
+fn a_join_rows_after_a_sort_and_two_joins_is_refused_as_after_one() {
+    for sentence in [
+        "sales then sort [revenue] then join products by [id] then summarize [j] as join_rows([name], \", \")",
+        "sales then sort [revenue] then join products by [id] then join catalog by [id] is [product_id] then summarize [j] as join_rows([label], \", \")",
+    ] {
+        let said = refusal(sentence);
+        assert!(said.contains("`join_rows` after a `sort` joins the values in the order the rows are in"), "{sentence}\n{said}");
+    }
+}

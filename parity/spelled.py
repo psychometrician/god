@@ -90,6 +90,18 @@ EXTRA = [
     ("sales then add [x] as when([a] > 1, 2, otherwise missing)", "same", "another"),
     ("sales then widen name [q], value [v] missing missing", "same", "another"),
     ("sales then add [x] as previous([a], 1)", "same", "another"),
+    # The roads a review found back to a different sentence, each now refused
+    # by the printer in the language that misread it (2026-12-08): a
+    # comparison with a hole read back as the test for one, a table whose name
+    # Python's binding passes over, a decimal R's reader rounds otherwise, and
+    # a column called `value` written bare where R reads `value` as the column
+    # being worked on.
+    ("sales then keep where [a] is (missing)", "printer", "printer"),
+    ("sales then keep where [b] or (missing) is not [a]", "printer", "printer"),
+    ("_sales then take 3", "same", "printer"),
+    ("sales then add [x] as [a] * 0.011799167941955081, [y] as [a] * 0.123456789012345", "printer", "same"),
+    ('sales then add where name is "a" as value + rank([value])', "printer", "same"),
+    ('sales then keep where any name is "a" as matching(products, by [value])', "printer", "same"),
 ]
 
 R_DRIVER = r"""
@@ -99,6 +111,7 @@ holes <- c("", "NA")
 sales <- read.csv(file.path(args[[1]], "sales.csv"), stringsAsFactors = FALSE, na.strings = holes)
 products <- read.csv(file.path(args[[1]], "products.csv"), stringsAsFactors = FALSE, na.strings = holes)
 regions <- read.csv(file.path(args[[1]], "regions.csv"), stringsAsFactors = FALSE, na.strings = holes)
+`_sales` <- sales
 spelled <- readLines(args[[2]], warn = FALSE, encoding = "UTF-8")
 # Each line evaluated, and asked what sentence it built. A refusal is kept as
 # its message, on one line, so it can stand where the sentence would.

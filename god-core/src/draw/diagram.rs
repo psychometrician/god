@@ -135,7 +135,7 @@ pub(crate) fn render(seen: &Reading, others: &Tables) -> String {
             }
 
             for note in seen.assumptions.iter().filter(|a| a.span == Some(step.span())) {
-                d.note(&mut body, bar_x, y + SMALL, &note.message, Ink::Note);
+                d.note(&mut body, bar_x, y + SMALL, &crate::respell::spoken(&note.message), Ink::Note);
                 y += NOTE_H;
             }
             for (text, ink) in rows_notes(step, &arrivals) {
@@ -169,7 +169,7 @@ pub(crate) fn render(seen: &Reading, others: &Tables) -> String {
             FONT,
         );
         y += BAR_H;
-        d.note(&mut body, LABEL_X, y + SMALL, &refusal.message, Ink::Warn);
+        d.note(&mut body, LABEL_X, y + SMALL, &crate::respell::spoken(&refusal.message), Ink::Warn);
         y += NOTE_H + ROW_GAP;
         rail_to = middle;
     }

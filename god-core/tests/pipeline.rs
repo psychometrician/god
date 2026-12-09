@@ -716,14 +716,14 @@ fn names_that_differ_only_in_case_are_refused() {
         .err()
         .expect("refused");
     assert!(refused.message.contains("`[Revenue]` differs from `[revenue]` only in case"), "{}", refused.message);
-    assert!(refused.message.contains("or write `[revenue]` to replace that column"), "{}", refused.message);
+    assert!(refused.message.contains("or call it `revenue` to replace that column"), "{}", refused.message);
     let refused = compile("s then summarize [N] as row_count(), [n] as row_count()", &schema, "sql")
         .err()
         .expect("refused");
     assert!(refused.message.contains("Give one of them a name of its own"), "{}", refused.message);
     // A rename has nothing to replace, so it is told only the name.
     let refused = compile("s then rename [Revenue] as [region]", &schema, "sql").err().expect("refused");
-    assert!(refused.message.ends_with("Give `[Revenue]` a name of its own"), "{}", refused.message);
+    assert!(refused.message.ends_with("Give the new column a name of its own"), "{}", refused.message);
     compile("s then add [revenue] as [revenue] * 2", &schema, "sql").expect("replacing it is legal");
 
     let both = Schema::new([("X", Type::Number), ("x", Type::Number)]);
@@ -1440,9 +1440,14 @@ fn round_eleven_examples_say_the_cause_and_answer_where_they_point() {
 
     // A `widen`'s `by`, said outright, is the reader's own columns, and where
     // none is left it is a word no table has: both were `by [student]`, the
-    // manual's column.
+    // manual's column. It is shown in the reader's whole step, which a binding
+    // respells, where `by [...]` alone was a fragment it could not.
     let compiled = compile_tables("sales then widen name [product], value [revenue]", &schema, &others, "sql").expect("answers");
-    assert!(compiled.assumptions.iter().any(|a| a.message.ends_with("`by [region, cost]`")), "{:?}", compiled.assumptions);
+    assert!(
+        compiled.assumptions.iter().any(|a| a.message.ends_with("`widen name [product], value [revenue] by [region, cost]`")),
+        "{:?}",
+        compiled.assumptions
+    );
     let r = refused(r#"sales then summarize [revenue] as total([revenue]) by [region, product] then widen name "{product}_{region}", value [revenue]"#);
     assert!(r.message.ends_with("Say what identifies a row: `by [id]`"), "{}", r.message);
 

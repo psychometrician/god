@@ -285,7 +285,7 @@ fn draw(
                     .at(RAIL)
                     .put(rail, Ink::Rail)
                     .at(NOTE)
-                    .put(&note.message, Ink::Note)
+                    .put(&crate::respell::spoken(&note.message), Ink::Note)
                     .done(),
             );
         }
@@ -351,7 +351,7 @@ fn refusal_band(
     }
 
     scene.push(
-        RowBuilder::new(band).at(NOTE).put(&refusal.message, Ink::Warn).done(),
+        RowBuilder::new(band).at(NOTE).put(&crate::respell::spoken(&refusal.message), Ink::Warn).done(),
     );
 }
 

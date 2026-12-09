@@ -1274,10 +1274,14 @@ fn inner(e: &Expr, over: Over) -> String {
             // An arm takes the rows its question is true for, and an unknown
             // answer falls through to the next one, as `CASE WHEN` does.
             let tests: Vec<String> = arms.iter().map(|(t, _)| test(t, over)).collect();
-            let values: Vec<String> = arms.iter().map(|(_, v)| flat(v)).collect();
+            // **An answer keeps the group it is asked in** (2026-12-08, found
+            // by a review): `add [j] as when([k] > 1, total([k]), otherwise 0)
+            // by [g]` handed every row the whole table's total, where each
+            // arm's aggregate is its group's, as it is outside a `when`.
+            let values: Vec<String> = arms.iter().map(|(_, v)| go(v)).collect();
             let default = otherwise
                 .as_ref()
-                .map(|f| flat(f))
+                .map(|f| go(f))
                 .unwrap_or_else(|| "None".to_string());
             // **A column, not an array** (round 15): `np.select` hands back
             // numpy's array, which `fillna` refused, and which has no

@@ -19,10 +19,43 @@
 //! **The message's words are the engine's, in either language.** Only what is
 //! between backticks changes, and only where the engine can read it whole.
 
+use std::cell::Cell;
+
 use crate::parse;
 use crate::plan::Step;
 use crate::spelling::{self, Language};
 use crate::vocabulary;
+
+thread_local! {
+    /// The language the pipeline being compiled or drawn was written in, while
+    /// [`speaking`] runs. Read where a message is written somewhere other than
+    /// a diagnostic the caller renders: a refusal the query raises while it
+    /// runs, and a refusal or note drawn under a step.
+    ///
+    /// **A slot rather than a parameter**, as the backends keep the step being
+    /// written: those messages are made deep inside a backend and a drawing,
+    /// and threading a language through every call that reaches them is a
+    /// parameter on every one of them for three places that read it.
+    static SPOKEN: Cell<Option<Language>> = const { Cell::new(None) };
+}
+
+/// Run `work` with every message it writes respelled in `language`, and put
+/// the slot back as it was after.
+pub fn speaking<T>(language: Option<Language>, work: impl FnOnce() -> T) -> T {
+    let was = SPOKEN.with(|slot| slot.replace(language));
+    let done = work();
+    SPOKEN.with(|slot| slot.set(was));
+    done
+}
+
+/// The message respelled in the language [`speaking`] was given, or as it is
+/// outside one.
+pub fn spoken(text: &str) -> String {
+    match SPOKEN.with(|slot| slot.get()) {
+        Some(language) => message(text, language),
+        None => text.to_string(),
+    }
+}
 
 /// The table a fragment is read against. Never shown: only the steps after it
 /// are spelled.
@@ -70,11 +103,116 @@ pub fn message(message: &str, language: Language) -> String {
 /// One example, respelled, or `None` where it stays in the text form.
 fn example(text: &str, language: Language) -> Option<String> {
     let text = text.trim();
-    // A word on its own is the grammar's word, named: `first`, `by`, `yes`.
-    // So is anything with a gap in it for the reader to fill.
-    if text.is_empty() || text.contains("...") || text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if text.is_empty() {
         return None;
     }
+    // **An operator named on its own is named as the reader writes it**
+    // (2026-12-08, found by a review): "join them with `or`" beside an example
+    // written `|`, and "Compare it to something: `is`, `>`" for a reader whose
+    // `is` is `==`.
+    if let Some(word) = operator(text, language) {
+        return Some(word.to_string());
+    }
+    // A word on its own is the grammar's word, named: `first`, `by`, `yes`.
+    if text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    // **A gap the reader fills, `...`, is carried through** (2026-12-08):
+    // `then fill_missing [question] as ...` stayed in the text form beside
+    // an example respelled in the same sentence. Each gap is read as a piece
+    // of text, which stands anywhere a value can, and put back as `...` in
+    // the spelling. A gap where a column's name goes, `[...]`, has no
+    // spelling and keeps the text form; so does any spelling that loses one.
+    let gaps = bare_gaps(text)?;
+    if gaps == 0 {
+        return whole(text, language);
+    }
+    let filled = fill_gaps(text);
+    let spelled = whole(&filled, language)?;
+    let back = spelled.replace(&format!("\"{GAP}\""), "...");
+    (!back.contains(GAP) && back.matches("...").count() >= gaps).then_some(back)
+}
+
+/// A gap, as a piece of text no message holds.
+const GAP: &str = "__god_gap__";
+
+/// How many gaps, `...`, stand outside a piece of text in quotes, or `None`
+/// where one stands where a column's name goes.
+fn bare_gaps(text: &str) -> Option<usize> {
+    let mut gaps = 0;
+    let mut quoted = false;
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' if quoted => i += 1,
+            '"' => quoted = !quoted,
+            '.' if !quoted && chars[i..].starts_with(&['.', '.', '.']) => {
+                if i > 0 && chars[i - 1] == '[' {
+                    return None;
+                }
+                gaps += 1;
+                i += 2;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(gaps)
+}
+
+/// The text with each gap outside quotes made a piece of text.
+fn fill_gaps(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut quoted = false;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if !quoted && rest.starts_with("...") {
+            out.push_str(&format!("\"{GAP}\""));
+            rest = &rest[3..];
+            continue;
+        }
+        if c == '\\' && quoted {
+            let skip = c.len_utf8() + rest[c.len_utf8()..].chars().next().map_or(0, char::len_utf8);
+            out.push_str(&rest[..skip]);
+            rest = &rest[skip..];
+            continue;
+        }
+        if c == '"' {
+            quoted = !quoted;
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
+/// The grammar's operators, as each language writes them where a message
+/// names one on its own.
+fn operator(text: &str, language: Language) -> Option<&'static str> {
+    Some(match (language, text) {
+        (_, "is") => "==",
+        (_, "is not") => "!=",
+        (_, "and") => "&",
+        (_, "or") => "|",
+        (Language::R, "not") => "!",
+        (Language::Python, "not") => "~",
+        (Language::R, "in") => "%in%",
+        (Language::Python, "in") => ".is_in",
+        (Language::R, "in {...}") => "%in% c(...)",
+        (Language::Python, "in {...}") => ".is_in([...])",
+        (Language::R, "starts") => "startsWith",
+        (Language::R, "ends") => "endsWith",
+        (Language::R, "contains") => "grepl(fixed = TRUE)",
+        (Language::Python, "starts") => ".starts",
+        (Language::Python, "ends") => ".ends",
+        (Language::Python, "contains") => ".contains",
+        _ => return None,
+    })
+}
+
+/// An example with no gap in it, respelled, or `None` where it stays.
+fn whole(text: &str, language: Language) -> Option<String> {
     // **Steps after the pipeline so far**: `then sort [when] then take 1`.
     // Respelled with the language's pipe in front, where the text had `then`.
     if let Some(rest) = text.strip_prefix("then ") {
@@ -107,12 +245,44 @@ fn example(text: &str, language: Language) -> Option<String> {
         return whole.strip_prefix("add(")?.strip_suffix(')').map(str::to_string);
     }
     // **A value**: `first([product])`, `to_text([cost])`, and a column alone.
-    // It is read as the value of an `add`, which takes any value at all.
-    let plan = parse::parse(&format!("{HEAD} then add [__example] as {text}")).ok()?;
-    match plan.steps.as_slice() {
-        [Step::Add { values, .. }] if values.len() == 1 => spelling::expression(&values[0].value, language).ok(),
-        _ => None,
+    // It is read as the value of an `add`, which takes any value at all, and
+    // is respelled only where it reads a column or calls a function.
+    // **What reads neither is the reader's own text quoted back** (2026-12-08,
+    // found by a review): a missing column `1-2`, or a `giving` name
+    // `2024-01-3`, parsed as arithmetic and came back as `1 - 2`.
+    // **An `add` with a `by` is not one value** (2026-12-08): `total([x]) by
+    // [g]` came back as `total(x)`, its group dropped.
+    if let Ok(plan) = parse::parse(&format!("{HEAD} then add [__example] as {text}")) {
+        if let [Step::Add { values, by, .. }] = plan.steps.as_slice() {
+            if values.len() != 1 || !by.is_empty() || !reads_something(&values[0].value) {
+                return None;
+            }
+            if let Ok(spelled) = spelling::expression(&values[0].value, language) {
+                return Some(spelled);
+            }
+        }
     }
+    // **A question about a column's name or kind** (2026-12-08, found by a
+    // review): R writes one only inside `where(...)`, so it is read as `pick
+    // where`'s condition and spelled as the inside of its `where`.
+    let plan = parse::parse(&format!("{HEAD} then pick where {text}")).ok()?;
+    let spelled = spelling::step(plan.steps.first()?, language).ok()?;
+    spelled.strip_prefix("pick(where(")?.strip_suffix("))").map(str::to_string)
+}
+
+/// Whether a value reads a column, a column's name or kind, or calls a
+/// function: what an example does and a quoted piece of the reader's text
+/// does not.
+fn reads_something(value: &crate::plan::Expr) -> bool {
+    use crate::plan::Expr;
+    let mut found = false;
+    value.walk(&mut |e| {
+        found |= !matches!(
+            e,
+            Expr::Text { .. } | Expr::Whole { .. } | Expr::Decimal { .. } | Expr::Truth { .. } | Expr::Missing { .. } | Expr::Arithmetic { .. }
+        );
+    });
+    found
 }
 
 #[cfg(test)]
@@ -162,6 +332,66 @@ mod tests {
     #[test]
     fn a_whole_pipeline_is_respelled_from_its_table() {
         assert_eq!(message("`sales then take 3`", Language::Python), "`sales >> take(3)`");
+    }
+
+    #[test]
+    fn an_operator_named_alone_is_named_as_the_reader_writes_it() {
+        let said = "join them with `or`, or turn it with `not`, or test it with `is`, `starts` or `in {...}`";
+        assert_eq!(
+            message(said, Language::R),
+            "join them with `|`, or turn it with `!`, or test it with `==`, `startsWith` or `%in% c(...)`"
+        );
+        assert_eq!(
+            message(said, Language::Python),
+            "join them with `|`, or turn it with `~`, or test it with `==`, `.starts` or `.is_in([...])`"
+        );
+    }
+
+    #[test]
+    fn a_gap_is_carried_through_and_a_gap_for_a_name_is_not() {
+        let said = "fill it with `then fill_missing [question] as ...`, or test `[region] contains \"...\"`";
+        assert_eq!(
+            message(said, Language::R),
+            "fill it with `|> fill_missing(question = ...)`, or test `grepl(\"...\", region, fixed = TRUE)`"
+        );
+        assert_eq!(
+            message(said, Language::Python),
+            "fill it with `>> fill_missing(question = ...)`, or test `col.region.contains(\"...\")`"
+        );
+        let said = "`sort [...] then take 1 by [id]`";
+        assert_eq!(message(said, Language::R), said);
+    }
+
+    #[test]
+    fn the_readers_own_text_quoted_back_is_left_as_written() {
+        for said in ["there is no column called `1-2`", "`2024-01-3` is not a date", "`3.5` is too many"] {
+            assert_eq!(message(said, Language::R), said);
+            assert_eq!(message(said, Language::Python), said);
+        }
+    }
+
+    #[test]
+    fn a_value_with_a_group_is_not_respelled_without_it() {
+        let said = "as `total([revenue]) by [region]` does";
+        assert_eq!(message(said, Language::R), said);
+        assert_eq!(message(said, Language::Python), said);
+    }
+
+    #[test]
+    fn a_question_about_a_columns_name_is_respelled_as_rs_where_reads_it() {
+        let said = "no column's name matches `name starts \"q\" and not (kind is \"text\")`";
+        assert_eq!(
+            message(said, Language::R),
+            "no column's name matches `startsWith(name, \"q\") & !(kind == \"text\")`"
+        );
+    }
+
+    #[test]
+    fn speaking_respells_only_while_it_runs() {
+        let said = "fill it with `then fill_missing [question] as 0`";
+        assert_eq!(speaking(Some(Language::Python), || spoken(said)), "fill it with `>> fill_missing(question = 0)`");
+        assert_eq!(spoken(said), said);
+        assert_eq!(speaking(None, || spoken(said)), said);
     }
 
     #[test]

@@ -429,3 +429,41 @@ fn a_take_comes_back_in_the_query_order() {
     let longer = printed("sales then lengthen [revenue, cost]", "pyspark");
     assert!(!longer.contains("orderBy(\""), "every restated order says where the holes go: {longer}");
 }
+
+/// **A step that settles an order of its own ends the `sort` for `join_rows`**
+/// (2026-12-08, found by a review). The checker reads no order past a
+/// `summarize`, a `join`, an `add_rows` or a `drop_duplicates`, so the values
+/// go in their own order, and every target has to say so: the query had kept
+/// ordering by the `sort` left behind, and the printers had joined in row
+/// order, three answers where the rule gives one.
+#[test]
+fn join_rows_past_a_settled_order_joins_the_values_in_their_own_order() {
+    let more = Tables::new([
+        ("more", sales()),
+        ("products", Schema::new([("product", Type::Text), ("maker", Type::Text)])),
+    ]);
+    let own = [
+        ("sql", "string_agg(\"product\", ', ' ORDER BY \"product\" NULLS LAST)"),
+        ("spark", "array_sort(collect_list("),
+        ("pandas", "sorted(s.dropna())"),
+        ("polars", ".sort().str.join(\", \")"),
+        ("pyspark", "F.array_sort(F.collect_list(F.col(\"product\")"),
+        ("dplyr", "method = \"radix\""),
+    ];
+    for sentence in [
+        "sales then sort [revenue] then add_rows more then summarize [j] as join_rows([product], \", \") by [region]",
+        "sales then sort [revenue] descending then drop_duplicates then summarize [j] as join_rows([product], \", \") by [region]",
+        "sales then sort [revenue] then summarize [n] as row_count() by [region, product] then summarize [j] as join_rows([product], \", \") by [region]",
+        "sales then sort [revenue] then add_rows more then add [j] as join_rows([product], \", \") by [region]",
+        "sales then sort [revenue] then add_rows more then widen name [product], value join_rows([region], \", \") by [cost] giving [a, b]",
+    ] {
+        for (backend, wanted) in own {
+            let text = match compile_tables(sentence, &sales(), &more, backend) {
+                Ok(compiled) => compiled.text,
+                Err(d) => panic!("\n{}\n", d.render(sentence)),
+            };
+            let wanted = if sentence.contains("widen") { wanted.replace("product", "region") } else { wanted.to_string() };
+            assert!(text.contains(&wanted), "{backend}: wanted {wanted}\n{sentence}\n{text}");
+        }
+    }
+}

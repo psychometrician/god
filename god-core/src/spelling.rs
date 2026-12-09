@@ -53,6 +53,30 @@ use crate::backend::god;
 use crate::plan::*;
 use crate::vocabulary;
 
+/// Why neither host can compare with a hole: `x == NA` and `col.x == None`
+/// are each read back as the test for one, `[x] is missing`, which keeps
+/// rows the comparison would not (2026-12-08, found by a review).
+const COMPARED_TO_A_HOLE: &str = "a comparison with `missing` is read back as the test for it, `is missing`, which is a different question";
+
+/// Whether a hole is written here, bare or in parentheses.
+fn is_hole(e: &Expr) -> bool {
+    matches!(e, Expr::Missing { .. })
+}
+
+/// Whether R reads these digits back as the number they were written from.
+/// Measured rather than derived, so the line is drawn where every decimal on
+/// the near side of it was read right.
+fn r_reads_exactly(digits: &str) -> bool {
+    let unsigned = digits.trim_start_matches('-');
+    let after_point = unsigned.split_once('.').map_or(0, |(_, after)| after.len());
+    let significant = unsigned.replace('.', "");
+    let significant = significant.trim_start_matches('0').trim_end_matches('0');
+    significant.len() <= 15 && after_point <= 22
+}
+
+/// Why R cannot name a column called `value` where each column is worked on.
+const VALUE_IN_EACH: &str = "inside `where(...)`, `where_any` and `where_every`, R reads a bare `value` as the column being worked on, so a column called `value` cannot be named there";
+
 /// Which binding's spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
@@ -528,10 +552,7 @@ impl R {
         Ok(match e {
             Expr::Column(n) => {
                 if place == Place::Each && n.text == "value" {
-                    return refuse(
-                        Language::R,
-                        "inside `where(...)`, `where_any` and `where_every`, R reads a bare `value` as the column being worked on, so a column called `value` cannot be named there",
-                    );
+                    return refuse(Language::R, VALUE_IN_EACH);
                 }
                 (Self::symbol(&n.text)?, R_WHOLE)
             }
@@ -556,6 +577,17 @@ impl R {
                 (value.to_string(), if *value < 0 { R_SIGN } else { R_WHOLE })
             }
             Expr::Decimal { value, .. } => match decimal(*value) {
+                // **R's reader does not round every decimal correctly**
+                // (2026-12-08, found by a review). Measured on 40,000 decimals
+                // written as this printer writes them: none of at most 15
+                // significant digits and at most 22 after the point was read
+                // wrong, and 3,414 of the rest were, by a unit in the last place.
+                Some(d) if !r_reads_exactly(&d) => {
+                    return refuse(
+                        Language::R,
+                        format!("R does not read {d} as the same number: its reader is exact to 15 significant digits"),
+                    )
+                }
                 Some(d) => (d, if *value < 0.0 { R_SIGN } else { R_WHOLE }),
                 None => return refuse(Language::R, "the grammar has no digits for a number that is not finite"),
             },
@@ -575,6 +607,7 @@ impl R {
                 };
                 Self::binary(left, &op.to_string(), right, holds, false, place)?
             }
+            Expr::Compare { left, right, .. } if is_hole(left) || is_hole(right) => return refuse(Language::R, COMPARED_TO_A_HOLE),
             Expr::Compare { op, left, right, .. } => Self::binary(left, compared(*op), right, R_COMPARED, true, place)?,
             Expr::Logic { op, left, right, .. } => match op {
                 Logic::And => Self::binary(left, "&", right, R_AND, false, place)?,
@@ -609,6 +642,18 @@ impl R {
                 (text_test(*op, Self::argument(left, place)?, Self::argument(value, place)?), R_WHOLE)
             }
             Expr::Call { name, args, .. } => (Self::call(name, args, place)?, R_WHOLE),
+            // **A key is a column named bare too** (2026-12-08, found by a
+            // review): `rank([value])` and `matching(products, by [value])`
+            // inside `where(...)` were written `value`, which R reads there
+            // as the column being worked on.
+            Expr::Window { key: Some(k), .. } if place == Place::Each && k.column.text == "value" => {
+                return refuse(Language::R, VALUE_IN_EACH);
+            }
+            Expr::Matching { by, .. }
+                if place == Place::Each && by.iter().any(|k| k.this.text == "value" || k.other.text == "value") =>
+            {
+                return refuse(Language::R, VALUE_IN_EACH);
+            }
             Expr::Window { kind, key, .. } => (Self::window(*kind, key.as_ref())?, R_WHOLE),
             Expr::When { arms, otherwise, .. } => {
                 let mut parts = Vec::new();
@@ -924,6 +969,9 @@ impl Python {
             // `&` or `|`.** Python reads `a < b < c` as two comparisons. It
             // reads `a & b == c` as `(a & b) == c`, which is right, but a reader
             // takes it the other way.
+            Expr::Compare { left, right, .. } if is_hole(left) || is_hole(right) => {
+                return refuse(Language::Python, COMPARED_TO_A_HOLE)
+            }
             Expr::Compare { op, left, right, .. } => {
                 if plain(left) && plain(right) {
                     return Err(worked_out(e));
@@ -1137,6 +1185,15 @@ impl Host for Python {
         }
         if PYTHON_KEYWORDS.contains(&name) {
             return refuse(Language::Python, format!("`{name}` is a Python keyword, so no variable can hold a table by that name"));
+        }
+        // **The binding skips a name with a leading underscore** when it looks
+        // for the variable holding a table, as Python's own tools do, so
+        // `_sales` came back as `table` (2026-12-08, found by a review).
+        if name.starts_with('_') {
+            return refuse(
+                Language::Python,
+                format!("god finds a table by the variable that holds it and passes over a name starting with `_`, so `{name}` would come back as `table`"),
+            );
         }
         Ok(name.to_string())
     }

@@ -698,7 +698,7 @@ fn a_text_test_needs_text_on_both_sides() {
 fn value_is_only_a_word_where_a_column_is_being_worked_on() {
     let message = refusal(r#"sales then add [x] as value * 2"#);
     assert!(message.contains("`add where`, `summarize where` and `any … as`"), "{message}");
-    assert!(message.contains("in brackets: `add [x] as [column] * 2`"), "{message}");
+    assert!(message.contains("Name the column you mean: `add [x] as [column] * 2`"), "{message}");
 }
 
 #[test]
@@ -1330,12 +1330,12 @@ fn messages_found_pointing_the_wrong_way_point_at_the_fix() {
 fn a_pattern_is_told_the_test_it_means_or_that_there_is_none() {
     let told = |sentence: &str| refusal(sentence);
     assert!(told("sales then keep where grepl(\"^W\", [product], no, no, no)")
-        .starts_with("`grepl` reads a pattern, and the grammar reads none. Its test for this is `starts`, which reads the text after it as itself: `[product] starts \"W\"`"));
+        .starts_with("`grepl` reads a pattern, and the grammar reads none, so the text is read as itself: `[product] starts \"W\"`"));
     assert!(told("sales then keep where grepl(\"et$\", [product])").contains("`[product] ends \"et\"`"));
     assert!(told("sales then keep where grepl(\"^Widget$\", [product])").contains("`[product] is \"Widget\"`"));
     // Text with a space in it is one piece of text.
     assert!(told("sales then keep where grepl(\"a b$\", [product])")
-        .starts_with("`grepl` reads a pattern, and the grammar reads none. Its test for this is `ends`, which reads the text after it as itself: `[product] ends \"a b\"`"));
+        .starts_with("`grepl` reads a pattern, and the grammar reads none, so the text is read as itself: `[product] ends \"a b\"`"));
     assert!(told("sales then keep where grepl(\"^W|^G\", [product])")
         .contains("`([product] starts \"W\") or ([product] starts \"G\")`"));
     // A character a pattern reads specially, written with its backslash, is itself.
@@ -1346,7 +1346,7 @@ fn a_pattern_is_told_the_test_it_means_or_that_there_is_none() {
     assert!(told("sales then keep where str_detect([product], \"^G\", yes)").contains("`not ([product] starts \"G\")`"));
     // A pattern that needs more than text and its two ends has no test.
     let more = told("sales then keep where grepl(\"W.d\", [product])");
-    assert!(more.contains("the grammar reads no patterns") && more.contains("made in R or Python"), "{more}");
+    assert!(more.contains("reads a pattern, and the grammar reads none") && more.contains("made in R or Python"), "{more}");
     // Every example offered is a sentence the grammar accepts.
     for (sentence, test) in [
         ("sales then keep where grepl(\"^W|^G\", [product])", "([product] starts \"W\") or ([product] starts \"G\")"),
@@ -1721,4 +1721,20 @@ fn the_second_review_of_order_is_told_where_to_mend_it() {
         "sales then summarize [region] as total([revenue]), [Total_Revenue] as total([cost]) by [region]",
         "summarize [total_revenue_2] as total([revenue]), [Total_Revenue] as total([cost]) by [region]",
     );
+}
+
+/// **`join_rows` after a sort by its own group's columns is refused, as
+/// `first` is** (2026-12-08, found by a review). Every row of a group holds the
+/// same `[region]`, so the sort orders nothing inside one, and the values were
+/// joined in whatever order the engine met them: four texts in four runs of a
+/// large table.
+#[test]
+fn join_rows_after_a_sort_by_its_own_group_is_refused() {
+    for sentence in [
+        "sales then sort [region] then add [j] as join_rows([product], \", \") by [region]",
+        "sales then sort [region] then summarize [j] as join_rows([product], \", \") by [region]",
+    ] {
+        let said = refusal(sentence);
+        assert!(said.starts_with("`join_rows` reads each group's rows in their order, and this `sort`, before it, orders the rows by `[region]`"), "{sentence}\n{said}");
+    }
 }
