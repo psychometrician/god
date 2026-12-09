@@ -367,7 +367,7 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   )
   for (name in intersect(names(tables), reads)) {
     tryCatch(
-      duckdb::duckdb_register(con, name, tables[[name]]),
+      duckdb::duckdb_register(con, name, god_unfactored(tables[[name]])),
       error = function(e) {
         try(duckdb::duckdb_unregister(con, name), silent = TRUE)
         god_stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
@@ -747,6 +747,16 @@ god_call <- function(args, pipeline) {
   # The status first: an engine that never started wrote no stderr, and
   # reading it first answered with R's error about a missing temporary file.
   messages <- if (file.exists(err)) readLines(err, warn = FALSE) else character()
+  # **An engine built before `--language` is asked again without it**
+  # (2026-12-08). It refused the flag the binding added, so every verb stopped
+  # on an option the reader never wrote. Without it, the engine answers and a
+  # refusal's examples come in the text form. Only an engine built by hand
+  # from an older tree meets this, because the package carries its own.
+  spoken <- match("--language", args)
+  if (status != 0 && !is.na(spoken) &&
+      any(grepl("`--language` is not an option", messages, fixed = TRUE))) {
+    return(god_call(args[-c(spoken, spoken + 1L)], pipeline))
+  }
   if (status != 0) {
     # **Where `GOD_CLI` chose the engine, the fix is to unset it** (round
     # 15): the warning before said it was used, as asked, and nothing after
@@ -932,9 +942,25 @@ god_type <- function(column) {
   if (is.numeric(column)) return("number")
   if (is.character(column)) return("text")
   # A factor is text with a fixed set of values, and the grammar has no opinion
-  # about the fixed set.
+  # about the fixed set. `god_unfactored` hands it to the engine as that text.
   if (is.factor(column)) return("text")
   "unknown"
+}
+
+# **A factor goes to the engine as the text it holds** (2026-12-08). DuckDB
+# reads an R factor as an ENUM and orders an ENUM by its levels, so `sort`,
+# `smallest`, `rank`, `join_rows` and the order of a `summarize`'s rows all
+# followed the levels, while the same column in Python, where pandas and polars
+# categoricals reach DuckDB as text, followed the letters. One sentence over
+# one table gave two answers. The grammar reads a factor as text, and text is
+# ordered by its letters on every engine, so the levels are left behind here
+# and the column comes back as text.
+god_unfactored <- function(table) {
+  if (!is.data.frame(table)) return(table)
+  for (j in which(vapply(table, is.factor, logical(1)))) {
+    table[[j]] <- as.character(table[[j]])
+  }
+  table
 }
 
 # **Every refusal is a condition of class `god_error`** (2026-12-05), as

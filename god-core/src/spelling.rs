@@ -42,7 +42,10 @@
 //!   comparison, from its side.
 //! - In Python, `None` means an argument that was left out. So `otherwise =
 //!   None` in `when`, `missing = None` in `widen` and a `1` for how far
-//!   `previous` looks come back as the default each one already has.
+//!   `previous` or `following` looks come back as the default each one
+//!   already has.
+//! - In Python, `-0` comes back as `0` and `-0.0` as `0.0`. Python works out
+//!   the minus before god is handed the number, and the two are equal.
 //!
 //! This is not a backend. Nothing runs what it prints, and no flag asks for
 //! it. It exists to answer a reader in the language they wrote.
@@ -515,6 +518,13 @@ const R_READS: &[&str] = &[
     "tolower", "toupper", "abs", "sqrt", "startsWith", "endsWith", "grepl", "case_when", "when",
     "look_up", "rank", "matching", "where_any", "where_every",
 ];
+
+/// The names Python's printer writes beyond the vocabulary's verbs and
+/// functions. A table cannot be held in a variable by one of these.
+/// `tests/spelling.rs` gathers every name the printer writes across the
+/// corpus and fails if one reaches a table.
+const PYTHON_OWN: &[&str] =
+    &["col", "where", "where_any", "where_every", "name", "kind", "value", "descending", "all_but", "matching", "when", "look_up"];
 
 /// How tightly each of R's operators holds what stands beside it. A unary `!`
 /// sits below the comparisons, so `!a == b` is `!(a == b)` in R. `%in%` sits
@@ -1193,6 +1203,17 @@ impl Host for Python {
             return refuse(
                 Language::Python,
                 format!("god finds a table by the variable that holds it and passes over a name starting with `_`, so `{name}` would come back as `table`"),
+            );
+        }
+        // **A table held by one of god's own names stands where god's is
+        // meant** (2026-12-08, found by a review): `total >> summarize(t =
+        // total(col.x))` calls the table. Python has one namespace for both,
+        // so every name this printer writes is refused. R looks a call's name
+        // up among functions only, and keeps it.
+        if vocabulary::VERBS.contains(&name) || vocabulary::lookup(name).is_some() || PYTHON_OWN.contains(&name) {
+            return refuse(
+                Language::Python,
+                format!("`{name}` is one of god's names in Python, so a table held in a variable by that name would stand where god's `{name}` is meant"),
             );
         }
         Ok(name.to_string())

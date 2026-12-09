@@ -371,6 +371,20 @@ class(collect(held |> take(2)))
 `as.data.frame` gives the same table as `collect`, for code that already calls
 it.
 
+A factor is read as the text it holds. The grammar sorts text by its letters,
+on every engine, so a factor's levels do not decide the order, and the column
+comes back as text. Here the levels put West first, and the groups still come
+in the order of their names:
+
+```{r}
+leveled <- sales
+leveled$region <- factor(sales$region, levels = c("West", "North", "East"))
+leveled |> summarize(orders = row_count(), by = region)
+```
+
+An order of your own goes in a column the `sort` can read, such as a number
+for each level.
+
 The sentence names a table by the name you wrote at the start of the pipeline.
 A dot has a meaning of its own in the grammar: it joins the parts of a table's
 name in a database, as in `shop.orders`. So a table held in `my.data` is

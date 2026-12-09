@@ -199,7 +199,10 @@ sales >> summarize(
 
 `first` and `last` answer by position, so a sort in front of them decides
 which row they mean. By group they need one: without a sort, each group has no
-first row, and `first` is refused as `take ... by` is. Here the sort puts each region's largest sale first:
+first row, and `first` is refused as `take ... by` is. Here the sort puts each region's largest sale first.
+East has two sales of 200, so the sort names `[date]` as well, and the earlier
+of the two comes first. Without a second key, the engine would choose between
+them:
 
 ::: {.panel-tabset}
 
@@ -208,7 +211,7 @@ first row, and `first` is refused as `take ... by` is. Here the sort puts each r
 ```{r}
 run('
   sales
-    then sort [revenue] descending
+    then sort [revenue] descending, [date]
     then summarize [best] as first([product]), [worst] as last([product])
          by [region]
 ')
@@ -217,7 +220,7 @@ run('
 ### R
 
 ```{r}
-sales |> sort(descending(revenue)) |> summarize(
+sales |> sort(descending(revenue), date) |> summarize(
   best  = first(product),
   worst = last(product),
   by = region
@@ -227,7 +230,7 @@ sales |> sort(descending(revenue)) |> summarize(
 ### Python
 
 ```{python}
-sales >> sort(descending(col.revenue)) >> summarize(
+sales >> sort(descending(col.revenue), col.date) >> summarize(
   best  = first(col.product),
   worst = last(col.product),
   by = col.region

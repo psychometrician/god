@@ -209,7 +209,8 @@ sales >> sort(col.revenue) >> take_last(1, by = col.region) >> pick(col.region, 
 The first example in this chapter has such a tie. Its third and fourth largest
 orders are both 200, and `take 3` kept one of them. Nothing in the table says
 which: the engine picked. That is fine when you wanted three rows and wrong
-when you wanted the top three *scores*.
+when you wanted the top three *scores*. The two `take_last` examples cut
+through the same tie, from the other end.
 
 `with ties` says the second thing: keep every row tied with the last one
 taken.

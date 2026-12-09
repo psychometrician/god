@@ -206,6 +206,18 @@ check_error("totalling a text column is refused",
 factored <- data.frame(f = factor(c("x", "y")))
 check("a factor is text to the grammar",
       nrow(run("factored then keep where [f] is \"x\"")), 1L)
+# **And the engine orders it as text, not by its levels** (2026-12-08). DuckDB
+# reads a factor as an ENUM and sorted it by the levels, where the same column
+# in Python is sorted by its letters. It goes over as its text and comes back
+# as text.
+leveled <- data.frame(f = factor(c("b", "a", "c", "a"), levels = c("c", "b", "a")))
+check("a factor sorts by its letters, as text does, and comes back as text",
+      list(collect(leveled |> sort(f))$f,
+           collect(leveled |> summarize(low = smallest(f)))$low,
+           collect(leveled |> summarize(all = join_rows(f, ""), n = row_count(), by = f))$f),
+      list(c("a", "a", "b", "c"), "a", c("a", "b", "c")))
+check("and the table held is left a factor",
+      levels(leveled$f), c("c", "b", "a"))
 
 cat("\na refusal is the R error, with its caret\n")
 
@@ -525,6 +537,24 @@ local({
                       warning = function(w) { said <<- c(said, conditionMessage(w)); invokeRestart("muffleWarning") })
   check("and a second engine named partway through is said too",
         length(grep("which is god-cli 0.0.8, and this package is", said, fixed = TRUE)), 1L)
+})
+local({
+  # An engine built before `--language` refuses the flag, and is asked again
+  # without it (2026-12-08). The verbs answer, and a refusal still arrives in
+  # god's words, in the text form the old engine knows.
+  stand_in <- tempfile("unspoken-god-cli-")
+  writeLines(c("#!/bin/sh",
+               'for a in "$@"; do [ "$a" = "--language" ] && { echo "god: \\`--language\\` is not an option" >&2; exit 2; }; done',
+               sprintf('exec "%s" "$@"', god:::god_binary())), stand_in)
+  Sys.chmod(stand_in, "755")
+  state <- god:::.god
+  state$named_checked <- NULL
+  on.exit({ Sys.unsetenv("GOD_CLI"); state$named_checked <- NULL })
+  Sys.setenv(GOD_CLI = stand_in)
+  check("an engine that does not know --language still answers the verbs",
+        nrow(collect(sales |> take(2))), 2L)
+  check_error("and still refuses in god's words",
+              collect(sales |> keep(reveune > 1)), "Did you mean `revenue`?")
 })
 check_error("add_rows to a misspelled table suggests the one it meant",
             run("sales then add_rows salse"), "Did you mean `sales`?")

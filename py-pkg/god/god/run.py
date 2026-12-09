@@ -290,7 +290,7 @@ def _scannable(frame):
     nowhere would change what a sentence means. A frame Arrow cannot convert,
     a column of mixed junk, keeps the old road, because slower is not wrong.
     """
-    frame = _whole_numbers_as_64_bit(frame)
+    frame = _whole_numbers_as_64_bit(_categories_as_values(frame))
     try:
         import pandas
         import pyarrow
@@ -301,6 +301,40 @@ def _scannable(frame):
             return pyarrow.Table.from_pandas(frame, preserve_index=False)
     except Exception:
         pass
+    return frame
+
+
+def _categories_as_values(frame):
+    """A pandas categorical column, handed over as the values it holds.
+
+    **DuckDB reads a pandas categorical as an ENUM, and orders an ENUM by its
+    categories** (found 2026-12-08). Converted to Arrow first, the same column
+    arrives as plain text. So a categorical was sorted by its categories in a
+    frame with no column of pandas' text type, and by its letters in one with
+    such a column, as `_scannable` decides: one sentence, one column, and the
+    answer turned on a column the sentence never named. The grammar has no
+    opinion about a fixed set of values, so the values go over as themselves,
+    on both roads and in R too, and come back as plain values. Holes stay
+    holes; categories of whole numbers with a hole go as objects, which
+    `_whole_numbers_as_64_bit` then makes `Int64`.
+    """
+    try:
+        import pandas
+    except ImportError:
+        return frame
+    if not isinstance(frame, pandas.DataFrame):
+        return frame
+    places = [j for j, kind in enumerate(frame.dtypes) if isinstance(kind, pandas.CategoricalDtype)]
+    if not places:
+        return frame
+    frame = frame.copy(deep=False)
+    for j in places:
+        column = frame.iloc[:, j]
+        try:
+            plain = column.astype(column.dtype.categories.dtype)
+        except (TypeError, ValueError):
+            plain = column.astype(object)
+        frame.isetitem(j, plain)
     return frame
 
 
@@ -988,6 +1022,7 @@ _WIDE = 100_000
 def _call(args: list[str], pipeline: str) -> str:
     """The one place a process is started."""
     binary = _binary()
+    given = args
     listing = None
     if sum(len(a.encode("utf-8")) for a in args) > _WIDE:
         args, listing = _columns_in_a_file(args)
@@ -1003,6 +1038,15 @@ def _call(args: list[str], pipeline: str) -> str:
     finally:
         if listing is not None:
             os.unlink(listing)
+    # **An engine built before `--language` is asked again without it**
+    # (2026-12-08). It refused the flag the binding added, so every verb
+    # stopped on an option the reader never wrote. Without it, the engine
+    # answers and a refusal's examples come in the text form. Only an engine
+    # built by hand from an older tree meets this, because the package carries
+    # its own.
+    if result.returncode != 0 and "--language" in given and "`--language` is not an option" in result.stderr:
+        at = given.index("--language")
+        return _call(given[:at] + given[at + 2:], pipeline)
     if result.returncode != 0:
         # **An engine that stops with nothing to say is named** (round 15),
         # as R names it: `GOD_CLI=/usr/bin/false` raised a `GodError` whose
@@ -1417,6 +1461,14 @@ def _god_type(column) -> str:
     kind = str(getattr(column, "dtype", "")).lower()
     if kind == "object":
         return _held(column)
+    # **A categorical is described by the values it holds** (2026-12-08), as
+    # `_categories_as_values` hands it to the engine. A pandas one of numbers
+    # was called text, so `* 2` was refused and `upper` reached DuckDB; a
+    # polars one was called unknown, so `kind is "text"` passed over it.
+    if kind == "category":
+        return _god_type(column.dtype.categories)
+    if kind.startswith(("categorical", "enum")):
+        return "text"
     # pandas spells a timestamp column `datetime64[...]`.
     if "datetime" in kind or "timestamp" in kind:
         return "timestamp"

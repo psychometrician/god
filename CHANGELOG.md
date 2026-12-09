@@ -6,6 +6,36 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A factor sorts as text, and the review's last four items
+
+- **An R factor and a pandas or polars categorical are read as the values
+  they hold, in both languages.** DuckDB had sorted an R factor by its
+  levels, so `sort`, `smallest`, `rank`, `join_rows` and the order of a
+  `summarize`'s groups followed the levels in R and the letters in Python. A
+  pandas categorical followed its categories or its letters depending on
+  whether another column of the frame was pandas' text type. Now every one is
+  sorted as text and comes back as plain values; the table you hold keeps its
+  levels. The two language pages show it.
+- A pandas categorical of numbers is a number to the grammar, and a polars
+  categorical is text, so `* 2` works on the first and `kind is "text"` finds
+  the second. They had been text and unknown.
+- An engine built before `--language` is asked again without it, so its
+  verbs still answer and its refusals arrive in the text form. It had refused
+  every verb with an option the reader never wrote.
+- Python's printer refuses a table held by one of god's own names, such as
+  `total` or `col`, because the printed code would call the table where
+  god's word was meant. A test gathers every name the printer writes across
+  the corpus and checks each is refused.
+- `following([x], 1)`, `-0` and `-0.0` come back in Python's spelling as
+  `following([x])`, `0` and `0.0`, the same values; the printer's notes and
+  `parity/spelled.py` say so.
+- **Rows that tie on every key of a `sort` are left to you, and the book now
+  says so wherever its examples meet one.** The `first`/`last` example in
+  summarizing by group sorts by `[date]` too, since East has two sales of
+  200; the design laws name `first`, `last` and `join_rows` beside `take`;
+  and the `take_last` examples, the top-one-per-group recipe and `join_rows`
+  after a `sort` each say where a tie falls and how a second key settles it.
+
 ### A review of `join_rows`'s order and the respelled refusals, and what it fixed
 
 **Four readers went over the two changes below, and what they found is

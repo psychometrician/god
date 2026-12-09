@@ -415,6 +415,20 @@ A polars LazyFrame and a pyarrow Table are refused, and each refusal names the
 method that converts it: `.collect()` for the first, `.to_pandas()` for the
 second.
 
+A categorical column, in pandas or in polars, is read as the values it holds.
+The grammar sorts text by its letters, on every engine, so the categories do
+not decide the order, and the column comes back as plain values. Here the
+categories put West first, and the groups still come in the order of their
+names:
+
+```{python}
+leveled = sales.assign(region=pd.Categorical(sales.region, categories=["West", "North", "East"]))
+leveled >> summarize(orders = row_count(), by = col.region)
+```
+
+An order of your own goes in a column the `sort` can read, such as a number
+for each category.
+
 A pipeline is not a table but a plan for one, and nothing runs until the
 answer is wanted. Printing a pipeline runs it, which is why a notebook shows a
 table where a pipeline ends a cell. Any other code gets the table with

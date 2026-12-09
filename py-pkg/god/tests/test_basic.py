@@ -292,6 +292,34 @@ check("and both roads give one answer",
       god.run('typed then keep where [label] is "a"').to_dict("list"),
       god.run('objects then keep where [label] is "a"', objects=_objects).to_dict("list"))
 
+# **A categorical goes to the engine as the values it holds** (2026-12-08).
+# DuckDB reads a pandas categorical as an ENUM and sorted it by its categories,
+# but only on the road without Arrow: with a column of pandas' text type beside
+# it, the same column was sorted by its letters. Now both roads, and R's
+# factor, sort it as text.
+_leveled = pd.DataFrame({"f": pd.Categorical(["b", "a", "c", "a"], categories=["c", "b", "a"])})
+_beside = _leveled.assign(t=pd.Series(["w", "x", "y", "z"], dtype="string"))
+check("a categorical sorts by its letters, on either road",
+      (list(god.collect(_leveled >> god.sort(god.col.f)).f),
+       list(god.collect(_beside >> god.sort(god.col.f)).f),
+       god.collect(_leveled >> god.summarize(low=god.smallest(god.col.f))).low[0]),
+      (["a", "a", "b", "c"], ["a", "a", "b", "c"], "a"))
+check("and the frame held keeps its categories", list(_leveled.f.cat.categories), ["c", "b", "a"])
+# A categorical is described by what it holds: one of numbers is a number, and
+# a polars one is text, where they had been text and unknown.
+_counted = pd.DataFrame({"n": pd.Categorical([1, 2, None])})
+check("a categorical of numbers is a number",
+      list(god.collect(_counted >> god.add(m=god.col.n * 2)).m.astype("Float64").fillna(-1)),
+      [2.0, 4.0, -1.0])
+try:
+    import polars as _pl
+    import pyarrow  # noqa: F401  (DuckDB reads a polars table through it)
+    _pc = _pl.DataFrame({"f": ["b", "a"], "n": [1, 2]}).with_columns(_pl.col("f").cast(_pl.Categorical))
+    check("a polars categorical is text",
+          list(god.collect(_pc >> god.pick(god.where(god.kind == "text"))).columns), ["f"])
+except ImportError:
+    print("  skip: a polars categorical (polars or pyarrow is not installed)")
+
 print("\na refusal is the Python error, with its caret")
 
 check_error(
@@ -846,6 +874,27 @@ with tempfile.TemporaryDirectory() as scratch:
             god.run("sales then take 1")
         check("and a second engine named partway through is said too",
               sum("which is god-cli 0.0.8, and this package is" in str(w.message) for w in caught), 1)
+    finally:
+        os.environ.pop("GOD_CLI", None)
+        _state.pop("named_checked", None)
+
+with tempfile.TemporaryDirectory() as scratch:
+    # An engine built before `--language` refuses the flag, and is asked again
+    # without it (2026-12-08), as R's binding asks it. The verbs answer, and a
+    # refusal still arrives in god's words, in the text form.
+    unspoken = Path(scratch) / "unspoken-god-cli"
+    unspoken.write_text('#!/bin/sh\nfor a in "$@"; do [ "$a" = "--language" ] && '
+                        '{ echo "god: \\`--language\\` is not an option" >&2; exit 2; }; done\n'
+                        f'exec "{_binary()}" "$@"\n')
+    unspoken.chmod(0o755)
+    _state.pop("named_checked", None)
+    os.environ["GOD_CLI"] = str(unspoken)
+    try:
+        check("an engine that does not know --language still answers the verbs",
+              len(god.collect(god.god_table("sales") >> god.take(2))), 2)
+        check_error("and still refuses in god's words",
+                    lambda: god.collect(god.god_table("sales") >> god.keep(god.col.reveune > 1)),
+                    "Did you mean `revenue`?")
     finally:
         os.environ.pop("GOD_CLI", None)
         _state.pop("named_checked", None)

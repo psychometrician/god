@@ -351,3 +351,53 @@ fn the_selector_words_stand_where_each_host_reads_them() {
     assert_eq!(spelling::expression(&column, Language::R).unwrap(), "name");
     assert_eq!(spelling::expression(&column, Language::Python).unwrap(), "col.name");
 }
+
+/// **No table can be held by a name Python's printer writes itself**
+/// (2026-12-08, found by a review). `total >> summarize(t = total(col.x))`
+/// calls the table where god's `total` is meant, because Python keeps one
+/// namespace for both. Every name standing before `(` or `.` in a corpus
+/// sentence's Python spelling is gathered here, with the three objects that
+/// stand bare, and each must be refused as a table's name. R looks a call's
+/// name up among functions only, and keeps every one of them.
+#[test]
+fn python_refuses_a_table_held_by_a_name_it_writes() {
+    let mut written = std::collections::BTreeSet::from(["name".to_string(), "kind".to_string(), "value".to_string()]);
+    for sentence in sentences(GOD) {
+        let Ok(plan) = parse::parse(&sentence) else { continue };
+        let Ok(text) = spelling::pipeline(&plan, Language::Python) else { continue };
+        let chars: Vec<char> = text.chars().collect();
+        let (mut i, mut quoted) = (0, false);
+        while i < chars.len() {
+            let c = chars[i];
+            if quoted {
+                i += if c == '\\' { 2 } else { 1 };
+                quoted = c != '"';
+                continue;
+            }
+            if c == '"' {
+                quoted = true;
+                i += 1;
+                continue;
+            }
+            if c.is_ascii_alphabetic() || c == '_' {
+                let start = i;
+                while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                    i += 1;
+                }
+                let after_dot = start > 0 && chars[start - 1] == '.';
+                if !after_dot && matches!(chars.get(i), Some('(' | '.')) {
+                    written.insert(chars[start..i].iter().collect());
+                }
+                continue;
+            }
+            i += 1;
+        }
+    }
+    assert!(written.contains("total") && written.contains("col") && written.contains("where"), "{written:?}");
+    let kept: Vec<&String> =
+        written.iter().filter(|name| spelling::table(name, Language::Python).is_ok()).collect();
+    assert!(kept.is_empty(), "Python would hold a table by these names, which its printer also writes: {kept:?}");
+    for name in &written {
+        assert!(spelling::table(name, Language::R).is_ok(), "R refused a table called `{name}`");
+    }
+}

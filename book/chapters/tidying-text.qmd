@@ -250,6 +250,10 @@ sales |>
 
 *`sales then sort [date] then summarize [products] as join_rows([product], ", ") by [region]`*
 
+Two products sold on the same day would come in the order the engine reached
+them. A second key in the `sort`, as in `sort [date], [product]`, puts them in
+an order too.
+
 The sort holds until a step makes rows of its own. A `summarize` is one such
 step, and `add_rows`, `drop_duplicates`, `widen` and `lengthen` are others.
 After one of them, the rows are no longer in the sort's order, so `join_rows`

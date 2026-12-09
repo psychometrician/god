@@ -90,8 +90,10 @@ somewhere inside it. The previous chapter is this law's whole demonstration.
 "whatever order the engine liked today", which is invisible until two runs of
 one pipeline disagree and a test you trusted fails on one run and passes on
 the next. Where an order could vary, the grammar settles it or asks you to.
-One case is left to you: a `take` that cuts through a tie keeps whichever tied
-row the engine reaches first, unless you add a second sort key or `with ties`.
+One case is left to you: rows that tie on every key of the `sort`. A `take`
+that cuts through a tie keeps whichever tied row the engine reaches first.
+`first`, `last` and `join_rows` read tied rows in the order the engine reaches
+them. A second sort key settles the tie, and for `take`, so does `with ties`.
 
 ## It writes what you could have written
 

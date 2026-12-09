@@ -76,6 +76,9 @@ sales >> sort(descending(col.revenue)) >> take(1, by = col.region)
 
 *`sales then sort [revenue] descending then take 1 by [region]`*
 
+East has two sales of 200, and the engine kept one of them. To say which, add
+a second key to the sort, such as `date`.
+
 **One verb away.** The top two: `take(2, by = region)`, or `by = col.region`
 in Python. The most recent per group instead of the largest: sort by `date`
 instead of `revenue`, which has its own section in sorting and taking.
