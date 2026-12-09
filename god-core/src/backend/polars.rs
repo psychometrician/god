@@ -43,7 +43,7 @@ impl Backend for Polars {
         let mut calls: Vec<String> = Vec::new();
 
         for (i, step) in plan.steps.iter().enumerate() {
-            super::entering(entering.get(i));
+            super::writing(plan, entering, Some(i));
             match step {
                 // A filtering join is a `how=` on the join here rather than a
                 // condition inside the filter, which is the reason the grammar
@@ -396,8 +396,9 @@ impl Backend for Polars {
                         _ if matches!(value, Expr::Call { name, .. } if name == "join_rows") => {
                             let Expr::Call { args: given, .. } = value else { unreachable!() };
                             args.push(format!("values={}", column_text(&given[0])));
+                            let sorted = if super::in_own_order() { ".sort()" } else { "" };
                             args.push(format!(
-                                "aggregate_function=pl.when(pl.element().count() > 0).then(pl.element().drop_nulls().str.join({}))",
+                                "aggregate_function=pl.when(pl.element().count() > 0).then(pl.element().drop_nulls(){sorted}.str.join({}))",
                                 expr(&given[1])
                             ));
                         }
@@ -463,7 +464,7 @@ impl Backend for Polars {
             }
         }
 
-        super::entering(None);
+        super::writing(plan, entering, None);
         if calls.is_empty() {
             return plan.source.clone();
         }
@@ -1030,10 +1031,12 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // **Asked only where there is something to join**, for the reason
         // `total` is: `str.join` of nothing is an empty text, and the query
         // answers missing.
+        // With no sort, the values in their own order.
         "join_rows" => format!(
-            "pl.when({0}.count() > 0).then({0}.drop_nulls().str.join({1}))",
+            "pl.when({0}.count() > 0).then({0}.drop_nulls(){2}.str.join({1}))",
             arg(0),
-            expr(&args[1])
+            expr(&args[1]),
+            if super::in_own_order() { ".sort()" } else { "" }
         ),
         "first" => format!("{}.first()", arg(0)),
         "last" => format!("{}.last()", arg(0)),

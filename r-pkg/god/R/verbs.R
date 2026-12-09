@@ -1283,7 +1283,7 @@ collect <- function(pipeline) {
     god_stop(sprintf("`collect` runs a god pipeline, and this is %s", god_handed(pipeline)), call. = FALSE)
   }
   god_query(god_written(pipeline),
-            .subset2(pipeline, "tables"), .subset2(pipeline, "source"))
+            .subset2(pipeline, "tables"), .subset2(pipeline, "source"), language = "r")
 }
 
 #' @export

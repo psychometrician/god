@@ -56,7 +56,7 @@ map to a word plus a place to put it rather than to a verb alone.
 | `tolower()`, `toupper()`, `str_trim()`, `nchar()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
 | `str_replace_all()`, `str_split_i()`, `str_c()` | `replace_text`, `split_text`, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
 | `str_sub()`, `readr::parse_number()` | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
-| `paste(collapse = )`, `stringr::str_flatten()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
+| `paste(collapse = )`, `stringr::str_flatten()` | `join_rows`, in the values' own order or a `sort`'s | [Tidying text](../chapters/tidying-text.qmd) |
 | `slider::slide_dbl()`, `zoo::rollmean()` | `rolling(average(...), n)`, missing until the window is full | [The total so far](../chapters/the-total-so-far.qmd) |
 | `tidyr::replace_na()`, `tidyr::drop_na()` | `fill_missing`, `drop_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `tidyr::fill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
@@ -111,7 +111,7 @@ packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole 
 | `.str.lower()`, `.str.upper()`, `.str.strip()`, `.str.len()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
 | `.str.replace()`, `.str.split().str[i]`, text `+` text | `replace_text`, `split_text` counting from 1, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
 | `.str[:n]`, `.str[-n:]`, `.str[a:b]`, `.str.extract()` of a number | `first_characters`, `last_characters`, `characters_from`, `digits_of` | [Tidying text](../chapters/tidying-text.qmd) |
-| `.agg(", ".join)`, `.str.cat()` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
+| `.agg(", ".join)`, `.str.cat()` | `join_rows`, in the values' own order or a `sort`'s | [Tidying text](../chapters/tidying-text.qmd) |
 | `sort_values(na_position=)` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |
 | `rolling(7).mean()` | `rolling(average(...), 7)` | [The total so far](../chapters/the-total-so-far.qmd) |
 
@@ -154,7 +154,7 @@ runs, so there is nothing for the method to read.
 | `LOWER`, `UPPER`, `TRIM`, `LENGTH` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
 | `REPLACE`, `SPLIT_PART`, `CONCAT` | `replace_text`, `split_text`, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
 | `LEFT`, `RIGHT`, `SUBSTRING` | `first_characters`, `last_characters`, `characters_from` | [Tidying text](../chapters/tidying-text.qmd) |
-| `STRING_AGG`, `GROUP_CONCAT`, `LISTAGG` | `join_rows`, after a `sort` | [Tidying text](../chapters/tidying-text.qmd) |
+| `STRING_AGG`, `GROUP_CONCAT`, `LISTAGG` | `join_rows`, in the values' own order or a `sort`'s | [Tidying text](../chapters/tidying-text.qmd) |
 | `NULLS FIRST`, `NULLS LAST` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |
 | `LAST_VALUE(x IGNORE NULLS) OVER` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `AVG() OVER (ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` | `rolling(average(...), 7)`, missing until the window is full | [The total so far](../chapters/the-total-so-far.qmd) |

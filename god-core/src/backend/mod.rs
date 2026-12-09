@@ -15,11 +15,11 @@
 //! They cost almost nothing, too, which is the argument for having several: once
 //! the plan exists, a backend is a walk over it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use crate::check::{type_of, Schema, Type};
 use crate::diagnostic::Diagnostic;
-use crate::plan::{Expr, Name, Pattern, Plan, Span};
+use crate::plan::{Expr, Name, Pattern, Plan, SortKey, Span, Step};
 
 thread_local! {
     /// The columns the step being written receives, kept for the one function
@@ -34,6 +34,62 @@ thread_local! {
     /// wrong schema. It is shared because all five writers ask the same
     /// question, and two copies of it would be two answers.
     static ENTERING: RefCell<Option<Schema>> = const { RefCell::new(None) };
+
+    /// Whether the step being written has no `sort` in force, so that
+    /// `join_rows` in it joins the values in their own order. Set beside
+    /// [`ENTERING`], for the same reason: one word's spelling depends on it,
+    /// and the expression writers cannot see the plan.
+    static OWN_ORDER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Say which step is being written, for the two questions an expression
+/// cannot answer from itself: what its columns hold, and whether a `sort`
+/// still orders its rows. `None` when the steps are done.
+pub(crate) fn writing(plan: &Plan, entering: &[Schema], step: Option<usize>) {
+    self::entering(step.and_then(|i| entering.get(i)));
+    let own = step.is_some_and(|i| sort_in_force(plan, entering, i).is_none());
+    OWN_ORDER.with(|slot| slot.set(own));
+}
+
+/// Whether `join_rows` in the step being written joins the values in their
+/// own order, there being no `sort` for it to follow.
+///
+/// **With no sort, the values go in their own order** (2026-12-08). Joined
+/// in the order the rows arrived, the answer depended on the engine: a table
+/// past one of DuckDB's row groups gave a different text on every run. Each
+/// printer sorts the values before it joins them, byte by byte as the query
+/// does, so R is told `method = "radix"`, which leaves the locale out of it.
+pub(crate) fn in_own_order() -> bool {
+    OWN_ORDER.with(|slot| slot.get())
+}
+
+/// The keys of the most recent `sort` before this step, and where it put the
+/// missing values: the order the step's rows are in.
+///
+/// **Both halves travel together, and that is the whole of the fix.** The keys
+/// have ridden into every window since `take ... by` was built; the placement
+/// did not, so a window framed by a pinned sort was itself unpinned. Measured
+/// on both engines, `rank([x])` over `10, missing, 30, 20` answered `1, 4, 3,
+/// 2` on DuckDB and `2, 1, 4, 3` on Spark — every rank different — and
+/// `previous([x])` handed back different values in the same sentence.
+///
+/// **A sort whose columns are gone is no sort at all** (2026-12-06). Its keys
+/// were restated by name in every later window and closing `ORDER BY`, so
+/// `sort [date] then pick [region, revenue] then add ... by [region]`, and
+/// `sort [date] then summarize ... then add [s] as [t] / total([t])`, asked
+/// the engine for a `date` the step no longer had, and the reader was handed
+/// DuckDB's binder error. The checker refuses what needs that order; what does
+/// not need it is written as if nothing had been sorted.
+pub(crate) fn sort_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(&'p [SortKey], bool)> {
+    let found = plan.steps[..before].iter().rev().find_map(|step| match step {
+        Step::Sort { keys, missing_first, .. } => Some((keys.as_slice(), *missing_first)),
+        _ => None,
+    })?;
+    let held = entering.get(before).map(|s| s.names());
+    match held {
+        Some(names) if !found.0.iter().all(|k| names.contains(&k.column.text)) => None,
+        _ => Some(found),
+    }
 }
 
 /// Say which columns the step being written receives, or `None` when done.

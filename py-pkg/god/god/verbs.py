@@ -130,7 +130,7 @@ class Pipeline:
         from .run import _query, _surface
 
         try:
-            return repr(_query(self.written(), self.tables, self.source))
+            return repr(_query(self.written(), self.tables, self.source, language="python"))
         except GodError as refusal:
             raise _surface(refusal) from None
 
@@ -168,7 +168,7 @@ class Pipeline:
         from .run import _query
 
         try:
-            frame = _query(self.written(), self.tables, self.source)
+            frame = _query(self.written(), self.tables, self.source, language="python")
         except GodError:
             from IPython import get_ipython
 
@@ -1544,8 +1544,9 @@ def join_rows(column, separator):
     rule and is what every other aggregate does — ``total`` does not answer
     missing because one row is empty.
 
-    The order is the order the rows are in, so a ``sort`` before it is what
-    makes the answer the same every time.
+    With no ``sort``, the values come in their own order, the order ``sort``
+    would put them in, so the answer is the same every time. After a ``sort``,
+    they come in the order the sort gave the rows.
 
     The separator is written out rather than read from a column: the rows are
     being collapsed into one answer, so a separator that varied by row would
@@ -1557,7 +1558,7 @@ def join_rows(column, separator):
     >>> from god import *
     >>> sales = pd.DataFrame({"region": ["West", "East", "West"],
     ...                       "product": ["Widget", "Gadget", "Gizmo"]})
-    >>> collect(sales >> sort(col.product) >> summarize(all=join_rows(col.product, ", "), by=col.region))
+    >>> collect(sales >> summarize(all=join_rows(col.product, ", "), by=col.region))
       region             all
     0   East          Gadget
     1   West  Gizmo, Widget
@@ -2792,7 +2793,7 @@ def collect(pipeline: Pipeline):
     from .run import _query, _surface
 
     try:
-        return _query(pipeline.written(), pipeline.tables, pipeline.source)
+        return _query(pipeline.written(), pipeline.tables, pipeline.source, language="python")
     except GodError as refusal:
         raise _surface(refusal) from None
 

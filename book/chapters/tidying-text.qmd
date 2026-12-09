@@ -188,7 +188,6 @@ It is an aggregate, so it belongs in `summarize` beside `total` and `row_count`:
 ```{r}
 run('
   sales
-    then sort [product]
     then summarize [products] as join_rows([product], ", ") by [region]
 ')
 ```
@@ -197,7 +196,6 @@ run('
 
 ```{r}
 sales |>
-  sort(product) |>
   summarize(products = join_rows(product, ", "), by = region)
 ```
 
@@ -205,17 +203,52 @@ sales |>
 
 ```{python}
 (sales
-  >> sort(col.product)
   >> summarize(products = join_rows(col.product, ", "), by = col.region))
 ```
 
 :::
 
-*`sales then sort [product] then summarize [products] as join_rows([product], ", ") by [region]`*
+*`sales then summarize [products] as join_rows([product], ", ") by [region]`*
 
-The `sort` is what makes the answer the same every time. `join_rows` joins the
-rows in the order they stand, and without a sort that order is whatever the
-engine had them in. `first` and `last` need a sort for the same reason.
+The values come in their own order, the order `sort` would put them in, so a
+product sold twice is named twice, side by side. That order is the same on
+every engine and every time, whatever order the rows were stored in.
+
+To join them in another order, sort the rows first by the column that holds
+it. After a `sort`, `join_rows` follows the order the sort gave the rows, so
+here each region's products come in the order they were sold:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date]
+    then summarize [products] as join_rows([product], ", ") by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date) |>
+  summarize(products = join_rows(product, ", "), by = region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date)
+  >> summarize(products = join_rows(col.product, ", "), by = col.region))
+```
+
+:::
+
+*`sales then sort [date] then summarize [products] as join_rows([product], ", ") by [region]`*
 
 A missing value is skipped here, where `join_text` would have made the whole
 answer missing. The two words answer differently on purpose. An aggregate

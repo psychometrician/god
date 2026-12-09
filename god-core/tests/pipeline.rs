@@ -1387,7 +1387,8 @@ fn round_eleven_examples_say_the_cause_and_answer_where_they_point() {
     // The separator survives the cell, and so does a count of its rows.
     let (columns, rows) = run(&conn, r#"sales then add [g] as 1 then pick [g, region, product] then widen name [product], value join_rows([region], " & ") by [g] giving [Widget, Gadget]"#);
     let widget = columns.iter().position(|c| c == "Widget").expect("a Widget column");
-    assert_eq!(rows[0][widget], "West & West & East", "{columns:?} {rows:?}");
+    // With no sort the values go in their own order (2026-12-08).
+    assert_eq!(rows[0][widget], "East & West & West", "{columns:?} {rows:?}");
     let (columns, rows) = run(&conn, "sales then widen name [product], value row_count() by [region] giving [Widget, Gadget]");
     assert_eq!(columns, ["region", "Widget", "Gadget"]);
     assert_eq!(rows, [["East", "1", "0"], ["West", "2", "2"]], "a cell the table never had counts 0");
@@ -2298,6 +2299,49 @@ fn a_sort_reaches_first_last_and_join_rows_past_one_row_group() {
     for (sentence, by_hand) in cases {
         let (_, got) = run_on(&conn, sentence, "orders");
         assert_eq!(got, texts(&conn, by_hand), "{sentence}");
+    }
+}
+
+/// **With no sort, `join_rows` joins the values in their own order**
+/// (2026-12-08), in a `summarize`, an `add` and a `widen`. It had joined them in
+/// the order the engine read the rows, which past one row group is a different
+/// order on every run: `parity/steady.py` found a `widen` of `join_rows` whose
+/// text moved each time. Ordered by the value, the answer is one, and each is
+/// checked against a query that says that order outright, on 200,000 rows and
+/// four threads, three times over.
+#[test]
+fn a_join_with_no_sort_puts_the_values_in_their_own_order() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "SET threads = 4;
+         CREATE TABLE orders AS
+             SELECT 'r' || (i % 7) AS region, 'p' || (i % 3) AS product,
+                    ((i * 7919) % 200000)::VARCHAR AS t
+             FROM range(200000) t(i);",
+    )
+    .expect("the fixture table");
+    let cases = [
+        (
+            "orders then summarize [j] as join_rows([t], \",\") by [region]",
+            "SELECT region, string_agg(t, ',' ORDER BY t) FROM orders GROUP BY region ORDER BY region",
+        ),
+        (
+            "orders then add [j] as join_rows([product], \",\") by [region] then pick [region, j] then drop_duplicates",
+            "SELECT region, string_agg(product, ',' ORDER BY product) FROM orders GROUP BY region ORDER BY region",
+        ),
+        (
+            "orders then widen name [product], value join_rows([t], \",\") by [region] giving [p0, p1, p2]",
+            "SELECT region, string_agg(t, ',' ORDER BY t) FILTER (product = 'p0'), string_agg(t, ',' ORDER BY t) FILTER (product = 'p1'), string_agg(t, ',' ORDER BY t) FILTER (product = 'p2') FROM orders GROUP BY region ORDER BY region",
+        ),
+    ];
+    for (sentence, by_hand) in cases {
+        let want = texts(&conn, by_hand);
+        for _ in 0..3 {
+            let (_, got) = run_on(&conn, sentence, "orders");
+            let mut got = got;
+            got.sort();
+            assert_eq!(got, want, "{sentence}");
+        }
     }
 }
 

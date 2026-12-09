@@ -237,8 +237,8 @@ spellings <- alist(
 read_or_told <- function(e) {
   said <- tryCatch({ collect(eval(bquote(sales |> add(x = .(e))))); "" },
                    error = conditionMessage)
-  told <- regmatches(said, regexec("the grammar's word for it is `([^`]+)`", said))[[1]]
-  word <- if (nzchar(said)) told[2] else sub("^(\\[[^]]*\\] )?([a-z_]+).*$", "\\2", written_as(e))
+  told <- regmatches(said, regexec("(the grammar's word for it is|Its test for this is) `([^`]+)`", said))[[1]]
+  word <- if (nzchar(said)) told[3] else sub("^(\\[[^]]*\\] )?([a-z_]+).*$", "\\2", written_as(e))
   if (is.na(word)) stop("`", deparse(e), "` was neither read nor told: ", said)
   data.frame(r = as.character(e[[1]]), god = word,
              how = if (nzchar(said)) "refused, naming it" else "read")
@@ -410,6 +410,11 @@ with a caret (`^`) under the part that was refused:
 ```{r}
 cat(conditionMessage(refusal))
 ```
+
+The example after the colon, `round_to(revenue, 1)`, is written in R, because
+the pipeline was. The lines under the message show the sentence the verbs
+built, in the text form, and the caret points into that sentence. A pipeline
+written in the text form and handed to `run` is answered in the text form.
 
 A note is not a refusal. Where the grammar decided something you did not say,
 it tells you in an R message, and the answer still arrives. `suppressMessages`

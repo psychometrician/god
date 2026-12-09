@@ -42,7 +42,9 @@ pub mod diagnostic;
 pub mod draw;
 pub mod parse;
 pub mod plan;
+pub mod respell;
 pub mod seats;
+pub mod spelling;
 pub mod vocabulary;
 
 pub use check::{Schema, Type};

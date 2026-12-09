@@ -87,7 +87,7 @@ impl Backend for PySpark {
         let mut calls: Vec<String> = Vec::new();
 
         for (i, step) in plan.steps.iter().enumerate() {
-            super::entering(entering.get(i));
+            super::writing(plan, entering, Some(i));
             match step {
                 Step::Keep { condition, .. } => match filtering_join(condition) {
                     Some((other, by, negated)) => {
@@ -670,7 +670,7 @@ impl Backend for PySpark {
             }
         }
 
-        super::entering(None);
+        super::writing(plan, entering, None);
         let head = frame_of(&plan.source);
         if calls.is_empty() {
             return head;
@@ -1298,8 +1298,15 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         if fname == "join_rows" {
             let plain = Over { windowed: false, ..over.clone() };
             let arg = |i: usize| args.get(i).map(|a| expr_over(a, plain.clone())).unwrap_or_default();
+            // With no sort, the values in their own order: the array is
+            // sorted before it is joined.
+            let collected = if super::in_own_order() {
+                format!("F.array_sort(F.collect_list({}).over({spec}))", arg(0))
+            } else {
+                format!("F.collect_list({}).over({spec})", arg(0))
+            };
             return format!(
-                "F.when(F.count({0}).over({spec}) > 0, F.array_join(F.collect_list({0}).over({spec}), {1}))",
+                "F.when(F.count({0}).over({spec}) > 0, F.array_join({collected}, {1}))",
                 arg(0),
                 arg(1)
             );
@@ -1330,6 +1337,11 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         // which is this word's rule. An empty array joins to an empty text,
         // and the query answers missing when there is nothing to join, so the
         // join is asked for only where `count` finds a value.
+        "join_rows" if super::in_own_order() => format!(
+            "F.when(F.count({0}) > 0, F.array_join(F.array_sort(F.collect_list({0})), {1}))",
+            arg(0),
+            arg(1)
+        ),
         "join_rows" => format!(
             "F.when(F.count({0}) > 0, F.array_join(F.collect_list({0}), {1}))",
             arg(0),

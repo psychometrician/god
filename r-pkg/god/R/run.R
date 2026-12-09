@@ -331,17 +331,22 @@ use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
 # came from — a string the caller wrote, or a sentence the verbs built. By the
 # time either gets here they are the same thing, and they had better be: a second
 # execution path is a second set of answers.
-god_query <- function(text, tables, source, reads = names(tables)) {
+#
+# **A sentence the verbs built is answered in R** (2026-12-08): `language` is
+# "r" there, and the engine writes a refusal's examples the way R writes them.
+# A sentence a reader wrote in the text form is answered in the text form.
+god_query <- function(text, tables, source, reads = names(tables), language = NULL) {
+  spoken <- if (is.null(language)) character() else c("--language", language)
   # A connection the caller supplied answers in its own dialect, and the tables
   # it already holds are not registered against it: a warehouse table is there
   # under its own name, and copying a frame up to a cluster is not something a
   # pipeline should do behind anyone's back.
   if (!is.null(.god$given)) {
-    sql <- god_call(c(columns_args(tables, source), "--as", .god$dialect), text)
+    sql <- god_call(c(columns_args(tables, source), spoken, "--as", .god$dialect), text)
     return(DBI::dbGetQuery(.god$given, sql))
   }
 
-  sql <- god_call(columns_args(tables, source), text)
+  sql <- god_call(c(columns_args(tables, source), spoken), text)
 
   con <- god_connection()
   # The tables are unregistered again so that a name in one pipeline cannot be
@@ -637,7 +642,8 @@ god_asking <- function(pipeline, tables, here, called, own = character()) {
     god_check_tables(tables, own)
     god_warn_unread(names(tables), names(.subset2(pipeline, "tables")))
     return(list(
-      args = columns_args(.subset2(pipeline, "tables"), .subset2(pipeline, "source")),
+      args = c(columns_args(.subset2(pipeline, "tables"), .subset2(pipeline, "source")),
+               "--language", "r"),
       sentence = god_written(pipeline)
     ))
   }

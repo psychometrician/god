@@ -61,6 +61,10 @@ Options
                        A table wide enough to pass the command line's limit
                        arrives this way.
     --as <backend>     what to write out. Default: sql
+    --language <lang>  the language the pipeline was written in, `r` or
+                       `python`, so a refusal's examples are written in it
+                       too. The bindings pass it. Without it they are written
+                       in the text form.
     --draw <way>       draw what the pipeline does to the table, step by step,
                        and run nothing. `text` for a terminal, `svg` for a page.
                        A sentence that will not check is drawn as far as it
@@ -213,6 +217,7 @@ fn run() -> Result<String, Failure> {
     let mut drawing: Option<String> = None;
     let mut reading: Option<String> = None;
     let mut text: Vec<String> = Vec::new();
+    let mut language: Option<god_core::spelling::Language> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -284,6 +289,22 @@ fn run() -> Result<String, Failure> {
                         backend::names().join(", ")
                     ))
                 })?)
+            }
+            "--language" => {
+                if language.is_some() {
+                    return Err(Failure::Usage(
+                        "`--language` was given twice, and this takes one".into(),
+                    ));
+                }
+                language = Some(match args.next().as_deref() {
+                    Some("r") => god_core::spelling::Language::R,
+                    Some("python") => god_core::spelling::Language::Python,
+                    _ => {
+                        return Err(Failure::Usage(
+                            "`--language` needs the language the pipeline was written in: `r` or `python`".into(),
+                        ))
+                    }
+                })
             }
             other if other.starts_with('-') => {
                 return Err(Failure::Usage(format!("`{other}` is not an option")))
@@ -401,6 +422,15 @@ fn run() -> Result<String, Failure> {
         others.push((table.clone(), described));
     }
     let others = god_core::check::Tables::new(others);
+    // **A refusal is answered in the language it was asked in.** The binding
+    // says which; the examples in the message are respelled in it, and the
+    // caret line stays under the text form the binding built.
+    let said = |mut d: god_core::Diagnostic| {
+        if let Some(language) = language {
+            d.message = god_core::respell::message(&d.message, language);
+        }
+        d.render(&pipeline)
+    };
 
     // **The drawing answers a different question and so it takes a different
     // route.** Every other path here ends in a refusal or a query; this one ends
@@ -414,18 +444,18 @@ fn run() -> Result<String, Failure> {
             ));
         }
         return god_core::draw_tables(&pipeline, &schema, &others, &way)
-            .map_err(|d| Failure::Refused(d.render(&pipeline)));
+            .map_err(|d| Failure::Refused(said(d)));
     }
 
     let compiled = god_core::compile_tables(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"))
-        .map_err(|d| Failure::Refused(d.render(&pipeline)))?;
+        .map_err(|d| Failure::Refused(said(d)))?;
 
     // An assumption is not a failure and does not stop anything, but it is never
     // silent: the grammar chose something the caller did not say, and saying so
     // is the difference between a tool that is trusted and one that is worked
     // around.
     for note in &compiled.assumptions {
-        eprintln!("{}", note.render(&pipeline));
+        eprintln!("{}", said(note.clone()));
     }
 
     let mut out = compiled.text;

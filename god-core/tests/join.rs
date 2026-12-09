@@ -503,13 +503,18 @@ fn a_summarize_between_the_sort_and_the_take_unsettles_the_order() {
 /// values. DuckDB matched an R data frame and a Python Arrow table in different
 /// orders, and Spark matches in an order of its own. A grouped `take` and
 /// `take_last` were already refused here; these four were not.
+///
+/// **`join_rows` waits only for a sort the join undid** (2026-12-08). With no
+/// sort anywhere it joins the values in their own order, which no join can
+/// change, so it is asked to sort after the join only when a sort came before
+/// it.
 #[test]
 fn reading_the_row_order_after_a_join_waits_for_a_sort() {
     for (pipeline, said) in [
         ("sales then join products by [id] then take 2", "`take` gives the rows the pipeline reached first"),
         ("sales then join products by [id] then summarize [f] as first([revenue]) by [name]", "`first` reads the rows"),
         ("sales then join products by [id] then summarize [l] as last([revenue]) by [name]", "`last` reads the rows"),
-        ("sales then join products by [id] then summarize [n] as join_rows([name], \", \")", "`join_rows` joins the values"),
+        ("sales then sort [revenue] then join products by [id] then summarize [n] as join_rows([name], \", \")", "`join_rows` after a `sort` joins the values"),
         // A step that keeps the order it was given keeps the join's.
         ("sales then join products by [id] then keep where [revenue] > 0 then pick [id, name] then take 2", "`take` gives"),
     ] {
@@ -524,6 +529,8 @@ fn reading_the_row_order_after_a_join_waits_for_a_sort() {
     assert_eq!(rows.len(), 2);
     let (_, rows) = run(&conn, "sales then join products by [id] then summarize [n] as row_count() by [name] then take 2");
     assert_eq!(rows.len(), 2);
+    let (_, rows) = run(&conn, "sales then join products by [id] then summarize [n] as join_rows([name], \", \")");
+    assert_eq!(rows, [["Doohickey, Gadget, Widget"]]);
 }
 
 /// A grouped `take` lists what it kept in the same order every time.

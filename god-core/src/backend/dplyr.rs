@@ -44,7 +44,7 @@ impl Backend for Dplyr {
         let mut lines = vec![plan.source.clone()];
 
         for (i, step) in plan.steps.iter().enumerate() {
-            super::entering(entering.get(i));
+            super::writing(plan, entering, Some(i));
             let call = match step {
                 // A filtering join is a whole verb in dplyr rather than a
                 // condition inside `filter`, which is the reason the grammar
@@ -562,7 +562,7 @@ impl Backend for Dplyr {
             lines.push(format!("  {call}"));
         }
 
-        super::entering(None);
+        super::writing(plan, entering, None);
         lines.join(" |>\n")
     }
 }
@@ -1077,6 +1077,15 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // Nothing to join answers missing, as `total` does: `paste` of no
         // values is an empty text, which is a value. The missing answer is
         // text, as the joined one is.
+        // **With no sort, the values in their own order**, which `sort`
+        // gives with the holes dropped. `method = "radix"` compares text byte
+        // by byte as the query does; R's default follows the locale, and put
+        // `a` before `B`.
+        "join_rows" if super::in_own_order() => format!(
+            "if (all(is.na({0}))) NA_character_ else paste(sort({0}, method = \"radix\"), collapse = {1})",
+            arg(0),
+            arg(1)
+        ),
         "join_rows" => format!(
             "if (all(is.na({0}))) NA_character_ else paste({0}[!is.na({0})], collapse = {1})",
             arg(0),

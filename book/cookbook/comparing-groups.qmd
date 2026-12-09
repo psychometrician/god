@@ -336,7 +336,7 @@ refuses the sentence before anything runs. Some tools accept this mistake and
 silently take one of the group's values, and the answer can look right.
 
 The message names aggregates that would give `[revenue]` one value for the
-group, such as `average([revenue])`. None of them is what this sentence meant.
+group, such as `average`. None of them is what this sentence meant.
 With `average`, the gap is an average minus itself, 0 in every region. A
 distance for each order needs a row for each order, and that is an `add` with
 `by`, as in [the recipe above](#against-its-group). Choose the verb by the

@@ -178,6 +178,6 @@ except GodError as refusal:
 
 This mistake has two common causes. You meant a different new name, or you had
 the direction backward and were trying to rename `region` itself. The message
-covers both: it shows `rename [new] as [revenue]`, and it says the new name
-goes first. Naming which side goes first, in the message, at the moment of
+covers both: it shows the rename with `new` as the new name, and it says the
+new name goes first. Naming which side goes first, in the message, at the moment of
 failure, is what makes a one-direction rule easy to follow.

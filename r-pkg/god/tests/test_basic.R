@@ -149,7 +149,7 @@ local({
   check("and names holding = and : can be named",
         c(rows(odd |> keep(`a=b` == 1)), rows(odd |> keep(`x:y` > 3))), c(1L, 1L))
   check_error("a misspelling near a name that needs quotes suggests the quotes",
-              collect(odd |> keep(revenue > 15)), 'Did you mean `[" revenue"]`?')
+              collect(odd |> keep(revenue > 15)), 'Did you mean `` ` revenue` ``?')
   # **And every one of them can be named** (§2.3): a bare bracket trims and
   # splits at `,`, so the sentence writes these in quotes inside it.
   check("a name with a space at its start, or a comma, is written in quotes",
@@ -265,7 +265,7 @@ check_error("and a name that cannot be written plainly is given one that can",
             "Pass the table under a name that is, and write that: `sales_data then take 1`")
 check_error("a quantifier outside a keep is told to name the columns, not to keep",
             collect(sales |> add(x = when(where_any(name == "revenue", value > 100), 1, otherwise = 0))),
-            "To ask it of each row here, write out the column it asks of: `when([revenue] > 100, 1, otherwise 0)`")
+            "To ask it of each row here, write out the column it asks of: `when(revenue > 100, 1, otherwise = 0)`")
 check_error("a quantifier under ! is pointed at the other quantifier",
             collect(sales |> keep(!where_any(startsWith(name, "r"), value > 1))),
             "Say it the other way round, with `every` and the test turned")
@@ -421,7 +421,15 @@ check_error("a column named like another but for case is refused",
             "`[Revenue]` differs from `[revenue]` only in case.")
 check_error("in R's own spelling too",
             sales |> add(Revenue = revenue * 2) |> collect(),
-            "`[Revenue]` differs from `[revenue]` only in case.")
+            "`Revenue` differs from `revenue` only in case.")
+# 2026-12-08: a refusal's examples are written in the language the sentence
+# was written in. The verbs are answered in R; the text form, in the text form.
+check_error("a refusal from R's verbs shows its fix in R",
+            sales |> sort(revenue) |> pick(region, product) |> summarize(f = first(product)) |> collect(),
+            "`|> sort(when) |> summarize(f = first(product))`. The `sort` before it ordered the rows by `revenue`")
+check_error("and one from the text form shows it in the text form",
+            run("sales then sort [revenue] then pick [region, product] then summarize [f] as first([product])"),
+            "`then sort [when] then summarize [f] as first([product])`")
 check_error("and a table holding two such names is refused in god's words, not DuckDB's",
             run("cased then take 1", cased = data.frame(X = 1:2, x = 3:4)),
             "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
@@ -839,10 +847,10 @@ check("a grepl of plain text is read as contains",
       "wide\n  then keep where ([region] contains \"es\")")
 check_error("a grepl with an anchor is told the test it means",
             collect(wide |> keep(grepl("^W", region))),
-            "the grammar's word for it is `starts`: `[region] starts \"W\"`")
+            "Its test for this is `starts`, which reads the text after it as itself: `startsWith(region, \"W\")`")
 check_error("and ignore.case is not dropped",
             collect(wide |> keep(grepl("w", region, ignore.case = TRUE))),
-            "`lower([region]) contains \"w\"`")
+            "`grepl(\"w\", lower(region), fixed = TRUE)`")
 check_error("a pattern with no test of its own is refused, not matched as text",
             collect(wide |> keep(grepl("W.st", region))),
             "the grammar reads no patterns")
@@ -905,7 +913,7 @@ check("and the table does not change",
       collect(wide |> add(s = when(startsWith(region, "W"), 1, otherwise = 0)))$s, 1)
 check_error("drop_duplicates with columns is the engine's to tell",
             collect(wide |> drop_duplicates(region)),
-            "For the distinct values of region: `pick [region] then drop_duplicates`")
+            "For the distinct values of region: `pick(region) |> drop_duplicates()`")
 # Its columns are named as `pick` names them (2026-12-06): each was written
 # with `deparse`, so a name in quotes kept its quotes inside the brackets.
 check("drop_duplicates takes a column's name in quotes, as pick does",
@@ -913,7 +921,7 @@ check("drop_duplicates takes a column's name in quotes, as pick does",
       "wide\n  then drop_duplicates [region]")
 check_error("and it is the engine's to tell, with the reader's column",
             collect(wide |> drop_duplicates("region")),
-            "For the distinct values of region: `pick [region] then drop_duplicates`")
+            "For the distinct values of region: `pick(region) |> drop_duplicates()`")
 check_error("dplyr's .keep_all is refused by name, as pick refuses it",
             wide |> drop_duplicates(region, .keep_all = TRUE),
             "`drop_duplicates` takes no argument called `.keep_all`. It keeps one row of each set of rows that are the same in every column: `drop_duplicates()`")
@@ -922,7 +930,7 @@ check_error("and a vector of columns is told it is not a column's name",
             "`drop_duplicates` names a column, and `c(region, q1)` is not a column name")
 check_error("a bare column in summarize is told add ... by",
             collect(wide |> summarize(revenue, t = total(revenue), by = region)),
-            "the verb is `add`: `add [t] as total([revenue]) by [region]`")
+            "the verb is `add`: `add(t = total(revenue), by = region)`")
 check_error("otherwise = missing is told NA",
             collect(wide |> add(k = look_up(region, "W", "w", otherwise = missing))),
             "R writes `NA`")
@@ -1170,7 +1178,7 @@ check("weekday counts Monday as 1", dated$wd, c(5, 1, 2))
 check_error("a date part refuses a number, which holds no date",
             collect(diary |> add(y = year(x))), "It holds no date to read")
 check_error("and names the conversion of text",
-            collect(diary |> add(y = year(on_))), "`to_date([on_])`")
+            collect(diary |> add(y = year(on_))), "`to_date(on_)`")
 
 running <- collect(diary |> sort(on_) |> add(so_far = running_total(x)))
 check("the running total adds up as it goes", running$so_far, c(10, 30, 60))
@@ -1229,7 +1237,7 @@ local({
 })
 
 check_error("a text function refuses a number and names the conversion",
-            collect(messy |> add(x = trim(n))), "`to_text([n])`")
+            collect(messy |> add(x = trim(n))), "`to_text(n)`")
 check_error("between needs all three to be the same kind of thing",
             collect(messy |> keep(between(n, 1, "ten"))), "same kind of thing")
 
@@ -1334,7 +1342,7 @@ sold <- data.frame(g = c(1, 1, 1), region = c("West", "West", "East"),
                    product = c("Widget", "Widget", "Widget"), stringsAsFactors = FALSE)
 check("a widen's join_rows keeps the reader's separator",
       collect(sold |> widen(name = product, value = join_rows(region, " & "), by = g))$Widget,
-      "West & West & East")
+      "East & West & West")
 check("and its row_count() counts each cell's rows",
       as.numeric(collect(sold |> widen(name = region, value = row_count(), by = g,
                                        giving = c(West, East)))$West),
@@ -1392,7 +1400,7 @@ check("DuckDB 2.0's miscounted rows are the one warning muffled",
 check_error("a number holds no date",
             collect(priced |> add(d = to_date(cost))), "which holds no date")
 check_error("a missing value alone is told to say its kind",
-            collect(priced |> add(a = NA)), "`to_number(missing)`")
+            collect(priced |> add(a = NA)), "`to_number(NA)`")
 check("and said, it answers",
       is.na(collect(priced |> add(a = to_number(NA)))$a), rep(TRUE, 3))
 check_error("a list in parentheses after by is the reader's names",
@@ -1412,11 +1420,11 @@ check_error("use_engine takes a connection",
 check_error("join's unmatched is one text",
             priced |> join(priced, by = region, unmatched = priced), "`join(unmatched = )` takes")
 check_error("a function handed a missing value is told to write the hole with its kind",
-            collect(priced |> add(y = year(NA))), "Write the hole with its kind: `year(to_date(missing))`")
+            collect(priced |> add(y = year(NA))), "Write the hole with its kind: `year(to_date(NA))`")
 check_error("an operator handed a missing value is told the hole with its kind",
-            collect(priced |> add(y = cost + NA)), "Write the hole with its kind: `[cost] + to_number(missing)`")
+            collect(priced |> add(y = cost + NA)), "Write the hole with its kind: `cost + to_number(NA)`")
 check_error("a hole in a set is told to ask about holes apart",
-            collect(priced |> keep(cost %in% c(40, NA))), "To ask about holes too: `([cost] in {40} or [cost] is missing)`")
+            collect(priced |> keep(cost %in% c(40, NA))), "To ask about holes too: `cost %in% c(40) | is.na(cost)`")
 check_error("a verb handed values through do.call names them, not writes them",
             do.call(keep, list(priced$region, quote(region == "West"))),
             "`keep` works on a table, and a vector of 3 values is not one")
@@ -1480,7 +1488,7 @@ check("a whole number past 2^63 is written as a decimal, as Python writes it",
 check("and the sentence answers", nrow(collect(priced |> keep(cost > 1e19))), 0L)
 check("a whole number below it stays whole", god:::god_number(100), "100")
 check_error("a set holding a column is refused, each row asked apart",
-            collect(priced |> keep(cost %in% c(region, 100))), "a set holds values written out, and `[region]` is read from the table")
+            collect(priced |> keep(cost %in% c(region, 100))), "a set holds values written out, and `region` is read from the table")
 check_error("a long expression where a table goes is named in sixty characters",
             keep(priced$region[priced$cost > 1 & priced$cost < 200 & priced$region != "Gizmo" & !is.na(priced$cost)], region == "West"),
             "`priced$region[priced$cost > 1 & priced$cost < 200 & price...` is not one")
@@ -1523,7 +1531,7 @@ check("days_between counts end minus start", as.numeric(shelf$db), c(30, 0, -7, 
 check("first, last and from-a-position characters", c(shelf$f[1], shelf$la[1], shelf$m[1]), c("Or", "04", "rde"))
 check("digits_of reads the first number, commas out, no sign", shelf$dg, c(1204, 9.5, 12, NA, 1.2))
 check_error("R's round is told round_to, with the reader's own places", collect(words |> add(r = round(n, 1))),
-            "there is no function called `round`; the grammar's word for it is `round_to`: `round_to([n], 1)`")
+            "there is no function called `round`; the grammar's word for it is `round_to`: `round_to(n, 1)`")
 check_error("round_to's places are written out", collect(words |> add(r = round_to(n, n))),
             "the second thing `round_to` takes is how many places to keep after the point")
 # R's `%%` and `%/%` (2026-12-04), which were refused as a `%` the grammar did
@@ -1546,52 +1554,52 @@ check_error("and add keeps its own", collect(words |> add(n)), "`add` names the 
 # A refusal asking for a sort names a column the table has (2026-12-05).
 check_error("a sort is asked for by the table's own time column",
             collect(data.frame(year = c(2001, 2002), life = c(1, 2)) |> add(c = life - previous(life))),
-            "Sort before it: `then sort [year] then add [c]")
+            "Sort before it: `|> sort(year) |> add(c = life - previous(life))`")
 # What the eighteenth test round found: R's own spellings reach the grammar's
 # word, a named argument and a dotted name included, and a date's `-` is told
 # the word for it.
 check_error("a named argument of another library's function reaches the word", collect(words |> summarize(m = mean(n, na.rm = TRUE))),
-            "there is no function called `mean`; the grammar's word for it is `average`: `average([n])`")
+            "there is no function called `mean`; the grammar's word for it is `average`: `average(n)`")
 check_error("and R's own names are passed on, not refused", collect(words |> add(r = round(n, digits = 1))),
-            "the grammar's word for it is `round_to`: `round_to([n], 1)`")
+            "the grammar's word for it is `round_to`: `round_to(n, 1)`")
 check_error("a dotted name is told its word", collect(words |> add(d = as.Date(a))),
-            "there is no function called `as.Date`; the grammar's word for it is `to_date`: `to_date([a])`")
+            "there is no function called `as.Date`; the grammar's word for it is `to_date`: `to_date(a)`")
 check_error("ifelse is told when, with the reader's own three", collect(words |> add(k = ifelse(n > 2, "big", "small"))),
-            "`when([n] > 2, \"big\", otherwise \"small\")`")
+            "`when(n > 2, \"big\", otherwise = \"small\")`")
 check_error("the grammar's own positional function still refuses a name", collect(words |> add(j = join_text(t, sep = "-"))),
             "`join_text` takes its arguments by position, and was given `sep` by name")
 check_error("a date take a date is told days_between", collect(words |> add(da = to_date(a), db = to_date(b)) |> add(g = db - da)),
-            "The days from one to the other: `days_between([da], [db])`")
+            "The days from one to the other: `days_between(da, db)`")
 check_error("a start counted from 0 is shown the reader's own call from 1", collect(words |> add(c = characters_from(t, 0, 3))),
-            "`characters_from([t], 1, 3)`")
+            "`characters_from(t, 1, 3)`")
 # Round 20's question 17: R counts seconds beside a date and a time, and
 # `days_after` counts days, so the message says both and that the time of day
 # is dropped.
 stamped <- data.frame(at = as.POSIXct(c("2026-01-01 10:00:00", "2026-01-02 23:30:00"), tz = "UTC"))
 check_error("a number beside a date and a time says it is days, not R's seconds", collect(stamped |> add(x = at + 3600)),
-            "The date so many days on, with the time of day dropped: `days_after(to_date([at]), 3600)`. `days_after` counts days, where R counts seconds beside a date and a time")
+            "The date so many days on, with the time of day dropped: `days_after(to_date(at), 3600)`. `days_after` counts days, where R counts seconds beside a date and a time")
 # What the nineteenth test round found: dplyr's case_when, with its formulas,
 # reaches the when shape; a name inside another is told in the grammar's words
 # at once; and a date less a sum keeps the sum's parentheses.
 check_error("case_when's formulas are told when, with the reader's pairs",
             collect(words |> add(k = case_when(n > 9 ~ "big", n > 2 ~ "mid", TRUE ~ "small"))),
-            "`when([n] > 9, \"big\", [n] > 2, \"mid\", otherwise \"small\")`")
+            "`when(n > 9, \"big\", n > 2, \"mid\", otherwise = \"small\")`")
 check_error("and its .default is the otherwise", collect(words |> add(k = case_when(n > 9 ~ "big", .default = "small"))),
-            "`when([n] > 9, \"big\", otherwise \"small\")`")
+            "`when(n > 9, \"big\", otherwise = \"small\")`")
 check_error("round of mean is told round_to of average, at once",
             collect(words |> summarize(m = round(mean(n, na.rm = TRUE), 2))),
-            "`round_to(average([n]), 2)`")
+            "`round_to(average(n), 2)`")
 check_error("a date less a sum keeps the sum's parentheses",
             collect(words |> add(da = to_date(a)) |> add(e = da - (n + n))),
-            "`days_after([da], 0 - ([n] + [n]))`")
+            "`days_after(da, -(n + n))`")
 # Round 20: a date less two columns is told one days_after, and R's own
 # deviation says nothing of numpy's.
 check_error("a date less two columns is told one days_after",
             collect(words |> add(da = to_date(a)) |> add(e = da - n - n)),
-            "`days_after([da], 0 - [n] - [n])`")
+            "`days_after(da, -n - n)`")
 check("R's sd inside round is told without numpy's note", {
   m <- tryCatch(collect(words |> summarize(s = round(sd(n), 1))), error = conditionMessage)
-  grepl("round_to(standard_deviation([n]), 1)", m, fixed = TRUE) && !grepl("numpy", m, fixed = TRUE)
+  grepl("round_to(standard_deviation(n), 1)", m, fixed = TRUE) && !grepl("numpy", m, fixed = TRUE)
 }, TRUE)
 
 cat("\nthe rows at the far end\n")

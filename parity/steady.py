@@ -48,10 +48,6 @@ fourteen hours, one core busy inside DuckDB, until it was stopped by hand. A
 query is interrupted after a minute and counted with the ones too large to run;
 one that does not stop when interrupted stops the check, naming the sentence.
 
-**One more list holds a ruling rather than a tie.** `join_rows` with no sort
-anywhere reads the rows as they come, and the grammar allows it on purpose,
-so a sentence of that kind is listed apart, where the decision can be seen.
-
 **Twice: the plain fixture and `parity/holes/`.** A hole is a missing value, and
 a missing sort key ties with every other missing one.
 
@@ -89,14 +85,6 @@ TIES: dict[str, str] = {
         "two rows have no revenue, and they tie",
     "sales then sort [revenue] then take_last 3 then pick [product, revenue]":
         "two rows have no revenue, and they tie",
-}
-
-# The sentences whose answer moves because the grammar lets them read the rows
-# as they come, each with the ruling that allows it. Every entry is a question
-# the grammar has answered on purpose, listed so the answer can be seen.
-AS_THEY_COME: dict[str, str] = {
-    "sales then drop_missing [region] then add [period] as month(to_date([ordered_on])) then widen name [region], value join_rows([product], \" & \") by [period] giving [West, East]":
-        "`join_rows` with no sort reads the rows as they come",
 }
 
 OUT_OF_MEMORY = "error: out of memory"
@@ -248,7 +236,7 @@ def run_fixture(fixture: Path, holed: bool) -> dict[str, int]:
     if holed:
         print(f"\nthe same sentences on {fixture.parent.name}/{fixture.name}\n")
 
-    counts = dict(steady=0, moved=0, tied=0, as_they_come=0, square=0, refused=0)
+    counts = dict(steady=0, moved=0, tied=0, square=0, refused=0)
     for n, sentence in enumerate(sentences(CORPUS), 1):
         short = " ".join(sentence.split())[:64]
         ok, query = compile_to(sentence, columns)
@@ -276,10 +264,6 @@ def run_fixture(fixture: Path, holed: bool) -> dict[str, int]:
         if sentence in TIES:
             counts["tied"] += 1
             print(f"  tied   {n:4d}. {short}...  ({TIES[sentence]})")
-            continue
-        if sentence in AS_THEY_COME:
-            counts["as_they_come"] += 1
-            print(f"  ruled  {n:4d}. {short}...  ({AS_THEY_COME[sentence]})")
             continue
         counts["moved"] += 1
         print(f"  MOVED  {n:4d}. {short}")
@@ -318,7 +302,6 @@ def main() -> int:
             total[k] = total.get(k, 0) + v
     print(
         f"\n{total['steady']} steady, {total['tied']} moved on a tie the data holds, "
-        f"{total['as_they_come']} moved reading the rows as they come, "
         f"{total['square']} too large to run, {total['refused']} refused by the grammar, "
         f"{total['moved']} moved"
     )

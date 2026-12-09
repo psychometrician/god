@@ -36,6 +36,8 @@ of it, that is a defect in the comment. Open an issue and it gets rewritten.
 | `god-core/src/check.rs` | Validation and diagnostics. The largest file | ✅ |
 | `god-core/src/vocabulary.rs` | Every word, in one place. Tests enumerate it | ✅ |
 | `god-core/src/backend/` | A plan to text. One module per target | ✅ |
+| `god-core/src/spelling.rs` | A plan spelled as R and as Python write it. Not a backend: nothing runs it | ✅ |
+| `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
 | `god-cli/src/main.rs` | Text on stdin, backend text on stdout | ✅ |
 | `r-pkg/god/R/` · `py-pkg/god/god/` | Carrying text in and a table back | ✅ |
 | `book/` | The manual, where every example executes | ✅ |
@@ -207,6 +209,9 @@ python3 parity/spark.py                   # the corpus on DuckDB and Spark, tabl
 python3 parity/warehouse.py               # the corpus on DuckDB and a SQL warehouse, tables compared
 python3 parity/printed.py                 # the printed code executed, tables compared,
                                           # in order wherever the query settles it
+python3 parity/spelled.py                 # every sentence spelled in R and in Python, run
+                                          # through each binding, and the sentence it
+                                          # builds compared with the one it came from
 python3 parity/steady.py                  # the corpus again and again at a size DuckDB
                                           # reads in parallel, every answer compared to
                                           # the first. About five minutes, so it is not
@@ -267,8 +272,7 @@ order nobody set answers rightly on the fixture and wrongly on a real table.
 `parity/steady.py` repeats `sales` past two row groups and runs each sentence
 on one thread and then on several; an answer that moves is a sentence the
 grammar accepted without the order it needed. A sentence that moves on a tie
-in the data, or because the grammar lets it read the rows as they come, is
-listed in the file with its reason.
+in the data is listed in the file with its reason.
 
 `cargo test` passing does not mean `target/release/god-cli` was rebuilt. They are
 separate artifacts. Run `cargo build --release` explicitly, and re-render the

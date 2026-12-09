@@ -330,7 +330,7 @@ def _whole_numbers_as_64_bit(frame):
     return frame
 
 
-def _query(pipeline: str, tables: dict, source: str, reads=None):
+def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     """Turn a pipeline into a query, run it, and hand back the rows.
 
     Shared by ``run`` and by the native verbs, which differ only in where the
@@ -340,12 +340,18 @@ def _query(pipeline: str, tables: dict, source: str, reads=None):
 
     ``reads`` names the tables the pipeline reads, where the caller knows them:
     only those are handed to the engine.
+
+    **A sentence the verbs built is answered in Python** (2026-12-08):
+    ``language`` is ``"python"`` there, and the engine writes a refusal's
+    examples the way Python writes them. A sentence a reader wrote in the text
+    form is answered in the text form.
     """
+    spoken = [] if language is None else ["--language", language]
     session = _spark_session(tables)
     if session is not None:
-        return _on_spark(session, pipeline, tables, source)
+        return _on_spark(session, pipeline, tables, source, spoken)
 
-    sql = _call(_columns_args(tables, source, reads), pipeline)
+    sql = _call(_columns_args(tables, source, reads) + spoken, pipeline)
 
     connection = _connection()
     registered = []
@@ -442,7 +448,7 @@ def _spark_session(tables: dict):
     return sessions[0]
 
 
-def _on_spark(session, pipeline: str, tables: dict, source: str):
+def _on_spark(session, pipeline: str, tables: dict, source: str, spoken=()):
     """Run a pipeline on Spark and hand back a Spark frame.
 
     **The answer comes back in the same currency as the question.** Give this
@@ -452,7 +458,7 @@ def _on_spark(session, pipeline: str, tables: dict, source: str):
     Spark's own vocabulary already means that, so the word is left alone and the
     result is left where it is.
     """
-    sql = _call(_columns_args(tables, source) + ["--as", "spark"], pipeline)
+    sql = _call(_columns_args(tables, source) + list(spoken) + ["--as", "spark"], pipeline)
 
     # A name in parts is already a table the catalog knows, so it is left for
     # Spark to resolve. Only a frame the caller is holding needs a name.
@@ -621,7 +627,7 @@ def _asking(pipeline, tables: dict, caller, called: str, own: tuple = ()) -> tup
     if isinstance(pipeline, Pipeline):
         _check_tables(tables, own)
         _warn_unread(list(tables), list(pipeline.tables))
-        return _columns_args(pipeline.tables, pipeline.source), pipeline.written()
+        return _columns_args(pipeline.tables, pipeline.source) + ["--language", "python"], pipeline.written()
 
     # The same lookup ``run`` does, and for the same reason: since ``join``, a
     # sentence can name more than one table, so every name the grammar reports

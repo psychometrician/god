@@ -7,7 +7,8 @@ title: "Where every refusal comes from"
 The verbs build a sentence and check nothing. Whether a column exists, whether
 an aggregation belongs where you put it, whether the types agree: all of that
 is answered in one place. So both languages get the same answer, in the same
-words.
+words. Where a refusal shows what to write instead, the example is written in
+the language you wrote the pipeline in, so you can copy it into your code.
 
 ::: {.panel-tabset}
 

@@ -259,8 +259,8 @@ except GodError as refusal:
 :::
 
 A `sort` after the join settles it, and so does any step that sets an order
-of its own, such as `summarize`. `first`, `last` and `join_rows` read the rows
-in the order they are in, so they wait for the same `sort`.
+of its own, such as `summarize`. `first` and `last` read the rows in the order
+they are in, so they wait for the same `sort`.
 
 A column on both tables that is not being matched on would arrive twice, so it
 is refused rather than quietly renamed to something you did not choose.

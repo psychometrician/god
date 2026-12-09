@@ -200,9 +200,13 @@ pub const FUNCTIONS: &[Function] = &[
     // that does not — it renders the characters `NA` into the middle of the
     // answer, the same trap `join_text` found there.
     //
-    // **The order is the order the rows are in**, which is a `sort` away and
-    // the same promise `first` and `last` make. After a `join` that order is
-    // the engine's, so the checker asks for the `sort` there (§4.4).
+    // **After a `sort` the order is the sort's; with none, it is the values'
+    // own** (2026-12-08). It had been the order the rows arrived in, the same
+    // promise `first` makes, and past one of DuckDB's row groups that order
+    // changed from run to run, so the same sentence gave a different text each
+    // time. A group's values in their own order is the rule `summarize` keeps
+    // for its groups. After a `join` that undid a `sort`, the checker asks for
+    // the `sort` again (§4.4).
     Function { name: "join_rows", kind: Kind::Aggregate, arity: Arity::Exactly(2) },
 
     // The rank family, which dplyr spells six ways: `row_number`, `min_rank`,

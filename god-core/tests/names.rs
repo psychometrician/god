@@ -125,7 +125,7 @@ fn a_misspelling_near_a_name_that_needs_quotes_suggests_the_quotes() {
     assert_eq!(
         refusal("sales then keep where [revenue] > 15"),
         "there is no column called `revenue`. Did you mean `[\" revenue\"]`? That name begins or ends \
-         with a space or holds a comma or a bracket, so it is written in quotes inside the bracket. \
+         with a space or holds a comma or a bracket, so it is written in quotes. \
          The table has: region, \" revenue\", \"price (USD, net)\", \"a]b\""
     );
 }

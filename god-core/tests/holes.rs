@@ -238,7 +238,7 @@ fn an_aggregate_of_nothing_answers_as_the_query_does() {
     );
     let unsorted = printed("sales then summarize [j] as join_rows([product], \", \") by [region]", "pyspark");
     assert!(
-        unsorted.contains("F.when(F.count(F.col(\"product\")) > 0, F.array_join(F.collect_list(F.col(\"product\")), \", \"))"),
+        unsorted.contains("F.when(F.count(F.col(\"product\")) > 0, F.array_join(F.array_sort(F.collect_list(F.col(\"product\"))), \", \"))"),
         "{unsorted}"
     );
 
@@ -386,7 +386,8 @@ fn spark_runs_every_aggregate_in_an_add() {
     assert!(spark.contains("array_join(collect_list(`product`) OVER (PARTITION BY `region` ORDER BY"), "{spark}");
     assert!(spark.contains("size(collect_set(`product`) OVER (PARTITION BY `region`))"), "{spark}");
     let nothing = printed("sales then summarize [j] as join_rows([product], \", \")", "spark");
-    assert!(nothing.contains("CASE WHEN count(`product`) > 0 THEN array_join(collect_list(`product`), ', ') END"), "{nothing}");
+    // With no sort the values go in their own order (2026-12-08).
+    assert!(nothing.contains("CASE WHEN count(`product`) > 0 THEN array_join(array_sort(collect_list(`product`)), ', ') END"), "{nothing}");
     let duckdb = printed(sentence, "sql");
     assert!(duckdb.contains("count(DISTINCT \"product\") OVER (PARTITION BY \"region\")"), "{duckdb}");
 

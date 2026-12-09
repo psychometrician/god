@@ -1330,12 +1330,12 @@ fn messages_found_pointing_the_wrong_way_point_at_the_fix() {
 fn a_pattern_is_told_the_test_it_means_or_that_there_is_none() {
     let told = |sentence: &str| refusal(sentence);
     assert!(told("sales then keep where grepl(\"^W\", [product], no, no, no)")
-        .starts_with("there is no function called `grepl`; the grammar's word for it is `starts`: `[product] starts \"W\"`"));
+        .starts_with("`grepl` reads a pattern, and the grammar reads none. Its test for this is `starts`, which reads the text after it as itself: `[product] starts \"W\"`"));
     assert!(told("sales then keep where grepl(\"et$\", [product])").contains("`[product] ends \"et\"`"));
     assert!(told("sales then keep where grepl(\"^Widget$\", [product])").contains("`[product] is \"Widget\"`"));
     // Text with a space in it is one piece of text.
     assert!(told("sales then keep where grepl(\"a b$\", [product])")
-        .starts_with("there is no function called `grepl`; the grammar's word for it is `ends`: `[product] ends \"a b\"`"));
+        .starts_with("`grepl` reads a pattern, and the grammar reads none. Its test for this is `ends`, which reads the text after it as itself: `[product] ends \"a b\"`"));
     assert!(told("sales then keep where grepl(\"^W|^G\", [product])")
         .contains("`([product] starts \"W\") or ([product] starts \"G\")`"));
     // A character a pattern reads specially, written with its backslash, is itself.
@@ -1602,13 +1602,14 @@ fn an_order_nobody_set_is_refused_wherever_it_hides() {
     let m = refusal("sales then sort [cost] then pick [region, revenue] then summarize [f] as first([revenue])");
     assert!(m.starts_with("`first` reads the rows in the order they are in") && m.ends_with("keep `[cost]` in the `pick`, or sort after it"), "{m}");
     assert!(refusal("sales then sort [cost] then pick [region, product] then summarize [j] as join_rows([product], \",\") by [region]")
-        .starts_with("`join_rows` joins the values in the order the rows are in"));
+        .starts_with("`join_rows` after a `sort` joins the values in the order the rows are in"));
     // The `add where` is handed back as it was written.
     assert!(refusal("sales then add where name starts \"rev\" as running_total(value) by [region]")
         .ends_with("`then sort [ordered_on] then add where name starts \"rev\" as running_total(value) by [region]`"));
 
     // Still accepted: with no sort anywhere, an ungrouped `first` reads the
-    // first row the pipeline reached, and `join_rows` the rows as they came;
+    // first row the pipeline reached, and `join_rows` joins the values in
+    // their own order;
     // a value that is the same in every row needs no order; a sort that
     // still holds is an order; and a group of one row has a first row.
     for pipeline in [

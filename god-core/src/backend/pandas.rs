@@ -149,7 +149,7 @@ impl Backend for Pandas {
         let mut calls: Vec<String> = Vec::new();
 
         for (i, step) in plan.steps.iter().enumerate() {
-            super::entering(entering.get(i));
+            super::writing(plan, entering, Some(i));
             match step {
                 Step::Keep { condition, .. } => match filtering_join(condition) {
                     Some((other, by, negated)) => {
@@ -689,7 +689,7 @@ impl Backend for Pandas {
             }
         }
 
-        super::entering(None);
+        super::writing(plan, entering, None);
         if calls.is_empty() {
             return plan.source.clone();
         }
@@ -810,9 +810,11 @@ fn aggregation(value: &Expr, by: &[Name]) -> (String, String) {
     // does: `str.join` of nothing is an empty text, which is a value.
     if fname == "join_rows" {
         let separator = args.get(1).map(value_of).unwrap_or_else(|| text(""));
+        // With no sort, the values in their own order.
+        let values = if super::in_own_order() { "sorted(s.dropna())" } else { "s.dropna()" };
         return (
             column,
-            format!("lambda s: {separator}.join(s.dropna()) if s.notna().any() else None"),
+            format!("lambda s: {separator}.join({values}) if s.notna().any() else None"),
         );
     }
     // **Three named aggregations are callables, and each says what a word
@@ -1642,8 +1644,9 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
             "first" => "lambda s: s.iloc[0]".to_string(),
             "last" => "lambda s: s.iloc[-1]".to_string(),
             "join_rows" => format!(
-                "lambda s: {}.join(s.dropna()) if s.notna().any() else None",
-                inner(&args[1], Over::default())
+                "lambda s: {}.join({}) if s.notna().any() else None",
+                inner(&args[1], Over::default()),
+                if super::in_own_order() { "sorted(s.dropna())" } else { "s.dropna()" }
             ),
             _ => text(word),
         };
@@ -1704,6 +1707,11 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         ),
         // The same idea off a group: the column's absent values dropped, the
         // rest run together.
+        "join_rows" if super::in_own_order() => format!(
+            "({}.join(sorted({1}.dropna())) if {1}.notna().any() else None)",
+            inner(&args[1], plain),
+            arg(0)
+        ),
         "join_rows" => format!(
             "({}.join({1}.dropna()) if {1}.notna().any() else None)",
             inner(&args[1], plain),

@@ -6,6 +6,54 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A refusal shows its fix in the language you wrote
+
+**A refusal from R's verbs now shows what to write instead in R, and one from
+Python's in Python.** It had shown every example in the text form, so a reader
+who wrote `sales |> summarize(f = first(product))` was told `then sort [when]
+then summarize [f] as first([product])` and had to translate it back. Now
+they are told `|> sort(when) |> summarize(f = first(product))`, and a Python
+reader `>> sort(col.when) >> summarize(f = first(col.product))`.
+
+- The engine does the respelling, from a flag each package passes:
+  `god-cli --language r` or `--language python`. A sentence handed to `run`
+  in the text form is answered in the text form, as before.
+- What is respelled is an example that reads whole: steps, a pipeline, a
+  value, a value with its name, a column. A word of the grammar, a fragment
+  with a gap in it, and the caret line under the message stay in the text
+  form, because the caret points into the sentence the verbs built.
+- The engine can now write a sentence as R and as Python write it
+  (`god-core/src/spelling.rs`). It is held to the parity corpus line by line,
+  and `parity/spelled.py` hands each spelling to its package and checks that
+  the package builds the sentence it came from.
+- Two messages were reworded so they hold in every language. A name in quotes
+  "is written in quotes", where it had said "inside the bracket", which R and
+  Python do not use. `grepl` "reads a pattern, and the grammar reads none",
+  where it had said there is no function called `grepl`, which R's own
+  spelling of the fix then used.
+- The book says so on the R and Python pages and in the refusals chapter, and
+  three passages that quoted a refusal's example in the text form now describe
+  it in words that hold in either tab.
+
+### With no sort, `join_rows` joins the values in their own order
+
+**`join_rows` with no `sort` before it now puts each group's values in the
+order `sort` would put them in.** It had joined them in the order the engine
+read the rows, which on a large table changed from run to run, so the same
+sentence gave a different text each time. After a `sort`, the values follow
+the sort, as before.
+
+- Every target agrees: the DuckDB and Spark queries, and the printed dplyr,
+  pandas, polars and PySpark. dplyr sorts with `method = "radix"`, which
+  compares text the way the engines do rather than by the locale.
+- A `join_rows` after a `join` is asked for a `sort` only when a `sort` came
+  before the join. With none, the values' own order is one the join cannot
+  change, so the sentence is accepted.
+- `parity/steady.py` drops its list of sentences allowed to read the rows as
+  they come. It held one, and that sentence is now steady.
+- The book's text chapter shows both orders, and the phrasebook rows say
+  "in the values' own order or a `sort`'s".
+
 ### A check that an answer does not move with the order rows are read in
 
 **`parity/steady.py` runs the corpus at a size DuckDB reads in parallel.**

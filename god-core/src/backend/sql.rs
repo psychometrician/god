@@ -71,32 +71,9 @@ const GRID: &str = "__god_grid";
 const ROWS: &str = "__god_rows";
 
 /// The keys of the most recent `sort` before this step, and where it put the
-/// missing values.
-///
-/// **Both halves travel together, and that is the whole of the fix.** The keys
-/// have ridden into every window since `take ... by` was built; the placement
-/// did not, so a window framed by a pinned sort was itself unpinned. Measured
-/// on both engines, `rank([x])` over `10, missing, 30, 20` answered `1, 4, 3,
-/// 2` on DuckDB and `2, 1, 4, 3` on Spark — every rank different — and
-/// `previous([x])` handed back different values in the same sentence.
-///
-/// **A sort whose columns are gone is no sort at all** (2026-12-06). Its keys
-/// were restated by name in every later window and closing `ORDER BY`, so
-/// `sort [date] then pick [region, revenue] then add ... by [region]`, and
-/// `sort [date] then summarize ... then add [s] as [t] / total([t])`, asked
-/// the engine for a `date` the step no longer had, and the reader was handed
-/// DuckDB's binder error. The checker refuses what needs that order; what does
-/// not need it is written as if nothing had been sorted.
+/// missing values: [`super::sort_in_force`], which the printers ask too.
 fn last_sort<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(&'p [SortKey], bool)> {
-    let found = plan.steps[..before].iter().rev().find_map(|step| match step {
-        Step::Sort { keys, missing_first, .. } => Some((keys.as_slice(), *missing_first)),
-        _ => None,
-    })?;
-    let held = entering.get(before).map(|s| s.names());
-    match held {
-        Some(names) if !found.0.iter().all(|k| names.contains(&k.column.text)) => None,
-        _ => Some(found),
-    }
+    super::sort_in_force(plan, entering, before)
 }
 
 /// What the steps of the query are called: `step`, numbered, unless a table
@@ -255,7 +232,21 @@ pub struct Dialect {
     /// not an aggregate. And Spark joins an empty list into an empty text, where
     /// a join of nothing is missing on DuckDB and in the grammar, so its entry
     /// asks `count` first. Both found 2026-10-01 on a live Spark 4.2 session.
+    ///
+    /// **With no sort, the values go in their own order** (2026-12-08): the
+    /// join is ordered by the value it joins, so the answer does not depend on
+    /// the order the engine read the rows in. Without it, a table past one of
+    /// DuckDB's row groups gave a different text on every run. A group's
+    /// values in their own order is the rule `summarize` keeps for groups,
+    /// which come out in the order of their keys. DuckDB takes the order inside
+    /// the call; Spark sorts the collected array, and both compare text byte
+    /// by byte.
     group_concat: &'static str,
+    /// The same join with no order of its own, for a window whose `OVER`
+    /// already says the sort's order and a frame over the whole group: the
+    /// rows reach the join in that order, and an order inside the call would
+    /// override it.
+    framed_concat: &'static str,
     /// The same join, collapsing a group in the order a `sort` gave its rows.
     ///
     /// **The ninth entry, and an ordered aggregate rather than a window**
@@ -294,7 +285,8 @@ const DUCKDB: Dialect = Dialect {
     dynamic_pivot: true,
     last_present: "last_value({} IGNORE NULLS)",
     rolling_median: "median({})",
-    group_concat: "string_agg({value}, {separator}){over}",
+    group_concat: "string_agg({value}, {separator} ORDER BY {value} NULLS LAST){over}",
+    framed_concat: "string_agg({value}, {separator}){over}",
     ordered_concat: "string_agg({value}, {separator} ORDER BY {order})",
     distinct_over: "count(DISTINCT {value}){over}",
     days_between: "date_diff('day', {start}, {end})",
@@ -366,7 +358,8 @@ const SPARK: Dialect = Dialect {
     dynamic_pivot: false,
     last_present: "last_value({}, true)",
     rolling_median: "percentile({}, 0.5)",
-    group_concat: "CASE WHEN count({value}){over} > 0 THEN array_join(collect_list({value}){over}, {separator}) END",
+    group_concat: "CASE WHEN count({value}){over} > 0 THEN array_join(array_sort(collect_list({value}){over}), {separator}) END",
+    framed_concat: "CASE WHEN count({value}){over} > 0 THEN array_join(collect_list({value}){over}, {separator}) END",
     ordered_concat: "listagg({value}, {separator}) WITHIN GROUP (ORDER BY {order})",
     distinct_over: "size(collect_set({value}){over})",
     days_between: "datediff({end}, {start})",
@@ -426,7 +419,7 @@ impl Dialect {
 
         for (i, step_) in plan.steps.iter().enumerate() {
             let from = format!("{step}{i}");
-            super::entering(entering.get(i));
+            super::writing(plan, entering, Some(i));
             // Set where a step takes every step before it inside itself, so
             // they are not written twice.
             let mut nested = false;
@@ -1488,7 +1481,7 @@ impl Dialect {
             }
             parts.push(format!("{step}{} AS ({body})", i + 1));
         }
-        super::entering(None);
+        super::writing(plan, entering, None);
 
         format!(
             "WITH {}\nSELECT * FROM {step}{}",
@@ -1910,6 +1903,8 @@ impl Dialect {
                 // `last` into the current row and `join_rows` into a running
                 // join. Found 2026-10-01: the corpus's first `first(...) by`
                 // in an `add` came back in a different order in R and Python.
+                let framed = matches!(fname.as_str(), "first" | "last" | "join_rows")
+                    && over.order.is_some_and(|k| !k.is_empty());
                 if matches!(fname.as_str(), "first" | "last" | "join_rows") {
                     if let Some(keys) = over.order.filter(|k| !k.is_empty()) {
                         let ordering: Vec<String> = keys
@@ -1927,8 +1922,10 @@ impl Dialect {
                 let over_clause = format!(" OVER ({})", clauses.join(" "));
                 let arg = |i: usize| args.get(i).map(|a| self.expr(a)).unwrap_or_default();
                 if fname == "join_rows" {
-                    return self
-                        .group_concat
+                    // With no sort, the window says only the group, and the
+                    // values go in their own order, as they do collapsed.
+                    let concat = if framed { self.framed_concat } else { self.group_concat };
+                    return concat
                         .replace("{value}", &arg(0))
                         .replace("{separator}", &arg(1))
                         .replace("{over}", &over_clause);

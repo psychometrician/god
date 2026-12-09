@@ -451,7 +451,10 @@ except GodError as refusal:
 
 The engine checked the whole sentence against the table's columns before it
 wrote any query. It found a column the table does not have, and suggested
-`revenue`, the closest name the table has.
+`revenue`, the closest name the table has. The lines under the message show the
+sentence the verbs built, in the text form, and the caret points into that
+sentence. Where a refusal shows what to write instead, the example is written
+in Python, because the pipeline was.
 
 Before it has run, a pipeline also refuses the questions you would ask a
 table. `misspelled.revenue`, `len(misspelled)` and `misspelled["revenue"]`

@@ -245,6 +245,11 @@ pub fn check_tables(
     // engine's and nobody else's. Only a step that sets an order of its own
     // undoes it; a `keep` or a `pick` after a join carries the join's order on.
     let mut matched = false;
+    // Whether that `join` came after a `sort`. **`join_rows` follows a sort and
+    // nothing else** (2026-12-08): with none, it joins the values in their own
+    // order, which no join can change, so it is asked to sort after a join only
+    // when a sort before the join meant an order the join then lost.
+    let mut matched_sorted = false;
 
     let last = plan.steps.len().saturating_sub(1);
     for (at, step) in resolved.steps.iter_mut().enumerate() {
@@ -368,12 +373,12 @@ pub fn check_tables(
             }
         }
         if matched {
-            if let Some((word, span)) = reads_rows_in_order(&reader) {
+            if let Some((word, span)) = reads_rows_in_order(&reader, matched_sorted) {
                 let reads = match word {
                     "take" => "`take` gives the rows the pipeline reached first",
                     "first(...)" => "`first` reads the rows in the order they are in",
                     "last(...)" => "`last` reads the rows in the order they are in",
-                    _ => "`join_rows` joins the values in the order the rows are in",
+                    _ => "`join_rows` after a `sort` joins the values in the order the rows are in",
                 };
                 let (when, by_what) = order_by_inside(&schema, &order_groups(&reader));
                 let instead = format!("`then sort {when} then {}`", said(&reader));
@@ -467,7 +472,8 @@ pub fn check_tables(
         // **An order the reader asked for and a later step lost is refused
         // wherever the rows are read in it** (2026-12-06). With no `sort`
         // anywhere, an ungrouped `first` reads the first row the pipeline
-        // reached, and `join_rows` the rows as they came, and both are allowed.
+        // reached, and `join_rows` joins the values in their own order
+        // (2026-12-08), and both are allowed.
         // After a `sort` they mean the sorted order, and once a `pick`, a
         // `rename`, an overwriting `add` or `fill_missing`, or an
         // `add_combinations` has lost it, the query has nothing left to keep
@@ -480,7 +486,7 @@ pub fn check_tables(
                 let reads = match word {
                     "first" => "`first` reads the rows in the order they are in",
                     "last" => "`last` reads the rows in the order they are in",
-                    _ => "`join_rows` joins the values in the order the rows are in",
+                    _ => "`join_rows` after a `sort` joins the values in the order the rows are in",
                 };
                 let (when, by_what) = order_by_inside(&schema, &groups);
                 let gone = gone_note(&lost);
@@ -504,6 +510,11 @@ pub fn check_tables(
             _ => matched,
         };
         let was_ordered = ordered;
+        matched_sorted = match step {
+            Step::Join { .. } => was_ordered,
+            _ if matched => matched_sorted,
+            _ => false,
+        };
         ordered = match step {
             Step::Sort { .. } => true,
             // These impose an order of their own, or destroy the one there was.
@@ -1804,8 +1815,12 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
     if negate {
         example = format!("not ({example})");
     }
+    // **`grepl` is named as a pattern, not as a function nobody has**
+    // (2026-12-08): R has `grepl`, and R's own spelling of `contains` is
+    // `grepl(..., fixed = TRUE)`, so the example in R shows the very function
+    // the message had said was not there.
     Some(format!(
-        "there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`. The grammar reads no patterns, so the text after `{word}` is read as itself"
+        "`{name}` reads a pattern, and the grammar reads none. Its test for this is `{word}`, which reads the text after it as itself: `{example}`"
     ))
 }
 
@@ -2589,8 +2604,8 @@ fn window_needing_order(step: &Step) -> Option<(&'static str, Span)> {
 }
 
 /// The words that read the rows in the order they are already in, without
-/// asking for a sort: an ungrouped `take`, and `first`, `last` and
-/// `join_rows`.
+/// asking for a sort: an ungrouped `take`, and `first`, `last` and, where a
+/// `sort` before the join gave it an order to follow, `join_rows`.
 ///
 /// That order is the table's own as it arrived, or one a step settled, and
 /// both are the same on every engine. **A `join` breaks that**: it hands its
@@ -2598,7 +2613,7 @@ fn window_needing_order(step: &Step) -> Option<(&'static str, Span)> {
 /// engines and between R and Python on one engine. `take 3` after a join gave
 /// three different rows in the two languages, and `first` and `last` by a
 /// group traded values, from one sentence over one table.
-fn reads_rows_in_order(step: &Step) -> Option<(&'static str, Span)> {
+fn reads_rows_in_order(step: &Step, join_rows: bool) -> Option<(&'static str, Span)> {
     let mut found: Option<(&'static str, Span)> = None;
     let mut look = |e: &Expr| {
         if found.is_some() {
@@ -2608,7 +2623,7 @@ fn reads_rows_in_order(step: &Step) -> Option<(&'static str, Span)> {
             found = match name.as_str() {
                 "first" => Some(("first(...)", *span)),
                 "last" => Some(("last(...)", *span)),
-                "join_rows" => Some(("join_rows(...)", *span)),
+                "join_rows" if join_rows => Some(("join_rows(...)", *span)),
                 _ => None,
             };
         }
@@ -4678,7 +4693,9 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
         } else if s.contains('"') {
             format!(" Did you mean `{s}`? A bracket cannot hold that name, because it would need quotes and it holds a double quote, so rename the column in R or Python before the pipeline.")
         } else {
-            format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes inside the bracket.")
+            // **"In quotes", and not where**: R quotes the name in backticks
+            // and Python in `col[...]`, and the example is respelled in each.
+            format!(" Did you mean `[\"{s}\"]`? That name begins or ends with a space or holds a comma or a bracket, so it is written in quotes.")
         }
     };
     // **A name that differs from a column's own only in the spaces at its ends

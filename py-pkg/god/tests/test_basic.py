@@ -138,7 +138,7 @@ check("and names holding = and : can be named",
       (1, 1))
 check_error("a misspelling near a name that needs quotes suggests the quotes",
             lambda: god.collect(odd >> god.keep(god.col.revenue > 15)),
-            'Did you mean `[" revenue"]`?')
+            'Did you mean `col[" revenue"]`?')
 # **And every one of them can be named** (§2.3), the R suite's same checks.
 check("a name with a space at its start, or a comma, is written in quotes",
       (odd >> god.keep(god.col[" revenue"] > 15) >> god.pick(god.col["price (USD, net)"])).written(),
@@ -390,7 +390,7 @@ check_error("and a name that cannot be written plainly is given one that can",
             "Pass the table under a name that is, and write that: `sales_data then take 1`")
 check_error("a quantifier outside a keep is told to name the columns, not to keep",
             lambda: collect(sales >> add(x=god.when(where_any(name == "revenue", value > 100), 1, otherwise=0))),
-            "To ask it of each row here, write out the column it asks of: `when([revenue] > 100, 1, otherwise 0)`")
+            "To ask it of each row here, write out the column it asks of: `when(col.revenue > 100, 1, otherwise = 0)`")
 check_error(
     "a quantifier under ~ is pointed at the other quantifier",
     lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
@@ -650,7 +650,17 @@ check_error("a column named like another but for case is refused",
             "`[Revenue]` differs from `[revenue]` only in case.")
 check_error("in Python's own spelling too",
             lambda: collect(sales >> add(Revenue=col.revenue * 2)),
-            "`[Revenue]` differs from `[revenue]` only in case.")
+            "`col.Revenue` differs from `col.revenue` only in case.")
+# 2026-12-08: a refusal's examples are written in the language the sentence
+# was written in. The verbs are answered in Python; the text form, in the text
+# form.
+check_error("a refusal from Python's verbs shows its fix in Python",
+            lambda: collect(sales >> sort(col.revenue) >> pick(col.region, col.product)
+                            >> summarize(f = god.first(col.product))),
+            "`>> sort(col.when) >> summarize(f = first(col.product))`. The `sort` before it ordered the rows by `col.revenue`")
+check_error("and one from the text form shows it in the text form",
+            lambda: god.run("sales then sort [revenue] then pick [region, product] then summarize [f] as first([product])"),
+            "`then sort [when] then summarize [f] as first([product])`")
 check_error("and a table holding two such names is refused in god's words",
             lambda: god.run("cased then take 1", cased=pd.DataFrame({"X": [1, 2], "x": [3, 4]})),
             "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
@@ -936,16 +946,16 @@ except Exception as caught:
 check_error("a sort is asked for by the table's own time column",
             lambda: god.collect(pd.DataFrame({"year": [2001, 2002], "life": [1.0, 2.0]})
                                 >> god.add(c=god.col.life - god.previous(god.col.life))),
-            "Sort before it: `then sort [year] then add [c]")
+            "Sort before it: `>> sort(col.year) >> add(c = col.life - previous(col.life))`")
 check_error("round_to's places are written out", lambda: god.collect(words >> god.add(r=god.round_to(god.col.n, god.col.n))),
             "the second thing `round_to` takes is how many places to keep after the point")
 # What the eighteenth test round found: a date's `-` is told the word for it,
 # and a start counted from 0 is shown the reader's own call, counted from 1.
 check_error("a date take a date is told days_between",
             lambda: god.collect(words >> god.add(da=god.to_date(god.col.a), db=god.to_date(god.col.b)) >> god.add(g=god.col.db - god.col.da)),
-            "The days from one to the other: `days_between([da], [db])`")
+            "The days from one to the other: `days_between(col.da, col.db)`")
 check_error("a start counted from 0 is shown the reader's own call from 1",
-            lambda: god.collect(words >> god.add(c=god.characters_from(god.col.t, 0, 3))), "`characters_from([t], 1, 3)`")
+            lambda: god.collect(words >> god.add(c=god.characters_from(god.col.t, 0, 3))), "`characters_from(col.t, 1, 3)`")
 
 # numpy's functions and Python's own, handed a column (round 18). numpy's
 # four that mean a word are read as it, as R reads `sqrt()` and `abs()`; the
@@ -967,12 +977,12 @@ else:
     check("and a threshold numpy worked out", str(np.float64(2.5) * god.col.n), "(2.5 * [n])")
     check_error("np.mean of a column is told average, not answered row by row",
                 lambda: god.collect(words >> god.add(m=np.mean(god.col.n))),
-                "there is no function called `np.mean`; the grammar's word for it is `average`: `average([n])`")
+                "there is no function called `np.mean`; the grammar's word for it is `average`: `average(col.n)`")
     check_error("np.round is told round_to, with the reader's places",
-                lambda: god.collect(words >> god.add(r=np.round(god.col.n, decimals=1))), "`round_to([n], 1)`")
+                lambda: god.collect(words >> god.add(r=np.round(god.col.n, decimals=1))), "`round_to(col.n, 1)`")
     check_error("np.where is told when, with the reader's three",
                 lambda: god.collect(words >> god.add(k=np.where(god.col.n > 2, "big", "small"))),
-                "`when([n] > 2, \"big\", otherwise \"small\")`")
+                "`when(col.n > 2, \"big\", otherwise = \"small\")`")
     check_error("Python's sum of a column is told total", lambda: sum(god.col.n), "`total(col.n)`")
     check_error("Python's len of a column is told row_count", lambda: len(god.col.t), "`row_count()`")
     check_error("math's sqrt of a column is told square_root", lambda: math.sqrt(god.col.n), "`square_root(col.n)`")
@@ -991,10 +1001,10 @@ else:
     check("numpy's logical_and is and", str(np.logical_and(god.col.n > 2, god.col.n < 9)), "(([n] > 2) and ([n] < 9))")
     check_error("np.select is told when, with the reader's pairs and default",
                 lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9, god.col.n > 2], ["big", "mid"], "small"))),
-                "`when([n] > 9, \"big\", [n] > 2, \"mid\", otherwise \"small\")`")
+                "`when(col.n > 9, \"big\", col.n > 2, \"mid\", otherwise = \"small\")`")
     check_error("and with no default, none is written",
                 lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9], ["big"]))),
-                "`when([n] > 9, \"big\")`")
+                "`when(col.n > 9, \"big\")`")
     holes = pd.DataFrame({"cost": [40.0, None, 50.0]})
     check_error("pd.isna of a column is told is_missing, not answered no",
                 lambda: god.collect(holes >> god.keep(pd.isna(god.col.cost))),
@@ -1012,7 +1022,7 @@ else:
     check("take counts with numpy's whole numbers", len(god.collect(words >> god.take(np.int64(2)))), 2)
     check_error("np.round of np.mean is told in the grammar's words at once",
                 lambda: god.collect(words >> god.summarize(m=np.round(np.mean(god.col.n), 2))),
-                "`round_to(average([n]), 2)`")
+                "`round_to(average(col.n), 2)`")
     check_error("np.std is told standard_deviation, the sample's",
                 lambda: god.collect(words >> god.summarize(m=np.std(god.col.n))), "numpy's is the population's")
     check("numpy's threshold beside a column still answers",
@@ -1031,16 +1041,16 @@ else:
                 lambda: god.collect(holes >> god.add(m=pd.isna(god.col.cost))), "`col.cost.is_missing()`")
     check_error("np.average with weights is told the weighted total",
                 lambda: god.collect(words >> god.summarize(m=np.average(god.col.n, weights=god.col.n))),
-                "`total([n] * [n]) / total(when([n] is not missing, [n]))`")
+                "`total(col.n * col.n) / total(when(~col.n.is_missing(), col.n))`")
     weighted = god.collect(words >> god.summarize(m=god.total(god.col.n * god.col.n) / god.total(god.when(~god.col.n.is_missing(), god.col.n))))
     check("and pasted, it answers numpy's own", round(float(weighted.m[0]), 9), round(float(np.average(words.n, weights=words.n)), 9))
     check_error("np.mean's where is the rows asked for",
-                lambda: god.collect(words >> god.summarize(m=np.mean(god.col.n, where=god.col.n > 2))), "`average(when([n] > 2, [n]))`")
+                lambda: god.collect(words >> god.summarize(m=np.mean(god.col.n, where=god.col.n > 2))), "`average(when(col.n > 2, col.n))`")
     check_error("np.std inside np.round keeps the note",
                 lambda: god.collect(words >> god.summarize(m=np.round(np.std(god.col.n), 1))), "numpy's is the population's")
     check_error("np.select of numbers with no default is numpy's 0",
                 lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9, god.col.n > 2], [3, 2]))),
-                "`when([n] > 9, 3, [n] > 2, 2, otherwise 0)`")
+                "`when(col.n > 9, 3, col.n > 2, 2, otherwise = 0)`")
     check_error("Python's in on a list is told is_in, with the column",
                 lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"])), "`col.t.is_in([...])`")
     # Round 21: `not in` is the same instruction as `in`, and was told the
@@ -1405,7 +1415,7 @@ check("far down a long script, a setting is still the reader's own",
       _above)
 check_error("a set holding a column is refused, each row asked apart",
             lambda: god.collect(sales >> god.keep(god.col.revenue.is_in([god.col.region, 100]))),
-            "a set holds values written out, and `[region]` is read from the table")
+            "a set holds values written out, and `col.region` is read from the table")
 try:
     import importlib.util as _util
     import polars as _pl
@@ -1602,8 +1612,8 @@ check("a bare column in summarize is written as R writes it",
       "sales\n  then summarize [revenue], [t] as total([revenue]) by [region]")
 check_error("and the grammar tells it, with a wrap that fits the column and the add that keeps every row",
             lambda: collect(sales >> summarize(col.product, t = total(col.revenue), by = col.region)),
-            "`[product] as largest([product])`, or `smallest`, or `first` after a `sort`. To keep every "
-            "row, with its group's value beside it, the verb is `add`: `add [t] as total([revenue]) by [region]`")
+            "`product = largest(col.product)`, or `smallest`, or `first` after a `sort`. To keep every "
+            "row, with its group's value beside it, the verb is `add`: `add(t = total(col.revenue), by = col.region)`")
 
 check("descending is a modifier on a column",
       (sales >> sort(descending(col.revenue), col.cost)).written(),
@@ -1943,7 +1953,7 @@ check("weekday counts Monday as 1", [int(n) for n in dated["wd"]], [5, 1, 2])
 check_error("a date part refuses a number, which holds no date",
             lambda: collect(diary >> add(y = year(col.x))), "It holds no date to read")
 check_error("and names the conversion of text",
-            lambda: collect(diary >> add(y = year(col.on_))), "`to_date([on_])`")
+            lambda: collect(diary >> add(y = year(col.on_))), "`to_date(col.on_)`")
 
 running = collect(diary >> sort(col.on_) >> add(so_far = running_total(col.x)))
 check("the running total adds up as it goes",
@@ -1996,7 +2006,7 @@ check("and a whole number is written whole when it is held as a float",
       (["7", "99"], [1, 2]))
 
 check_error("a text function refuses a number and names the conversion",
-            lambda: collect(messy >> add(x = trim(col.n))), "`to_text([n])`")
+            lambda: collect(messy >> add(x = trim(col.n))), "`to_text(col.n)`")
 check_error("between needs all three to be the same kind of thing",
             lambda: collect(messy >> keep(between(col.n, 1, "ten"))), "same kind of thing")
 
@@ -2104,7 +2114,7 @@ sold = pd.DataFrame({"g": [1, 1, 1], "region": ["West", "West", "East"],
 check("a widen's join_rows keeps the reader's separator",
       list(collect(sold >> widen(name = col.product, value = god.join_rows(col.region, " & "),
                                  by = col.g))["Widget"]),
-      ["West & West & East"])
+      ["East & West & West"])
 check("and its row_count() counts each cell's rows",
       [float(v) for v in collect(sold >> widen(name = col.region, value = row_count(), by = col.g,
                                                giving = [col.West, col.East]))["West"]],
@@ -2168,7 +2178,7 @@ check_error("nor is col",
 check_error("a number holds no date",
             lambda: collect(priced >> add(d = god.to_date(col.cost))), "which holds no date")
 check_error("a missing value alone is told to say its kind",
-            lambda: collect(priced >> add(a = None)), "`to_number(missing)`")
+            lambda: collect(priced >> add(a = None)), "`to_number(None)`")
 check("and said, it answers",
       [bool(v) for v in collect(priced >> add(a = god.to_number(None)))["a"].isna()], [True, True, True])
 check_error("a list in parentheses after by is the reader's names",
@@ -2191,11 +2201,11 @@ check_error("take's ties takes True or False",
 check_error("god_sql takes its pipeline as text",
             lambda: god.god_sql(["priced then take 1"], "region:text"), "`god_sql` takes the pipeline as text")
 check_error("a function handed a missing value is told to write the hole with its kind",
-            lambda: collect(priced >> add(y = god.year(None))), "Write the hole with its kind: `year(to_date(missing))`")
+            lambda: collect(priced >> add(y = god.year(None))), "Write the hole with its kind: `year(to_date(None))`")
 check_error("an operator handed a missing value is told the hole with its kind",
-            lambda: collect(priced >> add(y = col.cost + None)), "Write the hole with its kind: `[cost] + to_number(missing)`")
+            lambda: collect(priced >> add(y = col.cost + None)), "Write the hole with its kind: `col.cost + to_number(None)`")
 check_error("a hole in a set is told to ask about holes apart",
-            lambda: collect(priced >> keep(col.cost.is_in([40, None]))), "To ask about holes too: `([cost] in {40} or [cost] is missing)`")
+            lambda: collect(priced >> keep(col.cost.is_in([40, None]))), "To ask about holes too: `col.cost.is_in([40]) | col.cost.is_missing()`")
 
 # Round 15: the binding names what it was handed, and is a `GodError`.
 check_error("when's question names a table rather than printing it",
@@ -2383,7 +2393,7 @@ check("columns named in drop_duplicates are written into the sentence",
 check("and with none, the sentence is as it was", god.drop_duplicates()._write(), "drop_duplicates")
 check_error("and the grammar refuses them in its own words, naming both sentences",
             lambda: collect(sales >> god.drop_duplicates(col.region)),
-            "`pick [region] then drop_duplicates`")
+            "`pick(col.region) >> drop_duplicates()`")
 # 2026-12-06: a list of them in a column's place was written as its columns,
 # where `pick` and `sort` refuse a list and R refuses `c(region, product)`:
 # the two bindings wrote different sentences for one pipeline.
@@ -2397,7 +2407,7 @@ check("pandas' subset= is written as the same columns",
       god.drop_duplicates(subset=[col.region, col.product])._write(), "drop_duplicates [region, product]")
 check_error("so the grammar's own refusal speaks for it too",
             lambda: collect(sales >> god.drop_duplicates(subset=[col.region])),
-            "`pick [region] then drop_duplicates`")
+            "`pick(col.region) >> drop_duplicates()`")
 # 2026-12-06: pandas' own list of names, an `Index`, was refused as a column
 # of a table's values.
 check("and pandas' own list of names is read as names, in its order",
@@ -2418,10 +2428,10 @@ check_error("as is ignore_index=", lambda: god.drop_duplicates(ignore_index=True
 # speaks instead.
 check_error("keep= beside columns lets the grammar's refusal name the sentence that answers",
             lambda: collect(sales >> god.drop_duplicates(subset=[col.region], keep="first")),
-            "To keep whole rows, one per group: `sort [when] then take 1 by [region]`")
+            "To keep whole rows, one per group: `sort(col.when) >> take(1, by = col.region)`")
 check_error("and so does keep='last' beside a column given one at a time",
             lambda: collect(sales >> god.drop_duplicates(col.region, keep="last")),
-            "`pick [region] then drop_duplicates`")
+            "`pick(col.region) >> drop_duplicates()`")
 check("and no argument beside columns is told the plain verb",
       "`drop_duplicates()`" in _message_of(lambda: god.drop_duplicates(subset=[col.region], ignore_index=True)),
       False)
