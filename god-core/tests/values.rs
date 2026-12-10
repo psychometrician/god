@@ -380,6 +380,17 @@ fn text_a_conversion_cannot_read_is_refused_by_name() {
         "typed then add [n] as to_number([raw]), [d] as to_text(to_date([day])) then pick [n, d] then sort [n]",
     );
     assert_eq!(rows, vec![vec!["12.5", "2026-01-15"], vec!["missing", "missing"]]);
+
+    // A line break in the value is shown, so the refusal stays on one line,
+    // which is all a launcher shows of it.
+    conn.execute_batch("CREATE TABLE broken (raw VARCHAR); INSERT INTO broken VALUES (chr(78) || chr(13) || chr(10));")
+        .expect("the fixture table");
+    let message = refusal(&conn, "broken", "broken then add [x] as to_number([raw])");
+    let line = &message[message.find("illegal: ").expect("a refusal")..];
+    assert!(
+        line.lines().next().unwrap_or("").contains(r#"met the text "N\r\n", which is not a number. To read the digits"#),
+        "a line break in the value broke the refusal's line: {message}"
+    );
 }
 
 #[test]

@@ -116,10 +116,10 @@ messy |>
 
 :::
 
-Text that is not a number cannot become one. Whether a column holds such
-text depends on its values, so the check happens as the query reads the rows,
-and god refuses the conversion there. The refusal quotes the first such value
-it met. `notes` holds two lines of text:
+Text that is not a number cannot become one. god cannot tell from a
+column's kind whether it holds such text. So the check happens as the query
+reads the rows, and god refuses the conversion there. The refusal quotes the
+first such value it met. `notes` holds two lines of text:
 
 ```{r}
 #| echo: false
@@ -147,9 +147,12 @@ except GodError as refusal:
 
 :::
 
-The refusal is the same on every engine, so the pipeline means one thing
-wherever it runs. A missing value is not refused: it converts to a missing
-value.
+DuckDB and Spark refuse in these same words. A few unusual ways of writing
+a number, such as `1_000`, are read by one of them and not the other. The
+code god writes for other libraries, shown in [What it
+wrote](what-it-wrote.qmd), does not carry this refusal: dplyr's gives a
+missing value, and pandas and polars stop with their own words. A missing
+value is not refused: it converts to a missing value.
 
 The refusal names `digits_of`, which reads a number out of text. It takes
 the first number it finds, and gives a missing value where the text has

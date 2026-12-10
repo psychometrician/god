@@ -283,9 +283,10 @@ in the data is listed in the file with its reason.
 order its file holds, so a sentence whose answer depends on which of two tied
 rows the file holds first passes them all. `parity/shuffled.py` runs every
 `run(...)` in the book, and the corpus, on the same tables stored reversed and
-shuffled, and compares the values. A `take` with no `sort` before it is a peek
-and allowed to move; a tie the book shows on purpose is listed in the file
-with the rows that tie.
+shuffled, and compares the values. A `take` with no `sort`, `summarize` or
+`lengthen` before it is a peek and allowed to move; a tie the book shows on
+purpose is listed in the file with the rows that tie, and an entry nothing
+needs any more fails the check. Each sentence it cannot run is named with why.
 
 `cargo test` passing does not mean `target/release/god-cli` was rebuilt. They are
 separate artifacts. Run `cargo build --release` explicitly, and re-render the

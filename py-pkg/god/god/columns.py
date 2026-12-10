@@ -874,7 +874,9 @@ class Expr:
         what to say where it is not one column."""
         if self._column is None:
             return "...", f", with {what} where the dots are"
-        if self._column.isidentifier() and not keyword.iskeyword(self._column):
+        # `col` turns down a name beginning `__`, which Python keeps for itself.
+        if self._column.isidentifier() and not keyword.iskeyword(self._column) \
+                and not self._column.startswith("__"):
             return f"col.{self._column}", ""
         return f"col[{self._column!r}]", ""
 
@@ -903,13 +905,17 @@ class Expr:
         # `col.region.is_in(stocked)` asked whether each region was the word
         # "region", kept no row, and said nothing. `isin` against a table is
         # pandas' semi join, and the grammar's is `matching`.
+        #
+        # **The key is spelled as `col` spells it, and a pipeline is collected
+        # first** (found by a review): `col.class` is not Python, and
+        # `matching` takes a table, which a pipeline is not until it runs.
         if is_frame(values) or is_lazy_frame(values) or _pipeline(values):
-            key = f"col.{self._column}" if self._column is not None and self._column.isidentifier() \
-                else (f"col[{self._column!r}]" if self._column is not None else "col.name")
+            key, dots = self._spelled("the key column")
+            other, what = ("collect(other)", "a pipeline") if _pipeline(values) else ("other", "a whole table")
             raise GodError(
-                "god cannot read a whole table as a set of values. To keep the rows that have a "
+                f"god cannot read {what} as a set of values. To keep the rows that have a "
                 "partner in another table, write "
-                f"`keep(matching(other, by={key}))`, and `keep(~matching(...))` for the rows that have none"
+                f"`keep(matching({other}, by={key}))`, and `keep(~matching(...))` for the rows that have none{dots}"
             )
         items = ", ".join(_value(v) for v in _each(values))
         if not items:

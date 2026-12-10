@@ -41,7 +41,7 @@ sales >> sort(descending(col.revenue)) >> take(5)
 *`sales then sort [revenue] descending then take 5`*
 
 The fifth and sixth largest sales are both 150, and the engine kept one of
-them. A second sort key, such as `date`, makes that choice yours.
+them. To say which, add a second key to the sort, such as `date`.
 
 **One verb away.** The bottom few: `take_last(5)`, with the sort left as it
 is. Dropping `descending` instead reaches the same rows in the opposite order,

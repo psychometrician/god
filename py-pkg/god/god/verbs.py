@@ -28,7 +28,7 @@ import sys
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
 from .columns import _argument, _bare, _each, _refuse_python_compared, _refuse_python_is
-from .columns import _Marker, _in_python, _spelled_name
+from .columns import _Columns, _Marker, _in_python, _spelled_name
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -281,7 +281,7 @@ def _open(table, verb: str) -> Pipeline:
 
     if not _is_frame(table):
         raise GodError(
-            f"`{verb}` works on a table, and this is {type(table).__name__}"
+            f"`{verb}` works on a table, and this is {handed(table)}"
         )
 
     named = _name_in_caller(table, None)
@@ -692,7 +692,7 @@ def join(other, *, by=None, unmatched="this"):
     """
     if not _is_frame(other):
         raise GodError(
-            f"`join` needs another table, and this is {type(other).__name__}"
+            f"`join` needs another table, and this is {handed(other)}"
         )
     name = _name_in_caller(other)
     keys = _join_keys(by)
@@ -741,7 +741,9 @@ def _join_keys(by):
             shared.clear()
 
     for one in given:
-        pair = getattr(one, "_pair", None)
+        # `col` alone answers any name, `_pair` among them, so it is asked
+        # nothing and named for what it is (found by a review).
+        pair = None if isinstance(one, _Columns) else getattr(one, "_pair", None)
         if pair is not None:
             flush()
             written.append(f"[{piece(pair[0])}] is [{piece(pair[1])}]")
@@ -784,7 +786,7 @@ def matching(other, *, by=None):
     """
     if not _is_frame(other):
         raise GodError(
-            f"`matching` needs another table, and this is {type(other).__name__}"
+            f"`matching` needs another table, and this is {handed(other)}"
         )
     name = _name_in_caller(other)
     keys = _join_keys(by)
@@ -815,7 +817,7 @@ def add_rows(other):
     """
     if not _is_frame(other):
         raise GodError(
-            f"`add_rows` needs another table, and this is {type(other).__name__}"
+            f"`add_rows` needs another table, and this is {handed(other)}"
         )
     name = _name_in_caller(other)
     return _Verb("add_rows", lambda: f"add_rows {name}", brings=(name, other))

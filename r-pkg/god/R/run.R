@@ -348,7 +348,9 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
 
   sql <- god_call(c(columns_args(tables, source), spoken), text)
 
-  con <- god_connection()
+  read <- tables[intersect(names(tables), reads)]
+  whole <- god_whole_numbers(read)
+  con <- god_connection(whole)
   # The tables are unregistered again so that a name in one pipeline cannot be
   # found by the next one. A connection that quietly remembers is a connection
   # where a typo resolves to last week's data.
@@ -365,12 +367,9 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
     for (name in registered) try(duckdb::duckdb_unregister(con, name), silent = TRUE),
     add = TRUE
   )
-  for (name in intersect(names(tables), reads)) {
-    # Prepared outside the handler below, so a refusal of its own is not
-    # wrapped again as something DuckDB said.
-    handed <- god_for_duckdb(name, tables[[name]])
+  for (name in names(read)) {
     tryCatch(
-      duckdb::duckdb_register(con, name, handed),
+      duckdb::duckdb_register(con, name, god_unfactored(read[[name]])),
       error = function(e) {
         try(duckdb::duckdb_unregister(con, name), silent = TRUE)
         god_stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
@@ -381,13 +380,18 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   # One refusal fires from inside the query rather than before it, `widen` on a
   # name it cannot place, so it arrives as the driver's error with the
   # grammar's words inside. It leaves here as the grammar's words alone.
-  tryCatch(
+  answer <- tryCatch(
     withCallingHandlers(
       DBI::dbGetQuery(con, sql),
       warning = function(w) if (god_rows_miscounted(w)) invokeRestart("muffleWarning")
     ),
-    error = function(e) god_stop(god_refusal_inside(conditionMessage(e)), call. = FALSE)
+    error = function(e) {
+      said <- conditionMessage(e)
+      matrix <- god_matrix_read(read, said)
+      god_stop(if (is.null(matrix)) god_refusal_inside(said) else matrix, call. = FALSE)
+    }
   )
+  if (whole) god_fitting_doubles(answer) else answer
 }
 
 # **The one warning god keeps from its reader** (ruled 2026-11-10, round 13).
@@ -434,7 +438,14 @@ god_unregistrable <- function(name, table, said) {
   # DuckDB reads a list whose values are of one kind as a list column, and
   # refuses one that mixes them, `list(1, "a")`, in a line that said only
   # `std::exception`.
-  listed <- names(table)[vapply(table, is.list, logical(1))]
+  #
+  # **Only a list that mixes kinds is named** (found by a review): a list column
+  # of one kind beside it was named too, and DuckDB reads that one.
+  listed <- names(table)[vapply(table, function(column) {
+    if (!is.list(column) || is.data.frame(column)) return(FALSE)
+    kinds <- unique(vapply(Filter(Negate(is.null), column), function(value) class(value)[[1L]], ""))
+    length(kinds) > 1L
+  }, logical(1))]
   if (length(listed)) {
     one <- length(listed) == 1L
     named <- paste0("`", listed, "`")
@@ -509,15 +520,21 @@ god_in_engine <- function(source) {
 # each one — so there is nothing for a shared connection to leak.
 .god <- new.env(parent = emptyenv())
 
-god_connection <- function() {
-  if (is.null(.god$con) || !DBI::dbIsValid(.god$con)) {
+#
+# **A table holding bit64's whole numbers is read on a second connection**
+# (2026-12-09), one that hands DuckDB's 64-bit whole numbers back as
+# `integer64`, so each arrives and leaves exactly. See `god_whole_numbers`.
+god_connection <- function(whole = FALSE) {
+  slot <- if (whole) "whole" else "con"
+  if (is.null(.god[[slot]]) || !DBI::dbIsValid(.god[[slot]])) {
     # Times come back in UTC here, as the driver hands every POSIXct back,
     # and Python's connection is set to answer the same way. Setting the zone
     # here too would need DuckDB's time-zone extension, which R's driver does
     # not carry: the `SET` tried to download it, and failed without a network.
-    .god$con <- DBI::dbConnect(duckdb::duckdb())
+    .god[[slot]] <- if (whole) DBI::dbConnect(duckdb::duckdb(), bigint = "integer64")
+                    else DBI::dbConnect(duckdb::duckdb())
   }
-  .god$con
+  .god[[slot]]
 }
 
 #' The same pipeline, written in a language you already know
@@ -776,14 +793,7 @@ god_call <- function(args, pipeline) {
     return(god_call(args[-c(spoken, spoken + 1L)], pipeline))
   }
   if (status != 0) {
-    # **Where `GOD_CLI` chose the engine, the fix is to unset it** (round
-    # 15): the warning before said it was used, as asked, and nothing after
-    # said it never answered.
-    unset <- if (identical(Sys.getenv("GOD_CLI", ""), binary)) {
-      ". GOD_CLI names it: unset GOD_CLI to use the engine this package carries"
-    } else {
-      ""
-    }
+    unset <- god_engine_fix(binary)
     if (!length(messages)) {
       god_stop(sprintf("the engine at %s could not be started%s", binary, unset), call. = FALSE)
     }
@@ -803,6 +813,28 @@ god_call <- function(args, pipeline) {
   if (length(messages)) message(paste(messages, collapse = "\n"))
 
   paste(readLines(out, warn = FALSE), collapse = "\n")
+}
+
+# What to do about an engine that could not be started, by where it came from.
+#
+# **Where `GOD_CLI` chose the engine, the fix is to unset it** (round 15): the
+# warning before said it was used, as asked, and nothing after said it never
+# answered. **Where the package carries it, the fix is to install the package
+# again** (2026-12-09, owed since round 17): the refusal named the file and
+# nothing to do about it. A build in a source tree is built again. One found
+# on the PATH is the reader's own, and nothing is guessed about it.
+god_engine_fix <- function(binary) {
+  if (identical(Sys.getenv("GOD_CLI", ""), binary)) {
+    return(". GOD_CLI names it: unset GOD_CLI to use the engine this package carries")
+  }
+  here <- normalizePath(dirname(binary), mustWork = FALSE)
+  if (identical(here, normalizePath(file.path(system.file(package = "god"), "bin"), mustWork = FALSE))) {
+    return(". It is the engine this package carries: installing god again puts a working one back")
+  }
+  if (identical(basename(here), "release") && identical(basename(dirname(here)), "target")) {
+    return(". It is a build in a source tree: build it again with `cargo build --release`")
+  }
+  ""
 }
 
 # What the engine is called on this machine.
@@ -981,63 +1013,72 @@ god_unfactored <- function(table) {
   table
 }
 
-# The table as DuckDB is handed it: the reader's table, with each column DuckDB
-# would read wrongly put in the form it reads right, and each column it cannot
-# read as a column refused before anything is registered.
-god_for_duckdb <- function(name, table) {
-  if (!is.data.frame(table)) return(table)
-  god_refuse_matrices(name, table)
-  god_whole_numbers(name, god_unfactored(table))
-}
-
 # **A matrix is not a column, though R lets a table hold one** (2026-12-09).
-# DuckDB took it as an array, and the answer came back as its R client's
-# advice to reconnect with `array = "matrix"`, naming neither the table nor the
-# column. A column holds one value on each row, and a matrix holds several.
-god_refuse_matrices <- function(name, table) {
-  wide <- names(table)[vapply(table, function(column) length(dim(column)) >= 2L, logical(1))]
-  if (!length(wide)) return(invisible())
-  one <- length(wide) == 1L
-  named <- paste0("`", wide, "`")
-  listed <- if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1))
-  god_stop(sprintf(
-    "DuckDB could not take the table `%s`: %s %s %s, and a column of a table holds one value on each row. Split %s into columns first, or leave %s out of the table",
-    name, if (one) "its column" else "its columns", listed, if (one) "is a matrix" else "are matrices",
-    if (one) "it" else "them", if (one) "it" else "them"
-  ), call. = FALSE)
+# DuckDB takes it as an array, and a query reading it came back as its R
+# client's advice to reconnect with `array = "matrix"`, or as a comparison of
+# `INTEGER[2]`, naming neither the table nor the column. A column holds one
+# value on each row, and a matrix holds several. It is named only when a query
+# that reads it fails: a table carrying one the pipeline never reads answers,
+# as it always did (found by a review). A data frame inside a table also has
+# two dimensions, and DuckDB reads it whole, so it is not a matrix here.
+god_matrix_read <- function(tables, said) {
+  if (!grepl("array|\\[[0-9]*\\]", said, ignore.case = TRUE)) return(NULL)
+  for (name in names(tables)) {
+    table <- tables[[name]]
+    if (!is.data.frame(table)) next
+    wide <- names(table)[vapply(table, function(column)
+      length(dim(column)) >= 2L && !is.data.frame(column), logical(1))]
+    if (!length(wide)) next
+    one <- length(wide) == 1L
+    named <- paste0("`", wide, "`")
+    listed <- if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1))
+    return(sprintf(
+      "DuckDB could not read the table `%s`: %s %s %s, and a column of a table holds one value on each row. Split %s into columns first, or leave %s out of the table",
+      name, if (one) "its column" else "its columns", listed, if (one) "is a matrix" else "are matrices",
+      if (one) "it" else "them", if (one) "it" else "them"
+    ))
+  }
+  NULL
 }
 
-# **A whole number of 64 bits goes to DuckDB as a number** (2026-12-09).
-# bit64's `integer64` keeps each value's bits inside a double, and DuckDB's R
-# client reads those bits as the double they spell, unless the connection asks
-# for 64-bit integers back, which would make every count god answers an
-# `integer64` too. So `1` arrived as 4.9e-324, and `keep(id == 1)` kept no row,
-# without a word. `data.table::fread` makes one for any column of whole numbers
-# past 2^31. Up to 2^53 a whole number is a double exactly, and R reads every
-# whole number DuckDB answers as a double, so that is how it goes over. Past
-# 2^53 it would be rounded, and an identifier rounded is another identifier, so
-# the table is refused instead, with the way round.
-god_whole_numbers <- function(name, table) {
-  wide <- which(vapply(table, inherits, logical(1), "integer64"))
-  if (!length(wide)) return(table)
-  if (!requireNamespace("bit64", quietly = TRUE)) {
-    god_stop(sprintf(
-      "DuckDB could not take the table `%s`: its column `%s` holds bit64's whole numbers, and bit64 is not installed to read them. Install it, or convert the column first",
-      name, names(table)[[wide[[1L]]]]
-    ), call. = FALSE)
-  }
-  for (j in wide) {
-    # bit64 warns of the precision it loses; the refusal below says it instead.
-    values <- suppressWarnings(as.double(table[[j]]))
-    if (any(abs(values) >= 2^53, na.rm = TRUE)) {
+# **bit64's whole numbers are read exactly, both ways** (2026-12-09).
+# `integer64` keeps each value's bits inside a double. DuckDB's R client before
+# 2.0 read those bits as the double they spell, so `1` arrived as 4.9e-324 and
+# `keep(id == 1)` kept no row, without a word; 2.0 reads them as whole numbers
+# but hands each back as a double, which rounds any past 2^53, and an
+# identifier rounded is another identifier. `data.table::fread` makes such a
+# column for whole numbers past 2^31. So a table holding one is read on a
+# connection asking for `integer64` back, exact both ways, and
+# `god_fitting_doubles` turns each answer column a double holds exactly back
+# into the doubles R reads every other whole number as.
+#
+# Whether any table holds one. Refused only when bit64 is not there to read it.
+god_whole_numbers <- function(tables) {
+  for (name in names(tables)) {
+    table <- tables[[name]]
+    if (!is.data.frame(table)) next
+    wide <- which(vapply(table, inherits, logical(1), "integer64"))
+    if (!length(wide)) next
+    if (!requireNamespace("bit64", quietly = TRUE)) {
       god_stop(sprintf(
-        "DuckDB could not take the table `%s`: its column `%s` holds whole numbers past 9007199254740991, which R hands over exactly only as text. Convert it first, with as.character()",
-        name, names(table)[[j]]
+        "DuckDB could not take the table `%s`: its column `%s` holds bit64's whole numbers, and bit64 is not installed to read them. Install it, or convert the column first",
+        name, names(table)[[wide[[1L]]]]
       ), call. = FALSE)
     }
-    table[[j]] <- values
+    return(TRUE)
   }
-  table
+  FALSE
+}
+
+# Each `integer64` column of an answer that a double holds exactly, as doubles.
+# One with a whole number past 2^53 stays `integer64`, the kind it came in as.
+god_fitting_doubles <- function(answer) {
+  for (j in which(vapply(answer, inherits, logical(1), "integer64"))) {
+    values <- suppressWarnings(as.double(answer[[j]]))
+    exact <- bit64::as.integer64(values) == answer[[j]]
+    if (all(exact | is.na(answer[[j]]))) answer[[j]] <- values
+  }
+  answer
 }
 
 # **Every refusal is a condition of class `god_error`** (2026-12-05), as

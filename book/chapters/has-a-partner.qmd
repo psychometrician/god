@@ -95,7 +95,7 @@ sales >> keep(~matching(stocked, by = col.product))
 :::
 
 If you know dplyr or pandas, you may reach for a set here instead: `%in%` in
-R, `is_in` in Python. A set holds values written into the sentence, and a
+R, or pandas' `isin`, which god spells `is_in`. A set holds values written into the sentence, and a
 table is not a set of values. So god refuses it and names `matching`:
 
 ::: {.panel-tabset}
@@ -119,8 +119,8 @@ except GodError as refusal:
 
 :::
 
-`by` works here exactly as it does on `join`, and leaving it out means the
-same thing: god matches on the column names both tables share.
+In `matching`, `by` works exactly as it does on `join`, and leaving it out
+means the same thing: god matches on the column names both tables share.
 
 The sameness is deliberate, so it extends to keys the two tables name
 differently. Write `is` between them, this table's name first, exactly as

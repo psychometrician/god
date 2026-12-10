@@ -988,7 +988,11 @@ def _refusal_inside(said: str) -> str:
     at = said.find("illegal: ")
     if at < 0:
         return _stopped(said)
-    line = said[at:].splitlines()[0]
+    # **To the first line break and no other**, as R reads it (2026-12-09):
+    # `splitlines` also breaks at a form feed and at Unicode's separators, so
+    # a value holding one cut the refusal here and not in R. The engine shows
+    # a line break inside a value as `\n`.
+    line = said[at:].split("\n")[0]
     # On a line of its own, as every refusal the engine writes arrives.
     return "\n" + re.sub(r"\s*SQLSTATE: \w+\s*$", "", line).rstrip()
 
@@ -1156,11 +1160,23 @@ def _note(said: str) -> None:
 
 
 def _unset(binary: str) -> str:
-    """**Where `GOD_CLI` chose the engine, the fix is to unset it** (round 15):
+    """What to do about an engine that could not be started, by where it came
+    from, as R says it.
+
+    **Where `GOD_CLI` chose the engine, the fix is to unset it** (round 15):
     the warning before said it was used, as asked, and nothing after said it
-    never answered."""
+    never answered. **Where the package carries it, the fix is to install the
+    package again** (2026-12-09, owed since round 17): the refusal named the
+    file and nothing to do about it. A build in a source tree is built again.
+    One found on the PATH is the reader's own, and nothing is guessed about it.
+    """
     if os.environ.get("GOD_CLI", "") == binary:
         return ". GOD_CLI names it: unset GOD_CLI to use the engine this package carries"
+    here = Path(binary).resolve().parent
+    if here == (Path(__file__).parent / "bin").resolve():
+        return ". It is the engine this package carries: installing grammar-of-data again puts a working one back"
+    if here.name == "release" and here.parent.name == "target":
+        return ". It is a build in a source tree: build it again with `cargo build --release`"
     return ""
 
 

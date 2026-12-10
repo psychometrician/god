@@ -2323,7 +2323,11 @@ impl<'a> Parser<'a> {
                         }
                         by = self.columns_after(
                             "`by` needs the columns that say which rows go together, in brackets",
-                            "`by` needs the columns that say which rows go together, in brackets: `by [student]`",
+                            // `[id]`, as `widen`'s note writes it where no column
+                            // is left to name: `[student]` was the manual's own
+                            // column, shown to a reader whose table has none
+                            // (owed since round 17).
+                            "`by` needs the columns that say which rows go together, in brackets: `by [id]`",
                         )?;
                         end = by.last().map(|n| n.span).unwrap_or(end);
                     } else if self.eat_word("missing") {

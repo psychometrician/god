@@ -65,8 +65,8 @@ why the refusal and the drawing belong together.
 
 Not every refusal can arrive before the query runs. `widen` has three refusals
 like this: two rows that want the same cell, a value that `giving` does not
-list, and a row whose name is missing. `to_number` and `to_date` have one
-more: text that is not a number, or not a date. Each is a fact about the data
+list, and a row whose name is missing. `to_number` and `to_date` each have
+one: text that is not a number, or not a date. Each is a fact about the data
 rather than about the sentence. The grammar reads column names rather than rows, so
 those refusals arrive while the query runs. The words are still the grammar's,
 and they still name what to write instead. [The laws](design-laws.qmd) say why

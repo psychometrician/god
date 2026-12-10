@@ -32,10 +32,12 @@ since a total added up in another order can differ in its last place.
 
 **Two kinds of move are allowed, and both are counted and named.**
 
-- **A peek.** `take` or `take_last` with no `sort` before it reads the rows as
-  they are stored, and that is what it is for: a look at a few rows. Found by
-  reading the sentence, so a `sort` that a later step undoes does not excuse
-  one.
+- **A peek.** `take` or `take_last` with nothing before it that sets an
+  order reads the rows as they are stored, and that is what it is for: a look
+  at a few rows. Found by reading the sentence. `sort` sets an order, and so
+  do `summarize` and `lengthen`, whose rows come out in an order of their own;
+  a `take` after any of them is not a peek, so if that order ever broke, this
+  check fails rather than excusing it (found by a review).
 - **A tie on file.** Two different rows that agree on every key of a sort can
   come back either way round, and the grammar leaves that to the engine: the
   reader adds a second key to say which. A sentence that shows such a tie on
@@ -43,7 +45,13 @@ since a total added up in another order can differ in its last place.
   decision on file, not a known bug.
 
 Anything else that moves fails the check, naming the sentence and where it
-came from.
+came from. **So does an entry on file that is no longer needed**: one the book
+no longer runs, or one whose rows no longer move, is stale, and a stale entry
+would excuse whatever moves in its sentence next.
+
+**A sentence that does not run here is named, with why.** Most are refusals
+the book shows on purpose, or read a table a chapter builds in its own code;
+listing them is what shows that nothing else is being skipped.
 
 Python only, and that is enough: the query is the engine's, the same from
 both languages, and `check.py` holds the two languages to one answer.
@@ -117,20 +125,22 @@ def rows(frame) -> tuple:
 
 
 def answer(sentence: str, tables: dict):
-    """The answer, or `None` where the sentence does not run here."""
+    """The answer, or the first line of why it does not run here, as text."""
     import god
 
     try:
         return rows(god.run(sentence, **tables))
-    except Exception:  # noqa: BLE001
-        return None
+    except Exception as e:  # noqa: BLE001
+        said = [line for line in str(e).splitlines() if line.strip()]
+        return said[0].strip()[:100] if said else type(e).__name__
 
 
 def peeks(sentence: str) -> bool:
-    """Whether a `take` or `take_last` comes before any `sort`."""
+    """Whether a `take` or `take_last` comes before any step that sets an
+    order: `sort`, `summarize` or `lengthen`."""
     take = re.search(r"\bthen take(_last)?\b", sentence)
-    sort = re.search(r"\bthen sort\b", sentence)
-    return bool(take) and (sort is None or take.start() < sort.start())
+    order = re.search(r"\bthen (sort|summarize|lengthen)\b", sentence)
+    return bool(take) and (order is None or take.start() < order.start())
 
 
 def where_it_parts(want, got) -> str:
@@ -143,14 +153,17 @@ def where_it_parts(want, got) -> str:
     return f"{len(mine)} rows became {len(got[1])}"
 
 
-def run_all(label: str, cases: list[tuple[str, str]], tables: dict, ties: dict, counts: dict) -> None:
+def run_all(label: str, cases: list[tuple[str, str]], tables: dict, ties: dict, counts: dict,
+            used: set) -> None:
     import numpy as np
 
     print(f"\n{label}\n")
     for where, sentence in cases:
         want = answer(sentence, tables)
-        if want is None:
+        short = sentence if len(sentence) <= 90 else sentence[:87] + "..."
+        if isinstance(want, str):
             counts["not run"] += 1
+            print(f"  not run  {short}\n           {where}: {want}")
             continue
         rng = np.random.default_rng(SEED)
         moved = None
@@ -162,9 +175,8 @@ def run_all(label: str, cases: list[tuple[str, str]], tables: dict, ties: dict, 
                 shuffled[name] = frame.iloc[order].reset_index(drop=True)
             got = answer(sentence, shuffled)
             if got != want:
-                moved = got if got is not None else "stopped"
+                moved = "stopped" if isinstance(got, str) else got
                 break
-        short = sentence if len(sentence) <= 90 else sentence[:87] + "..."
         if moved is None:
             counts["steady"] += 1
         elif peeks(sentence):
@@ -172,6 +184,7 @@ def run_all(label: str, cases: list[tuple[str, str]], tables: dict, ties: dict, 
             if "--peeks" in sys.argv:
                 print(f"  peek   {short}")
         elif sentence in ties:
+            used.add(sentence)
             counts["tied"] += 1
             print(f"  tied   {short}\n         ({ties[sentence]})")
         else:
@@ -192,23 +205,31 @@ def main() -> int:
     warnings.simplefilter("ignore")
     counts = dict(steady=0, peek=0, tied=0, moved=0)
     counts["not run"] = 0
+    used: set[str] = set()
 
     # The book's tables are read the way a chapter reads them, from the book.
     os.chdir(ROOT / "book")
     names = sorted(Path(p).stem for p in glob.glob("data/*.csv"))
     book_tables = {name: god.god_table(name) for name in names}
-    run_all("the book's sentences, on book/data", book_sentences(), book_tables, TIES, counts)
+    run_all("the book's sentences, on book/data", book_sentences(), book_tables, TIES, counts, used)
 
     for fixture in FIXTURES:
         tables = {name: pd.read_csv(fixture / f"{name}.csv") for name in FIXTURE_TABLES}
         cases = [(f"corpus sentence {n}", " ".join(s.split())) for n, s in enumerate(sentences(HERE / "corpus.god"), 1)]
-        run_all(f"the corpus, on {os.path.relpath(fixture, ROOT)}", cases, tables, CORPUS_TIES, counts)
+        run_all(f"the corpus, on {os.path.relpath(fixture, ROOT)}", cases, tables, CORPUS_TIES, counts, set())
 
+    # The corpus's entries are `steady.py`'s, kept for ties met across
+    # threads, so only the book's are held to moving here.
+    stale = [sentence for sentence in TIES if sentence not in used]
+    if stale:
+        print("\nties on file that nothing here needs, which would excuse the next move in them:\n")
+        for sentence in stale:
+            print(f"  STALE  {sentence}")
     print(
         f"\n{counts['steady']} steady, {counts['peek']} peeks, {counts['tied']} ties on file, "
-        f"{counts['not run']} not run here, {counts['moved']} moved"
+        f"{counts['not run']} not run here, {counts['moved']} moved, {len(stale)} stale"
     )
-    return 1 if counts["moved"] else 0
+    return 1 if counts["moved"] or stale else 0
 
 
 if __name__ == "__main__":

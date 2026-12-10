@@ -1450,6 +1450,10 @@ fn round_eleven_examples_say_the_cause_and_answer_where_they_point() {
     );
     let r = refused(r#"sales then summarize [revenue] as total([revenue]) by [region, product] then widen name "{product}_{region}", value [revenue]"#);
     assert!(r.message.ends_with("Say what identifies a row: `by [id]`"), "{}", r.message);
+    // And so is the parser's, for a `by` with nothing after it (owed since
+    // round 17): it named `[student]` to every reader.
+    let r = refused("sales then widen name [product], value [revenue] by");
+    assert!(r.message.ends_with("in brackets: `by [id]`"), "{}", r.message);
 
     // A call that takes nothing, with no `)`, is told to add one.
     for word in ["row_count", "row_number"] {

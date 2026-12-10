@@ -6,6 +6,47 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A review of the conversion refusal, the set advice and R's odd columns, and what it fixed
+
+- **R reads bit64's `integer64` exactly, both ways.** A table holding one is
+  read on a DuckDB connection that keeps 64-bit whole numbers whole, and an
+  answer column comes back as R numbers where they hold it exactly, or as
+  `integer64` where a value is past 9007199254740991. The refusal of such a
+  value is gone: it refused the whole table even when the pipeline never read
+  the column. The R page shows a large identifier coming back exact.
+- **An R matrix column is named only when a query reads it.** A table carrying
+  one the pipeline never reads answers again. A data frame inside a table is
+  no longer taken for a matrix, and a list column of one kind beside a mixed
+  one is no longer named with it.
+- **R's `matching` advice is given only for a table.** `cfg$regions` of a list
+  and `e$x` of an environment are told to write the values out, a column named
+  by a variable (`stocked[[wanted]]`) is not named by the variable, and a
+  missing argument, a failing promise or an active binding in a set gets
+  god's refusal rather than R's error.
+- **In Python, a pipeline handed to `is_in` is told to collect it first**,
+  since `matching` takes a table, and the key is spelled as `col` spells it,
+  so a name Python reserves reads `col['class']`. An expression on the left
+  is left as dots in both languages. `col` alone in `join(by=)` and
+  `matching(by=)`, and where a table goes, is named as that.
+- **A line break inside the value a conversion refusal quotes is shown as
+  `\n`**, and a carriage return as `\r`, so the refusal is never cut short.
+  Python shows a refusal to its first line break, as R does.
+- The book: converting kinds says which engines refuse alike and that the code
+  god prints for other libraries does not; has a partner names pandas' `isin`;
+  three sentences read more plainly.
+- `parity/shuffled.py` counts a `take` after `summarize` or `lengthen` as
+  settled, not as a peek, names each sentence it cannot run and why, and fails
+  on a tie on file that nothing needs any more.
+
+### An engine that will not start names its fix, and a `by` with nothing after it
+
+- **An engine that could not be started says what to do**, in both
+  languages: the one the package carries is fixed by installing the package
+  again, and a build in a source tree by `cargo build --release`. Only an
+  engine `GOD_CLI` named was told anything before.
+- `widen ... by` with no column after it is shown `by [id]`, where it was
+  shown `by [student]`, a column from the manual's own table.
+
 ### Text a conversion cannot read is refused in god's words, and a check that reads tables in another order
 
 - **`to_number` and `to_date` of text that does not convert are refused in

@@ -123,8 +123,8 @@ holds no digits, and its answer is missing.
 
 **One verb away.** Text that holds a number and nothing else, such as `"42"`:
 `to_number([label])`, from *Converting kinds*. It expects the whole text to be
-the number. On `labels`, god refuses it at `Order 1,204` and names
-`digits_of`. A date written as text: `to_date`, which [the chapter on
+the number. On `labels`, god refuses it, quoting a label it cannot read,
+and names `digits_of`. A date written as text: `to_date`, which [the chapter on
 dates](../chapters/dates.qmd) opens with. The missing value in the last row:
 see the next recipe.
 

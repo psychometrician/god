@@ -1536,11 +1536,19 @@ impl Dialect {
     /// stands inside aggregates and windows, where another window may not.
     /// Forty characters of it are shown, and a missing value is never
     /// refused.
+    ///
+    /// **A line break in the value is shown as `\n`, and a carriage return as
+    /// `\r`** (2026-12-09, found by a review). Both launchers show a refusal
+    /// to the end of its line, since the driver writes lines of its own after
+    /// it, so `"N/A\r\n"` cut the message at the value and lost what to write
+    /// instead.
     fn converted(&self, x: &str, attempt: &str, cast: &str, before: &str, after: &str) -> String {
         format!(
-            "CASE WHEN {x} IS NOT NULL AND {attempt} IS NULL THEN {raise}({said} || left({x}, 40) || {rest}) ELSE {cast} END",
+            "CASE WHEN {x} IS NOT NULL AND {attempt} IS NULL THEN {raise}({said} || replace(replace(left({x}, 40), chr(10), {n}), chr(13), {r}) || {rest}) ELSE {cast} END",
             raise = self.raise,
             said = self.refusal(before),
+            n = self.text("\\n"),
+            r = self.text("\\r"),
             rest = self.text(&crate::respell::spoken(after)),
         )
     }

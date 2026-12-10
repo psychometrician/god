@@ -727,6 +727,12 @@ check_error("and in Python's spelling, from Python",
             "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. A date is read written year first, as \"2026-01-15\"")
 check("a missing value is not refused, and converts to missing",
       collect(pd.DataFrame({"x": ["1", None]}) >> add(n = god.to_number(col.x)))["n"].isna().tolist(), [False, True])
+check_error("a line break in the value is shown, and the refusal kept whole",
+            lambda: collect(pd.DataFrame({"x": ["N/A\r\n"]}) >> add(n = god.to_number(col.x))),
+            'met the text "N/A\\r\\n", which is not a number. To read the digits')
+check_error("and a form feed cuts it no more than R's does",
+            lambda: collect(pd.DataFrame({"x": ["a\x0cb"]}) >> add(n = god.to_number(col.x))),
+            "which is not a number. To read the digits")
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -2260,9 +2266,25 @@ check_error("and where a value goes",
 check_error("a whole table in is_in is pointed at matching",
             lambda: collect(priced >> keep(col.region.is_in(odd))),
             "god cannot read a whole table as a set of values. To keep the rows that have a partner in another table, write `keep(matching(other, by=col.region))`")
-check_error("and a pipeline",
+# A pipeline is collected first, since `matching` takes a table, and a key is
+# spelled as `col` spells it (found by a review).
+check_error("and a pipeline, collected first",
             lambda: collect(priced >> keep(col.region.is_in(odd >> take(1)))),
-            "god cannot read a whole table as a set of values")
+            "god cannot read a pipeline as a set of values. To keep the rows that have a partner in another table, write `keep(matching(collect(other), by=col.region))`")
+partners = pd.DataFrame({"region": ["West", "North"]})
+check("which answers as told",
+      list(collect(priced >> keep(matching(collect(partners >> keep(col.region == "West")), by=col.region)))["region"]),
+      ["West", "West"])
+check_error("a key Python reserves is spelled in brackets",
+            lambda: col["class"].is_in(odd), "by=col['class']")
+check_error("and one beginning with two underscores",
+            lambda: col["__x"].is_in(odd), "by=col['__x']")
+check_error("an expression is left as dots",
+            lambda: (col.cost + 1).is_in(odd), "by=...))`, and `keep(~matching(...))` for the rows that have none, with the key column where the dots are")
+check_error("col alone in join's by is named as that",
+            lambda: collect(priced >> god.join(partners, by=col)), "`by` names a column, and this is `col` alone")
+check_error("and where a table goes",
+            lambda: collect(priced >> keep(matching(col))), "`matching` needs another table, and this is `col` alone")
 check("a column of another table is its values, and answers",
       list(collect(priced >> keep(col.region.is_in(odd["region"])) >> sort(col.cost))["cost"]), [40, 51, 100])
 # A conversion with nothing to convert, and a hole with no kind, are refused
@@ -2347,6 +2369,22 @@ finally:
     else:
         _os.environ["GOD_CLI"] = _saved
     _os.unlink(_stuck.name)
+# An engine that will not start names its fix by where it came from
+# (2026-12-09): the package's own is installed again, a source build is built.
+import importlib as _importlib
+_run_module = _importlib.import_module("god.run")
+_saved = _os.environ.pop("GOD_CLI", None)
+try:
+    check("the engine the package carries is told to install it again",
+          _run_module._unset(str(Path(_run_module.__file__).parent / "bin" / "god-cli")),
+          ". It is the engine this package carries: installing grammar-of-data again puts a working one back")
+    check("a source build is told to build again",
+          _run_module._unset("/somewhere/target/release/god-cli"),
+          ". It is a build in a source tree: build it again with `cargo build --release`")
+    check("one on the PATH is the reader's own", _run_module._unset("/nowhere/bin/god-cli"), "")
+finally:
+    if _saved is not None:
+        _os.environ["GOD_CLI"] = _saved
 check("a table read backwards answers",
       list(god.run("priced then take 1", priced=priced.iloc[::-1])["cost"]), [100.0])
 

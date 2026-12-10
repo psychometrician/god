@@ -474,6 +474,9 @@ check_error("and in R's spelling, from R",
             "illegal: `to_date(day)` met the text \"soon\", which is not a date. A date is read written year first, as \"2026-01-15\"")
 check("a missing value is not refused, and converts to missing",
       is.na(collect(data.frame(x = c("1", NA)) |> add(n = to_number(x)))$n), c(FALSE, TRUE))
+check_error("a line break in the value is shown, and the refusal kept whole",
+            collect(data.frame(x = "N/A\r\n") |> add(n = to_number(x))),
+            "met the text \"N/A\\r\\n\", which is not a number. To read the digits")
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -1445,11 +1448,19 @@ check("a table passed and never read is not handed to DuckDB",
 # the first two were told in DuckDB's words, naming no column, and the third
 # was read as the doubles its bits spell, so `1` was 4.9e-324.
 matrixed <- priced; matrixed$m <- matrix(1:6, 3)
-check_error("a matrix column is named, before DuckDB is asked",
-            collect(matrixed |> pick(region)),
-            "DuckDB could not take the table `matrixed`: its column `m` is a matrix, and a column of a table holds one value on each row")
-listed <- priced; listed$l <- I(list(1, "a", 2))
-check_error("a list column of mixed kinds is named",
+check("a matrix column the pipeline never reads is no matter",
+      nrow(collect(matrixed |> pick(region))), 3L)
+check_error("and one it reads is named",
+            collect(matrixed |> keep(m > 1)),
+            "DuckDB could not read the table `matrixed`: its column `m` is a matrix, and a column of a table holds one value on each row")
+check_error("as is one it carries to the answer",
+            run("matrixed then take 1", matrixed = matrixed),
+            "its column `m` is a matrix")
+nested <- priced; nested$inner <- data.frame(a = 1:3)
+check("a data frame inside a table is not taken for a matrix",
+      nrow(collect(nested |> pick(region))), 3L)
+listed <- priced; listed$l <- I(list(1, "a", 2)); listed$same <- I(list(1, 2, 3))
+check_error("a list column of mixed kinds is named, and only it",
             collect(listed |> pick(region)),
             "DuckDB could not take the table `listed`: its column `l` holds a list on each row")
 check("and the next run answers",
@@ -1459,10 +1470,15 @@ if (requireNamespace("bit64", quietly = TRUE)) {
   check("bit64's whole numbers are read as the numbers they are",
         as.numeric(collect(wide |> keep(id == 1))$id), 1)
   check("and summed as them", collect(wide |> summarize(s = total(id)))$s, 3)
-  wide$id <- bit64::as.integer64(c("1", "2", "9007199254740993"))
-  check_error("one past 2^53 is refused, since a double would round it",
-              collect(wide |> pick(id)),
-              "its column `id` holds whole numbers past 9007199254740991")
+  check("and come back as doubles where a double holds them",
+        class(collect(wide |> pick(id))$id), "numeric")
+  # Past 2^53 a double would round them, and an identifier rounded is another.
+  wide$id <- bit64::as.integer64(c("1234567890123456789", "1234567890123456790", "3"))
+  check("one past 2^53 is read and comes back exactly, as the integer64 it came in as",
+        as.character(collect(wide |> keep(id > 5) |> sort(id) |> pick(id))$id),
+        c("1234567890123456789", "1234567890123456790"))
+  check("and a pipeline that never reads it answers",
+        nrow(collect(wide |> summarize(n = row_count(), by = region))) > 0, TRUE)
 }
 # The one warning god keeps from its reader, DuckDB 2.0's R client miscounting
 # the rows of a `widen` with no `giving`: that call's, in R's own words.
@@ -1546,6 +1562,20 @@ local({
         startsWith(message, "GOD_CLI is set to"), TRUE)
   Sys.unsetenv("GOD_CLI")
 })
+# An engine that will not start names its fix by where it came from
+# (2026-12-09): the package's own is installed again, a source build is built.
+local({
+  saved <- Sys.getenv("GOD_CLI", NA)
+  Sys.unsetenv("GOD_CLI")
+  on.exit(if (!is.na(saved)) Sys.setenv(GOD_CLI = saved))
+  check("the engine the package carries is told to install god again",
+        god:::god_engine_fix(file.path(system.file(package = "god"), "bin", god:::god_exe())),
+        ". It is the engine this package carries: installing god again puts a working one back")
+  check("a source build is told to build again",
+        god:::god_engine_fix(file.path(tempdir(), "target", "release", "god-cli")),
+        ". It is a build in a source tree: build it again with `cargo build --release`")
+  check("one on the PATH is the reader's own", god:::god_engine_fix("/nowhere/bin/god-cli"), "")
+})
 check_error("a table handed through do.call is named, not deparsed",
             do.call(keep, list(priced, condition = priced)),
             "god does not know how to read a whole table in a pipeline. A column of it is named bare, as `region`")
@@ -1570,6 +1600,19 @@ check_error("and a key the two tables name differently",
             collect(priced |> keep(region %in% odd$area)), "keep(matching(odd, by = region == area))")
 check_error("and the rows with none",
             collect(priced |> keep(!(region %in% odd[["region"]]))), "rows that have no partner in another table, write keep(!matching(odd, by = region))")
+# Only a name holding a table is sent there (found by a review): a list's
+# values, or an environment's, are a set, and asking never stops the refusal.
+settings <- list(regions = c("West", "East"))
+check_error("a set taken from a list is told to write the values out",
+            collect(priced |> keep(region %in% settings$regions)), "Write them out")
+wanted <- "area"
+check_error("a column named by a variable is not named by the variable",
+            collect(priced |> keep(region %in% odd[[wanted]])), "write keep(matching(odd, by = region))")
+asked <- function(x) priced |> keep(region %in% x)
+check_error("a missing argument in a set is god's refusal, not R's",
+            collect(asked()), "god cannot read `x` as a set of values")
+check_error("and so is one whose code fails",
+            collect(asked(stop("not this"))), "god cannot read `x` as a set of values")
 check("a whole number past 2^63 is written as a decimal, as Python writes it",
       god:::god_number(1e19), "10000000000000000000.0")
 check("and the sentence answers", nrow(collect(priced |> keep(cost > 1e19))), 0L)

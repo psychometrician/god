@@ -578,26 +578,54 @@ god_negate <- function(inner) {
 # table, so the hint takes the place of that advice. It names the table when
 # it was written by name, and the key when the column is. A bare name is looked up only from inside `keep`, which
 # is the one verb that holds the scope it was asked from.
+# Whether a name holds a table, in `keep`'s asking scope.
+#
+# **Asking never stops the refusal it is asked for** (2026-12-09, found by a
+# review). A missing argument, a promise whose code fails and an active binding
+# whose function fails each raised R's own error in place of god's refusal,
+# and an active binding ran its function. A binding of that kind is not asked,
+# and anything else that fails to answer is not a table.
+god_holds_table <- function(name) {
+  here <- .god$asking
+  if (is.null(here)) return(FALSE)
+  name <- as.character(name)
+  for (scope in god_scopes(here)) {
+    if (!exists(name, envir = scope, inherits = FALSE)) next
+    if (bindingIsActive(name, scope)) return(FALSE)
+    held <- tryCatch(get(name, envir = scope, inherits = FALSE), error = function(e) NULL)
+    return(is.data.frame(held))
+  }
+  FALSE
+}
+
 god_set_advice <- function(left, right, negated = FALSE) {
-  key <- if (is.symbol(left)) as.character(left) else "name"
+  # An expression on the left is no key `matching` can take, so the key is
+  # left as dots, as Python leaves it, rather than a word that reads as a column.
+  key <- if (is.symbol(left)) as.character(left) else "..."
   other <- "other"
+  # **Only a name that holds a table is told `matching`** (2026-12-09, found
+  # by a review): `cfg$regions` of a list, or `input$choices` of an
+  # environment, is a set of values, and was sent to a verb that takes tables.
   if (is.call(right) && length(right) == 3L &&
       (identical(right[[1L]], as.name("$")) || identical(right[[1L]], as.name("[["))) &&
-      is.symbol(right[[2L]])) {
+      is.symbol(right[[2L]]) && god_holds_table(right[[2L]])) {
     other <- as.character(right[[2L]])
+    # A column named by a variable, `stocked[[wanted]]`, is not named here:
+    # the variable's own name is not the column's.
     theirs <- right[[3L]]
-    theirs <- if (is.symbol(theirs)) as.character(theirs) else if (is.character(theirs)) theirs else NULL
+    theirs <- if (identical(right[[1L]], as.name("$")) && is.symbol(theirs)) as.character(theirs)
+              else if (is.character(theirs) && length(theirs) == 1L) theirs else NULL
     if (!is.null(theirs) && !identical(theirs, key) && is.symbol(left)) key <- paste(key, "==", theirs)
-  } else if (is.symbol(right) && !is.null(.god$asking) &&
-             is.data.frame(god_look_up(as.character(right), .god$asking))) {
+  } else if (is.symbol(right) && god_holds_table(right)) {
     # A name is read in `keep`'s asking scope only to say this, never to write
     # its values into the sentence.
     other <- as.character(right)
   } else if (!is.data.frame(right)) {
     return(". Write them out: c(\"West\", \"East\")")
   }
-  sprintf(". To keep the rows that have %s partner in another table, write keep(%smatching(%s, by = %s))",
-          if (negated) "no" else "a", if (negated) "!" else "", other, key)
+  sprintf(". To keep the rows that have %s partner in another table, write keep(%smatching(%s, by = %s))%s",
+          if (negated) "no" else "a", if (negated) "!" else "", other, key,
+          if (is.symbol(left)) "" else ", with the key column where the dots are")
 }
 
 god_membership <- function(left, right, negated) {

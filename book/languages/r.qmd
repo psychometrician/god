@@ -385,8 +385,8 @@ leveled |> summarize(orders = row_count(), by = region)
 An order of your own goes in a column the `sort` can read, such as a number
 for each level.
 
-A column of bit64's whole numbers, the kind `data.table::fread` makes for
-large ones, is read as the numbers it holds:
+`data.table::fread` reads large whole numbers as bit64's `integer64`. god
+reads such a column as the numbers it holds:
 
 ```{r}
 counted <- sales
@@ -394,13 +394,14 @@ counted$id <- bit64::as.integer64(seq_len(nrow(sales)))
 counted |> keep(id == 2) |> pick(id, region)
 ```
 
-An R number holds a whole number exactly only up to 9007199254740991. A
-column with a larger one is refused, because the number would arrive rounded:
+An R number is exact for a whole number up to 9007199254740991, above or
+below zero, and the column comes back as R numbers when they hold it exactly.
+A column with a larger whole number comes back as `integer64`, so no value is
+rounded:
 
 ```{r}
-#| error: true
 counted$id[2] <- bit64::as.integer64("9007199254740993")
-counted |> keep(id == 2) |> collect()
+counted |> keep(id > 1000) |> pick(id, region)
 ```
 
 The sentence names a table by the name you wrote at the start of the pipeline.
