@@ -571,6 +571,35 @@ god_negate <- function(inner) {
   sprintf("(not %s)", god_expr(inner))
 }
 
+# **A set taken from another table is that table's word, `matching`**
+# (2026-12-09). `region %in% other$region` is how dplyr keeps the rows with a
+# partner, and a whole table handed here is the same wish. Both were told to
+# write the values out, which is the wrong way round for a column of another
+# table, so the hint takes the place of that advice. It names the table when
+# it was written by name, and the key when the column is. A bare name is looked up only from inside `keep`, which
+# is the one verb that holds the scope it was asked from.
+god_set_advice <- function(left, right, negated = FALSE) {
+  key <- if (is.symbol(left)) as.character(left) else "name"
+  other <- "other"
+  if (is.call(right) && length(right) == 3L &&
+      (identical(right[[1L]], as.name("$")) || identical(right[[1L]], as.name("[["))) &&
+      is.symbol(right[[2L]])) {
+    other <- as.character(right[[2L]])
+    theirs <- right[[3L]]
+    theirs <- if (is.symbol(theirs)) as.character(theirs) else if (is.character(theirs)) theirs else NULL
+    if (!is.null(theirs) && !identical(theirs, key) && is.symbol(left)) key <- paste(key, "==", theirs)
+  } else if (is.symbol(right) && !is.null(.god$asking) &&
+             is.data.frame(god_look_up(as.character(right), .god$asking))) {
+    # A name is read in `keep`'s asking scope only to say this, never to write
+    # its values into the sentence.
+    other <- as.character(right)
+  } else if (!is.data.frame(right)) {
+    return(". Write them out: c(\"West\", \"East\")")
+  }
+  sprintf(". To keep the rows that have %s partner in another table, write keep(%smatching(%s, by = %s))",
+          if (negated) "no" else "a", if (negated) "!" else "", other, key)
+}
+
 god_membership <- function(left, right, negated) {
   right <- god_ungroup(right)
 
@@ -584,8 +613,8 @@ god_membership <- function(left, right, negated) {
     # would put a column reference inside a set and let it fail further in.
     god_stop(
       sprintf(
-        "god cannot read `%s` as a set of values. Write them out: c(\"West\", \"East\")",
-        paste(deparse(right), collapse = " ")
+        "god cannot read `%s` as a set of values%s",
+        paste(deparse(right), collapse = " "), god_set_advice(left, right, negated)
       ),
       call. = FALSE
     )
@@ -595,7 +624,8 @@ god_membership <- function(left, right, negated) {
     # columns were read as the set, and the first was told "god expected one
     # text value here, not several", naming nothing.
     god_stop(
-      sprintf("god cannot read %s as a set of values. Write them out: c(\"West\", \"East\")", god_handed(right)),
+      sprintf("god cannot read %s as a set of values%s",
+              god_handed(right), god_set_advice(left, right, negated)),
       call. = FALSE
     )
   } else {

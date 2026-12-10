@@ -21,6 +21,7 @@ Imports:
     DBI,
     duckdb
 Suggests:
+    bit64,
     dplyr,
     knitr,
     pkgload

@@ -6,6 +6,44 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Text a conversion cannot read is refused in god's words, and a check that reads tables in another order
+
+- **`to_number` and `to_date` of text that does not convert are refused in
+  god's words, on every engine.** The refusal names the conversion in the
+  language you wrote, quotes the value, and says what to write instead:
+  `digits_of` for a number, a date written year first. It had stopped in
+  DuckDB's words ("Conversion Error: Could not convert string ..."), and
+  Spark without ANSI mode answered a missing value instead. A missing value
+  still converts to a missing value. Converting kinds shows the refusal and
+  `digits_of` beside it; the cookbook and the refusals chapter say so.
+- **A whole table handed to a set is pointed at `matching`.** In Python,
+  `col.region.is_in(stocked)` read the table as its column names and kept no
+  row, without a word; it is refused now. In R, `region %in% stocked` and
+  dplyr's `region %in% stocked$region` are told
+  `keep(matching(stocked, by = region))`, with the key spelled
+  `region == area` where the two names differ, and `!matching` for the rows
+  with none. Has a partner shows it.
+- **R hands bit64's `integer64` columns over as the numbers they hold.**
+  DuckDB had read their bits as doubles, so `1` arrived as 4.9e-324 and
+  `keep(id == 1)` kept nothing. A value past 9007199254740991, which a
+  double would round, is refused and told to convert the column to text.
+  The R page shows both. `bit64` joins the package's suggested packages.
+- An R matrix column, and a list column whose values mix kinds, are refused
+  naming the column, where DuckDB had said `std::exception` or told the reader
+  to reconnect with `array = "matrix"`.
+- `col` alone, where a column or a value goes, is named as that in Python,
+  rather than as the class of the object.
+- `parity/shuffled.py` runs every `run(...)` in the book, and the corpus on
+  both fixtures, on tables stored reversed and shuffled, and fails on an
+  answer whose values move. A `take` with no `sort` before it is allowed to
+  move, and each tie the book shows on purpose is listed with its rows. It
+  found the cookbook's top-five recipe cutting through two sales of 150, and
+  the recipe now says so.
+- The Rust check that Spark's dialect writes no double-quoted name reads past
+  text values, and exercises a conversion of text.
+- The engine's tests run on DuckDB 2.0.1, the version the packages meet on
+  CI, where they had run on 1.5.5.
+
 ### A factor sorts as text, and the review's last four items
 
 - **An R factor and a pandas or polars categorical are read as the values

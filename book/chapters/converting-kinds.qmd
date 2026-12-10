@@ -4,6 +4,16 @@ title: "Converting kinds"
 
 {{< include ../_setup.qmd >}}
 
+```{r}
+#| include: false
+notes <- god_table("notes")
+```
+
+```{python}
+#| include: false
+notes = god_table("notes")
+```
+
 You can see the digits in the column, so why refuse to count them?
 Conversions are always written out. Nothing here converts a column on your
 behalf, because a column that quietly changes what it holds is the hardest
@@ -106,14 +116,74 @@ messy |>
 
 :::
 
-A conversion that cannot be made is the one answer this grammar does not
-decide. `to_number("abc")` goes to the engine underneath, and engines
-disagree: one stops with an error, another hands back a missing value. It is
-one of the few places where the answer depends on where the pipeline ran.
+Text that is not a number cannot become one. Whether a column holds such
+text depends on its values, so the check happens as the query reads the rows,
+and god refuses the conversion there. The refusal quotes the first such value
+it met. `notes` holds two lines of text:
 
-Text that holds a number among other characters, such as `"Order 1,204"`,
-is text `to_number` cannot read. `digits_of` takes the number out of it, and
-[Tidying text](tidying-text.qmd) shows how.
+```{r}
+#| echo: false
+notes
+```
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+notes |> add(n = to_number(note)) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(notes >> add(n = to_number(col.note)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The refusal is the same on every engine, so the pipeline means one thing
+wherever it runs. A missing value is not refused: it converts to a missing
+value.
+
+The refusal names `digits_of`, which reads a number out of text. It takes
+the first number it finds, and gives a missing value where the text has
+none:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  notes
+    then add [n] as digits_of([note])
+')
+```
+
+### R
+
+```{r}
+notes |> add(n = digits_of(note))
+```
+
+### Python
+
+```{python}
+notes >> add(n = digits_of(col.note))
+```
+
+:::
+
+*`notes then add [n] as digits_of([note])`*
+
+[Tidying text](tidying-text.qmd) shows what `digits_of` does with commas,
+dollar signs and decimal points.
 
 Some conversions have nothing to read at all, and those are refused before a
 row is read. A number holds no date, and a date holds no number. One library

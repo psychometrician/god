@@ -61,6 +61,10 @@ keep <- function(.data, condition) {
     pipeline <- god_use_table(pipeline, god_sentence_name(name), found)
   }
 
+  # The asking scope, for a refusal that has to say whether a name held a
+  # table: `region %in% stocked` is told `matching` when it did.
+  .god$asking <- here
+  on.exit(.god$asking <- NULL, add = TRUE)
   god_step(pipeline, sprintf("keep where %s", god_keep_condition(condition)))
 }
 

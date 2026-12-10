@@ -1526,6 +1526,25 @@ impl Dialect {
         self.text(&format!("illegal: {}", crate::respell::spoken(message)))
     }
 
+    /// A conversion of text, refused in god's words on the first value that
+    /// will not convert, with that value quoted between `before` and `after`.
+    ///
+    /// **The value is the row's, so which one is quoted can move with the
+    /// rows' order**, as DuckDB's own message's did (ruled 2026-11-12): the
+    /// words around it never move. A guard asked over the whole table, as
+    /// `widen`'s are, would pin it, and cannot be written here: a conversion
+    /// stands inside aggregates and windows, where another window may not.
+    /// Forty characters of it are shown, and a missing value is never
+    /// refused.
+    fn converted(&self, x: &str, attempt: &str, cast: &str, before: &str, after: &str) -> String {
+        format!(
+            "CASE WHEN {x} IS NOT NULL AND {attempt} IS NULL THEN {raise}({said} || left({x}, 40) || {rest}) ELSE {cast} END",
+            raise = self.raise,
+            said = self.refusal(before),
+            rest = self.text(&crate::respell::spoken(after)),
+        )
+    }
+
     fn name(&self, text: &str) -> String {
         // Doubling the quote is how both dialects escape one inside an
         // identifier, so the rule is shared and only the character moves.
@@ -2121,6 +2140,25 @@ impl Dialect {
             "day" => format!("day({})", arg(0)),
             "hour" => format!("hour({})", arg(0)),
             "weekday" => self.weekday.replace("{}", &arg(0)),
+            // **Text that is not a number is refused in god's words, naming
+            // the value** (2026-12-09, ruled 2026-10-30). A bare cast stopped
+            // in DuckDB's words, "Conversion Error: Could not convert string
+            // 'abc' to DOUBLE", which named neither the conversion nor what to
+            // do, and Spark without ANSI answered missing instead. A number or
+            // a truth always converts, so only text is guarded.
+            "to_number" if args.first().is_some_and(super::holds_text) => {
+                let x = arg(0);
+                self.converted(
+                    &x,
+                    &format!("TRY_CAST({x} AS DOUBLE)"),
+                    &format!("CAST({x} AS DOUBLE)"),
+                    &format!("`{}` met the text \"", format!("{fname}({})", super::god::expr(&args[0]))),
+                    &format!(
+                        "\", which is not a number. To read the digits out of text such as \"$1,200\", write `digits_of({})`, which is missing where there are none",
+                        super::god::expr(&args[0])
+                    ),
+                )
+            }
             "to_number" => format!("CAST({} AS DOUBLE)", arg(0)),
             // **`trunc` first, and it is not decoration.** A bare
             // `CAST(7.5 AS BIGINT)` is 8 on DuckDB and 7 on Spark, and R,
@@ -2217,9 +2255,19 @@ impl Dialect {
             // date: a time of day after the date, a `T` before one, `/` for
             // `-`, spaces round it. Measured on 1.5.5 and 2.0.0. A date
             // handed to it is already one.
+            //
+            // **And text that is not a date is refused in god's words**, as
+            // `to_number`'s is, by the same rule it is read by.
             "to_date" => {
                 if args.first().is_some_and(super::holds_text) {
-                    format!("CAST(CAST(trim({}) AS TIMESTAMP) AS DATE)", arg(0))
+                    let x = format!("trim({})", arg(0));
+                    self.converted(
+                        &x,
+                        &format!("TRY_CAST({x} AS TIMESTAMP)"),
+                        &format!("CAST(CAST({x} AS TIMESTAMP) AS DATE)"),
+                        &format!("`{}` met the text \"", format!("{fname}({})", super::god::expr(&args[0]))),
+                        "\", which is not a date. A date is read written year first, as \"2026-01-15\"",
+                    )
                 } else {
                     format!("CAST({} AS DATE)", arg(0))
                 }

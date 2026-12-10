@@ -346,6 +346,42 @@ fn a_conversion_says_what_it_gives_whatever_it_was_handed() {
     assert_eq!(rows, vec![vec!["1"], vec!["2"]]);
 }
 
+/// **Text a conversion cannot read is refused in god's words** (2026-12-09,
+/// ruled 2026-10-30). It stopped in DuckDB's, "Conversion Error: Could not
+/// convert string ...", which named neither the conversion nor the way round.
+/// The text that does read, spaces round it included, converts as it did, and
+/// a missing value is missing rather than refused.
+#[test]
+fn text_a_conversion_cannot_read_is_refused_by_name() {
+    let conn = messy();
+    let message = refusal(&conn, "people", "people then add [x] as to_number([raw])");
+    assert!(
+        message.contains(r#"illegal: `to_number([raw])` met the text "  ann marie  ", which is not a number"#)
+            || message.contains(r#"illegal: `to_number([raw])` met the text "  bob  ", which is not a number"#),
+        "the refusal does not name the call and the value: {message}"
+    );
+    assert!(message.contains("write `digits_of([raw])`"), "the refusal does not name the way round: {message}");
+
+    let message = refusal(&conn, "people", "people then add [d] as to_date([raw])");
+    assert!(
+        message.contains("which is not a date. A date is read written year first"),
+        "to_date's refusal does not say what a date looks like: {message}"
+    );
+
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE typed (raw VARCHAR, day VARCHAR);
+         INSERT INTO typed VALUES (' 12.5 ', '2026-01-15 10:00'), (NULL, NULL);",
+    )
+    .expect("the fixture table");
+    let (_, rows) = run(
+        &conn,
+        "typed",
+        "typed then add [n] as to_number([raw]), [d] as to_text(to_date([day])) then pick [n, d] then sort [n]",
+    );
+    assert_eq!(rows, vec![vec!["12.5", "2026-01-15"], vec!["missing", "missing"]]);
+}
+
 #[test]
 fn text_functions_refuse_a_number_and_name_the_conversion() {
     let conn = messy();

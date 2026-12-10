@@ -699,16 +699,34 @@ check_error("and one from the text form shows it in the text form",
 check_error("and a table holding two such names is refused in god's words",
             lambda: god.run("cased then take 1", cased=pd.DataFrame({"X": [1, 2], "x": [3, 4]})),
             "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
-# Round 6: a value only the data can refuse, followed onto text `to_number`
-# cannot read, reached the reader in DuckDB's words with the query around them,
-# and in R with rlang's lines too. Both languages now say one line.
+# Round 6: a value only the data can refuse reached the reader in DuckDB's
+# words with the query around them, and in R with rlang's lines too. Both
+# languages now say one line. Text `to_number` cannot read was the example
+# until it was refused in god's words (2026-12-09); a number too large to
+# round to a whole one is DuckDB's still.
 try:
-    god.run("t then add [x] as to_number([product])", t=pd.DataFrame({"product": ["Widget", "Gadget"]}))
+    god.run("t then add [r] as round_below([n])", t=pd.DataFrame({"n": [1e20]}))
     _stopped_said = ""
 except god.GodError as e:
     _stopped_said = str(e)
 check("a query DuckDB stops as it runs is shown in DuckDB's words", _stopped_said,
-      "\nDuckDB stopped the query as it ran: Conversion Error: Could not convert string 'Widget' to DOUBLE when casting from source column product")
+      "\nDuckDB stopped the query as it ran: Conversion Error: Type DOUBLE with value 1e+20 can't be cast because the value is out of range for the destination type INT64")
+# Text a conversion cannot read is refused in god's words, naming the call,
+# the value and the way round (ruled 2026-10-30, built 2026-12-09), and the
+# same text in R and in Python.
+try:
+    god.run("t then add [x] as to_number([product])", t=pd.DataFrame({"product": ["Widget", "Widget"]}))
+    _stopped_said = ""
+except god.GodError as e:
+    _stopped_said = str(e)
+check("text to_number cannot read is refused in god's words", _stopped_said,
+      "\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. To read the digits out of "
+      "text such as \"$1,200\", write `digits_of([product])`, which is missing where there are none")
+check_error("and in Python's spelling, from Python",
+            lambda: collect(pd.DataFrame({"day": ["soon"]}) >> add(d = god.to_date(col.day))),
+            "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. A date is read written year first, as \"2026-01-15\"")
+check("a missing value is not refused, and converts to missing",
+      collect(pd.DataFrame({"x": ["1", None]}) >> add(n = god.to_number(col.x)))["n"].isna().tolist(), [False, True])
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -2229,6 +2247,24 @@ check_error("the god module is not taken for a table",
             lambda: god.run("god then take 3"), "the `god` nearest it is not a table")
 check_error("nor is col",
             lambda: god.run("col then take 3"), "the `col` nearest it is not a table")
+# `col` alone, where a column or a value goes, is named as that, not as its
+# class (2026-12-09).
+check_error("col alone where a column goes is named as that",
+            lambda: collect(priced >> god.pick(col)),
+            "`pick` names a column, and this is `col` alone, with no column named after it")
+check_error("and where a value goes",
+            lambda: collect(priced >> add(x = col)),
+            "god writes a value here, and this is `col` alone")
+# A whole table in a set kept no row and said nothing: Python read it as its
+# column names. It is pointed at `matching`, as R's is (2026-12-09).
+check_error("a whole table in is_in is pointed at matching",
+            lambda: collect(priced >> keep(col.region.is_in(odd))),
+            "god cannot read a whole table as a set of values. To keep the rows that have a partner in another table, write `keep(matching(other, by=col.region))`")
+check_error("and a pipeline",
+            lambda: collect(priced >> keep(col.region.is_in(odd >> take(1)))),
+            "god cannot read a whole table as a set of values")
+check("a column of another table is its values, and answers",
+      list(collect(priced >> keep(col.region.is_in(odd["region"])) >> sort(col.cost))["cost"]), [40, 51, 100])
 # A conversion with nothing to convert, and a hole with no kind, are refused
 # before any row is read (both ruled 2026-11-10).
 check_error("a number holds no date",

@@ -996,8 +996,8 @@ def _refusal_inside(said: str) -> str:
 def _stopped(said: str) -> str:
     """A query DuckDB stopped as it ran, in its words and nothing else.
 
-    **What stops one is a value the checker could not see**, such as text
-    ``to_number`` cannot read. DuckDB's words come with the query around them,
+    **What stops one is a value the checker could not see**, such as a number
+    too large for ``round_below`` to make whole. DuckDB's words come with the query around them,
     which the reader never wrote, and in R with rlang's lines and a kind of
     error of the driver's own in front: ``Invalid Error: Conversion Error: …``.
     Both languages show the first line, from its last kind of error on.

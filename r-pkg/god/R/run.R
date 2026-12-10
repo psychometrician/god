@@ -366,8 +366,11 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
     add = TRUE
   )
   for (name in intersect(names(tables), reads)) {
+    # Prepared outside the handler below, so a refusal of its own is not
+    # wrapped again as something DuckDB said.
+    handed <- god_for_duckdb(name, tables[[name]])
     tryCatch(
-      duckdb::duckdb_register(con, name, god_unfactored(tables[[name]])),
+      duckdb::duckdb_register(con, name, handed),
       error = function(e) {
         try(duckdb::duckdb_unregister(con, name), silent = TRUE)
         god_stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
@@ -427,6 +430,21 @@ god_unregistrable <- function(name, table, said) {
       if (one) "it" else "them", if (one) "it" else "them"
     ))
   }
+  # **A list column is named, as the column DuckDB could not read** (2026-12-09).
+  # DuckDB reads a list whose values are of one kind as a list column, and
+  # refuses one that mixes them, `list(1, "a")`, in a line that said only
+  # `std::exception`.
+  listed <- names(table)[vapply(table, is.list, logical(1))]
+  if (length(listed)) {
+    one <- length(listed) == 1L
+    named <- paste0("`", listed, "`")
+    return(sprintf(
+      "DuckDB could not take the table `%s`: %s %s %s a list on each row, and DuckDB reads a list column only when its values are all of one kind. Leave %s out of the table, or convert %s first",
+      name, if (one) "its column" else "its columns",
+      if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1)),
+      if (one) "holds" else "hold", if (one) "it" else "them", if (one) "it" else "them"
+    ))
+  }
   line <- strsplit(trimws(said), "\n", fixed = TRUE)[[1]][[1]]
   sprintf("DuckDB could not take the table `%s`, so nothing was run. DuckDB said: %s", name, line)
 }
@@ -450,8 +468,8 @@ god_refusal_inside <- function(said) {
 
 # A query DuckDB stopped as it ran, in its words and nothing else.
 #
-# **What stops one is a value the checker could not see**, such as text
-# `to_number` cannot read. DuckDB's words came with the query around them,
+# **What stops one is a value the checker could not see**, such as a number
+# too large for `round_below` to make whole. DuckDB's words came with the query around them,
 # which the reader never wrote, and here with rlang's `ℹ` lines and a kind of
 # error of the driver's own in front: `Invalid Error: Conversion Error: …`.
 # Both languages show the first line, from its last kind of error on.
@@ -959,6 +977,65 @@ god_unfactored <- function(table) {
   if (!is.data.frame(table)) return(table)
   for (j in which(vapply(table, is.factor, logical(1)))) {
     table[[j]] <- as.character(table[[j]])
+  }
+  table
+}
+
+# The table as DuckDB is handed it: the reader's table, with each column DuckDB
+# would read wrongly put in the form it reads right, and each column it cannot
+# read as a column refused before anything is registered.
+god_for_duckdb <- function(name, table) {
+  if (!is.data.frame(table)) return(table)
+  god_refuse_matrices(name, table)
+  god_whole_numbers(name, god_unfactored(table))
+}
+
+# **A matrix is not a column, though R lets a table hold one** (2026-12-09).
+# DuckDB took it as an array, and the answer came back as its R client's
+# advice to reconnect with `array = "matrix"`, naming neither the table nor the
+# column. A column holds one value on each row, and a matrix holds several.
+god_refuse_matrices <- function(name, table) {
+  wide <- names(table)[vapply(table, function(column) length(dim(column)) >= 2L, logical(1))]
+  if (!length(wide)) return(invisible())
+  one <- length(wide) == 1L
+  named <- paste0("`", wide, "`")
+  listed <- if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1))
+  god_stop(sprintf(
+    "DuckDB could not take the table `%s`: %s %s %s, and a column of a table holds one value on each row. Split %s into columns first, or leave %s out of the table",
+    name, if (one) "its column" else "its columns", listed, if (one) "is a matrix" else "are matrices",
+    if (one) "it" else "them", if (one) "it" else "them"
+  ), call. = FALSE)
+}
+
+# **A whole number of 64 bits goes to DuckDB as a number** (2026-12-09).
+# bit64's `integer64` keeps each value's bits inside a double, and DuckDB's R
+# client reads those bits as the double they spell, unless the connection asks
+# for 64-bit integers back, which would make every count god answers an
+# `integer64` too. So `1` arrived as 4.9e-324, and `keep(id == 1)` kept no row,
+# without a word. `data.table::fread` makes one for any column of whole numbers
+# past 2^31. Up to 2^53 a whole number is a double exactly, and R reads every
+# whole number DuckDB answers as a double, so that is how it goes over. Past
+# 2^53 it would be rounded, and an identifier rounded is another identifier, so
+# the table is refused instead, with the way round.
+god_whole_numbers <- function(name, table) {
+  wide <- which(vapply(table, inherits, logical(1), "integer64"))
+  if (!length(wide)) return(table)
+  if (!requireNamespace("bit64", quietly = TRUE)) {
+    god_stop(sprintf(
+      "DuckDB could not take the table `%s`: its column `%s` holds bit64's whole numbers, and bit64 is not installed to read them. Install it, or convert the column first",
+      name, names(table)[[wide[[1L]]]]
+    ), call. = FALSE)
+  }
+  for (j in wide) {
+    # bit64 warns of the precision it loses; the refusal below says it instead.
+    values <- suppressWarnings(as.double(table[[j]]))
+    if (any(abs(values) >= 2^53, na.rm = TRUE)) {
+      god_stop(sprintf(
+        "DuckDB could not take the table `%s`: its column `%s` holds whole numbers past 9007199254740991, which R hands over exactly only as text. Convert it first, with as.character()",
+        name, names(table)[[j]]
+      ), call. = FALSE)
+    }
+    table[[j]] <- values
   }
   table
 }

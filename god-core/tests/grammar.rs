@@ -680,7 +680,7 @@ fn spark_never_writes_a_double_quoted_identifier() {
         let compiled = god_core::compile_tables(sentence, &schema(), &others, "spark")
             .unwrap_or_else(|d| panic!("`{verb}` will not render as Spark: {}", d.message));
         assert!(
-            !compiled.text.contains('"'),
+            !outside_text_values(&compiled.text).contains('"'),
             "`{verb}` wrote a double quote into Spark's dialect, where it is a text value \
              rather than a column, so the query would run and answer wrongly:\n{}",
             compiled.text
@@ -694,10 +694,57 @@ fn spark_never_writes_a_double_quoted_identifier() {
         let compiled = compile(&sentence, &schema(), "spark")
             .unwrap_or_else(|d| panic!("`{}` will not render as Spark: {}", f.name, d.message));
         assert!(
-            !compiled.text.contains('"'),
+            !outside_text_values(&compiled.text).contains('"'),
             "`{}` wrote a double quote into Spark's dialect:\n{}",
             f.name,
             compiled.text
         );
     }
+
+    // **A conversion of text is written apart, with a refusal inside it**
+    // (2026-12-09), so the sentences above, whose column has no kind, never
+    // reach it. A double quote inside a text value is a character of the
+    // message, and is what the refusal quotes a value with.
+    for sentence in [
+        "sales then add [answer] as to_number([region])",
+        "sales then add [answer] as to_date([region])",
+    ] {
+        let compiled = compile(sentence, &schema(), "spark").unwrap();
+        assert!(compiled.text.contains("raise_error("), "{sentence} wrote no refusal:\n{}", compiled.text);
+        assert!(
+            !outside_text_values(&compiled.text).contains('"'),
+            "{sentence} wrote a double quote into Spark's dialect:\n{}",
+            compiled.text
+        );
+    }
+}
+
+/// The query with every text value taken out, as Spark's dialect writes one:
+/// a single quote either side, a doubled one inside, and a backslash before
+/// the character it escapes.
+fn outside_text_values(sql: &str) -> String {
+    let mut out = String::new();
+    let mut chars = sql.chars().peekable();
+    let mut inside = false;
+    while let Some(c) = chars.next() {
+        if !inside {
+            if c == '\'' {
+                inside = true;
+            } else {
+                out.push(c);
+            }
+            continue;
+        }
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '\'' if chars.peek() == Some(&'\'') => {
+                chars.next();
+            }
+            '\'' => inside = false,
+            _ => {}
+        }
+    }
+    out
 }

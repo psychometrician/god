@@ -898,6 +898,19 @@ class Expr:
         breaks the one promise this project makes. A list or a tuple keeps the
         order it was written in, because that order was chosen by a person.
         """
+        # **A whole table is that table's word, `matching`** (2026-12-09).
+        # Python reads a table as the names of its columns, so
+        # `col.region.is_in(stocked)` asked whether each region was the word
+        # "region", kept no row, and said nothing. `isin` against a table is
+        # pandas' semi join, and the grammar's is `matching`.
+        if is_frame(values) or is_lazy_frame(values) or _pipeline(values):
+            key = f"col.{self._column}" if self._column is not None and self._column.isidentifier() \
+                else (f"col[{self._column!r}]" if self._column is not None else "col.name")
+            raise GodError(
+                "god cannot read a whole table as a set of values. To keep the rows that have a "
+                "partner in another table, write "
+                f"`keep(matching(other, by={key}))`, and `keep(~matching(...))` for the rows that have none"
+            )
         items = ", ".join(_value(v) for v in _each(values))
         if not items:
             raise GodError("a set needs at least one value")
@@ -2558,6 +2571,8 @@ def _value(value) -> str:
     if isinstance(value, numbers.Real):
         return _number(value)
 
+    if isinstance(value, _Columns):
+        raise GodError(f"god writes a value here, and this is {_BARE_COL}")
     data = data_named(value)
     if data is not None:
         raise GodError(f"god writes a value here, and this is {data}")
@@ -2643,6 +2658,13 @@ def _column_of_data(value) -> bool:
     )
 
 
+# **`col` alone is named as that** (2026-12-09). Handed where a value or a
+# column goes, it was shown by its `repr`, so a reader was told "`col: write
+# col.name for a column` is _Columns, not a column name", which is the hint
+# and the class of the object, and never the mistake.
+_BARE_COL = "`col` alone, with no column named after it. A column is written `col.revenue`"
+
+
 def handed(value) -> str:
     """What a value is, in a few words and never printed: for a refusal of
     the binding's own, which says what goes there and what it was given.
@@ -2651,6 +2673,8 @@ def handed(value) -> str:
     handed**, in eleven families of refusal, and printing the rest whole: a
     list of a thousand values was one line of 4,937 characters.
     """
+    if isinstance(value, _Columns):
+        return "`col` alone"
     data = data_named(value)
     if data is not None:
         return data.split(".")[0]
@@ -2750,6 +2774,13 @@ def _each(values):
         ) from None
 
 
+def _pipeline(value) -> bool:
+    """Whether this is god's own pipeline, which makes a whole table. Asked of
+    its class by name, since `verbs` imports this module."""
+    kind = type(value)
+    return kind.__module__ == "god.verbs" and kind.__name__ == "Pipeline"
+
+
 def is_lazy_frame(table) -> bool:
     """Whether this is a polars lazy frame, asked of its class alone."""
     kind = type(table)
@@ -2836,6 +2867,8 @@ def name_of(value, where: str) -> str:
     # message arrived with rows and columns in the middle of it and the reader
     # had to find the sentence around them. Every verb that takes columns could
     # produce it.
+    if isinstance(value, _Columns):
+        raise GodError(f"`{where}` names a column, and this is {_BARE_COL}")
     data = data_named(value)
     if data is not None:
         raise GodError(f"`{where}` names a column, and this is {data}")

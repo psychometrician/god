@@ -217,6 +217,11 @@ python3 parity/steady.py                  # the corpus again and again at a size
                                           # the first. About five minutes, so it is not
                                           # in either suite: run it after a change to
                                           # how the grammar tracks or keeps an order
+python3 parity/shuffled.py                # every sentence the book runs, and the corpus,
+                                          # on tables stored reversed and shuffled, every
+                                          # answer compared to the first. About a minute;
+                                          # run it after changing a book example or the
+                                          # book's tables
 
 Rscript book/check_grammar.R              # every pipeline and transcript the book shows, run
 Rscript book/check_prose.R                # the book's voice, the half a machine can hold
@@ -273,6 +278,14 @@ order nobody set answers rightly on the fixture and wrongly on a real table.
 on one thread and then on several; an answer that moves is a sentence the
 grammar accepted without the order it needed. A sentence that moves on a tie
 in the data is listed in the file with its reason.
+
+**Nor does a table stored in one order.** Every check reads each table in the
+order its file holds, so a sentence whose answer depends on which of two tied
+rows the file holds first passes them all. `parity/shuffled.py` runs every
+`run(...)` in the book, and the corpus, on the same tables stored reversed and
+shuffled, and compares the values. A `take` with no `sort` before it is a peek
+and allowed to move; a tie the book shows on purpose is listed in the file
+with the rows that tie.
 
 `cargo test` passing does not mean `target/release/god-cli` was rebuilt. They are
 separate artifacts. Run `cargo build --release` explicitly, and re-render the

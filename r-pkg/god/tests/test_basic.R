@@ -454,12 +454,26 @@ check_error("and one from the text form shows it in the text form",
 check_error("and a table holding two such names is refused in god's words, not DuckDB's",
             run("cased then take 1", cased = data.frame(X = 1:2, x = 3:4)),
             "the table `cased` has `[X]` and `[x]`, names that differ only in case.")
-# Round 6: a value only the data can refuse, followed onto text `to_number`
-# cannot read, reached R in DuckDB's words with the query and rlang's lines.
-stopped <- tryCatch(run("t then add [x] as to_number([product])", t = data.frame(product = c("Widget", "Gadget"))),
+# Round 6: a value only the data can refuse reached R in DuckDB's words with
+# the query and rlang's lines. Text `to_number` cannot read was the example
+# until it was refused in god's words (2026-12-09); a number too large to
+# round to a whole one is DuckDB's still.
+stopped <- tryCatch(run("t then add [r] as round_below([n])", t = data.frame(n = 1e20)),
                     error = conditionMessage)
 check("a query DuckDB stops as it runs is shown in DuckDB's words",
-      stopped, "\nDuckDB stopped the query as it ran: Conversion Error: Could not convert string 'Widget' to DOUBLE when casting from source column product")
+      stopped, "\nDuckDB stopped the query as it ran: Conversion Error: Type DOUBLE with value 1e+20 can't be cast because the value is out of range for the destination type INT64")
+# Text a conversion cannot read is refused in god's words, naming the call,
+# the value and the way round, the same text as Python's.
+stopped <- tryCatch(run("t then add [x] as to_number([product])", t = data.frame(product = c("Widget", "Widget"))),
+                    error = conditionMessage)
+check("text to_number cannot read is refused in god's words", stopped,
+      paste0("\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. To read the digits out of ",
+             "text such as \"$1,200\", write `digits_of([product])`, which is missing where there are none"))
+check_error("and in R's spelling, from R",
+            collect(data.frame(day = "soon") |> add(d = to_date(day))),
+            "illegal: `to_date(day)` met the text \"soon\", which is not a date. A date is read written year first, as \"2026-01-15\"")
+check("a missing value is not refused, and converts to missing",
+      is.na(collect(data.frame(x = c("1", NA)) |> add(n = to_number(x)))$n), c(FALSE, TRUE))
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -1427,6 +1441,29 @@ check("and the next run naming the tables before it answers",
       nrow(run("priced then take 1", priced = priced)), 1L)
 check("a table passed and never read is not handed to DuckDB",
       nrow(suppressWarnings(run("priced then take 1", priced = priced, odd = odd))), 1L)
+# A matrix, a list of mixed kinds and bit64's whole numbers (2026-12-09):
+# the first two were told in DuckDB's words, naming no column, and the third
+# was read as the doubles its bits spell, so `1` was 4.9e-324.
+matrixed <- priced; matrixed$m <- matrix(1:6, 3)
+check_error("a matrix column is named, before DuckDB is asked",
+            collect(matrixed |> pick(region)),
+            "DuckDB could not take the table `matrixed`: its column `m` is a matrix, and a column of a table holds one value on each row")
+listed <- priced; listed$l <- I(list(1, "a", 2))
+check_error("a list column of mixed kinds is named",
+            collect(listed |> pick(region)),
+            "DuckDB could not take the table `listed`: its column `l` holds a list on each row")
+check("and the next run answers",
+      nrow(run("priced then take 1", priced = priced)), 1L)
+if (requireNamespace("bit64", quietly = TRUE)) {
+  wide <- priced; wide$id <- bit64::as.integer64(c(1, 2, NA))
+  check("bit64's whole numbers are read as the numbers they are",
+        as.numeric(collect(wide |> keep(id == 1))$id), 1)
+  check("and summed as them", collect(wide |> summarize(s = total(id)))$s, 3)
+  wide$id <- bit64::as.integer64(c("1", "2", "9007199254740993"))
+  check_error("one past 2^53 is refused, since a double would round it",
+              collect(wide |> pick(id)),
+              "its column `id` holds whole numbers past 9007199254740991")
+}
 # The one warning god keeps from its reader, DuckDB 2.0's R client miscounting
 # the rows of a `widen` with no `giving`: that call's, in R's own words.
 miscounted <- function(call) god:::god_rows_miscounted(
@@ -1522,6 +1559,17 @@ check_error("and in pick's columns",
             collect(priced |> pick(region, )), "`pick` holds an empty place, a comma with nothing beside it")
 check_error("a table a function built into a set is named",
             collect(do.call(keep, list(priced, bquote(region %in% .(priced))))), "god cannot read a whole table as a set of values")
+# A set taken from another table is that table's word (2026-12-09): dplyr's
+# `region %in% other$region` keeps the rows with a partner.
+check_error("and is pointed at matching",
+            collect(do.call(keep, list(priced, bquote(region %in% .(priced))))),
+            "write keep(matching(other, by = region))")
+check_error("a column of another table in a set is pointed at matching, by its key",
+            collect(priced |> keep(region %in% odd$region)), "write keep(matching(odd, by = region))")
+check_error("and a key the two tables name differently",
+            collect(priced |> keep(region %in% odd$area)), "keep(matching(odd, by = region == area))")
+check_error("and the rows with none",
+            collect(priced |> keep(!(region %in% odd[["region"]]))), "rows that have no partner in another table, write keep(!matching(odd, by = region))")
 check("a whole number past 2^63 is written as a decimal, as Python writes it",
       god:::god_number(1e19), "10000000000000000000.0")
 check("and the sentence answers", nrow(collect(priced |> keep(cost > 1e19))), 0L)
