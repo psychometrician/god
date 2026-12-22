@@ -1463,3 +1463,12 @@ sales                                   region:text  product:text  revenue:numbe
                                         -region  -product  -revenue  -cost  -ordered_on  -changed
     one row per group
 ---
+sales then sort [ordered_on] then add [place] as row_number(), [which] as when(row_number() is 1, "first", otherwise "later") by [region] then pick [region, ordered_on, place, which]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
+├ add [place] as row_number(), [which] as when(row_number() is 1, "first", otherwise "later") by [region]
+│                                       region  product  revenue  cost  ordered_on  +place:number  +which:text
+└ pick [region, ordered_on, place, which]
+                                        region  ordered_on  place  which
+                                        -product  -revenue  -cost
+---

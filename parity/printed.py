@@ -54,6 +54,15 @@ settles it**, measured rather than declared: the query is run again on the
 fixture's rows shuffled, and if its answer comes back in the same order every
 time, the order belongs to the sentence and the printing has to match it.
 
+**Printed pandas runs twice on each fixture since 2026-12-21**, once on the
+tables as `read_csv` makes them and once with every column of one of pandas'
+nullable kinds. `god_table` and `collect` hand back `Int64` for whole numbers
+with a hole, and a reader prints code for the table they hold. On those a
+comparison answers `NA` rather than False, so a `when` would not run, and
+neither would a rounding of a group's missing answer: twelve sentences of the
+holed fixture, two of the plain one. `read_csv` makes neither kind, which is
+why this file agreed for as long as it did.
+
     python3 parity/printed.py
 """
 
@@ -71,6 +80,9 @@ CORPUS = Path(__file__).parent / "corpus.god"
 # hole in every column, and in both partner tables a row whose key is missing.
 FIXTURES = [Path(__file__).parent, Path(__file__).parent / "holes"]
 TABLES = ("sales", "products", "regions")
+
+# Printed pandas again, on the same tables held in pandas' nullable kinds.
+NULLABLE = "pandas, nullable columns"
 
 # What R writes for a missing value. Not an empty cell, which is how it writes
 # an empty text too, and not `NA`, which is a text someone could hold.
@@ -319,7 +331,11 @@ def targets(frames: dict) -> dict:
     import numpy as np
     import pandas as pd
 
-    found = {"pandas": ({"pd": pd, "np": np, **frames}, lambda f: f)}
+    nullable = {k: v.convert_dtypes() for k, v in frames.items()}
+    found = {
+        "pandas": ({"pd": pd, "np": np, **frames}, lambda f: f),
+        NULLABLE: ({"pd": pd, "np": np, **nullable}, lambda f: f),
+    }
 
     try:
         import polars as pl
@@ -435,7 +451,7 @@ def main() -> int:
                 if n not in wanted:
                     continue
                 try:
-                    printed = render(sentence, backend, columns)
+                    printed = render(sentence, "pandas" if backend == NULLABLE else backend, columns)
                     if printed is None:
                         continue
                     results[backend][n] = collect(eval(printed, dict(scope)))

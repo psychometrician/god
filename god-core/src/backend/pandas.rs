@@ -59,16 +59,8 @@ enum Answers {
     EveryRow,
 }
 
-thread_local! {
-    /// Whether a step already written made a column of pandas' nullable kinds.
-    static NULLABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Whether printed code makes a value of one of pandas' nullable kinds, whose
-/// comparisons answer `NA` over a hole where numpy's answer False.
-fn makes_nullable(code: &str) -> bool {
-    ["\"boolean\"", "\"Int64\"", "\"Float64\"", "\"string\""].iter().any(|kind| code.contains(kind))
-}
+/// Each row's place in the table, as numpy's array.
+const ROW_NUMBERS: &str = "np.arange(1, len(d) + 1)";
 
 /// The seat of a `summarize` value or a `widen` cell asking a group's answer.
 const ONE_ROW: Over<'static> = Over { partition: &[], answers: Answers::OneRow };
@@ -105,6 +97,10 @@ fn picked<'a>(fname: &str, args: &'a [Expr]) -> Option<&'a str> {
 /// A group's answer held as a column, `rows` long, keeping a pick's kind.
 fn held(value: &str, picks: Option<&str>, rows: Answers) -> String {
     let kind = picks.map(|c| format!(", dtype=d[{}].dtype", text(c))).unwrap_or_default();
+    held_as(value, &kind, rows)
+}
+
+fn held_as(value: &str, kind: &str, rows: Answers) -> String {
     match rows {
         Answers::OneRow => format!("pd.Series([{value}]{kind})"),
         _ => format!("pd.Series({value}, index=d.index{kind})"),
@@ -161,7 +157,6 @@ impl Backend for Pandas {
 
         for (i, step) in plan.steps.iter().enumerate() {
             super::writing(plan, entering, Some(i));
-            NULLABLE.set(calls.iter().any(|call| makes_nullable(call)));
             match step {
                 Step::Keep { condition, .. } => match filtering_join(condition) {
                     Some((other, by, negated)) => {
@@ -215,6 +210,9 @@ impl Backend for Pandas {
                         .map(|v| {
                             let value = &v.value;
                             let written = match value {
+                                Expr::Window { kind: Window::RowNumber, .. } if by.is_empty() => {
+                                    format!("lambda d: {ROW_NUMBERS}")
+                                }
                                 // A whole table's pick keeps its column's kind
                                 // when it is handed to every row.
                                 Expr::Call { name: fname, args, .. }
@@ -1269,7 +1267,17 @@ fn inner(e: &Expr, over: Over) -> String {
             }
             (Window::Rank, None) => "d.rank(method=\"min\")".to_string(),
             // Counting from 1, the way every other place in this grammar does.
-            (Window::RowNumber, _) => "np.arange(1, len(d) + 1)".to_string(),
+            //
+            // **And starting again in each group** (2026-12-21): the grouping
+            // was dropped, so `add [n] as row_number() by [region]` numbered
+            // the whole table and said nothing.
+            (Window::RowNumber, _) if !over.partition.is_empty() => {
+                format!("(d.{}.cumcount() + 1)", grouped(over.partition))
+            }
+            // A column rather than numpy's array, which has no `.isin`,
+            // `.isna` or `.fillna` for whatever reads the number. A step that
+            // adds the number alone writes the array, as `add` does below.
+            (Window::RowNumber, _) => format!("pd.Series({ROW_NUMBERS}, index=d.index)"),
         },
         Expr::TextTest { op, left, value: v, .. } if !matches!(v.as_ref(), Expr::Text { .. }) => {
             text_test_by_row(*op, &receiver(left, over), &receiver(v, over), over)
@@ -1331,7 +1339,7 @@ fn inner(e: &Expr, over: Over) -> String {
                 .iter()
                 .map(|(from, _)| {
                     let asked = format!("({} == {})", go(subject), flat(from));
-                    if can_be_missing(subject) && nullable(subject, &asked) {
+                    if can_be_missing(subject) && !super::reads_no_row(subject) {
                         known(asked)
                     } else {
                         asked
@@ -1436,7 +1444,8 @@ fn can_be_missing(e: &Expr) -> bool {
         e.walk(&mut |x| missing |= matches!(x, Expr::Missing { .. }));
         return missing;
     }
-    true
+    // A row always has a place, and whether a value is missing is always known.
+    !matches!(e, Expr::Window { kind: Window::RowNumber, .. } | Expr::IsMissing { .. })
 }
 
 
@@ -1540,51 +1549,47 @@ fn test(e: &Expr, over: Over) -> String {
     }
 }
 
-/// A condition as `np.select` takes one: plain booleans, with no hole in them.
+/// A condition as `np.select` takes one, with no hole in it.
 ///
-/// **A comparison of pandas' nullable kinds answers `NA` over a hole**, which
-/// `.loc` reads as no and `np.select` refuses, "should be boolean ndarray". A
-/// truth kept by an earlier step is one of those kinds, so `when([large] is
-/// previous([large]), 0, otherwise 1)`, which numbers the runs of a column,
-/// would not run: its first row has nothing before it. So did a `when` asked
-/// of a number a grouped answer or a `round_below` had made. The hole is
-/// said to be a no there, which is what `CASE WHEN` makes of it, and nothing is
-/// added where no part can be of those kinds.
+/// **A comparison answers `NA` over a hole where a column is of one of
+/// pandas' nullable kinds**, which `.loc` reads as no and `np.select` refuses:
+/// "should be boolean ndarray". A truth an earlier step kept is one, a number
+/// `round_below` made is another, and so is any whole number with a hole in a
+/// table `god_table` or `collect` hands back. The printer knows a column holds
+/// a number and not how pandas stores it, so every comparison that can meet a
+/// hole says the hole is a no, which is what `CASE WHEN` makes of it.
+///
+/// `.fillna(False)` is enough from pandas 2.2 on, which the printed `apply`
+/// asks for already with `include_groups`. A truth on its own is closed in
+/// `test`, with `astype(bool)` as well, because a column of Python's own
+/// `True` and `None` stays a column of objects without it.
 fn arm(e: &Expr, over: Over) -> String {
     let asked = test(e, over);
-    if !super::constant(e) && !super::reads_no_row(e) && leaves_a_hole(e, false, &asked) {
+    if !super::reads_no_row(e) && leaves_a_hole(e, false) {
         known(asked)
     } else {
         asked
     }
 }
 
-/// An unknown answer said to be a no, as plain booleans.
+/// An unknown answer said to be a no.
 fn known(asked: String) -> String {
-    format!("{asked}.fillna(False).astype(bool)")
+    format!("{asked}.fillna(False)")
 }
 
 /// Whether `test` writes a comparison that can answer `NA`: every one but
 /// `is not`, which `differs` already closes with `.notna()`.
-fn leaves_a_hole(e: &Expr, negated: bool, asked: &str) -> bool {
+fn leaves_a_hole(e: &Expr, negated: bool) -> bool {
     match e {
         Expr::Compare { op, left, right, .. } => {
             let closed = if negated { Compare::Is } else { Compare::IsNot };
-            *op != closed && (nullable(left, asked) || nullable(right, asked))
+            *op != closed && (can_be_missing(left) || can_be_missing(right))
         }
-        Expr::Logic { left, right, .. } => {
-            leaves_a_hole(left, negated, asked) || leaves_a_hole(right, negated, asked)
-        }
-        Expr::Not { inner, .. } => leaves_a_hole(inner, !negated, asked),
-        Expr::Call { name, args, .. } if name == "between" => args.iter().any(|a| nullable(a, asked)),
+        Expr::Logic { left, right, .. } => leaves_a_hole(left, negated) || leaves_a_hole(right, negated),
+        Expr::Not { inner, .. } => leaves_a_hole(inner, !negated),
+        Expr::Call { name, args, .. } if name == "between" => args.iter().any(can_be_missing),
         _ => false,
     }
-}
-
-/// Whether a value can be of a nullable kind: a truth, which every step here
-/// keeps as one, or anything where this code or an earlier step makes one.
-fn nullable(e: &Expr, asked: &str) -> bool {
-    !super::constant(e) && (super::holds_truth(e) || NULLABLE.get() || makes_nullable(asked))
 }
 
 /// A condition, as the rows where it is false: `test` of its opposite.
@@ -1672,6 +1677,18 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         && over.partition.is_empty()
         && crate::vocabulary::is_aggregate(fname)
     {
+        // **One group's number says it is one** (2026-12-21). A nullable
+        // column answers `pd.NA` for a group with nothing to answer, and one
+        // `NA` in a list makes a column of objects, which numpy's `floor` and
+        // `log` refuse: "must be real number, not NAType". Two answers are
+        // never missing, and need nothing.
+        if over.answers == Answers::OneRow
+            && !matches!(fname, "row_count" | "unique_count")
+            && (matches!(fname, "total" | "average" | "median" | "standard_deviation")
+                || (fname != "join_rows" && args.first().is_some_and(super::holds_number)))
+        {
+            return held_as(&written, ", dtype=\"Float64\"", over.answers);
+        }
         return held(&written, picked(fname, args), over.answers);
     }
     written

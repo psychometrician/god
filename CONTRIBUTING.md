@@ -270,6 +270,9 @@ both partner tables. A missing value is where the hosts, the engines and the
 printing libraries part ways most, and the plain tables have none, so every
 harness above that reads a fixture reads both. A sentence the query refuses on
 the holed tables, a `widen` with a missing name, is reported and not compared.
+`parity/printed.py` runs printed pandas once more on each, with every column of
+one of pandas' nullable kinds, because `god_table` and `collect` hand those back
+and `read_csv` does not.
 
 **Seven rows never test an order.** They sit in one of DuckDB's row groups and
 reach every aggregate in the order they were written, so a query leaning on an

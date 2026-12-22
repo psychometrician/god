@@ -360,3 +360,5 @@ sales then drop_missing [cost] then widen name "c{cost}", value total([revenue])
 sales then drop_missing [cost] then widen name [cost], value total([revenue]) by [region]
 ---
 sales then sort [ordered_on] then add [large] as ([revenue] >= 250) then add [changed] as when([large] is previous([large]), 0, otherwise 1) then add [streak] as running_total([changed]) then summarize [orders] as row_count(), [first_day] as first([ordered_on]), [last_day] as last([ordered_on]) by [streak, large]
+---
+sales then sort [ordered_on] then add [place] as row_number(), [which] as when(row_number() is 1, "first", otherwise "later") by [region] then pick [region, ordered_on, place, which]

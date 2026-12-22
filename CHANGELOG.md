@@ -6,6 +6,26 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Printed pandas numbers the rows of each group, and runs on nullable columns
+
+- **Printed pandas of `row_number()` with a `by` starts again in each group.**
+  It numbered the whole table and said nothing. The answers god gives were
+  right; the code it printed was not.
+- **Printed pandas of a `when` or a `look_up` runs on a table with a nullable
+  column that has a hole**, such as the `Int64` that `god_table` and `collect`
+  hand back for whole numbers. The test is closed with `.fillna(False)`, which
+  needs pandas 2.2 or later.
+- A rounding, a logarithm or a square root of a group's answer runs where that
+  answer is missing and the column is nullable. It had stopped with "must be
+  real number, not NAType".
+- `row_number()` compared with a value, or asked for in a set, runs in printed
+  pandas, and so does a `when` that asks about it.
+- `keep where [cost] is missing` prints as `d["cost"].isna()`, without a
+  conversion that did nothing.
+- `parity/printed.py` runs every printed pandas program a second time, on the
+  same tables held in nullable columns, and the corpus gains a `row_number()`
+  with a `by`.
+
 ### A recipe for streaks, subtotals ruled out, and a printed choice that would not run
 
 - **The cookbook answers "How long did each streak last?"**: rows in a row
@@ -21,8 +41,7 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   missing.** A test that compared a truth made by an earlier step, or a number
   `round_below` or a computed group's answer had made, stopped with "invalid
   entry 0 in condlist: should be boolean ndarray" as soon as one was missing.
-  The hole is now read as no, as the query reads it. A test of plain columns is
-  printed as before.
+  The hole is now read as no, as the query reads it.
 - The verb index's three tables were each cut short by a blank line, and their
   lower rows printed as text. They are whole again, and `check_render.R` fails
   on a table broken that way.

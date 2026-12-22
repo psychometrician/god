@@ -191,14 +191,17 @@ fn a_comparison_kept_as_a_value_can_be_missing() {
 
 /// **`np.select` is handed no hole.** pandas' nullable kinds answer `NA` where
 /// a part is missing, and `np.select` refuses a condition holding one, so a
-/// `when` that compared a truth kept by an earlier step, or a number
-/// `round_below` had made, would not run. Its hole is said to be a no, which
-/// is what the query makes of it; a comparison of plain columns is printed as
-/// it always was.
+/// `when` that compared a truth kept by an earlier step, or a whole number with
+/// a hole as `god_table` hands one back, would not run. The printer cannot see
+/// how a column is stored, so every comparison that can meet a hole says the
+/// hole is a no, which is what the query makes of it.
 #[test]
 fn a_choice_is_never_asked_with_a_hole() {
-    let closed = ".fillna(False).astype(bool)";
+    let closed = ").fillna(False)";
     let guarded = [
+        "sales then add [k] as when([revenue] > 200, 1, otherwise 0)",
+        "sales then add [k] as when([region] is \"West\" or between([cost], 1, 9), 1, otherwise 0)",
+        "sales then add [k] as look_up([region], \"West\", 1, otherwise 0)",
         "sales then add [big] as [revenue] > 200 then sort [revenue] then add [k] as when([big] is previous([big]), 0, otherwise 1)",
         "sales then add [big] as [revenue] > 200 then add [k] as when([big] is yes and [cost] > 5, 1, otherwise 0)",
         "sales then add [big] as [revenue] > 200 then add [k] as look_up([big], yes, 1, otherwise 0)",
@@ -212,9 +215,11 @@ fn a_choice_is_never_asked_with_a_hole() {
         assert!(choice.contains(closed), "{sentence}\n{text}");
     }
     let plain = [
-        "sales then add [k] as when([revenue] > 200, 1, otherwise 0)",
-        "sales then add [k] as when([region] is \"West\" or between([cost], 1, 9), 1, otherwise 0)",
-        "sales then add [k] as look_up([region], \"West\", 1, otherwise 0)",
+        "sales then add [k] as when([cost] is missing, 1, otherwise 0)",
+        "sales then add [k] as when([region] in {\"West\"}, 1, otherwise 0)",
+        "sales then keep where [cost] is missing",
+        "sales then keep where [revenue] > 200",
+        "sales then sort [revenue] then add [k] as when(row_number() <= 3, 1, otherwise 0)",
         "sales then add [big] as [revenue] > 200 then add [k] as when([big] is not yes, 1, otherwise 0)",
         "sales then add [big] as [revenue] > 200 then add [k] as when(1 is 1, 1, otherwise 0)",
     ];
@@ -222,6 +227,31 @@ fn a_choice_is_never_asked_with_a_hole() {
         let text = printed(sentence, "pandas");
         assert!(!text.contains(closed), "{sentence}\n{text}");
     }
+}
+
+/// **A row's place starts again in each group.** Printed pandas dropped the
+/// grouping, so `row_number() by [region]` numbered the whole table and said
+/// nothing. And the number is a column wherever something reads it: numpy's
+/// array has no `.isin`, `.isna` or `.fillna`.
+#[test]
+fn a_place_is_counted_within_its_group() {
+    let numbered = printed("sales then sort [revenue] then add [n] as row_number()", "pandas");
+    assert!(numbered.contains("n=lambda d: np.arange(1, len(d) + 1))"), "{numbered}");
+    let in_group = printed("sales then sort [revenue] then add [n] as row_number() by [region]", "pandas");
+    assert!(in_group.contains("(d.groupby([\"region\"], dropna=False).cumcount() + 1)"), "{in_group}");
+    let read = printed("sales then sort [revenue] then add [n] as row_number() in {1, 3}", "pandas");
+    assert!(read.contains("pd.Series(np.arange(1, len(d) + 1), index=d.index).isin([1, 3])"), "{read}");
+}
+
+/// **One group's number, held as a column, says it is a number.** A nullable
+/// column answers `pd.NA` for a group with nothing to answer, and a list of one
+/// `NA` made a column of objects, which numpy's `floor` and `log` refuse.
+#[test]
+fn a_groups_missing_number_is_still_a_number() {
+    let floored = printed("sales then summarize [a] as round_below(average([cost])) by [region]", "pandas");
+    assert!(floored.contains("np.floor(pd.Series([d[\"cost\"].mean()], dtype=\"Float64\"))"), "{floored}");
+    let text = printed("sales then sort [revenue] then summarize [a] as lower(first([region])) by [cost]", "pandas");
+    assert!(!text.contains("Float64"), "a text's answer is not a number: {text}");
 }
 
 /// **An aggregate of nothing answers the way the query does.** A total of no
