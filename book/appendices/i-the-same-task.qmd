@@ -162,7 +162,7 @@ comparison rather than god's own output printed five ways.
 
 This page is not a claim that god does everything these libraries do. It does
 not, on purpose. [What this grammar does not do](e-coverage.qmd) lists the
-gaps: regular expressions, arbitrary functions in a cell, and nine more, each
+gaps, such as regular expressions and arbitrary functions in a cell, each
 with its exit. What this page claims is narrower and more useful. The ordinary
 operations of most working days can all be said in one small vocabulary, and
 it reads the same in two languages.

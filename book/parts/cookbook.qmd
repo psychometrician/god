@@ -42,6 +42,7 @@ below. Each row links to the recipe, or to the chapter, that shows it:
 | The change from the period before | [What changed since the period before?](../cookbook/over-time.qmd#change-since-before) |
 | A moving average | [What is the average of recent orders?](../cookbook/over-time.qmd#average-of-the-last-few) |
 | The days between one row and the next | [How long between one order and the next?](../cookbook/over-time.qmd#days-between-orders) |
+| How many rows in a row hold the same value, such as the longest streak | [How long did each streak last?](../cookbook/over-time.qmd#streaks) |
 | A column from another table, or a total grouped by one | [Who made the product in each sale?](../cookbook/two-tables.qmd#bring-a-column-in), [What is the revenue for each maker?](../cookbook/two-tables.qmd#total-per-maker) |
 | A join on a key that the other table names differently | [What if the key has another name?](../cookbook/two-tables.qmd#key-named-differently) |
 | The rows that have a partner in another table, or have none | [Which sales have a listed maker?](../cookbook/two-tables.qmd#rows-with-a-partner), [Which products were never sold?](../cookbook/two-tables.qmd#rows-without-a-partner) |

@@ -59,6 +59,17 @@ enum Answers {
     EveryRow,
 }
 
+thread_local! {
+    /// Whether a step already written made a column of pandas' nullable kinds.
+    static NULLABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether printed code makes a value of one of pandas' nullable kinds, whose
+/// comparisons answer `NA` over a hole where numpy's answer False.
+fn makes_nullable(code: &str) -> bool {
+    ["\"boolean\"", "\"Int64\"", "\"Float64\"", "\"string\""].iter().any(|kind| code.contains(kind))
+}
+
 /// The seat of a `summarize` value or a `widen` cell asking a group's answer.
 const ONE_ROW: Over<'static> = Over { partition: &[], answers: Answers::OneRow };
 
@@ -150,6 +161,7 @@ impl Backend for Pandas {
 
         for (i, step) in plan.steps.iter().enumerate() {
             super::writing(plan, entering, Some(i));
+            NULLABLE.set(calls.iter().any(|call| makes_nullable(call)));
             match step {
                 Step::Keep { condition, .. } => match filtering_join(condition) {
                     Some((other, by, negated)) => {
@@ -1273,7 +1285,7 @@ fn inner(e: &Expr, over: Over) -> String {
         Expr::When { arms, otherwise, .. } => {
             // An arm takes the rows its question is true for, and an unknown
             // answer falls through to the next one, as `CASE WHEN` does.
-            let tests: Vec<String> = arms.iter().map(|(t, _)| test(t, over)).collect();
+            let tests: Vec<String> = arms.iter().map(|(t, _)| arm(t, over)).collect();
             // **An answer keeps the group it is asked in** (2026-12-08, found
             // by a review): `add [j] as when([k] > 1, total([k]), otherwise 0)
             // by [g]` handed every row the whole table's total, where each
@@ -1317,7 +1329,14 @@ fn inner(e: &Expr, over: Over) -> String {
         Expr::Lookup { subject, pairs, otherwise, .. } => {
             let tests: Vec<String> = pairs
                 .iter()
-                .map(|(from, _)| format!("({} == {})", go(subject), flat(from)))
+                .map(|(from, _)| {
+                    let asked = format!("({} == {})", go(subject), flat(from));
+                    if can_be_missing(subject) && nullable(subject, &asked) {
+                        known(asked)
+                    } else {
+                        asked
+                    }
+                })
                 .collect();
             let values: Vec<String> = pairs.iter().map(|(_, to)| flat(to)).collect();
             selected(
@@ -1519,6 +1538,53 @@ fn test(e: &Expr, over: Over) -> String {
         other if can_be_missing(other) => format!("{}.fillna(False).astype(bool)", inner(other, over)),
         other => inner(other, over),
     }
+}
+
+/// A condition as `np.select` takes one: plain booleans, with no hole in them.
+///
+/// **A comparison of pandas' nullable kinds answers `NA` over a hole**, which
+/// `.loc` reads as no and `np.select` refuses, "should be boolean ndarray". A
+/// truth kept by an earlier step is one of those kinds, so `when([large] is
+/// previous([large]), 0, otherwise 1)`, which numbers the runs of a column,
+/// would not run: its first row has nothing before it. So did a `when` asked
+/// of a number a grouped answer or a `round_below` had made. The hole is
+/// said to be a no there, which is what `CASE WHEN` makes of it, and nothing is
+/// added where no part can be of those kinds.
+fn arm(e: &Expr, over: Over) -> String {
+    let asked = test(e, over);
+    if !super::constant(e) && !super::reads_no_row(e) && leaves_a_hole(e, false, &asked) {
+        known(asked)
+    } else {
+        asked
+    }
+}
+
+/// An unknown answer said to be a no, as plain booleans.
+fn known(asked: String) -> String {
+    format!("{asked}.fillna(False).astype(bool)")
+}
+
+/// Whether `test` writes a comparison that can answer `NA`: every one but
+/// `is not`, which `differs` already closes with `.notna()`.
+fn leaves_a_hole(e: &Expr, negated: bool, asked: &str) -> bool {
+    match e {
+        Expr::Compare { op, left, right, .. } => {
+            let closed = if negated { Compare::Is } else { Compare::IsNot };
+            *op != closed && (nullable(left, asked) || nullable(right, asked))
+        }
+        Expr::Logic { left, right, .. } => {
+            leaves_a_hole(left, negated, asked) || leaves_a_hole(right, negated, asked)
+        }
+        Expr::Not { inner, .. } => leaves_a_hole(inner, !negated, asked),
+        Expr::Call { name, args, .. } if name == "between" => args.iter().any(|a| nullable(a, asked)),
+        _ => false,
+    }
+}
+
+/// Whether a value can be of a nullable kind: a truth, which every step here
+/// keeps as one, or anything where this code or an earlier step makes one.
+fn nullable(e: &Expr, asked: &str) -> bool {
+    !super::constant(e) && (super::holds_truth(e) || NULLABLE.get() || makes_nullable(asked))
 }
 
 /// A condition, as the rows where it is false: `test` of its opposite.

@@ -1450,3 +1450,16 @@ sales                                   region:text  product:text  revenue:numbe
                                         -product  -revenue  -cost  -ordered_on
     fewer rows — one per group
 ---
+sales then sort [ordered_on] then add [large] as ([revenue] >= 250) then add [changed] as when([large] is previous([large]), 0, otherwise 1) then add [streak] as running_total([changed]) then summarize [orders] as row_count(), [first_day] as first([ordered_on]), [last_day] as last([ordered_on]) by [streak, large]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
+├ add [large] as ([revenue] >= 250)     region  product  revenue  cost  ordered_on  +large:truth
+├ add [changed] as when([large] is previous([large]), 0, otherwise 1)
+│                                       region  product  revenue  cost  ordered_on  large  +changed:number
+├ add [streak] as running_total([changed])
+│                                       region  product  revenue  cost  ordered_on  large  changed  +streak:number
+└ summarize [orders] as row_count(), [first_day] as first([ordered_on]), [last_day] as last([ordered_on]) by [streak, large]
+                                        streak  large  +orders:number  +first_day:date  +last_day:date
+                                        -region  -product  -revenue  -cost  -ordered_on  -changed
+    one row per group
+---

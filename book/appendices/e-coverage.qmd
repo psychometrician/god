@@ -26,11 +26,20 @@ code you can read because you watched it being written.
 | Row-wise aggregates across many columns | [one value per column](../chapters/one-value-per-column.qmd) sweeps a calculation across columns one at a time; a row-wise `sum` of fifty columns is the host's |
 | Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average([x]), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
 | Joining every row to every row (a cross join) | no spelling; `add_combinations` crosses the values two columns already hold, and a cross join of two whole tables stays in the host |
+| Subtotals and a grand total as extra rows (`ROLLUP`, `CUBE`, `GROUPING SETS`, pandas' `margins=True`) | refused, for the reason below; after the `summarize`, `add [all_regions] as total([revenue])` puts the grand total beside every group; for a last row in a report, `add_rows` a second `summarize`, collected first |
 | Reading a file into a pipeline (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a pandas frame, or a polars one where pyarrow is installed, collected first (`.collect()`); for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
 
-One of these is a refusal with a law behind it rather than an absence, and the
-distinction matters. An arbitrary function in a cell will not arrive later,
-because the grammar's closed vocabulary refuses it on purpose.
+Some of these are refusals rather than absences, and the distinction matters,
+because a refusal will not arrive later. An arbitrary function in a cell is
+one: the grammar's closed vocabulary refuses it on purpose.
+
+Subtotals as extra rows are another. They put two kinds of row in one table.
+Most rows are about one group, and the extra row is about all of them. A
+`total` of that table counts every order twice, once in its group and once in
+the extra row. SQL marks the extra row by leaving its group missing, so it
+looks the same as a group whose name really is missing. The two exits in the
+table avoid both problems: the grand total is in a column of its own, or in a
+row whose name you wrote.
 
 Random sampling is the row to read carefully, because it is neither a refusal
 nor an ordinary absence. Randomly chosen rows are everyday work, and the seed
@@ -40,8 +49,8 @@ settled-answer law forbids. Refusing it outright is not obviously right
 either, so it is left as an open question. If it is ever taken, this page says
 so rather than quietly changing.
 
-The others are ordinary absences, candidates like any other word, waiting,
-like every proposed word, to show it is needed often enough to be added.
+An ordinary absence is a candidate like any other word. It waits, like every
+proposed word, to show that it is needed often enough to be added.
 
 ## What god does that they do not
 

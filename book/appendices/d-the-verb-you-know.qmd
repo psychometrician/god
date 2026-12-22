@@ -18,7 +18,6 @@ map to a word plus a place to put it rather than to a verb alone.
 | `%in%` | `in` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `is.na()` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
 | `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts`, `ends`, `contains`, which R writes with these same functions | [What a column holds](../chapters/what-a-column-holds.qmd) |
-
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `arrange()`, `desc()` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
@@ -40,9 +39,9 @@ map to a word plus a place to put it rather than to a verb alone.
 | `select(where(is.numeric))` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `across(starts_with())` | `where`, `name`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `if_any()`, `if_all()` | `any`, `every`, which R writes `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
-
 | `row_number()`, `min_rank()` | `row_number`, `rank` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cumsum()`, `lag()`, `lead()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `consecutive_id()`, `data.table::rleid()` | `when` with `previous`, then `running_total` | [How did it change over time?](../cookbook/over-time.qmd#streaks) |
 | `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `n()`, `n_distinct()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `sd()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
@@ -78,7 +77,6 @@ packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole 
 | `isna()` | `is missing`, which Python writes `.is_missing()` | [Missing values](../chapters/missing-values.qmd) |
 | `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
@@ -98,6 +96,7 @@ packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole 
 | `fillna()`, `dropna()` | `fill_missing`, `drop_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `ffill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `cumsum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `(x != x.shift()).cumsum()` | `when` with `previous`, then `running_total` | [How did it change over time?](../cookbook/over-time.qmd#streaks) |
 | `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `size()`, `nunique()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
@@ -128,11 +127,11 @@ runs, so there is nothing for the method to read.
 | `IN (1, 2)` | `in` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `IS NULL` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
 | `LIKE 'W%'` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-
 | `SELECT a, b` | `pick` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | computed column in `SELECT` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `ORDER BY ... DESC`, `LIMIT` | `sort ... descending`, `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `GROUP BY` with aggregates | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `GROUP BY ROLLUP`, `CUBE`, `GROUPING SETS` | none: a grand total goes in a column with `add`, or in a row of its own with `add_rows` | [What this grammar does not do](e-coverage.qmd) |
 | `SELECT DISTINCT` | `pick` then `drop_duplicates` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `JOIN ... ON` | `join ... by` | [Another table](../chapters/another-table.qmd) |
 | `EXISTS`, `IN (SELECT ...)` | `matching` | [Has a partner](../chapters/has-a-partner.qmd) |

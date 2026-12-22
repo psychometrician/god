@@ -189,6 +189,41 @@ fn a_comparison_kept_as_a_value_can_be_missing() {
     assert!(!literal.contains("astype"), "a condition that only keeps rows needs none of it: {literal}");
 }
 
+/// **`np.select` is handed no hole.** pandas' nullable kinds answer `NA` where
+/// a part is missing, and `np.select` refuses a condition holding one, so a
+/// `when` that compared a truth kept by an earlier step, or a number
+/// `round_below` had made, would not run. Its hole is said to be a no, which
+/// is what the query makes of it; a comparison of plain columns is printed as
+/// it always was.
+#[test]
+fn a_choice_is_never_asked_with_a_hole() {
+    let closed = ".fillna(False).astype(bool)";
+    let guarded = [
+        "sales then add [big] as [revenue] > 200 then sort [revenue] then add [k] as when([big] is previous([big]), 0, otherwise 1)",
+        "sales then add [big] as [revenue] > 200 then add [k] as when([big] is yes and [cost] > 5, 1, otherwise 0)",
+        "sales then add [big] as [revenue] > 200 then add [k] as look_up([big], yes, 1, otherwise 0)",
+        "sales then add [k] as when(round_below([cost] / 10) > 5, 1, otherwise 0)",
+        "sales then add [n] as round_below([cost] / 10) then add [k] as when(not between([n], 6, 9), 1, otherwise 0)",
+        "sales then summarize [r] as total([revenue] - [cost]) by [region] then add [k] as when([r] > 100, 1, otherwise 0)",
+    ];
+    for sentence in guarded {
+        let text = printed(sentence, "pandas");
+        let choice = text.split("np.select(").nth(1).unwrap_or_else(|| panic!("no choice in {text}"));
+        assert!(choice.contains(closed), "{sentence}\n{text}");
+    }
+    let plain = [
+        "sales then add [k] as when([revenue] > 200, 1, otherwise 0)",
+        "sales then add [k] as when([region] is \"West\" or between([cost], 1, 9), 1, otherwise 0)",
+        "sales then add [k] as look_up([region], \"West\", 1, otherwise 0)",
+        "sales then add [big] as [revenue] > 200 then add [k] as when([big] is not yes, 1, otherwise 0)",
+        "sales then add [big] as [revenue] > 200 then add [k] as when(1 is 1, 1, otherwise 0)",
+    ];
+    for sentence in plain {
+        let text = printed(sentence, "pandas");
+        assert!(!text.contains(closed), "{sentence}\n{text}");
+    }
+}
+
 /// **An aggregate of nothing answers the way the query does.** A total of no
 /// values is missing, which `rows-that-are-not-there` shows and teaches;
 /// pandas, polars and R all total nothing to 0, and R's `min` and `max` of

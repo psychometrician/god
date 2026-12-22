@@ -10,7 +10,7 @@
 # publishes: the first person to see a wrongly numbered heading was a reader.
 # This is that grep, brought forward to where a preview can catch it.
 #
-# Five assertions over `book/_book/`:
+# The assertions over `book/_book/`:
 #   1. `index.html` exists and references `site_libs`, which is where Quarto
 #      writes the stylesheets and the search index. A site missing it returns
 #      200 on every page and looks broken.
@@ -27,6 +27,10 @@
 #   6. No virtualenv. `book/.venv` is inside the Quarto project, so Quarto
 #      copied it into `_book/` and the publish pushed 237 files of somebody
 #      else's Python to the public site.
+#   7. No table broken in two. A blank line inside a table ends it, and pandoc
+#      prints every row below as a line of text, bars and all. The source looks
+#      like one table with a gap in it. All three tables of the verb index
+#      were broken this way for sixteen days.
 #
 # **A skip is not a pass, and this says so in those words.** Where there is no
 # render, or where the render is older than the sources it came from, grading it
@@ -120,6 +124,15 @@ check_render <- function(book = "book") {
     bad <- c(bad, paste0(
       "an HTML entity is showing inside a code span, so the reader sees its\n  characters:\n    ",
       paste(head(entities, 5), collapse = "\n    ")))
+  }
+
+  # Pandoc reads a line that opens with a bar, and is not part of a table, as
+  # a line block. The book writes none on purpose, so one is a broken table.
+  broken <- hit('class="line-block"')
+  if (length(broken)) {
+    bad <- c(bad, paste0(
+      "a table is broken by a blank line, so its lower rows print as text:\n    ",
+      paste(head(broken, 5), collapse = "\n    ")))
   }
 
   # **Matched literally, not as a pattern, and that is the whole point.** What

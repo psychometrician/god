@@ -406,3 +406,5 @@ sales >> drop_missing(col.cost) >> widen(name = "c{cost}", value = total(col.rev
 sales >> drop_missing(col.cost) >> widen(name = "c{cost}", value = total(col.revenue), by = col.region)
 ---
 sales >> drop_missing(col.cost) >> widen(name = col.cost, value = total(col.revenue), by = col.region)
+---
+sales >> sort(col.ordered_on) >> add(large = col.revenue >= 250) >> add(changed = when(col.large == previous(col.large), 0, otherwise = 1)) >> add(streak = running_total(col.changed)) >> summarize(orders = row_count(), first_day = first(col.ordered_on), last_day = last(col.ordered_on), by = [col.streak, col.large])

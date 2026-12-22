@@ -6,6 +6,28 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A recipe for streaks, subtotals ruled out, and a printed choice that would not run
+
+- **The cookbook answers "How long did each streak last?"**: rows in a row
+  that hold the same value, numbered and collapsed to one row each. The part
+  page and the verb index point to it, from `consecutive_id()`,
+  `data.table::rleid()` and pandas' `(x != x.shift()).cumsum()`.
+- **Subtotals and a grand total as extra rows are refused**, as in `ROLLUP`,
+  `CUBE`, `GROUPING SETS` and pandas' `margins`, because the answer would hold
+  two kinds of row. What this grammar does not do gives the reason and the two
+  ways to say it instead: a column with `add`, or a named row with `add_rows`.
+  That page no longer calls every other gap an ordinary absence.
+- **Printed pandas of a `when` or a `look_up` runs where its test can be
+  missing.** A test that compared a truth made by an earlier step, or a number
+  `round_below` or a computed group's answer had made, stopped with "invalid
+  entry 0 in condlist: should be boolean ndarray" as soon as one was missing.
+  The hole is now read as no, as the query reads it. A test of plain columns is
+  printed as before.
+- The verb index's three tables were each cut short by a blank line, and their
+  lower rows printed as text. They are whole again, and `check_render.R` fails
+  on a table broken that way.
+- The parity corpus gains the streak sentence, in its three spellings.
+
 ### A review of the conversion refusal, the set advice and R's odd columns, and what it fixed
 
 - **R reads bit64's `integer64` exactly, both ways.** A table holding one is

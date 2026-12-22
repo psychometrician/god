@@ -290,6 +290,78 @@ between one region's orders: `by = region` on the `add` that holds
 `previous`, or `by = col.region` in Python. The days since a fixed start:
 `days_between(to_date("2025-11-03"), [d])`, which needs no sort at all.
 
+## How long did each streak last? {#streaks}
+
+A streak is a group of neighboring rows that hold the same value. Here the
+value is whether an order's revenue is 100 or more. `changed` marks each row
+whose value differs from the row above. A running total of those marks then
+gives every streak a number of its own.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date]
+    then add [large] as ([revenue] >= 100)
+    then add [changed] as when([large] is previous([large]), 0, otherwise 1)
+    then add [streak] as running_total([changed])
+    then summarize [orders] as row_count(), [first_day] as first([date]),
+         [last_day] as last([date]) by [streak, large]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date) |>
+  add(large = revenue >= 100) |>
+  add(changed = when(large == previous(large), 0, otherwise = 1)) |>
+  add(streak = running_total(changed)) |>
+  summarize(orders = row_count(), first_day = first(date),
+            last_day = last(date), by = c(streak, large))
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date)
+  >> add(large = col.revenue >= 100)
+  >> add(changed = when(col.large == previous(col.large), 0, otherwise = 1))
+  >> add(streak = running_total(col.changed))
+  >> summarize(orders = row_count(), first_day = first(col.date),
+               last_day = last(col.date), by = [col.streak, col.large]))
+```
+
+:::
+
+*`sales then sort [date] then add [large] as ([revenue] >= 100) then add [changed] as when([large] is previous([large]), 0, otherwise 1) then add [streak] as running_total([changed]) then summarize [orders] as row_count(), [first_day] as first([date]), [last_day] as last([date]) by [streak, large]`*
+
+`changed` is 1 on a row that starts a streak and 0 on every other row. The
+first row has nothing above it to match, so it starts a streak too. The
+running total goes up by one at each start, so all the rows of one streak
+hold the same number. `summarize` then collapses each streak into one row.
+`large` is in the `by` so that the answer says which kind of streak each one
+is. The longest is the first: six orders of 100 or more, from November to
+January. The longest streak of smaller orders is three, from July to
+September.
+
+**One verb away.** The longest streak first: `sort [orders] descending` at
+the end. Only the streaks of large orders: `keep where [large]` at the end.
+Streaks of the same product: leave out the step that makes `large`, and write
+`product` wherever the sentence says `large`. Streaks within each region:
+`by = region` on the `add` that makes `changed` and on the one that makes
+`streak`, or `by = col.region` in Python, and `region` in the `by` of the
+`summarize`. How far into its streak each order is: `[place] as row_number()`
+in an `add` with `by = streak`, in place of the `summarize`. In a column with
+missing values, each missing value starts a streak of its own, because god
+does not treat two missing values as equal. To count neighboring ones as one
+streak, use `fill_missing` first.
+
 ## What this section refuses
 
 The most common mistake on this page is `previous` with no `sort` before
