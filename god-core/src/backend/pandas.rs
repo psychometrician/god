@@ -67,9 +67,17 @@ const ONE_ROW: Over<'static> = Over { partition: &[], answers: Answers::OneRow }
 
 /// Whether a value is aggregates, written values and arithmetic alone, and
 /// in an `add` the row's own columns, which pandas reads as they are.
+///
+/// **A division by a group's answer asks more of it than arithmetic**
+/// (2026-12-21): whether it is 0, which one Python value has no method for.
 fn arithmetic_of_answers(e: &Expr, columns: bool) -> bool {
     match e {
         Expr::Call { name, .. } => crate::vocabulary::is_aggregate(name),
+        Expr::Arithmetic { op: Arith::Divide, right, .. }
+            if matches!(super::divisor(right), super::Divisor::Read) && right.aggregates() =>
+        {
+            false
+        }
         Expr::Arithmetic { left, right, .. } => {
             arithmetic_of_answers(left, columns) && arithmetic_of_answers(right, columns)
         }
@@ -1170,6 +1178,15 @@ fn receiver(e: &Expr, over: Over) -> String {
     }
 }
 
+/// A divisor, missing where it is 0.
+fn divided_by(e: &Expr, over: Over) -> String {
+    match super::divisor(e) {
+        super::Divisor::Safe => inner(e, over),
+        super::Divisor::Nought => "np.nan".to_string(),
+        super::Divisor::Read => format!("{}.replace(0, np.nan)", receiver(e, over)),
+    }
+}
+
 /// A value a method is about to be called on, `~` held in parentheses.
 ///
 /// **A method binds tighter than `~`** (2026-12-21), so `(not [ok]) is
@@ -1233,6 +1250,17 @@ fn inner(e: &Expr, over: Over) -> String {
         Expr::Truth { value, .. } => if *value { "True" } else { "False" }.to_string(),
         Expr::Missing { .. } => "None".to_string(),
 
+        Expr::Arithmetic { op: Arith::Divide, left, right, .. } => {
+            // A group's answer over a divisor held as a column can stay the
+            // one value it is, which is how a reader would write it.
+            let held = over.answers != Answers::AsValues && right.aggregates();
+            let above = if held && arithmetic_of_answers(left, false) {
+                inner(left, Over { answers: Answers::AsValues, ..over })
+            } else {
+                go(left)
+            };
+            format!("({above} / {})", divided_by(right, over))
+        }
         Expr::Arithmetic { op, left, right, .. } => {
             format!("({} {} {})", go(left), op, go(right))
         }
@@ -1902,7 +1930,7 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         "weekday" => format!("({}.dt.day_of_week + 1)", arg(0)),
         "running_total" => windowed("cumsum()"),
         // Python's `%` is floored, which is the convention the grammar names.
-        "remainder" => format!("({} % {})", arg(0), arg(1)),
+        "remainder" => format!("({} % {})", arg(0), divided_by(&args[1], over)),
         // The everyday arithmetic shelf (2026-11-14). A square root and a
         // logarithm of what has none are missing, kept out with `where`,
         // whose question is filled first so a nullable column's hole is no.
@@ -1913,12 +1941,14 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         // numpy refuses to raise a column of whole numbers to a negative
         // whole power, where the query's `power` answers a fraction.
         "power" => {
-            if let Some(n) = args[1].written_number().filter(|n| n.fract() == 0.0 && *n < 0.0) {
-                format!("({} ** {n:?})", arg(0))
+            let under = super::divides(&args[1]);
+            if let Some(n) = args[1].written_number().filter(|n| n.fract() == 0.0 && under) {
+                format!("({}.replace(0, np.nan) ** {n:?})", arg(0))
             } else if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
                 format!("({} ** {})", arg(0), arg(1))
             } else {
-                format!("({x}.where(({x} >= 0).fillna(False)) ** {n})", x = arg(0), n = arg(1))
+                let test = if under { ">" } else { ">=" };
+                format!("({x}.where(({x} {test} 0).fillna(False)) ** {n})", x = arg(0), n = arg(1))
             }
         }
         "log" => {

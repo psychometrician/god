@@ -933,6 +933,42 @@ fn a_remainder_is_one_value_beside_any_operator() {
     }
 }
 
+/// **A division by 0 has no answer, so it answers missing** (ruled 2026-12-21),
+/// however the sentence divides: `/`, a remainder, and a power below 0, which is
+/// one over what it raises. DuckDB answered infinity, and `NaN` for 0 over 0,
+/// and Spark stopped the whole query.
+#[test]
+fn a_division_by_nought_is_missing() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE nums (n BIGINT, z BIGINT, f DOUBLE);
+         INSERT INTO nums VALUES (6, 0, 0.0), (0, 0, -0.0);",
+    )
+    .expect("the fixture table");
+    // `[f]` holds 0 and the -0 a multiplication can make of it.
+    for asked in [
+        "[n] / [z]",
+        "[n] / [f]",
+        "[n] / ([z] * 2)",
+        "[n] / 0",
+        "5 / (2 - 2)",
+        "[n] / total([z])",
+        "remainder([n], [z])",
+        "remainder([n], 0)",
+        "power([z], -1)",
+        "power([f], -0.5)",
+        "round_below([n] / [z])",
+    ] {
+        let (_, rows) = run(&conn, "nums", &format!("nums then add [r] as {asked} then pick [r]"));
+        assert_eq!(rows, vec![vec!["missing"], vec!["missing"]], "{asked}");
+        let (_, asked_of) = run(&conn, "nums", &format!("nums then add [r] as {asked} is missing then pick [r]"));
+        assert_eq!(asked_of, vec![vec!["true"], vec!["true"]], "{asked}");
+    }
+    // And 0 divided is 0.
+    let (_, rows) = run(&conn, "nums", "nums then add [r] as [z] / 2 then pick [r]");
+    assert_eq!(rows, vec![vec!["0.0"], vec!["0.0"]]);
+}
+
 /// Integer division is why `remainder` is the only arithmetic word the grammar
 /// gained: once it exists there is a composition for the other one, and Law 5
 /// refuses a second way to say something already sayable.

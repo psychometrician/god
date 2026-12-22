@@ -1567,3 +1567,32 @@ sales                                   region:text  product:text  revenue:numbe
 └ pick [revenue, cost]                  revenue  cost
                                         -region  -product  -ordered_on
 ---
+sales then add [over] as [revenue] - 100 then add [each] as [cost] / [over], [left] as remainder([cost], [over]), [inverse] as power([over], -1) then pick [revenue, over, each, left, inverse]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [over] as ([revenue] - 100)       region  product  revenue  cost  ordered_on  +over:number
+├ add [each] as ([cost] / [over]), [left] as remainder([cost], [over]), [inverse] as power([over], 0 - 1)
+│                                       region  product  revenue  cost  ordered_on  over  +each:number  +left:number
+│                                       +inverse:number
+└ pick [revenue, over, each, left, inverse]
+                                        revenue  over  each  left  inverse
+                                        -region  -product  -cost  -ordered_on
+---
+sales then sort [ordered_on] then add [over] as [revenue] - 100 then add [growth] as ([over] - previous([over])) / previous([over]) by [region] then pick [region, ordered_on, over, growth]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
+├ add [over] as ([revenue] - 100)       region  product  revenue  cost  ordered_on  +over:number
+├ add [growth] as (([over] - previous([over])) / previous([over])) by [region]
+│                                       region  product  revenue  cost  ordered_on  over  +growth:number
+└ pick [region, ordered_on, over, growth]
+                                        region  ordered_on  over  growth
+                                        -product  -revenue  -cost
+---
+sales then add [paid] as when([region] is "West", 0, otherwise [cost]) then summarize [ratio] as total([revenue]) / total([paid]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [paid] as when([region] is "West", 0, otherwise [cost])
+│                                       region  product  revenue  cost  ordered_on  +paid:number
+└ summarize [ratio] as (total([revenue]) / total([paid])) by [region]
+                                        region  +ratio:number
+                                        -product  -revenue  -cost  -ordered_on  -paid
+    one row per group
+---

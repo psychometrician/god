@@ -1673,6 +1673,14 @@ check("%/% is the whole number below, as R's", moded$w, mods$n %/% 2)
 check("and a number before a column", c(moded$z, moded$v), c(10 %% mods$n, 10 %/% mods$n))
 check("%% and %/% are written as the grammar's words", god:::god_expr(quote(n %/% 2 + n %% 3)),
       "(round_below([n] / 2) + remainder([n], 3))")
+
+# A division by 0 is missing, however R spells it, where R's own is `Inf`.
+nought <- collect(data.frame(n = c(6, 0), z = c(0, 0)) |>
+                    add(d = n / z, r = n %% z, w = n %/% z, p = z^-1, s = n / total(z), h = n / 2))
+check("a division by 0 is missing in every spelling",
+      vapply(nought[c("d", "r", "w", "p", "s")], function(v) all(is.na(v) & !is.nan(v)), logical(1)),
+      c(d = TRUE, r = TRUE, w = TRUE, p = TRUE, s = TRUE))
+check("and a division of 0 is 0", nought$h, c(3, 0))
 check_error("as.POSIXct says what to_date drops", collect(words |> add(d = as.POSIXct(a))),
             "`to_date` keeps the day and drops the time of day")
 # A column given to `fill_missing` without its value (2026-12-05) was told the

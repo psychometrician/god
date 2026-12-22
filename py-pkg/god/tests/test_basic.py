@@ -976,6 +976,14 @@ check("and a number before a column", [moded["z"].tolist(), moded["v"].tolist()]
       [(10 % mods["n"]).tolist(), (10 // mods["n"]).tolist()])
 check("% and // are written as the grammar's words", str(god.col.n // 2 + god.col.n % 3),
       "(round_below([n] / 2) + remainder([n], 3))")
+
+# A division by 0 is missing, however Python spells it, where pandas' own is `inf`.
+nought = god.collect(pd.DataFrame({"n": [6, 0], "z": [0, 0]}) >> god.add(
+    d=god.col.n / god.col.z, r=god.col.n % god.col.z, w=god.col.n // god.col.z, p=god.col.z ** -1,
+    s=god.col.n / god.total(god.col.z), h=god.col.n / 2))
+check("a division by 0 is missing in every spelling",
+      [c for c in "drwps" if not nought[c].isna().all()], [])
+check("and a division of 0 is 0", nought["h"].tolist(), [3.0, 0.0])
 # 2026-12-05: an argument of a function was written inside the pair of
 # parentheses its operator added, `round_below(([revenue] / 7))`, two pairs
 # where the reader wrote one. R writes the same sentence.

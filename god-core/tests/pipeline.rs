@@ -1480,7 +1480,7 @@ fn round_twelve_printers_write_every_seat_and_examples_use_the_readers_words() {
     // pandas' grouped summarize of what named aggregation cannot hold is
     // worked out over each group's rows; it had aggregated the group column.
     let pandas = printed("sales then summarize [margin] as total([revenue] - [cost]), [per_row] as total([revenue]) / row_count() by [region]", "pandas");
-    assert!(pandas.contains(r#"apply(lambda d: pd.Series({"margin": (d["revenue"] - d["cost"]).sum(min_count=1), "per_row": (d["revenue"].sum(min_count=1) / len(d))}), include_groups=False)"#), "{pandas}");
+    assert!(pandas.contains(r#"apply(lambda d: pd.Series({"margin": (d["revenue"] - d["cost"]).sum(min_count=1), "per_row": ((d["revenue"].sum(min_count=1) / pd.Series([len(d)]).replace(0, np.nan))).iloc[0]}), include_groups=False)"#), "{pandas}");
     assert!(!pandas.contains(r#"("region", "#), "{pandas}");
     // One aggregate of one column keeps named aggregation.
     assert!(printed("sales then summarize [t] as total([revenue]) by [region]", "pandas").contains(r#"agg(t=("revenue", "#));
@@ -2240,8 +2240,8 @@ fn round_eighteen_printed_programs_run_where_the_query_answers() {
     let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("legal").text;
     let log = printed("sales then add [l] as log([revenue], 3), [m] as log([revenue], 1.5)", "pyspark");
     assert!(log.contains("F.log(3.0, F.col(\"revenue\"))") && log.contains("F.log(1.5, F.col(\"revenue\"))"), "{log}");
-    assert!(printed("sales then add [r] as power([revenue], -1)", "pandas").contains("(d[\"revenue\"] ** -1.0)"));
-    assert!(printed("sales then add [r] as power([revenue], -1)", "polars").contains("pl.col(\"revenue\").pow(-1.0)"));
+    assert!(printed("sales then add [r] as power([revenue], -1)", "pandas").contains("(d[\"revenue\"].replace(0, np.nan) ** -1.0)"));
+    assert!(printed("sales then add [r] as power([revenue], -1)", "polars").contains("pl.col(\"revenue\").replace(0, None).pow(-1.0)"));
     assert!(printed("sales then add [r] as power([revenue], 2)", "pandas").contains("(d[\"revenue\"] ** 2)"));
     let guard = printed(
         "sales then summarize [l] as log(total([revenue])), [s] as square_root(smallest([cost])), [p] as power(largest([cost]), 0.5) by [region, product]",

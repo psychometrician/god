@@ -370,7 +370,9 @@ pub const FUNCTIONS: &[Function] = &[
     Function { name: "absolute", kind: Kind::Scalar, arity: Arity::Exactly(1) },
     // A negative number has no square root and no logarithm, and nought none
     // either: each answers missing there, the same on every target, where the
-    // engines answered `NaN`, an error or minus infinity by turns.
+    // engines answered `NaN`, an error or minus infinity by turns. A division
+    // by nought is missing by the same rule, however it is written: `/`,
+    // `remainder`, and a power below nought.
     Function { name: "square_root", kind: Kind::Scalar, arity: Arity::Exactly(1) },
     // The exponent is written out. A negative number to a power that is not
     // whole has no answer among the numbers, and answers missing.

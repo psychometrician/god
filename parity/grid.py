@@ -110,6 +110,7 @@ OUTER = {
         "{} * 60", "2 * {}", "{} - 100", "100 - {}", "{} / 2", "[revenue] / {}", "{} + 1", "{} * 1000 + {}",
         "{} - {} * 2", "{} is {}", "[cost] > {}", "absolute({})", "round_below({})", "round_above({})",
         "round_to({}, 1)", "square_root({})", "power({}, 2)", "log({})", "remainder({}, 3)", "first_present({}, -1)",
+        "remainder([revenue], {})", "power({}, -1)", "power({}, -0.5)", "[revenue] / ({} - {})",
         "to_text({})", "between({}, 1, 3)", "days_after([d], {})", 'join_text([region], "-", to_text({}))',
     ],
     "t": [
@@ -150,7 +151,7 @@ PLACES = [
     "[revenue] is largest([revenue])", "[revenue] - first([revenue]) > 0", "last([x]) * 2 - [x]",
 ]
 COUNTED = [
-    "{} - 100", "100 - {}", "{} * 1000", "2 / {}", "round_to({}, 1)", "power({}, 2)", "{} - row_count()",
+    "{} - 100", "100 - {}", "{} * 1000", "2 / {}", "{} / ({} - {})", "remainder(7, {})", "round_to({}, 1)", "power({}, 2)", "{} - row_count()",
     "remainder({}, 3) * 2", "to_text({})", "{} > 2 and {} < 100", "not ({} > 2)",
 ]
 
@@ -165,13 +166,21 @@ KNOWN = [
         "a column named for an empty text: the query names it with two quote marks, and tidyr refuses it",
     ),
     ("dplyr", r"then widen name \[k\]", "another order", "tidyr sorts names by the reader's locale, the query by bytes"),
+    (
+        "polars",
+        r"remainder\(\[revenue\], (\(\[revenue\] / \[cost\]\)|round_to\(\[x\], 1\))\)",
+        "'0.000000') for",
+        "100 / 30 goes into 100, and 0.1 into 100, a whole number of times but for the last digit, and polars rounds to it",
+    ),
     ("pandas", r"split_text\(", "Can only use .str", "a piece of text in a group with no text at all"),
-    ("pandas", r"2 / unique_count", "division by zero", "a group's count of 0 is a number of Python's, which will not divide"),
-    ("pyspark|spark", r" / ", "DIVIDE_BY_ZERO", "Spark stops at a division by 0, where DuckDB answers infinity"),
 ]
 
 # A fraction written as text, agreeing to twelve digits and not to the last.
 DIGITS = "the last digits of a fraction as text"
+# 0 left over from a divisor below 0 is -0 in some engines and 0 in others. The
+# two are one number, so a remainder may part there. Rounding may not: the
+# grammar's own promises that a small negative rounds to 0.
+SIGN = "the sign of a 0 left over"
 BYS = ["", " by [region]", " by [region, product]", " by [ok]"]
 SORTED = "sort [ordered_on], [revenue] then "
 CELL = "drop_missing [product] then widen name [product], value {} by [region]"
@@ -365,12 +374,20 @@ def differs(wanted, got) -> tuple[str, str] | None:
         return None
     if digits(a) == digits(b):
         return DIGITS, ""
+    if unsigned(a) == unsigned(b):
+        return SIGN, "0 for -0, or -0 for 0"
     if a[1] != b[1] and sorted(a[1]) == sorted(b[1]):
         return "differs", "the columns in another order"
     if a[1] != b[1]:
         return "differs", f"columns {[c for c in b[1] if c not in a[1]][:3]} for {[c for c in a[1] if c not in b[1]][:3]}"
     row = next(((p, q) for p, q in zip(a[0], b[0]) if p != q), (a[0][-1:], b[0][-1:]))
     return "differs", f"{row[1][-2:]} for {row[0][-2:]}"
+
+
+def unsigned(rows_and_columns: tuple) -> tuple:
+    """The same answer with every -0 in it written 0."""
+    rows, columns = rows_and_columns
+    return sorted(tuple("0.000000" if v == "-0.000000" else v for v in row) for row in rows), columns
 
 
 def digits(rows_and_columns: tuple) -> tuple:
@@ -516,11 +533,11 @@ def main() -> int:
     used = set()
     groups: OrderedDict[tuple, list] = OrderedDict()
     lived_with: Counter = Counter()
-    parted: Counter = Counter()
+    parted: Counter = Counter()  # by printer and why
     for printer, n, holed, how, what in sorted(found, key=lambda f: (f[0], f[1])):
         body = asked[n][1]
-        if how == DIGITS:
-            parted[printer] += 1
+        if how == DIGITS or (how == SIGN and "remainder(" in body):
+            parted[printer, how] += 1
             continue
         known = next((k for k in KNOWN if re.match(k[0], printer) and re.search(k[1], body) and k[2] in what), None)
         if known:
@@ -535,12 +552,12 @@ def main() -> int:
     print(f"\n{len(asked)} sentences, {ran.pop('not a sentence', 0) // 2} of them refused by the grammar")
     for printer, n in ran.items():
         print(f"{printer}: {n} run, {sum(len(c) for k, c in groups.items() if k[0] == printer)} wrong")
-    for printer, n in parted.items():
-        print(f"known, {printer}, {n} times: {DIGITS}")
+    for (printer, why), n in parted.items():
+        print(f"known, {printer}, {n} times: {why}")
     for known, n in lived_with.items():
         print(f"known, {known[0]}, {n} times: {known[3]}")
     for known in KNOWN:
-        if known not in used and ("--spark" in sys.argv or known[0] != "pyspark|spark"):
+        if known not in used:
             print(f"no longer seen, take it off the list: {known[0]}, {known[3]}")
             groups.setdefault(("list", "stale", known[3]), [])
     if "--spark" not in sys.argv:

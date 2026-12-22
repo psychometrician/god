@@ -249,9 +249,10 @@ sales |>
 
 ## Where there is no answer
 
-A negative number has no square root, and neither zero nor a negative number
-has a logarithm. The grammar answers missing there, on every target. The
-table `steps` holds two numbers on each side of zero:
+A negative number has no square root, neither zero nor a negative number has a
+logarithm, and nothing can be divided by zero. The grammar answers missing in
+all three cases, on every target. The table `steps` holds zero itself and two
+numbers on each side of it:
 
 ::: {.panel-tabset}
 
@@ -262,7 +263,8 @@ run('
   steps
     then add [size] as absolute([n]),
          [root] as square_root([n]),
-         [base_ten] as log([n], 10)
+         [base_ten] as log([n], 10),
+         [split] as 12 / [n]
 ', steps = steps)
 ```
 
@@ -270,7 +272,8 @@ run('
 
 ```{r}
 steps |>
-  add(size = absolute(n), root = square_root(n), base_ten = log(n, 10))
+  add(size = absolute(n), root = square_root(n), base_ten = log(n, 10),
+      split = 12 / n)
 ```
 
 ### Python
@@ -278,18 +281,25 @@ steps |>
 ```{python}
 (steps
   >> add(size = absolute(col.n), root = square_root(col.n),
-         base_ten = log(col.n, 10)))
+         base_ten = log(col.n, 10), split = 12 / col.n))
 ```
 
 :::
 
-*`steps then add [root] as square_root([n]), [base_ten] as log([n], 10)`*
+*`steps then add [root] as square_root([n]), [base_ten] as log([n], 10), [split] as 12 / [n]`*
 
-Without this rule, the engines answer `NaN`, an error or minus infinity, and
-which one you get depends on where the sentence runs. A missing value is the
-same answer on all of them. pandas prints a missing decimal as `NaN`, which is
+Without this rule, the engines answer `NaN`, infinity or an error, and which
+one you get depends on where the sentence runs. A missing value is the same
+answer on all of them. pandas prints a missing decimal as `NaN`, which is
 pandas' own spelling of a missing value rather than a different answer.
 [Missing values](missing-values.qmd) shows how to drop or fill one.
+
+Dividing by zero is the case you are most likely to meet, because the divisor
+is often computed rather than typed. Growth since a month that sold nothing
+divides by zero, and so does a ratio to a total that comes to zero. On their
+own, R and pandas answer `Inf` and `inf` there, and one of those makes every
+average that includes it infinite too. `remainder([n], 0)` is missing for the
+same reason.
 
 ## The spellings you already know
 

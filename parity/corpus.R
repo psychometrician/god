@@ -425,3 +425,9 @@ sales |> sort(ordered_on) |> add(opening = revenue == first(revenue), by = regio
 sales |> add(label = when(revenue > 200, lower(product), otherwise = product)) |> summarize(top = largest(label), bottom = smallest(label), by = region)
 ---
 sales |> fill_missing(cost = revenue / 8) |> pick(revenue, cost)
+---
+sales |> add(over = revenue - 100) |> add(each = cost / over, left = remainder(cost, over), inverse = power(over, -1)) |> pick(revenue, over, each, left, inverse)
+---
+sales |> sort(ordered_on) |> add(over = revenue - 100) |> add(growth = (over - previous(over)) / previous(over), by = region) |> pick(region, ordered_on, over, growth)
+---
+sales |> add(paid = when(region == "West", 0, otherwise = cost)) |> summarize(ratio = total(revenue) / total(paid), by = region)

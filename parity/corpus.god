@@ -384,3 +384,9 @@ sales then sort [ordered_on] then add [opening] as [revenue] is first([revenue])
 sales then add [label] as when([revenue] > 200, lower([product]), otherwise [product]) then summarize [top] as largest([label]), [bottom] as smallest([label]) by [region]
 ---
 sales then fill_missing [cost] as [revenue] / 8 then pick [revenue, cost]
+---
+sales then add [over] as [revenue] - 100 then add [each] as [cost] / [over], [left] as remainder([cost], [over]), [inverse] as power([over], -1) then pick [revenue, over, each, left, inverse]
+---
+sales then sort [ordered_on] then add [over] as [revenue] - 100 then add [growth] as ([over] - previous([over])) / previous([over]) by [region] then pick [region, ordered_on, over, growth]
+---
+sales then add [paid] as when([region] is "West", 0, otherwise [cost]) then summarize [ratio] as total([revenue]) / total([paid]) by [region]

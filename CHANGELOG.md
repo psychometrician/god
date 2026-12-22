@@ -6,6 +6,23 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A division by zero is missing
+
+- **Dividing by 0 answers missing, on every engine**, as a logarithm of 0 does.
+  DuckDB had answered infinity, or `NaN` for 0 over 0, and Spark stopped the
+  whole query. `remainder(x, 0)` follows the same rule, and so does `power` of
+  0 to a negative exponent, which is one over 0.
+- The printed code says it in each library's own word: `nullif(x, 0)` in SQL and
+  PySpark, `na_if(x, 0)` in dplyr, and `.replace(0, None)` or
+  `.replace(0, np.nan)` in polars and pandas. A divisor written as a number that
+  is not 0 is left alone, so `[revenue] / 1000` prints as before.
+- "Where there is no answer", in the chapter on numbers, shows it, and the
+  book's `steps` table gains a 0 to show it with.
+- The parity corpus gains three sentences that divide by 0, both package suites
+  test it, and `parity/grid.py` puts every function under `/`, `remainder` and
+  a negative `power`. A 0 and a -0 left over by `remainder` are read there as
+  one number.
+
 ### Every function in every place it can stand, and what that found
 
 - **`remainder` beside `*`, `/` or another `remainder` answers rightly.** `2 *

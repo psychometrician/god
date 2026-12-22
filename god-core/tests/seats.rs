@@ -154,3 +154,35 @@ fn the_ends_of_a_text_are_by_bytes_in_dplyr() {
     holds("summarize [k] as smallest([product]) by [region]", "dplyr", "first(sort(product, method = \"radix\"))");
     holds("summarize [k] as largest([revenue]) by [region]", "dplyr", "max(revenue, na.rm = TRUE)");
 }
+
+/// **A divisor that is 0 is made missing first, in each library's own word**
+/// (ruled 2026-12-21), and one that cannot be is left as it was written.
+#[test]
+fn a_divisor_of_nought_is_missing_in_every_writer() {
+    let own = [
+        ("sql", "nullif(\"cost\", 0)"),
+        ("spark", "nullif(`cost`, 0)"),
+        ("pandas", "d[\"cost\"].replace(0, np.nan)"),
+        ("polars", "pl.col(\"cost\").replace(0, None)"),
+        ("pyspark", "F.nullif(F.col(\"cost\"), F.lit(0))"),
+        ("dplyr", "na_if(cost, 0)"),
+    ];
+    for (backend, wanted) in own {
+        for asked in ["[revenue] / [cost]", "remainder([revenue], [cost])", "power([cost], -1)"] {
+            holds(&format!("add [k] as {asked}"), backend, wanted);
+        }
+        for safe in ["[revenue] / 1000", "[revenue] / -2.5", "remainder([revenue], 7)", "power([cost], 2)", "[revenue] / rank([cost])"] {
+            let word = wanted.split('(').next().expect("a word before the parenthesis");
+            let word = if wanted.contains(".replace(") { ".replace(" } else { word };
+            lacks(&format!("add [k] as {safe}"), backend, word);
+        }
+    }
+    // One group's answer is a bare number to pandas, so the divisor is held as
+    // a column to be asked, and what it divides stays the number it is.
+    holds(
+        "summarize [k] as total([revenue]) / total([cost])",
+        "pandas",
+        "d[\"revenue\"].sum(min_count=1) / pd.Series([d[\"cost\"].sum(min_count=1)], dtype=\"Float64\").replace(0, np.nan)",
+    );
+    holds("summarize [k] as total([revenue]) / 1000", "pandas", "[(d[\"revenue\"].sum(min_count=1) / 1000)]");
+}

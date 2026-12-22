@@ -1073,6 +1073,15 @@ fn as_value_column(e: &Expr, over: Over) -> String {
     }
 }
 
+/// A divisor, missing where it is 0. Spark stops at one that is.
+fn divided_by(e: &Expr, over: Over) -> String {
+    match super::divisor(e) {
+        super::Divisor::Safe => expr_over(e, over),
+        super::Divisor::Nought => "F.lit(None)".to_string(),
+        super::Divisor::Read => format!("F.nullif({}, F.lit(0))", as_value_column(e, over)),
+    }
+}
+
 /// A column a method is about to be called on, `~` held in parentheses: a
 /// method binds tighter, so `(not [ok]) is missing` was printed
 /// `~F.col("ok").isNull()`, which asks whether the truth is *there*.
@@ -1105,6 +1114,10 @@ fn expr_over(e: &Expr, over: Over) -> String {
         Expr::Truth { value, .. } => if *value { "True" } else { "False" }.to_string(),
         Expr::Missing { .. } => "None".to_string(),
 
+        Expr::Arithmetic { op: Arith::Divide, left, right, .. } => match super::divisor(right) {
+            super::Divisor::Nought if super::constant(left) => "None".to_string(),
+            _ => format!("({} / {})", go(left), divided_by(right, over.clone())),
+        },
         Expr::Arithmetic { op, left, right, .. } => {
             format!("({} {} {})", go(left), op, go(right))
         }
@@ -1420,17 +1433,22 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         // to divide by a negative number). The wrap takes the divisor's sign
         // either way. The first argument is always a column here, a number
         // being `F.lit`, so the operators are Spark's.
-        "remainder" => format!("(((({a}) % ({b})) + ({b})) % ({b}))", a = arg(0), b = arg(1)),
+        "remainder" => {
+            format!("(((({a}) % ({b})) + ({b})) % ({b}))", a = arg(0), b = divided_by(&args[1], over.clone()))
+        }
         // The everyday arithmetic shelf (2026-11-14). `round_to` is the
         // shared arithmetic, since `F.round` rounds the decimal Spark prints.
         "round_to" => super::round_to(&arg(0), &args[1], "F.signum", "F.floor", "F.abs"),
         "absolute" => format!("F.abs({})", arg(0)),
         "square_root" => format!("F.when({x} >= 0, F.sqrt({x}))", x = arg(0)),
         "power" => {
+            let under = super::divides(&args[1]);
             if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
-                format!("F.pow({}, {})", arg(0), expr_over(&args[1], over.clone()))
+                let of = if under { format!("F.nullif({}, F.lit(0))", arg(0)) } else { arg(0) };
+                format!("F.pow({of}, {})", expr_over(&args[1], over.clone()))
             } else {
-                format!("F.when({x} >= 0, F.pow({x}, {n}))", x = arg(0), n = expr_over(&args[1], over.clone()))
+                let test = if under { ">" } else { ">=" };
+                format!("F.when({x} {test} 0, F.pow({x}, {n}))", x = arg(0), n = expr_over(&args[1], over.clone()))
             }
         }
         "log" => {

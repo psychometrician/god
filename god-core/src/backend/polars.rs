@@ -778,6 +778,15 @@ fn receiver(e: &Expr) -> String {
     }
 }
 
+/// A divisor, missing where it is 0, and nothing where it is 0 as written.
+fn divided_by(e: &Expr) -> Option<String> {
+    match super::divisor(e) {
+        super::Divisor::Safe => Some(expr(e)),
+        super::Divisor::Nought => None,
+        super::Divisor::Read => Some(format!("{}.replace(0, None)", receiver(e))),
+    }
+}
+
 /// A value a method is about to be called on, `~` held in parentheses: a
 /// method binds tighter, so `(not [ok]) is missing` was printed
 /// `~pl.col("ok").is_null()`, which asks whether the truth is *there*.
@@ -820,6 +829,11 @@ fn expr(e: &Expr) -> String {
         Expr::Truth { value, .. } => if *value { "True" } else { "False" }.to_string(),
         Expr::Missing { .. } => "None".to_string(),
 
+        Expr::Arithmetic { op: Arith::Divide, left, right, .. } => match divided_by(right) {
+            Some(by) => format!("({} / {by})", expr(left)),
+            None if super::constant(left) => "None".to_string(),
+            None => format!("({} / pl.lit(None))", expr(left)),
+        },
         Expr::Arithmetic { op, left, right, .. } => {
             format!("({} {} {})", expr(left), op, expr(right))
         }
@@ -1102,7 +1116,9 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // one row back is a positive shift, one row forward is a negative one.
         // Measured rather than assumed: polars answers 1 for -7 % 2, the same
         // as R and Python, so no correction is needed here.
-        "remainder" => format!("({} % {})", arg(0), arg(1)),
+        "remainder" => {
+            format!("({} % {})", arg(0), divided_by(&args[1]).unwrap_or_else(|| "pl.lit(None)".to_string()))
+        }
         // The everyday arithmetic shelf (2026-11-14), `round_to` as the
         // same arithmetic every target writes, in polars' methods.
         "round_to" => {
@@ -1121,12 +1137,14 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // polars refuses to raise a column of whole numbers to a negative
         // whole power, where the query's `power` answers a fraction.
         "power" => {
-            if let Some(n) = args[1].written_number().filter(|n| n.fract() == 0.0 && *n < 0.0) {
-                format!("{}.pow({n:?})", arg(0))
+            let under = super::divides(&args[1]);
+            if let Some(n) = args[1].written_number().filter(|n| n.fract() == 0.0 && under) {
+                format!("{}.replace(0, None).pow({n:?})", arg(0))
             } else if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
                 format!("{}.pow({})", arg(0), expr(&args[1]))
             } else {
-                format!("pl.when({x} >= 0).then({x}.pow({n}))", x = arg(0), n = expr(&args[1]))
+                let test = if under { ">" } else { ">=" };
+                format!("pl.when({x} {test} 0).then({x}.pow({n}))", x = arg(0), n = expr(&args[1]))
             }
         }
         "log" => {

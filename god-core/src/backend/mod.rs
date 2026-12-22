@@ -482,6 +482,56 @@ pub(crate) fn in_as_is(left: &Expr, set: &[Expr], span: crate::plan::Span) -> Ex
         .unwrap_or(Expr::Truth { value: false, span })
 }
 
+/// What is known of a divisor before a row is read.
+///
+/// **A division by 0 has no answer, so it answers missing** (ruled 2026-12-21),
+/// as a logarithm of 0 does. DuckDB answered infinity, or `NaN` for 0 over 0,
+/// Spark stopped the whole query, and the libraries parted the same ways, so a
+/// growth rate was `inf` on one engine and nothing at all on the other as soon
+/// as one earlier value was 0. Every writer turns a 0 in the divisor into a
+/// missing value first, the way each says it, and leaves alone a divisor that
+/// is never 0, so `[revenue] / 1000` is written as anybody would write it.
+pub(crate) enum Divisor {
+    /// A number written out that is not 0, or a row's place, which starts at 1.
+    Safe,
+    /// 0, written out.
+    Nought,
+    /// Read from the rows.
+    Read,
+}
+
+pub(crate) fn divisor(e: &Expr) -> Divisor {
+    match worked_out(e) {
+        Some(n) if n == 0.0 => Divisor::Nought,
+        Some(_) => Divisor::Safe,
+        None if matches!(e, Expr::Window { .. }) => Divisor::Safe,
+        None => Divisor::Read,
+    }
+}
+
+/// The number that arithmetic over written numbers comes to.
+fn worked_out(e: &Expr) -> Option<f64> {
+    use crate::plan::Arith;
+    match e {
+        Expr::Arithmetic { op, left, right, .. } => {
+            let (a, b) = (worked_out(left)?, worked_out(right)?);
+            Some(match op {
+                Arith::Add => a + b,
+                Arith::Subtract => a - b,
+                Arith::Multiply => a * b,
+                Arith::Divide => a / b,
+            })
+        }
+        _ => e.written_number(),
+    }
+}
+
+/// Whether a written power is below 0, which divides by what it is raised of:
+/// `power([x], -1)` is one over `[x]`.
+pub(crate) fn divides(power: &Expr) -> bool {
+    power.written_number().is_some_and(|n| n < 0.0)
+}
+
 /// Whether a value reads nothing at all: a written value, or arithmetic,
 /// comparison and logic over written values alone.
 ///

@@ -432,3 +432,9 @@ sales >> sort(col.ordered_on) >> add(opening = col.revenue == first(col.revenue)
 sales >> add(label = when(col.revenue > 200, lower(col.product), otherwise = col.product)) >> summarize(top = largest(col.label), bottom = smallest(col.label), by = col.region)
 ---
 sales >> fill_missing(cost = col.revenue / 8) >> pick(col.revenue, col.cost)
+---
+sales >> add(over = col.revenue - 100) >> add(each = col.cost / col.over, left = remainder(col.cost, col.over), inverse = power(col.over, -1)) >> pick(col.revenue, col.over, col.each, col.left, col.inverse)
+---
+sales >> sort(col.ordered_on) >> add(over = col.revenue - 100) >> add(growth = (col.over - previous(col.over)) / previous(col.over), by = col.region) >> pick(col.region, col.ordered_on, col.over, col.growth)
+---
+sales >> add(paid = when(col.region == "West", 0, otherwise = col.cost)) >> summarize(ratio = total(col.revenue) / total(col.paid), by = col.region)

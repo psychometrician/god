@@ -368,6 +368,16 @@ const SPARK: Dialect = Dialect {
 
 pub struct Sql;
 
+/// A divisor, missing where it is 0. DuckDB answers infinity for one and Spark
+/// stops the query.
+fn divided_by(e: &Expr, written: String) -> String {
+    match super::divisor(e) {
+        super::Divisor::Safe => written,
+        super::Divisor::Nought => "NULL".to_string(),
+        super::Divisor::Read => format!("nullif({written}, 0)"),
+    }
+}
+
 impl Backend for Sql {
     fn name(&self) -> &'static str {
         "sql"
@@ -1594,12 +1604,11 @@ impl Dialect {
             Expr::Arithmetic {
                 op, left, right, ..
             } => {
-                format!(
-                    "({} {} {})",
-                    self.expr_over(left, over),
-                    op,
-                    self.expr_over(right, over)
-                )
+                let right = match op {
+                    Arith::Divide => divided_by(right, self.expr_over(right, over)),
+                    _ => self.expr_over(right, over),
+                };
+                format!("({} {} {})", self.expr_over(left, over), op, right)
             }
             Expr::Compare {
                 op, left, right, ..
@@ -2194,7 +2203,9 @@ impl Dialect {
             // `%` and `*` bind alike and read left to right, so the last `%`
             // took whatever stood before it: `2 * remainder([x], 7)` answered
             // 2 for 250 where it is 10, on both engines, and said nothing.
-            "remainder" => format!("(((({a}) % ({b})) + ({b})) % ({b}))", a = arg(0), b = arg(1)),
+            "remainder" => {
+                format!("(((({a}) % ({b})) + ({b})) % ({b}))", a = arg(0), b = divided_by(&args[1], arg(1)))
+            }
             // **Halves away from zero, as arithmetic, on both dialects**
             // (2026-11-14). DuckDB's own `round` does this, and Spark's rounds
             // the decimal it would print, so `round(1.005, 2)` is 1.0 on one
@@ -2205,10 +2216,14 @@ impl Dialect {
             "square_root" => format!("CASE WHEN {x} >= 0 THEN sqrt({x}) END", x = arg(0)),
             "power" => {
                 let whole = args[1].written_number().is_some_and(|n| n.fract() == 0.0);
-                if whole {
+                let under = super::divides(&args[1]);
+                if whole && under {
+                    format!("power(nullif({}, 0), {})", arg(0), arg(1))
+                } else if whole {
                     format!("power({}, {})", arg(0), arg(1))
                 } else {
-                    format!("CASE WHEN {x} >= 0 THEN power({x}, {n}) END", x = arg(0), n = arg(1))
+                    let test = if under { ">" } else { ">=" };
+                    format!("CASE WHEN {x} {test} 0 THEN power({x}, {n}) END", x = arg(0), n = arg(1))
                 }
             }
             // `ln`, `log10` and `log2` on both; DuckDB's own `log` is base 10

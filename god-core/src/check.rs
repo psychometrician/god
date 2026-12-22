@@ -6106,8 +6106,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 }
 
                 // Both sides divide, so both have to be numbers. Dividing by
-                // nought is the engine's answer to give rather than the
-                // checker's to predict, the same as `/` already is.
+                // nought answers missing, as `/` does, so there is nothing
+                // here to refuse.
                 "remainder" => {
                     for i in [0usize, 1] {
                         if !kinds[i].agrees_with(Type::Number) {

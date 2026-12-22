@@ -716,6 +716,9 @@ fn expr(e: &Expr) -> String {
         Expr::Truth { value, .. } => if *value { "TRUE" } else { "FALSE" }.to_string(),
         Expr::Missing { .. } => "NA".to_string(),
 
+        Expr::Arithmetic { op: Arith::Divide, left, right, .. } => {
+            format!("({} / {})", operand(left), divided_by(right))
+        }
         Expr::Arithmetic { op, left, right, .. } => {
             format!("({} {} {})", operand(left), op, operand(right))
         }
@@ -971,6 +974,15 @@ fn filtering_join(condition: &Expr) -> Option<(&Name, &[JoinKey], bool)> {
     }
 }
 
+/// A divisor, missing where it is 0: `na_if` is dplyr's own word for that.
+fn divided_by(e: &Expr) -> String {
+    match super::divisor(e) {
+        super::Divisor::Safe => operand(e),
+        super::Divisor::Nought => "NA_real_".to_string(),
+        super::Divisor::Read => format!("na_if({}, 0)", expr(e)),
+    }
+}
+
 /// `smallest` and `largest`, asked only where there is a value.
 ///
 /// **A truth's are `all` and `any`**, because R's `min` and `max` of one are
@@ -1125,7 +1137,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
         ),
         // R's `%%` is already floored, which is the convention the grammar
         // names, so this passes straight through.
-        "remainder" => format!("({} %% {})", arg(0), arg(1)),
+        "remainder" => format!("({} %% {})", arg(0), divided_by(&args[1])),
         // The everyday arithmetic shelf (2026-11-14). `round_to` is the
         // shared arithmetic, since R's `round` takes a half to the even
         // neighbour. A square root and a logarithm of what has none are
@@ -1140,10 +1152,13 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // the program stopped where god answers missing.
         "square_root" => format!("if_else({x} >= 0, sqrt(abs({x})), NA_real_)", x = operand(&args[0])),
         "power" => {
+            let under = super::divides(&args[1]);
             if args[1].written_number().is_some_and(|n| n.fract() == 0.0) {
-                format!("({})^({})", arg(0), arg(1))
+                let of = if under { format!("na_if({}, 0)", arg(0)) } else { format!("({})", arg(0)) };
+                format!("{of}^({})", arg(1))
             } else {
-                format!("if_else({x} >= 0, abs({x})^({n}), NA_real_)", x = operand(&args[0]), n = arg(1))
+                let test = if under { ">" } else { ">=" };
+                format!("if_else({x} {test} 0, abs({x})^({n}), NA_real_)", x = operand(&args[0]), n = arg(1))
             }
         }
         "log" => {
