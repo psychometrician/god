@@ -904,6 +904,35 @@ fn remainder_takes_the_divisors_sign_whatever_the_engine_would_do() {
     assert_eq!(rows, vec![vec!["1"], vec!["1"], vec!["0"], vec!["0"]]);
 }
 
+/// **A remainder is one value wherever it stands** (2026-12-21). The query
+/// wrote `((a) % (b) + (b)) % (b)` with nothing round it, and `*`, `/` and `%`
+/// bind alike and from the left, so `2 * remainder([n], 7)` took the remainder
+/// of the doubled sum: 2 for 250, where it is 10. Every printer had it right.
+#[test]
+fn a_remainder_is_one_value_beside_any_operator() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE nums (n BIGINT);
+         INSERT INTO nums VALUES (250);",
+    )
+    .expect("the fixture table");
+    // 250 is 5 more than 35 sevens.
+    for (asked, answer) in [
+        ("remainder([n], 7)", "5"),
+        ("2 * remainder([n], 7)", "10"),
+        ("remainder([n], 7) * 2", "10"),
+        ("[n] / remainder([n], 7)", "50.0"),
+        ("remainder([n], 7) / 2", "2.5"),
+        ("[n] - remainder([n], 7)", "245"),
+        ("100 + remainder([n], 7)", "105"),
+        ("remainder(2 * remainder([n], 7), 3)", "1"),
+        ("remainder([n], remainder([n], 7) - 1)", "2"),
+    ] {
+        let (_, rows) = run(&conn, "nums", &format!("nums then add [r] as {asked} then pick [r]"));
+        assert_eq!(rows, vec![vec![answer]], "{asked}");
+    }
+}
+
 /// Integer division is why `remainder` is the only arithmetic word the grammar
 /// gained: once it exists there is a composition for the other one, and Law 5
 /// refuses a second way to say something already sayable.

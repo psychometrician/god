@@ -2818,6 +2818,21 @@ else:
     failed += 1
     print("  FAIL  the vocabulary guard disagrees\n" + _guard.stdout.rstrip())
 
+# The grid puts every function in every seat and runs what each printer writes,
+# which takes a minute and is run by hand. That it knows every function takes no
+# time, and a new one left out of it would be tested in no seat but the one its
+# author thought of.
+_grid = subprocess.run(
+    [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "grid.py"), "--words"],
+    capture_output=True, text=True,
+)
+if _grid.returncode == 0:
+    passed += 1
+    print("  ok    every function is in the grid of seats")
+else:
+    failed += 1
+    print("  FAIL  a function is in no seat of the grid\n" + (_grid.stdout + _grid.stderr).rstrip()[-2000:])
+
 # The corpus on both engines, for the same reason and with one difference: this
 # one needs pyspark and a JVM, so where they are missing it says so rather than
 # failing. **A skip is not a pass**, and it prints as neither, because the whole

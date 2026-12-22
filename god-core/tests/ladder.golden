@@ -1472,3 +1472,98 @@ sales                                   region:text  product:text  revenue:numbe
                                         region  ordered_on  place  which
                                         -product  -revenue  -cost
 ---
+sales then add [twice] as 2 * remainder([revenue], 7), [short] as 100 - remainder([cost], 7), [whole] as [revenue] - remainder([revenue], 7) then pick [revenue, cost, twice, short, whole]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [twice] as (2 * remainder([revenue], 7)), [short] as (100 - remainder([cost], 7)), [whole] as ([revenue] - remainder([revenue], 7))
+│                                       region  product  revenue  cost  ordered_on  +twice:number  +short:number  +whole:number
+└ pick [revenue, cost, twice, short, whole]
+                                        revenue  cost  twice  short  whole
+                                        -region  -product  -ordered_on
+---
+sales then sort [ordered_on] then add [before] as previous([revenue] - [cost]), [so_far] as running_total([revenue] - [cost]) by [region] then pick [region, ordered_on, before, so_far]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
+├ add [before] as previous([revenue] - [cost]), [so_far] as running_total([revenue] - [cost]) by [region]
+│                                       region  product  revenue  cost  ordered_on  +before:number  +so_far:number
+└ pick [region, ordered_on, before, so_far]
+                                        region  ordered_on  before  so_far
+                                        -product  -revenue  -cost
+---
+sales then summarize [n] as row_count() by [region] then sort [region] then add [change] as [n] - previous([n]), [short] as [n] - 100
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ summarize [n] as row_count() by [region]
+│                                       region  +n:number
+│                                       -product  -revenue  -cost  -ordered_on
+│   one row per group
+├ sort [region]                         region  n
+└ add [change] as ([n] - previous([n])), [short] as ([n] - 100)
+                                        region  n  +change:number  +short:number
+---
+sales then add [behind] as rank([revenue]) - 5, [ahead] as 5 - rank([revenue] descending) then pick [region, revenue, behind, ahead] then sort [revenue]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [behind] as (rank([revenue]) - 5), [ahead] as (5 - rank([revenue] descending))
+│                                       region  product  revenue  cost  ordered_on  +behind:number  +ahead:number
+├ pick [region, revenue, behind, ahead]
+│                                       region  revenue  behind  ahead
+│                                       -product  -cost  -ordered_on
+└ sort [revenue]                        region  revenue  behind  ahead
+---
+sales then add [large] as [revenue] >= 250 then add [small] as not [large], [known] as (not [large]) is not missing, [both] as [large] and [cost] > 80 then pick [revenue, cost, small, known, both]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [large] as ([revenue] >= 250)     region  product  revenue  cost  ordered_on  +large:truth
+├ add [small] as (not [large]), [known] as ((not [large]) is not missing), [both] as ([large] and ([cost] > 80))
+│                                       region  product  revenue  cost  ordered_on  large  +small:truth  +known:truth
+│                                       +both:truth
+└ pick [revenue, cost, small, known, both]
+                                        revenue  cost  small  known  both
+                                        -region  -product  -ordered_on  -large
+---
+sales then add [spent] as when([revenue] > 200, [cost]) then add [left] as [revenue] - [spent] then pick [revenue, spent, left]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [spent] as when([revenue] > 200, [cost])
+│                                       region  product  revenue  cost  ordered_on  +spent:number
+├ add [left] as ([revenue] - [spent])   region  product  revenue  cost  ordered_on  spent  +left:number
+└ pick [revenue, spent, left]           revenue  spent  left
+                                        -region  -product  -cost  -ordered_on
+---
+sales then add [size] as look_up(not ([revenue] > 200), yes, "small", no, "large", otherwise "unknown") then pick [revenue, size]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [size] as look_up(not ([revenue] > 200), yes, "small", no, "large", otherwise "unknown")
+│                                       region  product  revenue  cost  ordered_on  +size:text
+└ pick [revenue, size]                  revenue  size
+                                        -region  -product  -cost  -ordered_on
+---
+sales then add [day] as to_date([ordered_on]) then drop_missing [day] then widen name [day], value total([revenue]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [day] as to_date([ordered_on])    region  product  revenue  cost  ordered_on  +day:date
+├ drop_missing [day]                    region  product  revenue  cost  ordered_on  day
+└ widen name [day], value total([revenue]) by [region]
+                                        region
+                                        -product  -revenue  -cost  -ordered_on  -day
+    fewer rows — one per group
+---
+sales then sort [ordered_on] then add [opening] as [revenue] is first([revenue]) by [region] then pick [region, ordered_on, revenue, opening]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on]                     region  product  revenue  cost  ordered_on
+├ add [opening] as ([revenue] is first([revenue])) by [region]
+│                                       region  product  revenue  cost  ordered_on  +opening:truth
+└ pick [region, ordered_on, revenue, opening]
+                                        region  ordered_on  revenue  opening
+                                        -product  -cost
+---
+sales then add [label] as when([revenue] > 200, lower([product]), otherwise [product]) then summarize [top] as largest([label]), [bottom] as smallest([label]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [label] as when([revenue] > 200, lower([product]), otherwise [product])
+│                                       region  product  revenue  cost  ordered_on  +label:text
+└ summarize [top] as largest([label]), [bottom] as smallest([label]) by [region]
+                                        region  +top:text  +bottom:text
+                                        -product  -revenue  -cost  -ordered_on  -label
+    one row per group
+---
+sales then fill_missing [cost] as [revenue] / 8 then pick [revenue, cost]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ fill_missing [cost] as ([revenue] / 8)
+│                                       region  product  revenue  cost  ordered_on
+└ pick [revenue, cost]                  revenue  cost
+                                        -region  -product  -ordered_on
+---

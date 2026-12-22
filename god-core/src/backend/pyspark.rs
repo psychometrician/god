@@ -1073,6 +1073,17 @@ fn as_value_column(e: &Expr, over: Over) -> String {
     }
 }
 
+/// A column a method is about to be called on, `~` held in parentheses: a
+/// method binds tighter, so `(not [ok]) is missing` was printed
+/// `~F.col("ok").isNull()`, which asks whether the truth is *there*.
+fn whole(written: String) -> String {
+    if written.starts_with('~') {
+        format!("({written})")
+    } else {
+        written
+    }
+}
+
 fn expr(e: &Expr) -> String {
     expr_over(e, Over::default())
 }
@@ -1134,7 +1145,7 @@ fn expr_over(e: &Expr, over: Over) -> String {
             }
         }
         Expr::IsMissing { inner, negated, .. } => {
-            let held = as_value_column(inner, over.clone());
+            let held = whole(as_value_column(inner, over.clone()));
             if *negated {
                 format!("{held}.isNotNull()")
             } else {
@@ -1331,7 +1342,7 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
     // `F.upper("x")` reads a column called `x`.
     let arg = |i: usize| {
         args.get(i)
-            .map(|a| if i == 0 { as_value_column(a, over.clone()) } else { expr_over(a, over.clone()) })
+            .map(|a| if i == 0 { whole(as_value_column(a, over.clone())) } else { expr_over(a, over.clone()) })
             .unwrap_or_default()
     };
     match fname {

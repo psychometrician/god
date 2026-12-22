@@ -266,8 +266,9 @@ for (code in sort(list.files(scratch, pattern = "^[0-9]+\\.R$", full.names = TRU
 """
 
 
-def dplyr_answers(printed: dict[int, str], fixture: Path, scratch: Path) -> dict:
-    """Every printed dplyr, evaluated by one R process, as frames or errors."""
+def dplyr_answers(printed: dict[int, str], fixture: Path, scratch: Path, reading: str = R_DRIVER) -> dict:
+    """Every printed dplyr, evaluated by one R process, as frames or errors.
+    `reading` is the R that reads the table and runs them."""
     import pandas as pd
 
     for old in scratch.glob("*"):
@@ -275,7 +276,7 @@ def dplyr_answers(printed: dict[int, str], fixture: Path, scratch: Path) -> dict
     for n, code in printed.items():
         (scratch / f"{n:04d}.R").write_text(code)
     driver = scratch.parent / "printed-dplyr.R"
-    driver.write_text(R_DRIVER)
+    driver.write_text(reading)
     done = subprocess.run(
         ["Rscript", str(driver), str(fixture), str(scratch)],
         capture_output=True, text=True,
@@ -378,6 +379,7 @@ def spark_session():
             SparkSession.builder.master("local[1]")
             .appName("god-printed")
             .config("spark.ui.enabled", "false")
+            .config("spark.ui.showConsoleProgress", "false")
             .config("spark.sql.shuffle.partitions", "1")
             # **Spark writes a warehouse directory wherever it is started**, so
             # without this a `spark-warehouse/` folder appears at the

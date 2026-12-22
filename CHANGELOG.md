@@ -6,6 +6,46 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Every function in every place it can stand, and what that found
+
+- **`remainder` beside `*`, `/` or another `remainder` answers rightly.** `2 *
+  remainder([n], 7)` came back 2 for 250, where it is 10, on DuckDB and on
+  Spark. The query left the remainder without parentheses. A remainder alone,
+  compared, added or subtracted was always right.
+- **Printed pandas keeps the `by` of a window over an expression.**
+  `previous([revenue] - [cost]) by [region]` read the last row of the region
+  before, and `following`, `latest` and `running_total` did the same. So did a
+  group's answer in the `otherwise` of a `look_up`, which was the whole table's.
+- **Printed polars and pandas no longer wrap round below nought.** polars counts
+  in 32 bits with no sign and holds a month in eight, so `row_count() - 100`
+  was over four billion and `month([d]) * 100` was a number unrelated to the
+  month. The printed code widens the number where arithmetic follows, and is
+  unchanged where none does. pandas' `rank` of a nullable column had the same
+  fault.
+- **`(not [ok]) is missing`, and `to_text` of a `not`, print what they say** in
+  pandas, polars and PySpark. The method was called before the `~`, so the
+  question asked was the opposite one. `not (not [ok])` prints as R's `!(!ok)`,
+  because `!!` means something else in R.
+- **A `when` or a `look_up` with nothing for some rows keeps its kind in printed
+  pandas.** Its numbers can be subtracted a step later, and its dates stay dates.
+- **A truth column with a hole can be joined by `and`, `or` and `not` in printed
+  pandas.**
+- **A column widened by a date is named `2026-01-02` in printed pandas**, where
+  it was `2026-01-02 00:00:00`.
+- `fill_missing` and `first_present` with a fraction run in printed pandas on a
+  nullable column of whole numbers, and so does a comparison with a group's
+  `first` or `last` where that value is missing.
+- `look_up` of a `not` runs in printed polars.
+- `largest` and `smallest` of a text, printed as dplyr, compare byte by byte as
+  the query does, whatever the reader's locale.
+- **`parity/grid.py` puts every function in every place it can stand**, over
+  nine thousand sentences, and holds each printed program to the query. The
+  Python suite fails where the engine has a function the grid does not.
+- The parity corpus gains eleven everyday sentences: a doubled remainder, a
+  window of a margin, a count less a number, a rank less a number, a `not` that
+  is stored, a choice with no `otherwise` used a step later, a column widened by
+  date, and others like them.
+
 ### Printed pandas numbers the rows of each group, and runs on nullable columns
 
 - **Printed pandas of `row_number()` with a `by` starts again in each group.**

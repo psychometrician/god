@@ -522,10 +522,11 @@ impl Backend for Pandas {
                         .iter()
                         .map(|v| {
                             let column = text(&v.name.text);
+                            let room = room_for(&v.value);
                             let body = if super::reads_no_row(&v.value) {
-                                format!("lambda d: d[{column}].fillna({})", value(&v.value))
+                                format!("lambda d: d[{column}]{room}.fillna({})", value(&v.value))
                             } else {
-                                format!("lambda d: d[{column}].where(d[{column}].notna(), {})", value(&v.value))
+                                format!("lambda d: d[{column}]{room}.where(d[{column}].notna(), {})", value(&v.value))
                             };
                             assignment(&v.name.text, &body)
                         })
@@ -1165,7 +1166,55 @@ fn receiver(e: &Expr, over: Over) -> String {
     if super::constant(e) {
         held(&inner(e, Over::default()), None, over.answers)
     } else {
-        inner(e, over)
+        whole(inner(e, over))
+    }
+}
+
+/// A value a method is about to be called on, `~` held in parentheses.
+///
+/// **A method binds tighter than `~`** (2026-12-21), so `(not [ok]) is
+/// missing` was printed `~d["ok"].isna()`, which asks whether the truth is
+/// *there*, and `largest(not [ok])` was `~d["ok"].max()`, the opposite end.
+fn whole(written: String) -> String {
+    if written.starts_with('~') {
+        format!("({written})")
+    } else {
+        written
+    }
+}
+
+/// A truth `&`, `|` or `~` is about to be asked of, able to hold a hole.
+///
+/// **A yes-or-no column with a hole is a column of Python's own `True` and
+/// `None`** (2026-12-21), as `read_csv` makes one, and those three operators
+/// do not know a hole there: `[ok] and [x] > 0` answered no where it is not
+/// known, and `not [ok]` would not run. pandas' nullable kind reasons about a
+/// hole as the query does. A comparison is that kind already, or holds none.
+fn reasoned(e: &Expr, over: Over) -> String {
+    let written = inner(e, over);
+    let stored = matches!(e, Expr::Column(_) | Expr::When { .. } | Expr::Lookup { .. })
+        || matches!(e, Expr::Call { name, .. } if name != "between");
+    if stored && can_be_missing(e) {
+        format!("{}.astype(\"boolean\")", whole(written))
+    } else {
+        written
+    }
+}
+
+/// What `np.select` is handed for `missing`, in the kind the other answers are.
+///
+/// **`None` beside numbers makes a column of Python's objects** (2026-12-21),
+/// which `np.floor`, `cumsum` and `abs` refuse, so a `when` with no
+/// `otherwise` could be printed and the next step's arithmetic on it would not
+/// run. Beside dates it was worse: the dates came back as the numbers they are
+/// stored as, 1767312000000000000 for the second of January.
+fn hole(answer: &Expr) -> &'static str {
+    if super::holds_number(answer) {
+        "np.nan"
+    } else if super::holds_date(answer) {
+        "np.datetime64(\"NaT\")"
+    } else {
+        "None"
     }
 }
 
@@ -1205,13 +1254,13 @@ fn inner(e: &Expr, over: Over) -> String {
                 Logic::And => "&",
                 Logic::Or => "|",
             };
-            format!("({} {symbol} {})", go(left), go(right))
+            format!("({} {symbol} {})", reasoned(left, over), reasoned(right, over))
         }
         // **`not` of a written truth is Python's `not`** (round 16): `~True`
         // is `-2`, Python's bitwise not of a whole number, so `not yes` was
         // `-2` on every row. A column's `~` is pandas' own `not`.
         Expr::Not { inner: i, .. } if super::constant(i) => format!("(not {})", go(i)),
-        Expr::Not { inner: i, .. } => format!("~{}", go(i)),
+        Expr::Not { inner: i, .. } => format!("~{}", reasoned(i, over)),
         // A member worked out from written values is asked one by one, as the
         // query's `IN` is (round 16): `isin` takes values, and the member was
         // a column of the rows inside its list.
@@ -1260,8 +1309,11 @@ fn inner(e: &Expr, over: Over) -> String {
             // rank. pandas defaults to averaging the tied places, which is not it.
             (Window::Rank, Some(k)) => {
                 let ascending = if k.descending { ", ascending=False" } else { "" };
+                // pandas ranks a nullable column in whole numbers with no
+                // sign, so `rank([revenue]) - 100` was 18446744073709551616.
+                let width = if super::reckoned() { ".astype(\"Float64\")" } else { "" };
                 format!(
-                    "{}.rank(method=\"min\"{ascending})",
+                    "{}.rank(method=\"min\"{ascending}){width}",
                     column(&k.column.text, over)
                 )
             }
@@ -1298,11 +1350,9 @@ fn inner(e: &Expr, over: Over) -> String {
             // by a review): `add [j] as when([k] > 1, total([k]), otherwise 0)
             // by [g]` handed every row the whole table's total, where each
             // arm's aggregate is its group's, as it is outside a `when`.
-            let values: Vec<String> = arms.iter().map(|(_, v)| go(v)).collect();
-            let default = otherwise
-                .as_ref()
-                .map(|f| go(f))
-                .unwrap_or_else(|| "None".to_string());
+            let answer = |v: &Expr| if matches!(v, Expr::Missing { .. }) { hole(e).to_string() } else { go(v) };
+            let values: Vec<String> = arms.iter().map(|(_, v)| answer(v)).collect();
+            let default = otherwise.as_ref().map(|f| answer(f)).unwrap_or_else(|| hole(e).to_string());
             // **A column, not an array** (round 15): `np.select` hands back
             // numpy's array, which `fillna` refused, and which has no
             // `.iloc`, `.isna` or `.sum(min_count=)`, so a `when` in a cell,
@@ -1346,9 +1396,13 @@ fn inner(e: &Expr, over: Over) -> String {
                     }
                 })
                 .collect();
-            let values: Vec<String> = pairs.iter().map(|(_, to)| flat(to)).collect();
+            // **The `otherwise` keeps the group it is asked in** (2026-12-21),
+            // as a `when`'s does: `otherwise largest([cost])` under a `by`
+            // handed every row the whole table's.
+            let answer = |v: &Expr| if matches!(v, Expr::Missing { .. }) { hole(e).to_string() } else { go(v) };
+            let values: Vec<String> = pairs.iter().map(|(_, to)| answer(to)).collect();
             selected(
-                format!("np.select([{}], [{}], default={})", tests.join(", "), values.join(", "), flat(otherwise)),
+                format!("np.select([{}], [{}], default={})", tests.join(", "), values.join(", "), answer(otherwise)),
                 over,
             )
         }
@@ -1434,6 +1488,20 @@ fn text_test_by_row(op: TextOp, left: &str, value: &str, over: Over) -> String {
     )
 }
 
+/// What a column being filled needs first, by what fills it.
+///
+/// **A column of whole numbers with a hole takes no fraction** (2026-12-21):
+/// `Int64`, which `god_table` hands back, stopped with "cannot safely cast".
+/// Whether a column or a sum holds a fraction is not known here, so any number
+/// but a whole one written out is given room for one.
+fn room_for(filler: &Expr) -> &'static str {
+    if super::holds_number(filler) && filler.written_whole().is_none() {
+        ".astype(\"Float64\")"
+    } else {
+        ""
+    }
+}
+
 /// Whether a value can be missing, which a written one cannot.
 fn can_be_missing(e: &Expr) -> bool {
     // **Worked out from written values alone it holds no hole either**, and
@@ -1470,7 +1538,7 @@ fn unknowable(test: String, parts: &[&Expr], over: Over) -> String {
     let holes: Vec<String> = parts
         .iter()
         .filter(|p| can_be_missing(p))
-        .map(|p| format!("{}.isna()", inner(p, over)))
+        .map(|p| format!("{}.isna()", whole(inner(p, over))))
         .collect();
     if holes.is_empty() {
         test
@@ -1484,7 +1552,7 @@ fn differs(left: &Expr, right: &Expr, over: Over) -> String {
     let mut parts = vec![compared(Compare::IsNot, &inner(left, over), &inner(right, over))];
     for side in [left, right] {
         if can_be_missing(side) {
-            parts.push(format!("{}.notna()", inner(side, over)));
+            parts.push(format!("{}.notna()", whole(inner(side, over))));
         }
     }
     format!("({})", parts.join(" & "))
@@ -1544,7 +1612,7 @@ fn test(e: &Expr, over: Over) -> String {
         // `WHERE` and `CASE WHEN` read a hole, and numpy is handed plain
         // booleans: `np.select` refused a column holding `NA` (round 13), and
         // `.loc` refuses one too.
-        other if can_be_missing(other) => format!("{}.fillna(False).astype(bool)", inner(other, over)),
+        other if can_be_missing(other) => format!("{}.fillna(False).astype(bool)", whole(inner(other, over))),
         other => inner(other, over),
     }
 }
@@ -1633,7 +1701,7 @@ fn refuted(e: &Expr, over: Over) -> String {
         }
         Expr::IsMissing { inner: i, negated, .. } => {
             let method = if *negated { "isna" } else { "notna" };
-            format!("{}.{method}()", inner(i, over))
+            format!("{}.{method}()", whole(inner(i, over)))
         }
         Expr::TextTest { op, left, value, .. } if !matches!(value.as_ref(), Expr::Text { .. }) => format!(
             "(~{}).fillna(False).astype(bool)",
@@ -1653,7 +1721,7 @@ fn refuted(e: &Expr, over: Over) -> String {
         // before it turns it, kept every row whose truth was missing:
         // `keep where not [b]` kept the two rows with no revenue, where the
         // query keeps neither.
-        other if can_be_missing(other) => format!("{}.eq(False).fillna(False).astype(bool)", inner(other, over)),
+        other if can_be_missing(other) => format!("{}.eq(False).fillna(False).astype(bool)", whole(inner(other, over))),
         other => format!("~{}", test(other, over)),
     }
 }
@@ -1663,7 +1731,7 @@ fn refuted(e: &Expr, over: Over) -> String {
 /// and has no `.notna()` to ask: `"Widget".notna()` would not run (round 16).
 fn known_not(found: String, subject: &Expr, over: Over) -> String {
     if can_be_missing(subject) {
-        format!("(~{found} & {}.notna())", inner(subject, over))
+        format!("(~{found} & {}.notna())", whole(inner(subject, over)))
     } else {
         format!("~{found}")
     }
@@ -1677,13 +1745,12 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         && over.partition.is_empty()
         && crate::vocabulary::is_aggregate(fname)
     {
-        // **One group's number says it is one** (2026-12-21). A nullable
-        // column answers `pd.NA` for a group with nothing to answer, and one
-        // `NA` in a list makes a column of objects, which numpy's `floor` and
-        // `log` refuse: "must be real number, not NAType". Two answers are
-        // never missing, and need nothing.
-        if over.answers == Answers::OneRow
-            && !matches!(fname, "row_count" | "unique_count")
+        // **A number held as a column says it is one** (2026-12-21). A
+        // nullable column answers `pd.NA` for a group, or a whole table, with
+        // nothing to answer, and one `NA` makes a column of objects, which
+        // numpy's `floor` and `log` refuse: "must be real number, not
+        // NAType". Two answers are never missing, and need nothing.
+        if !matches!(fname, "row_count" | "unique_count")
             && (matches!(fname, "total" | "average" | "median" | "standard_deviation")
                 || (fname != "join_rows" && args.first().is_some_and(super::holds_number)))
         {
@@ -1742,7 +1809,18 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         // Python truth is a number, so `not first([b])` answered -1 and -2.
         let truth = matches!(fname, "first" | "last" | "smallest" | "largest")
             && args.first().is_some_and(super::holds_truth);
-        let kind = if truth { ".astype(\"boolean\")" } else { "" };
+        // **And a row that is picked keeps its column's kind** (2026-12-21).
+        // The lambda hands back a column of objects, and a nullable column's
+        // `pd.NA` in one stopped `[revenue] is first([revenue])`: "boolean
+        // value of NA is ambiguous". `transform("first", skipna=False)` keeps
+        // it unasked, and pandas before 2.2.1 will not run that.
+        let kind = if truth {
+            ".astype(\"boolean\")".to_string()
+        } else if matches!(fname, "first" | "last") {
+            format!(".astype(d[{column}].dtype)")
+        } else {
+            String::new()
+        };
         return format!("d.{groups}[{column}].transform({how}){kind}");
     }
     // **A function of one value hands its grouping on to what it holds**, so
@@ -1762,6 +1840,14 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
     // method on it.
     let windowed = |method: &str| match args.first() {
         Some(Expr::Column(n)) => format!("{}.{method}", column(&n.text, over)),
+        // **A worked-out value keeps the group it is asked in** (2026-12-21):
+        // it is a column of no frame's, so the grouping is handed to it as the
+        // columns themselves. The grouping was dropped, and `previous([revenue]
+        // - [cost]) by [region]` read the row above whatever region it was in.
+        _ if !over.partition.is_empty() => {
+            let keys: Vec<String> = over.partition.iter().map(|n| format!("d[{}]", text(&n.text))).collect();
+            format!("{}.groupby([{}], dropna=False).{method}", arg(0), keys.join(", "))
+        }
         _ => format!("{}.{method}", arg(0)),
     };
     match fname {
@@ -1782,7 +1868,8 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         "row_count" => "len(d)".to_string(),
         "first_present" => {
             let rest: Vec<String> = args[1..].iter().map(|a| inner(a, plain)).collect();
-            format!("{}.fillna({})", arg(0), rest.join(").fillna("))
+            let room = args[1..].iter().map(room_for).find(|r| !r.is_empty()).unwrap_or("");
+            format!("{}{room}.fillna({})", arg(0), rest.join(").fillna("))
         }
         // **Plain `+`, which is what a pandas reader would write**, and it
         // propagates the missing value the way the grammar says: adding to a

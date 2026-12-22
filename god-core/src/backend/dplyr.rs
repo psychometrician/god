@@ -375,7 +375,7 @@ impl Backend for Dplyr {
                                 // columns do not name, so a truth's kind is
                                 // read from the column the cell holds.
                                 let body = match fname {
-                                    "smallest" | "largest" => extreme(fname, "x", super::holds_truth(&given[0])),
+                                    "smallest" | "largest" => extreme(fname, "x", given.first()),
                                     _ => call(fname, &with),
                                 };
                                 args.push(format!("values_from = {}", expr(&given[0])));
@@ -689,7 +689,11 @@ fn text(value: &str) -> String {
 /// so it needs none.
 fn operand(e: &Expr) -> String {
     let written = expr(e);
-    if written.starts_with("if (") {
+    // **`not` of a `not` is held apart too** (2026-12-21): `!!x` is not R's
+    // `!` twice inside a dplyr verb but rlang's own mark for a value from
+    // outside the table, so `keep where not (not [ok])` was "object 'ok' not
+    // found".
+    if written.starts_with("if (") || written.starts_with('!') {
         format!("({written})")
     } else {
         written
@@ -972,8 +976,17 @@ fn filtering_join(condition: &Expr) -> Option<(&Name, &[JoinKey], bool)> {
 /// **A truth's are `all` and `any`**, because R's `min` and `max` of one are
 /// the numbers 0 and 1: `smallest([b])` came back `1` and `0` where the query
 /// answers `true` and `false`.
-fn extreme(fname: &str, x: &str, truth: bool) -> String {
-    let f = match (fname, truth) {
+///
+/// **A text's are the ends of a sort by bytes** (2026-12-21), because R's
+/// `min` and `max` compare text by the reader's locale: `largest` of `none` and
+/// `Widget` is `none` in the query and in every other library, and was `Widget`
+/// here. `sort` drops the holes, and `first` or `last` of nothing is missing.
+fn extreme(fname: &str, x: &str, of: Option<&Expr>) -> String {
+    if of.is_some_and(super::holds_text) {
+        let end = if fname == "smallest" { "first" } else { "last" };
+        return format!("{end}(sort({x}, method = \"radix\"))");
+    }
+    let f = match (fname, of.is_some_and(super::holds_truth)) {
         ("smallest", false) => "min",
         ("smallest", true) => "all",
         (_, false) => "max",
@@ -1043,7 +1056,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "total" => format!("if (all(is.na({0}))) {0}[NA_integer_] else sum({0}, na.rm = TRUE)", arg(0)),
         "average" => format!("mean({}, na.rm = TRUE)", arg(0)),
         "median" => format!("median({}, na.rm = TRUE)", arg(0)),
-        "smallest" | "largest" => extreme(fname, &arg(0), args.first().is_some_and(super::holds_truth)),
+        "smallest" | "largest" => extreme(fname, &arg(0), args.first()),
         // R's own `sd` is the sample deviation, which is what the grammar's
         // word means — measured against all five engines rather than assumed.
         "standard_deviation" => format!("sd({}, na.rm = TRUE)", arg(0)),

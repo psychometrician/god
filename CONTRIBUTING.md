@@ -222,6 +222,11 @@ python3 parity/shuffled.py                # every sentence the book runs, and th
                                           # answer compared to the first. About a minute;
                                           # run it after changing a book example or the
                                           # book's tables
+python3 parity/grid.py                    # every function in every place it can stand,
+                                          # built rather than written, through every
+                                          # printer. About a minute, and ten more with
+                                          # `--spark`: run it after changing how a word
+                                          # is printed, or adding one
 
 Rscript book/check_grammar.R              # every pipeline and transcript the book shows, run
 Rscript book/check_prose.R                # the book's voice, the half a machine can hold
@@ -273,6 +278,15 @@ the holed tables, a `widen` with a missing name, is reported and not compared.
 `parity/printed.py` runs printed pandas once more on each, with every column of
 one of pandas' nullable kinds, because `god_table` and `collect` hand those back
 and `read_csv` does not.
+
+**And a corpus holds the sentences somebody thought of.** `row_number()` with a
+`by` was printed wrong for four months because no sentence had both.
+`parity/grid.py` builds its sentences instead: each function in an `add`, a
+`keep`, a `when`, a `look_up`, a `fill_missing` and a `widen`, with a `by` and
+without, inside every aggregate and round one, on either side of an operator,
+and in a column a later step reads. A new function goes in the tables at the top
+of that file, and the Python suite fails until it does. The differences it
+knows of are listed there, each with its reason.
 
 **Seven rows never test an order.** They sit in one of DuckDB's row groups and
 reach every aggregate in the order they were written, so a query leaning on an

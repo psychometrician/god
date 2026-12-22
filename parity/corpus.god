@@ -362,3 +362,25 @@ sales then drop_missing [cost] then widen name [cost], value total([revenue]) by
 sales then sort [ordered_on] then add [large] as ([revenue] >= 250) then add [changed] as when([large] is previous([large]), 0, otherwise 1) then add [streak] as running_total([changed]) then summarize [orders] as row_count(), [first_day] as first([ordered_on]), [last_day] as last([ordered_on]) by [streak, large]
 ---
 sales then sort [ordered_on] then add [place] as row_number(), [which] as when(row_number() is 1, "first", otherwise "later") by [region] then pick [region, ordered_on, place, which]
+---
+sales then add [twice] as 2 * remainder([revenue], 7), [short] as 100 - remainder([cost], 7), [whole] as [revenue] - remainder([revenue], 7) then pick [revenue, cost, twice, short, whole]
+---
+sales then sort [ordered_on] then add [before] as previous([revenue] - [cost]), [so_far] as running_total([revenue] - [cost]) by [region] then pick [region, ordered_on, before, so_far]
+---
+sales then summarize [n] as row_count() by [region] then sort [region] then add [change] as [n] - previous([n]), [short] as [n] - 100
+---
+sales then add [behind] as rank([revenue]) - 5, [ahead] as 5 - rank([revenue] descending) then pick [region, revenue, behind, ahead] then sort [revenue]
+---
+sales then add [large] as [revenue] >= 250 then add [small] as not [large], [known] as (not [large]) is not missing, [both] as [large] and [cost] > 80 then pick [revenue, cost, small, known, both]
+---
+sales then add [spent] as when([revenue] > 200, [cost]) then add [left] as [revenue] - [spent] then pick [revenue, spent, left]
+---
+sales then add [size] as look_up(not ([revenue] > 200), yes, "small", no, "large", otherwise "unknown") then pick [revenue, size]
+---
+sales then add [day] as to_date([ordered_on]) then drop_missing [day] then widen name [day], value total([revenue]) by [region]
+---
+sales then sort [ordered_on] then add [opening] as [revenue] is first([revenue]) by [region] then pick [region, ordered_on, revenue, opening]
+---
+sales then add [label] as when([revenue] > 200, lower([product]), otherwise [product]) then summarize [top] as largest([label]), [bottom] as smallest([label]) by [region]
+---
+sales then fill_missing [cost] as [revenue] / 8 then pick [revenue, cost]

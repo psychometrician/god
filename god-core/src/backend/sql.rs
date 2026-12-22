@@ -2189,7 +2189,12 @@ impl Dialect {
             // Both answer -1 for -7 % 2 and R, Python, pandas and polars all
             // answer 1. Spark has `pmod` and DuckDB does not, so the wrap is
             // used for both rather than keeping a dialect entry for one word.
-            "remainder" => format!("((({a}) % ({b})) + ({b})) % ({b})", a = arg(0), b = arg(1)),
+            //
+            // **And the whole of it is held in parentheses** (2026-12-21).
+            // `%` and `*` bind alike and read left to right, so the last `%`
+            // took whatever stood before it: `2 * remainder([x], 7)` answered
+            // 2 for 250 where it is 10, on both engines, and said nothing.
+            "remainder" => format!("(((({a}) % ({b})) + ({b})) % ({b}))", a = arg(0), b = arg(1)),
             // **Halves away from zero, as arithmetic, on both dialects**
             // (2026-11-14). DuckDB's own `round` does this, and Spark's rounds
             // the decimal it would print, so `round(1.005, 2)` is 1.0 on one

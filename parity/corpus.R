@@ -403,3 +403,25 @@ sales |> drop_missing(cost) |> widen(name = cost, value = total(revenue), by = r
 sales |> sort(ordered_on) |> add(large = revenue >= 250) |> add(changed = when(large == previous(large), 0, otherwise = 1)) |> add(streak = running_total(changed)) |> summarize(orders = row_count(), first_day = first(ordered_on), last_day = last(ordered_on), by = c(streak, large))
 ---
 sales |> sort(ordered_on) |> add(place = row_number(), which = when(row_number() == 1, "first", otherwise = "later"), by = region) |> pick(region, ordered_on, place, which)
+---
+sales |> add(twice = 2 * remainder(revenue, 7), short = 100 - remainder(cost, 7), whole = revenue - remainder(revenue, 7)) |> pick(revenue, cost, twice, short, whole)
+---
+sales |> sort(ordered_on) |> add(before = previous(revenue - cost), so_far = running_total(revenue - cost), by = region) |> pick(region, ordered_on, before, so_far)
+---
+sales |> summarize(n = row_count(), by = region) |> sort(region) |> add(change = n - previous(n), short = n - 100)
+---
+sales |> add(behind = rank(revenue) - 5, ahead = 5 - rank(descending(revenue))) |> pick(region, revenue, behind, ahead) |> sort(revenue)
+---
+sales |> add(large = revenue >= 250) |> add(small = !large, known = !is.na(!large), both = large & cost > 80) |> pick(revenue, cost, small, known, both)
+---
+sales |> add(spent = when(revenue > 200, cost)) |> add(left = revenue - spent) |> pick(revenue, spent, left)
+---
+sales |> add(size = look_up(!(revenue > 200), TRUE, "small", FALSE, "large", otherwise = "unknown")) |> pick(revenue, size)
+---
+sales |> add(day = to_date(ordered_on)) |> drop_missing(day) |> widen(name = day, value = total(revenue), by = region)
+---
+sales |> sort(ordered_on) |> add(opening = revenue == first(revenue), by = region) |> pick(region, ordered_on, revenue, opening)
+---
+sales |> add(label = when(revenue > 200, lower(product), otherwise = product)) |> summarize(top = largest(label), bottom = smallest(label), by = region)
+---
+sales |> fill_missing(cost = revenue / 8) |> pick(revenue, cost)

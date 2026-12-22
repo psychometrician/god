@@ -774,7 +774,33 @@ fn receiver(e: &Expr) -> String {
     if super::constant(e) {
         format!("pl.lit({})", expr(e))
     } else {
-        expr(e)
+        whole(expr(e))
+    }
+}
+
+/// A value a method is about to be called on, `~` held in parentheses: a
+/// method binds tighter, so `(not [ok]) is missing` was printed
+/// `~pl.col("ok").is_null()`, which asks whether the truth is *there*.
+fn whole(written: String) -> String {
+    if written.starts_with('~') {
+        format!("({written})")
+    } else {
+        written
+    }
+}
+
+/// A small whole number polars makes, widened where arithmetic will meet it.
+///
+/// **polars keeps a count in 32 bits with no sign, and a month, a day and an
+/// hour in 8** (2026-12-21), and arithmetic past the end wraps round and says
+/// nothing: `hour([at]) * 60` was -4 at five in the afternoon, and `[n] -
+/// previous([n])` over a falling `row_count()` was 4294967295. A pipeline that
+/// only counts, or only takes a month, is written as a polars reader writes it.
+fn counted(written: String) -> String {
+    if super::reckoned() {
+        format!("{written}.cast(pl.Int64)")
+    } else {
+        written
     }
 }
 
@@ -893,10 +919,10 @@ fn expr(e: &Expr) -> String {
         // average of the tied places, which is not it.
         Expr::Window { kind, key, .. } => match (kind, key) {
             (Window::Rank, Some(k)) if k.descending => {
-                format!("pl.col({}).rank(\"min\", descending=True)", text(&k.column.text))
+                counted(format!("pl.col({}).rank(\"min\", descending=True)", text(&k.column.text)))
             }
             (Window::Rank, Some(k)) => {
-                format!("pl.col({}).rank(\"min\")", text(&k.column.text))
+                counted(format!("pl.col({}).rank(\"min\")", text(&k.column.text)))
             }
             (Window::Rank, None) => "pl.first().rank(\"min\")".to_string(),
             // Counting from 1, the way every other place in this grammar does.
@@ -950,7 +976,7 @@ fn expr(e: &Expr) -> String {
                 .collect();
             format!(
                 "{}.replace_strict({{{}}}, default={})",
-                expr(subject),
+                receiver(subject),
                 entries.join(", "),
                 literal(otherwise)
             )
@@ -1042,8 +1068,8 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "last" => format!("{}.last()", arg(0)),
         // `n_unique` counts a missing value as one more, and a count of
         // distinct values skips it on every engine the sentence runs on.
-        "unique_count" => format!("{}.drop_nulls().n_unique()", arg(0)),
-        "row_count" => "pl.len()".to_string(),
+        "unique_count" => counted(format!("{}.drop_nulls().n_unique()", arg(0))),
+        "row_count" => counted("pl.len()".to_string()),
         // **`literal`, for the reason `join_text` below gives**: `pl.coalesce`
         // reads a bare piece of text in its list as a column name, so
         // `first_present([product], "none")` looked for a column called
@@ -1066,11 +1092,11 @@ fn call(fname: &str, args: &[Expr]) -> String {
             args.iter().map(literal).collect::<Vec<_>>().join(", ")
         ),
         "year" => format!("{}.dt.year()", arg(0)),
-        "month" => format!("{}.dt.month()", arg(0)),
-        "day" => format!("{}.dt.day()", arg(0)),
-        "hour" => format!("{}.dt.hour()", arg(0)),
+        "month" => counted(format!("{}.dt.month()", arg(0))),
+        "day" => counted(format!("{}.dt.day()", arg(0))),
+        "hour" => counted(format!("{}.dt.hour()", arg(0))),
         // Monday is 1 here already, which is the numbering the grammar names.
-        "weekday" => format!("{}.dt.weekday()", arg(0)),
+        "weekday" => counted(format!("{}.dt.weekday()", arg(0))),
         "running_total" => format!("{}.cum_sum()", arg(0)),
         // polars keeps the sign convention the grammar refused the words for:
         // one row back is a positive shift, one row forward is a negative one.
@@ -1172,7 +1198,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "to_date" if matches!(args.first(), Some(Expr::Missing { .. })) => format!("{}.cast(pl.Date)", arg(0)),
         "to_date" => format!("{}.str.to_datetime(time_unit=\"us\").dt.date()", arg(0)),
         "trim" => format!("{}.str.strip_chars()", arg(0)),
-        "characters" => format!("{}.str.len_chars()", arg(0)),
+        "characters" => counted(format!("{}.str.len_chars()", arg(0))),
         // `literal=True` for the same reason `contains` needs it: the value is
         // text rather than a pattern.
         //

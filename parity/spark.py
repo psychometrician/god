@@ -56,6 +56,9 @@ EXPECTED_REFUSALS: dict[str, str] = {
         "Spark has to be told which columns a widen makes",
     "sales then drop_missing [cost] then widen name [cost], value total([revenue]) by [region]":
         "Spark has to be told which columns a widen makes",
+    # And the one that holds a column named from a date to the query's text.
+    "sales then add [day] as to_date([ordered_on]) then drop_missing [day] then widen name [day], value total([revenue]) by [region]":
+        "Spark has to be told which columns a widen makes",
 }
 
 

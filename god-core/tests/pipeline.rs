@@ -2218,7 +2218,7 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     assert!(!printed("sales then add [x] as when([revenue] > 100, [revenue], otherwise 0)", "dplyr").contains("rep_len"));
     // pandas: a filler read from the rows goes through `where`, which pandas
     // 3.1 does not warn of; a written one keeps `fillna`.
-    assert!(printed("sales then fill_missing [cost] as round_below([revenue])", "pandas").contains(r#"d["cost"].where(d["cost"].notna(), np.floor(d["revenue"])"#));
+    assert!(printed("sales then fill_missing [cost] as round_below([revenue])", "pandas").contains(r#"d["cost"].astype("Float64").where(d["cost"].notna(), np.floor(d["revenue"])"#));
     assert!(printed("sales then fill_missing [cost] as 0", "pandas").contains(r#"d["cost"].fillna(0)"#));
     let grouped = printed("sales then sort [ordered_on] then summarize [a] as first([product]) starts first([region]) by [region]", "pandas");
     assert!(!grouped.contains("}, index=d.index).apply("), "{grouped}");

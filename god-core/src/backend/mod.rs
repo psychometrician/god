@@ -40,15 +40,57 @@ thread_local! {
     /// [`ENTERING`], for the same reason: one word's spelling depends on it,
     /// and the expression writers cannot see the plan.
     static OWN_ORDER: Cell<bool> = const { Cell::new(false) };
+
+    /// Whether the step being written or a later one does arithmetic.
+    static RECKONED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Say which step is being written, for the two questions an expression
-/// cannot answer from itself: what its columns hold, and whether a `sort`
-/// still orders its rows. `None` when the steps are done.
+/// Say which step is being written, for the three questions an expression
+/// cannot answer from itself: what its columns hold, whether a `sort` still
+/// orders its rows, and whether arithmetic is still to come. `None` when the
+/// steps are done.
 pub(crate) fn writing(plan: &Plan, entering: &[Schema], step: Option<usize>) {
     self::entering(step.and_then(|i| entering.get(i)));
     let own = step.is_some_and(|i| order_in_force(plan, entering, i).is_none());
     OWN_ORDER.with(|slot| slot.set(own));
+    RECKONED.set(step.is_some_and(|i| plan.steps[i..].iter().any(reckons)));
+}
+
+/// Whether the step being written or a later one does arithmetic, which is
+/// when the width of a whole number a library makes starts to matter.
+///
+/// **polars counts in 32 bits with no sign and pandas ranks a nullable column
+/// in 64 with none** (2026-12-21), and going below nought there wraps round and
+/// says nothing. The printer widens such a number where arithmetic is coming,
+/// and leaves a pipeline that only counts as a reader would write it.
+pub(crate) fn reckoned() -> bool {
+    RECKONED.get()
+}
+
+/// Whether a step does arithmetic that can leave the range of a small whole
+/// number. A division cannot: its answer is a fraction in both libraries.
+fn reckons(step: &crate::plan::Step) -> bool {
+    use crate::plan::{Arith, Step};
+    let mut found = false;
+    let mut look = |e: &Expr| {
+        e.walk(&mut |x| {
+            found |= match x {
+                Expr::Arithmetic { op, .. } => *op != Arith::Divide,
+                Expr::Rolling { .. } => true,
+                Expr::Call { name, .. } => matches!(name.as_str(), "power" | "round_to" | "remainder"),
+                _ => false,
+            }
+        })
+    };
+    match step {
+        Step::Keep { condition, .. } => look(condition),
+        Step::Add { values, .. } | Step::Summarize { values, .. } | Step::FillMissing { values, .. } => {
+            values.iter().for_each(|v| look(&v.value))
+        }
+        Step::Widen { value, .. } => look(value),
+        _ => {}
+    }
+    found
 }
 
 /// Whether `join_rows` in the step being written joins the values in their
@@ -338,22 +380,24 @@ pub(crate) fn joins_rows(value: &Expr) -> bool {
 /// writes them. `None` where a text column alone names the columns, which every
 /// printer pivots on as it stands.
 ///
-/// **A truth alone is worked out too where `truths` says so** (2026-12-06),
-/// into `true` and `false`: pandas pivoted on the column as it stood and named
-/// its columns Python's `True` and `False`. polars and Spark already name them
-/// as the query does, so they pivot on the column as before.
+/// **A truth or a date alone is worked out too where `named` says so**
+/// (2026-12-06, and dates 2026-12-21), into the text the query writes: pandas
+/// pivoted on the column as it stood, and named its columns Python's `True` and
+/// `False`, and `2026-01-02 00:00:00` for a day. polars and Spark already name
+/// them as the query does, so they pivot on the column as before.
 ///
 /// pandas, polars and PySpark each pivot on one column's values, so `widen name
 /// "wk{week}"` was pivoted on `week` and named its columns `1` and `2`: the `wk`
 /// was dropped, `giving [wk1, wk2]` then asked for columns nothing had made, and
 /// a week stored as a double named them `1.0`. Worked out into a column of its
 /// own first, the pivot is handed exactly the names the query makes.
-pub(crate) fn widen_name(pattern: &Pattern, truths: bool) -> Option<Expr> {
+pub(crate) fn widen_name(pattern: &Pattern, named: bool) -> Option<Expr> {
     let zero = Span::new(0, 0);
     let column = |c: &str| Expr::Column(Name { text: c.to_string(), span: zero });
     let parts = pattern.named_parts();
     let alone = parts.len() == 1 && pattern.literals.iter().all(|l| l.is_empty());
-    if alone && !holds_number(&column(parts[0])) && !(truths && holds_truth(&column(parts[0]))) {
+    let held = |c: &str| holds_truth(&column(c)) || holds_date(&column(c));
+    if alone && !holds_number(&column(parts[0])) && !(named && held(parts[0])) {
         return None;
     }
     let mut pieces = Vec::new();

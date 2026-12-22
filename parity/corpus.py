@@ -410,3 +410,25 @@ sales >> drop_missing(col.cost) >> widen(name = col.cost, value = total(col.reve
 sales >> sort(col.ordered_on) >> add(large = col.revenue >= 250) >> add(changed = when(col.large == previous(col.large), 0, otherwise = 1)) >> add(streak = running_total(col.changed)) >> summarize(orders = row_count(), first_day = first(col.ordered_on), last_day = last(col.ordered_on), by = [col.streak, col.large])
 ---
 sales >> sort(col.ordered_on) >> add(place = row_number(), which = when(row_number() == 1, "first", otherwise = "later"), by = col.region) >> pick(col.region, col.ordered_on, col.place, col.which)
+---
+sales >> add(twice = 2 * remainder(col.revenue, 7), short = 100 - remainder(col.cost, 7), whole = col.revenue - remainder(col.revenue, 7)) >> pick(col.revenue, col.cost, col.twice, col.short, col.whole)
+---
+sales >> sort(col.ordered_on) >> add(before = previous(col.revenue - col.cost), so_far = running_total(col.revenue - col.cost), by = col.region) >> pick(col.region, col.ordered_on, col.before, col.so_far)
+---
+sales >> summarize(n = row_count(), by = col.region) >> sort(col.region) >> add(change = col.n - previous(col.n), short = col.n - 100)
+---
+sales >> add(behind = rank(col.revenue) - 5, ahead = 5 - rank(descending(col.revenue))) >> pick(col.region, col.revenue, col.behind, col.ahead) >> sort(col.revenue)
+---
+sales >> add(large = col.revenue >= 250) >> add(small = ~col.large, known = ~(~col.large).is_missing(), both = col.large & (col.cost > 80)) >> pick(col.revenue, col.cost, col.small, col.known, col.both)
+---
+sales >> add(spent = when(col.revenue > 200, col.cost)) >> add(left = col.revenue - col.spent) >> pick(col.revenue, col.spent, col.left)
+---
+sales >> add(size = look_up(~(col.revenue > 200), True, "small", False, "large", otherwise = "unknown")) >> pick(col.revenue, col.size)
+---
+sales >> add(day = to_date(col.ordered_on)) >> drop_missing(col.day) >> widen(name = col.day, value = total(col.revenue), by = col.region)
+---
+sales >> sort(col.ordered_on) >> add(opening = col.revenue == first(col.revenue), by = col.region) >> pick(col.region, col.ordered_on, col.revenue, col.opening)
+---
+sales >> add(label = when(col.revenue > 200, lower(col.product), otherwise = col.product)) >> summarize(top = largest(col.label), bottom = smallest(col.label), by = col.region)
+---
+sales >> fill_missing(cost = col.revenue / 8) >> pick(col.revenue, col.cost)
