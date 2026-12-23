@@ -243,7 +243,7 @@ run('
 
 ```{r}
 sales |>
-  sort(descending(revenue), date) |>
+  sort(revenue, date, desc = revenue) |>
   keep(matching(stocked, by = product)) |>
   take(2)
 ```
@@ -252,7 +252,7 @@ sales |>
 
 ```{python}
 (sales
-  >> sort(descending(col.revenue), col.date)
+  >> sort(col.revenue, col.date, desc = col.revenue)
   >> keep(matching(stocked, by = col.product))
   >> take(2))
 ```

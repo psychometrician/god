@@ -84,7 +84,7 @@ result <- returns |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
   summarize(where(startsWith(name, "q"), average(value)), by = area) |>
-  add(place = rank(descending(q1))) |>
+  add(place = rank(q1, desc = TRUE)) |>
   sort(place)
 
 result
@@ -99,7 +99,7 @@ result = (returns
   >> pick(all_but(col.q1_alt))
   >> join(places, by = col.code)
   >> summarize(where(name.starts("q"), average(value)), by = col.area)
-  >> add(place = rank(descending(col.q1)))
+  >> add(place = rank(col.q1, desc = True))
   >> sort(col.place))
 
 result
@@ -128,7 +128,7 @@ returns |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
   summarize(where(startsWith(name, "q"), average(value)), by = area) |>
-  add(place = rank(descending(q1))) |>
+  add(place = rank(q1, desc = TRUE)) |>
   sort(place) |>
   show_as("sql")
 ```
@@ -149,7 +149,7 @@ returns |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
   summarize(where(startsWith(name, "q"), average(value)), by = aera) |>
-  add(place = rank(descending(q1))) |>
+  add(place = rank(q1, desc = TRUE)) |>
   sort(place) |>
   collect()
 ```
@@ -165,7 +165,7 @@ try:
       >> pick(all_but(col.q1_alt))
       >> join(places, by = col.code)
       >> summarize(where(name.starts("q"), average(value)), by = col.aera)
-      >> add(place = rank(descending(col.q1)))
+      >> add(place = rank(col.q1, desc = True))
       >> sort(col.place))
 except GodError as refusal:
     print(refusal)

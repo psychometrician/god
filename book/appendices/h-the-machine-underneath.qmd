@@ -31,7 +31,7 @@ sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
   summarize(margin = total(margin), by = product) |>
-  sort(descending(margin)) |>
+  sort(margin, desc = TRUE) |>
   take(10) |>
   show_as("sql")
 ```
@@ -43,7 +43,7 @@ show_as(sales
   >> keep(col.region == "West")
   >> add(margin = col.revenue - col.cost)
   >> summarize(margin = total(col.margin), by = col.product)
-  >> sort(descending(col.margin))
+  >> sort(col.margin, desc = True)
   >> take(10), "sql")
 ```
 

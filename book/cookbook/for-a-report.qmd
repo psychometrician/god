@@ -254,7 +254,7 @@ gapminder |>
     millions = round_to(total(population) / 1000000, 0),
     by = continent
   ) |>
-  sort(descending(life))
+  sort(life, desc = TRUE)
 ```
 
 ### Python
@@ -265,7 +265,7 @@ gapminder |>
   >> summarize(life = round_to(average(col.life), 1),
                millions = round_to(total(col.population) / 1000000, 0),
                by = col.continent)
-  >> sort(descending(col.life)))
+  >> sort(col.life, desc = True))
 ```
 
 :::
@@ -318,7 +318,7 @@ run('
 ```{r}
 gapminder |>
   keep(year == 2007) |>
-  sort(descending(life)) |>
+  sort(life, desc = TRUE) |>
   take(1, by = continent) |>
   pick(continent, country, life) |>
   rename(Continent = continent, Country = country, `Life expectancy` = life)
@@ -329,7 +329,7 @@ gapminder |>
 ```{python}
 (gapminder
   >> keep(col.year == 2007)
-  >> sort(descending(col.life))
+  >> sort(col.life, desc = True)
   >> take(1, by = col.continent)
   >> pick(col.continent, col.country, col.life)
   >> rename(Continent = col.continent, Country = col.country,

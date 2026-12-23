@@ -6,6 +6,22 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Largest first is `desc` in R and Python
+
+- **`sort(descending(revenue))` is now `sort(revenue, desc = TRUE)`**, and
+  `sort(col.revenue, desc = True)` in Python. `descending(revenue)` read as a
+  function that works something out, and it only said which way to go. It is also
+  what the sibling package gog writes: `order(revenue, desc = TRUE)`.
+- **In a sort by several columns, `desc` names the ones to turn round**:
+  `sort(product, revenue, desc = revenue)`, or `desc = c(product, revenue)`, a
+  list in Python. `desc = TRUE` is refused there, because it does not say which
+  column is meant.
+- `rank` takes the same `desc`: `rank(revenue, desc = TRUE)`.
+- The text form is as it was, `sort [revenue] descending`. `descending()` in R and
+  Python is refused and shown the new spelling, and so are `desc(revenue)`,
+  `-revenue`, `decreasing = TRUE`, `ascending=False` and `descending=True`, each
+  with the reader's own columns where god can see them.
+
 ### Every step after a `sort` reads the rows in one order
 
 - **Rows that tie on a `sort`'s keys stand in one order for every step after
@@ -742,7 +758,7 @@ whatever order the engine met the rows in:
 - `sort [revenue] desc`, `DESC` and `desc([revenue])` were told a `then` is
   missing, or to write `sort [desc]`; each now shows `sort [revenue]
   descending`. `asc` is told what `ascending` is told. In R,
-  `sort(desc(revenue))` and `sort(-revenue)` name `descending()`, and so does
+  `sort(desc(revenue))` and `sort(-revenue)` are shown god's spelling, and so is
   Python's `sort(-col.revenue)`.
 - `sort all_but [cost]` was told `sort [when]`, and `drop_missing all_but
   [cost]` that a `then` is missing. Each now says what the verb takes.

@@ -405,9 +405,12 @@ summarize <- function(.data, ..., by) {
 #' Order the rows
 #'
 #' @param .data A table, or a pipeline.
-#' @param ... Columns to order by. Wrap one in `descending()` to reverse it.
-#'   There is deliberately no `ascending()`: ascending is what happens when you
-#'   do not ask for anything.
+#' @param ... Columns to order by. The first decides, and each one after it
+#'   breaks the ties the ones before it leave.
+#' @param desc What runs largest first. `TRUE` for a sort by one column. In a
+#'   sort by several, the column to turn round, by name, or a few of them in
+#'   `c()`: `sort(region, revenue, desc = revenue)`. Every other column runs
+#'   smallest first, which is what `sort` does when nothing is said.
 #' @param missing Where the rows with no value go: `"last"`, the default, or
 #'   `"first"`. It applies to the whole sort rather than to one key, because
 #'   one of the targets can only say it that way.
@@ -417,21 +420,31 @@ summarize <- function(.data, ..., by) {
 #'   region  = c("West", "East", "West"),
 #'   revenue = c(100, 120, 150)
 #' )
-#' sales |> sort(descending(revenue))
+#' sales |> sort(revenue, desc = TRUE)
 #' #>   region revenue
 #' #> 1   West     150
 #' #> 2   East     120
 #' #> 3   West     100
+#' sales |> sort(region, revenue, desc = revenue)
+#' #>   region revenue
+#' #> 1   East     120
+#' #> 2   West     150
+#' #> 3   West     100
 #' @export
-sort <- function(.data, ..., missing = "last") {
+sort <- function(.data, ..., desc = FALSE, missing = "last") {
   pipeline <- god_head(.data, substitute(.data), "sort")
   keys <- as.list(substitute(list(...)))[-1L]
-  god_columns_only(keys, "sort", "missing", list(
-    descending = "A column is sorted the other way by writing `descending()` around it: sort(descending(revenue))."
+  god_columns_only(keys, "sort", c("desc", "missing"), list(
+    descending = "Largest first is `desc`: sort(revenue, desc = TRUE)."
   ))
 
+  desc <- god_ungroup(substitute(desc))
   if (!length(keys)) {
-    god_stop("`sort` needs at least one column to order by", call. = FALSE)
+    # `sort(desc = revenue)` names the column once, where it is not yet a key.
+    god_stop(sprintf(
+      "`sort` needs at least one column to order by%s",
+      if (is.symbol(desc)) sprintf(", and `desc` only says which way it runs: %s", god_ordered(god_r_name(as.character(desc)), TRUE)) else ""
+    ), call. = FALSE)
   }
   if (!identical(missing, "last") && !identical(missing, "first")) {
     # What it was handed, named (round 15), as Python's twin says it.
@@ -441,28 +454,13 @@ sort <- function(.data, ..., missing = "last") {
     )
   }
 
-  written <- vapply(keys, function(key) {
-    if (is.call(key) && identical(as.character(key[[1L]]), "descending")) {
-      inner <- as.list(key)[-1L]
-      if (length(inner) != 1L) {
-        god_stop("`descending` takes one column: sort(descending(revenue))", call. = FALSE)
-      }
-      return(sprintf("[%s] descending", god_name(inner[[1L]], "sort")))
-    }
-    # **dplyr's `desc(revenue)` and a minus sign in front of a column**
-    # (2026-12-05) were told only that they are not column names.
-    if (is.call(key) && length(key) == 2L && is.symbol(key[[2L]]) &&
-        as.character(key[[1L]]) %in% c("desc", "-")) {
-      said <- if (identical(as.character(key[[1L]]), "desc")) {
-        "`desc()` is dplyr's word for the other direction"
-      } else {
-        "a minus sign in front of a column does not turn the order round"
-      }
-      god_stop(sprintf("`sort` names a column, and %s. god writes `descending()` around it: sort(descending(%s))",
-                   said, as.character(key[[2L]])), call. = FALSE)
-    }
-    sprintf("[%s]", god_name(key, "sort"))
-  }, character(1))
+  god_no_marked_key(keys, "sort")
+  columns <- vapply(keys, god_name, character(1), where = "sort")
+  # A value the session holds stands in `desc` as it does everywhere: a name
+  # the sort goes by is that column, and any other is what R holds.
+  desc <- god_settle(desc, god_asked(pipeline, parent.frame(), "sort", vapply(keys, as.character, "")))
+  down <- god_turned(desc, keys, "sort")
+  written <- sprintf("[%s]%s", columns, ifelse(down, " descending", ""))
 
   # Only the clause that was asked for is written. `missing = "last"` is what a
   # bare sort already means, so spelling it would put a word into the sentence
@@ -1232,7 +1230,7 @@ god_other_argument <- function(verb, wrong, value) {
     paste(verb, wrong),
     "pick columns" = , "sort columns" = , "drop_missing cols" = , "lengthen cols" =
       "Its columns go in unnamed",
-    "sort decreasing" = "Largest first is `descending` around the column: sort(descending(revenue))",
+    "sort decreasing" = , "sort descending" = "Largest first is `desc`: sort(revenue, desc = TRUE)",
     "sort .by_group" = "Write the group's column first: sort(region, revenue)",
     "sort na.last" = "Where the rows with no value go is `missing`, \"last\" or \"first\"",
     "lengthen names_to" = if (is_word) sprintf("`names_to` is `name` here: name = %s", bare) else shape,

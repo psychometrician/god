@@ -28,7 +28,7 @@ run('
 sales |>
   keep(revenue > 150) |>
   summarize(sold = total(quantity), by = region) |>
-  sort(descending(sold))
+  sort(sold, desc = TRUE)
 ```
 
 ### Python
@@ -37,7 +37,7 @@ sales |>
 (sales
   >> keep(col.revenue > 150)
   >> summarize(sold = total(col.quantity), by = col.region)
-  >> sort(descending(col.sold)))
+  >> sort(col.sold, desc = True))
 ```
 
 :::

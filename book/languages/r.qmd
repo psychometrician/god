@@ -40,7 +40,7 @@ therefore a syntax error rather than a continuation.
 sales |>
   keep(region == "West") |>
   summarize(takings = total(revenue), by = product) |>
-  sort(descending(takings))
+  sort(takings, desc = TRUE)
 ```
 
 magrittr's `%>%`, which dplyr also provides, works too. The chunk below takes

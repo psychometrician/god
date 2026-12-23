@@ -119,7 +119,7 @@ gains <- gapminder |>
   summarize(started = first(life), ended = last(life),
             by = c(country, continent)) |>
   add(gained = ended - started) |>
-  sort(descending(gained))
+  sort(gained, desc = TRUE)
 
 gains |> take(5)
 ```
@@ -132,7 +132,7 @@ gains = (gapminder
   >> summarize(started = first(col.life), ended = last(col.life),
                by = [col.country, col.continent])
   >> add(gained = col.ended - col.started)
-  >> sort(descending(col.gained)))
+  >> sort(col.gained, desc = True))
 
 gains >> take(5)
 ```

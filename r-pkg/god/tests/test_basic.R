@@ -298,9 +298,9 @@ cat("\na misspelled argument is refused by its own name\n")
 check_error("sort names the word, not the value it was given",
             sales |> sort(revenue, desending = TRUE),
             "`sort` takes no argument called `desending`")
-check_error("and points at descending()",
+check_error("and points at desc",
             sales |> sort(revenue, desending = TRUE),
-            "sort(descending(revenue))")
+            "sort(revenue, desc = TRUE)")
 check_error("a near miss of sort's own argument suggests it",
             sales |> sort(revenue, mising = "first"),
             "Did you mean `missing`?")
@@ -701,7 +701,7 @@ check("several grouping columns are written as a list",
       "sales\n  then summarize [n] as row_count() by [region, product]")
 
 check("descending is a modifier on a column",
-      format(sales |> sort(descending(revenue), cost)),
+      format(sales |> sort(revenue, cost, desc = revenue)),
       "sales\n  then sort [revenue] descending, [cost]")
 
 check("take counts rows",
@@ -772,7 +772,7 @@ check("a column named with a space survives the launcher",
       collect(spaced |> keep(`order date` > "2026-01-03"))$total, 90)
 
 check("the rows are the ones the text form gives",
-      collect(sales |> keep(region == "West") |> sort(descending(revenue)) |> take(2))$revenue,
+      collect(sales |> keep(region == "West") |> sort(revenue, desc = TRUE) |> take(2))$revenue,
       run("sales then keep where [region] is \"West\" then sort [revenue] descending then take 2")$revenue)
 
 cat("\nthe R form and the text form are the same sentence\n")
@@ -790,7 +790,7 @@ check("a grouped summary agrees",
       same_query(sales |> summarize(total = total(revenue), by = product),
                  "sales then summarize [total] as total([revenue]) by [product]"), TRUE)
 check("a sort agrees",
-      same_query(sales |> sort(descending(revenue), cost),
+      same_query(sales |> sort(revenue, cost, desc = revenue),
                  "sales then sort [revenue] descending, [cost]"), TRUE)
 
 cat("\none value applied to every column that matches\n")
@@ -923,12 +923,48 @@ check_error("a pattern with no test of its own is refused, not matched as text",
 check_error("and so it is where columns are chosen",
             collect(wide |> pick(where(grepl("^q", name)))),
             "`startsWith(name, \"q\")`")
-check_error("dplyr's desc() in sort is told descending()",
-            wide |> sort(desc(region)),
-            "god writes `descending()` around it: sort(descending(region))")
-check_error("and so is a minus sign",
-            wide |> sort(-region),
-            "sort(descending(region))")
+# **Which way an order runs is said once, in `desc`** (2026-12-22). It was a
+# function around the column until then.
+says <- function(p) sub("^[^\n]*\n  then ", "", format(p))
+down <- TRUE
+up <- FALSE
+for (case in list(
+  list("one column takes TRUE", wide |> sort(region, desc = TRUE), "sort [region] descending"),
+  list("FALSE is what sort does anyway", wide |> sort(region, desc = FALSE), "sort [region]"),
+  list("one of several is named", wide |> sort(region, q1, desc = q1), "sort [region], [q1] descending"),
+  list("two of three are named in c()", wide |> sort(region, q1, q2, desc = c(region, q2)),
+       "sort [region] descending, [q1], [q2] descending"),
+  list("missing goes beside it", wide |> sort(region, desc = TRUE, missing = "first"),
+       "sort [region] descending missing first"),
+  list("a value from the session answers", wide |> sort(region, desc = down), "sort [region] descending"),
+  list("and one turned round", wide |> sort(region, desc = !up), "sort [region] descending"),
+  list("rank takes the same", wide |> add(r = rank(q1, desc = TRUE)), "add [r] as rank([q1] descending)"),
+  list("and the session's value there", wide |> add(r = rank(q1, desc = down)), "add [r] as rank([q1] descending)")
+)) check(paste0("desc: ", case[[1L]]), says(case[[2L]]), case[[3L]])
+sorter <- function(data, backwards) data |> sort(region, desc = backwards)
+check("desc: an argument of the reader's own function",
+      c(says(sorter(wide, TRUE)), says(sorter(wide, FALSE))), c("sort [region] descending", "sort [region]"))
+
+for (case in list(
+  list("dplyr's desc()", quote(wide |> sort(region, desc(q1))),
+       "`desc` is an argument here and not a function. Largest first is `desc`: sort(region, q1, desc = q1)"),
+  list("the text form's descending()", quote(wide |> sort(descending(region))),
+       "`descending` is the word of the text form. Largest first is `desc`: sort(region, desc = TRUE)"),
+  list("a minus sign", quote(wide |> sort(-region)), "sort(region, desc = TRUE)"),
+  list("descending() in rank", quote(wide |> add(r = rank(descending(q1)))), "rank(q1, desc = TRUE)"),
+  list("descending = TRUE in rank", quote(wide |> add(r = rank(q1, descending = TRUE))), "rank(revenue, desc = TRUE)"),
+  list("decreasing = TRUE, base R's", quote(wide |> sort(region, decreasing = TRUE)), "Largest first is `desc`"),
+  list("TRUE for two columns", quote(wide |> sort(region, q1, desc = TRUE)),
+       "does not say which of the 2 columns runs largest first. Name it, as in sort(region, q1, desc = q1)"),
+  list("a flag for each column", quote(wide |> sort(region, q1, desc = c(FALSE, TRUE))), "sort(region, q1, desc = q1)"),
+  list("a column that is not in the order", quote(wide |> sort(region, desc = q1)),
+       "Put it in the order too: sort(region, q1, desc = q1)"),
+  list("a misspelled column", quote(wide |> sort(region, q1, desc = regoin)), "Did you mean `region`?"),
+  list("desc with no column beside it", quote(wide |> sort(desc = region)), "sort(region, desc = TRUE)"),
+  list("a text that is no column", quote(wide |> sort(region, desc = "yes")), "`sort(desc = )` takes TRUE, or the names"),
+  list("a number", quote(wide |> add(r = rank(q1, desc = 1))), "`rank(desc = )` takes TRUE, or the names"),
+  list("rank told of another column", quote(wide |> add(r = rank(q1, desc = q2))), "rank(q1, desc = TRUE)")
+)) check_error(paste0("desc: ", case[[1L]], " is told what to write"), eval(case[[2L]]), case[[3L]])
 
 # **dplyr's spellings that answered with the wrong numbers** (2026-12-21).
 # `by = c("buyer" = "person")` lost the name and joined `person` to `person`,
@@ -1306,12 +1342,12 @@ cat("\nrows that tie, and an order already settled (2026-12-22)\n")
   few <- head(tied, 300L)
   larger <- data.frame(region = rep(paste0("r", 0:3), 25000L))
   check("a keep that asks a larger table keeps the order of the sort before it",
-        collect(few |> sort(descending(id)) |> keep(matching(larger, by = region)) |> take(5))$id,
+        collect(few |> sort(id, desc = TRUE) |> keep(matching(larger, by = region)) |> take(5))$id,
         c(300L, 298L, 297L, 296L, 295L))
   shares <- collect(tied |> summarize(n = row_count(), by = c(region, day)) |> add(share = n / total(n), by = region))
   check("and an add by group keeps a summarize's groups sorted",
         identical(order(shares$region, shares$day), seq_len(nrow(shares))), TRUE)
-  newest <- few |> sort(descending(id))
+  newest <- few |> sort(id, desc = TRUE)
   check("an order outlives the pick that takes its column away",
         collect(newest |> add(at = id * 2) |> pick(at, region) |> add(n = row_count(), by = region) |> take(5))$at,
         c(600, 598, 596, 594, 592))
@@ -1444,13 +1480,13 @@ ranked <- data.frame(
 )
 
 check("rank writes an ordering key, not a value",
-      format(ranked |> add(place = rank(descending(score)))),
+      format(ranked |> add(place = rank(score, desc = TRUE))),
       "ranked\n  then add [place] as rank([score] descending)")
 check("ties share a place and the next one skips",
       collect(ranked |> add(place = rank(score)) |> sort(name))$place,
       c(2, 2, 1, 4))
 check("a group restarts the numbering",
-      collect(ranked |> add(place = rank(descending(score)), by = heat) |> sort(name))$place,
+      collect(ranked |> add(place = rank(score, desc = TRUE), by = heat) |> sort(name))$place,
       c(1, 1, 2, 1))
 check("row_number never ties where rank does",
       collect(ranked |> sort(score) |> add(n = row_number()) |> sort(n))$n,
@@ -1530,13 +1566,13 @@ check("take after a join waits for a sort",
       grepl("Sort after the join", refused, fixed = TRUE), TRUE)
 check("and a sort after the join is enough",
       nrow(collect(sales |> join(managers_here, by = region == area) |>
-                     sort(descending(revenue)) |> take(2))), 2L)
+                     sort(revenue, desc = TRUE) |> take(2))), 2L)
 
 # A grouped `take` lists what it kept in one order, ties broken by the groups,
 # where it used to list groups that tied on the sort in either order.
 tied <- data.frame(id = c(3, 1, 2, 1, 3, 2), revenue = c(200, 50, 200, 200, 10, 5))
 check("tied groups come back in the groups' order",
-      collect(tied |> sort(descending(revenue)) |> take(1, by = id))$id, c(1, 2, 3))
+      collect(tied |> sort(revenue, desc = TRUE) |> take(1, by = id))$id, c(1, 2, 3))
 
 cat("\ndates, and looking along the rows\n")
 

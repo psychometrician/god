@@ -9,7 +9,7 @@ Python, and on a cluster.
       >> keep(col.region == "West")
       >> add(margin = col.revenue - col.cost)
       >> summarize(margin = total(col.margin), orders = row_count(), by = col.product)
-      >> sort(descending(col.margin))
+      >> sort(col.margin, desc=True)
       >> take(10))
 
 The same sentence in R is the same sentence, and differs in two things: the pipe
@@ -120,7 +120,10 @@ __all__ = [
     # How Python names a column, which is one of the two differences from R.
     "col",
     # Grammar that marks rather than computes.
-    "descending", "all_but",
+    "all_but",
+    # The text form's word for largest first. Python's is the `desc` of `sort`
+    # and `rank`, and calling this one says so.
+    "descending",
     # A filtering join, which is a condition rather than a verb because it adds
     # no columns.
     "matching",

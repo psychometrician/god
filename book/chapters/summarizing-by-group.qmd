@@ -270,7 +270,7 @@ run('
 ### R
 
 ```{r}
-sales |> sort(descending(revenue), date) |> summarize(
+sales |> sort(revenue, date, desc = revenue) |> summarize(
   best  = first(product),
   worst = last(product),
   by = region
@@ -280,7 +280,7 @@ sales |> sort(descending(revenue), date) |> summarize(
 ### Python
 
 ```{python}
-sales >> sort(descending(col.revenue), col.date) >> summarize(
+sales >> sort(col.revenue, col.date, desc = col.revenue) >> summarize(
   best  = first(col.product),
   worst = last(col.product),
   by = col.region
@@ -359,7 +359,7 @@ gapminder |>
   keep(year == 2007) |>
   summarize(life = average(life), countries = row_count(),
             by = continent) |>
-  sort(descending(life))
+  sort(life, desc = TRUE)
 ```
 
 ### Python
@@ -369,7 +369,7 @@ gapminder |>
   >> keep(col.year == 2007)
   >> summarize(life = average(col.life), countries = row_count(),
                by = col.continent)
-  >> sort(descending(col.life)))
+  >> sort(col.life, desc = True))
 ```
 
 :::

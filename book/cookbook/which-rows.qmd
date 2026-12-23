@@ -27,13 +27,13 @@ run('
 ### R
 
 ```{r}
-sales |> sort(descending(revenue)) |> take(5)
+sales |> sort(revenue, desc = TRUE) |> take(5)
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(descending(col.revenue)) >> take(5)
+sales >> sort(col.revenue, desc = True) >> take(5)
 ```
 
 :::
@@ -44,8 +44,8 @@ The fifth and sixth largest sales are both 150, and the engine kept one of
 them. To say which, add a second key to the sort, such as `date`.
 
 **One verb away.** The bottom few: `take_last(5)`, with the sort left as it
-is. Dropping `descending` instead reaches the same rows in the opposite order,
-which is a different table. The top few of a different measure: change the
+is. Leaving out `descending`, or `desc` in R and Python, reaches the same rows
+in the opposite order, which is a different table. The top few of a different measure: change the
 sort key, and nothing else. Every row tied with the fifth as well: `take(5,
 ties = TRUE)`, or `ties = True` in Python, so a tie at the cut is kept whole.
 
@@ -66,13 +66,13 @@ run('
 ### R
 
 ```{r}
-sales |> sort(descending(revenue)) |> take(1, by = region)
+sales |> sort(revenue, desc = TRUE) |> take(1, by = region)
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(descending(col.revenue)) >> take(1, by = col.region)
+sales >> sort(col.revenue, desc = True) >> take(1, by = col.region)
 ```
 
 :::
@@ -103,13 +103,13 @@ run('
 ### R
 
 ```{r}
-sales |> keep(quantity >= 5) |> sort(descending(quantity))
+sales |> keep(quantity >= 5) |> sort(quantity, desc = TRUE)
 ```
 
 ### Python
 
 ```{python}
-sales >> keep(col.quantity >= 5) >> sort(descending(col.quantity))
+sales >> keep(col.quantity >= 5) >> sort(col.quantity, desc = True)
 ```
 
 :::

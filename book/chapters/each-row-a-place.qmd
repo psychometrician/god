@@ -66,8 +66,9 @@ The alternative is just as common in other tools: numbering the *distinct
 values*. That gives 1, 2, 2, 3, and awards third place to the runner who came
 fourth.
 
-`descending` reverses it, and it is the same word `sort` takes, because a column
-in an ordering position is one idea wherever it appears.
+`descending` reverses it, and R and Python write `desc`. Each is the same word
+`sort` takes, because a column in an ordering position is one idea wherever it
+appears.
 
 ::: {.panel-tabset}
 
@@ -83,13 +84,13 @@ run('
 ### R
 
 ```{r}
-races |> add(place = rank(descending(score)))
+races |> add(place = rank(score, desc = TRUE))
 ```
 
 ### Python
 
 ```{python}
-races >> add(place = rank(descending(col.score)))
+races >> add(place = rank(col.score, desc = True))
 ```
 
 :::
@@ -112,7 +113,7 @@ run('
 
 ```{r}
 races |>
-  add(place = rank(descending(score)), by = heat) |>
+  add(place = rank(score, desc = TRUE), by = heat) |>
   sort(heat, place)
 ```
 
@@ -120,7 +121,7 @@ races |>
 
 ```{python}
 (races
-  >> add(place = rank(descending(col.score)), by = col.heat)
+  >> add(place = rank(col.score, desc = True), by = col.heat)
   >> sort(col.heat, col.place))
 ```
 
@@ -200,7 +201,7 @@ and the message names both ways to say it.
 
 ```{r}
 #| error: true
-races |> keep(rank(descending(score)) <= 2) |> collect()
+races |> keep(rank(score, desc = TRUE) <= 2) |> collect()
 ```
 
 ### Python
@@ -208,7 +209,7 @@ races |> keep(rank(descending(score)) <= 2) |> collect()
 ```{python}
 #| classes: refusal
 try:
-    collect(races >> keep(rank(descending(col.score)) <= 2))
+    collect(races >> keep(rank(col.score, desc = True) <= 2))
 except GodError as refusal:
     print(refusal)
 ```
@@ -232,13 +233,13 @@ run('
 ### R
 
 ```{r}
-races |> add(place = rank(descending(score))) |> keep(place <= 2)
+races |> add(place = rank(score, desc = TRUE)) |> keep(place <= 2)
 ```
 
 ### Python
 
 ```{python}
-races >> add(place = rank(descending(col.score))) >> keep(col.place <= 2)
+races >> add(place = rank(col.score, desc = True)) >> keep(col.place <= 2)
 ```
 
 :::
@@ -261,13 +262,13 @@ run('
 ### R
 
 ```{r}
-races |> sort(descending(score)) |> take(1, by = heat)
+races |> sort(score, desc = TRUE) |> take(1, by = heat)
 ```
 
 ### Python
 
 ```{python}
-races >> sort(descending(col.score)) >> take(1, by = col.heat)
+races >> sort(col.score, desc = True) >> take(1, by = col.heat)
 ```
 
 :::

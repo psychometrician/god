@@ -123,7 +123,7 @@ send a query to. The same pipeline, three ways:
 sales |>
   add(margin = revenue - cost) |>
   keep(margin > 50) |>
-  sort(descending(margin)) |>
+  sort(margin, desc = TRUE) |>
   show_as("polars")
 ```
 
@@ -133,7 +133,7 @@ sales |>
 show_as(sales
   >> add(margin = col.revenue - col.cost)
   >> keep(col.margin > 50)
-  >> sort(descending(col.margin)), "polars")
+  >> sort(col.margin, desc = True), "polars")
 ```
 
 :::
@@ -146,7 +146,7 @@ show_as(sales
 sales |>
   add(margin = revenue - cost) |>
   keep(margin > 50) |>
-  sort(descending(margin)) |>
+  sort(margin, desc = TRUE) |>
   show_as("pandas")
 ```
 
@@ -156,7 +156,7 @@ sales |>
 show_as(sales
   >> add(margin = col.revenue - col.cost)
   >> keep(col.margin > 50)
-  >> sort(descending(col.margin)), "pandas")
+  >> sort(col.margin, desc = True), "pandas")
 ```
 
 :::
@@ -169,7 +169,7 @@ show_as(sales
 sales |>
   add(margin = revenue - cost) |>
   keep(margin > 50) |>
-  sort(descending(margin)) |>
+  sort(margin, desc = TRUE) |>
   show_as("pyspark")
 ```
 
@@ -179,7 +179,7 @@ sales |>
 show_as(sales
   >> add(margin = col.revenue - col.cost)
   >> keep(col.margin > 50)
-  >> sort(descending(col.margin)), "pyspark")
+  >> sort(col.margin, desc = True), "pyspark")
 ```
 
 :::

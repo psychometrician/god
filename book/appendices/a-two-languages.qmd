@@ -30,7 +30,8 @@ If one stops giving the text form beside it, the build stops.
 | One of several values | `region %in% c("West", "East")` | `col.region.is_in(["West", "East"])` | `[region] in {"West", "East"}` |
 | A test for a missing value | `is.na(cost)` | `col.cost.is_missing()` | `[cost] is missing` |
 | Remainder, whole division | `revenue %% 7`, `revenue %/% 7` | `col.revenue % 7`, `col.revenue // 7` | `remainder([revenue], 7)`, `round_below([revenue] / 7)` |
-| Largest first | `descending(revenue)` | `descending(col.revenue)` | `[revenue] descending` |
+| Largest first | `sort(revenue, desc = TRUE)` | `sort(col.revenue, desc = True)` | `sort [revenue] descending` |
+| Largest first in one column of several | `desc = revenue` | `desc = col.revenue` | `[revenue] descending` |
 | Several columns in one argument | `c(region, product)` | `[col.region, col.product]` | `[region, product]` |
 
 ```{r}
@@ -53,7 +54,8 @@ checks_r <- list(
   list(sales |> keep(is.na(cost)), "[cost] is missing"),
   list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "remainder([revenue], 7)"),
   list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "round_below([revenue] / 7)"),
-  list(sales |> sort(descending(revenue)), "[revenue] descending"),
+  list(sales |> sort(revenue, desc = TRUE), "sort [revenue] descending"),
+  list(sales |> sort(region, revenue, desc = revenue), "sort [region], [revenue] descending"),
   list(sales |> widen(name = product, value = total(revenue), by = region,
                       giving = c(Gadget, Widget)), "giving [Gadget, Widget]")
 )
@@ -83,7 +85,8 @@ checks_py = [
     (sales >> keep(col.cost.is_missing()), "[cost] is missing"),
     (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "remainder([revenue], 7)"),
     (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "round_below([revenue] / 7)"),
-    (sales >> sort(descending(col.revenue)), "[revenue] descending"),
+    (sales >> sort(col.revenue, desc = True), "sort [revenue] descending"),
+    (sales >> sort(col.region, col.revenue, desc = col.revenue), "sort [region], [revenue] descending"),
     (sales >> widen(name = col.product, value = total(col.revenue), by = col.region,
                     giving = [col.Gadget, col.Widget]), "giving [Gadget, Widget]"),
 ]

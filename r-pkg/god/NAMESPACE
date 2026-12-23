@@ -61,7 +61,7 @@ S3method(names, god_pipeline)
 # is named where it masks god's.
 S3method(Ops, god_pipeline)
 
-# `descending`, `all_but`, `where` and `name` are grammar rather than functions,
+# `rank`, `all_but`, `where` and `name` are grammar rather than functions,
 # and are never
 # called: they are read out of the expression the caller wrote, the same way
 # `total` and `row_count` are. Exporting them would offer a function that does

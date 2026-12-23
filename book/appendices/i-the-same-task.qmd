@@ -736,7 +736,7 @@ answer_run <- run('
 
 ```{r}
 answer <- sales |>
-  sort(descending(revenue), product) |>
+  sort(revenue, product, desc = revenue) |>
   take(5) |>
   pick(product, revenue) |>
   collect()
@@ -745,7 +745,7 @@ answer <- sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> sort(descending(col.revenue), col.product) >> take(5)
+answer_py = (sales >> sort(col.revenue, col.product, desc = col.revenue) >> take(5)
                    >> pick(col.product, col.revenue))
 ```
 
@@ -790,7 +790,8 @@ answer
 ```
 
 Every library here spells *reverse the order* differently: `desc`,
-`ascending=False`, `descending=True`, a minus sign. god says `descending`.
+`ascending=False`, `descending=True`, a minus sign. god's text form says
+`descending`, and its R and Python say `desc`.
 
 The second sort key is needed. Two orders earned 150, so the fifth row of a
 top five is a tie, and without a second key each library picks one of them its
@@ -819,13 +820,13 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> sort(descending(revenue)) |> take_last(3) |> pick(product, revenue) |> collect()
+answer <- sales |> sort(revenue, desc = TRUE) |> take_last(3) |> pick(product, revenue) |> collect()
 ```
 
 ### god: Python
 
 ```{python}
-answer_py = (sales >> sort(descending(col.revenue)) >> take_last(3)
+answer_py = (sales >> sort(col.revenue, desc = True) >> take_last(3)
                    >> pick(col.product, col.revenue))
 ```
 
@@ -1203,7 +1204,7 @@ answer_run <- run('
 
 ```{r}
 answer <- sales |>
-  add(place = rank(descending(revenue))) |>
+  add(place = rank(revenue, desc = TRUE)) |>
   pick(product, revenue, place) |>
   collect()
 ```
@@ -1211,7 +1212,7 @@ answer <- sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> add(place = rank(descending(col.revenue)))
+answer_py = (sales >> add(place = rank(col.revenue, desc = True))
                    >> pick(col.product, col.revenue, col.place))
 ```
 

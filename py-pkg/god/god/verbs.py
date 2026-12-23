@@ -19,6 +19,7 @@ executes and report a bad column at step two rather than failing at step seven.
 
 from __future__ import annotations
 
+import difflib
 import inspect
 import keyword
 import numbers
@@ -541,11 +542,16 @@ def _made(across, values: dict, verb: str) -> str:
     return ", ".join(parts)
 
 
-def sort(*keys, missing="last"):
+def sort(*keys, desc=False, missing="last"):
     """Order the rows.
 
-    Wrap a key in ``descending`` to reverse it. There is deliberately no
-    ``ascending``: ascending is what happens when you do not ask for anything.
+    The first column decides, and each one after it breaks the ties the ones
+    before it leave.
+
+    ``desc`` says what runs largest first. ``True`` is for a sort by one column.
+    In a sort by several it names the column to turn round, or a few of them in a
+    list: ``sort(col.region, col.revenue, desc=col.revenue)``. Every other column
+    runs smallest first, which is what ``sort`` does when nothing is said.
 
     ``missing`` says where the rows with no value go — ``"last"``, the default,
     or ``"first"``. It applies to the whole sort rather than to one key, because
@@ -557,14 +563,23 @@ def sort(*keys, missing="last"):
     >>> from god import *
     >>> sales = pd.DataFrame({"region": ["West", "East", "West"],
     ...                       "revenue": [100, 120, 150]})
-    >>> collect(sales >> sort(descending(col.revenue)))
+    >>> collect(sales >> sort(col.revenue, desc=True))
       region  revenue
     0   West      150
     1   East      120
     2   West      100
+    >>> collect(sales >> sort(col.region, col.revenue, desc=col.revenue))
+      region  revenue
+    0   East      120
+    1   West      150
+    2   West      100
     """
     if not keys:
-        raise GodError("`sort` needs at least one column to order by")
+        # `sort(desc=col.revenue)` names the column once, where it is not yet a key.
+        only = ""
+        if isinstance(desc, Expr) and desc._column is not None:
+            only = f", and `desc` only says which way it runs: {_ordered([_spelled_name(desc._column)], [True])}"
+        raise GodError(f"`sort` needs at least one column to order by{only}")
     # Asked as text first: `in` of a table asked pandas for its truth (round 14).
     if not isinstance(missing, str) or missing not in ("last", "first"):
         raise GodError(
@@ -572,24 +587,11 @@ def sort(*keys, missing="last"):
             f"with no value go, and this is {handed(missing)}"
         )
 
-    written = []
-    for key in keys:
-        if isinstance(key, _Descending):
-            written.append(f"[{key.name}] descending")
-            continue
-        # **A minus sign in front of a column**, pandas' and data.table's way
-        # round (2026-12-05), was told it is a computed value to make a
-        # column first, which sorts the right way only for numbers.
-        if isinstance(key, Expr) and key._column is None:
-            minus = re.fullmatch(r"-\[([^\[\]]*)\]", key._text)
-            if minus is not None:
-                spelled = Expr("", column=minus.group(1))._spelled("the column")[0]
-                raise GodError(
-                    "`sort` names a column, and a minus sign in front of it does not turn the order "
-                    f"round. `descending()` around the column does: `sort(descending({spelled}))`"
-                )
-        written.append(f"[{name_of(key, 'sort')}]")
-    line = ", ".join(written)
+    _no_minus(keys, "sort")
+    names = [name_of(key, "sort") for key in keys]
+    line = ", ".join(
+        f"[{name}] descending" if down else f"[{name}]" for name, down in zip(names, _turned(desc, names, "sort"))
+    )
     # Only the clause that was asked for is written. `missing="last"` is what a
     # bare sort already means, so spelling it would put a word into the sentence
     # the caller did not write — and the sentence is what parity compares.
@@ -1118,23 +1120,91 @@ def fill_missing(*columns, **values):
 # -- the markers -------------------------------------------------------------
 
 
-class _Descending(_Marker):
-    __slots__ = ("name",)
-
-    def __init__(self, name: str):
-        self.name = name
-
-    def __repr__(self) -> str:
-        return f"descending({_spelled_name(self.name)})"
+# **The text form marks a column, `sort [region], [revenue] descending`, and
+# Python says it once beside them**, `sort(col.region, col.revenue,
+# desc=col.revenue)` (2026-12-22). It was a function around the column until
+# then, and `descending(col.revenue)` reads as something that works out a value.
+# One column needs no name, so there it is `desc=True`.
 
 
-def descending(column):
-    """Reverse one sort key: `sort(descending(col.revenue), col.cost)`.
+def _ordered(columns: list, down: list, verb: str = "sort") -> str:
+    """`sort` or `rank` over these columns, as a reader writes it. `down` says
+    which of them run largest first."""
+    turned = [c for c, d in zip(columns, down) if d]
+    parts = list(columns)
+    if turned:
+        named = "True" if len(columns) == 1 else turned[0] if len(turned) == 1 else f"[{', '.join(turned)}]"
+        parts.append(f"desc={named}")
+    return f"{verb}({', '.join(parts)})"
 
-    It marks a column rather than taking a word for the whole sort, because
-    direction belongs to a key: `sort(col.product, descending(col.revenue))`
-    orders one way by product and the other way by revenue, and a positional word
-    could not say which key it modified.
+
+def _no_minus(keys, verb: str) -> None:
+    """**A minus sign in front of a column**, pandas' and data.table's way round
+    (2026-12-05), was told it is a computed value to make a column first, which
+    sorts the right way only for numbers."""
+    columns, down = [], []
+    for key in keys:
+        minus = None
+        if isinstance(key, Expr) and key._column is None:
+            minus = re.fullmatch(r"-\[([^\[\]]*)\]", key._text)
+        named = minus.group(1) if minus else key._column if isinstance(key, Expr) else key if isinstance(key, str) else None
+        columns.append("..." if named is None else _spelled_name(named))
+        down.append(minus is not None)
+    if any(down):
+        raise GodError(
+            f"`{verb}` names a column, and a minus sign in front of it does not turn the order "
+            f"round. Largest first is `desc`: {_ordered(columns, down, verb)}"
+        )
+
+
+def _turned(desc, names: list, verb: str) -> list:
+    """Which of the columns run largest first, from what `desc` was given: one
+    True or False for each. `names` are the columns as a bracket holds them."""
+    shown = [_spelled_name(n) for n in names]
+    last = len(names) - 1
+    if isinstance(desc, bool):
+        if desc and last:
+            raise GodError(
+                f"`desc=True` does not say which of the {len(names)} columns runs largest first. Name it, "
+                f"as in {_ordered(shown, [i == last for i in range(len(names))])}, or name several in a list"
+            )
+        return [desc] * len(names)
+
+    parts = list(desc) if isinstance(desc, (list, tuple)) else [desc]
+    written = _in_python(desc._text) if isinstance(desc, Expr) and desc._column is None else ""
+    takes = (f"`{verb}(desc=)` takes True, or the names of the columns that run largest first, "
+             f"and this is {f'`{written}`' if written else handed(desc)}")
+    if not all(isinstance(p, str) or (isinstance(p, Expr) and p._column is not None) for p in parts):
+        # polars' and pandas' list of flags, one for each column.
+        flags = len(parts) == len(names) and all(isinstance(p, bool) for p in parts) and any(parts)
+        raise GodError(takes + (f": {_ordered(shown, parts, verb)}" if flags else ""))
+
+    turned = [name_of(p, "desc") for p in parts]
+    for given, name in zip(parts, turned):
+        if name in names:
+            continue
+        other = _spelled_name(name)
+        if verb == "rank":
+            raise GodError(f"`rank` goes by `{shown[0]}`, and its `desc` names `{other}`. "
+                           f"Write it as {_ordered(shown, [True], verb)}")
+        near = difflib.get_close_matches(name, names, n=1, cutoff=0.7)
+        # `desc="yes"` is a flag written as text, more likely than a column.
+        if isinstance(given, str) and not near:
+            raise GodError(takes)
+        raise GodError(
+            f"`desc` says which of the columns in `sort` runs largest first, and `{other}` is not one of them. "
+            + (f"Did you mean `{_spelled_name(near[0])}`?" if near else
+               f"Put it in the order too: {_ordered(shown + [other], [False] * len(names) + [True])}")
+        )
+    return [name in turned for name in names]
+
+
+def descending(column=None):
+    """The text form's word for largest first, which Python says as `desc`.
+
+    `sales then sort [revenue] descending` is `sales >> sort(col.revenue,
+    desc=True)`, and `rank` takes the same `desc`. Calling this says so and does
+    nothing else.
 
     Examples
     --------
@@ -1142,13 +1212,16 @@ def descending(column):
     >>> from god import *
     >>> sales = pd.DataFrame({"region": ["West", "East", "West"],
     ...                       "revenue": [100, 120, 150]})
-    >>> collect(sales >> sort(descending(col.revenue)))
+    >>> collect(sales >> sort(col.revenue, desc=True) >> take(1))
       region  revenue
     0   West      150
-    1   East      120
-    2   West      100
     """
-    return _Descending(name_of(column, "sort"))
+    named = column._column if isinstance(column, Expr) else column if isinstance(column, str) else None
+    shown = "col.revenue" if named is None else _spelled_name(named)
+    raise GodError(
+        "`descending` is the word of the text form. Largest first is `desc` here: "
+        f"sort({shown}, desc=True), or rank({shown}, desc=True)"
+    )
 
 
 # **Each of the three is an instance of a class of its own**, so that
@@ -2445,14 +2518,14 @@ def _how_far(how_far):
     return f", {_argument(how_far)}"
 
 
-def rank(column):
+def rank(column, *, desc=False):
     """A place, with ties sharing one and the next value skipping it.
 
-    `add(place = rank(descending(col.revenue)), by = col.region)` gives each row
+    `add(place = rank(col.revenue, desc=True), by = col.region)` gives each row
     its place within its region, largest first. Ties share a place and the next
     value skips: 1, 2, 2, 4, the way a race is scored.
 
-    `descending` marks the column exactly as it does in `sort`, because a column
+    `desc` turns the column round exactly as it does in `sort`, because a column
     in an ordering position is the same idea in both places.
 
     dplyr calls this `min_rank`, which names the implementation. This is the one
@@ -2464,15 +2537,16 @@ def rank(column):
     >>> from god import *
     >>> sales = pd.DataFrame({"region": ["West", "East", "West"],
     ...                       "revenue": [100, 120, 150]})
-    >>> collect(sales >> add(place=rank(descending(col.revenue))))
+    >>> collect(sales >> add(place=rank(col.revenue, desc=True)))
       region  revenue  place
     0   West      150      1
     1   East      120      2
     2   West      100      3
     """
-    if isinstance(column, _Descending):
-        return Expr(f"rank([{column.name}] descending)")
-    return Expr(f"rank([{name_of(column, 'rank')}])")
+    _no_minus([column], "rank")
+    name = name_of(column, "rank")
+    down = " descending" if _turned(desc, [name], "rank")[0] else ""
+    return Expr(f"rank([{name}]{down})")
 
 
 def row_number():

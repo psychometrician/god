@@ -117,7 +117,7 @@ sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
   summarize(margin = total(margin), orders = row_count(), by = product) |>
-  sort(descending(margin)) |>
+  sort(margin, desc = TRUE) |>
   take(10)
 ```
 
@@ -129,7 +129,7 @@ And if you already write Python, so does it there.
   >> add(margin = col.revenue - col.cost)
   >> summarize(margin = total(col.margin), orders = row_count(),
                by = col.product)
-  >> sort(descending(col.margin))
+  >> sort(col.margin, desc = True)
   >> take(10))
 ```
 

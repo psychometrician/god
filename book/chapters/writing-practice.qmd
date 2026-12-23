@@ -107,7 +107,7 @@ run('
 sales |>
   add(margin = revenue - cost) |>
   summarize(margin = total(margin), by = region) |>
-  sort(descending(margin))
+  sort(margin, desc = TRUE)
 ```
 
 ### Python
@@ -116,7 +116,7 @@ sales |>
 (sales
   >> add(margin = col.revenue - col.cost)
   >> summarize(margin = total(col.margin), by = col.region)
-  >> sort(descending(col.margin)))
+  >> sort(col.margin, desc = True))
 ```
 
 :::
@@ -146,7 +146,7 @@ run('
 ```{r}
 survey |>
   pick(name, region, q1_score) |>
-  sort(descending(q1_score), name) |>
+  sort(q1_score, name, desc = q1_score) |>
   take(3)
 ```
 
@@ -155,7 +155,7 @@ survey |>
 ```{python}
 (survey
   >> pick(col.name, col.region, col.q1_score)
-  >> sort(descending(col.q1_score), col.name)
+  >> sort(col.q1_score, col.name, desc = col.q1_score)
   >> take(3))
 ```
 

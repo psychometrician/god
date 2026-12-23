@@ -63,7 +63,7 @@ sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
   summarize(margin = total(margin), orders = row_count(), by = product) |>
-  sort(descending(margin)) |>
+  sort(margin, desc = TRUE) |>
   take(10)
 ```
 
@@ -73,7 +73,7 @@ sales |>
   >> keep(col.region == "West")
   >> add(margin = col.revenue - col.cost)
   >> summarize(margin = total(col.margin), orders = row_count(), by = col.product)
-  >> sort(descending(col.margin))
+  >> sort(col.margin, desc = True)
   >> take(10))
 ```
 
@@ -188,10 +188,10 @@ write a default.
 
 **The structure words**, which are how a sentence holds together: `then` joins
 steps, `where` asks a question, `as` names what a step makes, `by` groups,
-`descending` turns a sort key around, `all_but` inverts a column list,
-`unmatched` says whose rows survive a `join`, `with ties` keeps the rows level
-with the last one a `take` took, and `giving` declares the columns a `widen`
-makes. Choosing columns by rule uses `name`, `value` and `kind`, and `any` or
+`descending` turns a sort key around (R and Python write `desc`), `all_but`
+inverts a column list, `unmatched` says whose rows survive a `join`, `with ties`
+keeps the rows level with the last one a `take` took, and `giving` declares the
+columns a `widen` makes. Choosing columns by rule uses `name`, `value` and `kind`, and `any` or
 `every` asks one question of all of them at once; `total(where name starts "q")`
 adds up a row across the columns it chooses, and `name "{name}_total"` names
 what a rule makes; text is tested with `starts`,

@@ -21,7 +21,7 @@ map to a word plus a place to put it rather than to a verb alone.
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
-| `arrange()`, `desc()` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `arrange()`, `desc()` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by()` + `summarise()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `slice_head(n)`, `slice_max()` | `take`, and `sort` then `take ... with ties` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `slice_tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
@@ -87,7 +87,7 @@ packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole 
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `insert()`, `df[["x"] + rest]` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
-| `sort_values(ascending=False)` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `sort_values(ascending=False)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `groupby().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `agg(["mean", "max"])` | two rules, each with a `name` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `sum(axis=1)`, `mean(axis=1)` | `total`, `average` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
@@ -146,7 +146,7 @@ runs, so there is nothing for the method to read.
 | `cs.numeric()`, `cs.string()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `with_columns()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `.alias("x")` | the name in front of the value, as in every `add` and `summarize` | [Adding a column](../chapters/adding-a-column.qmd) |
-| `sort(descending=True)` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `sort(descending=True)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `over()` | `add ... by` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `head(n)`, `limit(n)`, `top_k()` | `take`, `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |

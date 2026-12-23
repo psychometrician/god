@@ -68,7 +68,7 @@ run('
 sales |>
   summarize(revenue = total(revenue), by = region) |>
   add(share = revenue / total(revenue)) |>
-  sort(descending(share))
+  sort(share, desc = TRUE)
 ```
 
 ### Python
@@ -77,7 +77,7 @@ sales |>
 (sales
   >> summarize(revenue = total(col.revenue), by = col.region)
   >> add(share = col.revenue / total(col.revenue))
-  >> sort(descending(col.share)))
+  >> sort(col.share, desc = True))
 ```
 
 :::

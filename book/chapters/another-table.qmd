@@ -84,13 +84,13 @@ run('
 ### R
 
 ```{r}
-sales |> join(products) |> sort(descending(revenue)) |> take(2)
+sales |> join(products) |> sort(revenue, desc = TRUE) |> take(2)
 ```
 
 ### Python
 
 ```{python}
-sales >> join(products) >> sort(descending(col.revenue)) >> take(2)
+sales >> join(products) >> sort(col.revenue, desc = True) >> take(2)
 ```
 
 :::
@@ -126,7 +126,7 @@ run('
 sales |>
   join(managers, by = region == area) |>
   pick(region, manager, revenue) |>
-  sort(descending(revenue)) |>
+  sort(revenue, desc = TRUE) |>
   take(3)
 ```
 
@@ -136,7 +136,7 @@ sales |>
 (sales
   >> join(managers, by = col.region == col.area)
   >> pick(col.region, col.manager, col.revenue)
-  >> sort(descending(col.revenue))
+  >> sort(col.revenue, desc = True)
   >> take(3))
 ```
 

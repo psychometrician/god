@@ -15,6 +15,7 @@ import inspect
 import keyword
 
 from .columns import Expr, GodError, _date_order_of, _in_python, _in_python_value, _spelled_name
+from .verbs import _ordered
 
 
 class Misfit(GodError, TypeError):
@@ -101,17 +102,25 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
         return next((given[w] for w in words if w in given), None)
 
     first = _column(positional[0]) if positional and isinstance(positional[0], (str, Expr)) else None
-    if verb == "sort":
-        key = first or (_listed(given["by"]) if "by" in given else "col.revenue")
-        if "by" in given:
+    if verb in ("sort", "rank"):
+        keys = [_column(k) for k in positional if isinstance(k, (str, Expr))]
+        if verb == "sort" and "by" in given:
             tell("by", f"Its columns go in unnamed: sort({_listed(given['by'])})")
+            by = given["by"]
+            keys = keys or [_column(k) for k in (by if isinstance(by, (list, tuple)) else [by])]
+        keys = keys or ["col.revenue"]
         turned = given.get("descending", given.get("reverse", None))
-        turned = not given["ascending"] if turned is None and isinstance(given.get("ascending"), bool) else turned
-        if turned is False:
-            tell(("ascending", "descending", "reverse"), "Smallest first is what `sort` does with nothing said")
+        if turned is None and "ascending" in given:
+            up = given["ascending"]
+            turned = [not u for u in up] if isinstance(up, (list, tuple)) else not up
+        # One answer for every column, or a list with one for each.
+        turned = list(turned) if isinstance(turned, (list, tuple)) else [bool(turned)] * len(keys)
+        if not any(turned):
+            tell(("ascending", "descending", "reverse"), f"Smallest first is what `{verb}` does with nothing said")
         else:
-            tell(("ascending", "descending", "reverse"),
-                 f"Largest first is `descending()` around the column: sort(descending({key.split(', ')[0]}))")
+            turned = turned if len(turned) == len(keys) else [True] * len(keys)
+            tell(("ascending", "descending", "reverse"), f"Largest first is `desc`: {_ordered(keys, turned, verb)}")
+    if verb == "sort":
         if "na_position" in given or "nulls_last" in given:
             last = given.get("na_position") == "last" or given.get("nulls_last") is True
             tell(("na_position", "nulls_last"), f'Where the rows with no value go is missing="{"last" if last else "first"}"')

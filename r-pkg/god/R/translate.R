@@ -428,10 +428,9 @@ god_call_expr <- function(e) {
     return(god_lookup(e))
   }
 
-  # `rank` takes a column in an ordering position, so it may carry `descending`
-  # exactly as a `sort` key does. The general rule below reads every argument as
-  # a value, which would turn `descending(revenue)` into a function call the
-  # grammar does not have.
+  # `rank` takes a column in an ordering position, so it may be turned round with
+  # `desc` exactly as a `sort` is. The general rule below reads every argument as
+  # a value, and `desc` is not one.
   if (identical(op, "rank")) {
     return(god_rank(args))
   }
@@ -543,19 +542,21 @@ god_match_arguments <- function(op, args) {
     god_stop(sprintf("`%s` takes its arguments by position, and was given `%s` by name",
                  op, given[nzchar(given)][[1L]]), call. = FALSE)
   }
+  # `rank` reads its `desc` before this, so it is a name to show and no slot here.
+  known <- if (identical(op, "rank")) c(takes, "desc") else takes
   for (name in given[nzchar(given)]) {
     if (!name %in% takes) {
-      distance <- utils::adist(name, takes, ignore.case = TRUE)[1L, ]
+      distance <- utils::adist(name, known, ignore.case = TRUE)[1L, ]
       near <- if (name %in% c("by", ".by", "over")) {
         # **A group given to the function and not the verb** (2026-12-22).
         " The group goes in the verb, beside the answer: summarize(sold = total(revenue), by = region)"
       } else if (min(distance) <= 2L) {
-        sprintf(" Did you mean `%s`?", takes[which.min(distance)])
+        sprintf(" Did you mean `%s`?", known[which.min(distance)])
       } else {
         ""
       }
       god_stop(sprintf("`%s` takes no argument called `%s`. It takes %s.%s",
-                   op, name, paste0("`", takes, "`", collapse = ", "), near), call. = FALSE)
+                   op, name, paste0("`", known, "`", collapse = ", "), near), call. = FALSE)
     }
     if (sum(given == name) > 1L) {
       god_stop(sprintf("`%s` was given `%s` twice", op, name), call. = FALSE)
@@ -1265,8 +1266,8 @@ god_choosing <- function(e, where) {
   shown <- function(x) paste(deparse(x), collapse = " ")
   verb <- if (where %in% c("pick", "lengthen")) where else NULL
 
-  if (identical(op, "desc") && length(args) == 1L) {
-    return(sprintf(". god's word for the other direction is `descending`: descending(%s)", shown(args[[1L]])))
+  if (op %in% c("desc", "descending") && length(args) == 1L) {
+    return(sprintf(". Largest first is said where the rows are put in order: %s", god_ordered(shown(args[[1L]]), TRUE)))
   }
   # `c(a, b)`, and the same list behind a minus sign or a `!`.
   listed <- function(x) {
@@ -1337,26 +1338,139 @@ god_name_question <- function(e) {
   )
 }
 
-# `rank(revenue)` and `rank(descending(revenue))`.
+# `rank(revenue)` and `rank(revenue, desc = TRUE)`.
 #
-# One column, and `descending` marks it the same way it marks a sort key,
-# because a column in an ordering position is one idea however it is reached.
+# One column, and `desc` turns it round the way it turns a sort's, because a
+# column in an ordering position is one idea however it is reached.
 god_rank <- function(args) {
-  args <- god_match_arguments("rank", args)
-  shape <- "`rank` ranks by one column: rank(revenue), or rank(descending(revenue))"
-  if (length(args) != 1L) {
-    god_stop(shape, call. = FALSE)
+  # `desc` is given by name and never by place, as it is in `sort`.
+  given <- names(args) %in% "desc"
+  if (sum(given) > 1L) {
+    god_stop("`rank` was given `desc` twice", call. = FALSE)
+  }
+  desc <- if (any(given)) args[[which(given)]] else FALSE
+  theirs <- intersect(names(args), c("descending", "decreasing"))
+  if (length(theirs)) {
+    god_stop(sprintf("`rank` takes no argument called `%s`. Largest first is `desc`: rank(revenue, desc = TRUE)",
+                     theirs[[1L]]), call. = FALSE)
+  }
+  keys <- god_match_arguments("rank", if (any(given)) args[!given] else args)
+  if (length(keys) != 1L) {
+    god_stop("`rank` ranks by one column: rank(revenue), or rank(revenue, desc = TRUE)", call. = FALSE)
+  }
+  god_no_marked_key(keys, "rank")
+  column <- god_name(keys[[1L]], "rank")
+  sprintf("rank([%s]%s)", column, if (god_turned(desc, keys, "rank")) " descending" else "")
+}
+
+# -- which way an order runs --------------------------------------------------
+#
+# **The text form marks a column, `sort [region], [revenue] descending`, and R
+# says it once beside them**, `sort(region, revenue, desc = revenue)`
+# (2026-12-22). It was a function around the column until then, and
+# `descending(revenue)` reads as something that works out a value. One column
+# needs no name, so there it is `desc = TRUE`.
+
+# `sort` or `rank` over these columns, as R writes it. `down` says which of them
+# run largest first.
+god_ordered <- function(columns, down, verb = "sort") {
+  turned <- columns[down]
+  desc <- if (!length(turned)) {
+    character()
+  } else if (length(columns) == 1L) {
+    "desc = TRUE"
+  } else if (length(turned) == 1L) {
+    sprintf("desc = %s", turned)
+  } else {
+    sprintf("desc = c(%s)", paste(turned, collapse = ", "))
+  }
+  sprintf("%s(%s)", verb, paste(c(columns, desc), collapse = ", "))
+}
+
+# A direction written on the column itself, as `desc(revenue)`,
+# `descending(revenue)` or `-revenue`, is told the whole call to write.
+god_no_marked_key <- function(keys, verb) {
+  marks <- vapply(keys, function(key) {
+    key <- god_unprefixed(key)
+    if (!is.call(key) || length(key) != 2L || !is.symbol(key[[1L]])) return("")
+    if (!is.symbol(key[[2L]]) && !is.character(key[[2L]])) return("")
+    mark <- as.character(key[[1L]])
+    if (mark %in% c("desc", "descending", "-")) mark else ""
+  }, "")
+  if (!any(nzchar(marks))) return(invisible(NULL))
+  said <- switch(
+    marks[nzchar(marks)][[1L]],
+    desc = "`desc` is an argument here and not a function",
+    descending = "`descending` is the word of the text form",
+    "a minus sign in front of a column does not turn the order round"
+  )
+  columns <- vapply(seq_along(keys), function(i) {
+    key <- if (nzchar(marks[[i]])) god_unprefixed(keys[[i]])[[2L]] else keys[[i]]
+    if (is.symbol(key) || is.character(key)) god_r_name(as.character(key)) else "..."
+  }, "")
+  god_stop(sprintf("`%s` names a column, and %s. Largest first is `desc`: %s",
+                   verb, said, god_ordered(columns, nzchar(marks), verb)), call. = FALSE)
+}
+
+# Which of the columns run largest first, from what `desc` was given: one
+# TRUE or FALSE for each.
+god_turned <- function(desc, keys, verb) {
+  desc <- god_ungroup(desc)
+  listed <- is.call(desc) && identical(desc[[1L]], as.name("c"))
+  # `!up` with the session's value already in it is a TRUE or a FALSE.
+  if (is.call(desc) && !listed && !length(all.vars(desc))) {
+    desc <- tryCatch(eval(desc, baseenv()), error = function(error) desc)
+  }
+  columns <- vapply(keys, as.character, "")
+  shown <- vapply(columns, god_r_name, "", USE.NAMES = FALSE)
+  last <- length(keys)
+
+  if (is.logical(desc) && length(desc) == 1L && !is.na(desc)) {
+    if (desc && last > 1L) {
+      god_stop(sprintf(paste0(
+        "`desc = TRUE` does not say which of the %d columns runs largest first. Name it, as in %s, ",
+        "or name several in `c()`"), last, god_ordered(shown, seq_len(last) == last)), call. = FALSE)
+    }
+    return(rep(desc, last))
   }
 
-  key <- args[[1L]]
-  if (is.call(key) && identical(as.character(key[[1L]]), "descending")) {
-    inner <- as.list(key)[-1L]
-    if (length(inner) != 1L) {
-      god_stop("`descending` takes one column: rank(descending(revenue))", call. = FALSE)
-    }
-    return(sprintf("rank([%s] descending)", god_name(inner[[1L]], "rank")))
+  takes <- sprintf("`%s(desc = )` takes TRUE, or the names of the columns that run largest first", verb)
+  parts <- if (listed) as.list(desc)[-1L] else list(desc)
+  is_name <- vapply(parts, function(x) is.symbol(x) || (is.character(x) && length(x) == 1L && !is.na(x)), NA)
+  if (!all(is_name)) {
+    # polars' and pandas' list of flags, one for each column.
+    flags <- length(parts) == last && all(vapply(parts, function(x) is.logical(x) && length(x) == 1L && !is.na(x), NA))
+    god_stop(sprintf(
+      "%s, and this is %s%s", takes, god_handed(desc),
+      if (flags && any(unlist(parts))) sprintf(": %s", god_ordered(shown, unlist(parts), verb)) else ""
+    ), call. = FALSE)
   }
-  sprintf("rank([%s])", god_name(key, "rank"))
+
+  god_names(desc, "desc")
+  named <- vapply(parts, as.character, "")
+  other <- setdiff(named, columns)
+  # `desc = "yes"` is a flag written as text, more likely than a column.
+  if (length(other) && is.character(desc) && min(utils::adist(desc, columns, ignore.case = TRUE)) > 2L) {
+    god_stop(sprintf("%s, and this is %s", takes, god_handed(desc)), call. = FALSE)
+  }
+  if (length(other)) {
+    other <- other[[1L]]
+    if (identical(verb, "rank")) {
+      god_stop(sprintf("`rank` goes by `%s`, and its `desc` names `%s`. Write it as %s",
+                       columns, other, god_ordered(shown, TRUE, verb)), call. = FALSE)
+    }
+    distance <- utils::adist(other, columns, ignore.case = TRUE)[1L, ]
+    god_stop(sprintf(
+      "`desc` says which of the columns in `sort` runs largest first, and `%s` is not one of them. %s",
+      other,
+      if (min(distance) <= 2L) {
+        sprintf("Did you mean `%s`?", columns[[which.min(distance)]])
+      } else {
+        sprintf("Put it in the order too: %s", god_ordered(c(shown, god_r_name(other)), seq_len(last + 1L) > last))
+      }
+    ), call. = FALSE)
+  }
+  columns %in% named
 }
 
 # `matching(products, by = id)`, which becomes `matching(products, by [id])`.

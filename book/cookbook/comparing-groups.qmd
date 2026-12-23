@@ -41,7 +41,7 @@ sales |>
             average = average(revenue), median = median(revenue),
             smallest = smallest(revenue), largest = largest(revenue),
             by = region) |>
-  sort(descending(total))
+  sort(total, desc = TRUE)
 ```
 
 ### Python
@@ -52,7 +52,7 @@ sales |>
                average = average(col.revenue), median = median(col.revenue),
                smallest = smallest(col.revenue), largest = largest(col.revenue),
                by = col.region)
-  >> sort(descending(col.total)))
+  >> sort(col.total, desc = True))
 ```
 
 :::
@@ -97,7 +97,7 @@ run('
 sales |>
   summarize(orders = row_count(), revenue = total(revenue), by = product) |>
   keep(orders >= 4) |>
-  sort(descending(revenue))
+  sort(revenue, desc = TRUE)
 ```
 
 ### Python
@@ -107,7 +107,7 @@ sales |>
   >> summarize(orders = row_count(), revenue = total(col.revenue),
                by = col.product)
   >> keep(col.orders >= 4)
-  >> sort(descending(col.revenue)))
+  >> sort(col.revenue, desc = True))
 ```
 
 :::
@@ -150,7 +150,7 @@ run('
 sales |>
   add(gap = revenue - average(revenue), by = region) |>
   pick(region, date, revenue, gap) |>
-  sort(region, descending(gap))
+  sort(region, gap, desc = gap)
 ```
 
 ### Python
@@ -159,7 +159,7 @@ sales |>
 (sales
   >> add(gap = col.revenue - average(col.revenue), by = col.region)
   >> pick(col.region, col.date, col.revenue, col.gap)
-  >> sort(col.region, descending(col.gap)))
+  >> sort(col.region, col.gap, desc = col.gap))
 ```
 
 :::
@@ -176,7 +176,8 @@ one large order raises it.
 **One verb away.** Only the orders above their region's average: add `keep
 where [gap] > 0` at the end. A comparison with the median instead of the
 average: replace `average` with `median`. A place in the region instead of a
-distance: `rank([revenue] descending)` with the same `by`.
+distance: `rank([revenue] descending)` with the same `by`, or
+`rank(revenue, desc = TRUE)` in R.
 
 ## How do the groups rank? {#groups-ranked}
 
@@ -202,7 +203,7 @@ run('
 ```{r}
 sales |>
   summarize(orders = row_count(), total = total(revenue), by = product) |>
-  add(place = rank(descending(total))) |>
+  add(place = rank(total, desc = TRUE)) |>
   sort(place)
 ```
 
@@ -211,7 +212,7 @@ sales |>
 ```{python}
 (sales
   >> summarize(orders = row_count(), total = total(col.revenue), by = col.product)
-  >> add(place = rank(descending(col.total)))
+  >> add(place = rank(col.total, desc = True))
   >> sort(col.place))
 ```
 
@@ -227,7 +228,7 @@ order of their places. Two products with the same total would share a place,
 and the place after them would be skipped.
 
 **One verb away.** The most orders first: rank by `[orders]` instead. The
-last place first: leave out `descending`. Only the top two: add
+last place first: leave out `descending`, or `desc`. Only the top two: add
 `keep where [place] <= 2` at the end. A place within each region: summarize
 by both `region` and `product`, then give the `rank` a `by [region]`.
 [Each row a place](../chapters/each-row-a-place.qmd) teaches `rank` and its
@@ -262,7 +263,7 @@ gapminder |>
   widen(name = year, value = average(life), by = continent,
         giving = c(`1952`, `2007`)) |>
   add(gain = `2007` - `1952`) |>
-  sort(descending(gain))
+  sort(gain, desc = TRUE)
 ```
 
 ### Python
@@ -273,7 +274,7 @@ gapminder |>
   >> widen(name = col.year, value = average(col.life), by = col.continent,
            giving = [col["1952"], col["2007"]])
   >> add(gain = col["2007"] - col["1952"])
-  >> sort(descending(col.gain)))
+  >> sort(col.gain, desc = True))
 ```
 
 :::

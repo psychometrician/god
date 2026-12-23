@@ -105,13 +105,13 @@ run('
 ### R
 
 ```{r}
-sales |> sort(descending(revenue)) |> take(1, by = product)
+sales |> sort(revenue, desc = TRUE) |> take(1, by = product)
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(descending(col.revenue)) >> take(1, by = col.product)
+sales >> sort(col.revenue, desc = True) >> take(1, by = col.product)
 ```
 
 :::
@@ -193,8 +193,8 @@ sales >> pick(all_but(col.cost, col.region))
 
 It is a modifier on a column, in a position where an ordering is being given.
 So it reads the same on `sort` and inside `rank`, which numbers rows in order
-and has its own chapter, [Each row a place](each-row-a-place.qmd), and beyond
-the column it marks, it has no options of its own on either.
+and has its own chapter, [Each row a place](each-row-a-place.qmd). In R and
+Python the word is `desc`, and both `sort` and `rank` take it.
 
 ::: {.panel-tabset}
 
@@ -213,7 +213,7 @@ run('
 
 ```{r}
 sales |>
-  add(place = rank(descending(revenue))) |>
+  add(place = rank(revenue, desc = TRUE)) |>
   sort(place) |>
   pick(product, revenue, place)
 ```
@@ -222,7 +222,7 @@ sales |>
 
 ```{python}
 (sales
-  >> add(place = rank(descending(col.revenue)))
+  >> add(place = rank(col.revenue, desc = True))
   >> sort(col.place)
   >> pick(col.product, col.revenue, col.place))
 ```

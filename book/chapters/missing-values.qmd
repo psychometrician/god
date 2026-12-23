@@ -494,8 +494,8 @@ Sorting raises a question the sort itself does not answer: the row with no maker
 has nothing to be ordered by, so where does it go? The grammar's answer is
 *last*, and you get it without asking. Reading it aloud is the reason: the
 values you have, then the ones you do not. It stays last when you reverse the
-sort, too. `descending` reverses the values, and a row with no value has nothing
-to reverse.
+sort, too. Reversing a sort reverses the values, and a row with no value has
+nothing to reverse.
 
 When you want the holes first, say so. `missing first` goes after the keys,
 because it applies to the whole sort rather than to one of them:
@@ -655,7 +655,7 @@ run('
 ```{r}
 patchy |>
   sort(product) |>
-  add(so_far = running_total(revenue), place = rank(descending(revenue)))
+  add(so_far = running_total(revenue), place = rank(revenue, desc = TRUE))
 ```
 
 ### Python
@@ -664,7 +664,7 @@ patchy |>
 (patchy
   >> sort(col.product)
   >> add(so_far = running_total(col.revenue),
-         place = rank(descending(col.revenue))))
+         place = rank(col.revenue, desc = True)))
 ```
 
 :::

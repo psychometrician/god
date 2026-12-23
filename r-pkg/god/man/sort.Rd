@@ -4,14 +4,18 @@
 \alias{sort}
 \title{Order the rows}
 \usage{
-sort(.data, ..., missing = "last")
+sort(.data, ..., desc = FALSE, missing = "last")
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
-\item{...}{Columns to order by. Wrap one in `descending()` to reverse it.
-There is deliberately no `ascending()`: ascending is what happens when you
-do not ask for anything.}
+\item{...}{Columns to order by. The first decides, and each one after it
+breaks the ties the ones before it leave.}
+
+\item{desc}{What runs largest first. `TRUE` for a sort by one column. In a
+sort by several, the column to turn round, by name, or a few of them in
+`c()`: `sort(region, revenue, desc = revenue)`. Every other column runs
+smallest first, which is what `sort` does when nothing is said.}
 
 \item{missing}{Where the rows with no value go: `"last"`, the default, or
 `"first"`. It applies to the whole sort rather than to one key, because
@@ -28,9 +32,14 @@ sales <- data.frame(
   region  = c("West", "East", "West"),
   revenue = c(100, 120, 150)
 )
-sales |> sort(descending(revenue))
+sales |> sort(revenue, desc = TRUE)
 #>   region revenue
 #> 1   West     150
 #> 2   East     120
+#> 3   West     100
+sales |> sort(region, revenue, desc = revenue)
+#>   region revenue
+#> 1   East     120
+#> 2   West     150
 #> 3   West     100
 }

@@ -103,7 +103,7 @@ run('
 sales |>
   add(price = revenue / quantity) |>
   summarize(price = average(price), sold = total(quantity), by = product) |>
-  sort(descending(price))
+  sort(price, desc = TRUE)
 ```
 
 ### Python
@@ -113,7 +113,7 @@ sales |>
   >> add(price = col.revenue / col.quantity)
   >> summarize(price = average(col.price), sold = total(col.quantity),
                by = col.product)
-  >> sort(descending(col.price)))
+  >> sort(col.price, desc = True))
 ```
 
 :::
@@ -142,13 +142,13 @@ run('
 ### R
 
 ```{r}
-sales |> sort(descending(cost)) |> take(2)
+sales |> sort(cost, desc = TRUE) |> take(2)
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(descending(col.cost)) >> take(2)
+sales >> sort(col.cost, desc = True) >> take(2)
 ```
 
 :::
@@ -264,8 +264,9 @@ sales |> sort(cost) |> take(1, by = region) |> pick(region, product, cost)
 
 *`sales then sort [cost] then take 1 by [region] then pick [region, product, cost]`*
 
-The sort has no `descending` this time, so first means smallest. One missing
-word reversed the question, and reading aloud is how you notice it.
+The sort has no `descending` this time, and no `desc` in R or Python, so first
+means smallest. One missing word reversed the question, and reading aloud is how
+you notice it.
 
 ## How much of its region is each order?
 
@@ -287,7 +288,7 @@ run('
 ```{r}
 sales |>
   add(share = revenue / total(revenue), by = region) |>
-  sort(region, descending(share)) |>
+  sort(region, share, desc = share) |>
   pick(region, product, revenue, share)
 ```
 
@@ -296,7 +297,7 @@ sales |>
 ```{python}
 (sales
   >> add(share = col.revenue / total(col.revenue), by = col.region)
-  >> sort(col.region, descending(col.share))
+  >> sort(col.region, col.share, desc = col.share)
   >> pick(col.region, col.product, col.revenue, col.share))
 ```
 

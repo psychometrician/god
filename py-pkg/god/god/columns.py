@@ -6,7 +6,7 @@ different means: turn what someone wrote in their own language into the grammar'
 own text.
 
 The means differ because the languages do. R captures an expression without
-evaluating it and reads its syntax tree, so `total` and `descending` there are
+evaluating it and reads its syntax tree, so `total` and `rank` there are
 names in a tree and no function called `total` exists. Python evaluates as it
 goes, so the same words have to be real objects that build a sentence as they are
 called. **Same decisions, different mechanism**, and that difference is exactly
@@ -2286,7 +2286,7 @@ _OTHER_METHODS = {
     "ceil": ("polars'", _told("round_above", "round_above({s})")),
     "first": ("polars'", _told("first", "first({s})")),
     "last": ("polars'", _told("last", "last({s})")),
-    "desc": ("another library's", _told("descending", "sort(descending({s}))")),
+    "desc": ("another library's", _told("desc", "sort({s}, desc=True)")),
     "diff": ("pandas' and polars'", _told("previous", "{s} - previous({s})")),
     "pct_change": ("pandas' and polars'", _told("previous", "{s} / previous({s}) - 1")),
     "var": ("pandas' and polars'", _told("standard_deviation", "power(standard_deviation({s}), 2)")),
@@ -2970,7 +2970,7 @@ def piece(name: str) -> str:
 
 
 class _Marker:
-    """What `all_but`, `descending` and `where` hand a verb: not a value and
+    """What `all_but` and `where` hand a verb: not a value and
     not a column, but a word about the columns, which only some places take.
 
     **Shown as the reader's own code** (2026-12-06). A message that named

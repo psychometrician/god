@@ -84,7 +84,7 @@ sales |>
   add(margin = revenue - cost) |>
   add(doubled = margin * 2) |>
   keep(margin > 50) |>
-  sort(descending(margin))
+  sort(margin, desc = TRUE)
 ```
 
 ### Python
@@ -94,7 +94,7 @@ sales |>
   >> add(margin = col.revenue - col.cost)
   >> add(doubled = col.margin * 2)
   >> keep(col.margin > 50)
-  >> sort(descending(col.margin)))
+  >> sort(col.margin, desc = True))
 ```
 
 :::

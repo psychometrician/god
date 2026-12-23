@@ -25,7 +25,7 @@ sales |> summarize(total = total(revenue), orders = row_count(), by = product)
 ---
 sales |>
   summarize(total = total(revenue), by = c(region, product)) |>
-  sort(descending(total))
+  sort(total, desc = TRUE)
 ---
 sales |> summarize(biggest = largest(revenue), smallest = smallest(cost))
 ---
@@ -35,16 +35,16 @@ sales |> keep(region %in% c("West", "East")) |> summarize(n = row_count(), by = 
 ---
 sales |> keep(!(region == "West")) |> take(1)
 ---
-sales |> add(net = (revenue - cost) * 2) |> sort(descending(net)) |> take(2)
+sales |> add(net = (revenue - cost) * 2) |> sort(net, desc = TRUE) |> take(2)
 ---
 sales |> summarize(m = average(revenue), by = product) |> keep(m > 200)
 ---
-sales |> sort(descending(revenue), cost) |> take(4)
+sales |> sort(revenue, cost, desc = revenue) |> take(4)
 ---
 sales |>
   join(products, by = product) |>
   pick(product, maker, revenue) |>
-  sort(descending(revenue)) |>
+  sort(revenue, desc = TRUE) |>
   take(3)
 ---
 sales |>
@@ -56,14 +56,14 @@ sales |> drop_duplicates() |> sort(ordered_on) |> take(3)
 sales |>
   rename(area = region) |>
   pick(area, revenue) |>
-  sort(descending(revenue)) |>
+  sort(revenue, desc = TRUE) |>
   take(2)
 ---
 sales |> fill_missing(cost = 0) |> summarize(total = total(cost), by = region)
 ---
 sales |> drop_missing(revenue) |> summarize(n = row_count())
 ---
-sales |> sort(region, descending(revenue)) |> take(1, by = region)
+sales |> sort(region, revenue, desc = revenue) |> take(1, by = region)
 ---
 sales |>
   keep(matching(products, by = product)) |>
@@ -71,14 +71,14 @@ sales |>
 ---
 sales |> keep(!matching(products, by = product)) |> pick(product, revenue)
 ---
-sales |> keep(matching(products)) |> sort(descending(revenue)) |> take(3)
+sales |> keep(matching(products)) |> sort(revenue, desc = TRUE) |> take(3)
 ---
 sales |>
-  add(place = rank(descending(revenue)), by = product) |>
+  add(place = rank(revenue, desc = TRUE), by = product) |>
   sort(product, place)
 ---
 sales |>
-  sort(descending(revenue)) |>
+  sort(revenue, desc = TRUE) |>
   add(n = row_number()) |>
   pick(product, revenue, n)
 ---
@@ -168,9 +168,9 @@ sales |> add(as_text = to_text(revenue)) |> add(back = to_number(as_text)) |> su
 ---
 sales |> add(d = to_date(ordered_on)) |> add(back = to_text(d)) |> pick(ordered_on, back) |> sort(ordered_on)
 ---
-sales |> add(share = revenue / total(revenue)) |> sort(descending(share), ordered_on) |> pick(ordered_on, product, share) |> take(3)
+sales |> add(share = revenue / total(revenue)) |> sort(share, ordered_on, desc = share) |> pick(ordered_on, product, share) |> take(3)
 ---
-sales |> add(share = revenue / total(revenue), by = region) |> keep(share > 0.35) |> sort(region, descending(share)) |> pick(region, product, share)
+sales |> add(share = revenue / total(revenue), by = region) |> keep(share > 0.35) |> sort(region, share, desc = share) |> pick(region, product, share)
 ---
 sales |> add(label = join_text(region, " ", product)) |> pick(label, revenue) |> sort(label) |> take(3)
 ---
@@ -185,7 +185,7 @@ sales |> sort(revenue) |> take_last(3) |> pick(product, revenue)
 sales |> sort(revenue) |> take_last(1, by = region) |> pick(region, product, revenue)
 
 ---
-sales |> join(regions, by = region == area) |> pick(region, manager, revenue) |> sort(descending(revenue)) |> take(3)
+sales |> join(regions, by = region == area) |> pick(region, manager, revenue) |> sort(revenue, desc = TRUE) |> take(3)
 ---
 sales |> join(regions, by = region == area, unmatched = "none") |> summarize(total = total(revenue), by = manager)
 ---
@@ -199,7 +199,7 @@ sales |> keep(where_any(name == "revenue" | name == "cost", value > 100)) |> sum
 ---
 sales |> keep(where_every(name == "revenue" | name == "cost", value > 60)) |> pick(product, revenue, cost)
 ---
-sales |> sort(descending(revenue)) |> take(3, ties = TRUE) |> pick(product, revenue)
+sales |> sort(revenue, desc = TRUE) |> take(3, ties = TRUE) |> pick(product, revenue)
 ---
 sales |> sort(ordered_on) |> add(carried = latest(cost), by = region) |> pick(region, ordered_on, cost, carried)
 ---
@@ -266,7 +266,7 @@ sales |> sort(ordered_on) |> add(sold = join_rows(product, ", "), kinds = unique
 ---
 sales |> sort(ordered_on) |> add(share = revenue / total(revenue), by = region) |> pick(region, ordered_on, share)
 ---
-sales |> add(`net, after` = revenue - cost) |> rename(`gross, before` = revenue) |> sort(descending(`net, after`), ordered_on) |> pick(region, `gross, before`, `net, after`)
+sales |> add(`net, after` = revenue - cost) |> rename(`gross, before` = revenue) |> sort(`net, after`, ordered_on, desc = `net, after`) |> pick(region, `gross, before`, `net, after`)
 ---
 sales |> drop_missing(region) |> add(period = month(to_date(ordered_on))) |> widen(name = region, value = join_rows(product, " & "), by = period, giving = c(West, East))
 ---
@@ -410,7 +410,7 @@ sales |> sort(ordered_on) |> add(before = previous(revenue - cost), so_far = run
 ---
 sales |> summarize(n = row_count(), by = region) |> sort(region) |> add(change = n - previous(n), short = n - 100)
 ---
-sales |> add(behind = rank(revenue) - 5, ahead = 5 - rank(descending(revenue))) |> pick(region, revenue, behind, ahead) |> sort(revenue)
+sales |> add(behind = rank(revenue) - 5, ahead = 5 - rank(revenue, desc = TRUE)) |> pick(region, revenue, behind, ahead) |> sort(revenue)
 ---
 sales |> add(large = revenue >= 250) |> add(small = !large, known = !is.na(!large), both = large & cost > 80) |> pick(revenue, cost, small, known, both)
 ---
@@ -466,7 +466,7 @@ sales |> sort(cost, ordered_on) |> add(n = row_number()) |> take(2, by = region)
 ---
 sales |> sort(cost, ordered_on) |> add(n = row_number()) |> take_last(2, by = region) |> take(3, ties = TRUE) |> add(m = row_number())
 ---
-sales |> sort(descending(revenue)) |> add(revenue = rank(descending(revenue))) |> take(3) |> pick(product, revenue)
+sales |> sort(revenue, desc = TRUE) |> add(revenue = rank(revenue, desc = TRUE)) |> take(3) |> pick(product, revenue)
 ---
 sales |> sort(revenue) |> keep(matching(products, by = product)) |> take(2)
 ---
@@ -476,13 +476,13 @@ sales |> sort(cost, ordered_on) |> summarize(products = join_rows(product, ", ")
 ---
 sales |> sort(cost, ordered_on) |> add(n = row_number()) |> keep(matching(products, by = product))
 ---
-sales |> sort(region, descending(product)) |> take(1, ties = TRUE)
+sales |> sort(region, product, desc = product) |> take(1, ties = TRUE)
 ---
-sales |> sort(product, descending(region)) |> take(1, by = product, ties = TRUE)
+sales |> sort(product, region, desc = region) |> take(1, by = product, ties = TRUE)
 ---
 sales |> sort(region, product) |> take_last(1, ties = TRUE)
 ---
-sales |> sort(descending(revenue), ordered_on) |> pick(region, cost) |> add(share = cost / total(cost), by = region) |> take(4)
+sales |> sort(revenue, ordered_on, desc = revenue) |> pick(region, cost) |> add(share = cost / total(cost), by = region) |> take(4)
 ---
 sales |> sort(revenue, ordered_on) |> add(revenue = cost * 2) |> add(t = total(revenue), by = region)
 ---
@@ -490,4 +490,4 @@ sales |> sort(ordered_on, cost) |> rename(day = ordered_on) |> add(t = total(rev
 ---
 sales |> summarize(t = total(revenue), by = c(region, product)) |> pick(product, t) |> add(share = t / total(t), by = product)
 ---
-sales |> sort(descending(region)) |> summarize(t = total(revenue), by = region) |> add(r = rank(t))
+sales |> sort(region, desc = TRUE) |> summarize(t = total(revenue), by = region) |> add(r = rank(t))

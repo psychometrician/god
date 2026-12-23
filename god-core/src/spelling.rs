@@ -143,7 +143,7 @@ pub fn steps(steps: &[Step], language: Language) -> Spelled {
     Ok(written.join(&format!(" {} ", language.pipe())))
 }
 
-/// One step: `sort(descending(revenue))`.
+/// One step: `sort(revenue, desc = TRUE)`.
 pub fn step(step: &Step, language: Language) -> Spelled {
     match language {
         Language::R => verb::<R>(step),
@@ -234,6 +234,35 @@ fn refuse<T>(language: Language, reason: impl Into<String>) -> Result<T, Unspell
     Err(Unspellable { language, reason: reason.into() })
 }
 
+/// What `desc` says of these keys, or nothing where every one of them runs
+/// smallest first: `desc = TRUE` for a sort by one column, and the names of the
+/// columns that run largest first in a sort by several.
+///
+/// **The text form marks a key and the bindings name a column**, so a column
+/// written twice and turned round once has no spelling in either.
+fn turned<H: Host>(keys: &[SortKey]) -> Result<Option<String>, Unspellable> {
+    let down: Vec<&SortKey> = keys.iter().filter(|k| k.descending).collect();
+    if down.is_empty() {
+        return Ok(None);
+    }
+    if keys.len() == 1 {
+        return Ok(Some(format!("desc = {}", H::truth(true))));
+    }
+    if keys.iter().any(|k| !k.descending && down.iter().any(|d| d.column.text == k.column.text)) {
+        return refuse(H::LANGUAGE, "`desc` names a column, so it cannot turn round one of two keys on the same column");
+    }
+    let names = down.iter().map(|k| H::column(&k.column.text)).collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(format!("desc = {}", H::several(names))))
+}
+
+/// `rank(revenue)`, or `rank(revenue, desc = TRUE)`. Its key turns round the
+/// way a sort's does.
+fn ranked<H: Host>(key: &SortKey) -> Spelled {
+    let mut parts = vec![H::column(&key.column.text)?];
+    parts.extend(turned::<H>(std::slice::from_ref(key))?);
+    Ok(format!("rank({})", parts.join(", ")))
+}
+
 fn verb<H: Host>(step: &Step) -> Spelled {
     let call = |name: &str, parts: Vec<String>| format!("{name}({})", parts.join(", "));
     let columns = |names: &[Name]| names.iter().map(|n| H::column(&n.text)).collect::<Result<Vec<_>, _>>();
@@ -306,8 +335,10 @@ fn verb<H: Host>(step: &Step) -> Spelled {
             }
             let mut parts = Vec::new();
             for key in keys {
-                let column = H::column(&key.column.text)?;
-                parts.push(if key.descending { format!("descending({column})") } else { column });
+                parts.push(H::column(&key.column.text)?);
+            }
+            if let Some(turned) = turned::<H>(keys)? {
+                parts.push(turned);
             }
             if *missing_first {
                 parts.push(format!("missing = {}", H::text("first")?));
@@ -561,7 +592,7 @@ const R_READS: &[&str] = &[
 /// `tests/spelling.rs` gathers every name the printer writes across the
 /// corpus and fails if one reaches a table.
 const PYTHON_OWN: &[&str] =
-    &["col", "where", "where_any", "where_every", "name", "kind", "value", "descending", "all_but", "matching", "when", "look_up"];
+    &["col", "where", "where_any", "where_every", "name", "kind", "value", "all_but", "matching", "when", "look_up"];
 
 /// How tightly each of R's operators holds what stands beside it. A unary `!`
 /// sits below the comparisons, so `!a == b` is `!(a == b)` in R. `%in%` sits
@@ -767,10 +798,7 @@ impl R {
 
     fn window(kind: Window, key: Option<&SortKey>) -> Spelled {
         match (kind, key) {
-            (Window::Rank, Some(k)) => {
-                let column = Self::symbol(&k.column.text)?;
-                Ok(if k.descending { format!("rank(descending({column}))") } else { format!("rank({column})") })
-            }
+            (Window::Rank, Some(k)) => ranked::<R>(k),
             (Window::RowNumber, None) => Ok("row_number()".to_string()),
             _ => refuse(Language::R, "`rank` takes the column to rank by, and `row_number` takes nothing"),
         }
@@ -1086,14 +1114,7 @@ impl Python {
             Expr::Call { name, args, .. } => (Self::call(name, args)?, PY_WHOLE),
             Expr::Window { kind, key, .. } => (
                 match (kind, key) {
-                    (Window::Rank, Some(k)) => {
-                        let column = Self::column(&k.column.text)?;
-                        if k.descending {
-                            format!("rank(descending({column}))")
-                        } else {
-                            format!("rank({column})")
-                        }
-                    }
+                    (Window::Rank, Some(k)) => ranked::<Python>(k)?,
                     (Window::RowNumber, None) => "row_number()".to_string(),
                     _ => return refuse(Language::Python, "`rank` takes the column to rank by, and `row_number` takes nothing"),
                 },

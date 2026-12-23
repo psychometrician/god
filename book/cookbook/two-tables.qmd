@@ -294,13 +294,13 @@ run('
 ### R
 
 ```{r}
-sales |> add_rows(more) |> sort(descending(date)) |> take(3)
+sales |> add_rows(more) |> sort(date, desc = TRUE) |> take(3)
 ```
 
 ### Python
 
 ```{python}
-sales >> add_rows(more) >> sort(descending(col.date)) >> take(3)
+sales >> add_rows(more) >> sort(col.date, desc = True) >> take(3)
 ```
 
 :::

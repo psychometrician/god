@@ -23,13 +23,13 @@ run('
 ### R
 
 ```{r}
-sales |> sort(descending(revenue)) |> take(3)
+sales |> sort(revenue, desc = TRUE) |> take(3)
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(descending(col.revenue)) >> take(3)
+sales >> sort(col.revenue, desc = True) >> take(3)
 ```
 
 :::
@@ -44,13 +44,16 @@ difference matters again.
 
 ## Why there is no ascending
 
-`descending` reverses one key, and there is no matching word `ascending`,
-because ascending is what happens when you do not ask for anything. A word
-that means "do the default" is a second way to say the same thing, and every
-second way costs every reader a small doubt. If both spellings exist, do they
-differ? In this grammar, if two spellings existed they *would* differ, so the
-redundant one is absent. This is the smallest example of the rule that each
-thing has one way to say it, and the easiest place to learn it.
+The text form writes `descending` after a column to put its largest value
+first. R and Python say the same thing with `desc = TRUE` and `desc = True`.
+
+There is no matching word `ascending`, because ascending is what happens when
+you do not ask for anything. A word that means "do the default" is a second way
+to say the same thing, and every second way costs every reader a small doubt.
+If both spellings exist, do they differ? In this grammar, if two spellings
+existed they *would* differ, so the redundant one is absent. This is the
+smallest example of the rule that each thing has one way to say it, and the
+easiest place to learn it.
 
 ## Several keys
 
@@ -71,20 +74,23 @@ run('
 ### R
 
 ```{r}
-sales |> sort(product, descending(revenue))
+sales |> sort(product, revenue, desc = revenue)
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(col.product, descending(col.revenue))
+sales >> sort(col.product, col.revenue, desc = col.revenue)
 ```
 
 :::
 
-`descending` wraps the key it reverses, not the whole sort, so mixed
-directions are ordinary: products forward, revenue backward, exactly as
-written.
+Each key has its own direction. Here the products run from A to Z, and inside
+each product the largest revenue comes first. The text form marks the key, with
+`descending` after it. R and Python name the key in `desc`: `desc = revenue`,
+or `desc = col.revenue`. To reverse two keys, give both in a list:
+`desc = c(product, revenue)` in R, and `desc = [col.product, col.revenue]` in
+Python.
 
 ## The latest one of each
 
@@ -110,7 +116,7 @@ run('
 
 ```{r}
 sales |>
-  sort(descending(date)) |>
+  sort(date, desc = TRUE) |>
   take(1, by = region) |>
   pick(region, date, product)
 ```
@@ -119,7 +125,7 @@ sales |>
 
 ```{python}
 (sales
-  >> sort(descending(col.date))
+  >> sort(col.date, desc = True)
   >> take(1, by = col.region)
   >> pick(col.region, col.date, col.product))
 ```
@@ -227,7 +233,7 @@ run('
 
 ```{r}
 sales |>
-  sort(descending(date)) |>
+  sort(date, desc = TRUE) |>
   pick(region, revenue) |>
   add(share = revenue / total(revenue), by = region) |>
   take(3)
@@ -237,7 +243,7 @@ sales |>
 
 ```{python}
 (sales
-  >> sort(descending(col.date))
+  >> sort(col.date, desc = True)
   >> pick(col.region, col.revenue)
   >> add(share = col.revenue / total(col.revenue), by = col.region)
   >> take(3))
@@ -283,7 +289,7 @@ run('
 ### R
 
 ```{r}
-scores |> sort(descending(points)) |> take(2, ties = TRUE)
+scores |> sort(points, desc = TRUE) |> take(2, ties = TRUE)
 ```
 
 ### Python
@@ -291,7 +297,7 @@ scores |> sort(descending(points)) |> take(2, ties = TRUE)
 ```{python}
 scores = god_table("scores")
 
-scores >> sort(descending(col.points)) >> take(2, ties=True)
+scores >> sort(col.points, desc = True) >> take(2, ties=True)
 ```
 
 :::
@@ -337,7 +343,7 @@ is what stops the two from quietly disagreeing.
 
 ## What travels with it
 
-- `descending` belongs to the key it wraps. `sort` takes it, and so does `rank`.
+- `descending` belongs to one key. `sort` takes it, and so does `rank`. In R and Python, both take `desc`.
 - `by` after `take` means what `by` means everywhere: do this per group. [The words that repeat](words-that-repeat.qmd) returns to it.
 - `take` works with every step that sets an order. In [Each row a place](each-row-a-place.qmd), `row_number` needs a `sort` before it, as `take ... by` does, and `rank` names its own order, so it needs no sort.
 
@@ -399,3 +405,31 @@ except GodError as refusal:
 
 The message names `take` as the word that needs no sort. Wanting a few rows to
 look at is the common reason to arrive here, and that is the verb for it.
+
+`desc = TRUE` is for a sort by one key. With two keys it does not say which one
+to reverse, so R and Python ask for the name:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |> sort(product, revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    sales >> sort(col.product, col.revenue, desc = True)
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+In some tools a single setting reverses every key, so a reader who wants only
+the largest revenue first also gets the products from Z to A. Here the sentence
+names the key, and no order changes unless you ask for it.

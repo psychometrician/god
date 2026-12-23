@@ -42,7 +42,7 @@ every line can begin with its `>>`, so each step starts a line of its own:
 (sales
   >> keep(col.region == "West")
   >> summarize(takings = total(col.revenue), by = col.product)
-  >> sort(descending(col.takings)))
+  >> sort(col.takings, desc = True))
 ```
 
 Without the parentheses, Python reads `sales` as a whole statement and stops

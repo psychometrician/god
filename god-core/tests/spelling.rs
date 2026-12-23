@@ -167,11 +167,11 @@ fn a_name_neither_host_reads_bare_is_quoted_its_way() {
     let sentence = r#"sales then add ["unit cost"] as [a`b] * 2, [if] as [_x] then sort ["unit cost"] descending"#;
     assert_eq!(
         spelled(sentence, Language::R),
-        r#"sales |> add(`unit cost` = `a\`b` * 2, `if` = `_x`) |> sort(descending(`unit cost`))"#
+        r#"sales |> add(`unit cost` = `a\`b` * 2, `if` = `_x`) |> sort(`unit cost`, desc = TRUE)"#
     );
     assert_eq!(
         spelled(sentence, Language::Python),
-        r#"sales >> add(**{"unit cost": col["a`b"] * 2, "if": col._x}) >> sort(descending(col["unit cost"]))"#
+        r#"sales >> add(**{"unit cost": col["a`b"] * 2, "if": col._x}) >> sort(col["unit cost"], desc = True)"#
     );
     // A name Python can write as a keyword goes beside the unpacked ones, in
     // the order the sentence gave them.
@@ -196,15 +196,48 @@ fn the_column_on_its_own() {
 #[test]
 fn the_parts_without_the_table() {
     let plan = parse::parse(r#"sales then keep where [revenue] > 100 then sort [revenue] descending"#).unwrap();
-    assert_eq!(spelling::steps(&plan.steps, Language::R).unwrap(), "keep(revenue > 100) |> sort(descending(revenue))");
+    assert_eq!(spelling::steps(&plan.steps, Language::R).unwrap(), "keep(revenue > 100) |> sort(revenue, desc = TRUE)");
     assert_eq!(
         spelling::steps(&plan.steps, Language::Python).unwrap(),
-        "keep(col.revenue > 100) >> sort(descending(col.revenue))"
+        "keep(col.revenue > 100) >> sort(col.revenue, desc = True)"
     );
-    assert_eq!(spelling::step(&plan.steps[1], Language::R).unwrap(), "sort(descending(revenue))");
+    assert_eq!(spelling::step(&plan.steps[1], Language::R).unwrap(), "sort(revenue, desc = TRUE)");
     let Some(god_core::plan::Step::Keep { condition, .. }) = plan.steps.first() else { unreachable!() };
     assert_eq!(spelling::expression(condition, Language::R).unwrap(), "revenue > 100");
     assert_eq!(spelling::expression(condition, Language::Python).unwrap(), "col.revenue > 100");
+}
+
+/// The text form marks each key with `descending`, and R and Python say it once,
+/// in `desc`: true for one column, and the columns by name for several.
+#[test]
+fn desc_is_true_for_one_column_and_names_the_columns_of_several() {
+    for (sentence, r, python) in [
+        ("t then sort [a]", "sort(a)", "sort(col.a)"),
+        ("t then sort [a] descending", "sort(a, desc = TRUE)", "sort(col.a, desc = True)"),
+        ("t then sort [a], [b] descending", "sort(a, b, desc = b)", "sort(col.a, col.b, desc = col.b)"),
+        (
+            "t then sort [a] descending, [b] descending, [c] missing first",
+            r#"sort(a, b, c, desc = c(a, b), missing = "first")"#,
+            r#"sort(col.a, col.b, col.c, desc = [col.a, col.b], missing = "first")"#,
+        ),
+        (
+            "t then sort [unit cost], [b] descending",
+            "sort(`unit cost`, b, desc = b)",
+            r#"sort(col["unit cost"], col.b, desc = col.b)"#,
+        ),
+        ("t then add [r] as rank([a] descending)", "add(r = rank(a, desc = TRUE))", "add(r = rank(col.a, desc = True))"),
+        ("t then add [r] as rank([a])", "add(r = rank(a))", "add(r = rank(col.a))"),
+    ] {
+        let plan = parse::parse(sentence).unwrap();
+        assert_eq!(spelling::steps(&plan.steps, Language::R).unwrap(), r, "{sentence}");
+        assert_eq!(spelling::steps(&plan.steps, Language::Python).unwrap(), python, "{sentence}");
+    }
+    // One column twice, turned round once: `desc` names a column, so neither
+    // language can say which of the two it means.
+    let plan = parse::parse("t then sort [a] descending, [a]").unwrap();
+    for language in [Language::R, Language::Python] {
+        assert!(spelling::steps(&plan.steps, language).unwrap_err().reason.starts_with("`desc` names a column"));
+    }
 }
 
 /// Parentheses go where the host needs them to read the sentence's shape,

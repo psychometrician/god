@@ -351,7 +351,7 @@ January. The longest streak of smaller orders is three, from July to
 September.
 
 **One verb away.** The longest streak first: `sort [orders] descending` at
-the end. Only the streaks of large orders: `keep where [large]` at the end.
+the end, or `sort(orders, desc = TRUE)` in R. Only the streaks of large orders: `keep where [large]` at the end.
 Streaks of the same product: leave out the step that makes `large`, and write
 `product` wherever the sentence says `large`. Streaks within each region:
 `by = region` on the `add` that makes `changed` and on the one that makes

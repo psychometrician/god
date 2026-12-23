@@ -457,8 +457,7 @@ print("\na misspelled argument is refused by its own name")
 # next section holds what is said of the words other libraries use.
 check_error("sort names the misspelled word, and says what the word is here",
             lambda: sales >> sort(col.revenue, desending=True),
-            "`sort` takes no argument called `desending`. Largest first is `descending()` around the column: "
-            "sort(descending(col.revenue))")
+            "`sort` takes no argument called `desending`. Largest first is `desc`: sort(col.revenue, desc=True)")
 check_error("and so does a grammar function",
             lambda: add(x=god.join_rows(col.product, seperator=", ")),
             "`join_rows` takes no argument called `seperator`. Did you mean `separator`?")
@@ -468,7 +467,7 @@ print("\nwhat other libraries call it, told in god's words (2026-12-22)")
 # nothing to write. **What each is told is pasted**, because an example refused a
 # second time is worse than none: `told` builds the table from it.
 from god import (  # noqa: E402
-    add, all_but, average, col, collect, descending, drop_missing, join, keep, lengthen,
+    add, all_but, average, col, collect, drop_missing, join, keep, lengthen,
     pick, rename, sort, summarize, total, where, widen,
 )
 
@@ -476,7 +475,17 @@ _makers = pd.DataFrame({"item": ["Widget", "Gadget"], "maker": ["Acme", "Globex"
 _patchy = pd.DataFrame({"g": ["a", "a", "b"], "k": ["x", "y", "x"], "v": [1.0, 2.0, 3.0], "w": [5.0, None, 1.0]})
 for _label, _thunk, _told, _paste in [
     ("ascending=False", lambda: _patchy >> sort(col.v, ascending=False),
-     "sort(descending(col.v))", lambda: _patchy >> sort(descending(col.v))),
+     "sort(col.v, desc=True)", lambda: _patchy >> sort(col.v, desc=True)),
+    ("ascending=False for two columns", lambda: _patchy >> sort(col.g, col.v, ascending=False),
+     "sort(col.g, col.v, desc=[col.g, col.v])", lambda: _patchy >> sort(col.g, col.v, desc=[col.g, col.v])),
+    ("one flag for each column", lambda: _patchy >> sort(col.g, col.v, descending=[False, True]),
+     "sort(col.g, col.v, desc=col.v)", lambda: _patchy >> sort(col.g, col.v, desc=col.v)),
+    ("by= and ascending=", lambda: _patchy >> sort(by=["g", "v"], ascending=[True, False]),
+     "sort(col.g, col.v, desc=col.v)", lambda: _patchy >> sort(col.g, col.v, desc=col.v)),
+    ("descending=True in a rank", lambda: _patchy >> add(r=god.rank(col.v, descending=True)),
+     "rank(col.v, desc=True)", lambda: _patchy >> add(r=god.rank(col.v, desc=True))),
+    ("a column's own .desc()", lambda: _patchy >> sort(col.v.desc()),
+     "sort(col.v, desc=True)", lambda: _patchy >> sort(col.v, desc=True)),
     ("ascending=True", lambda: _patchy >> sort(col.v, ascending=True),
      "Smallest first is what `sort` does", lambda: _patchy >> sort(col.v)),
     ("by= in a sort", lambda: _patchy >> sort(by=["g", "v"]),
@@ -637,12 +646,12 @@ check("no column of god's own comes back with them", list(_streaks.columns), [*t
 few = tied.head(300)
 larger = pd.DataFrame({"region": ["r0", "r1", "r2", "r3"] * 25000})
 check("a keep that asks a larger table keeps the order of the sort before it",
-      collect(few >> sort(god.descending(col.id)) >> keep(god.matching(larger, by=col.region)) >> take(5))["id"].tolist(),
+      collect(few >> sort(col.id, desc=True) >> keep(god.matching(larger, by=col.region)) >> take(5))["id"].tolist(),
       [300, 298, 297, 296, 295])
 _shares = collect(tied >> summarize(n=row_count(), by=[col.region, col.day]) >> add(share=col.n / total(col.n), by=col.region))
 check("and an add by group keeps a summarize's groups sorted",
       _shares.equals(_shares.sort_values(["region", "day"], ignore_index=True)), True)
-_newest = few >> sort(god.descending(col.id))
+_newest = few >> sort(col.id, desc=True)
 check("an order outlives the pick that takes its column away",
       collect(_newest >> add(at=col.id * 2) >> pick(col.at, col.region) >> add(n=row_count(), by=col.region) >> take(5))["at"].tolist(),
       [600, 598, 596, 594, 592])
@@ -1513,7 +1522,7 @@ check("and one of text is accepted, and runs",
       god.collect(sales >> god.add(x=eval(_told[_told.index("`join_text(") + 1:_told.rindex("`")], vars(god)))
                   >> god.take(1))["x"].tolist(), ["Area WEST"])
 check_error("a piece it cannot spell stands as dots, with what goes there",
-            lambda: god.add(x=f"Rank {god.rank(god.descending(god.col.revenue))}"),
+            lambda: god.add(x=f"Rank {god.rank(god.col.revenue, desc=True)}"),
             '`join_text("Rank ", ...)`, with the expression you put in the text where the dots are')
 # 2026-12-06: Python's `%` made text of a column as `"Region [region]"`,
 # handed to a pipeline without a word.
@@ -1567,9 +1576,9 @@ check("a column's text printed with no Python frame above it prints, and nothing
 check_error(".str is told the text tests as well as the functions",
             lambda: god.col.product.str,
             '`col.product.starts("...")`, `col.product.ends("...")` and `col.product.contains("...")`')
-check_error("a minus sign in sort is told descending",
+check_error("a minus sign in sort is told desc",
             lambda: god.sort(-god.col.revenue),
-            "`descending()` around the column does: `sort(descending(col.revenue))`")
+            "does not turn the order round. Largest first is `desc`: sort(col.revenue, desc=True)")
 check_error("a table in add_combinations is told add_rows",
             lambda: god.add_combinations(sales),
             "the verb is `add_rows`")
@@ -1876,7 +1885,7 @@ print("\nthe verbs write the grammar's own sentence")
 # agree on this fixture.
 
 from god import (  # noqa: E402
-    add, add_combinations, all_but, average, col, collect, descending, keep,
+    add, add_combinations, all_but, average, col, collect, keep,
     largest,
     fill_missing, first_present, kind, lengthen, lower, matching, name, pick,
     rank, row_count, row_number, smallest,
@@ -1923,8 +1932,42 @@ check_error("and the grammar tells it, with a wrap that fits the column and the 
             "row, with its group's value beside it, the verb is `add`: `add(t = total(col.revenue), by = col.region)`")
 
 check("descending is a modifier on a column",
-      (sales >> sort(descending(col.revenue), col.cost)).written(),
+      (sales >> sort(col.revenue, col.cost, desc=col.revenue)).written(),
       "sales\n  then sort [revenue] descending, [cost]")
+
+# **Which way an order runs is said once, in `desc`** (2026-12-22). It was a
+# function around the column until then.
+for _label, _made, _says in [
+    ("one column takes True", sales >> sort(col.revenue, desc=True), "sort [revenue] descending"),
+    ("False is what sort does anyway", sales >> sort(col.revenue, desc=False), "sort [revenue]"),
+    ("one of several is named", sales >> sort(col.region, col.revenue, desc=col.revenue),
+     "sort [region], [revenue] descending"),
+    ("two of three are named in a list", sales >> sort(col.region, col.revenue, col.cost, desc=[col.region, col.cost]),
+     "sort [region] descending, [revenue], [cost] descending"),
+    ("an empty list turns nothing round", sales >> sort(col.region, desc=[]), "sort [region]"),
+    ("missing goes beside it", sales >> sort(col.cost, desc=True, missing="first"), "sort [cost] descending missing first"),
+    ("rank takes the same", sales >> add(r=rank(col.revenue, desc=True)), "add [r] as rank([revenue] descending)"),
+]:
+    check(f"desc: {_label}", _made.written(), f"sales\n  then {_says}")
+for _label, _thunk, _told in [
+    ("the text form's descending()", lambda: sales >> sort(god.descending(col.cost)),
+     "Largest first is `desc` here: sort(col.cost, desc=True), or rank(col.cost, desc=True)"),
+    ("a minus sign in rank", lambda: sales >> add(r=rank(-col.cost)), "rank(col.cost, desc=True)"),
+    ("a minus sign beside another column", lambda: sales >> sort(col.region, -col.cost),
+     "sort(col.region, col.cost, desc=col.cost)"),
+    ("True for two columns", lambda: sales >> sort(col.region, col.cost, desc=True),
+     "does not say which of the 2 columns runs largest first. Name it, as in sort(col.region, col.cost, desc=col.cost)"),
+    ("a flag for each column", lambda: sales >> sort(col.region, col.cost, desc=[False, True]),
+     "sort(col.region, col.cost, desc=col.cost)"),
+    ("a column that is not in the order", lambda: sales >> sort(col.region, desc=col.cost),
+     "Put it in the order too: sort(col.region, col.cost, desc=col.cost)"),
+    ("a misspelled column", lambda: sales >> sort(col.region, col.cost, desc=col.regoin), "Did you mean `col.region`?"),
+    ("desc with no column beside it", lambda: sales >> sort(desc=col.region), "sort(col.region, desc=True)"),
+    ("a text that is no column", lambda: sales >> sort(col.region, desc="yes"), "`sort(desc=)` takes True, or the names"),
+    ("a number", lambda: sales >> add(r=rank(col.cost, desc=1)), "`rank(desc=)` takes True, or the names"),
+    ("rank told of another column", lambda: sales >> add(r=rank(col.cost, desc=col.revenue)), "rank(col.cost, desc=True)"),
+]:
+    check_error(f"desc: {_label} is told what to write", _thunk, _told)
 
 check("take counts rows", (sales >> take(3)).written(), "sales\n  then take 3")
 
@@ -1990,7 +2033,7 @@ check("a verb returns a pipeline, not a frame",
       isinstance(sales >> take(1), pd.DataFrame), False)
 check("collect runs it", len(collect(sales >> take(2))), 2)
 check("the rows are the ones the text form gives",
-      list(collect(sales >> keep(col.region == "West") >> sort(descending(col.revenue)) >> take(2))["revenue"]),
+      list(collect(sales >> keep(col.region == "West") >> sort(col.revenue, desc=True) >> take(2))["revenue"]),
       list(god.run('sales then keep where [region] is "West" then sort [revenue] descending then take 2')["revenue"]))
 
 print("\nthe Python form and the text form are the same sentence")
@@ -2008,7 +2051,7 @@ check("a grouped summary agrees",
       same_query(sales >> summarize(total = total(col.revenue), by = col.product),
                  "sales then summarize [total] as total([revenue]) by [product]"), True)
 check("a sort agrees",
-      same_query(sales >> sort(descending(col.revenue), col.cost),
+      same_query(sales >> sort(col.revenue, col.cost, desc=col.revenue),
                  "sales then sort [revenue] descending, [cost]"), True)
 
 print("\none value applied to every column that matches")
@@ -2169,13 +2212,13 @@ ranked = pd.DataFrame({
 })
 
 check("rank writes an ordering key, not a value",
-      (ranked >> add(place = rank(descending(col.score)))).written(),
+      (ranked >> add(place = rank(col.score, desc = True))).written(),
       "ranked\n  then add [place] as rank([score] descending)")
 check("ties share a place and the next one skips",
       list(collect(ranked >> add(place = rank(col.score)) >> sort(col.name))["place"]),
       [2, 2, 1, 4])
 check("a group restarts the numbering",
-      list(collect(ranked >> add(place = rank(descending(col.score)), by = col.heat)
+      list(collect(ranked >> add(place = rank(col.score, desc = True), by = col.heat)
                    >> sort(col.name))["place"]),
       [1, 1, 2, 1])
 check("row_number never ties where rank does",
@@ -2242,10 +2285,10 @@ check_error("take after a join waits for a sort",
             "Sort after the join")
 check("and a sort after the join is enough",
       len(collect(sales >> god.join(_managers, by=col.region == col.area)
-                  >> sort(descending(col.revenue)) >> take(2))), 2)
+                  >> sort(col.revenue, desc=True) >> take(2))), 2)
 _tied = pd.DataFrame({"id": [3, 1, 2, 1, 3, 2], "revenue": [200, 50, 200, 200, 10, 5]})
 check("tied groups come back in the groups' order",
-      list(collect(_tied >> sort(descending(col.revenue)) >> take(1, by=col.id))["id"]),
+      list(collect(_tied >> sort(col.revenue, desc=True) >> take(1, by=col.id))["id"]),
       [1, 2, 3])
 
 print("\ndates, and looking along the rows")
@@ -2737,9 +2780,8 @@ check("all_but where one column goes is shown as the reader wrote it, in each ve
        for verb in (god.drop_duplicates, sort, god.drop_missing)],
       [f"`{verb}` names a column, and `all_but(col.revenue)` is not a column name"
        for verb in ("drop_duplicates", "sort", "drop_missing")])
-check("and descending and where are shown as the reader wrote them",
-      [repr(descending(col["my col"])), repr(where(name.starts("q"), value * 10))],
-      ["descending(col['my col'])", 'where(name.starts("q"), value * 10)'])
+check("and where is shown as the reader wrote it",
+      repr(where(name.starts("q"), value * 10)), 'where(name.starts("q"), value * 10)')
 # 2026-12-06: a pipeline where a column goes was run, to print its rows into
 # the message, and a bare verb was shown as `god verb: take` of kind _Verb.
 check("a pipeline where a column goes is named, not run",
@@ -2826,7 +2868,7 @@ check_error("a condition spelled back as Python writes it",
             lambda: add(s=1 if col.region == "West" else 0),
             "`when(col.region == \"West\", 1, otherwise=0)`")
 check_error("a condition it cannot spell back stands as dots",
-            lambda: add(s="a" if rank(descending(col.revenue)) > 1 else "b"),
+            lambda: add(s="a" if rank(col.revenue, desc=True) > 1 else "b"),
             '`when(..., "a", otherwise="b")`, with the condition where the dots are')
 # 2026-12-06: the condition is spelled as an f-string's pieces are, so `&`,
 # `|`, `~` and arithmetic are read too.
