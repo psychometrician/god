@@ -12,9 +12,9 @@ how R's values, operators and functions are read. Then it covers the names god
 shares with other packages, and where a table comes from. Last come refusals,
 the sentence god wrote, and installing the package.
 
-Every example here is R alone, so none of them has a Python tab. [Writing it
-in Python](python.qmd) follows the same order, with one extra section on what
-Python decides before god sees it, so you can read the two side by side.
+Every example here is R alone, so none of them has a Python tab. The [Writing it
+in Python](python.qmd) chapter follows the same order, with one extra section on
+what Python decides before god sees it, so you can read the two side by side.
 
 ## The pipe
 
@@ -30,7 +30,7 @@ quote(sales |> keep(region == "West") |> take(2))
 So each verb receives what the step before it returned. The first verb
 receives your table. Every later one receives a **pipeline**, the plan a verb
 returns in place of a table. A pipeline runs only when you ask for its answer
-([Nothing runs until you ask](../chapters/nothing-runs-yet.qmd)).
+(the [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd) chapter).
 
 A pipeline over several lines ends each line with `|>`. R treats a line that is
 complete on its own as finished. A `|>` at the start of the next line is
@@ -156,12 +156,12 @@ pipeline.
 R's values keep their R spelling, and the verbs write each one in the
 grammar's word. `TRUE` and `FALSE` become `yes` and `no`, and `NA` becomes
 `missing`. Text goes in quotes, single or double, and the sentence always
-writes double. A set of values is `c(...)` after `%in%`, and the sentence
-writes it in braces. `format` shows the sentence without running it:
+writes double. The values `is_in` looks for become a set, which the sentence
+writes in braces. `format` shows the sentence without running it:
 
 ```{r}
 reviewed <- sales |>
-  keep(region %in% c('West', 'East') & !is.na(cost)) |>
+  keep(is_in(region, 'West', 'East') & !is_missing(cost)) |>
   add(large = revenue > 150, checked = FALSE,
       size = when(revenue > 150, "large", otherwise = NA))
 cat(format(reviewed))
@@ -171,10 +171,10 @@ A set can also be a name, when your session holds a vector by it:
 
 ```{r}
 wanted <- c("West", "East")
-cat(format(sales |> keep(region %in% wanted)))
+cat(format(sales |> keep(is_in(region, wanted))))
 ```
 
-A column of another table is not a set of values. `region %in% other$region`
+A column of another table is not a set of values. `is_in(region, other$region)`
 is refused, and the message names `matching`, which is how the grammar keeps
 the rows that have a partner in another table.
 
@@ -218,11 +218,13 @@ knitr::kable(
 ```
 
 `&&` and `||` are read as `and` and `or` as well. The verbs put parentheses
-around each comparison, so the sentence groups the way R grouped. A `!` in
-front of `is.na` or `%in%` becomes the grammar's own `is not missing` or
-`not in`, which is what a person would write by hand. `%%` and `%/%` give R's
-own answers, signs included, as [Adding a column](../chapters/adding-a-column.qmd)
-shows.
+around each comparison, so the sentence groups the way R grouped. `%in%` and
+`is.na` are read as `is_in` and `is_missing`, the words the rest of this book
+writes, because those two are the same in Python. A `!` in front of either
+becomes the grammar's own `is not missing` or `not in`,
+which is what a person would write by hand. `%%` and `%/%` give R's own answers,
+signs included, as the [Adding a column](../chapters/adding-a-column.qmd)
+chapter shows.
 
 ## R's functions, read or refused
 
@@ -294,10 +296,10 @@ knitr::kable(
 )
 ```
 
-`grepl` reads its pattern as a regular expression, and the grammar's tests
-read text as itself. So `grepl` is read as `contains` only where the two mean
-the same: the pattern is plain text, or `fixed = TRUE` says it is. Any other
-`grepl` is refused, and the message names the test the pattern means. [The
+`grepl` reads its pattern as a regular expression, and the grammar's tests read
+text as itself. So `grepl` is read as `contains` only where the two mean the
+same: the pattern is plain text, or `fixed = TRUE` says it is. Any other `grepl`
+is refused, and the message names the test the pattern means. The section [The
 tests read text
 literally](../chapters/what-a-column-holds.qmd#the-tests-read-text-literally)
 explains why.
@@ -307,10 +309,10 @@ explains why.
 sales |> keep(grepl("^W", product)) |> collect()
 ```
 
-`round` is refused rather than read for a reason of its own. R's `round`
-rounds a half to the even number, and `round_to` rounds it away from zero, as
-[Numbers](../chapters/numbers.qmd) shows. A function missing from the table
-above, such as `exp`, is refused with a list of every function the grammar
+`round` is refused rather than read for a reason of its own. R's `round` rounds
+a half to the even number, and `round_to` rounds it away from zero, as the
+[Numbers](../chapters/numbers.qmd) chapter shows. A function missing from the
+table above, such as `exp`, is refused with a list of every function the grammar
 has.
 
 ## What dplyr and tidyr write differently
@@ -330,8 +332,8 @@ Arguments are told the same way, all of them at once:
 sales |> widen(names_from = product, values_from = revenue)
 ```
 
-[The verb you know](../appendices/d-the-verb-you-know.qmd) puts the two
-vocabularies side by side, one name to a row.
+The appendix [The verb you know](../appendices/d-the-verb-you-know.qmd) puts the
+two vocabularies side by side, one name to a row.
 
 ## Names god shares with other packages
 
@@ -406,9 +408,9 @@ magrittr is attached after god, god says what happened at that moment, beside
 R's own note about the masked name. The repair is the same: write `god::keep`
 and `god::add`. That is why the pipe section took only `%>%` from magrittr.
 
-gog, the sibling package for drawing plots, shares no name with god in R, so
-the two attach together in either order. [With gog](../chapters/with-gog.qmd)
-uses both.
+gog, the sibling package for drawing plots, shares no name with god in R, so the
+two attach together in either order. The [With gog](../chapters/with-gog.qmd)
+chapter uses both.
 
 ## Where the table comes from
 
@@ -471,8 +473,8 @@ cat(format(subset(sales, quantity > 2) |> take(3)))
 ```
 
 A table in a database is reached through a DBI connection, with `use_engine`.
-The sentence does not change, and [Somewhere
-else](../chapters/somewhere-else.qmd) shows one run on a warehouse.
+The sentence does not change, and the [Somewhere
+else](../chapters/somewhere-else.qmd) chapter shows one run on a warehouse.
 
 ## Refusals and notes
 
@@ -481,7 +483,7 @@ sentence. The error arrives when you ask for the answer, by printing the
 pipeline or handing it to `collect`. The engine checks the whole sentence
 before it writes any query, so nothing has run when the error arrives. A few
 mistakes stop the verb itself, earlier, because the verb cannot read what you
-wrote. The name after `%in%` above was one.
+wrote. The other table's column in `is_in` above was one.
 
 R's `tryCatch` catches a refusal with `error =`, as it catches any other
 error. The error object R hands to the handler is called a **condition**, and
@@ -517,8 +519,8 @@ hides the note, as it hides any other message:
 marks |> widen(name = question, value = mark)
 ```
 
-[Where every refusal comes from](../chapters/every-refusal.qmd) shows what the
-engine refuses and why.
+The [Where every refusal comes from](../chapters/every-refusal.qmd) chapter
+shows what the engine refuses and why.
 
 ## Seeing the sentence god wrote
 
@@ -543,9 +545,9 @@ sales |> keep(region == "West") |> take(2) |> show_as("dplyr")
 ```
 
 In R, `show_as` prints the code and returns it invisibly, as R's own print
-methods do. So `query <- show_as(p, "sql")` prints the query and also keeps
-it. [What it wrote](../chapters/what-it-wrote.qmd) shows every language it
-writes, and why Python returns the text instead.
+methods do. So `query <- show_as(p, "sql")` prints the query and also keeps it.
+The [What it wrote](../chapters/what-it-wrote.qmd) chapter shows every language
+it writes, and why Python returns the text instead.
 
 ## Installing god and checking the version
 

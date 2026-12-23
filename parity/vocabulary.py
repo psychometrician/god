@@ -60,12 +60,22 @@ PYTHON_ONLY = {
 # matching the text form on its own, so R compounds them too — the way
 # `take_last` and `first_present` are already compounded.
 #
+# **`is_in` and `is_missing` are the same case** (2026-12-22): `in` is a keyword
+# of both languages, and `is missing` is two words. `starts`, `ends` and
+# `contains` need no line here, being the same word in all three.
+#
 # Each entry maps the binding's spelling to the grammar word it carries, so this
 # file cannot drift into a place to hide a name nobody checked.
 BINDING_SPELLING = {
     "where_any": "any",
     "where_every": "every",
+    "is_in": "in",
+    "is_missing": "missing",
 }
+
+# The five questions, which are words between two values in the text form and
+# functions with the column first in both bindings.
+QUESTIONS = {"starts", "ends", "contains", "is_in", "is_missing"}
 
 
 # The launcher names R exports beside its verbs, for the same reason.
@@ -206,9 +216,9 @@ def main() -> int:
     # declares them; R reads the call unevaluated and keeps a list,
     # `god_arguments`, to match them by. A list is the thing that drifts, so it
     # is held to Python's signatures here, for every function the engine has
-    # and for the three column choosers.
+    # for the three column choosers, and for the five questions.
     r_names = r_argument_names()
-    for word in sorted(functions | {"where", "where_any", "where_every"}):
+    for word in sorted(functions | QUESTIONS | {"where", "where_any", "where_every"}):
         said_py = python_argument_names(word)
         said_r = r_names.get(word, [])
         if said_py != said_r:

@@ -396,11 +396,11 @@ class Expr:
         if asked:
             subject, where = Expr("", column=self._subject)._spelled("the column")
             if self._subject is None:
-                subject, where = "(...)", f", with what `{asked}` asked about where the dots are"
+                subject, where = "...", f", with what `{asked}` asked about where the dots are"
             invert = "~" if asked == "not in" else ""
             raise GodError(
                 f"Python's `{asked}` asks each value whether it is the column, and wants one yes or no, "
-                f"where a column has one on every row. Ask it of each row: `{invert}{subject}.is_in([...])`{where}"
+                f"where a column has one on every row. Ask it of each row: `{invert}is_in({subject}, ...)`{where}"
             )
         # **Python's `if` is told `when`** (2026-12-05), as R's is: `"large"
         # if col.revenue > 150 else "small"` was told only `&`, `|` and `~`,
@@ -438,9 +438,14 @@ class Expr:
                 f"{told}. Combine conditions with `&`, `|` and `~`, and hand the whole expression "
                 "to a verb"
             )
+        # **The parentheses are said, because a missing pair arrives here too**
+        # (2026-12-22): Python reads `col.revenue > 100 & col.cost < 50` as
+        # `col.revenue > (100 & col.cost) < 50`, and asks this of the first
+        # half. The reader had written `&` and was told only to write `&`.
         raise GodError(
             "this is a column expression, not a yes or no. Combine conditions "
-            "with `&`, `|` and `~`, and hand the whole expression to a verb"
+            "with `&`, `|` and `~`, each comparison in its own parentheses, as in "
+            "`(col.revenue > 100) & (col.cost < 50)`, and hand the whole expression to a verb"
         )
 
     # -- the words where the hosts disagree ---------------------------------
@@ -474,24 +479,6 @@ class Expr:
 
     def __ror__(self, other):
         return _infix(other, "or", self)
-
-    # -- the three text tests ------------------------------------------------
-    #
-    # Methods, for the same reason `is_in` and `is_missing` are: these sit
-    # between their operands in the grammar, and Python has no way to add an
-    # infix word. The subject is written either way, which is the point.
-
-    def starts(self, value):
-        """`col.product.starts("W")`, or `name.starts("q")` for a column's name."""
-        return Expr(f"({self._text} starts {_value(value)})")
-
-    def ends(self, value):
-        """`col.file.ends(".csv")`, or `name.ends("_id")` for a column's name."""
-        return Expr(f"({self._text} ends {_value(value)})")
-
-    def contains(self, value):
-        """`col.note.contains("urgent")`, or `name.contains("rev")` for a name."""
-        return Expr(f"({self._text} contains {_value(value)})")
 
     def __invert__(self):
         """`~`, because Python cannot overload `not`.
@@ -760,8 +747,8 @@ class Expr:
         subject, where = self._spelled("the column")
         raise GodError(
             f"Python's `{asked}` asks one yes or no of the whole column, and a column has one on "
-            f"every row. Ask it of each row: `{invert}{subject}.is_in([...])` for one of several values, "
-            f"or `{invert}{subject}.contains(...)` for a piece of text{where}"
+            f"every row. Ask it of each row: `{invert}is_in({subject}, ...)` for one of several values, "
+            f"or `{invert}contains({subject}, ...)` for a piece of text{where}"
         )
 
     def __len__(self):
@@ -806,7 +793,7 @@ class Expr:
             raise GodError(
                 f"a column is not {what} of values in Python, so numpy and pandas have nothing "
                 "to read until the pipeline runs. The grammar's words work on every row: "
-                f"`to_number({subject})`, `to_date({subject})` or `{subject}.is_missing()`{where}"
+                f"`to_number({subject})`, `to_date({subject})` or `is_missing({subject})`{where}"
             )
         word = _PANDAS_WORDS.get(asking)
         named = f"pandas' `{asking}`" if asking else "pandas"
@@ -817,7 +804,7 @@ class Expr:
         if word is None:
             raise GodError(
                 f"{lead} Write it in the grammar's words, which work on every row: "
-                f"`to_number({subject})`, `to_date({subject})` or `{subject}.is_missing()`{where}"
+                f"`to_number({subject})`, `to_date({subject})` or `is_missing({subject})`{where}"
             )
         # `to_datetime` keeps the time of day and `to_date` drops it, and a
         # pandas reader uses the one name for both.
@@ -851,6 +838,19 @@ class Expr:
                 f"until the pipeline runs. The grammar's words for it are "
                 f"{accessor[1].format(s=subject)}{where}"
             )
+        # **The five questions were methods here until 2026-12-22**, and R wrote
+        # three other shapes for them. Both write the function now, so a
+        # sentence differs between the two in how a column is named.
+        if name in _QUESTIONS:
+            def question(*args, **kwargs):
+                subject, where = self._spelled("the column")
+                raise GodError(
+                    f"`{name}` is a function with the column in it, not a method of the column: "
+                    f"`{_QUESTIONS[name](subject, self._column, args, kwargs)[1]}`{where}"
+                )
+
+            question.__name__ = name
+            return question
         told, whose = _PANDAS_METHODS.get(name), "pandas'"
         if told is None:
             whose, told = _OTHER_METHODS.get(name, (None, None))
@@ -876,7 +876,7 @@ class Expr:
         if self._column is None:
             # `name` and `value` are written as they stand: `name.lower()` is
             # told `lower(name)`.
-            if self._text in ("name", "value"):
+            if self._text in ("name", "kind", "value"):
                 return self._text, ""
             return "...", f", with {what} where the dots are"
         # `col` turns down a name beginning `__`, which Python keeps for itself.
@@ -884,60 +884,6 @@ class Expr:
                 and not self._column.startswith("__"):
             return f"col.{self._column}", ""
         return f"col[{self._column!r}]", ""
-
-    # -- the two the grammar spells with words -------------------------------
-
-    def is_in(self, values):
-        """`[region] in {"West", "East"}`.
-
-        Python's `in` cannot be read as this: it wants one yes or no, and a
-        column has one on every row. `col.region in [...]` and `"West" in
-        col.region` are each refused with this word, `not in` with
-        `~col.region.is_in([...])`, and `col.region in {...}` is Python's own
-        error, since a set cannot hold a column. A method is the only route,
-        and `{ }` around the values is a set literal in Python as well as in
-        the grammar, so the two lines look alike.
-
-        **A set is sorted before it is written, and it has to be.** Python
-        randomizes string hashing per process, so iterating the same set literal
-        gives a different order on every run. Written out as they came, the same
-        pipeline would emit different text each time it was executed, which
-        breaks the one promise this project makes. A list or a tuple keeps the
-        order it was written in, because that order was chosen by a person.
-        """
-        # **A whole table is that table's word, `matching`** (2026-12-09).
-        # Python reads a table as the names of its columns, so
-        # `col.region.is_in(stocked)` asked whether each region was the word
-        # "region", kept no row, and said nothing. `isin` against a table is
-        # pandas' semi join, and the grammar's is `matching`.
-        #
-        # **The key is spelled as `col` spells it, and a pipeline is collected
-        # first** (found by a review): `col.class` is not Python, and
-        # `matching` takes a table, which a pipeline is not until it runs.
-        if is_frame(values) or is_lazy_frame(values) or _pipeline(values):
-            key, dots = self._spelled("the key column")
-            other, what = ("collect(other)", "a pipeline") if _pipeline(values) else ("other", "a whole table")
-            raise GodError(
-                f"god cannot read {what} as a set of values. To keep the rows that have a "
-                "partner in another table, write "
-                f"`keep(matching({other}, by={key}))`, and `keep(~matching(...))` for the rows that have none{dots}"
-            )
-        items = ", ".join(_value(v) for v in _each(values))
-        if not items:
-            raise GodError("a set needs at least one value")
-        return Expr(
-            f"({self._text} in {{{items}}})",
-            negation=f"({self._text} not in {{{items}}})",
-        )
-
-    def is_missing(self):
-        """`[cost] is missing`, and `~col.cost.is_missing()` for the other way.
-        `col.cost is None` is refused with this word, since Python answers `is`
-        itself, once for the whole column."""
-        return Expr(
-            f"({self._text} is missing)",
-            negation=f"({self._text} is not missing)",
-        )
 
     # An expression is not a value, so it has no meaningful hash. Defining
     # `__eq__` already removed the inherited one; saying so here is for the
@@ -987,8 +933,8 @@ _NUMPY_THROUGH = {
 _PANDAS_WORDS = {
     "to_datetime": "to_datetime({})",
     "to_numeric": "to_number({})",
-    "isna": "{}.is_missing()",
-    "notna": "~{}.is_missing()",
+    "isna": "is_missing({})",
+    "notna": "~is_missing({})",
 }
 
 
@@ -1408,10 +1354,9 @@ def _in_python_read(text: str):
         take()
         if word in ("is", "not") and peek() in ("not", "in"):
             word = f"{word} {take()}"
-        subject = held(left, lambda h: h < _WHOLE)
         if word in ("is", "is not") and peek() == "missing":
             take()
-            return (f"{subject}.is_missing()", _WHOLE) if word == "is" else (f"~{subject}.is_missing()", _SIGN)
+            return (f"is_missing({left[0]})", _WHOLE) if word == "is" else (f"~is_missing({left[0]})", _SIGN)
         if word in ("in", "not in"):
             take("{")
             values = [whole()[0]]
@@ -1419,10 +1364,10 @@ def _in_python_read(text: str):
                 take()
                 values.append(whole()[0])
             take("}")
-            asked = f"{subject}.is_in([{', '.join(values)}])"
+            asked = f"is_in({left[0]}, {', '.join(values)})"
             return (asked, _WHOLE) if word == "in" else (f"~{asked}", _SIGN)
         if word in ("starts", "ends", "contains"):
-            return f"{subject}.{word}({operand()[0]})", _WHOLE
+            return f"{word}({left[0]}, {operand()[0]})", _WHOLE
         if word not in _PYTHON_OPERATORS:
             raise ValueError(text)
         python, holds = _PYTHON_OPERATORS[word]
@@ -1864,8 +1809,10 @@ def _is_example(before, negated: bool, frame):
     if right == ("hole",):
         invert = "~" if negated else ""
         if subject is None:
-            return word, f"{invert}(...).is_missing()", f", with what `{word}` asked about where the dots are"
-        return word, f"{invert}{subject}.is_missing()", ""
+            return word, f"{invert}is_missing(...)", f", with what `{word}` asked about where the dots are"
+        # A reader who writes `god.col.cost` has the function as `god.is_missing`.
+        package = re.match(r"\w+\.(?=col\b)", subject)
+        return word, f"{invert}{package.group() if package else ''}is_missing({subject})", ""
     equal = "!=" if negated else "=="
     if subject is not None and right is not None and right[0] == "value":
         return word, f"{subject} {equal} {right[1]}", ""
@@ -2040,7 +1987,7 @@ class _HostColumn:
     named rather than read, with the name it was named by.
 
     **The name is carried to the example** (ruled 2026-12-02): a reader who
-    wrote `sales.cost is None` is told `col.cost.is_missing()`, god's own
+    wrote `sales.cost is None` is told `is_missing(col.cost)`, god's own
     spelling of their column, where the dots filled with `sales.cost` would be
     pandas' `AttributeError`. A column kept in a name of the reader's, or
     computed, is not one of these: `s` cannot be told from `sales.cost * 2`.
@@ -2141,6 +2088,9 @@ def _python_written(value) -> str:
     ):
         items = sorted(value, key=str) if isinstance(value, set) else value
         return "[" + ", ".join(_python_written(v) for v in items) + "]"
+    # A column, or a calculation on one, is shown as it was written.
+    if isinstance(value, Expr):
+        return _in_python(value._text) or "..."
     return "..."
 
 
@@ -2185,6 +2135,14 @@ def _told_quantile(s, column, args, kwargs):
     return "`percentile`, which counts to 100", f"percentile({s}, {round(share * 100, 4):g})"
 
 
+def _told_is_in(s, column, args, kwargs):
+    # pandas and polars take the values as one list, and god one after another.
+    given = _each(args[0]) if len(args) == 1 else list(args)
+    # A set holds values written out, so a column in it stays the reader's gap.
+    values = ", ".join("..." if isinstance(v, Expr) else _python_written(v) for v in given) or "..."
+    return "`is_in`", f"is_in({s}, {values})"
+
+
 def _told_fillna(s, column, args, kwargs):
     value = _python_written(kwargs.get("value", args[0] if args else 0))
     if column is not None and column.isidentifier() and not keyword.iskeyword(column):
@@ -2221,11 +2179,11 @@ _PANDAS_METHODS = {
     "cumsum": _told("running_total", "running_total({s})"),
     "rank": _told("rank", "rank({s})"),
     "abs": _told("absolute", "absolute({s})"),
-    "isna": _told("is_missing", "{s}.is_missing()"),
-    "isnull": _told("is_missing", "{s}.is_missing()"),
-    "notna": _told("is_missing", "~{s}.is_missing()"),
-    "notnull": _told("is_missing", "~{s}.is_missing()"),
-    "isin": _told("is_in", "{s}.is_in({0})"),
+    "isna": _told("is_missing", "is_missing({s})"),
+    "isnull": _told("is_missing", "is_missing({s})"),
+    "notna": _told("is_missing", "~is_missing({s})"),
+    "notnull": _told("is_missing", "~is_missing({s})"),
+    "isin": _told_is_in,
     "between": _told("between", "between({s}, {0}, {1})"),
     "astype": _told_astype,
     "round": _told_round,
@@ -2270,10 +2228,10 @@ def _choice(s, column, args, kwargs):
 # grammar has a word that means the same (2026-12-22). pandas' were told and
 # these were not, so `col.price.is_null()` was Python's own `AttributeError`.
 _OTHER_METHODS = {
-    "is_null": ("polars'", _told("is_missing", "{s}.is_missing()")),
-    "is_nan": ("polars'", _told("is_missing", "{s}.is_missing()")),
-    "is_not_null": ("polars'", _told("is_missing", "~{s}.is_missing()")),
-    "is_not_nan": ("polars'", _told("is_missing", "~{s}.is_missing()")),
+    "is_null": ("polars'", _told("is_missing", "is_missing({s})")),
+    "is_nan": ("polars'", _told("is_missing", "is_missing({s})")),
+    "is_not_null": ("polars'", _told("is_missing", "~is_missing({s})")),
+    "is_not_nan": ("polars'", _told("is_missing", "~is_missing({s})")),
     "n_unique": ("polars'", _told("unique_count", "unique_count({s})")),
     "cum_sum": ("polars'", _told("running_total", "running_total({s})")),
     "is_between": ("polars'", _told("between", "between({s}, {0}, {1})")),
@@ -2299,10 +2257,20 @@ _OTHER_METHODS = {
     "upper": ("Python's", _told("upper", "upper({s})")),
     "lower": ("Python's", _told("lower", "lower({s})")),
     "strip": ("Python's", _told("trim", "trim({s})")),
-    "startswith": ("Python's", _told("starts", "{s}.starts({0})")),
-    "starts_with": ("polars'", _told("starts", "{s}.starts({0})")),
-    "endswith": ("Python's", _told("ends", "{s}.ends({0})")),
-    "ends_with": ("polars'", _told("ends", "{s}.ends({0})")),
+    "startswith": ("Python's", _told("starts", "starts({s}, {0})")),
+    "starts_with": ("polars'", _told("starts", "starts({s}, {0})")),
+    "endswith": ("Python's", _told("ends", "ends({s}, {0})")),
+    "ends_with": ("polars'", _told("ends", "ends({s}, {0})")),
+}
+
+# The questions the text form writes with a word between two things, or after
+# one: `[product] contains "dge"`, `[cost] is missing`.
+_QUESTIONS = {
+    "starts": _told("starts", "starts({s}, {0})"),
+    "ends": _told("ends", "ends({s}, {0})"),
+    "contains": _told("contains", "contains({s}, {0})"),
+    "is_in": _told_is_in,
+    "is_missing": _told("is_missing", "is_missing({s})"),
 }
 
 # pandas' accessors, which are attributes rather than calls, so they are told
@@ -2314,7 +2282,7 @@ _PANDAS_ACCESSORS = {
     "str": (
         "accessor for text",
         "`lower({s})`, `trim({s})`, `characters({s})` or `replace_text({s}, ...)`, "
-        'and its tests are `{s}.starts("...")`, `{s}.ends("...")` and `{s}.contains("...")`. '
+        'and its tests are `starts({s}, "...")`, `ends({s}, "...")` and `contains({s}, "...")`. '
         "A date in text is read by `to_date({s})`, and one with a time by `to_datetime({s})`",
     ),
     "dt": ("accessor for dates", "`year({s})`, `month({s})`, `day({s})`, `weekday({s})` or `hour({s})`"),
@@ -2715,7 +2683,7 @@ def _value(value) -> str:
     if isinstance(value, (list, tuple, set)):
         raise GodError(
             f"god writes one value here, and this is a list of {len(value)}. "
-            "To ask whether a column holds one of several values, write `col.name.is_in([...])`"
+            "To ask whether a column holds one of several values, write `is_in(col.name, ...)`"
         )
     written = repr(value)
     if len(written) > 60:

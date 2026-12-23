@@ -83,8 +83,9 @@ sales |>
 ### Python
 
 ```{python}
-sales >> add_combinations(col.region, col.product) \
-      >> summarize(sold = total(col.revenue), by = [col.region, col.product])
+(sales
+  >> add_combinations(col.region, col.product)
+  >> summarize(sold = total(col.revenue), by = [col.region, col.product]))
 ```
 
 :::
@@ -121,10 +122,11 @@ sales |>
 ### Python
 
 ```{python}
-sales >> add_combinations(col.region, col.product) \
-      >> fill_missing(revenue = 0) \
-      >> summarize(sold = total(col.revenue), by = [col.region, col.product]) \
-      >> keep(col.sold < 100)
+(sales
+  >> add_combinations(col.region, col.product)
+  >> fill_missing(revenue = 0)
+  >> summarize(sold = total(col.revenue), by = [col.region, col.product])
+  >> keep(col.sold < 100))
 ```
 
 :::

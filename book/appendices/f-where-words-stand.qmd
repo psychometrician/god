@@ -4,8 +4,8 @@ title: "Where each word can stand"
 
 {{< include ../_setup.qmd >}}
 
-[Every word in the grammar](b-every-word.qmd) says what the words are. This
-page says where they may stand.
+The [Every word in the grammar](b-every-word.qmd) appendix says what the words
+are. This page says where they may stand.
 
 Every seat below is a place in a step that takes a computed value. The grid
 is asked from the engine while this page is built, from the same table its
@@ -72,8 +72,8 @@ knitr::kable(
 )
 ```
 
-What the grid never says is *useful*. A sentence these seats accept is
-answered however strange it is. Well-formed and worthwhile are different
-judgments, and they belong to different people: the engine settles the
-first, always, and the second is yours. That split is a law of its own, and
-[the laws](../chapters/design-laws.qmd) show it working beside the rest.
+What the grid never says is *useful*. A sentence these seats accept is answered
+however strange it is. Well-formed and worthwhile are different judgments, and
+they belong to different people: the engine settles the first, always, and the
+second is yours. That split is a law of its own, and the chapter [The
+laws](../chapters/design-laws.qmd) shows it working beside the rest.

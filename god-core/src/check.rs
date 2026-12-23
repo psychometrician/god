@@ -2312,10 +2312,8 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
     };
     let subject = if ignore { format!("lower({})", written(subject)) } else { written(subject) };
     // **`grepl` is named as a pattern, never as a function nobody has**
-    // (2026-12-08): R has `grepl`, and R's own spelling of `contains` is
-    // `grepl(..., fixed = TRUE)`, so a message respelled in R showed the
-    // very function it had said was not there. Each test is shown whole,
-    // so each is respelled whole.
+    // (2026-12-08): R has `grepl`. Each test is shown whole, so each is
+    // respelled whole.
     let three = format!("`{subject} contains \"...\"`, `{subject} starts \"...\"` or `{subject} ends \"...\"`");
     let Expr::Text { value, .. } = pattern else {
         return Some(format!(
@@ -2380,7 +2378,7 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
         example = format!("not ({example})");
     }
     // The test is shown, not named: a word beside it was the text form's, and
-    // R writes `is` as `==` and `starts` as `startsWith`.
+    // R and Python write `is` as `==`.
     Some(format!(
         "`{name}` reads a pattern, and the grammar reads none, so the text is read as itself: `{example}`"
     ))
@@ -2449,6 +2447,46 @@ fn composed(name: &str, args: &[Expr]) -> Option<String> {
         "cut" => format!("when({x} > 100, \"high\", {x} > 50, \"middle\", otherwise \"low\")"),
         _ => return None,
     })
+}
+
+/// **A question written as a function, where the text form puts its word between
+/// the two things it compares** (2026-12-22, found while writing the chapter on
+/// `keep`). The text form says `[product] contains "dge"`, so a reader writes
+/// `contains([product], "dge")`, and the message said there was no function of
+/// that name. In R and Python it *is* a function, and each binding reads it, so
+/// one arrives here from them only with the wrong number of arguments, or under
+/// another package's name.
+///
+/// The names are the grammar's own words, and the same questions as dplyr,
+/// stringr, pandas and polars call them. A second argument that is not a
+/// written value leaves a gap in the example, which is also what a pattern
+/// gets, `str_starts(x, "[A-Z]")`: these words read text as itself.
+fn question_between(name: &str, args: &[Expr]) -> Option<String> {
+    let subject = args.first().map(written).unwrap_or_else(|| "[x]".to_string());
+    let text = |word: &str| {
+        let value = match args.get(1) {
+            Some(Expr::Text { value, .. }) if !value.contains(['"', '\\', '^', '$', '[', '(', '*', '|']) => value.as_str(),
+            _ => "...",
+        };
+        Some(format!("this question about text is written `{subject} {word} \"{value}\"`"))
+    };
+    match name {
+        "contains" | "str_contains" => text("contains"),
+        "starts" | "starts_with" | "startswith" | "startsWith" | "str_starts" => text("starts"),
+        "ends" | "ends_with" | "endswith" | "endsWith" | "str_ends" => text("ends"),
+        "in" | "is_in" | "isin" => {
+            // R's `is_in(region, c("West", "East"))` hands one list.
+            let set = match args {
+                [_, Expr::Call { name, args, .. }] if name == "c" => args,
+                _ => args.get(1..).unwrap_or_default(),
+            };
+            let listed = !set.is_empty() && set.iter().all(|e| matches!(e, Expr::Text { .. }) || e.written_number().is_some());
+            let set = if listed { set.iter().map(written).collect::<Vec<_>>().join(", ") } else { "\"...\"".to_string() };
+            Some(format!("this question about a set of values is written `{subject} in {{{set}}}`"))
+        }
+        "is_missing" => Some(format!("this question about a missing value is written `{subject} is missing`")),
+        _ => None,
+    }
 }
 
 /// God's word for a function another library calls `name`, and an example in
@@ -5414,6 +5452,36 @@ fn renamed_header<'a>(asked: &str, names: &'a [String]) -> Option<Vec<&'a str>> 
     Some(names.iter().map(String::as_str).filter(|n| same(n) || numbered(n)).collect())
 }
 
+/// **Text compared with no quotes round it, `region == West`** (2026-12-22). A
+/// bare name in R is a column, so the reader was told only that the table has
+/// no column called `West`. Where the other side is text and no column's name
+/// is near, the message shows the comparison with the quotes written.
+fn text_without_quotes(mut told: Diagnostic, asked: &Expr, schema: &Schema) -> Diagnostic {
+    let Expr::Compare { op, left, right, span } = asked else { return told };
+    let text = |e: &Expr| matches!(type_of(e, schema), Ok(Type::Text));
+    let mended = if let (Some(quoted), true) = (as_quoted_text(right, schema), text(left)) {
+        Expr::Compare { op: *op, left: left.clone(), right: Box::new(quoted), span: *span }
+    } else if let (Some(quoted), true) = (as_quoted_text(left, schema), text(right)) {
+        Expr::Compare { op: *op, left: Box::new(quoted), right: right.clone(), span: *span }
+    } else {
+        return told;
+    };
+    if told.message.starts_with("there is no column called") && !told.message.contains("Did you mean") {
+        let shown = format!(" If it is text, write it in quotes: `{}`. The table has:", written_as_part(&mended));
+        told.message = told.message.replacen(" The table has:", &shown, 1);
+    }
+    told
+}
+
+/// A name the table has no column for, and none near it, as the text its
+/// letters spell. None for anything else.
+fn as_quoted_text(e: &Expr, schema: &Schema) -> Option<Expr> {
+    let Expr::Column(name) = e else { return None };
+    let names = schema.names();
+    let absent = schema.get(&name.text).is_none() && nearest(&name.text, names.iter().map(String::as_str)).is_none();
+    (absent && !name.text.contains('"')).then(|| Expr::Text { value: name.text.clone(), span: name.span })
+}
+
 fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     if let Some(kind) = schema.get(&name.text) {
         return Ok(kind);
@@ -5684,8 +5752,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 Compare::GreaterOrEqual => ">=",
             };
             operator_handed_missing(word, expr, &[left, right], None, schema)?;
-            let l = check_expr(left, schema)?;
-            let r = check_expr(right, schema)?;
+            let l = check_expr(left, schema).map_err(|d| text_without_quotes(d, expr, schema))?;
+            let r = check_expr(right, schema).map_err(|d| text_without_quotes(d, expr, schema))?;
             if !l.agrees_with(r) {
                 let date = |t: Type| matches!(t, Type::Date | Type::Timestamp);
                 let text = |t: Type| t == Type::Text;
@@ -5792,6 +5860,25 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             // The example asks each row apart, as the query did: what was
             // written stays in the set.
             if let Some(read) = set.iter().find(|e| !crate::backend::reads_no_row(e)) {
+                // **`region %in% c(West, East)` left the quotes out** (2026-12-22),
+                // and was told to compare against `West` on its own, which is
+                // refused in turn because the table has no such column.
+                let quoted: Option<Vec<Expr>> = set
+                    .iter()
+                    .map(|e| if crate::backend::reads_no_row(e) { Some(e.clone()) } else { as_quoted_text(e, schema) })
+                    .collect();
+                if let (Some(set), Ok(Type::Text)) = (quoted, type_of(left, schema)) {
+                    let example = Expr::In { left: left.clone(), set, negated: *negated, span: *span };
+                    return Err(Diagnostic::illegal(
+                        format!(
+                            "there is no column called `{}`. If it is text, write it in quotes: `{}`. The table has: {}",
+                            written(read).trim_matches(['[', ']']),
+                            written_as_part(&example),
+                            list_columns(&schema.names())
+                        ),
+                        *span,
+                    ));
+                }
                 let values: Vec<Expr> = set.iter().filter(|e| crate::backend::reads_no_row(e)).cloned().collect();
                 let mut parts: Vec<Expr> = Vec::new();
                 if !values.is_empty() {
@@ -6311,6 +6398,9 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 // hands know, and the nearest spelling of god's own was rarely
                 // it: `mean` was offered nothing, and `paste` was offered `last`.
                 if let Some(message) = pattern_test(name, args) {
+                    return Err(Diagnostic::illegal(message, *span));
+                }
+                if let Some(message) = question_between(name, args) {
                     return Err(Diagnostic::illegal(message, *span));
                 }
                 if let Some(example) = across_the_row(name, args) {

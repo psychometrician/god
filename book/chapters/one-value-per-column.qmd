@@ -24,13 +24,13 @@ run('
 ### R
 
 ```{r}
-survey |> add(where(startsWith(name, "q"), value * 10))
+survey |> add(where(starts(name, "q"), value * 10))
 ```
 
 ### Python
 
 ```{python}
-survey >> add(where(name.starts("q"), value * 10))
+survey >> add(where(starts(name, "q"), value * 10))
 ```
 
 :::
@@ -62,14 +62,14 @@ run('
 
 ```{r}
 survey |>
-  summarize(where(endsWith(name, "_score"), average(value)), by = region)
+  summarize(where(ends(name, "_score"), average(value)), by = region)
 ```
 
 ### Python
 
 ```{python}
 (survey
-  >> summarize(where(name.ends("_score"), average(value)), by = col.region))
+  >> summarize(where(ends(name, "_score"), average(value)), by = col.region))
 ```
 
 :::
@@ -119,7 +119,7 @@ the column it refused rather than the condition.
 
 ```{r}
 #| error: true
-survey |> summarize(where(startsWith(name, "q"), value * 2)) |> collect()
+survey |> summarize(where(starts(name, "q"), value * 2)) |> collect()
 ```
 
 ### Python
@@ -127,7 +127,7 @@ survey |> summarize(where(startsWith(name, "q"), value * 2)) |> collect()
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> summarize(where(name.starts("q"), value * 2)))
+    collect(survey >> summarize(where(starts(name, "q"), value * 2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -167,7 +167,7 @@ run('
 ```{r}
 contacts |>
   summarize(
-    where(kind == "text", total(when(is.na(value), 1, otherwise = 0)))
+    where(kind == "text", total(when(is_missing(value), 1, otherwise = 0)))
   )
 ```
 
@@ -176,7 +176,7 @@ contacts |>
 ```{python}
 (contacts
   >> summarize(
-    where(kind == "text", total(when(value.is_missing(), 1, otherwise = 0)))))
+    where(kind == "text", total(when(is_missing(value), 1, otherwise = 0)))))
 ```
 
 :::
@@ -196,14 +196,14 @@ grammar runs.
 
 ```{r}
 survey |>
-  add(where(startsWith(name, "q"), value * 10)) |>
+  add(where(starts(name, "q"), value * 10)) |>
   show_as("god")
 ```
 
 ### Python
 
 ```{python}
-show_as(survey >> add(where(name.starts("q"), value * 10)), "god")
+show_as(survey >> add(where(starts(name, "q"), value * 10)), "god")
 ```
 
 :::
@@ -280,9 +280,9 @@ run('
 
 ```{r}
 sales |>
-  add(where(name %in% c("revenue", "cost"), value / 1000,
+  add(where(is_in(name, "revenue", "cost"), value / 1000,
             name = "{name}_thousands")) |>
-  pick(where(grepl("revenue", name) | grepl("cost", name))) |>
+  pick(where(contains(name, "revenue") | contains(name, "cost"))) |>
   take(3)
 ```
 
@@ -290,9 +290,9 @@ sales |>
 
 ```{python}
 (sales
-  >> add(where(name.is_in(["revenue", "cost"]), value / 1000,
+  >> add(where(is_in(name, "revenue", "cost"), value / 1000,
                name = "{name}_thousands"))
-  >> pick(where(name.contains("revenue") | name.contains("cost")))
+  >> pick(where(contains(name, "revenue") | contains(name, "cost")))
   >> take(3))
 ```
 
@@ -324,8 +324,8 @@ run('
 
 ```{r}
 survey |>
-  add(score = total(where(startsWith(name, "q"))),
-      best = largest(where(startsWith(name, "q")))) |>
+  add(score = total(where(starts(name, "q"))),
+      best = largest(where(starts(name, "q")))) |>
   pick(name, score, best)
 ```
 
@@ -333,8 +333,8 @@ survey |>
 
 ```{python}
 (survey
-  >> add(score = total(where(name.starts("q"))),
-         best = largest(where(name.starts("q"))))
+  >> add(score = total(where(starts(name, "q"))),
+         best = largest(where(starts(name, "q"))))
   >> pick(col.name, col.score, col.best))
 ```
 
@@ -365,7 +365,7 @@ run('
 
 ```{r}
 contacts |>
-  add(gaps = total(where(name != "name", when(is.na(value), 1, otherwise = 0))))
+  add(gaps = total(where(name != "name", when(is_missing(value), 1, otherwise = 0))))
 ```
 
 ### Python
@@ -373,7 +373,7 @@ contacts |>
 ```{python}
 (contacts
   >> add(gaps = total(where(name != "name",
-                            when(value.is_missing(), 1, otherwise = 0)))))
+                            when(is_missing(value), 1, otherwise = 0)))))
 ```
 
 :::
@@ -404,7 +404,7 @@ run('
 
 ```{r}
 survey |>
-    keep(where_any(startsWith(name, "q"), value < 3)) |>
+    keep(where_any(starts(name, "q"), value < 3)) |>
   pick(respondent, q1_score, q2_score)
 ```
 
@@ -412,7 +412,7 @@ survey |>
 
 ```{python}
 (survey
-    >> keep(where_any(name.starts("q"), value < 3))
+    >> keep(where_any(starts(name, "q"), value < 3))
   >> pick(col.respondent, col.q1_score, col.q2_score))
 ```
 
@@ -438,13 +438,13 @@ run('
 ### R
 
 ```{r}
-survey |> keep(where_every(startsWith(name, "q"), value > 2)) |> pick(respondent)
+survey |> keep(where_every(starts(name, "q"), value > 2)) |> pick(respondent)
 ```
 
 ### Python
 
 ```{python}
-survey >> keep(where_every(name.starts("q"), value > 2)) >> pick(col.respondent)
+survey >> keep(where_every(starts(name, "q"), value > 2)) >> pick(col.respondent)
 ```
 
 :::
@@ -463,7 +463,7 @@ otherwise silently empty your table or leave it whole.
 
 ```{r}
 #| error: true
-survey |> keep(where_any(startsWith(name, "z"), value > 2)) |> collect()
+survey |> keep(where_any(starts(name, "z"), value > 2)) |> collect()
 ```
 
 ### Python
@@ -471,7 +471,7 @@ survey |> keep(where_any(startsWith(name, "z"), value > 2)) |> collect()
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> keep(where_any(name.starts("z"), value > 2)))
+    collect(survey >> keep(where_any(starts(name, "z"), value > 2)))
 except GodError as refusal:
     print(refusal)
 ```

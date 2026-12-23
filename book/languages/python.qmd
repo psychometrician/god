@@ -15,9 +15,9 @@ comes from, refusals, the written sentence, and installing.
 
 The examples are in Python only, so this page has no tabs. Each one runs after
 `import pandas as pd` and `from god import *`, with the book's tables already
-loaded, and [The book's tables](../appendices/j-the-tables.qmd) lists them.
-[Writing it in R](r.qmd) follows the same order without this chapter's extra
-section, for a reader who moves between the two.
+loaded, and the appendix [The book's tables](../appendices/j-the-tables.qmd)
+lists them. The [Writing it in R](r.qmd) chapter follows the same order without
+this chapter's extra section, for a reader who moves between the two.
 
 ## The pipe
 
@@ -106,7 +106,7 @@ braces:
 
 ```{python}
 reviewed = (sales
-  >> keep(col.region.is_in({'West', 'East'}) & ~col.cost.is_missing())
+  >> keep(is_in(col.region, {'West', 'East'}) & ~is_missing(col.cost))
   >> add(large = col.revenue > 150, checked = False,
          cost = when(col.cost > 100, None, otherwise = col.cost)))
 print(reviewed.written())
@@ -122,11 +122,11 @@ sentence writes the words `with ties`. Several columns in one argument are a
 list, as in `by = [col.region, col.product]`, where R writes `c()`.
 
 A `datetime.date` is written the way the grammar writes a day, as in
-`to_date("2026-01-01")`. A `datetime`, which holds a time of day too, is
-written as `to_datetime("2026-01-01 14:30:00")`. One that carries a time zone
-is refused, because the grammar's times have no zone, and the message shows
-how to write it without one. [Dates](../chapters/dates.qmd) shows how a column
-of text becomes a column of dates.
+`to_date("2026-01-01")`. A `datetime`, which holds a time of day too, is written
+as `to_datetime("2026-01-01 14:30:00")`. One that carries a time zone is
+refused, because the grammar's times have no zone, and the message shows how to
+write it without one. The [Dates](../chapters/dates.qmd) chapter shows how a
+column of text becomes a column of dates.
 
 ## Python's operators, in the grammar's words
 
@@ -155,8 +155,8 @@ operators = [
     'col.region == "West"', 'col.region != "West"',
     '(col.quantity > 2) & (col.cost < 100)',
     '(col.region == "West") | (col.cost < 100)', '~(col.quantity > 2)',
-    'col.region.is_in(["West", "East"])', '~col.region.is_in(["West", "East"])',
-    'col.cost.is_missing()', '~col.cost.is_missing()',
+    'is_in(col.region, "West", "East")', '~is_in(col.region, "West", "East")',
+    'is_missing(col.cost)', '~is_missing(col.cost)',
     'col.quantity % 3', 'col.quantity // 3', 'col.quantity ** 2',
     'True', 'False', 'None',
 ]
@@ -178,12 +178,13 @@ knitr::kable(
 ```
 
 `<`, `>`, `<=`, `>=`, `+`, `-`, `*` and `/` keep their symbols, and `==` and
-`!=` become `is` and `is not`. `%`, `//` and `**` become words, and `%` and
-`//` give Python's own answers, signs included, as [Adding a
-column](../chapters/adding-a-column.qmd) shows. Asking whether a value is one
-of several, or whether it is missing, is a method on the column. Python's own
-`in` and `is` cannot ask either question, and [What Python decides before god
-sees it](#what-python-decides-before-god-sees-it) says why.
+`!=` become `is` and `is not`. `%`, `//` and `**` become words, and `%` and `//`
+give Python's own answers, signs included, as the [Adding a
+column](../chapters/adding-a-column.qmd) chapter shows. Asking whether a value
+is one of several, or whether it is missing, is a function with the column in
+it, as it is in R. Python's
+own `in` and `is` cannot ask either question, and the section [What Python
+decides before god sees it](#what-python-decides-before-god-sees-it) says why.
 
 Comparisons joined by `&` or `|` need parentheses, as in the table. Python's
 `&` binds more tightly than a comparison. So without them,
@@ -308,19 +309,19 @@ knitr::kable(
 
 `round` is refused, unlike `abs`, for a reason of its own. Python's `round`,
 numpy's and pandas' all round a half to the even number, and `round_to` rounds
-it away from zero, as [Numbers](../chapters/numbers.qmd) shows. `np.floor`,
-`np.ceil` and `np.log10` are refused too, and each names its word.
+it away from zero, as the [Numbers](../chapters/numbers.qmd) chapter shows.
+`np.floor`, `np.ceil` and `np.log10` are refused too, and each names its word.
 `np.floor_divide` is read, because it is Python's `//` under another name.
 Reading one as the other would silently change the result for every half.
 
 Some pandas methods missing from the table are refused the same way, such as
 `.abs()`, which names `absolute`, and so are polars' own, such as `.is_null()`
-and `.over()`. The rest raise Python's own
-`AttributeError`, as on any object without that method. A function the grammar
-has no word for, such as `np.exp`, is refused with the list of every function
-the grammar has. For a step like that, [What it
-wrote](../chapters/what-it-wrote.qmd) shows another route: god writes the
-pipeline as pandas code, and you write that step in pandas.
+and `.over()`. The rest raise Python's own `AttributeError`, as on any object
+without that method. A function the grammar has no word for, such as `np.exp`,
+is refused with the list of every function the grammar has. For a step like
+that, the [What it wrote](../chapters/what-it-wrote.qmd) chapter shows another
+route: god writes the pipeline as pandas code, and you write that step in
+pandas.
 
 ## What pandas and polars write differently
 
@@ -345,7 +346,7 @@ except GodError as refusal:
     print(refusal)
 ```
 
-[The verb you know](../appendices/d-the-verb-you-know.qmd) puts the
+The appendix [The verb you know](../appendices/d-the-verb-you-know.qmd) puts the
 vocabularies side by side, one name to a row.
 
 ## What Python decides before god sees it
@@ -359,8 +360,7 @@ each of these words would give a wrong answer and say nothing.
 
 That is why negation is `~` rather than `not`, and why conditions are joined
 with `&` and `|`. `in` and `not in` ask the same plain question. Both are
-refused, and the message names `.is_in([...])`, with `~` in front for `not
-in`:
+refused, and the message names `is_in`, with `~` in front for `not in`:
 
 ```{python}
 #| classes: refusal
@@ -370,17 +370,17 @@ except GodError as refusal:
     print(refusal)
 ```
 
-`is None` is different, because Python answers `is` without asking the object
-at all. It answers `False`, once, for the whole column. god reads the code
-that made that `False`, finds the `is`, refuses it, and names `.is_missing()`,
-as [Missing values](../chapters/missing-values.qmd) shows. `is not None` is
-refused the same way, and the message names `~col.cost.is_missing()`.
+`is None` is different, because Python answers `is` without asking the object at
+all. It answers `False`, once, for the whole column. god reads the code that
+made that `False`, finds the `is`, refuses it, and names `is_missing`, as the
+[Missing values](../chapters/missing-values.qmd) chapter shows. `is not None` is
+refused the same way, and the message names `~is_missing(col.cost)`.
 
 `if` has a second form, a value such as `"large" if col.revenue > 150 else
 "small"`. It asks the same plain question and is refused in the same way, and
 the message names the grammar's word for choosing a value by a condition,
-`when`, with your question and your two values. [One way or
-another](../chapters/one-way-or-another.qmd) teaches `when`.
+`when`, with your question and your two values. The [One way or
+another](../chapters/one-way-or-another.qmd) chapter teaches `when`.
 
 None of these is a rule of the grammar. Each one exists because Python
 evaluates an expression before god sees it, so god can answer only what Python
@@ -417,8 +417,8 @@ as `import polars as pl`, which shares none.
 `col` and `median` are the names that matter. gog, this project's sibling for
 drawing plots, uses `col` for the same job and for the same reason. Import god
 with `*` and gog by its name, so gog's words are written `gog.col` and
-`gog.median`. [With gog](../chapters/with-gog.qmd) shows that arrangement, and
-why god is the one imported with `*`.
+`gog.median`. The [With gog](../chapters/with-gog.qmd) chapter shows that
+arrangement, and why god is the one imported with `*`.
 
 ## Where the table comes from
 
@@ -458,15 +458,15 @@ leveled >> summarize(orders = row_count(), by = col.region)
 An order of your own goes in a column the `sort` can read, such as a number
 for each category.
 
-A pipeline is not a table but a plan for one, and nothing runs until the
-answer is wanted. Printing a pipeline runs it, which is why a notebook shows a
-table where a pipeline ends a cell. Any other code gets the table with
-`collect`. [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd)
-explains the difference between a plan and a table.
+A pipeline is not a table but a plan for one, and nothing runs until the answer
+is wanted. Printing a pipeline runs it, which is why a notebook shows a table
+where a pipeline ends a cell. Any other code gets the table with `collect`. The
+[Nothing runs until you ask](../chapters/nothing-runs-yet.qmd) chapter explains
+the difference between a plan and a table.
 
 A pipeline over Spark DataFrames runs on Spark, and `collect` returns a Spark
-DataFrame. [Somewhere else](../chapters/somewhere-else.qmd) shows it, and why
-one pipeline cannot mix Spark tables with pandas ones.
+DataFrame. The [Somewhere else](../chapters/somewhere-else.qmd) chapter shows
+it, and why one pipeline cannot mix Spark tables with pandas ones.
 
 ## Refusals and notes
 
@@ -504,10 +504,10 @@ table. `misspelled.revenue`, `len(misspelled)` and `misspelled["revenue"]`
 would ask the plan rather than the table, so each is refused, and the message
 names `collect`.
 
-In Jupyter, a refused cell shows `GodError:` and the message, with no
-traceback from inside god. [Where every refusal comes
-from](../chapters/every-refusal.qmd) shows which part of god refuses, and
-when.
+In Jupyter, a refused cell shows `GodError:` and the message, with no traceback
+from inside god. The [Where every refusal comes
+from](../chapters/every-refusal.qmd) chapter shows which part of god refuses,
+and when.
 
 Not everything god says is a refusal. Where the grammar decided something you did not say, god tells you in a **note**, and the answer still arrives. A note is a Python warning of god's own kind, `GodNote`:
 
@@ -553,8 +553,9 @@ show_as(answer, "pandas")
 ```
 
 In Python, `show_as` returns the code rather than printing it, so a notebook
-does not show it twice. The string displays as code when it ends a cell. *What
-it wrote* shows every language god writes.
+does not show it twice. The string displays as code when it ends a cell. The
+[What it wrote](../chapters/what-it-wrote.qmd) chapter shows every language god
+writes.
 
 ## Installing god and checking the version
 
@@ -585,4 +586,4 @@ Everything on this page belongs to Python rather than to the grammar. `>>`,
 `col.`, `True` and `None`, `&` and `~`, numpy's functions and pandas' methods
 are Python's spellings. Each is read as the grammar's word or refused with that
 word named, and what reaches the engine is the text form. It is the same text
-that [Writing it in R](r.qmd) arrives at from R's spellings.
+that the [Writing it in R](r.qmd) chapter arrives at from R's spellings.

@@ -483,8 +483,9 @@ through its name, and take back the builtins you use with `from builtins import
 sum`. What does not reverse is taking both whole, which is the one arrangement
 here that fails without saying so.
 
-[Writing it in Python](../languages/python.qmd#names-god-shares-with-other-packages)
-lists every name god shares with Python's builtins, polars and gog.
+The Writing it in Python chapter's section [Names god shares with other
+packages](../languages/python.qmd#names-god-shares-with-other-packages) lists
+every name god shares with Python's builtins, polars and gog.
 
 ## The question that needs two steps
 

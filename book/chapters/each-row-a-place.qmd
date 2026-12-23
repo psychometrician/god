@@ -273,10 +273,10 @@ races >> sort(col.score, desc = True) >> take(1, by = col.heat)
 
 :::
 
-That answer hides a choice. The two rows of heat x tie at 20, and `take 1`
-kept one of them; nothing in the sentence says which. When the limit splits a
-tie, the engine picks, and [sorting and taking](sorting-and-taking.qmd) has
-the word for keeping both: `take 1 by [heat] with ties`.
+That answer hides a choice. The two rows of heat x tie at 20, and `take 1` kept
+one of them; nothing in the sentence says which. When the limit splits a tie,
+the engine picks, and the [Sorting and taking](sorting-and-taking.qmd) chapter
+has the word for keeping both: `take 1 by [heat] with ties`.
 
 `summarize` also refuses a place, for the opposite reason. It returns one row
 per group, but a place is computed for every row, so there is nowhere to put
@@ -303,7 +303,7 @@ one of them, `rank` plus arithmetic covers most of it, and `show_as` will
 print the query for you to finish by hand.
 
 `rank` and `row_number` are two of the grammar's seven windows. The next
-chapter, [the total so far](the-total-so-far.qmd), teaches the ones that walk
-the rows in order: `running_total`, `previous`, `following` and `rolling`.
-The seventh, `latest`, copies the most recent value down into the holes, and
-[missing values](missing-values.qmd) shows it.
+chapter, [The total so far](the-total-so-far.qmd), teaches the ones that walk
+the rows in order: `running_total`, `previous`, `following` and `rolling`. The
+seventh, `latest`, copies the most recent value down into the holes, and the
+[Missing values](missing-values.qmd) chapter shows it.

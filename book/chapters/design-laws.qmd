@@ -11,14 +11,25 @@ users more than it gives them. This chapter collects the laws in one place,
 with the temptation beside each, because the vocabulary above them will grow
 and these will not.
 
+## One sentence in both languages
+
+god exists so that you can use one grammar of data in R and in Python. The only
+difference between the two is how a column is written, `revenue` in R and
+`col.revenue` in Python, apart from what each language forces, such as `|>` and
+`>>`. The words are the same, and so is their order. The temptation is to follow
+each language's habits: a function from base R in one, a method on the column in
+the other. Each choice would feel natural to one group of readers. The cost is a
+second grammar, because a sentence learned in one language would have to be
+learned again in the other. The other laws serve this one.
+
 ## One word, one meaning
 
-`by` groups, wherever it appears. `as` names, wherever it appears. `where`
-asks, wherever it appears. The temptation is convenience: one word that means
-roughly similar things in different places. The cost is that a reader is never
-sure again, and keeps checking the manual. You saw this law in [The words that
-repeat](words-that-repeat.qmd). It is the reason a verb you have never seen is
-mostly made of words you have.
+`by` groups, wherever it appears. `as` names, wherever it appears. `where` asks,
+wherever it appears. The temptation is convenience: one word that means roughly
+similar things in different places. The cost is that a reader is never sure
+again, and keeps checking the manual. You saw this law in the chapter [The words
+that repeat](words-that-repeat.qmd). It is the reason a verb you have never seen
+is mostly made of words you have.
 
 ## One way to say it
 
@@ -61,11 +72,11 @@ the note says so. The grammar never makes a choice without printing it.
 ## A step is one step
 
 No value in a step can read a column made beside it, and no name can be made
-twice in one step. The temptation is doing several dependent things in one
-step. The cost is a hidden pipeline inside the step, where the order you wrote
-becomes the order things run in. [Adding a column](adding-a-column.qmd) shows
-the first refusal and names the second, which R and the text form can spell
-and Python cannot.
+twice in one step. The temptation is doing several dependent things in one step.
+The cost is a hidden pipeline inside the step, where the order you wrote becomes
+the order things run in. The [Adding a column](adding-a-column.qmd) chapter
+shows the first refusal and names the second, which R and the text form can
+spell and Python cannot.
 
 ## Nothing runs until you ask
 
@@ -152,15 +163,15 @@ sales |>
 :::
 
 Folding a value's case three times is pointless and perfectly well formed, and
-the engine answered it, because pointless is your judgment to make and not
-its. A combination nobody wants today is one somebody means tomorrow, and a
-grammar that vetoed the useless would be imposing taste and calling it law.
-The temptation this law refuses points the other way from all the others: not
-a feature that would cost every reader, but a refusal that would. So every
-refusal in this grammar comes from one of the laws on this page and names what
-to write instead, never "nobody would want that". And [Where each word can
-stand](../appendices/f-where-words-stand.qmd) is a table the engine prints,
-and the engine's own tests check every cell of it.
+the engine answered it, because pointless is your judgment to make and not its.
+A combination nobody wants today is one somebody means tomorrow, and a grammar
+that vetoed the useless would be imposing taste and calling it law. The
+temptation this law refuses points the other way from all the others: not a
+feature that would cost every reader, but a refusal that would. So every refusal
+in this grammar comes from one of the laws on this page and names what to write
+instead, never "nobody would want that". And the table in the [Where each word
+can stand](../appendices/f-where-words-stand.qmd) appendix is printed by the
+engine, whose own tests check every cell of it.
 
 ## What the laws are for
 

@@ -139,6 +139,21 @@ check("and names holding = and : can be named",
 check_error("a misspelling near a name that needs quotes suggests the quotes",
             lambda: god.collect(odd >> god.keep(god.col.revenue > 15)),
             'Did you mean `col[" revenue"]`?')
+# 2026-12-22: the word written as a function in the text form was told there is
+# no such function. It is shown where the word goes.
+check_error("contains() in the text form is shown where its word goes",
+            lambda: god.run('sales then keep where contains([product], "dge")', sales=sales),
+            'this question about text is written `[product] contains "dge"`')
+# 2026-12-22: the slips most often made with a condition.
+check_error("one = where == was meant is shown the ==",
+            lambda: sales >> god.keep(region="West"),
+            "`==` asks whether two values are the same: keep(col.region == \"West\")")
+check_error("beside another condition, and with several values",
+            lambda: sales >> god.keep(god.col.revenue > 100, region=["West", "East"]),
+            'keep((col.revenue > 100) & is_in(col.region, "West", "East"))')
+check_error("a comparison with no parentheses beside `&` is shown them",
+            lambda: sales >> god.keep(god.col.revenue > 100 & god.col.cost < 50),
+            "each comparison in its own parentheses, as in `(col.revenue > 100) & (col.cost < 50)`")
 # **And every one of them can be named** (§2.3), the R suite's same checks.
 check("a name with a space at its start, or a comma, is written in quotes",
       (odd >> god.keep(god.col[" revenue"] > 15) >> god.pick(god.col["price (USD, net)"])).written(),
@@ -365,7 +380,7 @@ import tempfile  # noqa: E402
 import warnings  # noqa: E402
 
 from god import (  # noqa: E402
-    add, col, collect, keep, name, pick, previous, show_as, show_steps, sort,
+    add, col, collect, keep, name, starts, pick, previous, show_as, show_steps, sort,
     summarize, take, total, row_count, value, where, where_any,
 )
 
@@ -428,16 +443,16 @@ check_error("a quantifier outside a keep is told to name the columns, not to kee
             "To ask it of each row here, write out the column it asks of: `when(col.revenue > 100, 1, otherwise = 0)`")
 check_error(
     "a quantifier under ~ is pointed at the other quantifier",
-    lambda: collect(sales >> keep(~where_any(name.starts("r"), value > 1))),
+    lambda: collect(sales >> keep(~where_any(starts(name, "r"), value > 1))),
     "Say it the other way round, with `every` and the test turned",
 )
 # Round 2: written bare beside `&`, the quantifier took the `and` into its own
 # test and answered, where R wrote it as a group and the grammar refused.
 check("a quantifier beside & is written as a group, as R writes it",
-      (sales >> keep(where_any(name.starts("r"), value > 1) & (col.cost > 1))).written(),
+      (sales >> keep(where_any(starts(name, "r"), value > 1) & (col.cost > 1))).written(),
       'sales\n  then keep where ((any (name starts "r") as (value > 1)) and ([cost] > 1))')
 check_error("and is refused, as it is in R, saying to ask it on its own",
-            lambda: collect(sales >> keep(where_any(name.starts("r"), value > 1) & (col.cost > 1))),
+            lambda: collect(sales >> keep(where_any(starts(name, "r"), value > 1) & (col.cost > 1))),
             "Ask it in a `keep` of its own")
 check_error(
     "previous given a column for its count is answered about previous",
@@ -469,6 +484,7 @@ print("\nwhat other libraries call it, told in god's words (2026-12-22)")
 from god import (  # noqa: E402
     add, all_but, average, col, collect, drop_missing, join, keep, lengthen,
     pick, rename, sort, summarize, total, where, widen,
+    is_in, is_missing, name, starts,
 )
 
 _makers = pd.DataFrame({"item": ["Widget", "Gadget"], "maker": ["Acme", "Globex"]})
@@ -514,8 +530,8 @@ for _label, _thunk, _told, _paste in [
     ("a name in a pick", lambda: _patchy >> pick(price=col.v), "rename(price=col.v)", None),
     ("~ in a pick", lambda: _patchy >> pick(~col.v), "pick(all_but(col.v))", lambda: _patchy >> pick(all_but(col.v))),
     ("a minus sign in a pick", lambda: _patchy >> pick(-col.v), "pick(all_but(col.v))", None),
-    ("a question outside where", lambda: _patchy >> pick(god.name.starts("v")),
-     'pick(where(name.starts("v")))', lambda: _patchy >> pick(where(god.name.starts("v")))),
+    ("a question outside where", lambda: _patchy >> pick(god.starts(god.name, "v")),
+     'pick(where(starts(name, "v")))', lambda: _patchy >> pick(where(god.starts(god.name, "v")))),
     ("two questions", lambda: _patchy >> keep(col.v > 1, col.g == "a"),
      'keep((col.v > 1) & (col.g == "a"))', lambda: _patchy >> keep((col.v > 1) & (col.g == "a"))),
     ("a group given to the function", lambda: _patchy >> summarize(m=average(col.v, by=col.g)),
@@ -523,15 +539,15 @@ for _label, _thunk, _told, _paste in [
     ("two columns in total", lambda: _patchy >> add(m=total(col.v, col.w)), "col.v + col.w",
      lambda: _patchy >> add(m=col.v + col.w)),
     ("two columns in largest", lambda: _patchy >> add(m=god.largest(col.v, col.w)),
-     'largest(where(name.is_in(["v", "w"])))', lambda: _patchy >> add(m=god.largest(where(name.is_in(["v", "w"]))))),
+     'largest(where(is_in(name, "v", "w")))', lambda: _patchy >> add(m=god.largest(where(is_in(name, "v", "w"))))),
     ("pandas' named aggregates", lambda: _patchy >> summarize(m=("v", "mean")), "summarize(m=average(col.v))",
      lambda: _patchy >> summarize(m=average(col.v))),
-    ("is_null", lambda: _patchy >> keep(col.w.is_null()), "col.w.is_missing()", lambda: _patchy >> keep(col.w.is_missing())),
+    ("is_null", lambda: _patchy >> keep(col.w.is_null()), "is_missing(col.w)", lambda: _patchy >> keep(is_missing(col.w))),
     ("n_unique", lambda: _patchy >> summarize(n=col.g.n_unique()), "unique_count(col.g)", None),
     ("fill_null", lambda: _patchy >> add(w=col.w.fill_null(0)), "fill_missing(w = 0)", None),
     ("over", lambda: _patchy >> add(m=average(col.v).over("g")), "by = col.g", None),
     ("alias", lambda: _patchy >> add(col.v.alias("price")), "add(price = col.v)", None),
-    ("startswith", lambda: _patchy >> keep(col.g.startswith("a")), 'col.g.starts("a")', None),
+    ("startswith", lambda: _patchy >> keep(col.g.startswith("a")), 'starts(col.g, "a")', None),
     ("map", lambda: _patchy >> add(s=col.g.map({"a": 1, "b": 2})), 'look_up(col.g, "a", 1, "b", 2, otherwise = None)', None),
     ("diff", lambda: _patchy >> sort(col.v) >> add(d=col.v.diff()), "col.v - previous(col.v)",
      lambda: _patchy >> sort(col.v) >> add(d=col.v - god.previous(col.v))),
@@ -579,7 +595,7 @@ for _kind, _nothing in [("float64", [float("nan")] * 2), ("object", [None, None]
 print("\nseveral parts in one pick, and several rules in one step (2026-12-22)")
 _parts = pd.DataFrame({"id": [1, 2, 3], "region": ["West", "East", "West"],
                        "q1": [1, 2, 3], "q2": [4, 5, 6], "Notes": ["a", "b", "c"]})
-_q, _all = god.name.starts("q"), god.all_but
+_q, _all = god.starts(god.name, "q"), god.all_but
 check("a column named first goes first, and the rest follow",
       list(collect(_parts >> pick(col.Notes, _all(col.Notes))).columns), ["Notes", "id", "region", "q1", "q2"])
 check("and one named last goes last",
@@ -621,11 +637,11 @@ _seen = lambda frame, c: list(frame[c].fillna(-1))  # noqa: E731
 check("a total across the columns of each row passes over a hole",
       _seen(collect(_marks >> add(s=total(where(_q)))), "s"), [5, 5, -1])
 check("columns named in a list are asked for with is_in",
-      _seen(collect(_marks >> add(s=average(where(god.name.is_in(["q1", "q2"]))))), "s"), [2.5, 5, -1])
+      _seen(collect(_marks >> add(s=average(where(god.is_in(god.name, "q1", "q2"))))), "s"), [2.5, 5, -1])
 check("each column can be read through a value",
-      _seen(collect(_marks >> add(s=total(where(_q, god.when(god.value.is_missing(), 1, otherwise=0))))), "s"), [0, 1, 2])
+      _seen(collect(_marks >> add(s=total(where(_q, god.when(god.is_missing(god.value), 1, otherwise=0))))), "s"), [0, 1, 2])
 check("pick asks the same question, turned round",
-      list(collect(_marks >> pick(where(~god.name.is_in(["q1", "q2"])))).columns), ["id"])
+      list(collect(_marks >> pick(where(~god.is_in(god.name, "q1", "q2")))).columns), ["id"])
 check_error("a word that reads across makes one answer, so a name has nothing to call",
             lambda: _marks >> add(s=total(where(_q, name="{name}_t"))), "nothing for `name` to call")
 check_error("and a rule goes alone", lambda: _parts >> god.rename(god.lower(god.name), x=col.id),
@@ -1021,7 +1037,7 @@ check("a datetime.date is written as to_date",
 check("and the comparison runs and answers",
       list(collect(_days >> keep(col.when > _jan15))["n"]), [3])
 check("a day is a value in a set",
-      list(collect(_days >> keep(col.when.is_in([_jan15, datetime.date(2025, 11, 3)])))["n"]), [1, 2])
+      list(collect(_days >> keep(is_in(col.when, _jan15, datetime.date(2025, 11, 3))))["n"]), [1, 2])
 check("and a value add writes",
       collect(_days >> add(start=_jan15) >> take(1))["start"].astype(str).tolist(), ["2026-01-15"])
 check("and a value fill_missing puts in a hole",
@@ -1302,8 +1318,8 @@ else:
     check_error("Python's sum of a column is told total", lambda: sum(god.col.n), "`total(col.n)`")
     check_error("Python's len of a column is told row_count", lambda: len(god.col.t), "`row_count()`")
     check_error("math's sqrt of a column is told square_root", lambda: math.sqrt(god.col.n), "`square_root(col.n)`")
-    check_error("Python's in is told is_in", lambda: "West" in god.col.t, "`col.t.is_in([...])`")
-    check("a column in a set is still one value", str(god.col.n.is_in(god.col.t)), "([n] in {[t]})")
+    check_error("Python's in is told is_in", lambda: "West" in god.col.t, "`is_in(col.t, ...)`")
+    check("a column in a set is still one value", str(god.is_in(god.col.n, god.col.t)), "([n] in {[t]})")
 
     # Round 19: numpy's operators in all but name answer again, as on 0.2.3,
     # and pandas' own functions, numpy's `select` and a length of time are
@@ -1325,8 +1341,8 @@ else:
     check_error("pd.isna of a column is told is_missing, not answered no",
                 lambda: god.collect(holes >> god.keep(pd.isna(god.col.cost))),
                 "pandas' `isna` reads the values a table holds, and a column in a pipeline holds none until the pipeline runs. "
-                "The grammar asks it of every row: `col.cost.is_missing()`")
-    check_error("pd.notna is told the other way", lambda: pd.notna(god.col.cost), "`~col.cost.is_missing()`")
+                "The grammar asks it of every row: `is_missing(col.cost)`")
+    check_error("pd.notna is told the other way", lambda: pd.notna(god.col.cost), "`~is_missing(col.cost)`")
     check_error("pd.to_datetime of a column is told to_datetime, not about len",
                 lambda: pd.to_datetime(god.col.a), "The grammar asks it of every row: `to_datetime(col.a)`")
     check_error("pd.to_numeric is told to_number", lambda: pd.to_numeric(god.col.t), "`to_number(col.t)`")
@@ -1354,11 +1370,11 @@ else:
     check("numpy's sum, mean and dot of several columns answer as the operators", across.equals(by_hand), True)
     check("and numpy's stack of them is numpy's own", str(np.stack([god.col.n, god.col.t]).sum(axis=0)), "([n] + [t])")
     check_error("pd.isna still asks for an array and is told is_missing",
-                lambda: god.collect(holes >> god.add(m=pd.isna(god.col.cost))), "`col.cost.is_missing()`")
+                lambda: god.collect(holes >> god.add(m=pd.isna(god.col.cost))), "`is_missing(col.cost)`")
     check_error("np.average with weights is told the weighted total",
                 lambda: god.collect(words >> god.summarize(m=np.average(god.col.n, weights=god.col.n))),
-                "`total(col.n * col.n) / total(when(~col.n.is_missing(), col.n))`")
-    weighted = god.collect(words >> god.summarize(m=god.total(god.col.n * god.col.n) / god.total(god.when(~god.col.n.is_missing(), god.col.n))))
+                "`total(col.n * col.n) / total(when(~is_missing(col.n), col.n))`")
+    weighted = god.collect(words >> god.summarize(m=god.total(god.col.n * god.col.n) / god.total(god.when(~god.is_missing(god.col.n), god.col.n))))
     check("and pasted, it answers numpy's own", round(float(weighted.m[0]), 9), round(float(np.average(words.n, weights=words.n)), 9))
     check_error("np.mean's where is the rows asked for",
                 lambda: god.collect(words >> god.summarize(m=np.mean(god.col.n, where=god.col.n > 2))), "`average(when(col.n > 2, col.n))`")
@@ -1368,19 +1384,19 @@ else:
                 lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9, god.col.n > 2], [3, 2]))),
                 "`when(col.n > 9, 3, col.n > 2, 2, otherwise = 0)`")
     check_error("Python's in on a list is told is_in, with the column",
-                lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"])), "`col.t.is_in([...])`")
+                lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"])), "`is_in(col.t, ...)`")
     # Round 21: `not in` is the same instruction as `in`, and was told the
     # example for `in`, which pasted keeps the rows the reader left out.
     check_error("Python's not in on a list is told ~is_in",
                 lambda: god.collect(words >> god.keep(god.col.t not in ["a", "b"])),
                 "Python's `not in` asks each value whether it is the column, and wants one yes or no, "
-                "where a column has one on every row. Ask it of each row: `~col.t.is_in([...])`")
+                "where a column has one on every row. Ask it of each row: `~is_in(col.t, ...)`")
     check_error("Python's not in of a calculation is told ~(...)",
                 lambda: god.keep((god.col.n + 1) not in [2]),
-                "`~(...).is_in([...])`, with what `not in` asked about where the dots are")
+                "`~is_in(..., ...)`, with what `not in` asked about where the dots are")
     check_error("a text not in a column is told ~is_in and ~contains",
                 lambda: "West" not in god.col.t,
-                "`~col.t.is_in([...])` for one of several values, or `~col.t.contains(...)`")
+                "`~is_in(col.t, ...)` for one of several values, or `~contains(col.t, ...)`")
     check_error("numpy's length of time is told days_after, not int()",
                 lambda: god.col.d + np.timedelta64(30, "D"), "`days_after(to_date(col.d), 30)`")
 
@@ -1402,13 +1418,13 @@ check("a written truth is a question to when, as R's FALSE is",
 check_error("Python's is None in keep is told is_missing, not kept as no",
             lambda: god.collect(sales >> god.keep(god.col.cost is None)),
             "Python answers `is` itself, of the column as a whole, so `keep` was handed one `False` "
-            "for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+            "for the whole table. Ask it of each row: `god.is_missing(god.col.cost)`")
 check_error("is not None as when's question is told ~is_missing",
             lambda: god.when(god.col.cost is not None, god.col.cost, otherwise=0),
-            "so `when` was handed one `True` for the whole table. Ask it of each row: `~god.col.cost.is_missing()`")
+            "so `when` was handed one `True` for the whole table. Ask it of each row: `~god.is_missing(god.col.cost)`")
 check_error("is None as add's value is told is_missing",
             lambda: god.add(gone=god.col.cost is None),
-            "so `add` was handed one `False` for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+            "so `add` was handed one `False` for the whole table. Ask it of each row: `god.is_missing(god.col.cost)`")
 # 2026-12-05: a column of another package, compared with Python's own `==`,
 # handed `keep` one `False`, and `keep where no` kept no rows without a word.
 # Any object without god's `==` does it; gog's `gog.col` is the one a page
@@ -1575,7 +1591,7 @@ check("a column's text printed with no Python frame above it prints, and nothing
 # 2026-12-05: pandas' accessor names the tests a reader reached for it to make.
 check_error(".str is told the text tests as well as the functions",
             lambda: god.col.product.str,
-            '`col.product.starts("...")`, `col.product.ends("...")` and `col.product.contains("...")`')
+            '`starts(col.product, "...")`, `ends(col.product, "...")` and `contains(col.product, "...")`')
 check_error("a minus sign in sort is told desc",
             lambda: god.sort(-god.col.revenue),
             "does not turn the order round. Largest first is `desc`: sort(col.revenue, desc=True)")
@@ -1587,13 +1603,13 @@ check_error("is True, as a linter writes == True, is told ==",
             "Ask it of each row: `god.col.region == True`")
 check_error("is None of a calculation is told (...)",
             lambda: god.keep((god.col.cost + 1) is None),
-            "`(...).is_missing()`, with what `is` asked about where the dots are")
+            "`is_missing(...)`, with what `is` asked about where the dots are")
 check("a truth written out answers still, in keep and add",
       [len(god.collect(sales >> god.keep(True))), len(god.collect(sales >> god.keep(False))),
        list(god.collect(sales >> god.add(always=True))["always"].unique())],
       [len(sales), 0, [True]])
 check("is_missing, pasted where the refusal points, answers",
-      len(god.collect(sales >> god.keep(god.col.cost.is_missing()))), int(sales["cost"].isna().sum()))
+      len(god.collect(sales >> god.keep(god.is_missing(god.col.cost)))), int(sales["cost"].isna().sum()))
 # Round 22: the truth was read only where a verb was handed it whole. Python
 # 3.14 writes `not … is` as `is` then `not`; `&`, `|` and god's functions
 # were handed the truth as a plain `no`; `and` and `or` handed on the other
@@ -1601,28 +1617,28 @@ check("is_missing, pasted where the refusal points, answers",
 check_error("not … is None is told ~is_missing on every Python",
             lambda: god.keep(not god.col.cost is None),
             "Python answers `is not` itself, of the column as a whole, so `keep` was handed one `True` "
-            "for the whole table. Ask it of each row: `~god.col.cost.is_missing()`")
+            "for the whole table. Ask it of each row: `~god.is_missing(god.col.cost)`")
 check_error("is None joined by & is told is_missing, named by the &",
             lambda: god.keep((god.col.cost is None) & (god.col.revenue > 200)),
-            "so `&` was handed one `False` for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+            "so `&` was handed one `False` for the whole table. Ask it of each row: `god.is_missing(god.col.cost)`")
 check_error("is None inside a function is told is_missing, named by the function",
             lambda: god.summarize(missing=god.total(god.to_number(god.col.cost is None))),
-            "so `to_number` was handed one `False` for the whole table. Ask it of each row: `god.col.cost.is_missing()`")
+            "so `to_number` was handed one `False` for the whole table. Ask it of each row: `god.is_missing(god.col.cost)`")
 check_error("is None joined by and is told is_missing and &",
             lambda: god.keep(god.col.cost is None and god.col.revenue > 200),
             "Python answers `is` itself, of the column as a whole, and `and` then reads one `False` for the "
-            "whole table. Ask it of each row, with `god.col.cost.is_missing()` where the `is` stands and `&` for "
+            "whole table. Ask it of each row, with `god.is_missing(god.col.cost)` where the `is` stands and `&` for "
             "`and`, each side in parentheses")
 check_error("is None joined by or, which hands on only its other side, is told |",
             lambda: god.keep(god.col.cost is None or god.col.revenue > 400),
-            "with `god.col.cost.is_missing()` where the `is` stands and `|` for `or`")
+            "with `god.is_missing(god.col.cost)` where the `is` stands and `|` for `or`")
 check_error("is None compared again is told the example for the is alone",
             lambda: god.keep((god.col.cost is None) == False),  # noqa: E712
-            "and makes one `False` for the whole table. Ask it of each row, with `god.col.cost.is_missing()` "
+            "and makes one `False` for the whole table. Ask it of each row, with `god.is_missing(god.col.cost)` "
             "where the `is` stands")
 check_error("two truths in one call name the one the is made",
             lambda: god.add(always=True, gone=god.col.cost is not None),
-            "so `add` was handed one `True` for the whole table. Ask it of each row: `~god.col.cost.is_missing()`")
+            "so `add` was handed one `True` for the whole table. Ask it of each row: `~god.is_missing(god.col.cost)`")
 _limit = None
 check("an is of no column is the reader's own truth, and answers",
       [list(god.collect(sales >> god.add(capped=_limit is not None))["capped"].unique()),
@@ -1662,33 +1678,33 @@ check("an or handed to the reader's own function is not the verb's",
 _cost = god.col.cost
 check_error("a column kept in a name is still refused, by its name",
             lambda: god.keep(_cost is None),
-            "so `keep` was handed one `False` for the whole table. Ask it of each row: `_cost.is_missing()`")
+            "so `keep` was handed one `False` for the whole table. Ask it of each row: `is_missing(_cost)`")
 check_error("a column of the reader's own table is still refused",
             lambda: god.keep(sales.cost is None),
-            "so `keep` was handed one `False` for the whole table. Ask it of each row: `col.cost.is_missing()`")
+            "so `keep` was handed one `False` for the whole table. Ask it of each row: `is_missing(col.cost)`")
 # Ruled 2026-12-02: the reader's own table's column, read directly, is told
 # god's spelling of it, where the dots filled with `sales.cost` would be
 # pandas' `AttributeError`. A Series kept in a name keeps the dots: the
 # binding cannot tell `s` from `sales.cost * 2`.
 check_error("a column of the reader's table read by its key is told god's spelling",
             lambda: god.keep(sales["cost"] is None),
-            "Ask it of each row: `col.cost.is_missing()`")
+            "Ask it of each row: `is_missing(col.cost)`")
 check_error("and is not None is told its ~",
             lambda: god.keep(sales.cost is not None),
-            "so `keep` was handed one `True` for the whole table. Ask it of each row: `~col.cost.is_missing()`")
+            "so `keep` was handed one `True` for the whole table. Ask it of each row: `~is_missing(col.cost)`")
 _spaced = pd.DataFrame({"unit cost": [1.0, None]})
 check_error("a name that is not a Python name is told in brackets",
             lambda: god.keep(_spaced["unit cost"] is None),
-            'Ask it of each row: `col["unit cost"].is_missing()`')
+            'Ask it of each row: `is_missing(col["unit cost"])`')
 check_error("and joined by and, it is told the same spelling",
             lambda: god.keep(sales.cost is None and god.col.revenue > 1),
-            "Ask it of each row, with `col.cost.is_missing()` where the `is` stands and `&` for `and`")
+            "Ask it of each row, with `is_missing(col.cost)` where the `is` stands and `&` for `and`")
 _kept = sales.cost
 check_error("a column of the reader's table kept in a name keeps the dots",
             lambda: god.keep(_kept is None),
-            "Ask it of each row: `(...).is_missing()`, with what `is` asked about where the dots are")
+            "Ask it of each row: `is_missing(...)`, with what `is` asked about where the dots are")
 check("the spelling it is told is accepted, and answers",
-      len(god.collect(sales >> god.keep(eval("col.cost.is_missing()", vars(god))))), int(sales["cost"].isna().sum()))
+      len(god.collect(sales >> god.keep(eval("is_missing(col.cost)", vars(god))))), int(sales["cost"].isna().sum()))
 check_error("an is inside an and inside an or is read on every Python",
             lambda: god.keep((god.col.cost is None and god.col.revenue > 1) or god.col.revenue > 400),
             "and `and` then reads one `False` for the whole table")
@@ -1715,13 +1731,13 @@ def _far(sentence, function=False):
 
 check_error("far down a long script, an is joined by or is read as at the top",
             lambda: _far("collect(sales >> keep(col.cost is None or col.revenue > 400))"),
-            "and `or` then reads one `False` for the whole table. Ask it of each row, with `col.cost.is_missing()`")
+            "and `or` then reads one `False` for the whole table. Ask it of each row, with `is_missing(col.cost)`")
 check_error("far down a long script, a column of the reader's own table is still refused",
             lambda: _far("collect(sales >> keep(sales.cost is None))"),
-            "Ask it of each row: `col.cost.is_missing()`")
+            "Ask it of each row: `is_missing(col.cost)`")
 check_error("far down a long function, god's column is told by its spelling",
             lambda: _far("collect(sales >> keep(col.cost is None))", function=True),
-            "Ask it of each row: `col.cost.is_missing()`")
+            "Ask it of each row: `is_missing(col.cost)`")
 _long = " & ".join(f"(col.revenue > {i})" for i in range(1, 40))
 check_error("an is joined by or to a long right side is read as a short one",
             lambda: _far(f"collect(sales >> keep(col.cost is None or {_long}))"),
@@ -1730,7 +1746,7 @@ check("far down a long script, a setting is still the reader's own",
       len(_far('collect(sales >> keep(opts["limit"] is None or col.revenue > opts["limit"]))')),
       _above)
 check_error("a set holding a column is refused, each row asked apart",
-            lambda: god.collect(sales >> god.keep(god.col.revenue.is_in([god.col.region, 100]))),
+            lambda: god.collect(sales >> god.keep(god.is_in(god.col.revenue, god.col.region, 100))),
             "a set holds values written out, and `col.region` is read from the table")
 try:
     import importlib.util as _util
@@ -1893,6 +1909,7 @@ from god import (  # noqa: E402
     take, take_last, total,
     to_number, to_text, to_date, round_below, round_above,
     trim, characters, replace_text, split_text, between,
+    starts, ends, contains, is_in, is_missing,
     year, month, day, weekday, hour,
     running_total, previous, following,
 )
@@ -1993,10 +2010,33 @@ check("!= becomes is not", written(sales >> keep(col.region != "West")), '([regi
 check("& becomes and", written(sales >> keep((col.revenue > 1) & (col.cost > 1))), "(([revenue] > 1) and ([cost] > 1))")
 check("| becomes or", written(sales >> keep((col.revenue > 1) | (col.cost > 1))), "(([revenue] > 1) or ([cost] > 1))")
 check("~ becomes not", written(sales >> keep(~(col.region == "West"))), '(not ([region] is "West"))')
-check("is_in becomes a set", written(sales >> keep(col.region.is_in(["West", "East"]))), '([region] in {"West", "East"})')
-check("a negated is_in is not in", written(sales >> keep(~col.region.is_in(["West"]))), '([region] not in {"West"})')
-check("is_missing becomes is missing", written(sales >> keep(col.cost.is_missing())), "([cost] is missing)")
-check("and its negation has its own words", written(sales >> keep(~col.cost.is_missing())), "([cost] is not missing)")
+check("is_in becomes a set", written(sales >> keep(is_in(col.region, "West", "East"))), '([region] in {"West", "East"})')
+check("a negated is_in is not in", written(sales >> keep(~is_in(col.region, "West"))), '([region] not in {"West"})')
+check("is_missing becomes is missing", written(sales >> keep(is_missing(col.cost))), "([cost] is missing)")
+check("and its negation has its own words", written(sales >> keep(~is_missing(col.cost))), "([cost] is not missing)")
+# **The five questions are functions with the column first, as R writes them**
+# (2026-12-22). They were methods, and R wrote three other shapes, so the two
+# languages differed in more than how a column is named.
+check("a set held in a variable is taken whole, and values join it",
+      [written(sales >> keep(is_in(col.region, _set))) for _set in (["West", "East"], ("West", "East"))]
+      + [written(sales >> keep(~is_in(col.region, ["West"], "East")))],
+      ['([region] in {"West", "East"})'] * 2 + ['([region] not in {"West", "East"})'])
+check("starts, ends and contains put their word between the two",
+      [written(sales >> keep(starts(col.region, "W"))), written(sales >> keep(~ends(col.region, col.product))),
+       written(sales >> keep(contains(lower(col.region), "w")))],
+      ['([region] starts "W")', "(not ([region] ends [product]))", '(lower([region]) contains "w")'])
+for _question, _thunk, _told in [
+    ("starts", lambda: col.region.starts("W"), '`starts(col.region, "W")`'),
+    ("ends", lambda: col["unit cost"].ends("W"), "`ends(col['unit cost'], \"W\")`"),
+    ("contains", lambda: col.region.contains(col.product), "`contains(col.region, col.product)`"),
+    ("is_in", lambda: col.region.is_in(["West", "East"]), '`is_in(col.region, "West", "East")`'),
+    ("is_missing", lambda: ~col.cost.is_missing(), "`is_missing(col.cost)`"),
+    ("starts", lambda: where(name.starts("q")), '`starts(name, "q")`'),
+]:
+    check_error(f"{_told} written as a method is shown the function", _thunk,
+                f"`{_question}` is a function with the column in it, not a method of the column: {_told}")
+check_error("is_in with nothing to look for says so", lambda: is_in(col.region),
+            "`is_in` needs at least one value to look for: is_in(col.region, \"West\", \"East\")")
 check("True becomes yes", written(sales >> keep(col.region == True)), "([region] is yes)")
 check("False becomes no", written(sales >> keep(col.region == False)), "([region] is no)")
 check("None becomes missing", written(sales >> keep(col.region == None)), "([region] is missing)")
@@ -2024,7 +2064,7 @@ check("a pandas reduction is a number", _reduced, "([revenue] is 300)")
 # Python's hashing is randomized per process, so a set written out as it came
 # would emit a different sentence on every run.
 check("a set is put in a settled order, so the sentence does not change between runs",
-      written(sales >> keep(col.region.is_in({"West", "East", "North"}))),
+      written(sales >> keep(is_in(col.region, {"West", "East", "North"}))),
       '([region] in {"East", "North", "West"})')
 
 print("\nnothing runs until the answer is wanted")
@@ -2064,28 +2104,28 @@ survey = pd.DataFrame({
 })
 
 check("add writes the pattern and the value",
-      (survey >> add(where(name.starts("q"), value * 2))).written(),
+      (survey >> add(where(starts(name, "q"), value * 2))).written(),
       'survey\n  then add where (name starts "q") as (value * 2)')
 # **And their places**, since 2026-10-27: a remade column stays where it stood,
 # as `assign` and the code god prints for it both leave it. This answered
 # `respondent, region, q1_score, q2_score` until then.
 check("the matched columns keep their names and their places",
-      list(collect(survey >> add(where(name.starts("q"), value * 2))).columns),
+      list(collect(survey >> add(where(starts(name, "q"), value * 2))).columns),
       ["respondent", "q1_score", "q2_score", "region"])
 check("and every one of them was doubled",
-      list(collect(survey >> add(where(name.starts("q"), value * 2)))["q1_score"]),
+      list(collect(survey >> add(where(starts(name, "q"), value * 2)))["q1_score"]),
       [8, 10])
 check("summarize takes the same shape",
-      list(collect(survey >> summarize(where(name.ends("_score"), average(value))))["q2_score"]),
+      list(collect(survey >> summarize(where(ends(name, "_score"), average(value))))["q2_score"]),
       [3.5])
 check("and it groups",
-      len(collect(survey >> summarize(where(name.ends("_score"), average(value)), by = col.region))),
+      len(collect(survey >> summarize(where(ends(name, "_score"), average(value)), by = col.region))),
       2)
 # **`value` inside a `when`** (2026-12-21): the one kind of value it was not
 # put into, so counting each column's missing values was refused.
 gappy = pd.DataFrame({"a": [1, None, 3], "b": [None, None, 6], "region": ["West", None, "East"]})
 check("how many values each column is missing is one step",
-      collect(gappy >> summarize(where(kind == "number", total(when(value.is_missing(), 1, otherwise = 0))))).to_dict("list"),
+      collect(gappy >> summarize(where(kind == "number", total(when(is_missing(value), 1, otherwise = 0))))).to_dict("list"),
       {"a": [1.0], "b": [2.0]})
 check("and a when can answer with the value itself",
       [None if pd.isna(v) else v for v in
@@ -2096,10 +2136,10 @@ check_error("value is not a word outside where",
             lambda: collect(survey >> add(x = value * 2)),
             "only `add where`, `summarize where` and `any … as` have one")
 check_error("a pattern matching nothing makes nothing",
-            lambda: collect(survey >> add(where(name.starts("zzz"), value * 2))),
+            lambda: collect(survey >> add(where(starts(name, "zzz"), value * 2))),
             "no column's name matches")
 check_error("where has to say what to make of each column",
-            lambda: survey >> add(where(name.starts("q"))),
+            lambda: survey >> add(where(starts(name, "q"))),
             "what to make of each column")
 
 print("\nchoosing columns by the shape of their name")
@@ -2107,19 +2147,19 @@ print("\nchoosing columns by the shape of their name")
 wide = pd.DataFrame({"q1": [1], "q2": [2], "region": ["W"], "revenue": [3]})
 
 check("pick where writes a question about a name",
-      (wide >> pick(where(name.starts("q")))).written(),
+      (wide >> pick(where(starts(name, "q")))).written(),
       'wide\n  then pick where (name starts "q")')
 check("and the columns that matched come back",
-      list(collect(wide >> pick(where(name.starts("q")))).columns),
+      list(collect(wide >> pick(where(starts(name, "q")))).columns),
       ["q1", "q2"])
 check("it joins with or",
-      list(collect(wide >> pick(where(name.starts("q") | (name == "region")))).columns),
+      list(collect(wide >> pick(where(starts(name, "q") | (name == "region")))).columns),
       ["q1", "q2", "region"])
 check("and with not",
-      list(collect(wide >> pick(where(~name.starts("q")))).columns),
+      list(collect(wide >> pick(where(~starts(name, "q")))).columns),
       ["region", "revenue"])
 check("ends and contains work on a name too",
-      list(collect(wide >> pick(where(name.ends("1") | name.contains("ven")))).columns),
+      list(collect(wide >> pick(where(ends(name, "1") | contains(name, "ven")))).columns),
       ["q1", "revenue"])
 
 check("columns can be chosen by what they hold",
@@ -2129,7 +2169,7 @@ check("and by what they do not hold",
       list(collect(wide >> pick(where(kind != "number"))).columns),
       ["region"])
 check("kind and name join, which is the point of the where",
-      list(collect(wide >> pick(where((kind == "number") & name.starts("q")))).columns),
+      list(collect(wide >> pick(where((kind == "number") & starts(name, "q")))).columns),
       ["q1", "q2"])
 check("one aggregation over every number, whatever they are called",
       list(collect(wide >> summarize(where(kind == "number", average(value)))).columns),
@@ -2140,9 +2180,9 @@ check_error("a kind the grammar does not have lists the ones it does",
 
 mixed = pd.DataFrame({"Q1": [1], "q2": [2], "Region": ["x"]})
 check("a name test is case-sensitive on its own",
-      list(collect(mixed >> pick(where(name.starts("q")))).columns), ["q2"])
+      list(collect(mixed >> pick(where(starts(name, "q")))).columns), ["q2"])
 check("and folding the case catches both",
-      list(collect(mixed >> pick(where(lower(name).starts("q")))).columns), ["Q1", "q2"])
+      list(collect(mixed >> pick(where(starts(lower(name), "q")))).columns), ["Q1", "q2"])
 check("the same two words fold a value",
       len(collect(mixed >> keep(lower(col.Region) == "x"))), 1)
 check_error("only text has a case",
@@ -2150,16 +2190,16 @@ check_error("only text has a case",
             "Only text has a case")
 
 check("the same three words test a value, with the subject written",
-      (wide >> keep(col.region.starts("W"))).written(),
+      (wide >> keep(starts(col.region, "W"))).written(),
       'wide\n  then keep where ([region] starts "W")')
 check("and they run",
-      len(collect(wide >> keep(col.region.contains("e")))), 0)
+      len(collect(wide >> keep(contains(col.region, "e")))), 0)
 
 check_error("name is not a word outside pick where",
-            lambda: collect(wide >> keep(name.starts("q"))),
+            lambda: collect(wide >> keep(starts(name, "q"))),
             "`pick where` is the one place")
 check_error("a pattern matching nothing is refused",
-            lambda: collect(wide >> pick(where(name.starts("zzz")))),
+            lambda: collect(wide >> pick(where(starts(name, "zzz")))),
             "no column's name matches")
 print("\nthe first column that has a value")
 
@@ -2419,7 +2459,7 @@ check("all_but chooses the same columns as listing them",
       collect(answers >> lengthen(all_but(col.student))).to_dict("list"),
       tall.to_dict("list"))
 check("and so does a question about the name",
-      collect(answers >> lengthen(where(name.starts("q")))).to_dict("list"),
+      collect(answers >> lengthen(where(starts(name, "q")))).to_dict("list"),
       tall.to_dict("list"))
 
 # Names that hold two things, which is where `pivot_longer` stops being easy.
@@ -2540,29 +2580,29 @@ check_error("and where a value goes",
 # A whole table in a set kept no row and said nothing: Python read it as its
 # column names. It is pointed at `matching`, as R's is (2026-12-09).
 check_error("a whole table in is_in is pointed at matching",
-            lambda: collect(priced >> keep(col.region.is_in(odd))),
+            lambda: collect(priced >> keep(is_in(col.region, odd))),
             "god cannot read a whole table as a set of values. To keep the rows that have a partner in another table, write `keep(matching(other, by=col.region))`")
 # A pipeline is collected first, since `matching` takes a table, and a key is
 # spelled as `col` spells it (found by a review).
 check_error("and a pipeline, collected first",
-            lambda: collect(priced >> keep(col.region.is_in(odd >> take(1)))),
+            lambda: collect(priced >> keep(is_in(col.region, odd >> take(1)))),
             "god cannot read a pipeline as a set of values. To keep the rows that have a partner in another table, write `keep(matching(collect(other), by=col.region))`")
 partners = pd.DataFrame({"region": ["West", "North"]})
 check("which answers as told",
       list(collect(priced >> keep(matching(collect(partners >> keep(col.region == "West")), by=col.region)))["region"]),
       ["West", "West"])
 check_error("a key Python reserves is spelled in brackets",
-            lambda: col["class"].is_in(odd), "by=col['class']")
+            lambda: is_in(col["class"], odd), "by=col['class']")
 check_error("and one beginning with two underscores",
-            lambda: col["__x"].is_in(odd), "by=col['__x']")
+            lambda: is_in(col["__x"], odd), "by=col['__x']")
 check_error("an expression is left as dots",
-            lambda: (col.cost + 1).is_in(odd), "by=...))`, and `keep(~matching(...))` for the rows that have none, with the key column where the dots are")
+            lambda: is_in(col.cost + 1, odd), "by=...))`, and `keep(~matching(...))` for the rows that have none, with the key column where the dots are")
 check_error("col alone in join's by is named as that",
             lambda: collect(priced >> god.join(partners, by=col)), "`by` names a column, and this is `col` alone")
 check_error("and where a table goes",
             lambda: collect(priced >> keep(matching(col))), "`matching` needs another table, and this is `col` alone")
 check("a column of another table is its values, and answers",
-      list(collect(priced >> keep(col.region.is_in(odd["region"])) >> sort(col.cost))["cost"]), [40, 51, 100])
+      list(collect(priced >> keep(is_in(col.region, odd["region"])) >> sort(col.cost))["cost"]), [40, 51, 100])
 # A conversion with nothing to convert, and a hole with no kind, are refused
 # before any row is read (both ruled 2026-11-10).
 check_error("a number holds no date",
@@ -2595,7 +2635,7 @@ check_error("a function handed a missing value is told to write the hole with it
 check_error("an operator handed a missing value is told the hole with its kind",
             lambda: collect(priced >> add(y = col.cost + None)), "Write the hole with its kind: `col.cost + to_number(None)`")
 check_error("a hole in a set is told to ask about holes apart",
-            lambda: collect(priced >> keep(col.cost.is_in([40, None]))), "To ask about holes too: `col.cost.is_in([40]) | col.cost.is_missing()`")
+            lambda: collect(priced >> keep(is_in(col.cost, 40, None))), "To ask about holes too: `is_in(col.cost, 40) | is_missing(col.cost)`")
 
 # Round 15: the binding names what it was handed, and is a `GodError`.
 check_error("when's question names a table rather than printing it",
@@ -2781,7 +2821,7 @@ check("all_but where one column goes is shown as the reader wrote it, in each ve
       [f"`{verb}` names a column, and `all_but(col.revenue)` is not a column name"
        for verb in ("drop_duplicates", "sort", "drop_missing")])
 check("and where is shown as the reader wrote it",
-      repr(where(name.starts("q"), value * 10)), 'where(name.starts("q"), value * 10)')
+      repr(where(starts(name, "q"), value * 10)), 'where(starts(name, "q"), value * 10)')
 # 2026-12-06: a pipeline where a column goes was run, to print its rows into
 # the message, and a bare verb was shown as `god verb: take` of kind _Verb.
 check("a pipeline where a column goes is named, not run",
@@ -3227,6 +3267,30 @@ check("the refusal guard passes a page whose refusal is the grammar's",
       _refusal_page('collect(pd.DataFrame({"x": [1]}) >> keep(col.x > "a"))'), 0)
 check("and fails a page whose table could not be read",
       _refusal_page('gone = god_table("no-such-table")\ncollect(gone >> take(1))'), 1)
+
+# **The R tab and the Python tab are one sentence, word for word** (2026-12-22).
+# Both tabs were there and both gave the same rows while R asked `grepl` and
+# Python asked a method, so a check of the rows could not see it.
+_same_guard = [sys.executable, str(Path(__file__).resolve().parents[3] / "book" / "check_same.py")]
+_same = subprocess.run(_same_guard, capture_output=True, text=True)
+check("both tabs of every example in the book are one sentence", _same.stdout.strip()[-2000:] if _same.returncode else 0, 0)
+
+
+def _tabs_page(r, python):
+    """What the guard returns for a book of one page with these two tabs."""
+    with tempfile.TemporaryDirectory() as _book:
+        Path(_book, "page.qmd").write_text(
+            "::: {.panel-tabset}\n\n### R\n\n```{r}\n" + r + "\n```\n\n### Python\n\n```{python}\n" + python + "\n```\n\n:::\n")
+        return subprocess.run([*_same_guard, _book], capture_output=True, text=True).returncode
+
+
+check("and that guard passes what the two languages force",
+      _tabs_page('top <- sales |>\n  keep(!(`unit cost` > 1 & ok == TRUE)) |>  # note\n  sort(a, desc = c(a, b)) |> collect()',
+                 'top = collect(sales\n  >> keep(~((col["unit cost"] > 1) & (col.ok == True)))\n  >> sort(col.a, desc = [col.a, col.b]))'), 0)
+check("and fails a word spelled two ways, a missing step and another order",
+      [_tabs_page('sales |> keep(is.na(cost))', 'sales >> keep(is_missing(col.cost))'),
+       _tabs_page('sales |> keep(a > 1) |> take(2)', 'sales >> keep(col.a > 1)'),
+       _tabs_page('sales |> add(m = log(10, a))', 'sales >> add(m = log(col.a, 10))')], [1, 1, 1])
 
 print("\nwhat the package exports")
 

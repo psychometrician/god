@@ -64,8 +64,8 @@ themselves stay: a join keeps this table's rows whether or not they matched,
 unless you set `unmatched`, shown below.
 
 Leave `by` out and god matches on the column names both tables share, then
-prints the choice back as a note beside the answer, the way [the
-laws](design-laws.qmd) show. It is never silent about a choice you did not
+prints the choice back as a note beside the answer, the way the chapter [The
+laws](design-laws.qmd) shows. It is never silent about a choice you did not
 make.
 
 ::: {.panel-tabset}

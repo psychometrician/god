@@ -288,11 +288,11 @@ check_error("a quantifier outside a keep is told to name the columns, not to kee
             collect(sales |> add(x = when(where_any(name == "revenue", value > 100), 1, otherwise = 0))),
             "To ask it of each row here, write out the column it asks of: `when(revenue > 100, 1, otherwise = 0)`")
 check_error("a quantifier under ! is pointed at the other quantifier",
-            collect(sales |> keep(!where_any(startsWith(name, "r"), value > 1))),
+            collect(sales |> keep(!where_any(starts(name, "r"), value > 1))),
             "Say it the other way round, with `every` and the test turned")
 check_error("a name test's number stays a number, for the engine to refuse",
-            collect(sales |> pick(where(startsWith(name, 3)))),
-            "no column's name matches `startsWith(name, \"3\")`")
+            collect(sales |> pick(where(starts(name, 3)))),
+            "no column's name matches `starts(name, \"3\")`")
 
 cat("\na misspelled argument is refused by its own name\n")
 check_error("sort names the word, not the value it was given",
@@ -331,7 +331,7 @@ check("NA_character_ is missing, not the text \"NA\"",
       grepl("otherwise missing)", format(sales |> add(s = when(revenue > 150, "big", otherwise = NA_character_))), fixed = TRUE),
       TRUE)
 check("NA_character_ in a set is missing, for the engine to refuse",
-      grepl("{\"West\", missing}", format(sales |> keep(region %in% c("West", NA_character_))), fixed = TRUE),
+      grepl("{\"West\", missing}", format(sales |> keep(is_in(region, "West", NA_character_))), fixed = TRUE),
       TRUE)
 check_error("a leading comma in add is an empty place",
             sales |> add(, t = 1),
@@ -368,7 +368,7 @@ check_error("a function's misspelled argument is refused, with the real one",
             sales |> add(x = join_rows(product, seperator = ", ")),
             "Did you mean `separator`?")
 check_error("and so is a where's",
-            sales |> add(where(startsWith(name, "r"), valu = value * 2)),
+            sales |> add(where(starts(name, "r"), valu = value * 2)),
             "`where` takes no argument called `valu`")
 
 cat("\ngod_table lists a table's names as a bracket writes them\n")
@@ -724,6 +724,7 @@ check("!= becomes is not",        written(sales |> keep(region != "West")), "([r
 check("& becomes and",            written(sales |> keep(revenue > 1 & cost > 1)), "(([revenue] > 1) and ([cost] > 1))")
 check("| becomes or",             written(sales |> keep(revenue > 1 | cost > 1)), "(([revenue] > 1) or ([cost] > 1))")
 check("! becomes not",            written(sales |> keep(!(region == "West"))), "(not ([region] is \"West\"))")
+check("is_in becomes a set",      written(sales |> keep(is_in(region, "West", "East"))), "([region] in {\"West\", \"East\"})")
 check("%in% becomes a set",       written(sales |> keep(region %in% c("West", "East"))), "([region] in {\"West\", \"East\"})")
 check("a negated %in% is not in", written(sales |> keep(!(region %in% c("West")))), "([region] not in {\"West\"})")
 check("is.na becomes is missing", written(sales |> keep(is.na(cost))), "([cost] is missing)")
@@ -804,29 +805,29 @@ survey <- data.frame(
 )
 
 check("add writes the pattern and the value",
-      format(survey |> add(where(startsWith(name, "q"), value * 2))),
+      format(survey |> add(where(starts(name, "q"), value * 2))),
       "survey\n  then add where (name starts \"q\") as (value * 2)")
 # **And their places**, since 2026-10-27: a remade column stays where it stood,
 # as `mutate` and the code god prints for it both leave it. This answered
 # `respondent, region, q1_score, q2_score` until then.
 check("the matched columns keep their names and their places",
-      names(collect(survey |> add(where(startsWith(name, "q"), value * 2)))),
+      names(collect(survey |> add(where(starts(name, "q"), value * 2)))),
       c("respondent", "q1_score", "q2_score", "region"))
 check("and every one of them was doubled",
-      collect(survey |> add(where(startsWith(name, "q"), value * 2)))$q1_score,
+      collect(survey |> add(where(starts(name, "q"), value * 2)))$q1_score,
       c(8, 10))
 check("summarize takes the same shape",
-      collect(survey |> summarize(where(endsWith(name, "_score"), average(value))))$q2_score,
+      collect(survey |> summarize(where(ends(name, "_score"), average(value))))$q2_score,
       3.5)
 check("and it groups",
-      nrow(collect(survey |> summarize(where(endsWith(name, "_score"), average(value)), by = region))),
+      nrow(collect(survey |> summarize(where(ends(name, "_score"), average(value)), by = region))),
       2L)
 # **`value` inside a `when`** (2026-12-21): the one kind of value it was not
 # put into, so counting each column's missing values was refused.
 gappy <- data.frame(a = c(1, NA, 3), b = c(NA, NA, 6), region = c("West", NA, "East"),
                     stringsAsFactors = FALSE)
 check("how many values each column is missing is one step",
-      collect(gappy |> summarize(where(kind == "number", total(when(is.na(value), 1, otherwise = 0))))),
+      collect(gappy |> summarize(where(kind == "number", total(when(is_missing(value), 1, otherwise = 0))))),
       data.frame(a = 1, b = 2))
 check("and a when can answer with the value itself",
       collect(gappy |> add(where(kind == "number", when(value > 2, 0, otherwise = value))))$a,
@@ -839,10 +840,10 @@ check_error("outside where, a bare value is a column like any other",
             collect(survey |> add(x = value * 2)),
             "there is no column called `value`")
 check_error("a pattern matching nothing makes nothing",
-            collect(survey |> add(where(startsWith(name, "zzz"), value * 2))),
+            collect(survey |> add(where(starts(name, "zzz"), value * 2))),
             "no column's name matches")
 check_error("where has to say what to make of each column",
-            survey |> add(where(startsWith(name, "q"))),
+            survey |> add(where(starts(name, "q"))),
             "what to make of each column")
 check("a column really called value is still reachable",
       nrow(collect(data.frame(value = c(1, 9)) |> keep(value > 5))), 1L)
@@ -852,19 +853,19 @@ cat("\nchoosing columns by the shape of their name\n")
 wide <- data.frame(q1 = 1, q2 = 2, region = "W", revenue = 3, stringsAsFactors = FALSE)
 
 check("pick where writes a question about a name",
-      format(wide |> pick(where(startsWith(name, "q")))),
+      format(wide |> pick(where(starts(name, "q")))),
       "wide\n  then pick where (name starts \"q\")")
 check("and the columns that matched come back",
-      names(collect(wide |> pick(where(startsWith(name, "q"))))),
+      names(collect(wide |> pick(where(starts(name, "q"))))),
       c("q1", "q2"))
 check("it joins with or",
-      names(collect(wide |> pick(where(startsWith(name, "q") | name == "region")))),
+      names(collect(wide |> pick(where(starts(name, "q") | name == "region")))),
       c("q1", "q2", "region"))
 check("and with not",
-      names(collect(wide |> pick(where(!startsWith(name, "q"))))),
+      names(collect(wide |> pick(where(!starts(name, "q"))))),
       c("region", "revenue"))
 check("ends and contains work on a name too",
-      names(collect(wide |> pick(where(endsWith(name, "1") | grepl("ven", name, fixed = TRUE))))),
+      names(collect(wide |> pick(where(ends(name, "1") | contains(name, "ven"))))),
       c("q1", "revenue"))
 
 check("columns can be chosen by what they hold",
@@ -874,7 +875,7 @@ check("and by what they do not hold",
       names(collect(wide |> pick(where(kind != "number")))),
       "region")
 check("kind and name join, which is the point of the where",
-      names(collect(wide |> pick(where(kind == "number" & startsWith(name, "q"))))),
+      names(collect(wide |> pick(where(kind == "number" & starts(name, "q"))))),
       c("q1", "q2"))
 check("one aggregation over every number, whatever they are called",
       names(collect(wide |> summarize(where(kind == "number", average(value))))),
@@ -887,21 +888,21 @@ check_error("a kind the grammar does not have lists the ones it does",
 # either. That is two words the vocabulary already had rather than a flag.
 mixed <- data.frame(Q1 = 1, q2 = 2, Region = "x", stringsAsFactors = FALSE)
 check("a name test is case-sensitive on its own",
-      names(collect(mixed |> pick(where(startsWith(name, "q"))))), "q2")
+      names(collect(mixed |> pick(where(starts(name, "q"))))), "q2")
 check("and folding the case catches both",
-      names(collect(mixed |> pick(where(startsWith(tolower(name), "q"))))),
+      names(collect(mixed |> pick(where(starts(lower(name), "q"))))),
       c("Q1", "q2"))
 check("the same two words fold a value",
-      nrow(collect(mixed |> keep(tolower(Region) == "x"))), 1L)
+      nrow(collect(mixed |> keep(lower(Region) == "x"))), 1L)
 check_error("only text has a case",
-            collect(mixed |> keep(tolower(q2) == "x")),
+            collect(mixed |> keep(lower(q2) == "x")),
             "Only text has a case")
 
 check("the same three words test a value, with the subject written",
-      format(wide |> keep(startsWith(region, "W"))),
+      format(wide |> keep(starts(region, "W"))),
       "wide\n  then keep where ([region] starts \"W\")")
 check("and they run",
-      nrow(collect(wide |> keep(grepl("e", region, fixed = TRUE)))), 0L)
+      nrow(collect(wide |> keep(contains(region, "e")))), 0L)
 
 # **`grepl` reads a regular expression, and `contains` reads text as itself**
 # (2026-12-05). Every `grepl` was read as `contains`, so `grepl("^W", region)`
@@ -913,16 +914,16 @@ check("a grepl of plain text is read as contains",
       "wide\n  then keep where ([region] contains \"es\")")
 check_error("a grepl with an anchor is told the test it means",
             collect(wide |> keep(grepl("^W", region))),
-            "so the text is read as itself: `startsWith(region, \"W\")`")
+            "so the text is read as itself: `starts(region, \"W\")`")
 check_error("and ignore.case is not dropped",
             collect(wide |> keep(grepl("w", region, ignore.case = TRUE))),
-            "`grepl(\"w\", lower(region), fixed = TRUE)`")
+            "`contains(lower(region), \"w\")`")
 check_error("a pattern with no test of its own is refused, not matched as text",
             collect(wide |> keep(grepl("W.st", region))),
             "reads a pattern, and the grammar reads none")
 check_error("and so it is where columns are chosen",
             collect(wide |> pick(where(grepl("^q", name)))),
-            "`startsWith(name, \"q\")`")
+            "`starts(name, \"q\")`")
 # **Which way an order runs is said once, in `desc`** (2026-12-22). It was a
 # function around the column until then.
 says <- function(p) sub("^[^\n]*\n  then ", "", format(p))
@@ -1026,14 +1027,14 @@ check("a column really called .by can be made in the text form",
 # second time is worse than none.
 patches <- data.frame(g = c("a", "a", "b"), k = c("x", "y", "x"), v = c(1, 2, 3), w = c(5, NA, 1))
 for (case in list(
-  list("starts_with()", quote(patches |> pick(starts_with("v"))), "pick(where(startsWith(name, \"v\")))",
-       quote(patches |> pick(where(startsWith(name, "v"))))),
-  list("contains()", quote(patches |> pick(contains("v"))), "pick(where(grepl(\"v\", name, fixed = TRUE)))",
-       quote(patches |> pick(where(grepl("v", name, fixed = TRUE))))),
+  list("starts_with()", quote(patches |> pick(starts_with("v"))), "pick(where(starts(name, \"v\")))",
+       quote(patches |> pick(where(starts(name, "v"))))),
+  list("contains()", quote(patches |> pick(contains("v"))), "pick(where(contains(name, \"v\")))",
+       quote(patches |> pick(where(contains(name, "v"))))),
   list("a minus sign in a pick", quote(patches |> pick(-v)), "pick(all_but(v))", quote(patches |> pick(all_but(v)))),
   list("! and c() in a pick", quote(patches |> pick(!c(v, w))), "pick(all_but(v, w))", NULL),
   list("a minus sign before a question", quote(patches |> pick(-starts_with("v"))),
-       "pick(where(!startsWith(name, \"v\")))", quote(patches |> pick(where(!startsWith(name, "v"))))),
+       "pick(where(!starts(name, \"v\")))", quote(patches |> pick(where(!starts(name, "v"))))),
   list("a c() of columns", quote(patches |> pick(c(g, v))), "pick(g, v)", quote(patches |> pick(g, v))),
   list("a run of columns", quote(patches |> pick(g:v)), "Write each one", NULL),
   list("a new name in a pick", quote(patches |> pick(price = v)), "rename(price = v)", quote(patches |> rename(price = v))),
@@ -1062,10 +1063,10 @@ for (case in list(
        "when(v > 2, \"high\", otherwise = \"low\")", quote(patches |> add(s = when(v > 2, "high", otherwise = "low")))),
   list(".default in when", quote(patches |> add(s = when(v > 2, "high", .default = "low"))), "otherwise = \"low\"", NULL),
   list("across", quote(patches |> summarize(across(c(v, w), mean), by = g)),
-       "summarize(where(name %in% c(\"v\", \"w\"), average(value)))",
+       "summarize(where(is_in(name, \"v\", \"w\"), average(value)))",
        quote(patches |> summarize(where(name == "v" | name == "w", average(value)), by = g))),
-  list("== beside a c()", quote(patches |> keep(v == c(1, 3))), "v %in% c(1, 3)", quote(patches |> keep(v %in% c(1, 3)))),
-  list("!= beside a c()", quote(patches |> keep(v != c(1, 3))), "!(v %in% c(1, 3))", NULL),
+  list("== beside a c()", quote(patches |> keep(v == c(1, 3))), "is_in(v, 1, 3)", quote(patches |> keep(is_in(v, 1, 3)))),
+  list("!= beside a c()", quote(patches |> keep(v != c(1, 3))), "!is_in(v, 1, 3)", NULL),
   list(".data$", quote(patches |> keep(.data$v > 1)), "so write `v`", NULL),
   list(".env$", quote(patches |> keep(v > .env$limit)), "so write `limit`", NULL),
   list("{{ }}", quote(patches |> keep(v > {{ limit }})), "so write `limit`", NULL),
@@ -1074,8 +1075,8 @@ for (case in list(
        "The group goes in the verb", NULL),
   list("two columns in total", quote(collect(patches |> add(m = total(v, w)))), "`v + w`", quote(patches |> add(m = v + w))),
   list("two columns in max", quote(collect(patches |> add(m = max(v, w)))),
-       "`largest(where(name %in% c(\"v\", \"w\")))`",
-       quote(patches |> add(m = largest(where(name %in% c("v", "w")))))),
+       "`largest(where(is_in(name, \"v\", \"w\")))`",
+       quote(patches |> add(m = largest(where(is_in(name, "v", "w")))))),
   list("text put together with +", quote(collect(patches |> add(s = g + "-" + k))), "`join_text(g, \"-\", k)`",
        quote(patches |> add(s = join_text(g, "-", k)))),
   list("a wrong key", quote(collect(bought |> join(buyers, by = buyer))),
@@ -1111,10 +1112,10 @@ wanted_g <- c("a", "z")
 for (case in list(
   list("a number", quote(patches |> keep(v > cutoff)), "keep where ([v] > 1)"),
   list("a piece of a list", quote(patches |> keep(v > held_low$low & v < held_low[["high"]])), "(([v] > 1) and ([v] < 3))"),
-  list("a set", quote(patches |> keep(g %in% wanted_g)), "[g] in {\"a\", \"z\"}"),
-  list("a set with more beside it", quote(patches |> keep(!(g %in% c("q", wanted_g)))), "[g] not in {\"q\", \"a\", \"z\"}"),
-  list("a set from a list", quote(patches |> keep(g %in% held_low$names)), "[g] in {\"a\", \"z\"}"),
-  list("a run of numbers", quote(patches |> keep(v %in% cutoff:2)), "[v] in {1, 2}"),
+  list("a set", quote(patches |> keep(is_in(g, wanted_g))), "[g] in {\"a\", \"z\"}"),
+  list("a set with more beside it", quote(patches |> keep(!is_in(g, "q", wanted_g))), "[g] not in {\"q\", \"a\", \"z\"}"),
+  list("a set from a list", quote(patches |> keep(is_in(g, held_low$names))), "[g] in {\"a\", \"z\"}"),
+  list("a run of numbers", quote(patches |> keep(is_in(v, cutoff:2))), "[v] in {1, 2}"),
   list("a value in an add", quote(patches |> add(limit = cutoff)), "[limit] as 1"),
   list("one named for the column it makes", quote(patches |> add(cutoff = cutoff)), "[cutoff] as 1"),
   list("one in a rule about names", quote(patches |> add(where(name == held_low$names[1], value + cutoff))), "where (name is \"a\") as (value + 1)"),
@@ -1181,19 +1182,19 @@ check("but an operator beside another keeps its own",
 # takes it off (2026-12-06): the text tests and a quantifier kept theirs in R,
 # so the two languages wrote two sentences. These are Python's, byte for byte.
 check("a text test as a function's argument keeps no parentheses, as in Python",
-      format(wide |> add(s = when(startsWith(region, "W"), 1, otherwise = 0),
-                         e = to_text(endsWith(region, "W")),
-                         c = when(grepl("W", region, fixed = TRUE), 1, otherwise = 0))),
+      format(wide |> add(s = when(starts(region, "W"), 1, otherwise = 0),
+                         e = to_text(ends(region, "W")),
+                         c = when(contains(region, "W"), 1, otherwise = 0))),
       paste0("wide\n  then add [s] as when([region] starts \"W\", 1, otherwise 0), ",
              "[e] as to_text([region] ends \"W\"), [c] as when([region] contains \"W\", 1, otherwise 0)"))
 check("a parenthesis inside a text value is read past",
-      format(wide |> add(s = when(startsWith(region, "W)"), 1, otherwise = 0))),
+      format(wide |> add(s = when(starts(region, "W)"), 1, otherwise = 0))),
       "wide\n  then add [s] as when([region] starts \"W)\", 1, otherwise 0)")
 check("a quantifier as a function's argument is written as Python writes it",
-      format(wide |> add(s = when(where_any(startsWith(name, "q"), value > 1), 1, otherwise = 0))),
+      format(wide |> add(s = when(where_any(starts(name, "q"), value > 1), 1, otherwise = 0))),
       "wide\n  then add [s] as when(any (name starts \"q\") as (value > 1), 1, otherwise 0)")
 check("and the table does not change",
-      collect(wide |> add(s = when(startsWith(region, "W"), 1, otherwise = 0)))$s, 1)
+      collect(wide |> add(s = when(starts(region, "W"), 1, otherwise = 0)))$s, 1)
 check_error("drop_duplicates with columns is the engine's to tell",
             collect(wide |> drop_duplicates(region)),
             "For the distinct values of region: `pick(region) |> drop_duplicates()`")
@@ -1287,13 +1288,13 @@ local({
 # reader, so `name` there is the keyword object and the core refuses it outside
 # a `pick`.
 check_error("outside where, a bare name is a column like any other",
-            collect(wide |> keep(startsWith(name, "q"))),
+            collect(wide |> keep(starts(name, "q"))),
             "there is no column called `name`")
 check("and a column really called name is reachable",
-      names(collect(data.frame(name = "x", n = 1) |> keep(startsWith(name, "x")))),
+      names(collect(data.frame(name = "x", n = 1) |> keep(starts(name, "x")))),
       c("name", "n"))
 check_error("a pattern matching nothing is refused",
-            collect(wide |> pick(where(startsWith(name, "zzz")))),
+            collect(wide |> pick(where(starts(name, "zzz")))),
             "no column's name matches")
 
 cat("\npercentiles, and dates in text (2026-12-22)\n")
@@ -1366,7 +1367,7 @@ cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
   check("and one named last goes last",
         names(collect(parts |> pick(all_but(id), id))), c("region", "q1", "q2", "Notes", "id"))
   check("a rule stands between names",
-        names(collect(parts |> pick(id, where(startsWith(name, "q")), region))), c("id", "q1", "q2", "region"))
+        names(collect(parts |> pick(id, where(starts(name, "q")), region))), c("id", "q1", "q2", "region"))
   check_error("a name after all_but could mean two things, and both are shown",
               collect(parts |> pick(all_but(id), region)),
               "pick(all_but(id, region), region)")
@@ -1375,21 +1376,21 @@ cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
         data.frame(region = c("East", "West"), Notes = c(1, 2)))
   both <- collect(parts |>
     summarize(rows = row_count(),
-              where(startsWith(name, "q"), average(value), name = "{name}_average"),
-              where(startsWith(name, "q"), largest(value), name = "{name}_largest"), by = region) |>
+              where(starts(name, "q"), average(value), name = "{name}_average"),
+              where(starts(name, "q"), largest(value), name = "{name}_largest"), by = region) |>
     sort(region))
   check("two rules and a named value stand in the order written",
         names(both), c("region", "rows", "q1_average", "q2_average", "q1_largest", "q2_largest"))
   check("and each answers its own", both$q2_average, c(5, 5))
   check_error("two rules with one set of names are told `name`",
-              collect(parts |> summarize(where(startsWith(name, "q"), average(value)), where(startsWith(name, "q"), largest(value)))),
+              collect(parts |> summarize(where(starts(name, "q"), average(value)), where(starts(name, "q"), largest(value)))),
               "name = \"{name}_largest\"")
   check_error("glue's `{.col}` is told `{name}`",
-              collect(parts |> add(where(startsWith(name, "q"), value * 2, name = "{.col}_twice"))),
+              collect(parts |> add(where(starts(name, "q"), value * 2, name = "{.col}_twice"))),
               "`{.col}` stands for nothing")
   check_error("two functions in one across are two rules, each with a name",
               parts |> summarize(across(c(q1, q2), list(mean = mean, max = max))),
-              "average(value), name = \"{name}_mean\"), where(name %in% c(\"q1\", \"q2\"), largest(value), name = \"{name}_max\"))")
+              "average(value), name = \"{name}_mean\"), where(is_in(name, \"q1\", \"q2\"), largest(value), name = \"{name}_max\"))")
   check_error("and dplyr's own template is written as god's",
               parts |> summarize(across(q1, mean, .names = "{.col}_mean")),
               "summarize(where(name == \"q1\", average(value), name = \"{name}_mean\"))")
@@ -1399,33 +1400,33 @@ cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
   check_error("and .before in a pick is not told to be a new name",
               parts |> pick(q1, .before = q2), "pick(q1, all_but(q1)) puts it first")
   wanted <- c("q1", "q2")
-  check_error("all_of is told the question about a name", parts |> pick(all_of(wanted)), "pick(where(name %in% wanted))")
-  check_error("and so is the list on its own", collect(parts |> pick(wanted)), "pick(where(name %in% wanted))")
-  check("which reads it", names(collect(parts |> pick(where(name %in% wanted)))), wanted)
+  check_error("all_of is told the question about a name", parts |> pick(all_of(wanted)), "pick(where(is_in(name, wanted)))")
+  check_error("and so is the list on its own", collect(parts |> pick(wanted)), "pick(where(is_in(name, wanted)))")
+  check("which reads it", names(collect(parts |> pick(where(is_in(name, wanted))))), wanted)
   check_error("a function of names is told the rule", parts |> rename(toupper), "rename(upper(name))")
-  check("a rule renames every column", names(collect(parts |> rename(toupper(name)))),
+  check("a rule renames every column", names(collect(parts |> rename(upper(name)))),
         c("ID", "REGION", "Q1", "Q2", "NOTES"))
   before <- "old_"
   check("and the ones a question chooses, with a value from the session",
-        names(collect(parts |> rename(where(startsWith(name, "q"), join_text(before, name))))),
+        names(collect(parts |> rename(where(starts(name, "q"), join_text(before, name))))),
         c("id", "region", "old_q1", "old_q2", "Notes"))
   check_error("two columns cannot take one name",
-              collect(parts |> rename(where(startsWith(name, "q"), first_characters(name, 1)))),
+              collect(parts |> rename(where(starts(name, "q"), first_characters(name, 1)))),
               "would both be called `q`")
   marks <- data.frame(id = 1:3, q1 = c(1, NA, NA), q2 = c(4, 5, NA))
   wanted <- c("q1", "q2")
   check("a total across the columns of each row passes over a hole",
-        collect(marks |> add(s = total(where(startsWith(name, "q")))))$s, c(5, 5, NA))
-  check("columns named in the session are asked for with %in%",
-        collect(marks |> add(s = average(where(name %in% wanted))))$s, c(2.5, 5, NA))
+        collect(marks |> add(s = total(where(starts(name, "q")))))$s, c(5, 5, NA))
+  check("columns named in the session are asked for with is_in",
+        collect(marks |> add(s = average(where(is_in(name, wanted)))))$s, c(2.5, 5, NA))
   check("each column can be read through a value",
-        collect(marks |> add(s = total(where(name %in% wanted, when(is.na(value), 1, otherwise = 0)))))$s, c(0, 1, 2))
+        collect(marks |> add(s = total(where(is_in(name, wanted), when(is_missing(value), 1, otherwise = 0)))))$s, c(0, 1, 2))
   check("pick asks the same question, turned round",
-        names(collect(marks |> pick(where(!(name %in% wanted))))), "id")
+        names(collect(marks |> pick(where(!is_in(name, wanted))))), "id")
   check_error("rowSums over across() is told the word and the question",
-              marks |> add(s = rowSums(across(starts_with("q")))), "total(where(startsWith(name, \"q\")))")
+              marks |> add(s = rowSums(across(starts_with("q")))), "total(where(starts(name, \"q\")))")
   check_error("and over named columns, their names",
-              marks |> add(s = rowMeans(pick(q1, q2))), "average(where(name %in% c(\"q1\", \"q2\")))")
+              marks |> add(s = rowMeans(pick(q1, q2))), "average(where(is_in(name, \"q1\", \"q2\")))")
   check("a rule that changes nothing hands the table on",
         names(collect(parts |> rename(trim(name)))), names(parts))
 }
@@ -1707,7 +1708,7 @@ check("the two verbs are inverses, spelled with nothing at all",
 check("all_but chooses the same columns as listing them",
       collect(answers |> lengthen(all_but(student))), tall)
 check("and so does a question about the name",
-      collect(answers |> lengthen(where(startsWith(name, "q")))), tall)
+      collect(answers |> lengthen(where(starts(name, "q")))), tall)
 
 # Names that hold two things, which is where `pivot_longer` stops being easy.
 terms <- data.frame(id = 1, q1_2020 = 10, q1_2021 = 11, stringsAsFactors = FALSE)
@@ -1874,7 +1875,7 @@ check_error("a function handed a missing value is told to write the hole with it
 check_error("an operator handed a missing value is told the hole with its kind",
             collect(priced |> add(y = cost + NA)), "Write the hole with its kind: `cost + to_number(NA)`")
 check_error("a hole in a set is told to ask about holes apart",
-            collect(priced |> keep(cost %in% c(40, NA))), "To ask about holes too: `cost %in% c(40) | is.na(cost)`")
+            collect(priced |> keep(is_in(cost, 40, NA))), "To ask about holes too: `is_in(cost, 40) | is_missing(cost)`")
 check_error("a verb handed values through do.call names them, not writes them",
             do.call(keep, list(priced$region, quote(region == "West"))),
             "`keep` works on a table, and a vector of 3 values is not one")
@@ -1955,18 +1956,18 @@ check_error("and is pointed at matching",
 check_error("a column of another table in a set is pointed at matching, by its key",
             collect(priced |> keep(region %in% odd$region)), "write keep(matching(odd, by = region))")
 check_error("and a key the two tables name differently",
-            collect(priced |> keep(region %in% odd$area)), "keep(matching(odd, by = region == area))")
+            collect(priced |> keep(is_in(region, odd$area))), "keep(matching(odd, by = region == area))")
 check_error("and the rows with none",
-            collect(priced |> keep(!(region %in% odd[["region"]]))), "rows that have no partner in another table, write keep(!matching(odd, by = region))")
+            collect(priced |> keep(!is_in(region, odd[["region"]]))), "rows that have no partner in another table, write keep(!matching(odd, by = region))")
 # Only a name holding a table is sent there (found by a review): a list's
 # values, or an environment's, are a set, and asking never stops the refusal.
 settings <- list(regions = c("West", "East"))
 check("a set taken from a list is its values",
-      grepl("in {\"West\", \"East\"}", format(priced |> keep(region %in% settings$regions)), fixed = TRUE), TRUE)
+      grepl("in {\"West\", \"East\"}", format(priced |> keep(is_in(region, settings$regions))), fixed = TRUE), TRUE)
 wanted <- "area"
 check_error("a column named by a variable is not named by the variable",
-            collect(priced |> keep(region %in% odd[[wanted]])), "write keep(matching(odd, by = region))")
-asked <- function(x) priced |> keep(region %in% x)
+            collect(priced |> keep(is_in(region, odd[[wanted]]))), "write keep(matching(odd, by = region))")
+asked <- function(x) priced |> keep(is_in(region, x))
 check_error("a missing argument in a set is god's refusal, not R's",
             collect(asked()), "god cannot read `x` as a set of values")
 check_error("and so is one whose code fails",
@@ -1976,7 +1977,7 @@ check("a whole number past 2^63 is written as a decimal, as Python writes it",
 check("and the sentence answers", nrow(collect(priced |> keep(cost > 1e19))), 0L)
 check("a whole number below it stays whole", god:::god_number(100), "100")
 check_error("a set holding a column is refused, each row asked apart",
-            collect(priced |> keep(cost %in% c(region, 100))), "a set holds values written out, and `region` is read from the table")
+            collect(priced |> keep(is_in(cost, region, 100))), "a set holds values written out, and `region` is read from the table")
 check_error("a long expression where a table goes is named in sixty characters",
             keep(priced$region[priced$cost > 1 & priced$cost < 200 & priced$region != "Gizmo" & !is.na(priced$cost)], region == "West"),
             "`priced$region[priced$cost > 1 & priced$cost < 200 & price...` is not one")
@@ -2203,8 +2204,61 @@ check_error("take wants a whole number",
             sales |> take(2.5),
             "take(10)")
 check_error("a set that nothing holds is told both ways of writing one",
-            sales |> keep(region %in% nobody_holds_this),
+            sales |> keep(is_in(region, nobody_holds_this)),
             "or name a vector your session holds")
+# **The five questions are functions with the column first, as Python writes
+# them** (2026-12-22). R wrote three shapes of its own and Python five methods,
+# so the two differed in more than how a column is named. R's own words are
+# still read, and each pair below is one sentence.
+wanted_here <- c("West", "East")
+for (pair in list(
+  list(quote(is_in(region, "West", "East")), quote(region %in% c("West", "East"))),
+  list(quote(is_in(region, wanted_here)), quote(region %in% wanted_here)),
+  list(quote(!is_in(region, "West")), quote(!(region %in% "West"))),
+  list(quote(!is_in(region, wanted_here, "North")), quote(!(region %in% c(wanted_here, "North")))),
+  list(quote(is_missing(cost)), quote(is.na(cost))),
+  list(quote(!is_missing(cost)), quote(!is.na(cost))),
+  list(quote(starts(product, "W")), quote(startsWith(product, "W"))),
+  list(quote(!ends(product, region)), quote(!endsWith(product, region))),
+  list(quote(starts(product, "W")), quote(startsWith(prefix = "W", x = product))),
+  list(quote(ends(product, "t")), quote(endsWith(product, suffix = "t"))),
+  list(quote(contains(product, "dge")), quote(grepl("dge", product, fixed = TRUE))),
+  list(quote(contains(text = "dge", column = product)), quote(contains(product, "dge")))
+)) {
+  check(paste(deparse(pair[[1L]]), "is", deparse(pair[[2L]])),
+        format(eval(bquote(sales |> keep(.(pair[[1L]]))))), format(eval(bquote(sales |> keep(.(pair[[2L]]))))))
+}
+for (pair in list(
+  list(quote(is_in(name, "region", "cost")), quote(name %in% c("region", "cost"))),
+  list(quote(!is_in(name, wanted_here)), quote(!(name %in% wanted_here))),
+  list(quote(starts(lower(name), "r")), quote(startsWith(tolower(name), "r"))),
+  list(quote(ends(name, "t") | contains(name, "gio")), quote(endsWith(name, "t") | grepl("gio", name, fixed = TRUE)))
+)) {
+  check(paste("of a name,", deparse(pair[[1L]]), "is", deparse(pair[[2L]])),
+        format(eval(bquote(sales |> pick(where(.(pair[[1L]])))))), format(eval(bquote(sales |> pick(where(.(pair[[2L]])))))))
+}
+check("and the sentences are the ones they should be",
+      format(sales |> keep(!is_in(region, wanted_here, "North") & contains(product, "dge") & !is_missing(cost))),
+      "sales\n  then keep where ((([region] not in {\"West\", \"East\", \"North\"}) and ([product] contains \"dge\")) and ([cost] is not missing))")
+check_error("is_in with nothing to look for says so", sales |> keep(is_in(region)),
+            "`is_in` takes the column, and then the values to look for: is_in(region, \"West\", \"East\")")
+check_error("and a table is told matching", sales |> keep(is_in(region, sales)), "keep(matching(sales, by = region))")
+check_error("a question's arguments are named as Python names them", sales |> keep(starts(product, x = "W")),
+            "`starts` takes no argument called `x`. It takes `column`, `text`")
+check_error("a question with one argument is shown whole", collect(sales |> keep(contains(product))),
+            'this question about text is written `contains(product, "...")`')
+# 2026-12-22: the two slips most often made with a condition.
+check_error("one = where == was meant is shown the ==",
+            sales |> keep(region = "West"),
+            '`==` asks whether two values are the same: keep(region == "West")')
+check_error("beside another condition, and with several values",
+            sales |> keep(revenue > 100, region = c("West", "East")),
+            'keep(revenue > 100 & is_in(region, "West", "East"))')
+check_error("a misspelled `condition` is still told its own name",
+            sales |> keep(conditon = region == "West"), "Did you mean `condition`?")
+check_error("text with no quotes is shown them",
+            collect(sales |> keep(region == West)),
+            'If it is text, write it in quotes: `region == "West"`')
 
 cat("\na pipeline printed in a document is a table, not console text\n")
 
@@ -2415,6 +2469,8 @@ if (file.exists("book/check_agreement.R")) local({
 })
 book_guard("every verb chapter follows the template",
            "book/check_template.R", "check_template")
+book_guard("every link into the book says what it leads to",
+           "book/check_links.R", "check_links")
 book_guard("the book keeps the rules its preface states",
            "book/check_promises.R", "check_promises")
 # **The only guard that reads the render rather than the source.** Every other

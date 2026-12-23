@@ -68,10 +68,10 @@ median because one order of 300 raises it. The East's orders are the largest
 by both measures, with an average of 146 and a median of 150.
 
 **One verb away.** Each region's place by its total: a `rank` after the
-`summarize`, as [the groups ranked](#groups-ranked) shows. The same measures
-for each product: `by = product`, or `by = col.product` in Python. How spread
-out each region's orders are: add `standard_deviation([revenue])` to the list.
-The most orders first instead of the most money: sort by `orders`.
+`summarize`, as the recipe [How do the groups rank?](#groups-ranked) shows. The
+same measures for each product: `by = product`, or `by = col.product` in Python.
+How spread out each region's orders are: add `standard_deviation([revenue])` to
+the list. The most orders first instead of the most money: sort by `orders`.
 
 ## Which groups pass a threshold? {#groups-above-a-bar}
 
@@ -227,12 +227,11 @@ says which value sets the place. The `sort` after it only puts the rows in the
 order of their places. Two products with the same total would share a place,
 and the place after them would be skipped.
 
-**One verb away.** The most orders first: rank by `[orders]` instead. The
-last place first: leave out `descending`, or `desc`. Only the top two: add
-`keep where [place] <= 2` at the end. A place within each region: summarize
-by both `region` and `product`, then give the `rank` a `by [region]`.
-[Each row a place](../chapters/each-row-a-place.qmd) teaches `rank` and its
-ties.
+**One verb away.** The most orders first: rank by `[orders]` instead. The last
+place first: leave out `descending`, or `desc`. Only the top two: add `keep
+where [place] <= 2` at the end. A place within each region: summarize by both
+`region` and `product`, then give the `rank` a `by [region]`. The [Each row a
+place](../chapters/each-row-a-place.qmd) chapter teaches `rank` and its ties.
 
 ## How much did each group change? {#change-per-group}
 
@@ -259,7 +258,7 @@ run('
 
 ```{r}
 gapminder |>
-  keep(year %in% c(1952, 2007)) |>
+  keep(is_in(year, 1952, 2007)) |>
   widen(name = year, value = average(life), by = continent,
         giving = c(`1952`, `2007`)) |>
   add(gain = `2007` - `1952`) |>
@@ -270,7 +269,7 @@ gapminder |>
 
 ```{python}
 (gapminder
-  >> keep(col.year.is_in([1952, 2007]))
+  >> keep(is_in(col.year, 1952, 2007))
   >> widen(name = col.year, value = average(col.life), by = col.continent,
            giving = [col["1952"], col["2007"]])
   >> add(gain = col["2007"] - col["1952"])
@@ -297,10 +296,10 @@ column. [Appendix A](../appendices/a-two-languages.qmd) shows both spellings.
 **One verb away.** The change as a share of the start: divide the `gain` by
 `[1952]`. Two other years: change the years in the `keep`, in `giving` and in
 the `add`. The change at every five-year step: summarize by `continent` and
-`year`, sort by `year`, then use `previous` with `by` on the `add`. [The total
-so far](../chapters/the-total-so-far.qmd) teaches `previous`, and [the change
-since the period before](over-time.qmd#change-since-before) uses it on one
-country.
+`year`, sort by `year`, then use `previous` with `by` on the `add`. The chapter
+[The total so far](../chapters/the-total-so-far.qmd) teaches `previous`, and the
+recipe [What changed since the period
+before?](over-time.qmd#change-since-before) uses it on one country.
 
 ## What this section refuses
 

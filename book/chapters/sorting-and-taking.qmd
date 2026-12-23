@@ -134,11 +134,10 @@ sales |>
 
 *`sales then sort [date] descending then take 1 by [region] then pick [region, date, product]`*
 
-Sort newest first, take the first row of each region. The dates in this book
-are written `2026-10-02` style, and text in that shape sorts correctly as
-text, which is why no date machinery was needed. [The chapter on
-dates](dates.qmd) introduces the real date words, for when text alone is
-not enough.
+Sort newest first, take the first row of each region. The dates in this book are
+written `2026-10-02` style, and text in that shape sorts correctly as text,
+which is why no date machinery was needed. The [Dates](dates.qmd) chapter
+introduces the real date words, for when text alone is not enough.
 
 ## `take_last`: the rows at the end
 
@@ -343,9 +342,13 @@ is what stops the two from quietly disagreeing.
 
 ## What travels with it
 
-- `descending` belongs to one key. `sort` takes it, and so does `rank`. In R and Python, both take `desc`.
-- `by` after `take` means what `by` means everywhere: do this per group. [The words that repeat](words-that-repeat.qmd) returns to it.
-- `take` works with every step that sets an order. In [Each row a place](each-row-a-place.qmd), `row_number` needs a `sort` before it, as `take ... by` does, and `rank` names its own order, so it needs no sort.
+- `descending` belongs to one key. `sort` takes it, and so does `rank`. In R and
+  Python, both take `desc`.
+- `by` after `take` means what `by` means everywhere: do this per group. The
+  chapter [The words that repeat](words-that-repeat.qmd) returns to it.
+- `take` works with every step that sets an order. In the [Each row a
+  place](each-row-a-place.qmd) chapter, `row_number` needs a `sort` before it,
+  as `take ... by` does, and `rank` names its own order, so it needs no sort.
 
 ## What it refuses
 

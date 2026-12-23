@@ -61,10 +61,12 @@ going in and the answer coming out.
 ## The two names to know
 
 A column is `col.name`, because Python cannot look one up in your data the way R
-does. The pipe is `>>`. Those are the two names to know. A few operators are
-spelled Python's way as well: `~` where R writes `!`, `col.region.is_in([...])`
-where R writes `region %in% c(...)`, and a list in brackets where R writes
-`c(...)`. The words of the vocabulary are the same.
+does. The pipe is `>>`. Those are the two names to know, and `col.` is the only
+difference from R that god chooses. The rest is what Python itself forces: `~`
+where R writes `!`, `True` where R writes `TRUE`, and a list in brackets where R
+writes `c(...)`. The words and the order of their arguments are the same, as in
+`is_in(col.region, "West", "East")`, which R writes
+`is_in(region, "West", "East")`.
 
 The manual, live in both languages, is at
 <https://psychometrician.github.io/god-book/>.

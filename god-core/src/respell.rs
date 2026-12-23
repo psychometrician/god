@@ -204,16 +204,9 @@ fn operator(text: &str, language: Language) -> Option<&'static str> {
         (_, "or") => "|",
         (Language::R, "not") => "!",
         (Language::Python, "not") => "~",
-        (Language::R, "in") => "%in%",
-        (Language::Python, "in") => ".is_in",
-        (Language::R, "in {...}") => "%in% c(...)",
-        (Language::Python, "in {...}") => ".is_in([...])",
-        (Language::R, "starts") => "startsWith",
-        (Language::R, "ends") => "endsWith",
-        (Language::R, "contains") => "grepl(fixed = TRUE)",
-        (Language::Python, "starts") => ".starts",
-        (Language::Python, "ends") => ".ends",
-        (Language::Python, "contains") => ".contains",
+        (_, "in") => "is_in",
+        (_, "in {...}") => "is_in(...)",
+        (_, "is missing") => "is_missing",
         _ => return None,
     })
 }
@@ -346,11 +339,11 @@ mod tests {
         let said = "join them with `or`, or turn it with `not`, or test it with `is`, `starts` or `in {...}`";
         assert_eq!(
             message(said, Language::R),
-            "join them with `|`, or turn it with `!`, or test it with `==`, `startsWith` or `%in% c(...)`"
+            "join them with `|`, or turn it with `!`, or test it with `==`, `starts` or `is_in(...)`"
         );
         assert_eq!(
             message(said, Language::Python),
-            "join them with `|`, or turn it with `~`, or test it with `==`, `.starts` or `.is_in([...])`"
+            "join them with `|`, or turn it with `~`, or test it with `==`, `starts` or `is_in(...)`"
         );
     }
 
@@ -359,11 +352,11 @@ mod tests {
         let said = "fill it with `then fill_missing [question] as ...`, or test `[region] contains \"...\"`";
         assert_eq!(
             message(said, Language::R),
-            "fill it with `|> fill_missing(question = ...)`, or test `grepl(\"...\", region, fixed = TRUE)`"
+            "fill it with `|> fill_missing(question = ...)`, or test `contains(region, \"...\")`"
         );
         assert_eq!(
             message(said, Language::Python),
-            "fill it with `>> fill_missing(question = ...)`, or test `col.region.contains(\"...\")`"
+            "fill it with `>> fill_missing(question = ...)`, or test `contains(col.region, \"...\")`"
         );
         let said = "`sort [...] then take 1 by [id]`";
         assert_eq!(message(said, Language::R), said);
@@ -389,7 +382,7 @@ mod tests {
         let said = "no column's name matches `name starts \"q\" and not (kind is \"text\")`";
         assert_eq!(
             message(said, Language::R),
-            "no column's name matches `startsWith(name, \"q\") & !(kind == \"text\")`"
+            "no column's name matches `starts(name, \"q\") & !(kind == \"text\")`"
         );
     }
 

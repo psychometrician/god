@@ -1839,3 +1839,11 @@ sales                                   region:text  product:text  revenue:numbe
 │   one row per group
 └ add [r] as rank([t])                  region  t  +r:number
 ---
+# The five questions, which R's half writes with R's own words, still read.
+sales then keep where ((([region] in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts "W") or ([product] ends "o")) or ([product] contains "adge"))) then pick [region, product, cost]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ keep where ((([region] in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts "W") or ([product] ends "o")) or ([product] contains "adge")))
+│                                       region  product  revenue  cost  ordered_on
+└ pick [region, product, cost]          region  product  cost
+                                        -revenue  -ordered_on
+---

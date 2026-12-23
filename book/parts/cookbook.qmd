@@ -61,5 +61,5 @@ below. Each row links to the recipe, or to the chapter, that shows it:
 | A value that depends on a condition | [One way or another](../chapters/one-way-or-another.qmd) |
 
 If your question is not here, you can still answer it yourself. Write the
-shortest sentence that names the table. Then add one verb at a time, as
-[the writing practice](../chapters/writing-practice.qmd) shows.
+shortest sentence that names the table. Then add one verb at a time, as the
+[Writing practice](../chapters/writing-practice.qmd) chapter shows.

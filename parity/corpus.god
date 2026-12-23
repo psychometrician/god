@@ -450,3 +450,6 @@ sales then sort [ordered_on], [cost] then rename [day] as [ordered_on] then add 
 sales then summarize [t] as total([revenue]) by [region, product] then pick [product, t] then add [share] as [t] / total([t]) by [product]
 ---
 sales then sort [region] descending then summarize [t] as total([revenue]) by [region] then add [r] as rank([t])
+---
+# The five questions, which R's half writes with R's own words, still read.
+sales then keep where ((([region] in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts "W") or ([product] ends "o")) or ([product] contains "adge"))) then pick [region, product, cost]

@@ -1321,6 +1321,60 @@ fn messages_found_pointing_the_wrong_way_point_at_the_fix() {
     }
 }
 
+/// 2026-12-22: a question's word written as a function was told that no such
+/// function exists, `startsWith` in R among them. It is shown where the word
+/// goes, and every example shown is a sentence the grammar accepts.
+#[test]
+fn a_question_written_as_a_function_is_shown_where_its_word_goes() {
+    for (asked, shown) in [
+        ("contains([product], \"dge\")", "[product] contains \"dge\""),
+        ("starts([product], \"S\")", "[product] starts \"S\""),
+        ("starts_with([product], \"S\")", "[product] starts \"S\""),
+        ("endswith([product], \"et\")", "[product] ends \"et\""),
+        ("is_in([region], \"West\", \"East\")", "[region] in {\"West\", \"East\"}"),
+        ("isin([revenue], 1, 2)", "[revenue] in {1, 2}"),
+        ("is_in([region], c(\"West\", \"East\"))", "[region] in {\"West\", \"East\"}"),
+        ("is_missing([revenue])", "[revenue] is missing"),
+    ] {
+        let told = refusal(&format!("sales then keep where {asked}"));
+        assert!(told.contains(&format!("is written `{shown}`")), "{asked}\n  {told}");
+        assert!(!told.contains("no function"), "{asked}\n  {told}");
+        let mended = format!("sales then keep where {shown}");
+        assert!(compile(&mended, &sales(), "sql").is_ok(), "{mended}");
+    }
+    // What is not a written value leaves a gap, and so does a pattern, since
+    // these words read text as itself.
+    for asked in ["ends([product])", "ends([product], [region])", "str_ends([product], \"t$\")"] {
+        assert!(refusal(&format!("sales then keep where {asked}")).contains("`[product] ends \"...\"`"), "{asked}");
+    }
+}
+
+/// 2026-12-22: `region == West` with no quotes was told only that the table has
+/// no column called `West`, and `region %in% c(West, East)` was told to compare
+/// against a column that is not there. Each is shown its own quotes.
+#[test]
+fn text_with_no_quotes_is_shown_them() {
+    for (asked, shown) in [
+        ("[region] is [West]", "[region] is \"West\""),
+        ("[West] is not [region]", "\"West\" is not [region]"),
+        ("[region] in {[West], [East]}", "[region] in {\"West\", \"East\"}"),
+        ("[region] not in {[West], \"East\"}", "[region] not in {\"West\", \"East\"}"),
+    ] {
+        let told = refusal(&format!("sales then keep where {asked}"));
+        assert!(told.starts_with("there is no column called `West`. If it is text"), "{asked}\n  {told}");
+        assert!(told.contains(&format!("in quotes: `{shown}`. The table has: ")), "{asked}\n  {told}");
+        let mended = format!("sales then keep where {shown}");
+        assert!(compile(&mended, &sales(), "sql").is_ok(), "{mended}");
+    }
+    // A name near a column's is that column misspelled, and a number compared
+    // with a name is not text.
+    assert!(refusal("sales then keep where [region] is [regoin]").contains("Did you mean `region`?"));
+    for asked in ["[region] is [regoin]", "[revenue] is [West]", "[region] in {[product], \"East\"}"] {
+        let told = refusal(&format!("sales then keep where {asked}"));
+        assert!(!told.contains("in quotes"), "{asked}\n  {told}");
+    }
+}
+
 /// 2026-12-05: R's `grepl` and stringr's `str_detect` read a regular
 /// expression, and the grammar's tests read text as itself. R's binding read
 /// every `grepl` as `contains`, so `grepl("^W", product)` kept no rows without

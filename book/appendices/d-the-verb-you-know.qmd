@@ -15,9 +15,9 @@ map to a word plus a place to put it rather than to a verb alone.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `%in%` | `in` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is.na()` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
-| `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts`, `ends`, `contains`, which R writes with these same functions | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `%in%` | `in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is.na()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
+| `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -27,7 +27,7 @@ map to a word plus a place to put it rather than to a verb alone.
 | `slice_tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `distinct()` | `pick` then `drop_duplicates` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `rename(new = old)` | `rename`, same direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
-| `rename_with(tolower)` | `rename(tolower(name))` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `rename_with(tolower)` | `rename(lower(name))` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `pivot_longer()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
 | `pivot_wider()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
 | `left_join()`, `inner_join()` | `join`, `unmatched` | [Another table](../chapters/another-table.qmd) |
@@ -54,7 +54,7 @@ map to a word plus a place to put it rather than to a verb alone.
 | `as.numeric()`, `as.character()`, `as.Date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `ymd()`, `mdy()`, `dmy()` | `to_date`, with `"month first"` or `"day first"` for the last two | [Dates](../chapters/dates.qmd) |
 | `as.POSIXct()`, `ymd_hms()`, `mdy_hm()` | `to_datetime`, with the same order | [Dates](../chapters/dates.qmd) |
-| `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `between()` | `between`, both ends included | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `round()`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log(base = )` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `floor()`, `ceiling()`, `%%`, `%/%` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%%` and `%/%` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
 | `year()`, `month()`, `day()`, `wday()`, `hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
@@ -71,17 +71,18 @@ map to a word plus a place to put it rather than to a verb alone.
 
 If you keep dplyr attached, four of the names in that column are also dplyr's:
 `collect`, `pick`, `rename` and `summarize`. Three of them answer the same way
-whichever package you attached last, and `pick` is the one that does not.
-[Names god shares with other
-packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole of it.
+whichever package you attached last, and `pick` is the one that does not. The
+Writing it in R chapter's section [Names god shares with other
+packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole
+of it.
 
 ## From pandas
 
 | you know | god says | the chapter |
 |---|---|---|
 | `query()`, boolean mask | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `isin([...])` of values | `in`, which Python writes `.is_in([...])` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `isna()` | `is missing`, which Python writes `.is_missing()` | [Missing values](../chapters/missing-values.qmd) |
+| `isin([...])` of values | `in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `isna()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
 | `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
@@ -115,7 +116,7 @@ packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole 
 | `pd.to_numeric()`, `astype(str)`, `pd.to_datetime()` of a date | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `pd.to_datetime()` of a date and a time | `to_datetime` | [Dates](../chapters/dates.qmd) |
 | `pd.to_datetime(format="%m/%d/%Y")`, `dayfirst=True` | `to_date` or `to_datetime`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
-| `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `between()` | `between`, both ends included | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()`, `**`, `np.abs`, `np.sqrt`, `np.log` and `np.power` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `np.floor`, `np.ceil`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
 | `.dt.year`, `.dt.month`, `.dt.day`, `.dt.dayofweek`, `.dt.hour` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
@@ -137,8 +138,8 @@ runs, so there is nothing for the method to read.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is_in([...])` of values | `in`, which Python writes `.is_in([...])` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is_null()` | `is missing`, which Python writes `.is_missing()` | [Missing values](../chapters/missing-values.qmd) |
+| `is_in([...])` of values | `in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is_null()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
 | `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `drop()` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `select("x", pl.exclude("x"))` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
@@ -176,7 +177,7 @@ runs, so there is nothing for the method to read.
 | `quantile(0.9)` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `cast(pl.Float64)`, `cast(pl.String)`, `str.to_date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `str.to_datetime()`, `str.strptime(pl.Date, "%m/%d/%Y")` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
-| `is_between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `is_between()` | `between`, both ends included | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `round()`, `abs()`, `sqrt()`, `pow()`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Numbers](../chapters/numbers.qmd) |
 | `floor()`, `ceil()`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
 | `dt.year()`, `dt.month()`, `dt.day()`, `dt.weekday()`, `dt.hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
@@ -220,7 +221,7 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 | `PERCENTILE_CONT(0.9)`, `QUANTILE_CONT` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `CAST(x AS ...)` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `CAST(x AS TIMESTAMP)`, `strptime(x, '%m/%d/%Y')` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
-| `BETWEEN` | `between` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `BETWEEN` | `between` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `ROUND`, `ABS`, `SQRT`, `POWER`, `LN`, `LOG10` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Numbers](../chapters/numbers.qmd) |
 | `FLOOR`, `CEIL`, `MOD`, `%` | `round_below`, `round_above`, `remainder`, which takes the sign of the divisor where `MOD` takes the other's | [Adding a column](../chapters/adding-a-column.qmd) |
 | `EXTRACT(YEAR FROM ...)`, `EXTRACT(ISODOW FROM ...)` | `year`, `month`, `day`, `weekday`, `hour` | [Dates](../chapters/dates.qmd) |

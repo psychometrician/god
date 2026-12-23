@@ -166,7 +166,7 @@ pub fn expression(expr: &Expr, language: Language) -> Spelled {
 }
 
 /// The question inside `where(...)`, about a column's name or kind:
-/// `startsWith(name, "q")`, or `name.starts("q")`.
+/// `starts(name, "q")`, in both languages.
 pub fn selector(expr: &Expr, language: Language) -> Spelled {
     match language {
         Language::R => R::selector(expr),
@@ -585,6 +585,7 @@ const R_RESERVED: &[&str] = &[
 const R_READS: &[&str] = &[
     "tolower", "toupper", "abs", "sqrt", "startsWith", "endsWith", "grepl", "case_when", "when",
     "look_up", "rank", "matching", "where_any", "where_every",
+    "starts", "ends", "contains", "is_in", "is_missing",
 ];
 
 /// The names Python's printer writes beyond the vocabulary's verbs and
@@ -592,18 +593,17 @@ const R_READS: &[&str] = &[
 /// `tests/spelling.rs` gathers every name the printer writes across the
 /// corpus and fails if one reaches a table.
 const PYTHON_OWN: &[&str] =
-    &["col", "where", "where_any", "where_every", "name", "kind", "value", "all_but", "matching", "when", "look_up"];
+    &["col", "where", "where_any", "where_every", "name", "kind", "value", "all_but", "matching", "when", "look_up",
+      "starts", "ends", "contains", "is_in", "is_missing"];
 
 /// How tightly each of R's operators holds what stands beside it. A unary `!`
-/// sits below the comparisons, so `!a == b` is `!(a == b)` in R. `%in%` sits
-/// above the arithmetic, and a unary minus above `%in%`.
+/// sits below the comparisons, so `!a == b` is `!(a == b)` in R.
 const R_OR: u8 = 2;
 const R_AND: u8 = 3;
 const R_NOT: u8 = 4;
 const R_COMPARED: u8 = 5;
 const R_SUM: u8 = 6;
 const R_PRODUCT: u8 = 7;
-const R_MEMBER: u8 = 8;
 const R_SIGN: u8 = 9;
 const R_WHOLE: u8 = 11;
 
@@ -700,17 +700,16 @@ impl R {
                 (format!("!{}", parenthesized(inner, holds < R_WHOLE)), R_NOT)
             }
             Expr::In { left, set, negated, .. } => {
-                let (subject, holds) = Self::expr(left, place)?;
                 let values = set.iter().map(|v| Self::argument(v, place)).collect::<Result<Vec<_>, _>>()?;
-                let asked = format!("{} %in% c({})", parenthesized(subject, holds < R_MEMBER), values.join(", "));
+                let asked = is_in(Self::argument(left, place)?, values);
                 if *negated {
-                    (format!("!({asked})"), R_NOT)
+                    (format!("!{asked}"), R_NOT)
                 } else {
-                    (asked, R_MEMBER)
+                    (asked, R_WHOLE)
                 }
             }
             Expr::IsMissing { inner, negated, .. } => {
-                let asked = format!("is.na({})", Self::argument(inner, place)?);
+                let asked = format!("is_missing({})", Self::argument(inner, place)?);
                 if *negated {
                     (format!("!{asked}"), R_NOT)
                 } else {
@@ -829,20 +828,20 @@ impl R {
             }
             Expr::In { left, set, negated, .. } => {
                 let values = set.iter().map(|v| Self::argument(v, Place::Row)).collect::<Result<Vec<_>, _>>()?;
-                let asked = format!("{} %in% c({})", Self::subject(left)?, values.join(", "));
-                if *negated { (format!("!({asked})"), R_NOT) } else { (asked, R_MEMBER) }
+                let asked = is_in(Self::subject(left)?, values);
+                if *negated { (format!("!{asked}"), R_NOT) } else { (asked, R_WHOLE) }
             }
             _ => {
                 return refuse(
                     Language::R,
-                    "R's `where(...)` asks about a column's name or kind with `startsWith`, `endsWith`, `grepl(..., fixed = TRUE)`, `%in%`, `==` and `!=`, joined by `&`, `|` and `!`, and reads nothing else there",
+                    "R's `where(...)` asks about a column's name or kind with `starts`, `ends`, `contains`, `is_in`, `==` and `!=`, joined by `&`, `|` and `!`, and reads nothing else there",
                 )
             }
         })
     }
 
     /// What a question inside `where(...)` asks about. R reads only these:
-    /// `name` or `kind`, or either one folded with `tolower` or `toupper`.
+    /// `name` or `kind`, or either one folded with `lower` or `upper`.
     fn subject(e: &Expr) -> Spelled {
         let word = |e: &Expr| match e {
             Expr::ColumnName { .. } => Some("name"),
@@ -855,13 +854,13 @@ impl R {
         if let Expr::Call { name, args, .. } = e {
             if let ("lower" | "upper", [inner]) = (name.as_str(), args.as_slice()) {
                 if let Some(w) = word(inner) {
-                    return Ok(format!("to{name}({w})"));
+                    return Ok(format!("{name}({w})"));
                 }
             }
         }
         refuse(
             Language::R,
-            "R's `where(...)` asks its question of `name` or `kind`, or of either folded by `tolower` or `toupper`, written first",
+            "R's `where(...)` asks its question of `name` or `kind`, or of either folded by `lower` or `upper`, written first",
         )
     }
 }
@@ -975,8 +974,7 @@ const PY_SIGN: u8 = 6;
 const PY_WHOLE: u8 = 9;
 
 /// A value Python holds itself, and works out itself. Python computes any
-/// operator between two of these before god is handed anything. A method
-/// god's columns have, like `.starts`, is not a method of these at all.
+/// operator between two of these before god is handed anything.
 fn plain(e: &Expr) -> bool {
     match e {
         Expr::Text { .. } | Expr::Whole { .. } | Expr::Decimal { .. } | Expr::Truth { .. } | Expr::Missing { .. } => true,
@@ -993,16 +991,6 @@ fn worked_out(e: &Expr) -> Unspellable {
         language: Language::Python,
         reason: format!(
             "Python works out `{}` itself, from values written in it, before god is handed anything, so the grammar is handed only the answer",
-            god::expr(e)
-        ),
-    }
-}
-
-fn not_a_column(e: &Expr, method: &str) -> Unspellable {
-    Unspellable {
-        language: Language::Python,
-        reason: format!(
-            "`{method}` is a method of god's expressions, and `{}` is a value Python holds itself, which has none",
             god::expr(e)
         ),
     }
@@ -1083,11 +1071,8 @@ impl Python {
                 (format!("~{}", parenthesized(inner, holds < PY_WHOLE)), PY_SIGN)
             }
             Expr::In { left, set, negated, .. } => {
-                if plain(left) {
-                    return Err(not_a_column(left, ".is_in"));
-                }
                 let values = set.iter().map(|v| Self::argument(v, Place::Row)).collect::<Result<Vec<_>, _>>()?;
-                let asked = format!("{}.is_in([{}])", Self::subject(left)?, values.join(", "));
+                let asked = is_in(Self::argument(left, Place::Row)?, values);
                 if *negated {
                     (format!("~{asked}"), PY_SIGN)
                 } else {
@@ -1095,10 +1080,7 @@ impl Python {
                 }
             }
             Expr::IsMissing { inner, negated, .. } => {
-                if plain(inner) {
-                    return Err(not_a_column(inner, ".is_missing"));
-                }
-                let asked = format!("{}.is_missing()", Self::subject(inner)?);
+                let asked = format!("is_missing({})", Self::argument(inner, Place::Row)?);
                 if *negated {
                     (format!("~{asked}"), PY_SIGN)
                 } else {
@@ -1106,10 +1088,7 @@ impl Python {
                 }
             }
             Expr::TextTest { op, left, value, .. } => {
-                if plain(left) {
-                    return Err(not_a_column(left, &format!(".{}", op.word())));
-                }
-                (format!("{}.{}({})", Self::subject(left)?, op.word(), Self::argument(value, Place::Row)?), PY_WHOLE)
+                (text_test(*op, Self::argument(left, Place::Row)?, Self::argument(value, Place::Row)?), PY_WHOLE)
             }
             Expr::Call { name, args, .. } => (Self::call(name, args)?, PY_WHOLE),
             Expr::Window { kind, key, .. } => (
@@ -1177,12 +1156,6 @@ impl Python {
         let (l, lh) = Self::expr(left)?;
         let (r, rh) = Self::expr(right)?;
         Ok((format!("{} {word} {}", parenthesized(l, lh < holds), parenthesized(r, rh <= holds)), holds))
-    }
-
-    /// What a method is called on, in parentheses unless it is one piece.
-    fn subject(e: &Expr) -> Spelled {
-        let (subject, holds) = Self::expr(e)?;
-        Ok(parenthesized(subject, holds < PY_WHOLE))
     }
 
     /// **Python calls the function by its name, so the name has to be one of
@@ -1296,7 +1269,7 @@ impl Host for Python {
         if plain(e) {
             return refuse(
                 Language::Python,
-                "`where(...)` takes a question about a column's name, like `name.starts(\"q\")`, and a written value is not one",
+                "`where(...)` takes a question about a column's name, like `starts(name, \"q\")`, and a written value is not one",
             );
         }
         Self::argument(e, Place::Row)
@@ -1374,13 +1347,18 @@ fn compared(op: Compare) -> &'static str {
     }
 }
 
-/// R's three text tests. R has its own word for each, and `grepl` takes the
-/// pattern first. `fixed = TRUE` is what makes it the grammar's `contains`, by
-/// reading the pattern as text rather than as a regular expression.
+// **The five questions are written one way in both languages** (2026-12-22):
+// `contains(product, "dge")` in R and `contains(col.product, "dge")` in Python,
+// so the two differ in how a column is named and in nothing else. Until then R
+// was written `grepl("dge", product, fixed = TRUE)` and Python
+// `col.product.contains("dge")`, three shapes for one question.
+
+/// A text test: `starts`, `ends` or `contains`.
 fn text_test(op: TextOp, subject: String, value: String) -> String {
-    match op {
-        TextOp::Starts => format!("startsWith({subject}, {value})"),
-        TextOp::Ends => format!("endsWith({subject}, {value})"),
-        TextOp::Contains => format!("grepl({value}, {subject}, fixed = TRUE)"),
-    }
+    format!("{}({subject}, {value})", op.word())
+}
+
+/// Whether a value is one of a set, whose values follow it.
+fn is_in(subject: String, values: Vec<String>) -> String {
+    format!("is_in({subject}, {})", values.join(", "))
 }

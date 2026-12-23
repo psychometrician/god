@@ -38,7 +38,7 @@ sales >> summarize(biggest = largest(col.revenue), smallest = smallest(col.cost)
 ---
 sales >> keep((col.revenue > 150) & (col.cost < 100))
 ---
-sales >> keep(col.region.is_in(["West", "East"])) >> summarize(n = row_count(), by = col.region)
+sales >> keep(is_in(col.region, "West", "East")) >> summarize(n = row_count(), by = col.region)
 ---
 sales >> keep(~(col.region == "West")) >> take(1)
 ---
@@ -98,19 +98,19 @@ sales >> add(best = first_present(col.cost, col.revenue)) >> pick(col.product, c
   >> add(either = first_present(col.cost, col.revenue))
   >> summarize(t = total(col.either), by = col.region))
 ---
-sales >> pick(where(name.starts("re"))) >> take(2)
+sales >> pick(where(starts(name, "re"))) >> take(2)
 ---
 (sales
-  >> keep(col.region.starts("W"))
+  >> keep(starts(col.region, "W"))
   >> summarize(n = row_count(), by = col.product))
 ---
-sales >> keep(col.product.contains("adge") | col.region.ends("st")) >> take(3)
+sales >> keep(contains(col.product, "adge") | ends(col.region, "st")) >> take(3)
 ---
-sales >> pick(where((name == "product") | name.contains("ven"))) >> take(2)
+sales >> pick(where((name == "product") | contains(name, "ven"))) >> take(2)
 ---
 sales >> add(where((name == "revenue") | (name == "cost"), value * 2)) >> take(2)
 ---
-sales >> summarize(where(name.ends("ost"), average(value)), by = col.region)
+sales >> summarize(where(ends(name, "ost"), average(value)), by = col.region)
 ---
 sales >> summarize(where(name == "revenue", total(value)))
 ---
@@ -120,7 +120,7 @@ sales >> summarize(where(kind == "number", average(value)), by = col.region)
 ---
 sales >> pick(where(kind != "number")) >> take(2)
 ---
-sales >> pick(where(lower(name).starts("re"))) >> take(2)
+sales >> pick(where(starts(lower(name), "re"))) >> take(2)
 ---
 sales >> keep(lower(col.region) == "west") >> take(2)
 ---
@@ -132,7 +132,7 @@ sales >> lengthen(col.revenue, col.cost, name = col.measure, value = col.amount)
 ---
 sales >> lengthen(all_but(col.region, col.product, col.ordered_on), name = col.measure, value = col.amount) >> keep(col.measure == "cost")
 ---
-sales >> lengthen(where(name.starts("c")), name = col.measure, value = col.amount) >> sort(col.ordered_on) >> take(3)
+sales >> lengthen(where(starts(name, "c")), name = col.measure, value = col.amount) >> sort(col.ordered_on) >> take(3)
 ---
 sales >> summarize(revenue = total(col.revenue), by = [col.region, col.product]) >> widen(name = col.product, value = col.revenue, by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
 ---
@@ -181,7 +181,7 @@ sales >> add(share = col.revenue / total(col.revenue), by = col.region) >> keep(
 ---
 sales >> add(label = join_text(col.region, " ", col.product)) >> pick(col.label, col.revenue) >> sort(col.label) >> take(3)
 ---
-sales >> add(key = join_text(col.region, "-", to_text(col.revenue))) >> keep(col.key.contains("West")) >> pick(col.key)
+sales >> add(key = join_text(col.region, "-", to_text(col.revenue))) >> keep(contains(col.key, "West")) >> pick(col.key)
 ---
 sales >> add_combinations(col.region, col.product) >> fill_missing(revenue = 0) >> summarize(rows = row_count(), total = total(col.revenue), by = col.region)
 ---
@@ -239,11 +239,11 @@ sales >> keep(col.revenue > 99.9999999) >> pick(col.product, col.revenue)
 sales >> keep(col.revenue * 0.000000000001 > 0.0000000001234) >> pick(col.product, col.revenue)
 ---
 # The sentences for the fixture with holes, in Python.
-sales >> keep(~col.product.is_in(["Widget"])) >> pick(col.product, col.revenue)
+sales >> keep(~is_in(col.product, "Widget")) >> pick(col.product, col.revenue)
 ---
 sales >> keep(~((col.revenue > 100) & (col.cost > 50))) >> pick(col.product, col.revenue, col.cost)
 ---
-sales >> keep(~col.product.contains("W")) >> pick(col.product, col.revenue)
+sales >> keep(~contains(col.product, "W")) >> pick(col.product, col.revenue)
 ---
 sales >> add(big = col.revenue > 200) >> pick(col.product, col.revenue, col.big)
 ---
@@ -313,7 +313,7 @@ sales >> summarize(big = total(col.revenue) > 300, n = row_count(), by = [col.re
 ---
 sales >> add(big = col.revenue > 250) >> add(said = to_text(col.big), counted = to_number(col.big)) >> pick(col.revenue, col.big, col.said, col.counted)
 ---
-sales >> add(d = to_date(col.ordered_on)) >> summarize(hit = round_below(average(col.revenue)).is_in([150, 383]), first_day = smallest(col.d).is_in([to_date("2026-01-02")]), by = col.region)
+sales >> add(d = to_date(col.ordered_on)) >> summarize(hit = is_in(round_below(average(col.revenue)), 150, 383), first_day = is_in(smallest(col.d), to_date("2026-01-02")), by = col.region)
 ---
 sales >> add(d = to_date(col.ordered_on)) >> add(e = to_date(col.d), t = to_date("2026-01-06 10:30:00")) >> keep(between(col.ordered_on, "2026-01-03", "2026-01-06")) >> sort(col.ordered_on) >> pick(col.ordered_on, col.e, col.t)
 ---
@@ -343,9 +343,9 @@ sales >> add(d = to_date(None)) >> pick(col.region, col.d) >> take(2)
 ---
 sales >> add(r = replace_text(col.product, "-", to_text(None))) >> pick(col.product, col.r)
 ---
-sales >> add(s = col.product.starts(col.region)) >> pick(col.region, col.product, col.s)
+sales >> add(s = starts(col.product, col.region)) >> pick(col.region, col.product, col.s)
 ---
-sales >> add(s = col.product.contains(to_text(None))) >> pick(col.product, col.s)
+sales >> add(s = contains(col.product, to_text(None))) >> pick(col.product, col.s)
 ---
 sales >> fill_missing(cost = when(col.revenue > 200, 1, otherwise = 0)) >> pick(col.region, col.cost)
 ---
@@ -353,11 +353,11 @@ sales >> keep(when(col.revenue > 200, col.cost, otherwise = 0) > 50) >> pick(col
 ---
 sales >> add(j = join_text(to_text(None), "-")) >> pick(col.region, col.j) >> take(2)
 ---
-sales >> add(p = replace_text(col.product, "get", "")) >> add(s = col.product.starts(col.p)) >> pick(col.product, col.p, col.s)
+sales >> add(p = replace_text(col.product, "get", "")) >> add(s = starts(col.product, col.p)) >> pick(col.product, col.p, col.s)
 ---
-sales >> add(m = replace_text(col.product, "W", "_")) >> add(c = col.product.contains(col.m), e = col.product.ends(col.m)) >> pick(col.product, col.m, col.c, col.e)
+sales >> add(m = replace_text(col.product, "W", "_")) >> add(c = contains(col.product, col.m), e = ends(col.product, col.m)) >> pick(col.product, col.m, col.c, col.e)
 ---
-sales >> summarize(s = largest(col.region).starts(smallest(col.region)), by = col.product)
+sales >> summarize(s = starts(largest(col.region), smallest(col.region)), by = col.product)
 ---
 sales >> add(b = col.revenue > 150) >> keep(~col.b) >> pick(col.region, col.revenue, col.b)
 ---
@@ -365,7 +365,7 @@ sales >> summarize(t = total(2), s = standard_deviation(2), n = row_count(), by 
 ---
 sales >> add(n = round_below(col.cost / 50)) >> add(s = split_text("West-Widget-Gizmo", "-", col.n)) >> pick(col.cost, col.n, col.s)
 ---
-sales >> keep(col.revenue.is_in([to_number("100"), 500])) >> pick(col.region, col.revenue)
+sales >> keep(is_in(col.revenue, to_number("100"), 500)) >> pick(col.region, col.revenue)
 ---
 sales >> drop_missing(col.product) >> widen(name = col.product, value = total(2), by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
 ---
@@ -419,7 +419,7 @@ sales >> summarize(n = row_count(), by = col.region) >> sort(col.region) >> add(
 ---
 sales >> add(behind = rank(col.revenue) - 5, ahead = 5 - rank(col.revenue, desc = True)) >> pick(col.region, col.revenue, col.behind, col.ahead) >> sort(col.revenue)
 ---
-sales >> add(large = col.revenue >= 250) >> add(small = ~col.large, known = ~(~col.large).is_missing(), both = col.large & (col.cost > 80)) >> pick(col.revenue, col.cost, col.small, col.known, col.both)
+sales >> add(large = col.revenue >= 250) >> add(small = ~col.large, known = ~is_missing(~col.large), both = col.large & (col.cost > 80)) >> pick(col.revenue, col.cost, col.small, col.known, col.both)
 ---
 sales >> add(spent = when(col.revenue > 200, col.cost)) >> add(left = col.revenue - col.spent) >> pick(col.revenue, col.spent, col.left)
 ---
@@ -439,11 +439,11 @@ sales >> sort(col.ordered_on) >> add(over = col.revenue - 100) >> add(growth = (
 ---
 sales >> add(paid = when(col.region == "West", 0, otherwise = col.cost)) >> summarize(ratio = total(col.revenue) / total(col.paid), by = col.region)
 ---
-sales >> summarize(where(kind == "number", total(when(value.is_missing(), 1, otherwise = 0))), by = col.region)
+sales >> summarize(where(kind == "number", total(when(is_missing(value), 1, otherwise = 0))), by = col.region)
 ---
-(lambda limit, wanted: sales >> keep((col.revenue >= limit) & col.region.is_in(wanted)))(150, ["West", "North"])
+(lambda limit, wanted: sales >> keep((col.revenue >= limit) & is_in(col.region, wanted)))(150, ["West", "North"])
 ---
-sales >> pick(col.ordered_on, all_but(col.ordered_on, col.cost), where(name.starts("c")))
+sales >> pick(col.ordered_on, all_but(col.ordered_on, col.cost), where(starts(name, "c")))
 ---
 sales >> summarize(where(kind == "number", average(value), name = "{name}_average"), where(kind == "number", largest(value), name = "{name}_largest"), rows = row_count(), by = col.region)
 ---
@@ -451,19 +451,19 @@ sales >> summarize(where(kind == "text", unique_count(value)), by = col.region)
 ---
 sales >> rename(where(kind == "number", join_text("old_", name))) >> rename(upper(name))
 ---
-sales >> add(both = total(where(kind == "number")), middle = average(where(name.is_in(["revenue", "cost"]))), top = largest(where(kind == "number", value / 2)), low = smallest(where(kind == "number")))
+sales >> add(both = total(where(kind == "number")), middle = average(where(is_in(name, "revenue", "cost"))), top = largest(where(kind == "number", value / 2)), low = smallest(where(kind == "number")))
 ---
 sales >> summarize(typical = average(total(where(kind == "number"))), by = col.region)
 ---
-sales >> add(where(kind == "number", value / total(where(kind == "number")), name = "{name}_share")) >> pick(where(~name.is_in(["revenue", "cost"])))
+sales >> add(where(kind == "number", value / total(where(kind == "number")), name = "{name}_share")) >> pick(where(~is_in(name, "revenue", "cost")))
 ---
-sales >> keep(total(where(kind == "number", when(value.is_missing(), 1, otherwise = 0))) == 0)
+sales >> keep(total(where(kind == "number", when(is_missing(value), 1, otherwise = 0))) == 0)
 ---
 sales >> add(later = days_after(to_date(col.ordered_on), 3)) >> add(last_day = largest(where(kind == "date"))) >> pick(col.region, col.last_day)
 ---
 sales >> summarize(middle = median(col.revenue), high = percentile(col.revenue, 90), low = percentile(col.cost, 12.5), by = col.region)
 ---
-sales >> keep(~col.revenue.is_missing()) >> add(bar = percentile(col.revenue, 75), by = col.region) >> sort(col.ordered_on, col.revenue) >> add(near = rolling(percentile(col.revenue, 50), 2))
+sales >> keep(~is_missing(col.revenue)) >> add(bar = percentile(col.revenue, 75), by = col.region) >> sort(col.ordered_on, col.revenue) >> add(near = rolling(percentile(col.revenue, 50), 2))
 ---
 sales >> add(at = to_datetime(join_text(to_text(col.ordered_on), " 14:30:15"))) >> add(h = hour(col.at)) >> keep(col.at > to_datetime("2026-01-03 14:00"))
 ---
@@ -498,3 +498,6 @@ sales >> sort(col.ordered_on, col.cost) >> rename(day = col.ordered_on) >> add(t
 sales >> summarize(t = total(col.revenue), by = [col.region, col.product]) >> pick(col.product, col.t) >> add(share = col.t / total(col.t), by = col.product)
 ---
 sales >> sort(col.region, desc = True) >> summarize(t = total(col.revenue), by = col.region) >> add(r = rank(col.t))
+---
+# The five questions, which R's half writes with R's own words.
+sales >> keep(is_in(col.region, "West", "East") & ~is_missing(col.cost) & (starts(col.product, "W") | ends(col.product, "o") | contains(col.product, "adge"))) >> pick(col.region, col.product, col.cost)

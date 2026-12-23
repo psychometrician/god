@@ -126,7 +126,7 @@ answers |>
 :::
 
 A question about the names works too. `where (name starts "q")` chooses the
-columns whose names begin with `q`, and [The shape of a
+columns whose names begin with `q`, and the chapter [The shape of a
 name](shape-of-a-name.qmd) teaches this form in full:
 
 ::: {.panel-tabset}
@@ -145,7 +145,7 @@ run('
 
 ```{r}
 answers |>
-  lengthen(where(startsWith(name, "q")), name = question, value = mark) |>
+  lengthen(where(starts(name, "q")), name = question, value = mark) |>
   take(2)
 ```
 
@@ -153,7 +153,7 @@ answers |>
 
 ```{python}
 (answers
-  >> lengthen(where(name.starts("q")),
+  >> lengthen(where(starts(name, "q")),
               name = col.question, value = col.mark)
   >> take(2))
 ```

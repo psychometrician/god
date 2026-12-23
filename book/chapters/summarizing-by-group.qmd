@@ -145,15 +145,15 @@ aggregations altogether, and the list is closed on purpose: a short list you
 can remember is easier to use than a long one you have to search.
 
 `total`, `average` and `median` combine numbers into one, and
-`standard_deviation` says how spread out they are. It is the sample
-deviation, which is what R, pandas, polars and both SQL engines all mean by
-their own bare word. The answer does not change with the engine. `smallest`
-and `largest` take the ends, and `percentile` takes any point between them.
-`first` and `last` take a value by position, which is why they want the rows
-in a known order. `row_count` counts the rows and takes no column at all.
-`unique_count` counts how many different values a column holds. `join_rows`
-joins a group's text values into one cell, with a separator you choose;
-[tidying text](tidying-text.qmd) teaches it.
+`standard_deviation` says how spread out they are. It is the sample deviation,
+which is what R, pandas, polars and both SQL engines all mean by their own bare
+word. The answer does not change with the engine. `smallest` and `largest` take
+the ends, and `percentile` takes any point between them. `first` and `last` take
+a value by position, which is why they want the rows in a known order.
+`row_count` counts the rows and takes no column at all. `unique_count` counts
+how many different values a column holds. `join_rows` joins a group's text
+values into one cell, with a separator you choose; the [Tidying
+text](tidying-text.qmd) chapter teaches it.
 
 ::: {.panel-tabset}
 
@@ -376,12 +376,12 @@ gapminder |>
 
 *`gapminder then keep where [year] is 2007 then summarize [life] as average([life]), [countries] as row_count() by [continent] then sort [life] descending`*
 
-Gapminder's 1,704 rows went in; five came out, one per continent, with the
-count beside each average, so you can see how many countries went into each
-number. The sentence is the same length it was on fifteen rows, and that is
-the point of the demonstration: the sentence does not depend on the size of
-the table. [Somewhere else](somewhere-else.qmd) shows the same sentence
-running on a warehouse.
+Gapminder's 1,704 rows went in; five came out, one per continent, with the count
+beside each average, so you can see how many countries went into each number.
+The sentence is the same length it was on fifteen rows, and that is the point of
+the demonstration: the sentence does not depend on the size of the table. The
+[Somewhere else](somewhere-else.qmd) chapter shows the same sentence running on
+a warehouse.
 
 ## Where the other columns went
 
@@ -409,15 +409,19 @@ show_steps(sales >> summarize(total = total(col.revenue), by = col.region))
 
 One line makes `total`, and the same line takes `date`, `product`, `quantity`,
 `revenue` and `cost` away. When a later step asks for a column that is not
-there, this is usually where it went. [What it does to the table](what-it-does.qmd) reads
-the drawing in full.
+there, this is usually where it went. The [What it does to the
+table](what-it-does.qmd) chapter reads the drawing in full.
 
 ## What travels with it
 
-- `by` is the same word, with the same meaning, that grouped `take` in the
-  last chapter and will group windows in the chapter [Each row a place](each-row-a-place.qmd): these rows belong together.
+- `by` is the same word, with the same meaning, that grouped `take` in the last
+  chapter and will group windows in the [Each row a place](each-row-a-place.qmd)
+  chapter: these rows belong together.
 - `as` names each answer, name first, exactly as it does in `add`.
-- The twelve aggregations reappear inside `add ... by`. There they copy a group's answer onto each of its rows instead of collapsing them, and [The words that repeat](words-that-repeat.qmd) uses this to give each row its share of the group.
+- The twelve aggregations reappear inside `add ... by`. There they copy a
+  group's answer onto each of its rows instead of collapsing them, and the
+  chapter [The words that repeat](words-that-repeat.qmd) uses this to give each
+  row its share of the group.
 
 ## What it refuses
 

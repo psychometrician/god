@@ -210,6 +210,18 @@ def misfit(function, args: tuple, kwargs: dict) -> str | None:
             told = other_arguments(name, {meant[0]: value}, args)
             return f"`{name}` takes no argument called `{wrong}`.{told.partition('.')[2]}"
         near = difflib.get_close_matches(wrong, list(takes), n=1)
+        # **One `=` where `==` was meant** (2026-12-22), the slip most often
+        # made with a condition: `keep(region="West")` was told that `keep`
+        # takes no argument called `region`, and nothing of the second `=`.
+        if name == "keep" and not near and wrong not in ("by", "axis", "inplace"):
+            asked = [_shown(a) for a in args] + [
+                f"is_in({_spelled_name(k)}, {_shown(list(v))[1:-1]})" if isinstance(v, (list, tuple, set)) else f"{_spelled_name(k)} == {_shown(v)}"
+                for k, v in extra.items()
+            ]
+            # A comparison needs its own parentheses beside `&`, and a call has its own.
+            joined = asked[0] if len(asked) == 1 else " & ".join(a if a.startswith("is_in(") else f"({a})" for a in asked)
+            return (f"`keep` takes no argument called `{wrong}`. One `=` names an argument, and `==` asks whether "
+                    f"two values are the same: keep({joined})")
         words = ", ".join(f"`{p.name}`" for p in takes.values() if p.kind is not p.VAR_POSITIONAL)
         then = f" Did you mean `{near[0]}`?" if near else f" It takes {words}" if words else ""
         return f"`{name}` takes no argument called `{wrong}`.{then}"
@@ -235,12 +247,12 @@ def misfit(function, args: tuple, kwargs: dict) -> str | None:
         if name in ("average", "smallest", "largest") and all(isinstance(a, Expr) and a._column is not None for a in args):
             listed = ", ".join(f'"{a._column}"' for a in args)
             return (f"`{name}` reads one column down its rows. To read across the columns of each row, ask for them "
-                    f"with `where`: {name}(where(name.is_in([{listed}])))")
+                    f"with `where`: {name}(where(is_in(name, {listed})))")
         if name in ("smallest", "largest") and len(args) == 2 and all(isinstance(a, Expr) for a in args):
             a, b = (_shown(x) for x in args)
             sign = ">" if name == "largest" else "<"
             return (f"`{name}` reads one column down its rows. Across the columns of each row, the grammar writes it "
-                    f"out: when(({a} {sign} {b}) | {b}.is_missing(), {a}, otherwise={b})")
+                    f"out: when(({a} {sign} {b}) | is_missing({b}), {a}, otherwise={b})")
         words = ", ".join(f"`{p.name}`" for p in takes.values())
         return f"`{name}` was handed more than it takes. It takes {words}" if words else f"`{name}` takes nothing"
     # A place left empty: Python names it, and its words are plain enough.

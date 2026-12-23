@@ -175,13 +175,12 @@ Python write `==` in that place, because R has no `is` operator and Python's
 left without one. The answer groups by `manager`, a column `sales` never
 had.
 
-**One verb away.** A short lookup can be written inside the sentence, with
-no second table.
+**One verb away.** A short lookup can be written inside the sentence, with no
+second table.
 `sales then add [manager] as look_up([region], "West", "Ada", "East", "Grace", "North", "Alan", otherwise missing)`
-gives each row its manager with no `managers` at all.
-[One way or another](../chapters/one-way-or-another.qmd) teaches `look_up`.
-Keys with one name on both sides: write the name once, as the first recipe
-does.
+gives each row its manager with no `managers` at all. The [One way or
+another](../chapters/one-way-or-another.qmd) chapter teaches `look_up`. Keys
+with one name on both sides: write the name once, as the first recipe does.
 
 ## Which sales have a listed maker? {#rows-with-a-partner}
 
@@ -314,9 +313,9 @@ because `more` has the same columns as `sales`, and each holds the same kind
 of thing.
 
 **One verb away.** A row that is in both tables arrives twice, because
-`add_rows` never removes anything. `drop_duplicates` after it keeps one of
-each, as [the rows without a twin](which-rows.qmd#without-a-twin) shows. The other table's
-columns instead of its rows: that is `join`, the first recipe.
+`add_rows` never removes anything. `drop_duplicates` after it keeps one of each,
+as the recipe [The rows without a twin](which-rows.qmd#without-a-twin) shows.
+The other table's columns instead of its rows: that is `join`, the first recipe.
 
 ## What this section refuses
 

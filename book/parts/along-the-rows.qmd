@@ -1,10 +1,10 @@
 # Looking along the rows
 
-Almost every value so far has been computed from one row, or from a whole
-group at once; `latest`, in [Missing values](../chapters/missing-values.qmd),
-was the first to read other rows. This part is about values that need the
-other rows without collapsing them: a rank, a row number, a running total, the
-value one row back.
+Almost every value so far has been computed from one row, or from a whole group
+at once; `latest`, in the [Missing values](../chapters/missing-values.qmd)
+chapter, was the first to read other rows. This part is about values that need
+the other rows without collapsing them: a rank, a row number, a running total,
+the value one row back.
 
 These are window functions, the one large addition to the table algebra since
 1970. SQL standardized them long after the rest, and they are where most tools

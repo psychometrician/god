@@ -29,13 +29,13 @@ run('
 ### R
 
 ```{r}
-survey |> pick(where(startsWith(name, "q")))
+survey |> pick(where(starts(name, "q")))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where(name.starts("q")))
+survey >> pick(where(starts(name, "q")))
 ```
 
 :::
@@ -44,8 +44,8 @@ survey >> pick(where(name.starts("q")))
 
 `name` is the word for whichever column is being considered. There are three
 tests of its shape, `starts`, `ends` and `contains`, and they combine with
-`and`, `or` and `not` like any other condition. R spells them with base R's
-`startsWith`, `endsWith` and `grepl`. `is` still means an exact match, so a
+`and`, `or` and `not` like any other condition. In R and Python each is a
+function, with `name` first. `is` still means an exact match, so a
 column named in full can be part of the same question:
 
 ::: {.panel-tabset}
@@ -62,13 +62,13 @@ run('
 ### R
 
 ```{r}
-survey |> pick(where(endsWith(name, "_score") | name == "respondent"))
+survey |> pick(where(ends(name, "_score") | name == "respondent"))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where(name.ends("_score") | (name == "respondent")))
+survey >> pick(where(ends(name, "_score") | (name == "respondent")))
 ```
 
 :::
@@ -91,13 +91,13 @@ run('
 ### R
 
 ```{r}
-survey |> pick(where(grepl("q", name)))
+survey |> pick(where(contains(name, "q")))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where(name.contains("q")))
+survey >> pick(where(contains(name, "q")))
 ```
 
 :::
@@ -120,22 +120,21 @@ run('
 ### R
 
 ```{r}
-survey |> pick(name, where(name %in% c("q1_score", "q8_score")))
+survey |> pick(name, where(is_in(name, "q1_score", "q8_score")))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(col.name, where(name.is_in(["q1_score", "q8_score"])))
+survey >> pick(col.name, where(is_in(name, "q1_score", "q8_score")))
 ```
 
 :::
 
 *`survey then pick [name], where (name in {"q1_score", "q8_score"})`*
 
-The list can also be a value from your own session. With
-`wanted <- c("q1_score", "q8_score")` in R, `where(name %in% wanted)` chooses
-the same columns, and Python writes `where(name.is_in(wanted))`. A name on the
+The list can also be a value from your own session. When `wanted` holds the two
+names, `where(is_in(name, wanted))` chooses the same columns in both languages. A name on the
 list that the table does not have is refused, the way a misspelled column is.
 
 If no column's name matches, the `pick` is refused before anything runs:
@@ -146,7 +145,7 @@ If no column's name matches, the `pick` is refused before anything runs:
 
 ```{r}
 #| error: true
-survey |> pick(where(startsWith(name, "zzz"))) |> collect()
+survey |> pick(where(starts(name, "zzz"))) |> collect()
 ```
 
 ### Python
@@ -154,7 +153,7 @@ survey |> pick(where(startsWith(name, "zzz"))) |> collect()
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> pick(where(name.starts("zzz"))))
+    collect(survey >> pick(where(starts(name, "zzz"))))
 except GodError as refusal:
     print(refusal)
 ```
@@ -165,5 +164,5 @@ An empty choice is refused rather than returned, because a table with no
 columns answers nothing. The message lists what the table does have, and
 the spelling you meant is usually in that list.
 
-The shape of a name is only the first question this part asks.
-[What a column holds](what-a-column-holds.qmd) asks the next.
+The shape of a name is only the first question this part asks. The [What a
+column holds](what-a-column-holds.qmd) chapter asks the next.

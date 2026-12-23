@@ -346,8 +346,8 @@ messy |>
 
 The same two words also work on a column's *name* rather than on its contents,
 which is how you match names whose capitalization you cannot rely on. That is
-shown in [What a column holds](what-a-column-holds.qmd), and it needs no
-second spelling of either word.
+shown in the [What a column holds](what-a-column-holds.qmd) chapter, and it
+needs no second spelling of either word.
 
 ## Part of the text, by position
 

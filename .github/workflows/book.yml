@@ -185,8 +185,10 @@ jobs:
           Rscript book/check_tabs.R
           Rscript book/check_agreement.R
           Rscript book/check_template.R
+          Rscript book/check_links.R
           Rscript book/check_promises.R
           book/.venv/bin/python book/check_refusals.py
+          book/.venv/bin/python book/check_same.py
 
       - name: Render the whole book to HTML
         working-directory: book

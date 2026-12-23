@@ -212,8 +212,7 @@ would have worked beside text or a date in the same way.
 
 Which rows have a hole? `is missing` asks that of each row, and `is not
 missing` asks the opposite. It is a question like any other, so it goes in
-`keep` or in a `when`. R writes it `is.na`, and Python writes a method,
-`.is_missing()`:
+`keep` or in a `when`. R and Python write it as a function, `is_missing`:
 
 ::: {.panel-tabset}
 
@@ -229,27 +228,27 @@ run('
 ### R
 
 ```{r}
-patchy |> keep(is.na(revenue))
+patchy |> keep(is_missing(revenue))
 ```
 
 ### Python
 
 ```{python}
-patchy >> keep(col.revenue.is_missing())
+patchy >> keep(is_missing(col.revenue))
 ```
 
 :::
 
 *`patchy then keep where [revenue] is missing`*
 
-The opposite question is `!is.na(revenue)` in R and
-`~col.revenue.is_missing()` in Python.
+The opposite question is `!is_missing(revenue)` in R and
+`~is_missing(col.revenue)` in Python.
 
 Python's own `is None` looks like the same question, and it is not. Python
 answers `is` itself, once, for the whole column, and the answer is `False`:
 the column is not `None`, even though one of its values is missing. A `keep`
 handed that one `False` would keep no rows and say nothing. So the question is
-refused, and the message names the method:
+refused, and the message names the function:
 
 ```{python}
 #| classes: refusal
@@ -545,9 +544,9 @@ thing wherever it runs, which is the whole of what this grammar is for.
 ## The same answer, wherever an order is read
 
 A sort settles more than the row order. Anything that reads the rows *in* that
-order reads them the way the sort left them. Such words are called windows,
-and [Looking along the rows](../parts/along-the-rows.qmd) teaches them. One of
-them, `row_number`, numbers the rows 1, 2, 3, and it counts the row with no
+order reads them the way the sort left them. Such words are called windows, and
+the part [Looking along the rows](../parts/along-the-rows.qmd) teaches them. One
+of them, `row_number`, numbers the rows 1, 2, 3, and it counts the row with no
 maker where the sort put it, which is last:
 
 ::: {.panel-tabset}

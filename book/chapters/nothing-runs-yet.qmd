@@ -43,11 +43,11 @@ len(collect(answer))
 
 :::
 
-The plan buys you speed. Steps cost nothing until you ask, and then the
-whole sentence reaches the engine as one query. Six steps are not six
-passes over the table, because the engine sees the whole question first.
-[The machine underneath](../appendices/h-the-machine-underneath.qmd)
-shows a pipeline arriving whole.
+The plan buys you speed. Steps cost nothing until you ask, and then the whole
+sentence reaches the engine as one query. Six steps are not six passes over the
+table, because the engine sees the whole question first. The appendix [The
+machine underneath](../appendices/h-the-machine-underneath.qmd) shows a pipeline
+arriving whole.
 
 In R this matters for more than speed. `sort` and `keep` are names other
 packages use too, so a pipeline can reach some other package's `sort` by

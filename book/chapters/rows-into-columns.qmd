@@ -60,8 +60,8 @@ marks >> widen(name = col.question, value = col.mark, by = col.student)
 already named, which is usually right and is occasionally a surprise. One column
 you had forgotten about makes every row distinct, and the table comes back as
 tall as it went in. The grammar tells you what it assumed rather than deciding
-quietly: a note arrives beside the answer, and [the laws](design-laws.qmd)
-show one arriving.
+quietly: a note arrives beside the answer, and the chapter [The
+laws](design-laws.qmd) shows one arriving.
 
 Because the two verbs are inverses and share their defaults, `widen` undoes
 the `lengthen` with no arguments at all:
@@ -383,9 +383,9 @@ name is missing has nowhere to go. Dropping it would silently change the
 answer, so the grammar refuses it, the way it refuses a value that `giving`
 does not list. This refusal also arrives when the query runs.
 
-`join` adds another table's columns to each row, and [Another
-table](another-table.qmd) teaches it. `products` has no row for Sprocket, so
-after the join the Sprocket sales have no maker to go under:
+`join` adds another table's columns to each row, and the [Another
+table](another-table.qmd) chapter teaches it. `products` has no row for
+Sprocket, so after the join the Sprocket sales have no maker to go under:
 
 ::: {.panel-tabset}
 
@@ -458,7 +458,7 @@ sales |>
 
 If the answer should leave those sales out, drop them first with `drop_missing
 [maker]`. Either way the sentence says what happens to them. The North sold no
-Sprocket, so its `unlisted` cell is empty, and `missing 0` before `giving`
-fills it, as the section above shows. [The rows that are not
-there](rows-that-are-not-there.qmd) closes this part with the rows a table
-never held.
+Sprocket, so its `unlisted` cell is empty, and `missing 0` before `giving` fills
+it, as the section [Saying what it makes](#saying-what-it-makes) shows. The
+chapter [The rows that are not there](rows-that-are-not-there.qmd) closes this
+part with the rows a table never held.

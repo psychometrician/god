@@ -167,10 +167,10 @@ The second sort key matters here. Two respondents share a score at the cut,
 and without a tiebreak the engine would choose which one is third. Naming the
 tiebreak is naming the choice.
 
-This sentence has a limit: this sentence reads one score column, and the
-survey has eight. Finding the strongest respondent across all eight, without
-naming the columns one by one, needs a verb this part has not taught. [Columns
-into rows](columns-into-rows.qmd) teaches that verb, `lengthen`: it turns the
+This sentence has a limit: this sentence reads one score column, and the survey
+has eight. Finding the strongest respondent across all eight, without naming the
+columns one by one, needs a verb this part has not taught. The [Columns into
+rows](columns-into-rows.qmd) chapter teaches that verb, `lengthen`: it turns the
 eight columns into one, and `total` can then add each respondent's scores.
 Knowing which questions your words cannot answer yet is part of knowing them.
 

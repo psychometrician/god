@@ -75,11 +75,11 @@ an example uses them without a `god_table` call.
 knitr::kable(do.call(rbind, lapply(god_cast, describe)), row.names = FALSE)
 ```
 
-The dates in `sales` (`date`), `survey` (`joined`) and `diary` (`on_`) arrive
-as text, because a CSV file cannot say that a column holds dates.
-[Dates](../chapters/dates.qmd) shows `to_date` reading them. `gapminder`'s
-`year` is a number, so you can compare years and subtract one from another
-without converting anything.
+The dates in `sales` (`date`), `survey` (`joined`) and `diary` (`on_`) arrive as
+text, because a CSV file cannot say that a column holds dates. The
+[Dates](../chapters/dates.qmd) chapter shows `to_date` reading them.
+`gapminder`'s `year` is a number, so you can compare years and subtract one from
+another without converting anything.
 
 ## The smaller tables
 

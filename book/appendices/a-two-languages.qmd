@@ -5,12 +5,14 @@ title: "The two languages, side by side"
 {{< include ../_setup.qmd >}}
 
 Where do R and Python spell the same sentence differently? This appendix sets
-the main differences side by side, with the text form beside them. [Writing it
-in R](../languages/r.qmd) and [Writing it in Python](../languages/python.qmd)
-explain each row.
+the main differences side by side, with the text form beside them. The chapters
+[Writing it in R](../languages/r.qmd) and [Writing it in
+Python](../languages/python.qmd) explain each row.
 
-No word of the vocabulary is spelled differently in the two languages. Every
-row below shows how each host language writes the code around those words.
+R writes a column as its name alone and Python writes `col.` before it. That is
+the one difference god chooses, and no word of the vocabulary is spelled
+differently in the two languages. The other rows below are what each host
+language makes you write around those words.
 When the book is built, most cells of the first table are given to the verbs.
 If one stops giving the text form beside it, the build stops.
 
@@ -27,8 +29,9 @@ If one stops giving the text form beside it, the build stops.
 | A missing value | `NA` | `None` | `missing` |
 | Equal, not equal | `==`, `!=` | `==`, `!=` | `is`, `is not` |
 | And, or, not | `&`, <code>&#124;</code>, `!` | `&`, <code>&#124;</code>, `~`, with each comparison in parentheses | `and`, `or`, `not` |
-| One of several values | `region %in% c("West", "East")` | `col.region.is_in(["West", "East"])` | `[region] in {"West", "East"}` |
-| A test for a missing value | `is.na(cost)` | `col.cost.is_missing()` | `[cost] is missing` |
+| One of several values | `is_in(region, "West", "East")` | `is_in(col.region, "West", "East")` | `[region] in {"West", "East"}` |
+| A test for a missing value | `is_missing(cost)` | `is_missing(col.cost)` | `[cost] is missing` |
+| Part of a text | `contains(product, "dge")` | `contains(col.product, "dge")` | `[product] contains "dge"` |
 | Remainder, whole division | `revenue %% 7`, `revenue %/% 7` | `col.revenue % 7`, `col.revenue // 7` | `remainder([revenue], 7)`, `round_below([revenue] / 7)` |
 | Largest first | `sort(revenue, desc = TRUE)` | `sort(col.revenue, desc = True)` | `sort [revenue] descending` |
 | Largest first in one column of several | `desc = revenue` | `desc = col.revenue` | `[revenue] descending` |
@@ -50,8 +53,9 @@ checks_r <- list(
   list(sales |> keep(revenue > 100 & cost < 80), "and"),
   list(sales |> keep(revenue > 100 | cost < 80), "or"),
   list(sales |> keep(!(region == "West")), "not"),
-  list(sales |> keep(region %in% c("West", "East")), "[region] in {\"West\", \"East\"}"),
-  list(sales |> keep(is.na(cost)), "[cost] is missing"),
+  list(sales |> keep(is_in(region, "West", "East")), "[region] in {\"West\", \"East\"}"),
+  list(sales |> keep(is_missing(cost)), "[cost] is missing"),
+  list(sales |> keep(contains(product, "dge")), "[product] contains \"dge\""),
   list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "remainder([revenue], 7)"),
   list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "round_below([revenue] / 7)"),
   list(sales |> sort(revenue, desc = TRUE), "sort [revenue] descending"),
@@ -81,8 +85,9 @@ checks_py = [
     (sales >> keep((col.revenue > 100) & (col.cost < 80)), "and"),
     (sales >> keep((col.revenue > 100) | (col.cost < 80)), "or"),
     (sales >> keep(~(col.region == "West")), "not"),
-    (sales >> keep(col.region.is_in(["West", "East"])), '[region] in {"West", "East"}'),
-    (sales >> keep(col.cost.is_missing()), "[cost] is missing"),
+    (sales >> keep(is_in(col.region, "West", "East")), '[region] in {"West", "East"}'),
+    (sales >> keep(is_missing(col.cost)), "[cost] is missing"),
+    (sales >> keep(contains(col.product, "dge")), '[product] contains "dge"'),
     (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "remainder([revenue], 7)"),
     (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "round_below([revenue] / 7)"),
     (sales >> sort(col.revenue, desc = True), "sort [revenue] descending"),

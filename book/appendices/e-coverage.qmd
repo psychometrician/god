@@ -28,7 +28,7 @@ code you can read because you watched it being written.
 | A second table that needs steps of its own before a `join` | `collect` it first, then `join` the result by its name |
 | Adding rows from a table with other columns | give the shorter table the missing column first, with `add [discount] as to_number(missing)`, then `add_rows` |
 | Choosing a run of columns by where they stand (`select(a:c)`) | name them, or `pick where` on what their names share |
-| The name of a column held in a variable, as `.data[[v]]` | Python writes `col[v]`. In R, `pick(where(name %in% v))` chooses the columns, and [`bquote`](../languages/r.qmd) puts a name anywhere else |
+| The name of a column held in a variable, as `.data[[v]]` | Python writes `col[v]`. In R, `pick(where(is_in(name, v)))` chooses the columns, and [`bquote`](../languages/r.qmd) puts a name anywhere else |
 | One cell of text into several rows (`separate_longer_delim()`, `explode()`) | `split_text` makes columns, not rows; split into rows in the host |
 | Minutes, seconds and time zones | `hour` is the one part of a time with a word; the minutes are `to_number(characters_from(to_text([at]), 15, 2))`; move a time from another zone to UTC in the host |
 | Dates in text with a month's name, a year of two digits, or no marks between the parts (`3 Jan 26`, `20260103`) | take it apart with `split_text` or `characters_from`, and `join_text` puts it back as year, month and day for `to_date` |

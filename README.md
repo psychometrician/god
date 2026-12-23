@@ -77,18 +77,22 @@ sales |>
   >> take(10))
 ```
 
-Same verbs, same order, same keyword names, same argument positions. **Two
-differences, both learnable in one sentence:**
+**The goal of god is one grammar of data that you can use in both R and Python
+without much change.** So one rule decides every spelling: the only difference
+between the two is how a column is written, apart from what each language forces.
 
 | | R | Python |
 |---|---|---|
+| a column | `revenue` | `col.revenue` |
 | pipe | `\|>` | `>>` |
-| column | bare `revenue` | `col.revenue` |
+| not | `!` | `~` |
+| yes, no, missing | `TRUE`, `FALSE`, `NA` | `True`, `False`, `None` |
+| several columns in one argument | `c(region, product)` | `[col.region, col.product]` |
 
-A few operators follow each language's own spelling as well: `!` and `~` for
-not, `%in% c(...)` and `.is_in([...])` for one of several values, `x^2` and
-`x ** 2` for a power, `c(a, b)` and `[a, b]` for a list. The words are the
-same.
+Everything else is the same: the verbs, the functions, the names of their
+arguments and the order they come in. A question reads the same too,
+`is_in(region, "West", "East")` in R and `is_in(col.region, "West", "East")` in
+Python.
 
 ### And where there is no language to bind into
 

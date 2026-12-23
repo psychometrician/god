@@ -5,8 +5,8 @@ title: "How much is there?"
 {{< include ../_setup.qmd >}}
 
 How much of something does the table hold? Every recipe on this page is that
-question in different words, and every answer is `summarize` with a word or
-two around it. Every verb here is taught in [the six
+question in different words, and every answer is `summarize` with a word or two
+around it. Every verb here is taught in the part [The six
 verbs](../parts/six-verbs.qmd); the chapter that owns the arguments is
 [Summarizing by group](../chapters/summarizing-by-group.qmd).
 
@@ -90,7 +90,7 @@ which is the check to run by eye before you trust any share column.
 
 **One verb away.** Share within a group instead of the whole: leave the
 `summarize` out, so every row stays a row. Then put the `by` on the `add`, as
-[The words that repeat](../chapters/words-that-repeat.qmd) shows.
+the chapter [The words that repeat](../chapters/words-that-repeat.qmd) shows.
 
 ## How many different values does a column hold? {#how-many-different}
 
@@ -124,8 +124,8 @@ sales |> summarize(products = unique_count(product), orders = row_count())
 *`sales then summarize [products] as unique_count([product]), [orders] as row_count()`*
 
 **One verb away.** The values themselves rather than their count: `pick` then
-`drop_duplicates`, from [Renaming and
-repeats](../chapters/renaming-and-repeats.qmd).
+`drop_duplicates`, from the [Renaming and
+repeats](../chapters/renaming-and-repeats.qmd) chapter.
 
 ## How much is left after the cost? {#after-a-cost}
 
@@ -194,6 +194,6 @@ except GodError as refusal:
 
 Some tools would join the text together, some would stop with an error from
 inside the engine, and one returns zero. Here the sentence is refused whole,
-with the column's kind named, before anything runs. If the column *should* be
-a number, the conversion words in [Converting
-kinds](../chapters/converting-kinds.qmd) are the repair.
+with the column's kind named, before anything runs. If the column *should* be a
+number, the conversion words in the [Converting
+kinds](../chapters/converting-kinds.qmd) chapter are the repair.

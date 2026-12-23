@@ -57,10 +57,10 @@ keeps the last few. Everything after those seven is a second table, a missing
 value, a change of shape, or the housekeeping pair that renames a column and
 drops repeated rows.
 
-The card below writes each verb once, as one step, in the text form and in
-both languages. Each step follows `sales`, with two exceptions: `lengthen`
-follows `answers`, and `take_last` needs a `sort` before it, such as `sort
-[date]`. `products`, `more` and `answers` are in [The book's
+The card below writes each verb once, as one step, in the text form and in both
+languages. Each step follows `sales`, with two exceptions: `lengthen` follows
+`answers`, and `take_last` needs a `sort` before it, such as `sort [date]`.
+`products`, `more` and `answers` are in the appendix [The book's
 tables](j-the-tables.qmd). Most verbs take more than the card shows, such as a
 `by` or a name for a new column, and each verb's chapter shows the rest.
 
@@ -206,60 +206,77 @@ paste0("`", vocabulary$word[vocabulary$kind == "word"], "`", collapse = " · ") 
   cat()
 ```
 
-## Where each word is first used
+## Where each word is taught
 
-Each verb and function below links to the page whose running example uses it
-first, in the book's own order. The table is computed from the chapters when
-the page is built, the same way the lists above come from the engine. A moved
-example moves its link, and a word no chapter runs cannot ship at all, because
-a build check refuses the book first.
+Each verb and function below links to the chapter that teaches it. A person
+chose the chapters, and the build checks the choice. It stops if a word has no
+chapter, if it has two, or if its chapter never runs an example of it.
 
 ```{r}
 #| echo: false
-# The chapter order is _quarto.yml's, teaching pages only; the first
-# executable chunk to use a word, in that order, is where a reader meets it.
-listed <- readLines("../_quarto.yml", warn = FALSE)
-entries <- grep("^\\s*-\\s*(part:\\s*)?[A-Za-z0-9_/-]+\\.qmd\\s*(#.*)?$",
-                listed, value = TRUE)
-entries <- sub("\\s*#.*$", "", sub("^\\s*-\\s*(part:\\s*)?", "", trimws(entries)))
-teaching <- entries[grepl("^(chapters|cookbook)/", entries)]
-
-read_page <- function(f) readLines(file.path("..", f), warn = FALSE)
-chunk_text <- vapply(teaching, function(f) {
-  ln <- read_page(f)
-  keep <- logical(length(ln)); inside <- FALSE
-  for (i in seq_along(ln)) {
-    if (grepl("^\\s*```\\{", ln[i])) { inside <- TRUE; next }
-    if (grepl("^\\s*```\\s*$", ln[i])) { inside <- FALSE; next }
-    keep[i] <- inside
-  }
-  paste(ln[keep], collapse = "\n")
-}, character(1))
-title_of <- vapply(teaching, function(f) {
-  found <- grep("^title:", read_page(f), value = TRUE)[1]
-  gsub('^title:\\s*"?|"?\\s*$', "", found)
-}, character(1))
+# The chapter that teaches each word, in the book's order. The page a word is
+# first *used* on is often not that chapter: `join` first ran on a page about
+# reshaping, and `rank` on one about names.
+teaches <- list(
+  "keeping-rows"            = "keep between",
+  "choosing-columns"        = "pick",
+  "adding-a-column"         = "add round_below round_above remainder",
+  "sorting-and-taking"      = "sort take take_last",
+  "summarizing-by-group"    = "summarize total average median percentile
+                               smallest largest standard_deviation first last
+                               unique_count row_count",
+  "renaming-and-repeats"    = "rename drop_duplicates",
+  "columns-into-rows"       = "lengthen",
+  "rows-into-columns"       = "widen",
+  "rows-that-are-not-there" = "add_combinations",
+  "tidying-text"            = "trim lower upper replace_text split_text
+                               characters first_characters last_characters
+                               characters_from digits_of join_text join_rows",
+  "converting-kinds"        = "to_number to_text",
+  "numbers"                 = "round_to absolute square_root power log",
+  "dates"                   = "to_date to_datetime year month day weekday hour
+                               days_between days_after",
+  "missing-values"          = "drop_missing fill_missing first_present latest",
+  "another-table"           = "join",
+  "adding-rows"             = "add_rows",
+  "each-row-a-place"        = "rank row_number",
+  "the-total-so-far"        = "running_total previous following rolling"
+)
+teaches <- lapply(teaches, function(w) strsplit(w, "\\s+")[[1]])
+home_of <- setNames(rep(names(teaches), lengths(teaches)), unlist(teaches))
 
 written <- vocabulary[vocabulary$kind != "word", ]
+wrong <- c(setdiff(written$word, names(home_of)), setdiff(names(home_of), written$word),
+           names(home_of)[duplicated(names(home_of))])
+if (length(wrong))
+  stop("each word needs one teaching chapter: ", paste(wrong, collapse = ", "))
+
+pages <- lapply(setNames(names(teaches), names(teaches)), function(f) {
+  ln <- readLines(file.path("../chapters", paste0(f, ".qmd")), warn = FALSE)
+  fence <- grepl("^\\s*```", ln)
+  inside <- cumsum(fence) %% 2 == 1 & !fence
+  list(title = gsub('^title:\\s*"?|"?\\s*$', "", grep("^title:", ln, value = TRUE)[1]),
+       chunks = paste(ln[inside], collapse = "\n"))
+})
 home <- vapply(written$word, function(w) {
+  page <- pages[[home_of[[w]]]]
   # A function is met where it is called; `year` alone is often a column.
   is_verb <- w %in% vocabulary$word[vocabulary$kind == "verb"]
-  pat <- paste0("\\b", w, if (is_verb) "\\b" else "\\s*\\(")
-  hit <- which(grepl(pat, chunk_text, perl = TRUE))[1]
-  if (is.na(hit)) "the appendices"
-  else sprintf("[%s](../%s)", title_of[[hit]], teaching[[hit]])
+  if (!grepl(paste0("\\b", w, if (is_verb) "\\b" else "\\s*\\("), page$chunks, perl = TRUE))
+    stop("`", w, "` is never run in the chapter said to teach it, ", home_of[[w]])
+  sprintf("[%s](../chapters/%s.qmd)", page$title, home_of[[w]])
 }, character(1))
 
 knitr::kable(data.frame(
   Word = paste0("`", written$word, "`"),
-  `First running example` = home,
-  check.names = FALSE
+  `Taught in` = home,
+  check.names = FALSE, row.names = NULL
 ))
 ```
 
-The grammar words are not in the table on purpose. `in`, `is`, `not` and the
-other grammar words are also words the host languages use, so a scan would
-name the wrong page. They appear on almost every page of the book.
+The grammar words are not in the table, because they belong to no single
+chapter. `in`, `is`, `not` and most of the others are part of a condition, and
+the [Keeping rows](../chapters/keeping-rows.qmd) chapter teaches conditions.
 
 ## Help pages for each verb
 

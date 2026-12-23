@@ -65,13 +65,13 @@ run('
 ### R
 
 ```{r}
-survey |> pick(where(kind == "number" & startsWith(name, "q")))
+survey |> pick(where(kind == "number" & starts(name, "q")))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where((kind == "number") & name.starts("q")))
+survey >> pick(where((kind == "number") & starts(name, "q")))
 ```
 
 :::
@@ -140,13 +140,13 @@ run('
 ### R
 
 ```{r}
-mixed |> pick(where(startsWith(tolower(name), "q")))
+mixed |> pick(where(starts(lower(name), "q")))
 ```
 
 ### Python
 
 ```{python}
-mixed >> pick(where(lower(name).starts("q")))
+mixed >> pick(where(starts(lower(name), "q")))
 ```
 
 :::
@@ -170,7 +170,7 @@ run('
 ### R
 
 ```{r}
-mixed |> keep(tolower(Region) == "west")
+mixed |> keep(lower(Region) == "west")
 ```
 
 ### Python
@@ -204,13 +204,13 @@ run('
 ### R
 
 ```{r}
-survey |> keep(startsWith(region, "W"))
+survey |> keep(starts(region, "W"))
 ```
 
 ### Python
 
 ```{python}
-survey >> keep(col.region.starts("W"))
+survey >> keep(starts(col.region, "W"))
 ```
 
 :::
@@ -223,20 +223,20 @@ leaves nothing in the sentence to say whether `starting` is looking at a name or
 at a value. You would learn it from the position, which is the kind of rule this
 grammar removes rather than adds.
 
-In each language, a name and a value take the same test. R writes
-`startsWith(name, "q")` and `startsWith(region, "W")`, with base R's function.
-Python writes `name.starts("q")` and `col.region.starts("W")`, with a method.
+A name and a value take the same test. `starts(name, "q")` asks about a
+column's name. `starts(region, "W")` asks about a value in R, and Python writes
+that one `starts(col.region, "W")`.
 
 ## The tests read text literally
 
 The three tests read text literally, with no pattern language hiding inside.
 Regular expressions and SQL `LIKE` patterns treat marks such as `.` and `%` as
 instructions; here they only ever mean themselves. They mean themselves when
-the text is read from a column too, as in `[product] starts [prefix]`. R
-writes the test with `grepl`, which reads a regular expression, so god reads a
-`grepl` only where its pattern means the same either way. A `grepl` whose
-pattern holds a mark such as `^` or `.` is refused, and the message names the
-test the pattern means.
+the text is read from a column too, as in `[product] starts [prefix]`. If you
+know R, you may write the test with `grepl`, which reads a regular expression.
+god reads a `grepl` as `contains` only where its pattern means the same either
+way. A `grepl` whose pattern holds a mark such as `^` or `.` is refused, and
+the message names the test the pattern means.
 
 ```{r}
 #| echo: false
@@ -257,13 +257,13 @@ run('
 ### R
 
 ```{r}
-notes |> keep(grepl("100%", note))
+notes |> keep(contains(note, "100%"))
 ```
 
 ### Python
 
 ```{python}
-notes >> keep(col.note.contains("100%"))
+notes >> keep(contains(col.note, "100%"))
 ```
 
 :::
@@ -271,8 +271,8 @@ notes >> keep(col.note.contains("100%"))
 *`notes then keep where [note] contains "100%"`*
 
 When the question really is a pattern, it belongs to the host language, a
-boundary that [What this grammar does not do](../appendices/e-coverage.qmd)
-states with the rest of them.
+boundary that the [What this grammar does not do](../appendices/e-coverage.qmd)
+appendix states with the rest of them.
 
 ## Where `kind` can be written
 

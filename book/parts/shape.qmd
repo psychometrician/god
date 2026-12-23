@@ -27,8 +27,8 @@ that was never in it.
 One fact holds the part together: **the same facts, either shape**. Reshaping
 moves values, and it never invents or discards one. Where a verb has to decide
 something you did not say, it prints its assumption beside the answer, so you
-can see the choice it made. That is the law called **say the subject**, and
-[The laws](../chapters/design-laws.qmd) show its note arriving from a `widen`.
-A reader arriving from tidyr will recognize the job here and not the argument
-list, and the appendix on [the verb you
+can see the choice it made. That is the law called **say the subject**, and the
+chapter [The laws](../chapters/design-laws.qmd) shows its note arriving from a
+`widen`. A reader arriving from tidyr will recognize the job here and not the
+argument list, and the appendix [The verb you
 know](../appendices/d-the-verb-you-know.qmd) holds the name-for-name map.

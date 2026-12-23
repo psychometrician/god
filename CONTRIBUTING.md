@@ -6,6 +6,26 @@ pieces fit together, and the commands below are the proof to run.
 
 ---
 
+## The one rule every spelling follows
+
+**The goal of god is one grammar of data that a person can use in both R and
+Python without much change.** So the only difference between the two languages is
+how a column is written, `revenue` in R and `col.revenue` in Python, apart from
+what the languages themselves force: the pipe, `!` and `~`, `TRUE` and `True`,
+`c(a, b)` and `[a, b]`, and the parentheses Python needs around a comparison
+beside `&`.
+
+Before adding a word, write its R line and its Python line one above the other.
+If they differ in anything else, change the spelling and not the rule. A word a
+person brings from another package may be *read*, the way R reads `%in%` as
+`is_in` and `is.na` as `is_missing`. It is not taught, and no message shows it.
+
+`book/check_same.py` compares every R tab in the book with its Python tab and
+fails on any other difference. `parity/vocabulary.py` holds the words and the
+names of their arguments to the same rule.
+
+---
+
 ## The `§N` citations
 
 Comments in this repository cite section numbers, like `§7` or `§14`. They point
@@ -242,9 +262,12 @@ Rscript book/check_counts.R               # every prose count of a thing the eng
 Rscript book/check_refusals.R             # every refusal chunk actually refuses (the R half)
 python3 book/check_refusals.py            # the same promise, kept by the Python half
 Rscript book/check_tabs.R                 # every tabset holds both languages
+python3 book/check_same.py                # and its R and Python tabs are one sentence,
+                                          # but for the column and what a language forces
 Rscript book/check_agreement.R            # and every tab of an example answers with
                                           # one table, in one order (needs book/.venv)
 Rscript book/check_template.R             # the verb-chapter shape, and every page ends on prose
+Rscript book/check_links.R                # every link into the book says what it leads to
 Rscript book/check_promises.R             # the five rules the preface states
 Rscript book/check_render.R               # the rendered book, for the defects only output has
 python3 book/readability.py               # a report, not a gate

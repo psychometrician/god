@@ -908,7 +908,7 @@ god_held_advice <- function(messages) {
   if (identical(.god$held[[name]], "many")) {
     return(sprintf(paste0(
       "\n`%s` is a value your session holds, with several names in it. To choose the columns they name, ",
-      "ask whether each column's name is one of them: pick(where(name %%in%% %s))"
+      "ask whether each column's name is one of them: pick(where(is_in(name, %s)))"
     ), name, name))
   }
   sprintf(paste0(

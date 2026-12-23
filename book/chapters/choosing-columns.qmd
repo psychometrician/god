@@ -136,10 +136,11 @@ narrow enough to name.
 
 ## What travels with it
 
-- `all_but` inverts a list of columns in `pick`, and you will meet it again in `lengthen`.
+- `all_but` inverts a list of columns in `pick`, and you will meet it again in
+  `lengthen`.
 - `where` works inside this verb too. A `pick where` joins and negates its
-  conditions the way `keep` does, asking about a column's name and kind
-  rather than its values, in [choosing columns without naming
+  conditions the way `keep` does, asking about a column's name and kind rather
+  than its values, in the part [Choosing columns without naming
   them](../parts/choosing-columns.qmd).
 - `where` and `all_but` can stand in one `pick` beside names, as in `pick
   [respondent], where name starts "q"`.

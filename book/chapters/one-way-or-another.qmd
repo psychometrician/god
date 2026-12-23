@@ -144,14 +144,14 @@ except GodError as refusal:
 Python has a conditional of its own. Here is why god does not use it. Writing
 `"A" if col.score >= 90 else "B"` would decide the answer once, while the
 pipeline was being built, and never ask the question of a row. So a column
-expression refuses to become a plain yes or no. That line is an error before
-any row is read, and its message names `when`, with your question and your two
-values. [Writing it in
-Python](../languages/python.qmd#what-python-decides-before-god-sees-it) shows
-it. R's `if` is refused too, and the message names `when`. So the word is
-`when` in both, and it is the same word in the text form. R's `ifelse`,
-dplyr's `if_else` and `case_when`, and numpy's `where` are each refused, and
-the message shows your own question and answers written with `when`.
+expression refuses to become a plain yes or no. That line is an error before any
+row is read, and its message names `when`, with your question and your two
+values. The section [What Python decides before god sees
+it](../languages/python.qmd#what-python-decides-before-god-sees-it) shows it.
+R's `if` is refused too, and the message names `when`. So the word is `when` in
+both, and it is the same word in the text form. R's `ifelse`, dplyr's `if_else`
+and `case_when`, and numpy's `where` are each refused, and the message shows
+your own question and answers written with `when`.
 
 ## `look_up`: pairs of written values
 

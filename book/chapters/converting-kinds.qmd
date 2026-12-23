@@ -78,13 +78,13 @@ except GodError as refusal:
 makes rather than what it takes, so there is nothing to remember about
 direction.
 
-Making a number whole sounds like a conversion, and it is not. This grammar
-has one kind of number, so the step converts nothing; it rounds. A rounding
-has to say its direction, or no reader can tell whether -5.5 becomes -5 or -6.
-So there are two words, `round_below` and `round_above`, and they are in [the
-chapter on adding a column](adding-a-column.qmd), where the arithmetic lives.
-`to_whole` is refused, and its message names both. `round_to`, for the nearest
-number, is in [the next chapter](numbers.qmd).
+Making a number whole sounds like a conversion, and it is not. This grammar has
+one kind of number, so the step converts nothing; it rounds. A rounding has to
+say its direction, or no reader can tell whether -5.5 becomes -5 or -6. So there
+are two words, `round_below` and `round_above`, and they are in the [Adding a
+column](adding-a-column.qmd) chapter, where the arithmetic lives. `to_whole` is
+refused, and its message names both. `round_to`, for the nearest number, is in
+[the next chapter](numbers.qmd).
 
 ::: {.panel-tabset}
 
@@ -147,12 +147,12 @@ except GodError as refusal:
 
 :::
 
-DuckDB and Spark refuse in these same words. A few unusual ways of writing
-a number, such as `1_000`, are read by one of them and not the other. The
-code god writes for other libraries, shown in [What it
-wrote](what-it-wrote.qmd), does not carry this refusal: dplyr's gives a
-missing value, and pandas and polars stop with their own words. A missing
-value is not refused: it converts to a missing value.
+DuckDB and Spark refuse in these same words. A few unusual ways of writing a
+number, such as `1_000`, are read by one of them and not the other. The code god
+writes for other libraries, shown in the [What it wrote](what-it-wrote.qmd)
+chapter, does not carry this refusal: dplyr's gives a missing value, and pandas
+and polars stop with their own words. A missing value is not refused: it
+converts to a missing value.
 
 The refusal names `digits_of`, which reads a number out of text. It takes
 the first number it finds, and gives a missing value where the text has
@@ -185,8 +185,8 @@ notes >> add(n = digits_of(col.note))
 
 *`notes then add [n] as digits_of([note])`*
 
-[Tidying text](tidying-text.qmd) shows what `digits_of` does with commas,
-dollar signs and decimal points.
+The [Tidying text](tidying-text.qmd) chapter shows what `digits_of` does with
+commas, dollar signs and decimal points.
 
 Some conversions have nothing to read at all, and those are refused before a
 row is read. A number holds no date, and a date holds no number. One library
@@ -214,40 +214,10 @@ except GodError as refusal:
 
 :::
 
-## Between two ends
-
-`between` is not a conversion, and it is here because it is the other word you
-reach for when a column has just become a number. It asks whether a value falls
-in a range.
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where between([revenue], 150, 400)
-    then sort [revenue]
-')
-```
-
-### R
-
-```{r}
-sales |> keep(between(revenue, 150, 400)) |> sort(revenue)
-```
-
-### Python
-
-```{python}
-sales >> keep(between(col.revenue, 150, 400)) >> sort(col.revenue)
-```
-
-:::
-
-Both ends are included, the way SQL and dplyr both have it.
+Once a column has become a number, you can compare it, sort it and total it. The
+[Keeping rows](keeping-rows.qmd) chapter has every comparison, `between` among
+them.
 
 `to_date` and `to_datetime` are the conversions this chapter has not run on
-text. One reads a date out of it, and the other a date with its time of day.
-[The chapter on dates](dates.qmd) opens with them.
+text. One reads a date out of it, and the other a date with its time of day. The
+[Dates](dates.qmd) chapter opens with them.

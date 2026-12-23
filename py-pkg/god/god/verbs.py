@@ -29,7 +29,7 @@ import sys
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
 from .columns import _argument, _bare, _each, _refuse_python_compared, _refuse_python_is
-from .columns import _Columns, _Marker, _in_python, _spelled_name
+from .columns import _Columns, _Marker, _in_python, _spelled_name, is_lazy_frame
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -400,7 +400,7 @@ def pick(*names):
 
     The two go together, and the answer holds them in the order written:
     ``pick(col.revenue, all_but(col.revenue))`` puts `revenue` first. ``where``
-    asks about a column's name or what it holds: ``pick(where(name.starts("q")))``.
+    asks about a column's name or what it holds: ``pick(where(starts(name, "q")))``.
 
     Examples
     --------
@@ -452,12 +452,12 @@ def add(*across, by=None, **values):
     One value can be applied to every column whose name matches, which is
     dplyr's `across`::
 
-        survey >> add(where(name.starts("q"), value * 2))
+        survey >> add(where(starts(name, "q"), value * 2))
 
     With a ``name`` it makes new columns and keeps the old, as in
-    ``where(name.starts("q"), value * 2, name="{name}_doubled")``. Inside
+    ``where(starts(name, "q"), value * 2, name="{name}_doubled")``. Inside
     ``total``, ``average``, ``smallest`` or ``largest``, ``where`` reads across
-    the columns of a row: ``score=total(where(name.starts("q")))``.
+    the columns of a row: ``score=total(where(starts(name, "q")))``.
 
     Examples
     --------
@@ -484,7 +484,7 @@ def summarize(*across, by=None, **values):
 
     One aggregation can be applied to every column whose name matches::
 
-        survey >> summarize(where(name.ends("_score"), average(value)), by = col.region)
+        survey >> summarize(where(ends(name, "_score"), average(value)), by = col.region)
 
     The columns in `by` are left out of the rule, and a ``name`` keeps two rules
     apart: ``where(kind == "number", largest(value), name="{name}_largest")``.
@@ -533,7 +533,7 @@ def _made(across, values: dict, verb: str) -> str:
         if rule.value is None:
             raise GodError(
                 f"`{verb} where ...` has to say what to make of each column: "
-                'where(name.starts("q"), value * 2)'
+                'where(starts(name, "q"), value * 2)'
             )
         named = "" if rule.name is None else f' name "{rule.name}"'
         parts.append(f"where {rule.condition} as {rule.value}{named}")
@@ -994,7 +994,7 @@ def rename(*rule, **pairs):
 
     A rule renames many at once, ``name`` standing for each column's old name:
     ``rename(lower(name))`` for every column, or
-    ``rename(where(name.starts("q"), join_text("old_", name)))`` for some.
+    ``rename(where(starts(name, "q"), join_text("old_", name)))`` for some.
 
     The new name goes first, the way it does everywhere else in the grammar and
     the way assignment reads. Note that pandas writes the pair the other way
@@ -1053,7 +1053,7 @@ def _renaming(rule, pairs):
         if one.value is None or one.name is not None:
             raise GodError(
                 "`rename(where(...))` has to say what each column is called now, with "
-                '`name` for the old name: where(name.starts("q"), join_text("old_", name))'
+                '`name` for the old name: where(starts(name, "q"), join_text("old_", name))'
             )
         return _Verb("rename", lambda: f"rename where {one.condition} as {one.value}")
     if isinstance(one, dict):
@@ -1233,7 +1233,7 @@ def descending(column=None):
 class _Value(Expr):
     """`value`: the column being worked on, inside `where(...)`.
 
-    `add(where(name.starts("q"), value * 10))` makes each matched column ten
+    `add(where(starts(name, "q"), value * 10))` makes each matched column ten
     times what it was. `name` and `value` are the pair the reshaping verbs
     already use for what a column is called and what it holds, so neither is
     new to the vocabulary.
@@ -1243,7 +1243,7 @@ class _Value(Expr):
     >>> import pandas as pd
     >>> from god import *
     >>> survey = pd.DataFrame({"who": ["ana", "ben"], "q1": [4, 1], "q2": [1, 2]})
-    >>> collect(survey >> add(where(name.starts("q"), value * 10)))
+    >>> collect(survey >> add(where(starts(name, "q"), value * 10)))
        who  q1  q2
     0  ana  40  10
     1  ben  10  20
@@ -1258,7 +1258,7 @@ class _Kind(Expr):
     One of ``"text"``, ``"number"``, ``"truth"`` or ``"date"``, written as text
     the way `unmatched` is. This is dplyr's `where(is.numeric)` and pandas'
     `select_dtypes`, and it joins with a name test: ``(kind == "number") &
-    name.starts("q")``.
+    starts(name, "q")``.
 
     Examples
     --------
@@ -1278,8 +1278,8 @@ class _Name(Expr):
     """`name`: the name of the column being considered, inside `where(...)`.
 
     The one place a column's own name is a value. Writing it means `starts`
-    never quietly changes what it is testing: `col.region.starts("W")` asks
-    about what is in the column and `name.starts("q")` asks about what the
+    never quietly changes what it is testing: `starts(col.region, "W")` asks
+    about what is in the column and `starts(name, "q")` asks about what the
     column is called.
 
     Examples
@@ -1287,7 +1287,7 @@ class _Name(Expr):
     >>> import pandas as pd
     >>> from god import *
     >>> survey = pd.DataFrame({"who": ["ana", "ben"], "q1": [4, 1], "q2": [1, 2]})
-    >>> collect(survey >> pick(where(name.starts("q"))))
+    >>> collect(survey >> pick(where(starts(name, "q"))))
        q1  q2
     0   4   1
     1   1   2
@@ -1324,7 +1324,7 @@ def where_any(condition, test):
     are chosen the same way `where` chooses them, and ``value`` stands for the
     column being asked about::
 
-        survey >> keep(where_any(name.starts("q"), value > 3))
+        survey >> keep(where_any(starts(name, "q"), value > 3))
 
     **The name is a compound rather than the grammar's own word**, and both
     bindings use the same one. The text form says `any`, which it can, because
@@ -1339,7 +1339,7 @@ def where_any(condition, test):
     >>> from god import *
     >>> survey = pd.DataFrame({"who": ["ana", "ben"],
     ...                        "q1": [4, 1], "q2": [1, 2]})
-    >>> collect(survey >> keep(where_any(name.starts("q"), value > 3)))
+    >>> collect(survey >> keep(where_any(starts(name, "q"), value > 3)))
        who  q1  q2
     0  ana   4   1
     """
@@ -1351,7 +1351,7 @@ def where_every(condition, test):
 
     The other half of `where_any`, and the same shape::
 
-        survey >> keep(where_every(name.starts("q"), value > 3))
+        survey >> keep(where_every(starts(name, "q"), value > 3))
 
     Examples
     --------
@@ -1359,7 +1359,7 @@ def where_every(condition, test):
     >>> from god import *
     >>> survey = pd.DataFrame({"who": ["ana", "ben"],
     ...                        "q1": [4, 1], "q2": [5, 2]})
-    >>> collect(survey >> keep(where_every(name.starts("q"), value > 3)))
+    >>> collect(survey >> keep(where_every(starts(name, "q"), value > 3)))
        who  q1  q2
     0  ana   4   5
     """
@@ -1370,12 +1370,12 @@ def _quantified(condition, test, word):
     if not isinstance(condition, Expr):
         raise GodError(
             f"`where_{word}` takes a question about a column's name first, "
-            'like name.starts("q")'
+            'like starts(name, "q")'
         )
     if not isinstance(test, Expr):
         raise GodError(
             f"`where_{word}` takes the question to ask of each column second, "
-            f'with `value` standing for it: where_{word}(name.starts("q"), value > 3)'
+            f'with `value` standing for it: where_{word}(starts(name, "q"), value > 3)'
         )
     return Expr(f"{word} {condition} as {test}")
 
@@ -1385,23 +1385,23 @@ def where(condition, value=None, name=None):
 
     In `pick` it takes the question alone::
 
-        survey >> pick(where(name.starts("q")))
+        survey >> pick(where(starts(name, "q")))
 
     In `add` and `summarize` it also takes what to make of each one, with
     ``value`` standing for the column being worked on::
 
-        survey >> add(where(name.starts("q"), value * 2))
-        survey >> summarize(where(name.ends("_score"), average(value))))
+        survey >> add(where(starts(name, "q"), value * 2))
+        survey >> summarize(where(ends(name, "_score"), average(value))))
 
     The matched columns keep their names, because `add` already means make or
     replace. ``name`` gives each answer another, with ``{name}`` for the
     column's own::
 
-        survey >> summarize(where(name.starts("q"), average(value), name="{name}_average"))
+        survey >> summarize(where(starts(name, "q"), average(value), name="{name}_average"))
 
     In `rename`, what to make of each one is its new name, made from ``name``::
 
-        survey >> rename(where(name.starts("q"), join_text("old_", name)))
+        survey >> rename(where(starts(name, "q"), join_text("old_", name)))
 
     Joins with `&`, `|` and `~` like any other condition.
 
@@ -1411,14 +1411,14 @@ def where(condition, value=None, name=None):
     >>> from god import *
     >>> survey = pd.DataFrame({"name": ["ana", "ben"],
     ...                        "q1_score": [4, 5], "q2_score": [2, 5]})
-    >>> collect(survey >> pick(where(name.starts("q"))))
+    >>> collect(survey >> pick(where(starts(name, "q"))))
        q1_score  q2_score
     0         4         2
     1         5         5
 
     >>> survey = pd.DataFrame({"name": ["ana", "ben"],
     ...                        "q1_score": [4, 5], "q2_score": [2, 5]})
-    >>> collect(survey >> add(where(name.starts("q"), value * 10)))
+    >>> collect(survey >> add(where(starts(name, "q"), value * 10)))
       name  q1_score  q2_score
     0  ana        40        20
     1  ben        50        50
@@ -1434,12 +1434,12 @@ def where(condition, value=None, name=None):
     if not isinstance(condition, Expr):
         raise GodError(
             "`where` takes a question about a column's name, "
-            'like name.starts("q")'
+            'like starts(name, "q")'
         )
     if value is not None and not isinstance(value, Expr):
         raise GodError(
             "`where` takes what to make of each column second, "
-            "with `value` standing for it: where(name.starts(\"q\"), value * 2)"
+            "with `value` standing for it: where(starts(name, \"q\"), value * 2)"
         )
     if name is not None and (not isinstance(name, str) or '"' in name):
         raise GodError(
@@ -1453,8 +1453,8 @@ def lower(column):
     """Text with its case folded down: `lower(col.region)`.
 
     Also folds a column's *name*, which is how a name test asks for either
-    case: ``pick(where(lower(name).starts("q")))`` matches `Q1_score` where
-    ``name.starts("q")`` does not.
+    case: ``pick(where(starts(lower(name), "q")))`` matches `Q1_score` where
+    ``starts(name, "q")`` does not.
 
     Examples
     --------
@@ -1832,6 +1832,138 @@ def between(column, low, high):
             _written(high, "between"),
         )
     )
+
+
+# -- the five questions ------------------------------------------------------
+#
+# **Written as `between` is, with the column first, in Python and in R alike**
+# (2026-12-22): `contains(col.product, "dge")` here and `contains(product,
+# "dge")` there. They were methods until then, `col.product.contains("dge")`,
+# beside R's own `grepl("dge", product, fixed = TRUE)`, so one question had a
+# shape for each language. The text form puts the word between the two things
+# it compares, `[product] contains "dge"`, which neither host can.
+
+
+def _subject(column) -> str:
+    """What a question asks about, as the grammar writes it: a value, or one of
+    `name` and `kind`, whose text is the bare word already."""
+    return column._text if isinstance(column, Expr) else _value(column)
+
+
+def starts(column, text):
+    """Whether a text begins with another: ``starts(col.product, "W")``.
+
+    Inside ``where(...)`` it asks about a column's name: ``starts(name, "q")``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> sales = pd.DataFrame({"product": ["Widget", "Gadget"], "revenue": [100, 120]})
+    >>> collect(sales >> keep(starts(col.product, "W")))
+      product  revenue
+    0  Widget      100
+    """
+    return Expr(f"({_subject(column)} starts {_value(text)})")
+
+
+def ends(column, text):
+    """Whether a text finishes with another: ``ends(col.file, ".csv")``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> files = pd.DataFrame({"file": ["sales.csv", "notes.txt"]})
+    >>> collect(files >> keep(ends(col.file, ".csv")))
+            file
+    0  sales.csv
+    """
+    return Expr(f"({_subject(column)} ends {_value(text)})")
+
+
+def contains(column, text):
+    """Whether a text holds another anywhere in it: ``contains(col.note, "urgent")``.
+
+    The text is read as itself, never as a pattern.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> sales = pd.DataFrame({"product": ["Widget", "Gizmo"], "revenue": [100, 120]})
+    >>> collect(sales >> keep(contains(col.product, "dge")))
+      product  revenue
+    0  Widget      100
+    """
+    return Expr(f"({_subject(column)} contains {_value(text)})")
+
+
+def is_in(column, *values):
+    """Whether a value is one of several: ``is_in(col.region, "West", "East")``.
+
+    A list, a tuple or a set held in a variable works too: ``is_in(col.region,
+    wanted)``. ``~is_in(...)`` keeps the rest.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> sales = pd.DataFrame({"region": ["West", "East", "North"], "revenue": [100, 120, 150]})
+    >>> collect(sales >> keep(is_in(col.region, "West", "East")))
+      region  revenue
+    0   West      100
+    1   East      120
+    """
+    subject = _subject(column)
+    listed = []
+    for value in values:
+        # **A whole table is that table's word, `matching`** (2026-12-09).
+        # Python reads a table as the names of its columns, so asking whether
+        # a region is in `stocked` asked whether it was the word "region", kept
+        # no row, and said nothing. `isin` against a table is pandas' semi
+        # join, and the grammar's is `matching`.
+        #
+        # **The key is spelled as `col` spells it, and a pipeline is collected
+        # first** (found by a review): `col.class` is not Python, and
+        # `matching` takes a table, which a pipeline is not until it runs.
+        if _is_frame(value) or is_lazy_frame(value) or isinstance(value, Pipeline):
+            key, dots = column._spelled("the key column") if isinstance(column, Expr) else ("...", ", with the key column where the dots are")
+            other, what = ("collect(other)", "a pipeline") if isinstance(value, Pipeline) else ("other", "a whole table")
+            raise GodError(
+                f"god cannot read {what} as a set of values. To keep the rows that have a "
+                "partner in another table, write "
+                f"`keep(matching({other}, by={key}))`, and `keep(~matching(...))` for the rows that have none{dots}"
+            )
+        # **A set is sorted before it is written, and it has to be** (`_each`).
+        # Python randomizes string hashing per process, so the same set gives a
+        # different order on every run, and one pipeline would write different
+        # text each time. A list keeps its order, which a person chose.
+        listed.extend(_each(value))
+    if not listed:
+        raise GodError('`is_in` needs at least one value to look for: is_in(col.region, "West", "East")')
+    held = ", ".join(_value(v) for v in listed)
+    return Expr(f"({subject} in {{{held}}})", negation=f"({subject} not in {{{held}}})")
+
+
+def is_missing(column):
+    """Whether a value is missing: ``is_missing(col.cost)``, and
+    ``~is_missing(col.cost)`` for the rows that have one.
+
+    ``col.cost is None`` is refused with this word, since Python answers ``is``
+    itself, once for the whole column.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> sales = pd.DataFrame({"product": ["Widget", "Gadget"], "cost": [60, None]})
+    >>> collect(sales >> keep(is_missing(col.cost)))
+      product  cost
+    0  Gadget   NaN
+    """
+    subject = _subject(column)
+    return Expr(f"({subject} is missing)", negation=f"({subject} is not missing)")
 
 
 def _column_or_word(column, verb: str) -> str:
@@ -2612,14 +2744,14 @@ def all_but(*columns):
 
 
 def _function(name: str, *args) -> Expr:
-    # `total(where(name.starts("q")))` reads across each row (2026-12-22).
+    # `total(where(starts(name, "q")))` reads across each row (2026-12-22).
     if len(args) == 1 and isinstance(args[0], _Where):
         rule = args[0]
         if rule.name is not None:
             raise GodError(
                 f"`{name}(where(...))` makes one answer for each row, so there is "
                 "nothing for `name` to call. The answer is named where it is made: "
-                f'add(score={name}(where(name.starts("q"))))'
+                f'add(score={name}(where(starts(name, "q"))))'
             )
         read = "" if rule.value is None else f" as {rule.value}"
         return Expr(f"{name}(where {rule.condition}{read})")
@@ -2858,7 +2990,7 @@ def lengthen(*names, name=None, value=None):
 
         answers >> lengthen(col.q1, col.q2, col.q3)
         answers >> lengthen(all_but(col.id))
-        answers >> lengthen(where(name.starts("q")))
+        answers >> lengthen(where(starts(name, "q")))
 
     Left unnamed, the two new columns are called `name` and `value`, which are
     the grammar's own words for them — so `lengthen(...) >> widen()` is the round
@@ -2895,13 +3027,13 @@ def lengthen(*names, name=None, value=None):
         if names[0].value is not None:
             raise GodError(
                 "`where` here only chooses the columns, so it takes the question "
-                'alone: lengthen(where(name.starts("q")))'
+                'alone: lengthen(where(starts(name, "q")))'
             )
         selector = f"where {names[0].condition}"
     elif any(isinstance(n, _Where) for n in names):
         raise GodError(
             "`where` chooses the columns on its own, so nothing goes beside it: "
-            'lengthen(where(name.starts("q")))'
+            'lengthen(where(starts(name, "q")))'
         )
     else:
         inverted = len(names) == 1 and isinstance(names[0], _AllBut)

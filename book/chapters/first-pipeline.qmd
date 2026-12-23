@@ -62,6 +62,34 @@ memorize. You read a sentence in plain English. If you can read this one, you
 can already read most of the pipelines in this book, including ones no page
 has shown you yet.
 
+## How to read the three tabs
+
+The three tabs above hold the same sentence, and the verbs in them are the same
+words. A few marks around those words are different:
+
+| | `run` | R | Python |
+|---|---|---|---|
+| A column | `[region]` | `region` | `col.region` |
+| A new column | `[margin] as …` | `margin = …` | `margin = …` |
+| A text value | `"West"` | `"West"` | `"West"` |
+| The next step | `then` | <code>&#124;&gt;</code> | `>>` |
+
+The `run` tab holds what this book calls the **text form**. Square brackets mark
+a column, so any name at all can be a column. Double quotes mark a text value.
+`[region]` is the column called region, and `"West"` is the text to look for in
+it. The word `then` starts the next step.
+
+In R, a column is only its name, `region`. The next step starts with `|>`, which
+is called the **pipe**.
+
+In Python, a column has `col.` before its name, `col.region`. Python reads
+`region` alone as one of your own variables, and stops with an error if you have
+none called that. The pipe is `>>`.
+
+A new column has no `col.` in Python, because there you are naming a column and
+not reading one. The first example makes `margin` in its `add`, and a later step
+reads it as `col.margin`.
+
 ## The gloss, and why it runs
 
 The italic line under the example is the same sentence again, in the grammar's
@@ -74,13 +102,11 @@ The gloss is not decoration, and it is not pseudocode. The text form is the
 grammar's main spelling, the one `run` takes, and the one this book points a
 new reader at first. It is also the only spelling that still means something
 where there is neither R nor Python: a database cell, a configuration file, a
-stored pipeline. In it, `then` is the pipe, written as a word. The `run` tab
-puts parentheses around the comparison and the subtraction, the way the engine
-prints a sentence back. The gloss leaves them out, and both mean the same. A
-column goes in square brackets, `[margin]`, so that any name at all can be a
-column. And because it is real, this book's build hands every gloss on every
-page to the engine and refuses to publish if one stops parsing. So a gloss the
-engine cannot read stops the build.
+stored pipeline. The `run` tab puts parentheses around the comparison and the
+subtraction, the way the engine prints a sentence back. The gloss leaves them
+out, and both mean the same. And because the text form is real, this book's
+build hands every gloss on every page to the engine and refuses to publish if
+one stops parsing. So a gloss the engine cannot read stops the build.
 
 ## The table
 
@@ -116,14 +142,15 @@ sales.style.hide(axis="index")
 ## The same sentence, twice
 
 The R and Python tabs of the first example are not translations of each
-other. They are the same sentence, and only two things about them differ.
+other. They are the same sentence. They differ in two marks, and in the word for
+yes, which is `TRUE` in R and `True` in Python.
 
-The first is the pipe. R writes `|>`, which is R's own. Python writes `>>`,
+The first mark is the pipe. R writes `|>`, which is R's own. Python writes `>>`,
 because Python cannot have `|>` at all, and of the operators a data frame
 leaves free that is the one available everywhere.
 
-The second is how a column is named. R can look a name up in your data before
-it looks in your session, so a bare `revenue` is unambiguous there. Python
+The second is the `col.` before a column. R can look a name up in your data
+before it looks in your session, so a bare `revenue` is unambiguous there. Python
 cannot do that, so a column says that it is one: `col.revenue`.
 
 The verbs, the grammar words and the order of arguments do not change between
@@ -145,10 +172,10 @@ its `WHERE` runs before the `SELECT` written above it. And it means every
 chapter in this book can teach one verb at a time, because a verb never needs
 to know which verbs came before it.
 
-There is one more fact about the sentence you just read, and it can wait for
-its own chapter: nothing ran until the page asked to see the answer. A
-pipeline is a plan, not a command, and [Nothing runs until you
-ask](nothing-runs-yet.qmd) shows what that buys you.
+There is one more fact about the sentence you just read, and it can wait for its
+own chapter: nothing ran until the page asked to see the answer. A pipeline is a
+plan, not a command, and the [Nothing runs until you ask](nothing-runs-yet.qmd)
+chapter shows what that buys you.
 
 ## The first refusal, met on purpose
 

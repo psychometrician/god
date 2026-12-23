@@ -94,9 +94,10 @@ sales >> keep(~matching(stocked, by = col.product))
 
 :::
 
-If you know dplyr or pandas, you may reach for a set here instead: `%in%` in
-R, or pandas' `isin`, which god spells `is_in`. A set holds values written into the sentence, and a
-table is not a set of values. So god refuses it and names `matching`:
+If you know dplyr or pandas, you may reach for a set here instead: dplyr's
+`%in%`, or pandas' `isin`, which god spells `is_in`. A set holds values written
+into the sentence, and a table is not a set of values. So god refuses it and
+names `matching`:
 
 ::: {.panel-tabset}
 
@@ -104,7 +105,7 @@ table is not a set of values. So god refuses it and names `matching`:
 
 ```{r}
 #| error: true
-sales |> keep(product %in% stocked) |> collect()
+sales |> keep(is_in(product, stocked)) |> collect()
 ```
 
 ### Python
@@ -112,7 +113,7 @@ sales |> keep(product %in% stocked) |> collect()
 ```{python}
 #| classes: refusal
 try:
-    collect(sales >> keep(col.product.is_in(stocked)))
+    collect(sales >> keep(is_in(col.product, stocked)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -123,8 +124,8 @@ In `matching`, `by` works exactly as it does on `join`, and leaving it out
 means the same thing: god matches on the column names both tables share.
 
 The sameness is deliberate, so it extends to keys the two tables name
-differently. Write `is` between them, this table's name first, exactly as
-`join` does in [Another table](another-table.qmd).
+differently. Write `is` between them, this table's name first, exactly as `join`
+does in the [Another table](another-table.qmd) chapter.
 
 `listed` names the same products under a column of its own:
 
@@ -343,6 +344,6 @@ show_steps(sales >> keep(matching(products, by = col.product)))
 `products` gets a line of its own, the same as it would under a join, and its
 `maker` column stays where it is. Nothing crossed over, and the last line says
 the rows can never be more than it started with. A join in the same place says
-they may multiply. That difference is why the grammar has both words. [Adding
-rows](adding-rows.qmd) turns to the third way two tables meet: one stacked
-under the other.
+they may multiply. That difference is why the grammar has both words. The
+[Adding rows](adding-rows.qmd) chapter turns to the third way two tables meet:
+one stacked under the other.

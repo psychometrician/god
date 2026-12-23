@@ -78,7 +78,7 @@ run('
 ### R
 
 ```{r}
-mixed |> rename(tolower(name))
+mixed |> rename(lower(name))
 ```
 
 ### Python
@@ -111,7 +111,7 @@ run('
 
 ```{r}
 survey |>
-  rename(where(endsWith(name, "_score"), replace_text(name, "_score", ""))) |>
+  rename(where(ends(name, "_score"), replace_text(name, "_score", ""))) |>
   take(2)
 ```
 
@@ -119,7 +119,7 @@ survey |>
 
 ```{python}
 (survey
-  >> rename(where(name.ends("_score"), replace_text(name, "_score", "")))
+  >> rename(where(ends(name, "_score"), replace_text(name, "_score", "")))
   >> take(2))
 ```
 
@@ -127,9 +127,8 @@ survey |>
 
 *`survey then rename where (name ends "_score") as replace_text(name, "_score", "") then take 2`*
 
-`where` is the word [choosing columns without naming
-them](../parts/choosing-columns.qmd) is about. A rule that would give two
-columns one name is refused, and the message says which name it is.
+The part [Choosing columns without naming them](../parts/choosing-columns.qmd)
+is about the word `where`. A rule that would give two columns one name is refused, and the message says which name it is.
 
 ## Dropping repeats
 
@@ -211,11 +210,9 @@ sales >> pick(col.region, col.product) >> drop_duplicates()
 
 *`sales then pick [region, product] then drop_duplicates`*
 
-And one whole row per group is `sort` then `take 1 by`, which [sorting and
-taking](sorting-and-taking.qmd) answers under *the latest one of each*. It
-forces you to say *which* row, because "one per group" always meant "the
-latest" or "the largest" of each group. Two meanings, two spellings, and
-neither has an arbitrary choice inside it.
+And one whole row per group is `sort` then `take 1 by`, which the Sorting and taking chapter's section [The latest one of each](sorting-and-taking.qmd#the-latest-one-of-each) answers. It forces you to say *which* row, because "one per group" always meant "the
+latest" or "the largest" of each group. Two meanings, two spellings, and neither
+has an arbitrary choice inside it.
 
 ## What travels with it
 

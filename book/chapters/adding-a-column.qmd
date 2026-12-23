@@ -105,8 +105,8 @@ for the same reason SQL does not: a step is one step, not a sequence hiding
 inside one. If two values in a step could depend on each other, their order
 would matter. A reader would then have to trace a hidden pipeline inside every
 line. Two short steps cost nothing: no step runs until the whole pipeline is
-asked for, so the two become one query ([Nothing runs until you
-ask](nothing-runs-yet.qmd)). And they read as what they are.
+asked for, so the two become one query (the [Nothing runs until you
+ask](nothing-runs-yet.qmd) chapter). And they read as what they are.
 
 ## Replacing a column
 
@@ -345,14 +345,16 @@ sign, its powers, its roots and its logarithms.
 
 ## What travels with it
 
-- `as` names what a step makes, name first, and it means exactly this again
-  in `summarize` and in `rename`.
-- The whole expression language works inside `add`: arithmetic here, and in [What goes in a column](../parts/values.qmd) the text repairs, conversions,
-  rounding and powers, dates, and conditionals, all written in this same seat.
+- `as` names what a step makes, name first, and it means exactly this again in
+  `summarize` and in `rename`.
+- The whole expression language works inside `add`: arithmetic here, and, in the
+  part [What goes in a column](../parts/values.qmd), the text repairs,
+  conversions, rounding and powers, dates, and conditionals, all written in this
+  same seat.
 - `by` can follow an `add` whose value summarizes a group, which turns a
-  collapse into a broadcast: the group's one answer written onto every row
-  of the group. [The words that repeat](words-that-repeat.qmd)
-  shows it, and share-of-group is the idiom it exists for.
+  collapse into a broadcast: the group's one answer written onto every row of
+  the group. The chapter [The words that repeat](words-that-repeat.qmd) shows
+  it, and share-of-group is the idiom it exists for.
 
 ## What it refuses
 

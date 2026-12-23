@@ -83,7 +83,7 @@ result <- returns |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
-  summarize(where(startsWith(name, "q"), average(value)), by = area) |>
+  summarize(where(starts(name, "q"), average(value)), by = area) |>
   add(place = rank(q1, desc = TRUE)) |>
   sort(place)
 
@@ -98,7 +98,7 @@ result = (returns
   >> add(q1 = first_present(col.q1, col.q1_alt))
   >> pick(all_but(col.q1_alt))
   >> join(places, by = col.code)
-  >> summarize(where(name.starts("q"), average(value)), by = col.area)
+  >> summarize(where(starts(name, "q"), average(value)), by = col.area)
   >> add(place = rank(col.q1, desc = True))
   >> sort(col.place))
 
@@ -127,7 +127,7 @@ returns |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
-  summarize(where(startsWith(name, "q"), average(value)), by = area) |>
+  summarize(where(starts(name, "q"), average(value)), by = area) |>
   add(place = rank(q1, desc = TRUE)) |>
   sort(place) |>
   show_as("sql")
@@ -148,7 +148,7 @@ returns |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
-  summarize(where(startsWith(name, "q"), average(value)), by = aera) |>
+  summarize(where(starts(name, "q"), average(value)), by = aera) |>
   add(place = rank(q1, desc = TRUE)) |>
   sort(place) |>
   collect()
@@ -164,7 +164,7 @@ try:
       >> add(q1 = first_present(col.q1, col.q1_alt))
       >> pick(all_but(col.q1_alt))
       >> join(places, by = col.code)
-      >> summarize(where(name.starts("q"), average(value)), by = col.aera)
+      >> summarize(where(starts(name, "q"), average(value)), by = col.aera)
       >> add(place = rank(col.q1, desc = True))
       >> sort(col.place))
 except GodError as refusal:

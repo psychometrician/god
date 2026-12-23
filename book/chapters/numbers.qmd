@@ -67,11 +67,11 @@ from zero, so a share of 0.625 becomes 0.63 and a revenue of 150 becomes 200.
 
 ## Below, above and nearest
 
-A number can go to a whole number in three ways, and the grammar has a word
-for each. `round_below` takes the whole number below it, `round_above` the one
-above it, and `round_to` with 0 decimal places the nearest one. The first two
-arrive in [Adding a column](adding-a-column.qmd). Here are all three, side by
-side, on two halves, two numbers that are not halves, and one whole number:
+A number can go to a whole number in three ways, and the grammar has a word for
+each. `round_below` takes the whole number below it, `round_above` the one above
+it, and `round_to` with 0 decimal places the nearest one. The first two arrive
+in the [Adding a column](adding-a-column.qmd) chapter. Here are all three, side
+by side, on two halves, two numbers that are not halves, and one whole number:
 
 ::: {.panel-tabset}
 
@@ -288,11 +288,11 @@ steps |>
 
 *`steps then add [root] as square_root([n]), [base_ten] as log([n], 10), [split] as 12 / [n]`*
 
-Without this rule, the engines answer `NaN`, infinity or an error, and which
-one you get depends on where the sentence runs. A missing value is the same
-answer on all of them. pandas prints a missing decimal as `NaN`, which is
-pandas' own spelling of a missing value rather than a different answer.
-[Missing values](missing-values.qmd) shows how to drop or fill one.
+Without this rule, the engines answer `NaN`, infinity or an error, and which one
+you get depends on where the sentence runs. A missing value is the same answer
+on all of them. pandas prints a missing decimal as `NaN`, which is pandas' own
+spelling of a missing value rather than a different answer. The [Missing
+values](missing-values.qmd) chapter shows how to drop or fill one.
 
 Dividing by zero is the case you are most likely to meet, because the divisor
 is often computed rather than typed. Growth since a month that sold nothing
@@ -380,8 +380,9 @@ except GodError as refusal:
 :::
 
 `round` is refused rather than read, unlike `abs` and `sqrt`, because its rule
-for a half is not `round_to`'s. Reading one as the other would silently give a
-different answer on the halves, as the section above shows.
+for a half is not `round_to`'s. Reading one as the other would silently
+give a different answer on the halves. The section [Below, above and
+nearest](#below-above-and-nearest) shows what `round_to` does with a half.
 
 The refusal of a pandas method names the same words. A pandas reader writes
 `col.revenue.mean()` or `col.revenue.round(1)`. A column in a pipeline holds
@@ -402,8 +403,8 @@ this refusal is Python's alone.
 
 ## What stays in the host
 
-The number words stop here. There is no `exp`, no trigonometry and no
-rounding to a number of significant figures, and asking for one is refused
-with the list of words the grammar has. When a step needs one,
-[What it wrote](what-it-wrote.qmd) shows the exit: god writes your pipeline
-in the host's own code, and you finish that one step there.
+The number words stop here. There is no `exp`, no trigonometry and no rounding
+to a number of significant figures, and asking for one is refused with the list
+of words the grammar has. When a step needs one, the [What it
+wrote](what-it-wrote.qmd) chapter shows the exit: god writes your pipeline in
+the host's own code, and you finish that one step there.

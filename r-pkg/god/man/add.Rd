@@ -14,7 +14,7 @@ value to every column a question chooses, `value` standing for each:
 `where(kind == "number", value * 2)`. With `name = "{name}_doubled"` it
 makes new columns and keeps the old. Inside `total`, `average`,
 `smallest` or `largest`, `where()` reads across the columns of a row:
-`score = total(where(startsWith(name, "q")))`.}
+`score = total(where(starts(name, "q")))`.}
 
 \item{by}{Columns to group by. An aggregate is then broadcast back over each
 group rather than collapsing it: `add(share = revenue / total(revenue), by = product)`.}

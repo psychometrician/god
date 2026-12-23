@@ -67,7 +67,7 @@ and stop anywhere.
 Most of what anyone does to a table is ordinary work of exactly that kind,
 plus a join and a reshape. god is for that work, every day, in whichever of
 the two languages you happen to be in. It is not for the exotic case, and the
-chapter on what it refuses says so.
+[What this grammar does not do](appendices/e-coverage.qmd) appendix says so.
 
 ## About the name
 
@@ -83,11 +83,12 @@ You will see it lowercase everywhere in this book, including at the start of a
 sentence.
 
 You do not have to read this preface. Nothing in it is needed to write a
-pipeline. [Install god](#installing-it), then go to
-[your first pipeline](chapters/first-pipeline.qmd), which begins the six
-everyday verbs. Come back here when you want to know why the grammar refuses
-what it refuses. If you would rather see all of it at once first,
-[Appendix B](appendices/b-every-word.qmd) is every word there is, on one page.
+pipeline. Install god with the section [Installing it](#installing-it), then
+read the chapter [Your first pipeline](chapters/first-pipeline.qmd), which
+begins the six everyday verbs. Come back here when you want to know why the
+grammar refuses what it refuses. If you would rather see all of it at once
+first, [Appendix B](appendices/b-every-word.qmd) is every word there is, on one
+page.
 
 ## One sentence, three ways
 
@@ -147,26 +148,47 @@ that still means something where there is no R or Python at all. The pipe
 spellings are here for readers who already write dplyr or pandas and would
 rather keep writing that way.
 
-## Two differences
+## What changes between R and Python
 
-The two pipe versions differ from each other in two things.
+god exists so that you can use one grammar of data in both languages. A sentence
+you learn in one is a sentence you can write in the other. So one rule decides
+every spelling in this book. The only difference between the two languages is
+how a column is written, apart from what the languages themselves force.
 
-- **The pipe.** R uses its native `|>`. Python uses `>>`.
-- **The column.** R writes a bare name, `revenue`. Python writes `col.revenue`.
+R writes a column as its name alone, `revenue`. Python writes `col.revenue`.
+Everything else that god chooses is the same in both: the verbs, the functions,
+the names of their arguments, and the order the arguments come in. A question
+about a column is one of those functions, with the column first:
 
-No word in the vocabulary is spelled differently in the two languages. Every
-verb, every grammar word, every argument name is the same in both, and that is
-meant literally rather than approximately.
+::: {.panel-tabset}
 
-What is left is not vocabulary but syntax, and all of it is Python's own. This
-book states it here rather than letting you find it in an error message.
-Comparisons joined by `&` need parentheses, because `&` binds more tightly
-than `==`. Negation is `~`, because Python cannot redefine `not`. Asking
-whether a value is one of several is `col.region.is_in([...])`, because Python
-makes the answer of `in` one yes or no, and a column has one on every row.
-Asking whether one is missing is `col.cost.is_missing()`, because Python
-answers `is` itself, once for the whole column. god refuses `col.cost is
-None`, and its message names `is_missing`.
+### R
+
+```{r}
+sales |> keep(is_in(region, "West", "East") & contains(product, "dge"))
+```
+
+### Python
+
+```{python}
+sales >> keep(is_in(col.region, "West", "East") & contains(col.product, "dge"))
+```
+
+:::
+
+What is left is each language's own syntax, and there is little of it:
+
+| | R | Python |
+|---|---|---|
+| The pipe | <code>&#124;&gt;</code> | `>>` |
+| Not | `!` | `~` |
+| Yes, no and missing | `TRUE`, `FALSE`, `NA` | `True`, `False`, `None` |
+| Several columns in one argument | `c(region, product)` | `[col.region, col.product]` |
+| Two comparisons joined | `revenue > 100 & cost < 50` | `(col.revenue > 100) & (col.cost < 50)` |
+
+Python needs the parentheses in the last row because its `&` binds more tightly
+than `>`. If you leave them out, god refuses the condition, and its message
+shows where they go.
 
 ## A sentence without R or Python
 
@@ -188,11 +210,11 @@ sales
 Both pipe versions above produce this same sentence, which is why a pipeline
 can move between a script, a notebook and a warehouse without being rewritten.
 
-Where there is no R or Python, the sentence is still the sentence, but
-something has to run it for you. `god-cli` reads one and writes the query for
-your engine, which you then run where your data already is. [What it
-wrote](chapters/what-it-wrote.qmd) shows how to ask for the query and how to
-run it.
+Where there is no R or Python, the sentence is still the sentence, but something
+has to run it for you. `god-cli` reads one and writes the query for your engine,
+which you then run where your data already is. The [What it
+wrote](chapters/what-it-wrote.qmd) chapter shows how to ask for the query and
+how to run it.
 
 Notice that split early. Whoever writes a question and whoever runs it do not
 have to be the same person, and only one of them needs a language to run it
@@ -234,8 +256,8 @@ Every example in this book runs on the same few tables, declared here once.
   one table you cannot check by eye, for the moments a verb has to prove it works on many rows.
 
 The cast is closed, because a new table costs you attention. When a chapter
-needs a special shape, such as two rows that collide or a table with one
-column, it uses the smallest table that shows it. [The book's
+needs a special shape, such as two rows that collide or a table with one column,
+it uses the smallest table that shows it. The appendix [The book's
 tables](appendices/j-the-tables.qmd) lists those too. The next example returns
 to the cast.
 
@@ -447,11 +469,11 @@ is the same in both. `>>` was picked to point the same way `|>` points, which is
 the whole of its job here. Python cannot have `|>` itself, and the next chapter
 says why.
 
-So this is not a better dplyr, and it is not trying to be. It is dplyr's
-reading experience in the places dplyr cannot go, and the price of carrying it
-there is a much smaller vocabulary than dplyr has. Whether that trade is worth
-making is yours to judge, and [All of it at
-once](chapters/all-of-it-at-once.qmd) shows the size of it.
+So this is not a better dplyr, and it is not trying to be. It is dplyr's reading
+experience in the places dplyr cannot go, and the price of carrying it there is
+a much smaller vocabulary than dplyr has. Whether that trade is worth making is
+yours to judge, and the [All of it at once](chapters/all-of-it-at-once.qmd)
+chapter shows the size of it.
 
 ### The bar this sets
 
@@ -571,8 +593,9 @@ comma in it goes in quotes inside the bracket, `["price (USD, net)"]`, and so
 does a name with a space at either end.
 
 The two quote marks divide the same way: double quotes belong to the grammar,
-for a text value, and single ones to the host, around a sentence. The chapter
-on what it wrote gathers the whole quoting story in one place.
+for a text value, and single ones to the host, around a sentence. The [What it
+wrote](chapters/what-it-wrote.qmd) chapter gathers the whole quoting story in one
+place.
 
 ## Words instead of symbols, where the languages disagree
 
@@ -586,7 +609,7 @@ plain word that means one thing everywhere is.
 | `TRUE` / `True` / `true` | `yes` |
 | `FALSE` / `False` / `false` | `no` |
 | `NA` / `None` / `NULL` | `missing` |
-| `%in%` / `.isin()` / `IN` | `in { … }` |
+| `%in%` / `.isin()` / `IN` | `in { … }`, or `is_in(…)` in R and Python |
 | `&` and `\|` | `and` and `or` |
 | `!` or `~` or `NOT` | `not` |
 
@@ -658,14 +681,14 @@ or Spark a query and does nothing else. So a comparison of god against polars
 is really DuckDB against polars, and reporting it as god's number would take
 credit, or blame, for somebody else's engine.
 
-The claim this book makes is therefore narrow: the grammar costs almost
-nothing to put in front of an engine, and your query reaches that engine
-unchanged. [Where the speed lives](appendices/g-where-the-speed-lives.qmd)
-holds a measurement made that way, in two halves that are never mixed. The
-grammar's own cost is timed live while these pages are built. The engine
-timings beside it are a dated record, so each engine is credited with its own
-result. For today's number on your own engine, ask `show_as` for the exact SQL
-god writes and measure it where your data lives.
+The claim this book makes is therefore narrow: the grammar costs almost nothing
+to put in front of an engine, and your query reaches that engine unchanged. The
+[Where the speed lives](appendices/g-where-the-speed-lives.qmd) appendix holds a
+measurement made that way, in two halves that are never mixed. The grammar's own
+cost is timed live while these pages are built. The engine timings beside it are
+a dated record, so each engine is credited with its own result. For today's
+number on your own engine, ask `show_as` for the exact SQL god writes and
+measure it where your data lives.
 
 Speed was never the goal here. The goal is that you can still write a pipeline a
 year after the last one.
@@ -703,16 +726,16 @@ You have worked with data in a table before. You know what a row is, what a
 column is, and what it means to group by something and count. That is the whole
 assumption.
 
-If you are near the start, read the book in order. [The six
-verbs](parts/six-verbs.qmd) open it, one short chapter at a time, and when
-you finish them you can answer real questions about a table. Nothing before
-them is required, including this preface.
+If you are near the start, read the book in order. The part [The six
+verbs](parts/six-verbs.qmd) opens it, one chapter at a time, and when you finish
+it you can answer real questions about a table. Nothing before it is required,
+including this preface.
 
 If you have used several of these tools already, you are the other reader this
 book is written for, and you will get more out of it by starting with the
 appendices. Appendix C writes the same pipelines out side by side in every
 dialect god prints, which is the fastest way to see what is being proposed.
-Appendix B is the entire vocabulary on one page. [How god
+Appendix B is the entire vocabulary on one page. The part [How god
 works](parts/how-it-works.qmd) is where the claims in this preface are
 demonstrated rather than asserted, including the one about a pipeline running
 unchanged on a cluster.
@@ -756,7 +779,7 @@ same thing in the two languages, or the text form drifted from either. The
 tabs of that example would stop agreeing, which is the easiest place to notice
 it.
 
-The part on [the two languages](parts/languages.qmd) is the exception, and
+The part [The two languages](parts/languages.qmd) is the exception, and
 deliberately so. It is about what each language does around the sentence, so
 each of its chapters is written in one language.
 

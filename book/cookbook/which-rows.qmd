@@ -116,10 +116,10 @@ sales >> keep(col.quantity >= 5) >> sort(col.quantity, desc = True)
 
 *`sales then keep where [quantity] >= 5 then sort [quantity] descending`*
 
-**One verb away.** A threshold on a derived number: `add` the number first,
-then keep on it. A threshold per group, such as the orders above their
-region's average: [How does each row compare with its
-group?](comparing-groups.qmd#against-its-group)
+**One verb away.** A threshold on a derived number: `add` the number first, then
+keep on it. A threshold per group, such as the orders above their region's
+average, is the recipe [How does each row compare with its
+group?](comparing-groups.qmd#against-its-group).
 
 ## The rows without a twin {#without-a-twin}
 
@@ -151,13 +151,11 @@ sales >> pick(col.region, col.product) >> drop_duplicates()
 
 *`sales then pick [region, product] then drop_duplicates`*
 
-Every region-product pairing that occurred, once each. Narrow first, then
-drop: the columns you pick are the definition of what counts as a twin. The
-owning chapter is
-[Renaming and repeats](../chapters/renaming-and-repeats.qmd). The pairings
-that never occurred are the opposite question, which
-[the rows that are not there](../chapters/rows-that-are-not-there.qmd)
-answers.
+Every region-product pairing that occurred, once each. Narrow first, then drop:
+the columns you pick are the definition of what counts as a twin. The owning
+chapter is [Renaming and repeats](../chapters/renaming-and-repeats.qmd). The
+pairings that never occurred are the opposite question, which the chapter [The
+rows that are not there](../chapters/rows-that-are-not-there.qmd) answers.
 
 **One verb away.** Whole rows, one per group, is a different question: `sort`
 then `take 1 by`, where the `sort` says which row you mean.

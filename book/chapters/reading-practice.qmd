@@ -190,8 +190,8 @@ survey |> keep(joined < "2026-04-01") |> pick(name, region, joined)
 *`survey then keep where [joined] < "2026-04-01" then pick [name, region, joined]`*
 
 The comparison is on text. It works because these dates are written with the
-largest unit first. [The chapter on dates](dates.qmd) gives you the real date
-words for when text alone is not enough.
+largest unit first. The [Dates](dates.qmd) chapter gives you the real date words
+for when text alone is not enough.
 
 ## How many countries does each continent hold?
 
@@ -305,11 +305,11 @@ sales |>
 
 *`sales then add [share] as [revenue] / total([revenue]) by [region] then sort [region], [share] descending then pick [region, product, revenue, share]`*
 
-Each region's shares sum to one, and the biggest single share in the table
-sits in the North, where one Gadget order is nearly half of its region's
-revenue. This is the hardest sentence in the chapter, and it is made of a verb
-from [adding a column](adding-a-column.qmd) and a word from [the words that
-repeat](words-that-repeat.qmd).
+Each region's shares sum to one, and the biggest single share in the table sits
+in the North, where one Gadget order is nearly half of its region's revenue.
+This is the hardest sentence in the chapter, and it is made of a verb from the
+[Adding a column](adding-a-column.qmd) chapter and a word from the chapter [The
+words that repeat](words-that-repeat.qmd).
 
 ## What you just did
 

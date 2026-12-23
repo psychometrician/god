@@ -12,8 +12,9 @@ Python, and on a cluster.
       >> sort(col.margin, desc=True)
       >> take(10))
 
-The same sentence in R is the same sentence, and differs in two things: the pipe
-is `|>`, and a column is a bare name rather than `col.name`.
+The same sentence in R is the same sentence. A column there is a bare name rather
+than `col.name`, and that is the one difference god chooses. The rest is what
+each language forces, such as `|>` for the pipe and `!` for `~`.
 
 A verb returns a plan rather than a frame, so nothing runs until the answer is
 wanted. Printing one runs it; `collect` hands back the frame. What comes back is
@@ -35,13 +36,17 @@ from .verbs import (
     between,
     characters,
     collect,
+    contains,
     descending,
     drop_duplicates,
     drop_missing,
+    ends,
     fill_missing,
     first,
     first_present,
     following,
+    is_in,
+    is_missing,
     join,
     join_rows,
     join_text,
@@ -84,6 +89,7 @@ from .verbs import (
     standard_deviation,
     split_text,
     sort,
+    starts,
     summarize,
     take,
     take_last,
@@ -147,8 +153,9 @@ __all__ = [
     # separator is written as a value where it goes, not as a setting.
     "join_rows",
     "join_text",
-    # Whether a value sits between two ends, counting both.
-    "between",
+    # The questions, each with the column first. R writes the same call with
+    # the column's bare name.
+    "between", "is_in", "is_missing", "starts", "ends", "contains",
     # The parts of a date. `weekday` counts Monday as 1 wherever it runs, which
     # the engines left to themselves do not agree on.
     "year", "month", "day", "weekday", "hour",

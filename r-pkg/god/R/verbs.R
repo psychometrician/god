@@ -66,7 +66,7 @@ keep <- function(.data, condition, ...) {
 
   condition <- god_settle(condition, god_asked(pipeline, here, "keep"))
   # The asking scope, for a refusal that has to say whether a name held a
-  # table: `region %in% stocked` is told `matching` when it did.
+  # table: `is_in(region, stocked)` is told `matching` when it did.
   .god$asking <- here
   on.exit(.god$asking <- NULL, add = TRUE)
   god_step(pipeline, sprintf("keep where %s", god_keep_condition(condition)))
@@ -90,7 +90,7 @@ god_keep_condition <- function(e) {
       if (length(parts) != 2L) {
         god_stop(
           sprintf(
-            "`%s` takes a question about a column's name and then the question to ask of each one: %s(startsWith(name, \"q\"), value > 3)",
+            "`%s` takes a question about a column's name and then the question to ask of each one: %s(starts(name, \"q\"), value > 3)",
             word, word
           ),
           call. = FALSE
@@ -135,7 +135,7 @@ god_across <- function(rule, verb) {
   if (!length(parts) %in% 2:3) {
     god_stop(
       sprintf(
-        "`%s(where(...))` has to say what to make of each column: where(startsWith(name, \"q\"), value * 2)",
+        "`%s(where(...))` has to say what to make of each column: where(starts(name, \"q\"), value * 2)",
         verb
       ),
       call. = FALSE
@@ -164,13 +164,13 @@ god_no_dplyr_across <- function(given, verb) {
     sprintf("name == %s", named(columns))
   } else if (is.call(columns) && identical(columns[[1L]], as.name("c")) &&
              all(vapply(as.list(columns)[-1L], is.symbol, logical(1)))) {
-    sprintf("name %%in%% c(%s)", paste(vapply(as.list(columns)[-1L], named, ""), collapse = ", "))
+    sprintf("is_in(name, %s)", paste(vapply(as.list(columns)[-1L], named, ""), collapse = ", "))
   } else if (is.call(columns) && identical(columns, quote(where(is.numeric)))) {
     "kind == \"number\""
   } else if (nzchar(god_name_question(columns))) {
     god_name_question(columns)
   } else {
-    "startsWith(name, \"q\")"
+    "starts(name, \"q\")"
   }
   words <- c(mean = "average", sum = "total", median = "median", min = "smallest", max = "largest",
              sd = "standard_deviation", n_distinct = "unique_count", first = "first", last = "last")
@@ -260,7 +260,7 @@ god_tables_named <- function(e) {
 #'   instead: `pick(all_but(cost))`. The two go together, and the answer holds
 #'   them in the order written: `pick(revenue, all_but(revenue))` puts
 #'   `revenue` first. `where()` asks about a column's name or what it holds:
-#'   `pick(where(startsWith(name, "q")))`.
+#'   `pick(where(starts(name, "q")))`.
 #' @return A pipeline.
 #' @examples
 #' sales <- data.frame(
@@ -348,7 +348,7 @@ god_chosen <- function(chosen) {
 #'   `where(kind == "number", value * 2)`. With `name = "{name}_doubled"` it
 #'   makes new columns and keeps the old. Inside `total`, `average`,
 #'   `smallest` or `largest`, `where()` reads across the columns of a row:
-#'   `score = total(where(startsWith(name, "q")))`.
+#'   `score = total(where(starts(name, "q")))`.
 #' @param by Columns to group by. An aggregate is then broadcast back over each
 #'   group rather than collapsing it: `add(share = revenue / total(revenue), by = product)`.
 #' @return A pipeline.
@@ -814,7 +814,7 @@ drop_duplicates <- function(.data, ...) {
   god_step(pipeline, "drop_duplicates")
 }
 
-# `rename(where(startsWith(name, "q"), join_text("old_", name)))`, or a rule for
+# `rename(where(starts(name, "q"), join_text("old_", name)))`, or a rule for
 # every column, `rename(lower(name))`. NULL where the pairs were named instead.
 god_renaming <- function(pairs, pipeline, here) {
   if (length(pairs) != 1L || !is.null(names(pairs)) || !is.call(pairs[[1L]])) return(NULL)
@@ -827,7 +827,7 @@ god_renaming <- function(pairs, pipeline, here) {
   }
   parts <- god_match_arguments("where", as.list(rule)[-1L])
   if (length(parts) != 2L) {
-    god_stop("`rename(where(...))` has to say what each column is called now, with `name` for the old name: where(startsWith(name, \"q\"), join_text(\"old_\", name))", call. = FALSE)
+    god_stop("`rename(where(...))` has to say what each column is called now, with `name` for the old name: where(starts(name, \"q\"), join_text(\"old_\", name))", call. = FALSE)
   }
   sprintf("rename where %s as %s", god_pick_condition(parts[[1L]]), god_argument(god_mark_name(parts[[2L]])))
 }
@@ -839,7 +839,7 @@ god_renaming <- function(pairs, pipeline, here) {
 #'
 #' A rule renames many at once, with `name` standing for each column's old
 #' name: `rename(lower(name))` for every column, or
-#' `rename(where(startsWith(name, "q"), join_text("old_", name)))` for some.
+#' `rename(where(starts(name, "q"), join_text("old_", name)))` for some.
 #'
 #' @param .data A table, or a pipeline.
 #' @param ... `new = old` pairs, or one rule.
@@ -934,7 +934,7 @@ fill_missing <- function(.data, ...) {
 #'
 #' @param .data A table, or a pipeline.
 #' @param ... The columns that become rows. `all_but(id)` names the ones to
-#'   leave where they are, and `where(startsWith(name, "q"))` chooses them by
+#'   leave where they are, and `where(starts(name, "q"))` chooses them by
 #'   the shape of their name — the same three ways `pick` chooses columns.
 #' @param name What the new column of names is called. A bare name, or the shape
 #'   of the old names in quotes when they hold more than one thing:
@@ -974,7 +974,7 @@ lengthen <- function(.data, ..., name, value) {
   if (is.call(first) && identical(as.character(first[[1L]]), "where")) {
     if (length(chosen) > 1L) {
       god_stop(
-        "`where` chooses the columns on its own, so nothing goes beside it: lengthen(where(startsWith(name, \"q\")))",
+        "`where` chooses the columns on its own, so nothing goes beside it: lengthen(where(starts(name, \"q\")))",
         call. = FALSE
       )
     }
@@ -1166,6 +1166,29 @@ god_nothing_else <- function(given, verb, condition = NULL) {
     wrong <- named[nzchar(named)][[1L]]
     takes <- setdiff(names(formals(get(verb, envir = topenv()))), c(".data", "..."))
     near <- takes[utils::adist(wrong, takes, ignore.case = TRUE)[1L, ] <= 2L]
+    # **One `=` where `==` was meant** (2026-12-22), the slip most often made
+    # with a condition: `keep(region = "West")` was told that `keep` takes no
+    # argument called `region`, and nothing of the second `=`.
+    if (identical(verb, "keep") && !length(near) && !startsWith(wrong, ".")) {
+      asked <- c(if (!missing(condition) && !identical(condition, quote(expr = ))) list(condition), given)
+      called <- names(asked)
+      questions <- vapply(seq_along(asked), function(i) {
+        said <- paste(deparse(asked[[i]]), collapse = " ")
+        several <- is.call(asked[[i]]) && identical(asked[[i]][[1L]], as.name("c"))
+        if (nzchar(called[[i]])) {
+          if (several) sprintf("is_in(%s, %s)", god_r_name(called[[i]]), sub("^c\\((.*)\\)$", "\\1", said))
+          else sprintf("%s == %s", god_r_name(called[[i]]), said)
+        } else if (is.call(asked[[i]]) && identical(asked[[i]][[1L]], as.name("|"))) {
+          sprintf("(%s)", said)
+        } else {
+          said
+        }
+      }, "")
+      god_stop(sprintf(
+        "`keep` takes no argument called `%s`. One `=` names an argument, and `==` asks whether two values are the same: keep(%s)",
+        wrong, paste(questions, collapse = " & ")
+      ), call. = FALSE)
+    }
     god_stop(sprintf(
       "`%s` takes no argument called `%s`.%s",
       verb, wrong,

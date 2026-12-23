@@ -6,6 +6,65 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### One spelling for a question, in R and in Python
+
+- **The goal is one grammar of data in both languages, so the only difference
+  between them is how a column is written, apart from what the languages force.**
+  The preface, the laws, the README and the contributing guide now state it.
+- **Five questions are functions with the column first, in both**: `starts`,
+  `ends`, `contains`, `is_in` and `is_missing`. R writes `contains(product,
+  "dge")` and Python `contains(col.product, "dge")`. They were base R's
+  `startsWith`, `endsWith`, `grepl`, `%in%` and `is.na` in one, and methods in
+  the other.
+- R still reads its own five words. The book and every message show the shared
+  ones, and the printers for R and Python write them.
+- **Python's old methods are refused**, `col.region.is_in([...])` among them, and
+  the message shows the function with the reader's own column in it.
+- They ask about a column's name the same way: `pick(where(starts(name, "q")))`.
+- `is_in` takes its values one after another, or a list that has a name:
+  `is_in(region, wanted)`.
+- The text form is unchanged: `[product] contains "dge"`.
+- **`book/check_same.py` compares the R tab and the Python tab of every example**
+  and fails on any difference that is not the column or a language's own syntax.
+
+### The chapter on `keep`, from simple to advanced
+
+- **"Keeping rows" is rewritten.** It starts with one condition and adds one idea
+  at a time: comparisons, ranges, sets, `and` and `or`, `not`, missing values,
+  parts of a text, calculations, a row against its group, many columns, and a
+  second table. It ends with a table of every question `keep` can ask, in all
+  three spellings, and the build runs each one.
+- `between` is taught there now and not in "Converting kinds".
+- **"Every word in the grammar" links each word to the chapter that teaches it.**
+  It linked the first page to use a word, so `join` led to a page on reshaping.
+- `keep(region = "West")` is shown `keep(region == "West")`. It was told only that
+  `keep` has no argument called `region`.
+- Text with no quotes, `region == West` or `region %in% c(West, East)`, is shown
+  the quotes.
+- `starts_with(...)` and `str_starts(...)` are shown god's word, as is
+  `contains([product], "dge")` in the text form. They were told that there is no
+  such function.
+- Python's `col.revenue > 100 & col.cost < 50` is told that each comparison needs
+  its own parentheses.
+
+### Links in the book say what they lead to
+
+- **Every link into the book uses the place's title and says whether it is a
+  section, a chapter, a recipe, a part or an appendix**: "the Numbers chapter",
+  where it said only "Numbers shows how". 163 links in 50 files were repaired.
+- `book/check_links.R` keeps it so. It also finds a link to a section that is not
+  there, and a title in italics with no link.
+
+### How each tab writes a column
+
+- **"Your first pipeline" explains the marks in its first example right after it**:
+  `[region]` in the `run` tab, `region` in R and `col.region` in Python, a new
+  column, a text value, and the sign between two steps. One sentence on the
+  brackets stood further down, and the difference between R and Python further
+  still. "Keeping rows" repeats the part about columns after its first example.
+- "Your first pipeline" and the preface no longer say that the R and Python tabs
+  differ in two things only. `TRUE` and `True` are a third.
+
 ### Largest first is `desc` in R and Python
 
 - **`sort(descending(revenue))` is now `sort(revenue, desc = TRUE)`**, and

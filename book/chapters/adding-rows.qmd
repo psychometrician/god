@@ -124,9 +124,9 @@ except GodError as refusal:
 
 :::
 
-The message names the columns one side lacks, and shows the step that makes
-this table match the other. A sentence changes only its own table, so a change
-to the other table is made before it is passed in. Make the two agree, and the
-verb has nothing left to refuse. That ends the part on more than one table;
-[Looking along the rows](../parts/along-the-rows.qmd) turns to values that
-read the other rows of the same table.
+The message names the columns one side lacks, and shows the step that makes this
+table match the other. A sentence changes only its own table, so a change to the
+other table is made before it is passed in. Make the two agree, and the verb has
+nothing left to refuse. That ends the part on more than one table; the next
+part, [Looking along the rows](../parts/along-the-rows.qmd), turns to values
+that read the other rows of the same table.
