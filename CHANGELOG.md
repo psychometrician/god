@@ -6,6 +6,28 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The last three differences between the R and the Python spelling
+
+- **`by`, `ties` and `unmatched` need their names in R, as they do in Python.**
+  R answered `take(2, region)` and `join(products, product)`, and Python refused
+  them. Both now refuse, for `take`, `take_last` and `join`, and show the call to
+  write: `take(2, by = region)`. `matching(products, product)`, refused in both
+  before, is shown its call too.
+- **The book asks for an answer the same way in both languages**,
+  `collect(sales |> ...)` and `collect(sales >> ...)`, and `show_as` and
+  `show_steps` go around the sentence as well. Its R examples ended in
+  `|> collect()`, which R still takes.
+- **The text form of a pipeline is `show_as(p, "god")` in both.** The book used
+  `format(p)` in R and `p.written()` in Python. Both still work.
+- **`parity/same.py` compares every word as R and Python spell it**, in every
+  place it can stand: 76 words in 11,104 sentences. The Python suite runs it.
+- `parity/vocabulary.py` compares each verb's arguments: their names, which ones
+  can go in without a name, and what each is when it is left out.
+- `book/check_same.py` reads the calls around a sentence too. It found one
+  example, in "Tidying text", whose R tab left out `collect`.
+- `parity/grid.py` wrote ten of its sentences in a way the grammar refuses, so
+  they tested nothing. It writes them correctly now.
+
 ### One spelling for a question, in R and in Python
 
 - **The goal is one grammar of data in both languages, so the only difference

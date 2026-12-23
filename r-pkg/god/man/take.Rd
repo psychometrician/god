@@ -4,13 +4,16 @@
 \alias{take}
 \title{The first n rows}
 \usage{
-take(.data, n, by, ties = FALSE, ...)
+take(.data, n, ..., by, ties = FALSE)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
 \item{n}{How many. An ordinary R value, so a threshold held in a variable
 works: `take(wanted)`.}
+
+\item{...}{Nothing. `by` and `ties` are given by name, and an argument of another
+package's is refused here in god's words.}
 
 \item{by}{Columns to group by, for the first n rows of each group. It needs a
 `sort` before it, because "the first rows" means nothing until something
@@ -20,9 +23,6 @@ says first by what.}
 exactly `n` rows. Needs a `sort` before it, since level on what is
 otherwise unanswerable, and the row count stops being readable off the
 sentence. dplyr's `slice_max` defaults the other way.}
-
-\item{...}{Nothing. An argument of another package's, or a second one of
-these, is refused here in god's words.}
 }
 \value{
 A pipeline.

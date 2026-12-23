@@ -57,7 +57,7 @@ you are told which conversion you wanted:
 
 ```{r}
 #| error: true
-messy |> add(size = characters(n)) |> collect()
+collect(messy |> add(size = characters(n)))
 ```
 
 ### Python
@@ -132,7 +132,7 @@ notes
 
 ```{r}
 #| error: true
-notes |> add(n = to_number(note)) |> collect()
+collect(notes |> add(n = to_number(note)))
 ```
 
 ### Python
@@ -199,7 +199,7 @@ would mean one thing. The refusal names the numbers a date does hold:
 
 ```{r}
 #| error: true
-sales |> add(day = to_date(date)) |> add(n = to_number(day)) |> collect()
+collect(sales |> add(day = to_date(date)) |> add(n = to_number(day)))
 ```
 
 ### Python

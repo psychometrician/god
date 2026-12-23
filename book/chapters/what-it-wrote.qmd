@@ -15,10 +15,9 @@ itself.
 ### R
 
 ```{r}
-sales |>
+show_as(sales |>
   keep(region == "West") |>
-  take(10) |>
-  show_as("dplyr")
+  take(10), "dplyr")
 ```
 
 ### Python
@@ -42,9 +41,8 @@ notebook show everything twice.
 ### R
 
 ```{r}
-sales |>
-  summarize(revenue = total(revenue), by = product) |>
-  show_as("sql")
+show_as(sales |>
+  summarize(revenue = total(revenue), by = product), "sql")
 ```
 
 ### Python
@@ -75,9 +73,8 @@ wrote.
 ### R
 
 ```{r}
-sales |>
-  summarize(revenue = total(revenue), by = product) |>
-  show_as("spark")
+show_as(sales |>
+  summarize(revenue = total(revenue), by = product), "spark")
 ```
 
 ### Python
@@ -120,11 +117,10 @@ send a query to. The same pipeline, three ways:
 ### R
 
 ```{r}
-sales |>
+show_as(sales |>
   add(margin = revenue - cost) |>
   keep(margin > 50) |>
-  sort(margin, desc = TRUE) |>
-  show_as("polars")
+  sort(margin, desc = TRUE), "polars")
 ```
 
 ### Python
@@ -143,11 +139,10 @@ show_as(sales
 ### R
 
 ```{r}
-sales |>
+show_as(sales |>
   add(margin = revenue - cost) |>
   keep(margin > 50) |>
-  sort(margin, desc = TRUE) |>
-  show_as("pandas")
+  sort(margin, desc = TRUE), "pandas")
 ```
 
 ### Python
@@ -166,11 +161,10 @@ show_as(sales
 ### R
 
 ```{r}
-sales |>
+show_as(sales |>
   add(margin = revenue - cost) |>
   keep(margin > 50) |>
-  sort(margin, desc = TRUE) |>
-  show_as("pyspark")
+  sort(margin, desc = TRUE), "pyspark")
 ```
 
 ### Python
@@ -211,9 +205,8 @@ makes, because its pivot cannot find them in the data:
 
 ```{r}
 #| error: true
-marks |>
-  widen(name = question, value = mark, by = student) |>
-  show_as("spark")
+show_as(marks |>
+  widen(name = question, value = mark, by = student), "spark")
 ```
 
 ### Python

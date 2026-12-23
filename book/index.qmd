@@ -157,8 +157,10 @@ how a column is written, apart from what the languages themselves force.
 
 R writes a column as its name alone, `revenue`. Python writes `col.revenue`.
 Everything else that god chooses is the same in both: the verbs, the functions,
-the names of their arguments, and the order the arguments come in. A question
-about a column is one of those functions, with the column first:
+the names of their arguments, and the order the arguments come in. So are the
+calls that go around a sentence, such as `collect`, which gives you its answer as
+a table. A question about a column is one of the functions, with the column
+first:
 
 ::: {.panel-tabset}
 

@@ -188,7 +188,7 @@ question, and a column on its own is not one:
 
 ```{r}
 #| error: true
-sales |> keep(revenue) |> collect()
+collect(sales |> keep(revenue))
 ```
 
 ### Python

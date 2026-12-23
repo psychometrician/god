@@ -714,7 +714,7 @@ of many rows:
 
 ```{r}
 #| error: true
-sales |> keep(revenue > average(revenue)) |> collect()
+collect(sales |> keep(revenue > average(revenue)))
 ```
 
 ### Python
@@ -1026,7 +1026,7 @@ handed an argument it does not have. The message writes the comparison:
 
 ```{r}
 #| error: true
-sales |> keep(region = "West") |> collect()
+collect(sales |> keep(region = "West"))
 ```
 
 ### Python
@@ -1050,7 +1050,7 @@ The grammar says so before anything runs:
 
 ```{r}
 #| error: true
-sales |> keep(region > 100) |> collect()
+collect(sales |> keep(region > 100))
 ```
 
 ### Python
@@ -1081,7 +1081,7 @@ separately:
 
 ```{r}
 #| error: true
-sales |> keep(is_in(cost, 40, NA)) |> collect()
+collect(sales |> keep(is_in(cost, 40, NA)))
 ```
 
 ### Python
@@ -1111,7 +1111,7 @@ means, a row at a time:
 
 ```{r}
 #| error: true
-sales |> keep(is_in(cost, revenue, 40)) |> collect()
+collect(sales |> keep(is_in(cost, revenue, 40)))
 ```
 
 ### Python

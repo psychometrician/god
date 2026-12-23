@@ -364,7 +364,7 @@ or numpy's `np.floor` and `np.ceil`, names `round_below` and `round_above`. A
 
 ```{r}
 #| error: true
-sales |> add(r = round(revenue, 1)) |> collect()
+collect(sales |> add(r = round(revenue, 1)))
 ```
 
 ### Python

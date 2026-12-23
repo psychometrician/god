@@ -171,7 +171,7 @@ two runs could disagree and both look right.
 
 ```{r}
 #| error: true
-races |> add(n = row_number()) |> collect()
+collect(races |> add(n = row_number()))
 ```
 
 ### Python
@@ -201,7 +201,7 @@ and the message names both ways to say it.
 
 ```{r}
 #| error: true
-races |> keep(rank(score, desc = TRUE) <= 2) |> collect()
+collect(races |> keep(rank(score, desc = TRUE) <= 2))
 ```
 
 ### Python

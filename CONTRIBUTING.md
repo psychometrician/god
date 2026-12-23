@@ -20,9 +20,11 @@ If they differ in anything else, change the spelling and not the rule. A word a
 person brings from another package may be *read*, the way R reads `%in%` as
 `is_in` and `is.na` as `is_missing`. It is not taught, and no message shows it.
 
-`book/check_same.py` compares every R tab in the book with its Python tab and
-fails on any other difference. `parity/vocabulary.py` holds the words and the
-names of their arguments to the same rule.
+Three checks hold this. `parity/same.py` puts every word in every place it can
+stand, spells each sentence in R and in Python, and fails on any other
+difference. `parity/vocabulary.py` compares the arguments: their names, which
+ones may go in without a name, and what each is when left out.
+`book/check_same.py` compares every R tab in the book with its Python tab.
 
 ---
 
@@ -224,7 +226,11 @@ Rscript r-pkg/god/tests/test_basic.R      # the R package, and it runs the book 
 python3 py-pkg/god/tests/test_basic.py    # the Python package, and it runs the harnesses below
 
 python3 parity/check.py                   # the two languages against each other
-python3 parity/vocabulary.py              # both bindings against the engine's own word list
+python3 parity/vocabulary.py              # both bindings against the engine's own word list,
+                                          # and every verb's arguments in one against the other
+python3 parity/same.py                    # every word in every place, spelled in R and in
+                                          # Python: one text, but for the column and what a
+                                          # language forces. Two seconds
 python3 parity/spark.py                   # the corpus on DuckDB and Spark, tables compared
 python3 parity/warehouse.py               # the corpus on DuckDB and a SQL warehouse, tables compared
 python3 parity/printed.py                 # the printed code executed, tables compared,

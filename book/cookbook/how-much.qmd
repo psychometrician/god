@@ -177,7 +177,7 @@ A common mistake: a total of a column that is not a number.
 
 ```{r}
 #| error: true
-sales |> summarize(t = total(product), by = region) |> collect()
+collect(sales |> summarize(t = total(product), by = region))
 ```
 
 ### Python

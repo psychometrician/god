@@ -367,7 +367,7 @@ is the grid of revenue again, with `[revenue]` where `total([revenue])` was:
 
 ```{r}
 #| error: true
-sales |> widen(name = product, value = revenue, by = region) |> collect()
+collect(sales |> widen(name = product, value = revenue, by = region))
 ```
 
 ### Python

@@ -312,9 +312,8 @@ A first attempt at each row's distance from its group's average is often a
 
 ```{r}
 #| error: true
-sales |>
-  summarize(gap = revenue - average(revenue), by = region) |>
-  collect()
+collect(sales |>
+  summarize(gap = revenue - average(revenue), by = region))
 ```
 
 ### Python

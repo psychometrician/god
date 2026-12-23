@@ -179,7 +179,7 @@ about to be handed one.
 ### R
 
 ```{r}
-top <- gains |> take(12) |> collect()
+top <- collect(gains |> take(12))
 class(top)
 ```
 
@@ -231,10 +231,9 @@ one `summarize` with two columns after `by`:
 ### R
 
 ```{r}
-trends <- gapminder |>
+trends <- collect(gapminder |>
   summarize(life = average(life), by = c(continent, year)) |>
-  sort(year) |>
-  collect()
+  sort(year))
 
 trends |> take(5)
 ```
@@ -344,7 +343,7 @@ The slice of one year is a god step:
 ### R
 
 ```{r}
-latest <- gapminder |> keep(year == 2007) |> collect()
+latest <- collect(gapminder |> keep(year == 2007))
 
 latest |> take(5)
 ```
@@ -500,7 +499,7 @@ and the refusal says which two steps to write instead:
 
 ```{r}
 #| error: true
-gapminder |> keep(average(life) > 50) |> collect()
+collect(gapminder |> keep(average(life) > 50))
 ```
 
 ### Python

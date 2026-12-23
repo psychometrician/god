@@ -62,11 +62,12 @@ computed goes into the sentence as one number:
 
 ```{python}
 typical = sales["revenue"].median()
-print((sales >> keep(col.revenue > typical)).written())
+show_as(sales >> keep(col.revenue > typical), "god")
 ```
 
-`written()` shows the **text form**, which is the sentence in the grammar's
-own spelling: `then` starts each step, and each column is in square brackets.
+`show_as` with `"god"` shows the **text form**, which is the sentence in the
+grammar's own spelling: `then` starts each step, and each column is in square
+brackets.
 
 A name that is not a Python identifier is still a column. Write it in
 brackets, `col["order date"]`, and it is the same expression the dot would
@@ -85,7 +86,7 @@ of passing a name it cannot write bare, and `rename` and `summarize` take a
 new name the same way:
 
 ```{python}
-print((orders >> add(**{"total, with tax": col.total * 1.2})).written())
+show_as(orders >> add(**{"total, with tax": col.total * 1.2}), "god")
 ```
 
 Inside a name, a space needs nothing in the text form, as `[order date]`
@@ -109,7 +110,7 @@ reviewed = (sales
   >> keep(is_in(col.region, {'West', 'East'}) & ~is_missing(col.cost))
   >> add(large = col.revenue > 150, checked = False,
          cost = when(col.cost > 100, None, otherwise = col.cost)))
-print(reviewed.written())
+show_as(reviewed, "god")
 ```
 
 The values were written as a Python set here, and the sentence lists them
@@ -531,31 +532,31 @@ hidden: `warnings.filterwarnings("always", category=GodNote)`.
 
 ## Seeing the sentence god wrote
 
-`written()`, used throughout this page, returns the text form of a pipeline.
-It returns a plain string, so `print` shows it with its line breaks. It does
-not check the sentence, so it also shows one the engine would refuse. That
-makes it a quick way to see what the verbs made of your Python. R calls the
-same thing `format`, but Python already uses that word, so Python's method is
-named for what it returns. The string is a sentence, and `run` runs it:
-
-```{python}
-answer = sales >> keep(col.region == "West") >> take(2)
-sentence = answer.written()
-print(sentence)
-run(sentence)
-```
-
-`show_as` gives the same pipeline as code for another tool, such as `"sql"` or
+Every section above used `show_as` with `"god"`, which gives the text form. The
+same function writes a pipeline as code for another tool, such as `"sql"` or
 `"pandas"`:
 
 ```{python}
+answer = sales >> keep(col.region == "West") >> take(2)
 show_as(answer, "pandas")
 ```
 
+The text form is a sentence, and `run` runs it:
+
+```{python}
+sentence = show_as(answer, "god")
+run(sentence)
+```
+
 In Python, `show_as` returns the code rather than printing it, so a notebook
-does not show it twice. The string displays as code when it ends a cell. The
-[What it wrote](../chapters/what-it-wrote.qmd) chapter shows every language god
-writes.
+does not show it twice. The string displays as code when it ends a cell, and
+`print` shows it anywhere else. The [What it
+wrote](../chapters/what-it-wrote.qmd) chapter shows every language god writes.
+
+`show_as` checks the sentence first, so it stops at one the engine refuses. A
+pipeline's own method, `answer.written()`, does not check. It shows what the
+verbs wrote even then, which helps when you want to see what a verb made of
+your Python.
 
 ## Installing god and checking the version
 

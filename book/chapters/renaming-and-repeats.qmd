@@ -234,7 +234,7 @@ with one name, and every later step ambiguous:
 
 ```{r}
 #| error: true
-sales |> rename(region = revenue) |> collect()
+collect(sales |> rename(region = revenue))
 ```
 
 ### Python

@@ -126,7 +126,7 @@ column:
 
 ```{r}
 #| error: true
-pupils |> add(band = when(score >= 90, "A", otherwise = 0)) |> collect()
+collect(pupils |> add(band = when(score >= 90, "A", otherwise = 0)))
 ```
 
 ### Python
@@ -209,7 +209,7 @@ The ending is required, and leaving it off is refused rather than guessed:
 
 ```{r}
 #| error: true
-sales |> add(short = look_up(region, "West", "W")) |> collect()
+collect(sales |> add(short = look_up(region, "West", "W")))
 ```
 
 ### Python

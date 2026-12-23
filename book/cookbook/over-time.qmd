@@ -373,10 +373,9 @@ it. Here is Japan's change again, without the `sort`:
 
 ```{r}
 #| error: true
-gapminder |>
+collect(gapminder |>
   keep(country == "Japan") |>
-  add(change = life - previous(life)) |>
-  collect()
+  add(change = life - previous(life)))
 ```
 
 ### Python

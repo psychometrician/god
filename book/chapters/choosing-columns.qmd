@@ -158,7 +158,7 @@ than say no:
 
 ```{r}
 #| error: true
-sales |> pick(product, reveune) |> collect()
+collect(sales |> pick(product, reveune))
 ```
 
 ### Python
@@ -189,7 +189,7 @@ for a column of that name and reports what the table actually has.
 
 ```{r}
 #| error: true
-sales |> pick(products) |> collect()
+collect(sales |> pick(products))
 ```
 
 ### Python

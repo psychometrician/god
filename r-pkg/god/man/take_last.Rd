@@ -4,20 +4,20 @@
 \alias{take_last}
 \title{The last n rows, or the last n of each group}
 \usage{
-take_last(.data, n, by, ties = FALSE, ...)
+take_last(.data, n, ..., by, ties = FALSE)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
 \item{n}{How many rows.}
 
+\item{...}{Nothing. `by` and `ties` are given by name, and an argument of another
+package's is refused here in god's words.}
+
 \item{by}{Columns to group by, for the last n rows of each group.}
 
 \item{ties}{Keep every row level with the last one taken, rather than
 exactly `n` rows. Needs a `sort` before it.}
-
-\item{...}{Nothing. An argument of another package's, or a second one of
-these, is refused here in god's words.}
 }
 \value{
 A pipeline.

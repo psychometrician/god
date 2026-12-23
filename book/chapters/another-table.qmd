@@ -243,7 +243,7 @@ be a different three in each place:
 
 ```{r}
 #| error: true
-sales |> join(managers, by = region == area) |> take(3) |> collect()
+collect(sales |> join(managers, by = region == area) |> take(3))
 ```
 
 ### Python
@@ -277,7 +277,7 @@ overlap
 
 ```{r}
 #| error: true
-sales |> join(overlap, by = product) |> collect()
+collect(sales |> join(overlap, by = product))
 ```
 
 ### Python
@@ -308,7 +308,7 @@ codes
 
 ```{r}
 #| error: true
-sales |> join(codes, by = product) |> collect()
+collect(sales |> join(codes, by = product))
 ```
 
 ### Python
@@ -333,7 +333,7 @@ so asking `sales` for it is refused, and the refusal names the columns
 
 ```{r}
 #| error: true
-sales |> join(products, by = maker) |> collect()
+collect(sales |> join(products, by = maker))
 ```
 
 ### Python
@@ -356,7 +356,7 @@ afterwards, so look before running.
 ### R
 
 ```{r}
-sales |> join(products, by = product) |> show_steps()
+show_steps(sales |> join(products, by = product))
 ```
 
 ### Python

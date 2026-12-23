@@ -145,7 +145,7 @@ If no column's name matches, the `pick` is refused before anything runs:
 
 ```{r}
 #| error: true
-survey |> pick(where(starts(name, "zzz"))) |> collect()
+collect(survey |> pick(where(starts(name, "zzz"))))
 ```
 
 ### Python

@@ -515,8 +515,17 @@ for _label, _thunk, _told, _paste in [
      "by=col.product == col.item", None),
     ("how='inner'", lambda: sales >> join(_makers, by=col.product == col.item, how="inner"),
      'unmatched="none"', lambda: sales >> join(_makers, by=col.product == col.item, unmatched="none")),
-    ("keys given by position", lambda: sales >> join(_makers, col.product == col.item),
-     "join(other, by=col.product == col.item)", None),
+    # `by`, `ties` and `unmatched` need their names, as they do in R.
+    ("keys given by position", lambda: sales >> join(_makers, col.product == col.item, "none"),
+     'join(other, by=col.product == col.item, unmatched="none")', None),
+    ("matching's keys by position", lambda: sales >> keep(god.matching(_makers, col.product == col.item)),
+     "matching(other, by=col.product == col.item)", None),
+    ("a group by position", lambda: _patchy >> sort(col.v) >> god.take(1, col.g),
+     "take(1, by=col.g)", lambda: _patchy >> sort(col.v) >> god.take(1, by=col.g)),
+    ("two columns and ties by position", lambda: _patchy >> sort(col.v) >> god.take_last(1, "g", col.k, True),
+     "take_last(1, by=[col.g, col.k], ties=True)",
+     lambda: _patchy >> sort(col.v) >> god.take_last(1, by=[col.g, col.k], ties=True)),
+    ("one argument too many", lambda: _patchy >> god.take(1, col.g, True, 5), "was handed more than it takes", None),
     ("melt's four words", lambda: _patchy >> pick(col.g, col.v, col.w) >> lengthen(
         id_vars="g", value_vars=["v", "w"], var_name="m", value_name="x"),
      "lengthen(all_but(col.g))", lambda: _patchy >> pick(col.g, col.v, col.w) >> lengthen(
@@ -3149,6 +3158,27 @@ else:
     failed += 1
     print("  FAIL  a function is in no seat of the grid\n" + (_grid.stdout + _grid.stderr).rstrip()[-2000:])
 
+# **Every word, in every seat, is one text in R and in Python** (2026-12-22),
+# apart from the column and what the two languages force. The book's tabs are
+# held to that further down, and they are one use of a word each.
+_parity = Path(__file__).resolve().parents[3] / "parity"
+_same_words = subprocess.run([sys.executable, str(_parity / "same.py")], capture_output=True, text=True)
+check("every word of the grammar is spelled alike in R and in Python",
+      (_same_words.stdout + _same_words.stderr).strip()[-2000:] if _same_words.returncode else 0, 0)
+_same_probe = subprocess.run(
+    [sys.executable, "-c", f"""
+import sys; sys.path.insert(0, {str(_parity)!r})
+import same, spelled
+spelled.shutil.rmtree(spelled.SCRATCH, ignore_errors=True)
+for r, python in [("sales |> keep(!is_missing(`a b`))", 'sales >> keep(~is_missing(col["a b"]))'),
+                  ("sales |> keep(is.na(cost))", "sales >> keep(is_missing(col.cost))"),
+                  ("sales |> take(2, by = region)", "sales >> take(2, col.region)"),
+                  ("! R cannot", "sales >> take(2)")]:
+    print(len(same.compared([("a sentence", r, python)], {{}})[0]), end=" ")
+"""], capture_output=True, text=True)
+check("and that comparison fails on a word, an argument and a language that cannot",
+      _same_probe.stdout.split() or _same_probe.stderr[-800:], ["0", "1", "1", "1"])
+
 # The corpus on both engines, for the same reason and with one difference: this
 # one needs pyspark and a JVM, so where they are missing it says so rather than
 # failing. **A skip is not a pass**, and it prints as neither, because the whole
@@ -3285,8 +3315,11 @@ def _tabs_page(r, python):
 
 
 check("and that guard passes what the two languages force",
-      _tabs_page('top <- sales |>\n  keep(!(`unit cost` > 1 & ok == TRUE)) |>  # note\n  sort(a, desc = c(a, b)) |> collect()',
+      _tabs_page('top <- collect(sales |>\n  keep(!(`unit cost` > 1 & ok == TRUE)) |>  # note\n  sort(a, desc = c(a, b)))',
                  'top = collect(sales\n  >> keep(~((col["unit cost"] > 1) & (col.ok == True)))\n  >> sort(col.a, desc = [col.a, col.b]))'), 0)
+check("and fails a call around the sentence that only one of them writes",
+      [_tabs_page('sales |> take(2) |> collect()', 'collect(sales >> take(2))'),
+       _tabs_page('cat(format(sales |> take(2)))', 'print((sales >> take(2)).written())')], [1, 1])
 check("and fails a word spelled two ways, a missing step and another order",
       [_tabs_page('sales |> keep(is.na(cost))', 'sales >> keep(is_missing(col.cost))'),
        _tabs_page('sales |> keep(a > 1) |> take(2)', 'sales >> keep(col.a > 1)'),

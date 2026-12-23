@@ -105,7 +105,7 @@ names `matching`:
 
 ```{r}
 #| error: true
-sales |> keep(is_in(product, stocked)) |> collect()
+collect(sales |> keep(is_in(product, stocked)))
 ```
 
 ### Python
@@ -206,8 +206,8 @@ restocks
 ### R
 
 ```{r}
-sales |> keep(matching(restocks, by = product)) |> collect() |> nrow()
-sales |> join(restocks, by = product, unmatched = "none") |> collect() |> nrow()
+nrow(collect(sales |> keep(matching(restocks, by = product))))
+nrow(collect(sales |> join(restocks, by = product, unmatched = "none")))
 ```
 
 ### Python
@@ -273,7 +273,7 @@ it does not combine with `and` or `or`. Ask it in its own step.
 
 ```{r}
 #| error: true
-sales |> keep(matching(products, by = product) & revenue > 100) |> collect()
+collect(sales |> keep(matching(products, by = product) & revenue > 100))
 ```
 
 ### Python
@@ -330,7 +330,7 @@ alike and mean different things.
 ### R
 
 ```{r}
-sales |> keep(matching(products, by = product)) |> show_steps()
+show_steps(sales |> keep(matching(products, by = product)))
 ```
 
 ### Python

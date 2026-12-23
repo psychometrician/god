@@ -96,7 +96,7 @@ quietly stop being what it was.
 
 ```{r}
 #| error: true
-patchy |> fill_missing(revenue = "none") |> collect()
+collect(patchy |> fill_missing(revenue = "none"))
 ```
 
 ### Python
@@ -121,7 +121,7 @@ its own. The sentence has to say which:
 
 ```{r}
 #| error: true
-patchy |> add(price = NA) |> collect()
+collect(patchy |> add(price = NA))
 ```
 
 ### Python
@@ -150,7 +150,7 @@ you wrote, with the hole given a kind by a conversion such as `to_date` or
 
 ```{r}
 #| error: true
-patchy |> add(more = revenue + NA) |> collect()
+collect(patchy |> add(more = revenue + NA))
 ```
 
 ### Python

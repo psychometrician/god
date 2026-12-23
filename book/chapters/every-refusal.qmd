@@ -16,7 +16,7 @@ the language you wrote the pipeline in, so you can copy it into your code.
 
 ```{r}
 #| error: true
-sales |> keep(reveune > 100) |> collect()
+collect(sales |> keep(reveune > 100))
 ```
 
 ### Python
@@ -42,10 +42,9 @@ can still be drawn, as far as the reading got.
 ### R
 
 ```{r}
-sales |>
+show_steps(sales |>
   summarize(total = total(revenue), by = region) |>
-  keep(product == "Widget") |>
-  show_steps()
+  keep(product == "Widget"))
 ```
 
 ### Python

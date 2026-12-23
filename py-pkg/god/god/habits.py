@@ -172,6 +172,31 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
     return f"`{verb}` takes {listed}. {'. '.join(said)}"
 
 
+def _by_name(verb: str, args: tuple) -> str:
+    """`take(2, col.region)`, with the group's name left out, shown with it, as
+    R shows its own. Empty where there is no telling what was meant."""
+
+    def kind(value) -> str:
+        if isinstance(value, bool):
+            return "ties"
+        if verb == "join" and isinstance(value, str) and value in ("this", "none", "both"):
+            return "unmatched"
+        return "by"
+
+    first, *given = args
+    columns = [v for v in given if kind(v) == "by"]
+    rest = [(kind(v), v) for v in given if kind(v) != "by"]
+    if any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in given):
+        return ""
+    if len({k for k, _ in rest}) < len(rest) or (not verb.startswith("take") and "ties" in dict(rest)):
+        return ""
+    named = [f"by={_column(columns[0] if len(columns) == 1 else columns)}"] if columns else []
+    named += [f"{k}={_shown(v)}" for k, v in rest]
+    # A table has no name here, so the other one is called what the signature calls it.
+    what, first = ("a number of rows", _shown(first)) if verb.startswith("take") else ("the other table", "other")
+    return f"`{verb}` takes {what}, and anything after it by name: {verb}({', '.join([first, *named])})"
+
+
 # The functions that reduce a group to one value, whose group is the verb's.
 _REDUCES = ("total", "average", "median", "smallest", "largest", "standard_deviation",
             "first", "last", "unique_count", "row_count", "join_rows", "rank", "running_total",
@@ -239,8 +264,10 @@ def misfit(function, args: tuple, kwargs: dict) -> str | None:
             return "`add_rows` takes one table. Another is a step of its own: add_rows(first) >> add_rows(second)"
         if name == "rename" and isinstance(args[0], dict):
             return renamed(args[0])
-        if name == "join" and len(args) == 2:
-            return f"`join` takes its keys by name: join(other, by={_column(args[1])})"
+        if name in ("take", "take_last", "join", "matching"):
+            told = _by_name(name, args)
+            if told:
+                return told
         if name == "total" and all(isinstance(a, Expr) for a in args):
             return ("`total` adds one column down its rows. Across the columns of each row, the grammar writes it "
                     f"out: {' + '.join(_shown(a) for a in args)}")

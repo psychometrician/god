@@ -367,7 +367,7 @@ column made in its own step is refused whole, before anything runs:
 
 ```{r}
 #| error: true
-sales |> add(margin = revenue - cost, doubled = margin * 2) |> collect()
+collect(sales |> add(margin = revenue - cost, doubled = margin * 2))
 ```
 
 ### Python
@@ -402,7 +402,7 @@ one only in case is refused:
 
 ```{r}
 #| error: true
-sales |> add(Revenue = revenue * 2) |> collect()
+collect(sales |> add(Revenue = revenue * 2))
 ```
 
 ### Python

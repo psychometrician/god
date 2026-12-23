@@ -109,7 +109,7 @@ late
 
 ```{r}
 #| error: true
-sales |> add_rows(late) |> collect()
+collect(sales |> add_rows(late))
 ```
 
 ### Python

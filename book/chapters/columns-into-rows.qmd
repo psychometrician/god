@@ -170,7 +170,7 @@ column is refused, and the refusal names both:
 
 ```{r}
 #| error: true
-answers |> lengthen(student, q1) |> collect()
+collect(answers |> lengthen(student, q1))
 ```
 
 ### Python
@@ -195,9 +195,8 @@ one to look at before it runs.
 ### R
 
 ```{r}
-answers |>
-  lengthen(all_but(student), name = question, value = mark) |>
-  show_steps()
+show_steps(answers |>
+  lengthen(all_but(student), name = question, value = mark))
 ```
 
 ### Python

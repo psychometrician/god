@@ -209,7 +209,7 @@ cannot change anything is refused rather than run.
 
 ```{r}
 #| error: true
-sales |> add_combinations(region) |> collect()
+collect(sales |> add_combinations(region))
 ```
 
 ### Python
@@ -234,7 +234,7 @@ tables, so the grammar leaves the choice to you.
 
 ```{r}
 #| error: true
-sales |> add_combinations(region, product, by = region) |> collect()
+collect(sales |> add_combinations(region, product, by = region))
 ```
 
 ### Python

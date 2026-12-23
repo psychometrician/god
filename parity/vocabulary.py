@@ -10,7 +10,7 @@ It has already happened. `except_` was the one word spelled differently in the
 two languages, from M6 until it was noticed by a person reading the manual, and
 no test could have found it because no test compared the two.
 
-Two things are checked.
+Three things are checked.
 
 1. **Every verb the engine has is exported by both bindings.** A verb is the one
    kind of word both languages must bind: R exports its verbs and reads
@@ -18,6 +18,10 @@ Two things are checked.
 2. **Every function and marker Python exports is a word the engine has.** Python
    evaluates expressions, so its whole vocabulary is real bindings, and a name
    there that the grammar does not know is a name that cannot survive the trip.
+3. **Every verb takes the same arguments in both**: the same names, the same
+   ones without a name, and the same answer where one is left out. R took
+   `take(2, region)` and Python refused it until 2026-12-22, and a comparison of
+   sentences cannot see that, because both are written with the name.
 
 What is deliberately *not* checked is that R exports the functions. It does not,
 and must not: R captures an expression unevaluated, so `total` is read out of the
@@ -152,6 +156,49 @@ def r_argument_names() -> dict[str, list[str]]:
     return names
 
 
+def python_verb(verb: str) -> dict[str, list]:
+    """What a verb takes without a name, and what it takes by name with the
+    value each has when it is left out."""
+    import inspect
+
+    import god
+
+    takes = inspect.signature(getattr(god, verb)).parameters.values()
+    left_out = {p.name: None if p.default is p.empty else p.default for p in takes}
+    free = [p.name for p in takes if p.kind is p.POSITIONAL_OR_KEYWORD]
+    named = sorted(p.name for p in takes if p.kind is p.KEYWORD_ONLY)
+    return {"without a name": [(n, left_out[n]) for n in free], "by name": [(n, left_out[n]) for n in named]}
+
+
+def r_verbs(verbs: set[str]) -> dict[str, dict[str, list]]:
+    """The same, read from R's own list of each verb's arguments. The ones
+    before `...` go in without a name, and the ones after it need theirs."""
+    probe = (
+        'suppressMessages(pkgload::load_all("r-pkg/god", quiet = TRUE)); '
+        f'for (v in c({", ".join(chr(34) + v + chr(34) for v in sorted(verbs))})) {{ '
+        'f <- formals(getExportedValue("god", v)); '
+        'for (n in names(f)) cat(v, n, if (identical(f[[n]], quote(expr = ))) "NULL" else deparse(f[[n]]), "\\n", sep = "\\t") }'
+    )
+    out = subprocess.run(["Rscript", "-e", probe], capture_output=True, text=True,
+                         check=True, cwd=ROOT).stdout
+    values = {"NULL": None, "TRUE": True, "FALSE": False}
+    taken: dict[str, dict[str, list]] = {}
+    for line in out.splitlines():
+        if line.count("\t") < 3:
+            continue
+        verb, name, value = line.split("\t")[:3]
+        verb_takes = taken.setdefault(verb, {"without a name": [], "by name": [], "rest": False})
+        if name == "...":
+            verb_takes["rest"] = True
+        elif name != ".data":
+            place = "by name" if verb_takes["rest"] else "without a name"
+            verb_takes[place].append((name, values.get(value, value.strip('"'))))
+    for verb_takes in taken.values():
+        del verb_takes["rest"]
+        verb_takes["by name"].sort()
+    return taken
+
+
 def main() -> int:
     engine = engine_vocabulary()
     verbs = engine.get("verb", set())
@@ -226,6 +273,14 @@ def main() -> int:
                 f"`{word}` takes {said_py or 'no names'} in Python and "
                 f"{said_r or 'no names'} in R"
             )
+
+    # **Every verb takes the same arguments, with a name and without.**
+    r_takes = r_verbs(verbs & r)
+    for verb in sorted(verbs & r & py):
+        for how, said_py in python_verb(verb).items():
+            said_r = r_takes.get(verb, {}).get(how)
+            if said_py != said_r:
+                problems.append(f"`{verb}` takes {said_py} {how} in Python and {said_r} in R")
 
     if problems:
         for p in problems:

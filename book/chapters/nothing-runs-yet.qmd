@@ -85,30 +85,27 @@ except GodError as refusal:
 Python has the same guard. Ask a pipeline for a column, its length or its
 rows, and it refuses in the same way and names `collect`.
 
-You can also see what the verbs wrote, which is the text form, and it is the same
-sentence in both languages.
+You can also look at the sentence without running it. `show_as` writes a
+pipeline in the language you name, and `"god"` asks for the text form:
 
 ::: {.panel-tabset}
 
 ### R
 
 ```{r}
-cat(format(sales |> keep(region == "West") |> take(10)))
+show_as(sales |> keep(region == "West") |> take(10), "god")
 ```
 
 ### Python
 
 ```{python}
-print((sales >> keep(col.region == "West") >> take(10)).written())
+show_as(sales >> keep(col.region == "West") >> take(10), "god")
 ```
 
 :::
 
-The two calls answer with the same bytes, and only their names differ.
-`format` is the word R already owns for turning a thing into text. Python's
-`format` means something else, so its method says what it gives.
-What comes back is the text form: the sentence with no pipe glyph and
-neither language's column spelling left, which is what
+Both languages print the same text. It has no pipe sign in it, and no column is
+written the way R or Python writes one. This is the sentence that
 [the next chapter](what-it-wrote.qmd) stores, sends and runs.
 
 Printing is also how a notebook shows a pipeline. In Jupyter, and on every

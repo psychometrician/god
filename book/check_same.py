@@ -23,10 +23,13 @@ is left has to be the same text:
     a name with a space `unit cost` = ...        **{"unit cost": ...}
     keeping an answer   <-                       =
 
-A few of the package's own calls stand around a sentence rather than in it, and
-each language reaches them its own way: `|> collect()` and `collect(...)`,
-`format(p)` and `p.written()`. Those are set aside too, and so is a statement
-with no pipeline in it, which is the language's own code.
+The calls that stand around a sentence are compared with it, `collect(...)` and
+`show_as(..., "god")` among them. They were set aside at first, because R piped
+into them and wrote `format(p)` where Python wrote `p.written()`.
+
+What each language uses to print or count is its own: `cat` and `print`, `nrow`
+and `len`. So is the drawing kept as text, `format(steps, "text")` and
+`steps.text`. Those are set aside, and so is a statement with no pipeline in it.
 
 **Add to this list only what a language makes necessary.** A word that is
 spelled two ways is a defect in a binding, and this is where it shows.
@@ -42,7 +45,7 @@ from pathlib import Path
 BOOK = Path(__file__).resolve().parent
 
 TOKEN = re.compile(
-    r"""\n|[^\S\n]+|\#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]+`"""
+    r"""\n|[^\S\n]+|\#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])+`"""
     r"""|\|>|>>|\*\*|==|!=|<=|>=|%%|%/%|//|<-|[^\W\d][\w.]*|\.?\d[\w.]*|.""",
     re.S,
 )
@@ -73,7 +76,7 @@ def statements(code):
 def bare(token):
     """A quoted name without its backticks, and text in double quotes."""
     if token[0] == "`":
-        return token[1:-1]
+        return token[1:-1].replace("\\`", "`")
     return f'"{token[1:-1]}"' if token[0] in "\"'" else token
 
 
@@ -110,10 +113,10 @@ def from_r(tokens):
 
 def from_python(tokens):
     text = " ".join(tokens)
-    text = re.sub(r'\bcol \[ "([^"]*)" \]', r"`\1`", text)
+    text = re.sub(r'\bcol \[ "([^"]*)" \]', lambda m: "`" + m[1].replace("`", "\\`") + "`", text)
     text = re.sub(r"\bcol\.(?=\w)", "", text)
     # `**{"unit cost": ...}` names an argument R writes in backticks.
-    text = re.sub(r'\*\* \{ "([^"]*)" : (.*?) \}', r"`\1` = \2", text)
+    text = re.sub(r"\*\* \{ (.*?) \}", lambda m: re.sub(r'"([^"]*)" :', r"`\1` =", m[1]), text)
     # numpy's functions are the ones R has without a package.
     text = re.sub(r"\bnp\.", "", text)
     out = [bare(t) for t in TOKEN.findall(text) if not t.isspace()]
@@ -121,19 +124,14 @@ def from_python(tokens):
 
 
 def sentence(text):
-    """The sentence, without the call that asks for its answer or its text."""
-    # An answer kept in a name is `top = ...` in both, and a pipe hands its
-    # table to the call after it where Python writes the call around it.
+    """The sentence, without the language's own call that prints or counts."""
+    # An answer kept in a name is `top = ...` in both.
     name, rest = re.match(r"^(\w+=(?!=))?(.*)$", text, re.S).groups(default="")
     while True:
         before = rest
-        rest = re.sub(r"^(?:collect|print|cat|format|len|nrow)\((.*)\)$", r"\1", rest)
-        rest = re.sub(r">>(?:collect|nrow)\(\)$", "", rest)
-        rest = re.sub(r"\.written(?:\(\))?$", "", rest)
-        rest = re.sub(r"^(.*)>>(show_as|show_steps)\((.*)\)$",
-                      lambda m: f"{m[2]}({m[1]}{',' + m[3] if m[3] else ''})", rest)
-        # `format(steps, "text")` is Python's `steps.text`.
-        rest = re.sub(r'^(show_steps\(.*\))(?:,"text"|\.text)$', r"\1", rest)
+        rest = re.sub(r"^(?:print|cat|len|nrow)\((.*)\)$", r"\1", rest)
+        rest = re.sub(r'^format\((show_steps\(.*\)),"text"\)$', r"\1", rest)
+        rest = re.sub(r"^(show_steps\(.*\))\.text$", r"\1", rest)
         if rest == before:
             return name + rest
 

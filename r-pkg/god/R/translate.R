@@ -1568,7 +1568,8 @@ god_matching <- function(args) {
     god_stop(sprintf("%s, and this is %s", shape, god_handed(positional[[1L]])), call. = FALSE)
   }
   if (length(positional) != 1L) {
-    god_stop(shape, call. = FALSE)
+    told <- if (length(positional)) god_by_name("matching", positional[-1L], positional[[1L]]) else ""
+    god_stop(if (nzchar(told)) told else shape, call. = FALSE)
   }
 
   extra <- setdiff(named[named != ""], "by")

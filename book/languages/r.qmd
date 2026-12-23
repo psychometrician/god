@@ -43,6 +43,10 @@ sales |>
   sort(takings, desc = TRUE)
 ```
 
+The pipe hands what is on its left to the call on its right. So
+`sales |> take(2) |> collect()` and `collect(sales |> take(2))` are the same
+call in R. This book writes the second, because Python writes it too.
+
 magrittr's `%>%`, which dplyr also provides, works too. The chunk below takes
 only the pipe from magrittr, for a reason [the section on
 names](#names-god-shares-with-other-packages) gives:
@@ -51,12 +55,12 @@ names](#names-god-shares-with-other-packages) gives:
 `%>%` <- magrittr::`%>%`
 piped <- sales %>% keep(region == "West") %>% take(2)
 piped
-cat(format(piped))
+show_as(piped, "god")
 ```
 
-The rows are the ones `|>` gives. `format` shows the **text form**, the
-grammar's own spelling of the sentence, with `then` between steps and every
-column in square brackets. magrittr hands the first verb a placeholder, `.`,
+The rows are the ones `|>` gives. `show_as` with `"god"` shows the **text
+form**, the grammar's own spelling of the sentence, with `then` between steps
+and every column in square brackets. magrittr hands the first verb a placeholder, `.`,
 where `|>` hands it the name you wrote. god reads the name from the left of
 the pipe instead, so with either pipe the sentence names your table. When a
 step that is not god's comes first, such as `subset`, the rows are no longer
@@ -75,7 +79,7 @@ a number in the session, and the sentence that runs holds the number:
 ```{r}
 limit <- 150
 kept <- sales |> keep(revenue > limit)
-cat(format(kept))
+show_as(kept, "god")
 ```
 
 A piece of a list or of a vector is read the same way, so a set of limits can
@@ -108,7 +112,7 @@ sentence is refused, and the message says to keep its answer in a name first:
 
 ```{r}
 #| error: true
-sales |> keep(date > Sys.Date()) |> collect()
+collect(sales |> keep(date > Sys.Date()))
 ```
 
 rlang's `!!`, which dplyr uses to bring a value in, is refused too, because the
@@ -144,7 +148,7 @@ ends with a space needs them too. In R you write such a name in backticks as
 usual, and god adds the quotes the text form needs:
 
 ```{r}
-cat(format(orders |> add(`total, with tax` = total * 1.2)))
+show_as(orders |> add(`total, with tax` = total * 1.2), "god")
 ```
 
 A double quote is the one character a quoted name cannot hold. If a column's
@@ -157,21 +161,21 @@ R's values keep their R spelling, and the verbs write each one in the
 grammar's word. `TRUE` and `FALSE` become `yes` and `no`, and `NA` becomes
 `missing`. Text goes in quotes, single or double, and the sentence always
 writes double. The values `is_in` looks for become a set, which the sentence
-writes in braces. `format` shows the sentence without running it:
+writes in braces. `show_as` shows the sentence without running it:
 
 ```{r}
 reviewed <- sales |>
   keep(is_in(region, 'West', 'East') & !is_missing(cost)) |>
   add(large = revenue > 150, checked = FALSE,
       size = when(revenue > 150, "large", otherwise = NA))
-cat(format(reviewed))
+show_as(reviewed, "god")
 ```
 
 A set can also be a name, when your session holds a vector by it:
 
 ```{r}
 wanted <- c("West", "East")
-cat(format(sales |> keep(is_in(region, wanted))))
+show_as(sales |> keep(is_in(region, wanted)), "god")
 ```
 
 A column of another table is not a set of values. `is_in(region, other$region)`
@@ -183,7 +187,7 @@ the rows that have a partner in another table.
 The grammar has one spelling for each idea, and some of R's operators are not
 that spelling. You still write R, and the verbs translate as they build the
 sentence. Each row below was handed to a verb when this page was built, and
-the right column is what `format` wrote for it:
+the right column is what god wrote for it:
 
 ```{r}
 #| echo: false
@@ -246,11 +250,11 @@ is the one R users most often write:
 
 ```{r}
 #| error: true
-sales |> add(size = ifelse(revenue > 150, "large", "small")) |> collect()
+collect(sales |> add(size = ifelse(revenue > 150, "large", "small")))
 ```
 
 The table below was made the same way as the one above. Each call was run on
-`sales` when this page was built. A call that was read shows the word `format`
+`sales` when this page was built. A call that was read shows the word god
 wrote. A call that was refused shows the word the refusal named.
 
 ```{r}
@@ -306,7 +310,7 @@ explains why.
 
 ```{r}
 #| error: true
-sales |> keep(grepl("^W", product)) |> collect()
+collect(sales |> keep(grepl("^W", product)))
 ```
 
 `round` is refused rather than read for a reason of its own. R's `round` rounds
@@ -468,8 +472,8 @@ a call to `subset`, the sentence writes `table`:
 
 ```{r}
 my.data <- sales
-cat(format(my.data |> take(3)))
-cat(format(subset(sales, quantity > 2) |> take(3)))
+show_as(my.data |> take(3), "god")
+show_as(subset(sales, quantity > 2) |> take(3), "god")
 ```
 
 A table in a database is reached through a DBI connection, with `use_engine`.
@@ -524,30 +528,30 @@ shows what the engine refuses and why.
 
 ## Seeing the sentence god wrote
 
-Every section above used `format`. It is R's usual function for turning a
-thing into text, so god uses it for a pipeline's text form. It returns one
-string, which `cat` prints with its line breaks. It shows what the verbs wrote
-without checking it, so it works on a sentence the engine would refuse. That
-makes it a quick way to see what a verb made of R's spelling. The string is
-the text form, and `run` runs it:
-
-```{r}
-sentence <- format(sales |> keep(region == "West") |> take(2))
-sentence
-run(sentence)
-```
-
-`show_as` writes the pipeline in another language instead, such as `"sql"` or
+Every section above used `show_as` with `"god"`, which gives the text form. The
+same function writes a pipeline as code for another tool, such as `"sql"` or
 `"dplyr"`:
 
 ```{r}
-sales |> keep(region == "West") |> take(2) |> show_as("dplyr")
+answer <- sales |> keep(region == "West") |> take(2)
+show_as(answer, "dplyr")
+```
+
+The text form is a sentence, and `run` runs it:
+
+```{r}
+sentence <- show_as(answer, "god")
+run(sentence)
 ```
 
 In R, `show_as` prints the code and returns it invisibly, as R's own print
-methods do. So `query <- show_as(p, "sql")` prints the query and also keeps it.
-The [What it wrote](../chapters/what-it-wrote.qmd) chapter shows every language
-it writes, and why Python returns the text instead.
+methods do. So the first line above prints the sentence and also keeps it. The
+[What it wrote](../chapters/what-it-wrote.qmd) chapter shows every language god
+writes, and why Python returns the text instead.
+
+`show_as` checks the sentence first, so it stops at one the engine refuses. R's
+own `format` does not check. `cat(format(answer))` shows what the verbs wrote
+even then, which helps when you want to see what a verb made of your R.
 
 ## Installing god and checking the version
 

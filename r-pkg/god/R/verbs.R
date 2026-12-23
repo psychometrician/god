@@ -485,8 +485,8 @@ sort <- function(.data, ..., desc = FALSE, missing = "last") {
 #' @param by Columns to group by, for the first n rows of each group. It needs a
 #'   `sort` before it, because "the first rows" means nothing until something
 #'   says first by what.
-#' @param ... Nothing. An argument of another package's, or a second one of
-#'   these, is refused here in god's words.
+#' @param ... Nothing. `by` and `ties` are given by name, and an argument of another
+#'   package's is refused here in god's words.
 #' @return A pipeline.
 #' @examples
 #' sales <- data.frame(
@@ -498,8 +498,8 @@ sort <- function(.data, ..., desc = FALSE, missing = "last") {
 #' #> 1   West     100
 #' #> 2   East     120
 #' @export
-take <- function(.data, n, by, ties = FALSE, ...) {
-  god_nothing_else(as.list(substitute(list(...)))[-1L], "take")
+take <- function(.data, n, ..., by, ties = FALSE) {
+  god_nothing_else(as.list(substitute(list(...)))[-1L], "take", substitute(n))
   pipeline <- god_head(.data, substitute(.data), "take")
   count <- n
   if (!is.numeric(count) || length(count) != 1L || is.na(count) || count != trunc(count)) {
@@ -535,8 +535,8 @@ take <- function(.data, n, by, ties = FALSE, ...) {
 #' @param ties Keep every row level with the last one taken, rather than
 #'   exactly `n` rows. Needs a `sort` before it.
 #' @param by Columns to group by, for the last n rows of each group.
-#' @param ... Nothing. An argument of another package's, or a second one of
-#'   these, is refused here in god's words.
+#' @param ... Nothing. `by` and `ties` are given by name, and an argument of another
+#'   package's is refused here in god's words.
 #' @return A pipeline.
 #' @examples
 #' sales <- data.frame(
@@ -545,8 +545,8 @@ take <- function(.data, n, by, ties = FALSE, ...) {
 #' )
 #' sales |> sort(revenue) |> take_last(2)
 #' @export
-take_last <- function(.data, n, by, ties = FALSE, ...) {
-  god_nothing_else(as.list(substitute(list(...)))[-1L], "take_last")
+take_last <- function(.data, n, ..., by, ties = FALSE) {
+  god_nothing_else(as.list(substitute(list(...)))[-1L], "take_last", substitute(n))
   pipeline <- god_head(.data, substitute(.data), "take_last")
   count <- n
   if (!is.numeric(count) || length(count) != 1L || is.na(count) || count != trunc(count)) {
@@ -584,8 +584,8 @@ take_last <- function(.data, n, by, ties = FALSE, ...) {
 #'   and is the default, `"none"` keeps neither, `"both"` keeps both. There is
 #'   no `"other"`, because that is this join with the tables the other way
 #'   round.
-#' @param ... Nothing. An argument of another package's, or a second one of
-#'   these, is refused here in god's words.
+#' @param ... Nothing. `by` and `unmatched` are given by name, and an argument of another
+#'   package's is refused here in god's words.
 #' @return A pipeline.
 #' @examples
 #' sales <- data.frame(
@@ -608,8 +608,8 @@ take_last <- function(.data, n, by, ties = FALSE, ...) {
 #' #> 3    Widget     100   Acme
 #' #> 4    Widget     150   Acme
 #' @export
-join <- function(.data, other, by, unmatched = "this", ...) {
-  god_nothing_else(as.list(substitute(list(...)))[-1L], "join")
+join <- function(.data, other, ..., by, unmatched = "this") {
+  god_nothing_else(as.list(substitute(list(...)))[-1L], "join", substitute(other))
   pipeline <- god_head(.data, substitute(.data), "join")
 
   name <- substitute(other)
@@ -1166,6 +1166,8 @@ god_nothing_else <- function(given, verb, condition = NULL) {
     wrong <- named[nzchar(named)][[1L]]
     takes <- setdiff(names(formals(get(verb, envir = topenv()))), c(".data", "..."))
     near <- takes[utils::adist(wrong, takes, ignore.case = TRUE)[1L, ] <= 2L]
+    # The start of a name is nearer than a letter swapped: `b` is `by`, not `n`.
+    near <- near[order(!startsWith(near, wrong))]
     # **One `=` where `==` was meant** (2026-12-22), the slip most often made
     # with a condition: `keep(region = "West")` was told that `keep` takes no
     # argument called `region`, and nothing of the second `=`.
@@ -1218,9 +1220,43 @@ god_nothing_else <- function(given, verb, condition = NULL) {
     god_stop(sprintf("`add_rows` takes one table. Another is a step of its own: add_rows(...) |> add_rows(%s)",
                      shown(given[[1L]])), call. = FALSE)
   }
+  if (verb %in% c("take", "take_last", "join")) {
+    told <- god_by_name(verb, given, condition)
+    if (nzchar(told)) god_stop(told, call. = FALSE)
+  }
   takes <- setdiff(names(formals(get(verb, envir = topenv()))), c(".data", "..."))
   god_stop(sprintf("`%s` was handed more than it takes, and `%s` is left over. It takes %s",
                    verb, shown(given[[1L]]), paste0("`", takes, "`", collapse = ", ")), call. = FALSE)
+}
+
+# `take(2, region)`, with the group's name left out, shown with it.
+#
+# **`by`, `ties` and `unmatched` are given by name, in R as in Python**
+# (2026-12-22). R took them by position too, so `take(2, region)` answered here
+# and was refused there: a sentence learned in one language that is not one in
+# the other. `first` is what the verb takes unnamed, as the caller wrote it.
+god_by_name <- function(verb, given, first) {
+  kind <- function(x) {
+    if (is.logical(x)) return("ties")
+    if (identical(verb, "join") && is.character(x) && x %in% c("this", "none", "both")) return("unmatched")
+    "by"
+  }
+  if (any(vapply(given, is.numeric, logical(1)))) return("")
+  asked <- vapply(given, kind, "")
+  if (sum(asked != "by") > length(unique(asked[asked != "by"]))) return("")
+  if (!startsWith(verb, "take") && "ties" %in% asked) return("")
+  shown <- function(x) {
+    if (is.character(x)) god_r_name(x) else paste(deparse(x), collapse = " ")
+  }
+  columns <- vapply(given[asked == "by"], shown, "")
+  if (length(columns) > 1L) columns <- sprintf("c(%s)", paste(columns, collapse = ", "))
+  rest <- vapply(given[asked != "by"], function(x) deparse(x), "")
+  sprintf(
+    "`%s` takes %s, and anything after it by name: %s(%s, %s)", verb,
+    if (startsWith(verb, "take")) "a number of rows" else "the other table", verb,
+    paste(deparse(first), collapse = " "),
+    paste(c(sprintf("by = %s", columns), sprintf("%s = %s", asked[asked != "by"], rest)), collapse = ", ")
+  )
 }
 
 # The refusal of another package's arguments, every one of them told at once:

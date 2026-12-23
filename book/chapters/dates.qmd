@@ -178,7 +178,7 @@ of May. god does not guess, and the refusal asks you:
 
 ```{r}
 #| error: true
-bookings |> add(day = to_date(booked)) |> collect()
+collect(bookings |> add(day = to_date(booked)))
 ```
 
 ### Python
@@ -241,7 +241,7 @@ read with the wrong order stops at the first date that cannot exist in it:
 
 ```{r}
 #| error: true
-bookings |> add(day = to_date(booked, "day first")) |> collect()
+collect(bookings |> add(day = to_date(booked, "day first")))
 ```
 
 ### Python
@@ -312,11 +312,10 @@ names the word for what was meant, with the columns you wrote:
 
 ```{r}
 #| error: true
-diary |>
+collect(diary |>
   add(d = to_date(on_)) |>
   add(e = days_after(d, 30)) |>
-  add(gap = e - d) |>
-  collect()
+  add(gap = e - d))
 ```
 
 ### Python
@@ -383,10 +382,9 @@ writes the comparison for you:
 
 ```{r}
 #| error: true
-sales |>
+collect(sales |>
   add(date = to_date(date)) |>
-  keep(date > "2026-08-01") |>
-  collect()
+  keep(date > "2026-08-01"))
 ```
 
 ### Python
@@ -418,7 +416,7 @@ zeros that quietly assumed midnight:
 
 ```{r}
 #| error: true
-stamps |> add(h = hour(to_date(at))) |> collect()
+collect(stamps |> add(h = hour(to_date(at))))
 ```
 
 ### Python
@@ -458,7 +456,7 @@ Skip the conversion and the refusal points straight at it:
 
 ```{r}
 #| error: true
-diary |> add(y = year(on_)) |> collect()
+collect(diary |> add(y = year(on_)))
 ```
 
 ### Python

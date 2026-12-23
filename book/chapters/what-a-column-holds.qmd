@@ -286,7 +286,7 @@ than guessed at:
 
 ```{r}
 #| error: true
-sales |> keep(kind == "number") |> collect()
+collect(sales |> keep(kind == "number"))
 ```
 
 ### Python

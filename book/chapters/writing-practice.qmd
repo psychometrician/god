@@ -188,10 +188,9 @@ A column removed by one step cannot be read by any step after it:
 
 ```{r}
 #| error: true
-sales |>
+collect(sales |>
   summarize(t = total(revenue), by = region) |>
-  keep(cost > 100) |>
-  collect()
+  keep(cost > 100))
 ```
 
 ### Python
@@ -219,7 +218,7 @@ A grouped `take` still needs its order, in any pipeline, however long:
 
 ```{r}
 #| error: true
-sales |> keep(region != "East") |> take(2, by = product) |> collect()
+collect(sales |> keep(region != "East") |> take(2, by = product))
 ```
 
 ### Python
@@ -244,7 +243,7 @@ nearest real name:
 
 ```{r}
 #| error: true
-survey |> keep(regoin == "West") |> collect()
+collect(survey |> keep(regoin == "West"))
 ```
 
 ### Python

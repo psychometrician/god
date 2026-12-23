@@ -122,15 +122,14 @@ question arriving next month is included without this line changing.
 Here is the whole thing as SQL, which is what actually ran.
 
 ```{r}
-returns |>
+show_as(returns |>
   keep(matching(places, by = code)) |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
   summarize(where(starts(name, "q"), average(value)), by = area) |>
   add(place = rank(q1, desc = TRUE)) |>
-  sort(place) |>
-  show_as("sql")
+  sort(place), "sql")
 ```
 
 A misspelling anywhere in those seven steps would have stopped the whole
@@ -143,15 +142,14 @@ Here is the grouping mistyped:
 
 ```{r}
 #| error: true
-returns |>
+collect(returns |>
   keep(matching(places, by = code)) |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
   summarize(where(starts(name, "q"), average(value)), by = aera) |>
   add(place = rank(q1, desc = TRUE)) |>
-  sort(place) |>
-  collect()
+  sort(place))
 ```
 
 ### Python

@@ -282,7 +282,7 @@ already holds numbers.
 
 ```{r}
 #| error: true
-messy |> add(n = digits_of(n)) |> collect()
+collect(messy |> add(n = digits_of(n)))
 ```
 
 ### Python

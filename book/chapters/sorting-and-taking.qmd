@@ -139,6 +139,10 @@ written `2026-10-02` style, and text in that shape sorts correctly as text,
 which is why no date machinery was needed. The [Dates](dates.qmd) chapter
 introduces the real date words, for when text alone is not enough.
 
+Always write `by =` in front of the column. `take(1, region)` in R and
+`take(1, col.region)` in Python are refused, and the message shows the call with
+`by` in it. A reader can then see which argument is the group.
+
 ## `take_last`: the rows at the end
 
 `take` gives the rows a pipeline reaches first. `take_last` gives the rows at
@@ -318,7 +322,7 @@ sentence is refused rather than guessed.
 
 ```{r}
 #| error: true
-scores |> take(2, ties = TRUE) |> collect()
+collect(scores |> take(2, ties = TRUE))
 ```
 
 ### Python
@@ -361,7 +365,7 @@ what. `take ... by` without a sort in front is refused, not guessed at:
 
 ```{r}
 #| error: true
-sales |> take(1, by = region) |> collect()
+collect(sales |> take(1, by = region))
 ```
 
 ### Python
@@ -391,7 +395,7 @@ because a table has no end until something gives it an order.
 
 ```{r}
 #| error: true
-sales |> take_last(3) |> collect()
+collect(sales |> take_last(3))
 ```
 
 ### Python

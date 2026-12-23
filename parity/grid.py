@@ -206,7 +206,11 @@ CELL = "drop_missing [product] then widen name [product], value {} by [region]"
 
 def held(e: str) -> str:
     """An expression in parentheses where something is about to stand beside it."""
-    loose = re.search(r" (and|or|is|in|starts|ends|contains|[-+*/<>]=?) ", re.sub(r"\(.*\)", "", e))
+    # Each call is taken out from the inside, so what stands between two is still seen.
+    bare, before = e, None
+    while bare != before:
+        bare, before = re.sub(r"\([^()]*\)", "", bare), bare
+    loose = re.search(r" (and|or|is|in|starts|ends|contains|[-+*/<>]=?) ", bare)
     return f"({e})" if loose or e.startswith("not ") else e
 
 
@@ -326,7 +330,7 @@ def sentences() -> list[tuple[str, str]]:
             if by:
                 ask(
                     f"a count stepped{by}",
-                    f"summarize [n] as {g}{by} then sort {by[4:]} then add [m] as [n] - previous([n]), "
+                    f"summarize [n] as {g}{by} then sort {by[4:].replace(", ", "], [")} then add [m] as [n] - previous([n]), "
                     "[p] as [n] - 100, [q] as [n] * 1000000, [r] as previous([n]) - [n]",
                 )
     return [(seat, body) for body, seat in out.items()]

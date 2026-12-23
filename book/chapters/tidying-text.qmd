@@ -150,7 +150,7 @@ decision you make rather than one the grammar makes for you.
 
 ```{r}
 #| error: true
-messy |> add(both = join_text(raw, n))
+collect(messy |> add(both = join_text(raw, n)))
 ```
 
 ### Python
@@ -444,7 +444,7 @@ one in a printout. Ask anyway and the refusal names the conversion, which is
 
 ```{r}
 #| error: true
-messy |> add(t = trim(n)) |> collect()
+collect(messy |> add(t = trim(n)))
 ```
 
 ### Python

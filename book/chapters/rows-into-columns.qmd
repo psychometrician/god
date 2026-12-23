@@ -114,7 +114,7 @@ twice
 
 ```{r}
 #| error: true
-twice |> widen(name = question, value = mark, by = student) |> collect()
+collect(twice |> widen(name = question, value = mark, by = student))
 ```
 
 ### Python
@@ -212,7 +212,7 @@ the sentence, so what the drawing can say about it has a limit.
 ### R
 
 ```{r}
-marks |> widen(name = question, value = mark, by = student) |> show_steps()
+show_steps(marks |> widen(name = question, value = mark, by = student))
 ```
 
 ### Python
@@ -279,10 +279,9 @@ step, and refused when another step follows it:
 
 ```{r}
 #| error: true
-marks |>
+collect(marks |>
   widen(name = question, value = mark, by = student) |>
-  take(1) |>
-  collect()
+  take(1))
 ```
 
 ### Python
@@ -393,11 +392,10 @@ Sprocket, so after the join the Sprocket sales have no maker to go under:
 
 ```{r}
 #| error: true
-sales |>
+collect(sales |>
   join(products, by = product) |>
   widen(name = maker, value = total(revenue), by = region,
-        giving = c(Acme, Globex, Initech)) |>
-  collect()
+        giving = c(Acme, Globex, Initech)))
 ```
 
 ### Python

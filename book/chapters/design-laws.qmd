@@ -16,7 +16,8 @@ and these will not.
 god exists so that you can use one grammar of data in R and in Python. The only
 difference between the two is how a column is written, `revenue` in R and
 `col.revenue` in Python, apart from what each language forces, such as `|>` and
-`>>`. The words are the same, and so is their order. The temptation is to follow
+`>>`. The words are the same, and so is their order. An argument that needs its
+name in one language needs it in the other. The temptation is to follow
 each language's habits: a function from base R in one, a method on the column in
 the other. Each choice would feel natural to one group of readers. The cost is a
 second grammar, because a sentence learned in one language would have to be

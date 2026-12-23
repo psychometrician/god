@@ -188,7 +188,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> keep(revenue > 150) |> collect()
+answer <- collect(sales |> keep(revenue > 150))
 ```
 
 ### god: Python
@@ -253,9 +253,8 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
-  summarize(earned = total(revenue), orders = row_count(), by = product) |>
-  collect()
+answer <- collect(sales |>
+  summarize(earned = total(revenue), orders = row_count(), by = product))
 ```
 
 ### god: Python
@@ -328,7 +327,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- marks |> widen(name = question, value = mark, by = student) |> collect()
+answer <- collect(marks |> widen(name = question, value = mark, by = student))
 ```
 
 ### god: Python
@@ -403,7 +402,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> keep(region == "West") |> collect()
+answer <- collect(sales |> keep(region == "West"))
 ```
 
 ### god: Python
@@ -467,7 +466,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> pick(product, revenue) |> collect()
+answer <- collect(sales |> pick(product, revenue))
 ```
 
 ### god: Python
@@ -531,7 +530,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> pick(all_but(cost)) |> collect()
+answer <- collect(sales |> pick(all_but(cost)))
 ```
 
 ### god: Python
@@ -596,7 +595,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> add(margin = revenue - cost) |> pick(product, margin) |> collect()
+answer <- collect(sales |> add(margin = revenue - cost) |> pick(product, margin))
 ```
 
 ### god: Python
@@ -663,7 +662,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> summarize(typical = average(revenue), by = region) |> collect()
+answer <- collect(sales |> summarize(typical = average(revenue), by = region))
 ```
 
 ### god: Python
@@ -735,11 +734,10 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   sort(revenue, product, desc = revenue) |>
   take(5) |>
-  pick(product, revenue) |>
-  collect()
+  pick(product, revenue))
 ```
 
 ### god: Python
@@ -820,7 +818,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> sort(revenue, desc = TRUE) |> take_last(3) |> pick(product, revenue) |> collect()
+answer <- collect(sales |> sort(revenue, desc = TRUE) |> take_last(3) |> pick(product, revenue))
 ```
 
 ### god: Python
@@ -893,10 +891,9 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   join(products, by = product) |>
-  pick(product, maker, revenue) |>
-  collect()
+  pick(product, maker, revenue))
 ```
 
 ### god: Python
@@ -970,10 +967,9 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   keep(matching(products, by = product)) |>
-  pick(product, revenue) |>
-  collect()
+  pick(product, revenue))
 ```
 
 ### god: Python
@@ -1042,10 +1038,9 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   pick(product, revenue, cost) |>
-  lengthen(revenue, cost, name = measure, value = amount) |>
-  collect()
+  lengthen(revenue, cost, name = measure, value = amount))
 ```
 
 ### god: Python
@@ -1119,10 +1114,9 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   add(size = when(revenue >= 200, "big", revenue >= 100, "medium", otherwise = "small")) |>
-  pick(product, revenue, size) |>
-  collect()
+  pick(product, revenue, size))
 ```
 
 ### god: Python
@@ -1203,10 +1197,9 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   add(place = rank(revenue, desc = TRUE)) |>
-  pick(product, revenue, place) |>
-  collect()
+  pick(product, revenue, place))
 ```
 
 ### god: Python
@@ -1281,11 +1274,10 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   sort(revenue) |>
   add(so_far = running_total(revenue)) |>
-  pick(revenue, so_far) |>
-  collect()
+  pick(revenue, so_far))
 ```
 
 ### god: Python
@@ -1361,7 +1353,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- messy |> add(name = trim(raw)) |> pick(name, n) |> collect()
+answer <- collect(messy |> add(name = trim(raw)) |> pick(name, n))
 ```
 
 ### god: Python
@@ -1428,7 +1420,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> add(loud = upper(region)) |> pick(region, loud) |> collect()
+answer <- collect(sales |> add(loud = upper(region)) |> pick(region, loud))
 ```
 
 ### god: Python
@@ -1496,7 +1488,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> add(head = split_text(product, "d", 1)) |> pick(product, head) |> collect()
+answer <- collect(sales |> add(head = split_text(product, "d", 1)) |> pick(product, head))
 ```
 
 ### god: Python
@@ -1569,10 +1561,9 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   add(label = join_text(region, " ", product)) |>
-  pick(label, revenue) |>
-  collect()
+  pick(label, revenue))
 ```
 
 ### god: Python
@@ -1645,11 +1636,10 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   add(d = to_date(date)) |>
   add(y = year(d), m = month(d)) |>
-  pick(date, y, m) |>
-  collect()
+  pick(date, y, m))
 ```
 
 ### god: Python
@@ -1730,11 +1720,10 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   join(products, by = product) |>
   fill_missing(maker = "unlisted") |>
-  pick(product, maker) |>
-  collect()
+  pick(product, maker))
 ```
 
 ### god: Python
@@ -1812,11 +1801,10 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   join(products, by = product) |>
   drop_missing(maker) |>
-  pick(product, maker, revenue) |>
-  collect()
+  pick(product, maker, revenue))
 ```
 
 ### god: Python
@@ -1894,7 +1882,7 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |> pick(region) |> drop_duplicates() |> collect()
+answer <- collect(sales |> pick(region) |> drop_duplicates())
 ```
 
 ### god: Python
@@ -1961,11 +1949,10 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- sales |>
+answer <- collect(sales |>
   summarize(earned = total(revenue), by = c(region, product)) |>
   add_combinations(region, product) |>
-  fill_missing(earned = 0) |>
-  collect()
+  fill_missing(earned = 0))
 ```
 
 ### god: Python

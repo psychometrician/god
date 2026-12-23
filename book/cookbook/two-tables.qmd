@@ -329,7 +329,7 @@ does not name `area`:
 
 ```{r}
 #| error: true
-sales |> join(managers, by = region) |> collect()
+collect(sales |> join(managers, by = region))
 ```
 
 ### Python
