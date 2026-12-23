@@ -440,3 +440,13 @@ sales then sort [region], [product] descending then take 1 with ties
 sales then sort [product], [region] descending then take 1 by [product] with ties
 ---
 sales then sort [region], [product] then take_last 1 with ties
+---
+sales then sort [revenue] descending, [ordered_on] then pick [region, cost] then add [share] as [cost] / total([cost]) by [region] then take 4
+---
+sales then sort [revenue], [ordered_on] then add [revenue] as [cost] * 2 then add [t] as total([revenue]) by [region]
+---
+sales then sort [ordered_on], [cost] then rename [day] as [ordered_on] then add [t] as total([revenue]) by [region]
+---
+sales then summarize [t] as total([revenue]) by [region, product] then pick [product, t] then add [share] as [t] / total([t]) by [product]
+---
+sales then sort [region] descending then summarize [t] as total([revenue]) by [region] then add [r] as rank([t])

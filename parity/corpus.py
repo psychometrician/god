@@ -488,3 +488,13 @@ sales >> sort(col.region, descending(col.product)) >> take(1, ties = True)
 sales >> sort(col.product, descending(col.region)) >> take(1, by = col.product, ties = True)
 ---
 sales >> sort(col.region, col.product) >> take_last(1, ties = True)
+---
+sales >> sort(descending(col.revenue), col.ordered_on) >> pick(col.region, col.cost) >> add(share = col.cost / total(col.cost), by = col.region) >> take(4)
+---
+sales >> sort(col.revenue, col.ordered_on) >> add(revenue = col.cost * 2) >> add(t = total(col.revenue), by = col.region)
+---
+sales >> sort(col.ordered_on, col.cost) >> rename(day = col.ordered_on) >> add(t = total(col.revenue), by = col.region)
+---
+sales >> summarize(t = total(col.revenue), by = [col.region, col.product]) >> pick(col.product, col.t) >> add(share = col.t / total(col.t), by = col.product)
+---
+sales >> sort(descending(col.region)) >> summarize(t = total(col.revenue), by = col.region) >> add(r = rank(col.t))

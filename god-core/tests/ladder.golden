@@ -1793,3 +1793,49 @@ sales                       region:text  product:text  revenue:number  cost:numb
 └ take_last 1 with ties     region  product  revenue  cost  ordered_on
     1 row, from the far end, and any that tie with the last
 ---
+sales then sort [revenue] descending, [ordered_on] then pick [region, cost] then add [share] as [cost] / total([cost]) by [region] then take 4
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [revenue] descending, [ordered_on]
+│                                       region  product  revenue  cost  ordered_on
+├ pick [region, cost]                   region  cost
+│                                       -product  -revenue  -ordered_on
+├ add [share] as ([cost] / total([cost])) by [region]
+│                                       region  cost  +share:number
+└ take 4                                region  cost  share
+    at most 4 rows
+---
+sales then sort [revenue], [ordered_on] then add [revenue] as [cost] * 2 then add [t] as total([revenue]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [revenue], [ordered_on]          region  product  revenue  cost  ordered_on
+├ add [revenue] as ([cost] * 2)         region  product  revenue  cost  ordered_on
+└ add [t] as total([revenue]) by [region]
+                                        region  product  revenue  cost  ordered_on  +t:number
+---
+sales then sort [ordered_on], [cost] then rename [day] as [ordered_on] then add [t] as total([revenue]) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [ordered_on], [cost]             region  product  revenue  cost  ordered_on
+├ rename [day] as [ordered_on]          region  product  revenue  cost  +day:date
+│                                       -ordered_on
+└ add [t] as total([revenue]) by [region]
+                                        region  product  revenue  cost  day  +t:number
+---
+sales then summarize [t] as total([revenue]) by [region, product] then pick [product, t] then add [share] as [t] / total([t]) by [product]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ summarize [t] as total([revenue]) by [region, product]
+│                                       region  product  +t:number
+│                                       -revenue  -cost  -ordered_on
+│   one row per group
+├ pick [product, t]                     product  t
+│                                       -region
+└ add [share] as ([t] / total([t])) by [product]
+                                        product  t  +share:number
+---
+sales then sort [region] descending then summarize [t] as total([revenue]) by [region] then add [r] as rank([t])
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [region] descending              region  product  revenue  cost  ordered_on
+├ summarize [t] as total([revenue]) by [region]
+│                                       region  +t:number
+│                                       -product  -revenue  -cost  -ordered_on
+│   one row per group
+└ add [r] as rank([t])                  region  t  +r:number
+---

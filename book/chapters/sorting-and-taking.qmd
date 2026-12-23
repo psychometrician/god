@@ -204,6 +204,57 @@ sales >> sort(col.revenue) >> take_last(1, by = col.region) >> pick(col.region, 
 
 *`sales then sort [revenue] then take_last 1 by [region] then pick [region, product, revenue]`*
 
+## The order outlasts its column
+
+A `sort` keeps its order through the steps after it, even when one of them
+takes away the column you sorted by:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date] descending
+    then pick [region, revenue]
+    then add [share] as [revenue] / total([revenue]) by [region]
+    then take 3
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(descending(date)) |>
+  pick(region, revenue) |>
+  add(share = revenue / total(revenue), by = region) |>
+  take(3)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(descending(col.date))
+  >> pick(col.region, col.revenue)
+  >> add(share = col.revenue / total(col.revenue), by = col.region)
+  >> take(3))
+```
+
+:::
+
+*`sales then sort [date] descending then pick [region, revenue] then add [share] as [revenue] / total([revenue]) by [region] then take 3`*
+
+These are the three newest orders, although no date is left in the table. The
+same is true when an `add` writes new values into the column or a `rename`
+gives it another name.
+
+A word that reads the order, such as `row_number()` or `previous`, still needs
+the column. After this `pick` it is refused, and the message says to keep
+`[date]` or to sort again.
+
 ## When the cut falls inside a tie
 
 The first example in this chapter has such a tie. Its third and fourth largest

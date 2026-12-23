@@ -463,14 +463,23 @@ impl Dialect {
             // where this step hands it on or is the last to read it.
             let in_force = numbered.order(plan, entering, i);
             let sorted = in_force.as_ref().map(|(keys, missing_first)| (keys.as_slice(), *missing_first));
-            let carried = numbered.carried(i).map(|place| self.name(place));
-            let dropped = numbered.dropped(i).map(|place| self.name(place));
-            // Every column, with the rows' number beside them where this step
-            // makes it, and without it where this step is the last to read it.
-            let every = match (numbered.made(i), &dropped) {
-                (Some(place), _) => format!("*, {} AS {}", self.number, self.name(place)),
-                (None, Some(place)) => format!("* {} ({place})", self.exclude),
-                (None, None) => "*".to_string(),
+            let dropped: Vec<String> = numbered.dropped(i).into_iter().map(|held| self.name(held)).collect();
+            // A column of god's own that a later step reads: handed on as it
+            // came, or taken from the column this step takes away.
+            let kept: Vec<String> =
+                numbered.kept(i).iter().map(|(column, held)| format!("{} AS {}", self.name(column), self.name(held))).collect();
+            let mut carried: Vec<String> = numbered.carried(i).into_iter().map(|held| self.name(held)).collect();
+            carried.extend(kept.iter().cloned());
+            // Every column but the ones named, and those of god's own that this
+            // step is the last to read.
+            let all_but = |also: &[String]| {
+                let out: Vec<String> = also.iter().chain(&dropped).cloned().collect();
+                if out.is_empty() { "*".to_string() } else { format!("* {} ({})", self.exclude, out.join(", ")) }
+            };
+            // And the rows' number beside them, where this step makes it.
+            let every = match numbered.made(i) {
+                Some(place) => format!("{}, {} AS {}", all_but(&[]), self.number, self.name(place)),
+                None => all_but(&[]),
             };
             // Set where a step takes every step before it inside itself, so
             // they are not written twice.
@@ -492,11 +501,9 @@ impl Dialect {
                     if *all_but {
                         let dropped: Vec<String> =
                             names.iter().map(|n| self.name(&n.text)).collect();
-                        format!(
-                            "SELECT * {} ({}) FROM {from}",
-                            self.exclude,
-                            dropped.join(", ")
-                        )
+                        let mut listed = vec![format!("* {} ({})", self.exclude, dropped.join(", "))];
+                        listed.extend(kept);
+                        format!("SELECT {} FROM {from}", listed.join(", "))
                     } else {
                         let mut kept: Vec<String> = names.iter().map(|n| self.name(&n.text)).collect();
                         kept.extend(carried);
@@ -551,10 +558,7 @@ impl Dialect {
                     // the columns arriving, in their order, each remade one in
                     // its own place, and the new ones after them.
                     let projection = if replaced.is_empty() {
-                        match &dropped {
-                            Some(place) => format!("* {} ({place}), {}", self.exclude, added.join(", ")),
-                            None => format!("*, {}", added.join(", ")),
-                        }
+                        format!("{}, {}", all_but(&[]), added.join(", "))
                     } else {
                         let mut list: Vec<String> = held
                             .iter()
@@ -1443,10 +1447,6 @@ impl Dialect {
                     //
                     // **Rows the `sort` numbered go back by their number**, as
                     // every other step reads them.
-                    let left_out = |also: &[String]| {
-                        let out: Vec<String> = also.iter().cloned().chain(dropped.clone()).collect();
-                        if out.is_empty() { String::new() } else { format!(" {} ({})", self.exclude, out.join(", ")) }
-                    };
                     let settles = numbered.settles(i);
                     let restored = |sorted: &[SortKey], absent: bool| {
                         if settles {
@@ -1494,8 +1494,8 @@ impl Dialect {
                             format!("PARTITION BY {} ", groups.join(", "))
                         };
                         format!(
-                            "SELECT *{} FROM (SELECT *, RANK() OVER ({partition}ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
-                            left_out(&[self.name(&rank)]),
+                            "SELECT {} FROM (SELECT *, RANK() OVER ({partition}ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
+                            all_but(&[self.name(&rank)]),
                             rank = self.name(&rank)
                         )
                     } else if by.is_empty() {
@@ -1508,8 +1508,8 @@ impl Dialect {
                             // DuckDB and the other on Spark. Found 2026-10-01
                             // on the parity fixture with holes.
                             format!(
-                                "SELECT *{} FROM (SELECT * FROM {from} ORDER BY {} LIMIT {count}) ORDER BY {}",
-                                left_out(&[]),
+                                "SELECT {} FROM (SELECT * FROM {from} ORDER BY {} LIMIT {count}) ORDER BY {}",
+                                all_but(&[]),
                                 written(keys, absent, true),
                                 restored(keys, absent)
                             )
@@ -1541,8 +1541,8 @@ impl Dialect {
                         // ran this sentence and returned the same two rows the
                         // other way round.
                         format!(
-                                "SELECT *{} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
-                                left_out(&[self.name(&rank)]),
+                                "SELECT {} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
+                                all_but(&[self.name(&rank)]),
                                 groups.join(", "),
                                 rank = self.name(&rank)
                             )

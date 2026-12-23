@@ -23,6 +23,18 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **An `add` that writes over the column the rows are sorted by leaves the rows
   where they were.** With a total or a rank in the same step they came back in
   the order of the new values, and a `take 1` after it took the wrong row.
+- **An order lasts after a step takes its column away.** `sort [date] then pick
+  [region, revenue] then add [share] as [revenue] / total([revenue]) by [region]`
+  came back in the engine's order, and a `take 5` after it took the wrong five
+  rows. An `add` or a `fill_missing` that wrote over the column, and a `rename`,
+  did the same, and so did the groups of a `summarize`. The query now keeps the
+  column under a name of its own until the last step that needs it. A word that
+  reads the order is still refused there, and the message says so more exactly.
+- Printed pandas leaves tied rows as they came, as printed dplyr and polars do. A
+  `sort` on one column is printed with `kind="stable"`.
+- Printed polars no longer repeats a `sort` after a `summarize`. With
+  `descending`, the groups came back in the opposite order to the query's.
+- "Sorting and taking" shows an order that outlasts its column.
 - Printed dplyr, pandas and polars sort less often, because those libraries keep
   rows where they are. Printed dplyr quotes a column name with a space in it in
   `take ... by`.

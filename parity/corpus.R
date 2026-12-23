@@ -481,3 +481,13 @@ sales |> sort(region, descending(product)) |> take(1, ties = TRUE)
 sales |> sort(product, descending(region)) |> take(1, by = product, ties = TRUE)
 ---
 sales |> sort(region, product) |> take_last(1, ties = TRUE)
+---
+sales |> sort(descending(revenue), ordered_on) |> pick(region, cost) |> add(share = cost / total(cost), by = region) |> take(4)
+---
+sales |> sort(revenue, ordered_on) |> add(revenue = cost * 2) |> add(t = total(revenue), by = region)
+---
+sales |> sort(ordered_on, cost) |> rename(day = ordered_on) |> add(t = total(revenue), by = region)
+---
+sales |> summarize(t = total(revenue), by = c(region, product)) |> pick(product, t) |> add(share = t / total(t), by = product)
+---
+sales |> sort(descending(region)) |> summarize(t = total(revenue), by = region) |> add(r = rank(t))

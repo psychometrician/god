@@ -1311,6 +1311,14 @@ cat("\nrows that tie, and an order already settled (2026-12-22)\n")
   shares <- collect(tied |> summarize(n = row_count(), by = c(region, day)) |> add(share = n / total(n), by = region))
   check("and an add by group keeps a summarize's groups sorted",
         identical(order(shares$region, shares$day), seq_len(nrow(shares))), TRUE)
+  newest <- few |> sort(descending(id))
+  check("an order outlives the pick that takes its column away",
+        collect(newest |> add(at = id * 2) |> pick(at, region) |> add(n = row_count(), by = region) |> take(5))$at,
+        c(600, 598, 596, 594, 592))
+  check("and the add that writes over it",
+        collect(newest |> add(at = id, id = 0) |> add(n = row_count(), by = region) |> take(3))$at, c(300L, 299L, 298L))
+  check("and the rename that gives it another name",
+        collect(newest |> rename(at = id) |> add(n = row_count(), by = region) |> take(3))$at, c(300L, 299L, 298L))
 }
 
 cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")

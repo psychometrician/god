@@ -319,7 +319,17 @@ impl Backend for Pandas {
                     }
                 }
 
-                Step::Sort { keys, missing_first, .. } => calls.push(sort_by(keys, *missing_first)),
+                // **Rows that tie on one key stay as they came** (2026-12-22),
+                // which is what pandas does with several keys, and dplyr and
+                // polars with any number. Its default for one is a quicksort,
+                // which moves tied rows from about 17 of them.
+                Step::Sort { keys, missing_first, .. } => {
+                    let sorted = sort_by(keys, *missing_first);
+                    calls.push(match sorted.strip_suffix(')') {
+                        Some(open) if keys.len() == 1 => format!("{open}, kind=\"stable\")"),
+                        _ => sorted,
+                    })
+                }
 
                 Step::Take { count, by, last, ties, .. } if *ties => {
                     // **No `with_ties` anywhere in pandas**, so this renders the

@@ -88,18 +88,12 @@ impl Backend for Polars {
                     // **A window moves no row in polars**, so a sort still in
                     // force is not said again (2026-12-22): `sort` breaks ties
                     // as it likes unless told to keep them, and a second one
-                    // may break them another way. After a step that settled an
-                    // order of its own, a `join` or an `add_rows`, the query
-                    // sorts the rows again, and so does this.
-                    //
-                    // **Only where its columns are still there** (2026-12-06),
-                    // as the query says it: after `pick` took the sort's column
-                    // away, `rank(...) by` was followed by a sort on it, and
-                    // polars stopped with `ColumnNotFoundError`.
-                    if values.iter().any(|v| v.value.windows()) && super::order_in_force(plan, entering, i).is_none() {
-                        let names = entering[i].names();
-                        if let Some(keys) = last_sort(plan, i).filter(|keys| keys.iter().all(|k| names.contains(&k.column.text))) {
-                            calls.push(sort_by(keys, last_missing_first(plan, i)));
+                    // may break them another way. After a `join`, an `add_rows`
+                    // or an `add_combinations`, the query sorts the rows again,
+                    // and so does this.
+                    if values.iter().any(|v| v.value.windows()) {
+                        if let Some((keys, missing_first)) = super::sorted_again(plan, entering, i) {
+                            calls.push(sort_by(keys, missing_first));
                         }
                     }
                 }

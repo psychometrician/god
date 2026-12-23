@@ -106,8 +106,16 @@ impl Backend for PySpark {
                 .map(|place| format!("withColumn({}, F.monotonically_increasing_id())", text(place)));
             let in_force = numbered_sorts.order(plan, entering, i);
             let sorted = in_force.as_ref().map(|(keys, missing_first)| (keys.as_slice(), *missing_first));
-            let carried = numbered_sorts.carried(i);
             let settles = numbered_sorts.settles(i);
+            // The columns of god's own that a later step reads, and those this
+            // step is the last to read. One it takes away is held first.
+            let kept = numbered_sorts.kept(i);
+            let mut carried = numbered_sorts.carried(i);
+            carried.extend(kept.iter().map(|(_, held)| *held));
+            let dropped = numbered_sorts.dropped(i);
+            let left_out = (!dropped.is_empty())
+                .then(|| format!("drop({})", dropped.iter().map(|held| text(held)).collect::<Vec<_>>().join(", ")));
+            calls.extend(kept.iter().map(|(column, held)| format!("withColumn({}, F.col({}))", text(held), col(column))));
             match step {
                 Step::Keep { condition, .. } => {
                     match filtering_join(condition) {
@@ -129,7 +137,7 @@ impl Backend for PySpark {
                             let mut joined: Vec<&str> = keys.iter().map(|k| k.text.as_str()).collect();
                             joined.extend(held.iter().filter(|n| !keys.iter().any(|k| k.text == **n)));
                             if joined != held {
-                                let order: Vec<String> = held.iter().copied().chain(carried).map(col).collect();
+                                let order: Vec<String> = held.iter().copied().chain(carried.iter().copied()).map(col).collect();
                                 calls.push(format!("select({})", order.join(", ")));
                             }
                         }
@@ -143,7 +151,7 @@ impl Backend for PySpark {
                     if super::asks_a_table(condition) {
                         calls.extend(numbered_sorts.standing(plan, entering, i).map(|(keys, absent)| sort_by(&keys, absent)));
                     }
-                    calls.extend(numbered_sorts.dropped(i).map(|place| format!("drop({})", text(place))));
+                    calls.extend(left_out);
                 }
 
                 // `drop` takes a name as it stands and `select` reads it,
@@ -153,7 +161,7 @@ impl Backend for PySpark {
                     let (verb, listed): (&str, Vec<String>) = if *all_but {
                         ("drop", names.iter().map(|n| text(&n.text)).collect())
                     } else {
-                        ("select", names.iter().map(|n| n.text.as_str()).chain(carried).map(col).collect())
+                        ("select", names.iter().map(|n| n.text.as_str()).chain(carried.iter().copied()).map(col).collect())
                     };
                     calls.push(format!("{verb}({})", listed.join(", ")));
                 }
@@ -166,15 +174,21 @@ impl Backend for PySpark {
                     // for the sort said again below: `orderBy` after the step
                     // read the new values, and the rows came back in their order.
                     let (mut closing, absent) = numbered_sorts.standing(plan, entering, i).unwrap_or_default();
-                    let mut kept: Vec<String> = Vec::new();
+                    // One a later step reads too is held already.
+                    let mut finished: Vec<String> = Vec::new();
                     if again {
                         let mut taken = entering[i].names();
                         taken.extend(values.iter().map(|v| v.name.text.clone()));
+                        taken.extend(carried.iter().chain(&dropped).map(|held| held.to_string()));
                         for key in closing.iter_mut().filter(|k| values.iter().any(|v| v.name.text == k.column.text)) {
+                            if let Some((_, held)) = kept.iter().find(|(column, _)| *column == key.column.text) {
+                                key.column.text = held.to_string();
+                                continue;
+                            }
                             let held = super::fresh(&format!("__{}", key.column.text), &taken);
                             calls.push(format!("withColumn({}, F.col({}))", text(&held), col(&key.column.text)));
                             taken.push(held.clone());
-                            kept.push(text(&held));
+                            finished.push(text(&held));
                             key.column.text = held;
                         }
                     }
@@ -214,9 +228,9 @@ impl Backend for PySpark {
                     if again && !closing.is_empty() {
                         calls.push(sort_by(&closing, absent));
                     }
-                    kept.extend(numbered_sorts.dropped(i).map(text));
-                    if !kept.is_empty() {
-                        calls.push(format!("drop({})", kept.join(", ")));
+                    finished.extend(dropped.iter().map(|held| text(held)));
+                    if !finished.is_empty() {
+                        calls.push(format!("drop({})", finished.join(", ")));
                     }
                 }
 
@@ -248,7 +262,7 @@ impl Backend for PySpark {
                             collapse: None,
                         };
                         let mut taken: Vec<String> = entering[i].names();
-                        taken.extend(numbered_sorts.dropped(i).map(String::from));
+                        taken.extend(dropped.iter().map(|held| held.to_string()));
                         let joining: Vec<&Expr> =
                             values.iter().map(|v| &v.value).filter(|v| super::joins_rows(v)).collect();
                         // In its own order (2026-12-08), `join_rows` sorts its
@@ -347,7 +361,7 @@ impl Backend for PySpark {
                     calls.push(format!("filter(F.col({}) <= {count})", col(&rank)));
                     calls.push(format!("drop({})", text(&rank)));
                     calls.push(restored(sorted, absent, by, &entering[i], settles));
-                    calls.extend(numbered_sorts.dropped(i).map(|place| format!("drop({})", text(place))));
+                    calls.extend(left_out);
                 }
 
                 Step::Take { count, by, last, .. } => {
@@ -398,7 +412,7 @@ impl Backend for PySpark {
                             calls.push(restored(keys, absent, by, &entering[i], settles));
                         }
                     }
-                    calls.extend(numbered_sorts.dropped(i).map(|place| format!("drop({})", text(place))));
+                    calls.extend(left_out);
                 }
 
                 Step::Join { other, by, unmatched, .. } => {
@@ -492,10 +506,14 @@ impl Backend for PySpark {
                 }
 
                 Step::DropMissing { names, .. } => {
-                    if names.is_empty() {
+                    // **`dropna()` asks every column, god's own among them**, and
+                    // a column kept for its order may be missing where the
+                    // reader's are not.
+                    if names.is_empty() && carried.is_empty() {
                         calls.push("dropna()".to_string());
                     } else {
-                        let read: Vec<String> = names.iter().map(|n| col(&n.text)).collect();
+                        let asked = if names.is_empty() { entering[i].names() } else { names.iter().map(|n| n.text.clone()).collect() };
+                        let read: Vec<String> = asked.iter().map(|n| col(n)).collect();
                         calls.push(format!("dropna(subset=[{}])", read.join(", ")));
                     }
                     calls.extend(made);

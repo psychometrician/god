@@ -642,6 +642,14 @@ check("a keep that asks a larger table keeps the order of the sort before it",
 _shares = collect(tied >> summarize(n=row_count(), by=[col.region, col.day]) >> add(share=col.n / total(col.n), by=col.region))
 check("and an add by group keeps a summarize's groups sorted",
       _shares.equals(_shares.sort_values(["region", "day"], ignore_index=True)), True)
+_newest = few >> sort(god.descending(col.id))
+check("an order outlives the pick that takes its column away",
+      collect(_newest >> add(at=col.id * 2) >> pick(col.at, col.region) >> add(n=row_count(), by=col.region) >> take(5))["at"].tolist(),
+      [600, 598, 596, 594, 592])
+check("and the add that writes over it",
+      collect(_newest >> add(at=col.id, id=0) >> add(n=row_count(), by=col.region) >> take(3))["at"].tolist(), [300, 299, 298])
+check("and the rename that gives it another name",
+      collect(_newest >> god.rename(at=col.id) >> add(n=row_count(), by=col.region) >> take(3))["at"].tolist(), [300, 299, 298])
 
 print("\npercentiles, and dates in text (2026-12-22)")
 _waits = pd.DataFrame({"ward": ["a", "a", "a", "b", "c"], "wait": [1, 2, 4, 9, None]})

@@ -122,15 +122,76 @@ pub(crate) fn in_own_order() -> bool {
 /// the engine for a `date` the step no longer had, and the reader was handed
 /// DuckDB's binder error. The checker refuses what needs that order; what does
 /// not need it is written as if nothing had been sorted.
+///
+/// **Nor is one whose column was written over** (2026-12-22): the name is there
+/// and the values are other ones, so an `ORDER BY` put the rows in an order
+/// nobody asked for.
 pub(crate) fn sort_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(&'p [SortKey], bool)> {
-    let found = plan.steps[..before].iter().rev().find_map(|step| match step {
-        Step::Sort { keys, missing_first, .. } => Some((keys.as_slice(), *missing_first)),
+    let (at, keys, missing_first) = plan.steps[..before].iter().enumerate().rev().find_map(|(at, step)| match step {
+        Step::Sort { keys, missing_first, .. } => Some((at, keys.as_slice(), *missing_first)),
         _ => None,
     })?;
-    let held = entering.get(before).map(|s| s.names());
-    match held {
-        Some(names) if !found.0.iter().all(|k| names.contains(&k.column.text)) => None,
-        _ => Some(found),
+    let mut here: Vec<Option<String>> = keys.iter().map(|k| Some(k.column.text.clone())).collect();
+    for i in at + 1..before {
+        follow(&plan.steps[i], entering.get(i + 1), &mut here);
+    }
+    keys.iter().zip(&here).all(|(k, now)| now.as_ref() == Some(&k.column.text)).then_some((keys, missing_first))
+}
+
+/// What each of these columns is called after a step, which is nothing where the
+/// step takes it away or writes other values into it.
+///
+/// Sets, because a `drop_duplicates` orders by every column, and a list asked
+/// once for each takes the square of the table's width.
+fn follow(step: &Step, leaving: Option<&Schema>, columns: &mut [Option<String>]) {
+    let (mut renamed, mut written) = (std::collections::HashMap::new(), std::collections::HashSet::new());
+    match step {
+        Step::Rename { values, .. } => {
+            for v in values {
+                if let Expr::Column(old) = &v.value {
+                    renamed.insert(old.text.as_str(), v.name.text.as_str());
+                }
+            }
+        }
+        Step::Add { values, .. } | Step::FillMissing { values, .. } | Step::Summarize { values, .. } => {
+            written.extend(values.iter().map(|v| v.name.text.as_str()));
+        }
+        _ => {}
+    }
+    let held: Option<std::collections::HashSet<&str>> =
+        leaving.map(|s| s.columns.iter().map(|(name, _)| name.as_str()).collect());
+    for column in columns {
+        *column = column.take().and_then(|name| {
+            let now = renamed.get(name.as_str()).map_or(name.clone(), |new| new.to_string());
+            let kept = !written.contains(name.as_str()) && held.as_ref().is_none_or(|h| h.contains(now.as_str()));
+            kept.then_some(now)
+        });
+    }
+}
+
+/// Whether a step hands its rows back in an order of its own, or the engine's.
+fn settles_an_order(step: &Step) -> bool {
+    matches!(
+        step,
+        Step::Sort { .. }
+            | Step::Summarize { .. }
+            | Step::Join { .. }
+            | Step::AddRows { .. }
+            | Step::AddCombinations { .. }
+            | Step::DropDuplicates { .. }
+            | Step::Lengthen { .. }
+            | Step::Widen { .. }
+    )
+}
+
+/// Whether an engine moves the rows to work a step out, so that the order they
+/// were in has to be said again after it: a window, a group's answer handed to
+/// every row, and a question asked of another table.
+fn moves_the_rows(step: &Step) -> bool {
+    match step {
+        Step::Add { values, .. } => values.iter().any(|v| v.value.windows() || v.value.aggregates()),
+        Step::Keep { condition, .. } => asks_a_table(condition),
+        _ => false,
     }
 }
 
@@ -148,18 +209,7 @@ pub(crate) fn sort_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: usi
 /// [`sort_in_force`], because the checker refuses them wherever the two differ.
 pub(crate) fn order_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(&'p [SortKey], bool)> {
     let at = plan.steps[..before].iter().rposition(|step| matches!(step, Step::Sort { .. }))?;
-    let settled = plan.steps[at + 1..before].iter().any(|step| {
-        matches!(
-            step,
-            Step::Summarize { .. }
-                | Step::Join { .. }
-                | Step::AddRows { .. }
-                | Step::AddCombinations { .. }
-                | Step::DropDuplicates { .. }
-                | Step::Lengthen { .. }
-                | Step::Widen { .. }
-        )
-    });
+    let settled = plan.steps[at + 1..before].iter().any(settles_an_order);
     if settled {
         return None;
     }
@@ -169,6 +219,9 @@ pub(crate) fn order_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: us
 /// The name a row's number is held under between the step that numbers it and
 /// the last one that reads it. Made fresh, and never in the answer.
 const PLACE: &str = "__god_place";
+
+/// What the name of a column kept past the step that takes it away begins with.
+const KEY: &str = "__god_key_";
 
 /// **Rows that tie on every key of a `sort` stand in one order for every step
 /// after it** (ruled 2026-12-22).
@@ -197,43 +250,106 @@ const PLACE: &str = "__god_place";
 /// table to one machine, and a number that breaks ties can be made where each
 /// row already is. It also needs only to be different for every row to be
 /// right, whatever order an engine makes it in.
+///
+/// **A column the rows are ordered by outlives the step that takes it away**
+/// (2026-12-22), where a later step moves the rows. `sort [day] then pick
+/// [region, revenue] then add [share] as [revenue] / total([revenue]) by
+/// [region]` had no `day` left to put the rows back by, so they came back in
+/// the engine's order, and a `take 5` after it took another five, on fifty rows.
+/// The column travels on under a name of its own, to the last step that puts
+/// rows back by it. So does one an `add` or a `fill_missing` writes over, and one
+/// a `rename` renames is followed to its new name. A word that *reads* the order
+/// is still refused there; this is only where the rows stand.
 pub(crate) struct Numbered {
     /// The step that numbers the rows, the last one that reads the number, and
     /// the name it is held under.
     spans: Vec<(usize, usize, String)>,
+    /// The columns kept past the step that takes them away.
+    kept: Vec<Kept>,
+    /// For a step that moves its rows, the order it puts them back in, by the
+    /// names its table holds.
+    standing: Vec<Option<(Vec<SortKey>, bool)>>,
+}
+
+/// A column the rows are ordered by, held under another name from the step that
+/// takes it away to the last one that puts rows back by it.
+struct Kept {
+    column: String,
+    at: usize,
+    last: usize,
+    name: String,
 }
 
 impl Numbered {
     pub(crate) fn new(plan: &Plan, entering: &[Schema]) -> Numbered {
-        let mut spans = Vec::new();
-        for (at, _) in plan.steps.iter().enumerate().filter(|(_, s)| matches!(s, Step::Sort { .. })) {
-            let (mut read, mut made, mut last) = (0, at, at);
-            for (i, step) in plan.steps.iter().enumerate().skip(at + 1) {
-                if matches!(step, Step::Sort { .. }) {
-                    break;
-                }
-                let times = if order_in_force(plan, entering, i).is_some() { reads_the_order(step) } else { 0 };
-                if read == 0 && matches!(step, Step::Keep { .. } | Step::DropMissing { .. }) {
-                    made = i;
-                }
-                if times > 0 {
-                    read += times;
-                    last = i;
-                }
+        let mut numbered = Numbered { spans: Vec::new(), kept: Vec::new(), standing: vec![None; plan.steps.len()] };
+        for (at, step) in plan.steps.iter().enumerate() {
+            let Some((keys, missing_first)) = order_settled_by(step, entering.get(at)) else { continue };
+            // To the next step with an order of its own, which reads this one.
+            let end = (at + 1..plan.steps.len()).find(|i| settles_an_order(&plan.steps[*i])).unwrap_or(plan.steps.len());
+            if matches!(step, Step::Sort { .. }) {
+                numbered.number(plan, entering, at, end);
             }
-            if read < 2 {
-                continue;
-            }
-            // No column the rows hold while the number stands beside them, nor
-            // one the last step makes, which its `ORDER BY` would read instead.
-            let mut taken: Vec<String> =
-                entering[made..=last].iter().flat_map(|s| s.names()).collect();
-            if let Step::Add { values, .. } = &plan.steps[last] {
-                taken.extend(values.iter().map(|v| v.name.text.clone()));
-            }
-            spans.push((made, last, fresh(PLACE, &taken)));
+            numbered.keep(plan, entering, (at, end), keys, missing_first);
         }
-        Numbered { spans }
+        numbered
+    }
+
+    /// Number the rows of the `sort` at `at`, where its order is said more than
+    /// once before the step at `end` has read it.
+    fn number(&mut self, plan: &Plan, entering: &[Schema], at: usize, end: usize) {
+        let (mut read, mut made, mut last) = (0, at, at);
+        for (i, step) in plan.steps.iter().enumerate().take(end + 1).skip(at + 1) {
+            let times = if order_in_force(plan, entering, i).is_some() {
+                reads_the_order(step)
+            } else {
+                usize::from(i < end && moves_the_rows(step))
+            };
+            if read == 0 && matches!(step, Step::Keep { .. } | Step::DropMissing { .. }) {
+                made = i;
+            }
+            if times > 0 {
+                read += times;
+                last = i;
+            }
+        }
+        if read < 2 {
+            return;
+        }
+        let place = fresh(PLACE, &beside(plan, entering, made, last));
+        self.spans.push((made, last, place));
+    }
+
+    /// Follow the columns an order goes by to each step that puts rows back in
+    /// it, and hold on to one that a step on the way takes away.
+    fn keep(&mut self, plan: &Plan, entering: &[Schema], (at, end): (usize, usize), mut keys: Vec<SortKey>, missing_first: bool) {
+        let Some(last) = (at + 1..end).rev().find(|i| moves_the_rows(&plan.steps[*i])) else { return };
+        let mut taken: std::collections::HashSet<String> =
+            beside(plan, entering, at + 1, last).iter().map(|name| name.to_lowercase()).collect();
+        // Under its own name still, and nowhere once it is held.
+        let mut here: Vec<Option<String>> = keys.iter().map(|k| Some(k.column.text.clone())).collect();
+        for i in at + 1..=last {
+            if moves_the_rows(&plan.steps[i]) {
+                self.standing[i] = Some((keys.clone(), missing_first));
+            }
+            if i == last {
+                break;
+            }
+            let before = here.clone();
+            follow(&plan.steps[i], entering.get(i + 1), &mut here);
+            for ((key, was), now) in keys.iter_mut().zip(before).zip(&here) {
+                match (was, now) {
+                    (Some(_), Some(now)) => key.column.text = now.clone(),
+                    (Some(column), None) => {
+                        let name = fresh_among(&format!("{KEY}{column}"), &taken);
+                        taken.insert(name.to_lowercase());
+                        key.column.text = name.clone();
+                        self.kept.push(Kept { column, at: i, last, name });
+                    }
+                    (None, _) => {}
+                }
+            }
+        }
     }
 
     fn at(&self, holds: impl Fn(usize, usize) -> bool) -> Option<&str> {
@@ -245,14 +361,24 @@ impl Numbered {
         self.at(|made, _| made == step)
     }
 
-    /// The number this step has to hand on, where a later one reads it.
-    pub(crate) fn carried(&self, step: usize) -> Option<&str> {
-        self.at(|made, last| made < step && step < last)
+    /// The columns this step takes away and has to hand on, each with the name
+    /// it is handed on under.
+    pub(crate) fn kept(&self, step: usize) -> Vec<(&str, &str)> {
+        self.kept.iter().filter(|k| k.at == step).map(|k| (k.column.as_str(), k.name.as_str())).collect()
     }
 
-    /// The number this step is the last to read, and so leaves out.
-    pub(crate) fn dropped(&self, step: usize) -> Option<&str> {
-        self.at(|_, last| last == step)
+    /// The columns of god's own this step was handed and has to hand on, where
+    /// a later one reads them.
+    pub(crate) fn carried(&self, step: usize) -> Vec<&str> {
+        let place = self.at(|made, last| made < step && step < last);
+        place.into_iter().chain(self.kept.iter().filter(|k| k.at < step && step < k.last).map(|k| k.name.as_str())).collect()
+    }
+
+    /// The columns of god's own this step is the last to read, and so leaves
+    /// out.
+    pub(crate) fn dropped(&self, step: usize) -> Vec<&str> {
+        let place = self.at(|made, last| made < step && last == step);
+        place.into_iter().chain(self.kept.iter().filter(|k| k.last == step).map(|k| k.name.as_str())).collect()
     }
 
     /// Whether the rows this step receives are numbered, so that a `take`
@@ -267,9 +393,7 @@ impl Numbered {
     pub(crate) fn order(&self, plan: &Plan, entering: &[Schema], step: usize) -> Option<(Vec<SortKey>, bool)> {
         let (keys, missing_first) = sort_in_force(plan, entering, step)?;
         let mut keys = keys.to_vec();
-        if let Some(place) = self.at(|made, last| made < step && step <= last) {
-            keys.push(place_key(place));
-        }
+        keys.extend(self.at(|made, last| made < step && step <= last).map(place_key));
         Some((keys, missing_first))
     }
 
@@ -283,51 +407,50 @@ impl Numbered {
     /// [t] / total([t]) by [region]` came back in the engine's order, on sixty
     /// rows, where every printer kept the groups sorted.
     ///
-    /// An order whose columns are gone, or written over since, is not said.
+    /// After a `join`, an `add_rows` or an `add_combinations`, whose rows come
+    /// back in the engine's order, a `sort` before it is said again.
     pub(crate) fn standing(&self, plan: &Plan, entering: &[Schema], step: usize) -> Option<(Vec<SortKey>, bool)> {
-        let settled = plan.steps[..step].iter().rposition(|s| {
-            matches!(
-                s,
-                Step::Sort { .. }
-                    | Step::Summarize { .. }
-                    | Step::DropDuplicates { .. }
-                    | Step::Lengthen { .. }
-                    | Step::Widen { .. }
-                    | Step::Join { .. }
-                    | Step::AddRows { .. }
-                    | Step::AddCombinations { .. }
-            )
-        })?;
-        let names: Vec<String> = match &plan.steps[settled] {
-            Step::Summarize { by, .. } | Step::Widen { by, .. } => by.iter().map(|n| n.text.clone()).collect(),
-            Step::DropDuplicates { .. } => entering[settled].names(),
-            Step::Lengthen { resolved: Some(shape), .. } => {
-                [&shape.keep, &shape.name_columns, &shape.value_columns].into_iter().flatten().cloned().collect()
-            }
-            // A `sort`, or the engine's own order after a `join`, an `add_rows`
-            // or an `add_combinations`, where a sort before it is said again.
-            _ => {
-                let (mut keys, missing_first) = self.order(plan, entering, step)?;
-                keys.extend(self.made(step).map(place_key));
-                return Some((keys, missing_first));
-            }
+        let (mut keys, missing_first) = match self.standing.get(step).cloned().flatten() {
+            Some(settled) => settled,
+            None => return sorted_again(plan, entering, step).map(|(keys, missing_first)| (keys.to_vec(), missing_first)),
         };
-        // Sets, because a `drop_duplicates` orders by every column, and a list
-        // asked once for each takes the square of the table's width.
-        let mut held: std::collections::HashSet<&str> =
-            entering[step].columns.iter().map(|(n, _)| n.as_str()).collect();
-        for s in &plan.steps[settled + 1..step] {
-            if let Step::Add { values, .. } | Step::FillMissing { values, .. } | Step::Rename { values, .. } = s {
-                values.iter().for_each(|v| {
-                    held.remove(v.name.text.as_str());
-                });
-            }
-        }
-        if names.is_empty() || !names.iter().all(|n| held.contains(n.as_str())) {
-            return None;
-        }
-        Some((names.iter().map(|n| place_key(n)).collect(), false))
+        keys.extend(self.at(|made, last| made <= step && step <= last).map(place_key));
+        Some((keys, missing_first))
     }
+}
+
+/// The columns a step hands its rows back in the order of, and where a missing
+/// one goes. `None` where it settles no order that a reader could name.
+fn order_settled_by(step: &Step, entering: Option<&Schema>) -> Option<(Vec<SortKey>, bool)> {
+    let names: Vec<String> = match step {
+        Step::Sort { keys, missing_first, .. } => return Some((keys.clone(), *missing_first)),
+        Step::Summarize { by, .. } | Step::Widen { by, .. } => by.iter().map(|n| n.text.clone()).collect(),
+        Step::DropDuplicates { .. } => entering?.names(),
+        Step::Lengthen { resolved: Some(shape), .. } => {
+            [&shape.keep, &shape.name_columns, &shape.value_columns].into_iter().flatten().cloned().collect()
+        }
+        _ => return None,
+    };
+    (!names.is_empty()).then(|| (names.iter().map(|n| place_key(n)).collect(), false))
+}
+
+/// The `sort` a step says again because a `join`, an `add_rows` or an
+/// `add_combinations` since it handed the rows back in the engine's order.
+pub(crate) fn sorted_again<'p>(plan: &'p Plan, entering: &[Schema], step: usize) -> Option<(&'p [SortKey], bool)> {
+    match plan.steps[..step].iter().rfind(|s| settles_an_order(s))? {
+        Step::Join { .. } | Step::AddRows { .. } | Step::AddCombinations { .. } => sort_in_force(plan, entering, step),
+        _ => None,
+    }
+}
+
+/// Every name the rows hold from one step to another, with what the last of them
+/// makes, which its `ORDER BY` would read before a column of the table.
+fn beside(plan: &Plan, entering: &[Schema], first: usize, last: usize) -> Vec<String> {
+    let mut names: Vec<String> = entering[first..=last].iter().flat_map(|s| s.names()).collect();
+    if let Step::Add { values, .. } = &plan.steps[last] {
+        names.extend(values.iter().map(|v| v.name.text.clone()));
+    }
+    names
 }
 
 /// The columns on which two rows are level for a `take ... with ties`: the
@@ -509,10 +632,15 @@ pub(crate) fn cell_column(taken: &[String]) -> String {
 /// The names are compared without regard to case, because DuckDB and Spark both
 /// read `__God_Row` and `__god_row` as one column.
 pub(crate) fn fresh(wanted: &str, taken: &[String]) -> String {
-    let clashes = |held: &str| taken.iter().any(|t| t.to_lowercase() == held.to_lowercase());
+    fresh_among(wanted, &taken.iter().map(|t| t.to_lowercase()).collect())
+}
+
+/// [`fresh`], for a caller with a name to make for each of many columns, who
+/// has the names taken in lower case already.
+fn fresh_among(wanted: &str, taken: &std::collections::HashSet<String>) -> String {
     let mut held = wanted.to_string();
     let mut n = 1;
-    while clashes(&held) {
+    while taken.contains(&held.to_lowercase()) {
         held = format!("{wanted}_{n}");
         n += 1;
     }

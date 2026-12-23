@@ -2915,10 +2915,11 @@ fn a_step_that_moves_its_rows_puts_them_back_in_the_order_settled_before_it() {
     let five = texts(&conn, &format!("SELECT revenue::VARCHAR FROM ({})", query("orders then sort [revenue] then keep where matching(stocked, by [region]) then take 5")));
     assert_eq!(five, texts(&conn, "SELECT revenue::VARCHAR FROM orders WHERE region IN ('r0', 'r1', 'r2', 'r3') ORDER BY revenue LIMIT 5"));
 
-    // A group's name written over is an order lost, and is not said again by
-    // the new names; written over in the step itself, it is read as it was.
+    // A group's name written over is held as it was, and written over in the
+    // step itself, it is read as it was.
     let over = query("orders then summarize [t] as total([revenue]) by [region] then add [region] as \"x\" then add [z] as row_count() by [region]");
-    assert_eq!(over.matches("ORDER BY").count(), 1, "{over}");
+    assert!(over.contains("'x' AS \"region\", \"t\", \"region\" AS \"__god_key_region\" FROM step1"), "{over}");
+    assert!(over.contains("EXCLUDE (\"__god_key_region\")") && over.contains("ORDER BY \"__god_key_region\" NULLS LAST"), "{over}");
     let within = query("orders then summarize [t] as total([revenue]) by [region] then add [region] as \"x\", [z] as row_count()");
     assert!(within.contains("ORDER BY step1.\"region\" NULLS LAST"), "{within}");
 
@@ -2933,19 +2934,28 @@ fn a_step_that_moves_its_rows_puts_them_back_in_the_order_settled_before_it() {
 /// that reads it, whichever step that is. `keep where matching(...)` did not
 /// when it was the last, so `__god_place` came back as a column of the answer,
 /// with every other test green: each had put that step first.
+///
+/// **Four of the steps take the sort's column away, rename it or write over
+/// it**, and the rows stand in its order all the same: each row's `id` says what
+/// its `k` was. One `k` in twelve is missing, and a missing key goes last.
 #[test]
 fn no_steps_after_a_sort_show_the_number_or_lose_the_order() {
     let conn = Connection::open_in_memory().expect("an in-memory database");
     conn.execute_batch(
         "CREATE TABLE t AS
-             SELECT i::DOUBLE AS id, (hash(i * 3) % 40)::DOUBLE AS k, (hash(i * 7) % 100)::DOUBLE AS x,
-                    'r' || (hash(i * 5) % 6) AS r, 'a' AS note
+             SELECT i::DOUBLE AS id, CASE WHEN hash(i * 11) % 12 = 0 THEN NULL ELSE hash(i * 3) % 40 END::DOUBLE AS k,
+                    (hash(i * 7) % 100)::DOUBLE AS x, 'r' || (hash(i * 5) % 6) AS r, 'a' AS note
              FROM range(300) s(i);
          CREATE TABLE stocked AS SELECT 'r' || (i % 4) AS r FROM range(4000) s(i);",
     )
     .expect("the fixture tables");
     let others = Tables::new([("stocked", schema_of(&conn, "stocked"))]);
     let schema = schema_of(&conn, "t");
+    // Where a row stands by its `k`, a missing one after every other.
+    let stands: std::collections::HashMap<String, String> = texts(&conn, "SELECT id::VARCHAR, lpad(coalesce(k, 999)::VARCHAR, 9, ' ') FROM t")
+        .into_iter()
+        .map(|row| (row[0].clone(), row[1].clone()))
+        .collect();
     let steps = [
         "add [n#] as row_number()",
         "add [p#] as previous([x]) by [r]",
@@ -2958,6 +2968,10 @@ fn no_steps_after_a_sort_show_the_number_or_lose_the_order() {
         "drop_missing [x]",
         "fill_missing [note] as \"none\"",
         "pick [id, k, x, r, note]",
+        "pick all_but [k]",
+        "rename [key#] as [k]",
+        "add [k] as 0 - [x]",
+        "fill_missing [k] as 5",
         "take 9 by [r]",
         "take_last 90",
         "take 80 with ties",
@@ -2982,17 +2996,23 @@ fn no_steps_after_a_sort_show_the_number_or_lose_the_order() {
         let names: Vec<String> = describe(&conn, &query).into_iter().map(|(name, _)| name).collect();
         assert!(!names.iter().any(|n| n.starts_with("__")), "{sentence} answers with {names:?}");
         ran += 1;
-        // The sort's column, and the numbers given in its order.
-        for held in names.iter().filter(|n| *n == "k" || (n.starts_with('n') && *n != "note")) {
+        if names.iter().any(|n| n == "id") {
+            let ids = texts(&conn, &format!("SELECT id::VARCHAR FROM ({query})"));
+            assert!(ids.windows(2).all(|w| stands[&w[0][0]] <= stands[&w[1][0]]), "the rows are out of order: {sentence}\n{query}");
+        }
+        // And the numbers given in its order.
+        for held in names.iter().filter(|n| n.starts_with('n') && *n != "note") {
             let values = texts(&conn, &format!("SELECT lpad({held}::VARCHAR, 9, ' ') FROM ({query})"));
             assert!(values.windows(2).all(|w| w[0] <= w[1]), "`{held}` is out of order: {sentence}");
         }
         let spark = compile_tables(sentence, &schema, &others, "pyspark").expect("legal").text;
-        let made = spark.contains("withColumn(\"__god_place\"");
-        let left_out = spark.split(".drop(").skip(1).any(|d| d.split(')').next().unwrap_or("").contains("\"__god_place\""));
-        assert!(*summed || made == left_out, "{sentence} prints\n{spark}");
+        // Every column of god's own is left out again, by its name.
+        let dropped: Vec<&str> = spark.split(".drop(").skip(1).map(|d| d.split(')').next().unwrap_or("")).collect();
+        for held in spark.split(".withColumn(\"").skip(1).filter_map(|w| w.split('"').next()).filter(|w| w.starts_with("__")) {
+            assert!(*summed || dropped.iter().any(|d| d.contains(&format!("\"{held}\""))), "{sentence} prints\n{spark}");
+        }
     }
-    assert!(ran > 2_500, "only {ran} of {} were legal", sentences.len());
+    assert!(ran > 4_000, "only {ran} of {} were legal", sentences.len());
 }
 
 /// **The rows are numbered after the filters that stand before the first step to
@@ -3009,6 +3029,85 @@ fn a_filter_after_a_sort_comes_before_the_numbering() {
     let between = sql("t then sort [k] then add [p] as previous([x]) then keep where [x] > 1 then add [n] as row_number()");
     assert!(between.contains("step1 AS (SELECT *, ROW_NUMBER() OVER () AS \"__god_place\" FROM step0 ORDER BY"), "{between}");
     assert!(between.contains("step3 AS (SELECT * FROM step2 WHERE"), "{between}");
+}
+
+/// **An order outlives the column it goes by** (2026-12-22), whichever step set
+/// it: `sort [day] then pick [region, revenue] then add [share] as ... by
+/// [region] then take 5` took five rows from anywhere, on fifty rows.
+#[test]
+fn an_order_outlives_the_step_that_takes_its_column_away() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "SET threads = 8;
+         CREATE TABLE t AS
+             SELECT 'r' || (hash(i * 5) % 6) AS r, 'p' || (hash(i) % 40) AS p, (hash(i * 3) % 1000003)::DOUBLE AS k, i::DOUBLE AS id
+             FROM range(4000) s(i);",
+    )
+    .expect("the fixture table");
+    let schema = schema_of(&conn, "t");
+    let compiled = |sentence: &str, backend: &str| compile(sentence, &schema, backend).unwrap_or_else(|d| panic!("{}", d.render(sentence))).text;
+    // Each answer beside the one whose column was never taken away.
+    for (settled, lose, moves, names) in [
+        ("sort [k]", "pick [r, id]", "add [s] as row_count() by [r]", "id, r"),
+        ("sort [k] descending", "pick all_but [k, p]", "add [s] as rank([id]) by [r]", "id, r"),
+        ("sort [k], [id]", "rename [when] as [k]", "add [s] as row_count() by [r]", "id, r"),
+        ("sort [k]", "add [k] as 0", "add [s] as row_count() by [r]", "id, r"),
+        ("sort [k]", "fill_missing [k] as 0", "add [s] as row_count() by [r]", "id, r"),
+        ("summarize [n] as smallest([id]) by [r, p]", "pick [r, n]", "add [s] as row_count() by [r]", "n, r"),
+        ("pick [r, p] then drop_duplicates", "pick all_but [r]", "add [s] as row_count() by [p]", "p"),
+        ("pick [r, p, k, id] then lengthen [k, id] as name [what], value [held]", "pick [p, held]", "add [s] as row_count() by [p]", "p, held"),
+    ] {
+        let of = |sentence: String| texts(&conn, &format!("SELECT {} FROM ({})", names.split(", ").map(|n| format!("{n}::VARCHAR")).collect::<Vec<_>>().join(", "), compiled(&sentence, "sql")));
+        let lost = of(format!("t then {settled} then {lose} then {moves}"));
+        assert!(lost.len() > 200, "{settled}");
+        assert_eq!(lost, of(format!("t then {settled}")), "the rows moved: {settled} then {lose} then {moves}");
+        let five = of(format!("t then {settled} then {lose} then {moves} then take 5"));
+        assert_eq!(five, lost[..5], "another five: {settled} then {lose} then {moves}");
+    }
+
+    // Nothing is held where no later step moves the rows, nor past the last
+    // step that does.
+    assert!(!compiled("t then sort [k] then pick [r, id] then take 5", "sql").contains("__god"));
+    let twice = compiled("t then sort [k] then pick [r, id] then add [s] as total([id]) by [r] then add [c] as [s] + 1 then add [z] as total([c]) by [r] then add [y] as 1", "sql");
+    assert!(twice.contains("step6 AS (SELECT *, 1 AS \"y\" FROM step5)"), "{twice}");
+    assert!(twice.contains("EXCLUDE (\"__god_place\", \"__god_key_k\"), sum(\"c\")"), "{twice}");
+
+    // `dropna()` asks every column, and one held for its order may be missing
+    // where the reader's are not.
+    let spark = compiled("t then sort [k] then pick [r, id] then drop_missing then add [s] as total([id]) by [r]", "pyspark");
+    assert!(spark.contains(".dropna(subset=[\"r\", \"id\"])"), "{spark}");
+    assert!(spark.ends_with(".drop(\"__god_key_k\"))"), "{spark}");
+    assert!(compiled("t then sort [k] then drop_missing", "pyspark").contains(".dropna()"));
+}
+
+/// **Groups stand by their names in printed polars too** (2026-12-22): a `rank`
+/// after `sort [r] descending then summarize ... by [r]` was printed with the
+/// `sort` said again, descending, where the query keeps the groups in order.
+/// After a `join` the `sort` is said again by both.
+#[test]
+fn printed_polars_says_a_sort_again_only_where_the_query_does() {
+    let schema = Schema::new([("r", Type::Text), ("k", Type::Number)]);
+    let others = Tables::new([("o", Schema::new([("r", Type::Text), ("m", Type::Text)]))]);
+    let polars = |sentence: &str| compile_tables(sentence, &schema, &others, "polars").expect("legal").text;
+    let grouped = polars("t then sort [r] descending then summarize [t] as total([k]) by [r] then add [n] as rank([t])");
+    assert_eq!(grouped.matches("descending=[True]").count(), 1, "{grouped}");
+    let joined = polars("t then sort [k] descending then join o by [r] then add [n] as rank([k])");
+    assert_eq!(joined.matches("descending=[True]").count(), 2, "{joined}");
+    // Not by values an `add` wrote over the sort's column.
+    let over = polars("t then sort [k] descending then join o by [r] then add [k] as 1 then add [n] as rank([k])");
+    assert_eq!(over.matches("descending=[True]").count(), 1, "{over}");
+}
+
+/// **Printed pandas leaves rows that tie as they came** (2026-12-22), as printed
+/// dplyr and polars do. pandas sorts one column with a quicksort unless told
+/// otherwise, and several with a sort that keeps ties.
+#[test]
+fn printed_pandas_keeps_tied_rows_as_they_came() {
+    let schema = Schema::new([("k", Type::Number), ("day", Type::Text)]);
+    let pandas = |sentence: &str| compile(sentence, &schema, "pandas").expect("legal").text;
+    assert!(pandas("t then sort [k]").contains(".sort_values([\"k\"], kind=\"stable\")"));
+    assert!(pandas("t then sort [k] descending missing first").contains(".sort_values([\"k\"], ascending=[False], na_position=\"first\", kind=\"stable\")"));
+    assert!(pandas("t then sort [k], [day]").contains(".sort_values([\"k\", \"day\"])"));
 }
 
 /// **`with ties` is level on every key of the `sort`, in every printer**

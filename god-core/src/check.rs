@@ -2196,7 +2196,7 @@ fn gone_note(lost: &Option<(&'static str, String)>) -> String {
     match lost {
         Some(("rename", key)) => {
             let key = crate::parse::piece(key);
-            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `rename` after it gave that column another name, so its order no longer holds: sort after the `rename`, by the new name")
+            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `rename` after it gave that column another name, so that order can no longer be read: sort after the `rename`, by the new name")
         }
         // **A column written over keeps its name and loses the order the
         // `sort` gave it** (2026-12-06): the rows are where the `sort` left
@@ -2204,7 +2204,7 @@ fn gone_note(lost: &Option<(&'static str, String)>) -> String {
         // new values.
         Some(("add", key)) => {
             let key = crate::parse::piece(key);
-            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `add` after it wrote new values into that column, so its order no longer holds: give the new values a name of their own, or sort after the `add`")
+            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `add` after it wrote new values into that column, so that order can no longer be read: give the new values a name of their own, or sort after the `add`")
         }
         Some(("add_combinations", key)) => {
             let key = crate::parse::piece(key);
@@ -2212,11 +2212,11 @@ fn gone_note(lost: &Option<(&'static str, String)>) -> String {
         }
         Some(("fill_missing", key)) => {
             let key = crate::parse::piece(key);
-            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `fill_missing` after it wrote into that column, so its order no longer holds: sort after the `fill_missing`")
+            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `fill_missing` after it wrote into that column, so that order can no longer be read: sort after the `fill_missing`")
         }
         Some((verb, key)) => {
             let key = crate::parse::piece(key);
-            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `{verb}` after it took that column away, so its order no longer holds: keep `[{key}]` in the `{verb}`, or sort after it")
+            format!(". The `sort` before it ordered the rows by `[{key}]`, and the `{verb}` after it took that column away, so that order can no longer be read: keep `[{key}]` in the `{verb}`, or sort after it")
         }
         None => String::new(),
     }

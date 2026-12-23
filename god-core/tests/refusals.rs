@@ -1594,9 +1594,9 @@ fn an_order_nobody_set_is_refused_wherever_it_hides() {
     }
     // Each says which step lost the order.
     assert!(refusal("sales then sort [revenue] descending then add [revenue] as [revenue] * -1 then take 1 by [region]")
-        .ends_with("the `add` after it wrote new values into that column, so its order no longer holds: give the new values a name of their own, or sort after the `add`"));
+        .ends_with("the `add` after it wrote new values into that column, so that order can no longer be read: give the new values a name of their own, or sort after the `add`"));
     assert!(refusal("sales then sort [revenue] then fill_missing [revenue] as 0 then summarize [f] as first([product]) by [region]")
-        .ends_with("the `fill_missing` after it wrote into that column, so its order no longer holds: sort after the `fill_missing`"));
+        .ends_with("the `fill_missing` after it wrote into that column, so that order can no longer be read: sort after the `fill_missing`"));
     assert!(refusal("sales then sort [ordered_on] then add_combinations [region, product] then take 1 by [region]")
         .ends_with("so that order no longer holds: sort after the `add_combinations`"));
     let m = refusal("sales then sort [cost] then pick [region, revenue] then summarize [f] as first([revenue])");
