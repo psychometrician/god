@@ -40,11 +40,14 @@ code <- function(x) {
 sentences <- c(
   "sales then keep where [region] is \"West\"",
   "sales then pick [product, revenue]",
+  "sales then pick [revenue], all_but [revenue]",
   "sales then add [margin] as [revenue] - [cost]",
   "sales then summarize [total] as total([revenue]) by [product]",
+  "sales then summarize [high] as percentile([revenue], 90) by [region]",
   "sales then sort [revenue] descending",
   "sales then take 3",
   "sales then drop_duplicates",
+  "sales then rename as upper(name)",
   "sales then keep where [revenue] > 150 and [cost] < 100"
 )
 ```

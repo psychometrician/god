@@ -46,21 +46,49 @@ pub(crate) fn step_text(step: &Step) -> String {
 pub(crate) fn step_written(step: &Step, value: fn(&Expr) -> String) -> String {
     let expr = value;
     let assignments = |values: &[Named]| assignments(values, value);
+    // **A step is written as it was asked, rules and all** (2026-12-06, and
+    // several of them since 2026-12-22). A checked step holds none, because the
+    // checker has made one value for each column; a refusal shows the reader's.
+    let made = |values: &[Named], across: &[Across]| {
+        let mut parts = Vec::new();
+        for at in 0..=values.len() {
+            for rule in across.iter().filter(|r| r.at == at) {
+                let name = rule.name.as_ref().map(|t| format!(" name \"{}\"", t.text)).unwrap_or_default();
+                parts.push(format!("where {} as {}{name}", expr(&rule.selector), expr(&rule.value)));
+            }
+            if let Some(named) = values.get(at) {
+                parts.push(assignments(std::slice::from_ref(named)));
+            }
+        }
+        parts.join(", ")
+    };
     match step {
         Step::Keep { condition, .. } => format!("keep where {}", expr(condition)),
 
+        Step::Pick { parts, .. } if !parts.is_empty() => {
+            let parts: Vec<String> = parts
+                .iter()
+                .map(|part| match part {
+                    Choice::Named(names) => columns(names),
+                    Choice::AllBut(names) => format!("all_but {}", columns(names)),
+                    Choice::Where(question) => format!("where {}", expr(question)),
+                })
+                .collect();
+            format!("pick {}", parts.join(", "))
+        }
+        Step::Pick { condition: Some(question), .. } => format!("pick where {}", expr(question)),
         Step::Pick { names, all_but, .. } => format!(
             "pick {}{}",
             if *all_but { "all_but " } else { "" },
             columns(names)
         ),
 
-        Step::Add { values, by, .. } => {
-            format!("add {}{}", assignments(values), grouping(by))
+        Step::Add { values, by, across, .. } => {
+            format!("add {}{}", made(values, across), grouping(by))
         }
 
-        Step::Summarize { values, by, .. } => {
-            format!("summarize {}{}", assignments(values), grouping(by))
+        Step::Summarize { values, by, across, .. } => {
+            format!("summarize {}{}", made(values, across), grouping(by))
         }
 
         Step::Sort { keys, missing_first, .. } => {
@@ -101,6 +129,10 @@ pub(crate) fn step_written(step: &Step, value: fn(&Expr) -> String) -> String {
 
         Step::DropDuplicates { .. } => "drop_duplicates".to_string(),
 
+        Step::Rename { rule: Some(rule), .. } => {
+            let which = rule.selector.as_ref().map(|q| format!(" where {}", expr(q))).unwrap_or_default();
+            format!("rename{which} as {}", expr(&rule.value))
+        }
         Step::Rename { values, .. } => format!("rename {}", assignments(values)),
 
         Step::DropMissing { names, .. } => {
@@ -313,6 +345,10 @@ pub(crate) fn expr(e: &Expr) -> String {
                 parts.push(argument(to));
             }
             format!("look_up({}, otherwise {})", parts.join(", "), argument(otherwise))
+        }
+        Expr::AcrossRow { agg, selector, value, .. } => {
+            let read = value.as_deref().map(|v| format!(" as {}", argument(v))).unwrap_or_default();
+            format!("{agg}(where {}{read})", argument(selector))
         }
         Expr::Rolling { agg, args, count, .. } => format!(
             "rolling({agg}({}), {})",

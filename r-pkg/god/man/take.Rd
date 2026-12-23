@@ -4,7 +4,7 @@
 \alias{take}
 \title{The first n rows}
 \usage{
-take(.data, n, by, ties = FALSE)
+take(.data, n, by, ties = FALSE, ...)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
@@ -20,6 +20,9 @@ says first by what.}
 exactly `n` rows. Needs a `sort` before it, since level on what is
 otherwise unanswerable, and the row count stops being readable off the
 sentence. dplyr's `slice_max` defaults the other way.}
+
+\item{...}{Nothing. An argument of another package's, or a second one of
+these, is refused here in god's words.}
 }
 \value{
 A pipeline.

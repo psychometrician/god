@@ -364,14 +364,14 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   # naming the table, as Python's twin tells it.
   registered <- character()
   on.exit(
-    for (name in registered) try(duckdb::duckdb_unregister(con, name), silent = TRUE),
+    for (name in registered) god_unregister(con, name),
     add = TRUE
   )
   for (name in names(read)) {
     tryCatch(
-      duckdb::duckdb_register(con, name, god_unfactored(read[[name]])),
+      god_register(con, name, god_unfactored(read[[name]])),
       error = function(e) {
-        try(duckdb::duckdb_unregister(con, name), silent = TRUE)
+        god_unregister(con, name)
         god_stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
       }
     )
@@ -391,7 +391,55 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
       god_stop(if (is.null(matrix)) god_refusal_inside(said) else matrix, call. = FALSE)
     }
   )
-  if (whole) god_fitting_doubles(answer) else answer
+  if (whole) answer <- god_fitting_doubles(answer)
+  god_logical_again(answer, unique(unlist(lapply(read, god_empty_columns))))
+}
+
+# **A column with nothing in it goes to the engine as one with no kind**
+# (2026-12-22). R files a column of nothing but `NA` under logical, which is
+# what `read.csv` makes of a column it found empty, and DuckDB would not add a
+# yes or no to a number, or put one under last month's text. DuckDB has a kind
+# for a value nobody has given one, and it fits wherever any kind does. R has no
+# such vector to register, so the table is registered under a name of its own
+# and read through a view that says it.
+god_register <- function(con, name, table) {
+  empty <- god_empty_columns(table)
+  if (!length(empty)) return(duckdb::duckdb_register(con, name, table))
+  quoted <- function(x) paste0("\"", gsub("\"", "\"\"", x, fixed = TRUE), "\"")
+  duckdb::duckdb_register(con, god_behind(name), table)
+  DBI::dbExecute(con, sprintf(
+    "CREATE OR REPLACE TEMP VIEW %s AS SELECT * REPLACE (%s) FROM %s",
+    quoted(name), paste("NULL AS", quoted(empty), collapse = ", "), quoted(god_behind(name))
+  ))
+}
+
+god_unregister <- function(con, name) {
+  try(duckdb::duckdb_unregister(con, name), silent = TRUE)
+  try(duckdb::duckdb_unregister(con, god_behind(name)), silent = TRUE)
+}
+
+# The name a table stands under behind its view. The space keeps it clear of
+# any name a pipeline can write.
+god_behind <- function(name) paste("behind", name)
+
+# The columns R calls logical only because there is nothing in them.
+god_empty_columns <- function(table) {
+  if (!is.data.frame(table)) return(character())
+  names(table)[vapply(table, god_is_empty, logical(1))]
+}
+
+# One missing value first, so that a full column is not read to its end.
+god_is_empty <- function(column) {
+  is.logical(column) && is.null(dim(column)) &&
+    (length(column) == 0L || is.na(column[[1L]])) && all(is.na(column))
+}
+
+# An empty column a pipeline only carried comes back logical, as it went in.
+god_logical_again <- function(answer, empty) {
+  for (name in intersect(names(answer), empty)) {
+    if (is.integer(answer[[name]]) && all(is.na(answer[[name]]))) answer[[name]] <- as.logical(answer[[name]])
+  }
+  answer
 }
 
 # **The one warning god keeps from its reader** (ruled 2026-11-10, round 13).
@@ -806,13 +854,67 @@ god_call <- function(args, pipeline) {
       reason <- sub(".*: ", "", messages[[length(messages)]])
       god_stop(sprintf("the engine at %s could not be started: %s%s", binary, reason, unset), call. = FALSE)
     }
-    god_stop("\n", paste(messages, collapse = "\n"), call. = FALSE)
+    god_stop("\n", paste(messages, collapse = "\n"), if (!is.na(spoken)) god_held_advice(messages), call. = FALSE)
   }
   # An assumption is not a failure and never stops anything, but it is never
   # silent either.
   if (length(messages)) message(paste(messages, collapse = "\n"))
 
   paste(readLines(out, warn = FALSE), collapse = "\n")
+}
+
+# The names in a verb's call that hold a plain value in the session, noted for
+# the refusal that may want them.
+#
+# **Whether a name is a column is the engine's question**, asked when the
+# pipeline runs, and by then the scope it was written in is gone. So the verb
+# notes which bare names held a value, and why the value was not used: `"names"`
+# where a column's name goes, `"many"` where it held several texts, which are
+# asked for with `where`, and `"was"` for a column the table once had.
+god_note_held <- function(expressions, here) {
+  names <- unique(unlist(lapply(expressions, all.names, functions = FALSE)))
+  for (name in names[nzchar(names)]) {
+    held <- if (name %in% c(".", "T", "F", "pi")) NULL else god_held(name, here)
+    god_note(name, if (is.character(held) && length(held) > 1L) "many" else if (is.atomic(held) && length(held) > 0L) "names")
+  }
+  invisible(NULL)
+}
+
+god_note <- function(name, why) {
+  .god$held <- c(.god$held[setdiff(names(.god$held), name)], if (!is.null(why)) stats::setNames(why, name))
+}
+
+# What a noted name is told, where the engine found no column of that name.
+god_held_advice <- function(messages) {
+  called <- regmatches(messages, regexec("there is no function called `([^`]+)`\\. The grammar has", messages))
+  called <- intersect(unlist(lapply(called, function(m) if (length(m) == 2L) m[[2L]])), names(.god$calls))
+  if (length(called)) {
+    return(sprintf(paste0(
+      "\n`%s` reads nothing from the table, so let R answer it first and use the name: ",
+      "answer <- %s, then `answer` in its place"
+    ), .god$calls[[called[[1L]]]], .god$calls[[called[[1L]]]]))
+  }
+  asked <- regmatches(messages, regexec("there is no column called `([^`]+)`", messages))
+  name <- unlist(lapply(asked, function(m) if (length(m) == 2L) m[[2L]]))
+  name <- intersect(name, names(.god$held))
+  if (!length(name)) return("")
+  name <- name[[1L]]
+  if (identical(.god$held[[name]], "was")) {
+    return(sprintf(paste0(
+      "\nYour session holds a `%s` too. The table began with a column of that name, so the name is not ",
+      "read from the session. Give the value a name no column has"
+    ), name))
+  }
+  if (identical(.god$held[[name]], "many")) {
+    return(sprintf(paste0(
+      "\n`%s` is a value your session holds, with several names in it. To choose the columns they name, ",
+      "ask whether each column's name is one of them: pick(where(name %%in%% %s))"
+    ), name, name))
+  }
+  sprintf(paste0(
+    "\n`%s` is a value your session holds, and this place takes the name of a column. To use the column ",
+    "whose name `%s` holds, put it in as you build the pipeline: eval(bquote(sales |> sort(.(as.name(%s)))))"
+  ), name, name, name)
 }
 
 # What to do about an engine that could not be started, by where it came from.
@@ -963,6 +1065,9 @@ god_source_dir <- function() {
 # it has no opinion about passes every test rather than failing them.
 columns_of <- function(table) {
   kinds <- vapply(table, god_type, character(1))
+  # A table asked of a connection arrives with no rows, and its kinds are the
+  # warehouse's own.
+  if (is.null(.god$given)) kinds[vapply(table, god_is_empty, logical(1))] <- "empty-truth"
   paste(sprintf("%s:%s", god_column_name(names(table)), kinds), collapse = ",")
 }
 
@@ -988,7 +1093,7 @@ god_type <- function(column) {
   # "date", so a sentence selecting date columns is unaffected.
   if (inherits(column, c("POSIXct", "POSIXt"))) return("timestamp")
   if (inherits(column, "Date")) return("date")
-  if (is.logical(column)) return("truth")
+  if (is.logical(column)) return("truth")  # nothing but `NA` is `columns_of`'s
   if (is.numeric(column)) return("number")
   if (is.character(column)) return("text")
   # A factor is text with a fixed set of values, and the grammar has no opinion

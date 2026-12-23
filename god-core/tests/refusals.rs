@@ -551,8 +551,9 @@ fn a_refusal_puts_a_caret_under_the_word_that_caused_it() {
 /// 0, and polars refuses the operation outright — so a sentence that reached
 /// them would mean two things. Refusing is the only answer that means one.
 const NO_CLOCK: &str = "`hour` reads the time of day a column carries, and a \
-     plain date carries none, so this would be nought on every row. It wants a \
-     column that arrived carrying one, which `to_date` does not make";
+     plain date carries none, so this would be nought on every row. Where the \
+     date was read from text with a time in it, `to_datetime` in place of \
+     `to_date` keeps the time";
 
 #[test]
 fn the_hour_of_a_converted_date_is_refused() {
@@ -1097,13 +1098,12 @@ fn is_na_and_a_date_with_its_time_are_told_their_words() {
         "sales then keep where is.na([cost])",
         "there is no function called `is.na`; the grammar's word for it is `is missing`: `[cost] is missing`",
     );
-    for name in ["to_datetime", "pd.to_datetime", "as.POSIXct", "ymd_hms", "as_datetime"] {
+    for name in ["pd.to_datetime", "as.POSIXct", "ymd_hms", "as_datetime"] {
         assert_refused(
             &format!("sales then add [x] as {name}([product])"),
             &format!(
-                "there is no function called `{name}`; the grammar's word for it is `to_date`: `to_date([product])`. \
-                 `to_date` keeps the day and drops the time of day. Where `hour` is wanted, convert the column in R or \
-                 Python before the pipeline, and god reads it as a date and a time"
+                "there is no function called `{name}`; the grammar's word for it is `to_datetime`: `to_datetime([product])`. \
+                 Where only the day is wanted, `to_date`"
             ),
         );
     }

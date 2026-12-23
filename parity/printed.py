@@ -52,7 +52,9 @@ a number. And rows were compared as a set, which hid printed dplyr handing back
 groups in the order it first saw them. **Order is compared wherever the query
 settles it**, measured rather than declared: the query is run again on the
 fixture's rows shuffled, and if its answer comes back in the same order every
-time, the order belongs to the sentence and the printing has to match it.
+time, the order belongs to the sentence and the printing has to match it. **A
+query that has lost its order is taken at its word here**, and `ordered.py` is
+the check that does not.
 
 **Printed pandas runs twice on each fixture since 2026-12-21**, once on the
 tables as `read_csv` makes them and once with every column of one of pandas'

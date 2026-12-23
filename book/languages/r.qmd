@@ -69,27 +69,63 @@ before it evaluates anything, so `region` arrives as a name, and god looks it
 up among the table's columns. Python evaluates every argument first, which is
 why Python writes `col.region` where R writes `region`.
 
-A name is a column even when your session holds a value by that name. A number
-kept in `limit` is read as a column called `limit`, and the table has none:
+A name the table does not have is the value your session holds. Here `limit` is
+a number in the session, and the sentence that runs holds the number:
 
 ```{r}
-#| error: true
 limit <- 150
-sales |> keep(revenue > limit) |> collect()
-```
-
-Write the value itself, `revenue > 150`. When the value has to come from your session, R's own `bquote` puts it into the expression before the verb reads it. The sentence then holds the number rather than the name:
-
-```{r}
-kept <- eval(bquote(sales |> keep(revenue > .(limit))))
+kept <- sales |> keep(revenue > limit)
 cat(format(kept))
 ```
 
-A day held in a `Date` goes in the same way, and the sentence writes it as `to_date("2026-01-15")`. A date with a time of day is refused, because the grammar has no value for a time of day. rlang's `!!`, which dplyr reads, is refused too, and the message names `bquote`:
+A piece of a list or of a vector is read the same way, so a set of limits can
+stay in one place:
+
+```{r}
+limits <- list(low = 120, high = 250)
+sales |> keep(revenue > limits$low & revenue < limits$high)
+```
+
+A `Date` is written into the sentence as `to_date("2026-01-15")`, a `POSIXct`
+as `to_datetime("2026-01-15 14:30:00")` in UTC, and a value that is missing as
+`missing`.
+
+The table comes first. A name the table has is always its column, even when
+your session holds a value by the same name, so give your value a name that no
+column has. A column that an earlier step dropped is not looked for in the
+session either. It is refused, so a leftover value cannot stand in for it.
+
+A function's own argument is a name in your session too, so a pipeline can go
+inside a function:
+
+```{r}
+above <- function(amount) sales |> keep(revenue > amount)
+above(250)
+```
+
+god reads a name and never runs a function of yours. `Sys.Date()` inside a
+sentence is refused, and the message says to keep its answer in a name first:
+
+```{r}
+#| error: true
+sales |> keep(date > Sys.Date()) |> collect()
+```
+
+rlang's `!!`, which dplyr uses to bring a value in, is refused too, because the
+bare name does the same work:
 
 ```{r}
 #| error: true
 sales |> keep(revenue > !!limit)
+```
+
+A value that holds the *name* of a column is a different thing. `pick`, `sort`
+and `by` take columns, so a name there is a column and nothing else. R's own
+`bquote` puts the held name into the pipeline as you build it:
+
+```{r}
+chosen <- "revenue"
+eval(bquote(sales |> sort(.(as.name(chosen))) |> take(2)))
 ```
 
 A name that R cannot write bare goes in backticks, which is R's own spelling
@@ -131,18 +167,16 @@ reviewed <- sales |>
 cat(format(reviewed))
 ```
 
-The set has to be written out. A name after `%in%` is refused while the verb
-reads it, even when the name holds a vector in your session. god would have to
-run your code to know what the sentence says:
+A set can also be a name, when your session holds a vector by it:
 
 ```{r}
-#| error: true
 wanted <- c("West", "East")
-sales |> keep(region %in% wanted)
+cat(format(sales |> keep(region %in% wanted)))
 ```
 
-`bquote` works here as it did for one number, with `.(wanted)` in place of the
-name.
+A column of another table is not a set of values. `region %in% other$region`
+is refused, and the message names `matching`, which is how the grammar keeps
+the rows that have a partner in another table.
 
 ## R's operators, in the grammar's words
 
@@ -228,7 +262,7 @@ spellings <- alist(
   nchar(product), trimws(product), paste(region, product), paste0(region, product),
   substr(product, 1, 3), gsub("W", "w", product), sub("W", "w", product),
   as.numeric(quantity), as.character(quantity), as.Date(date), ymd(date),
-  as.POSIXct(date), ifelse(revenue > 150, "large", "small"),
+  as.POSIXct(date), quantile(revenue, 0.9), ifelse(revenue > 150, "large", "small"),
   if (revenue > 150) "large" else "small",
   if_else(revenue > 150, "large", "small"),
   case_when(revenue > 150 ~ "large", .default = "small"), coalesce(cost, 0),
@@ -278,6 +312,26 @@ rounds a half to the even number, and `round_to` rounds it away from zero, as
 [Numbers](../chapters/numbers.qmd) shows. A function missing from the table
 above, such as `exp`, is refused with a list of every function the grammar
 has.
+
+## What dplyr and tidyr write differently
+
+A step written the way dplyr or tidyr writes it is refused, and the message
+shows the same step in god's words, with your own columns in it:
+
+```{r}
+#| error: true
+sales |> pick(-cost)
+```
+
+Arguments are told the same way, all of them at once:
+
+```{r}
+#| error: true
+sales |> widen(names_from = product, values_from = revenue)
+```
+
+[The verb you know](../appendices/d-the-verb-you-know.qmd) puts the two
+vocabularies side by side, one name to a row.
 
 ## Names god shares with other packages
 

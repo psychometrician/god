@@ -390,3 +390,53 @@ sales then add [over] as [revenue] - 100 then add [each] as [cost] / [over], [le
 sales then sort [ordered_on] then add [over] as [revenue] - 100 then add [growth] as ([over] - previous([over])) / previous([over]) by [region] then pick [region, ordered_on, over, growth]
 ---
 sales then add [paid] as when([region] is "West", 0, otherwise [cost]) then summarize [ratio] as total([revenue]) / total([paid]) by [region]
+---
+sales then summarize where kind is "number" as total(when(value is missing, 1, otherwise 0)) by [region]
+---
+sales then keep where [revenue] >= 150 and [region] in {"West", "North"}
+---
+sales then pick [ordered_on], all_but [ordered_on, cost], where name starts "c"
+---
+sales then summarize where kind is "number" as average(value) name "{name}_average", where kind is "number" as largest(value) name "{name}_largest", [rows] as row_count() by [region]
+---
+sales then summarize where kind is "text" as unique_count(value) by [region]
+---
+sales then rename where kind is "number" as join_text("old_", name) then rename as upper(name)
+---
+sales then add [both] as total(where kind is "number"), [middle] as average(where name in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
+---
+sales then summarize [typical] as average(total(where kind is "number")) by [region]
+---
+sales then add where kind is "number" as value / total(where kind is "number") name "{name}_share" then pick where name not in {"revenue", "cost"}
+---
+sales then keep where total(where kind is "number" as when(value is missing, 1, otherwise 0)) is 0
+---
+sales then add [later] as days_after(to_date([ordered_on]), 3) then add [last_day] as largest(where kind is "date") then pick [region, last_day]
+---
+sales then summarize [middle] as median([revenue]), [high] as percentile([revenue], 90), [low] as percentile([cost], 12.5) by [region]
+---
+sales then keep where [revenue] is not missing then add [bar] as percentile([revenue], 75) by [region] then sort [ordered_on], [revenue] then add [near] as rolling(percentile([revenue], 50), 2)
+---
+sales then add [at] as to_datetime(join_text(to_text([ordered_on]), " 14:30:15")) then add [h] as hour([at]) then keep where [at] > to_datetime("2026-01-03 14:00")
+---
+sales then add [us] as join_text(to_text(month(to_date([ordered_on]))), "/", to_text(day(to_date([ordered_on]))), "/2026") then add [day] as to_date([us], "month first"), [at] as to_datetime(join_text([us], " 2:30 PM"), "month first") then pick [us, day, at]
+---
+sales then sort [cost], [ordered_on] then add [n] as row_number() then take 2 by [region] then add [m] as row_number() then pick [region, product, n, m]
+---
+sales then sort [cost], [ordered_on] then add [n] as row_number() then take_last 2 by [region] then take 3 with ties then add [m] as row_number()
+---
+sales then sort [revenue] descending then add [revenue] as rank([revenue] descending) then take 3 then pick [product, revenue]
+---
+sales then sort [revenue] then keep where matching(products, by [product]) then take 2
+---
+sales then summarize [t] as total([revenue]) by [region, product] then add [share] as [t] / total([t]) by [region] then take 2
+---
+sales then sort [cost], [ordered_on] then summarize [products] as join_rows([product], ", "), [regions] as join_rows([region], ", "), [top] as first([product])
+---
+sales then sort [cost], [ordered_on] then add [n] as row_number() then keep where matching(products, by [product])
+---
+sales then sort [region], [product] descending then take 1 with ties
+---
+sales then sort [product], [region] descending then take 1 by [product] with ties
+---
+sales then sort [region], [product] then take_last 1 with ties

@@ -19,6 +19,7 @@ map to a word plus a place to put it rather than to a verb alone.
 | `is.na()` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
 | `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts`, `ends`, `contains`, which R writes with these same functions | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `arrange()`, `desc()` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by()` + `summarise()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
@@ -26,6 +27,7 @@ map to a word plus a place to put it rather than to a verb alone.
 | `slice_tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `distinct()` | `pick` then `drop_duplicates` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `rename(new = old)` | `rename`, same direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `rename_with(tolower)` | `rename(tolower(name))` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `pivot_longer()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
 | `pivot_wider()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
 | `left_join()`, `inner_join()` | `join`, `unmatched` | [Another table](../chapters/another-table.qmd) |
@@ -36,8 +38,11 @@ map to a word plus a place to put it rather than to a verb alone.
 | `replace_values()`, `recode_values()` | `look_up`, ending with `otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `coalesce()` | `first_present` | [Missing values](../chapters/missing-values.qmd) |
 | `select(starts_with())`, `select(ends_with())` | `pick where`, `name`, `starts`, `ends` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `select(all_of(vars))` | `pick where`, `name in` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
 | `select(where(is.numeric))` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `across(starts_with())` | `where`, `name`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `across(..., .names = "{.col}_mean")` | `where`, with `name = "{name}_mean"` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `rowSums(across())`, `rowMeans()`, `pmin()`, `pmax()` | `total`, `average`, `smallest`, `largest` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
 | `if_any()`, `if_all()` | `any`, `every`, which R writes `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `row_number()`, `min_rank()` | `row_number`, `rank` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cumsum()`, `lag()`, `lead()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
@@ -45,8 +50,10 @@ map to a word plus a place to put it rather than to a verb alone.
 | `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `n()`, `n_distinct()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `sd()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `quantile(x, 0.9)` | `percentile(x, 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `as.numeric()`, `as.character()`, `as.Date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
-| `as.POSIXct()`, `ymd_hms()` | none: `to_date` drops the time, so convert in the host before the pipeline | [Dates](../chapters/dates.qmd) |
+| `ymd()`, `mdy()`, `dmy()` | `to_date`, with `"month first"` or `"day first"` for the last two | [Dates](../chapters/dates.qmd) |
+| `as.POSIXct()`, `ymd_hms()`, `mdy_hm()` | `to_datetime`, with the same order | [Dates](../chapters/dates.qmd) |
 | `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `round()`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log(base = )` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `floor()`, `ceiling()`, `%%`, `%/%` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%%` and `%/%` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -78,12 +85,16 @@ packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole 
 | `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `insert()`, `df[["x"] + rest]` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `groupby().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `agg(["mean", "max"])` | two rules, each with a `name` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `sum(axis=1)`, `mean(axis=1)` | `total`, `average` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
 | `head(n)`, `nlargest()` | `take`, `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `rename(columns={"old": "new"})` | `rename`, the other direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `df.columns.str.lower()`, `add_prefix()`, `add_suffix()` | `rename` with a rule, as in `rename(lower(name))` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `drop_duplicates()` | `drop_duplicates`, no subset | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
 | `melt()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
 | `pivot_table()`, `pivot()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
@@ -100,8 +111,10 @@ packages](../languages/r.qmd#names-god-shares-with-other-packages) is the whole 
 | `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `size()`, `nunique()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `quantile(0.9)` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `pd.to_numeric()`, `astype(str)`, `pd.to_datetime()` of a date | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
-| `pd.to_datetime()` of a date and a time | none: `to_date` drops the time, so convert in the host before the pipeline | [Dates](../chapters/dates.qmd) |
+| `pd.to_datetime()` of a date and a time | `to_datetime` | [Dates](../chapters/dates.qmd) |
+| `pd.to_datetime(format="%m/%d/%Y")`, `dayfirst=True` | `to_date` or `to_datetime`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()`, `**`, `np.abs`, `np.sqrt`, `np.log` and `np.power` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `np.floor`, `np.ceil`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -118,6 +131,66 @@ A method written on a column inside a pipeline, such as `col.revenue.mean()`
 or `col.revenue.round(1)`, is refused with the word from this table and your
 call written in it. A column in a pipeline holds no values until the pipeline
 runs, so there is nothing for the method to read.
+
+## From polars
+
+| you know | god says | the chapter |
+|---|---|---|
+| `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is_in([...])` of values | `in`, which Python writes `.is_in([...])` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is_null()` | `is missing`, which Python writes `.is_missing()` | [Missing values](../chapters/missing-values.qmd) |
+| `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `select()`, `drop()` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `select("x", pl.exclude("x"))` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `cs.starts_with()`, `cs.ends_with()` | `pick where`, `name`, `starts`, `ends` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `cs.numeric()`, `cs.string()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `with_columns()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
+| `.alias("x")` | the name in front of the value, as in every `add` and `summarize` | [Adding a column](../chapters/adding-a-column.qmd) |
+| `sort(descending=True)` | `sort`, `descending` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `group_by().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `over()` | `add ... by` | [Each row a place](../chapters/each-row-a-place.qmd) |
+| `head(n)`, `limit(n)`, `top_k()` | `take`, `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `rename({"old": "new"})` | `rename`, the other direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `name.to_lowercase()`, `name.prefix()`, `name.suffix()` | `rename` with a rule; in an `add` or a `summarize`, `name = "{name}_mean"` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `unique()` | `drop_duplicates`; for the distinct values of some columns, `pick` them first | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `unpivot()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
+| `pivot()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
+| `join(how="left")`, `how="inner"`, `how="full"` | `join`, `unmatched` | [Another table](../chapters/another-table.qmd) |
+| `join(how="semi")`, `how="anti"` | `keep(matching(...))`, with `~` for the second | [Has a partner](../chapters/has-a-partner.qmd) |
+| `pl.concat()` | `add_rows` | [Adding rows](../chapters/adding-rows.qmd) |
+| `pl.when().then().otherwise()` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
+| `replace()`, `replace_strict()` | `look_up`, ending with `otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
+| `fill_null(0)`, `drop_nulls()`, `pl.coalesce()` | `fill_missing`, `drop_missing`, `first_present` | [Missing values](../chapters/missing-values.qmd) |
+| `forward_fill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
+| `(cs.numeric() * 2)` in a `with_columns()` | `add where`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `pl.any_horizontal()`, `pl.all_horizontal()` | `any`, `every`, which Python writes `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `pl.sum_horizontal()`, `pl.mean_horizontal()`, `pl.max_horizontal()` | `total`, `average`, `largest` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
+| `rank("min")`, `pl.int_range(1, pl.len() + 1)` | `rank`, `row_number` | [Each row a place](../chapters/each-row-a-place.qmd) |
+| `cum_sum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `rolling_mean(7)` | `rolling(average(...), 7)` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `rle_id()` | `when` with `previous`, then `running_total` | [How did it change over time?](../cookbook/over-time.qmd#streaks) |
+| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `pl.len()`, `n_unique()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `quantile(0.9)` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `cast(pl.Float64)`, `cast(pl.String)`, `str.to_date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `str.to_datetime()`, `str.strptime(pl.Date, "%m/%d/%Y")` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
+| `is_between()` | `between`, both ends included | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `round()`, `abs()`, `sqrt()`, `pow()`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Numbers](../chapters/numbers.qmd) |
+| `floor()`, `ceil()`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `dt.year()`, `dt.month()`, `dt.day()`, `dt.weekday()`, `dt.hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
+| date `-` date, `+ pl.duration(days=n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `str.to_lowercase()`, `str.to_uppercase()`, `str.strip_chars()`, `str.len_chars()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
+| `str.replace_all(literal=True)`, `str.split().list.get(i)`, `pl.concat_str()` | `replace_text`, `split_text` counting from 1, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
+| `str.head(n)`, `str.tail(n)`, `str.slice()` | `first_characters`, `last_characters`, `characters_from` counting from 1 | [Tidying text](../chapters/tidying-text.qmd) |
+| `str.join(", ")` | `join_rows`, in the values' own order or a `sort`'s | [Tidying text](../chapters/tidying-text.qmd) |
+| `sort(nulls_last=)` | `sort`, which puts a missing value last where polars puts it first; `missing first` turns that round | [Missing values](../chapters/missing-values.qmd) |
+
+polars and god read a column in much the same way: `pl.col("revenue")` there
+is `col.revenue` here. The difference is where a calculation goes. polars
+writes most of them as methods after the column, and god writes a function
+around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 
 ## From SQL
 
@@ -144,7 +217,9 @@ runs, so there is nothing for the method to read.
 | `SUM`, `AVG`, `MEDIAN`, `MIN`, `MAX` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `COUNT(*)`, `COUNT(DISTINCT x)` | `row_count`, `unique_count` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `STDDEV` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `PERCENTILE_CONT(0.9)`, `QUANTILE_CONT` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `CAST(x AS ...)` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `CAST(x AS TIMESTAMP)`, `strptime(x, '%m/%d/%Y')` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `BETWEEN` | `between` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `ROUND`, `ABS`, `SQRT`, `POWER`, `LN`, `LOG10` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Numbers](../chapters/numbers.qmd) |
 | `FLOOR`, `CEIL`, `MOD`, `%` | `round_below`, `round_above`, `remainder`, which takes the sign of the divisor where `MOD` takes the other's | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -158,7 +233,7 @@ runs, so there is nothing for the method to read.
 | `LAST_VALUE(x IGNORE NULLS) OVER` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `AVG() OVER (ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` | `rolling(average(...), 7)`, missing until the window is full | [The total so far](../chapters/the-total-so-far.qmd) |
 
-One absence from all three tables is deliberate. There is no row for your
+One absence from all four tables is deliberate. There is no row for your
 tool's way of applying an arbitrary function to a column, because god has no
 word for it. The scalar vocabulary is closed, and the accurate translation of
 `apply` is the exit that the table in [Appendix E](e-coverage.qmd) names.

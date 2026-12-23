@@ -30,13 +30,20 @@ differ most: R's `NA` and pandas' `NaN` reach the engine by different roads, and
 a column that is all holes is a different type in each. On the second fixture
 the query and the table are compared, and a sentence both refuse on that data
 agrees; the native witnesses are about spelling rather than data and run once.
+
+**Several sentences are read at once** (2026-12-22), each in a process and a
+directory of its own, because a sentence starts R up to three times and one
+after another took seven minutes. The report is printed in the corpus's order.
 """
 
+import contextlib
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -254,6 +261,27 @@ def main() -> int:
         shutil.rmtree(SCRATCH, ignore_errors=True)
 
 
+# How many sentences are read at once. Each holds one R and one Python.
+AT_ONCE = max(1, min(5, (os.cpu_count() or 1) // 2))
+
+
+def _own_directory(parent: Path) -> None:
+    """Give this process a directory inside the run's, which the run removes."""
+    global SCRATCH
+    shutil.rmtree(SCRATCH, ignore_errors=True)
+    SCRATCH = Path(tempfile.mkdtemp(dir=parent))
+
+
+def _read(job: tuple) -> tuple[str, tuple[int, int, int]]:
+    """One sentence on one fixture: what it printed, and what it counted."""
+    fixture, *sentence = job
+    use(fixture)
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        counted = witness(*sentence, fixture != FIXTURES[0])
+    return said.getvalue(), counted
+
+
 def _main() -> int:
     pipelines = sentences(CORPUS)
     r_native = sentences(R_CORPUS)
@@ -278,16 +306,14 @@ def _main() -> int:
     disagreed = 0
     refused = 0
 
-    for fixture in FIXTURES:
-        use(fixture)
-        holed = fixture != FIXTURES[0]
-        if holed:
-            print(f"\nthe same sentences on {fixture.relative_to(ROOT)}, query and table\n")
-        for i, (pipeline, native, native_py) in enumerate(
-            zip(pipelines, r_native, py_corpus), 1
-        ):
-            a, d, r_ = witness(i, pipeline, native, native_py, holed)
-            agreed, disagreed, refused = agreed + a, disagreed + d, refused + r_
+    with ProcessPoolExecutor(AT_ONCE, initializer=_own_directory, initargs=(SCRATCH,)) as pool:
+        for fixture in FIXTURES:
+            if fixture != FIXTURES[0]:
+                print(f"\nthe same sentences on {fixture.relative_to(ROOT)}, query and table\n")
+            jobs = [(fixture, i, *each) for i, each in enumerate(zip(pipelines, r_native, py_corpus), 1)]
+            for said, (a, d, r_) in pool.map(_read, jobs):
+                print(said, end="", flush=True)
+                agreed, disagreed, refused = agreed + a, disagreed + d, refused + r_
 
     print(f"\n{agreed} agreed, {refused} refused alike on the data with holes, {disagreed} disagreed")
     return 1 if disagreed else 0

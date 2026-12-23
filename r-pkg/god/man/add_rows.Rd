@@ -4,12 +4,15 @@
 \alias{add_rows}
 \title{Add another table's rows}
 \usage{
-add_rows(.data, other)
+add_rows(.data, other, ...)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
 \item{other}{The other table.}
+
+\item{...}{Nothing. An argument of another package's, or a second one of
+these, is refused here in god's words.}
 }
 \value{
 A pipeline.

@@ -48,7 +48,7 @@ messy >> add(word = to_text(col.n)) >> add(digits = characters(col.word))
 *`messy then add [word] as to_text([n]) then add [digits] as characters([word])`*
 
 **Every conversion begins `to_`.** No other word does: `to_number`, `to_text`,
-`to_date`. Ask for the characters in a number without converting it first and
+`to_date`, `to_datetime`. Ask for the characters in a number without converting it first and
 you are told which conversion you wanted:
 
 ::: {.panel-tabset}
@@ -72,9 +72,9 @@ except GodError as refusal:
 
 :::
 
-## The three conversions
+## The four conversions
 
-`to_text`, `to_number` and `to_date` are the whole set. Each one says what it
+`to_text`, `to_number`, `to_date` and `to_datetime` are the whole set. Each one says what it
 makes rather than what it takes, so there is nothing to remember about
 direction.
 
@@ -248,5 +248,6 @@ sales >> keep(between(col.revenue, 150, 400)) >> sort(col.revenue)
 
 Both ends are included, the way SQL and dplyr both have it.
 
-`to_date` is the conversion this chapter has not run. It reads a date out of
-text, and [the chapter on dates](dates.qmd) opens with it.
+`to_date` and `to_datetime` are the conversions this chapter has not run on
+text. One reads a date out of it, and the other a date with its time of day.
+[The chapter on dates](dates.qmd) opens with them.

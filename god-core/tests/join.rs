@@ -288,7 +288,7 @@ fn a_key_the_other_table_does_not_have_names_that_table() {
     let message = refusal("sales then join products by [revenue]");
     assert_eq!(
         message,
-        "`products` has no column called `revenue`. If `products` calls it something else, say both: `by [revenue] is [their_name]`. It has: id, name"
+        "`products` has no column called `revenue`. If `products` calls it something else, name both, this table's first: `join products by [revenue] is [their_name]`. It has: id, name"
     );
 }
 

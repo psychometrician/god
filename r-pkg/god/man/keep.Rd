@@ -4,12 +4,15 @@
 \alias{keep}
 \title{Keep the rows where a condition holds}
 \usage{
-keep(.data, condition)
+keep(.data, condition, ...)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
 \item{condition}{A condition, written in R: `region == "West"`.}
+
+\item{...}{Nothing. An argument of another package's, or a second one of
+these, is refused here in god's words.}
 }
 \value{
 A pipeline. Print it, or `collect()` it, to get a table.

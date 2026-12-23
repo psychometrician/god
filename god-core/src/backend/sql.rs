@@ -70,12 +70,6 @@ const GRID: &str = "__god_grid";
 /// which combinations are absent from them.
 const ROWS: &str = "__god_rows";
 
-/// The keys of the most recent `sort` before this step, and where it put the
-/// missing values: [`super::sort_in_force`], which the printers ask too.
-fn last_sort<'p>(plan: &'p Plan, entering: &[Schema], before: usize) -> Option<(&'p [SortKey], bool)> {
-    super::sort_in_force(plan, entering, before)
-}
-
 /// What the steps of the query are called: `step`, numbered, unless a table
 /// the pipeline reads is called that.
 ///
@@ -167,6 +161,14 @@ pub struct Dialect {
     quote: char,
     /// What follows `SELECT *` to leave a column out.
     exclude: &'static str,
+    /// What gives every row a number of its own, which settles the ties of a
+    /// `sort` read more than once: [`super::Numbered`].
+    ///
+    /// DuckDB counts the rows as they arrive, so rows that tie keep that order.
+    /// Spark wants a window's `ORDER BY` before it will count, and then counts
+    /// on one machine; its id is made where each row is, and is different for
+    /// every row, which is all the number has to be.
+    number: &'static str,
     /// The function that stops a query and says why.
     raise: &'static str,
     /// Whether a backslash inside a text literal escapes the next character.
@@ -202,8 +204,8 @@ pub struct Dialect {
     ///
     /// `{}` is the value being looked at.
     last_present: &'static str,
-    /// How this engine takes a median over a window frame, which is what
-    /// `rolling(median(...), n)` is built from.
+    /// How this engine takes a median, over a group and over a window frame,
+    /// which is what `rolling(median(...), n)` is built from.
     ///
     /// **The seventh entry, measured on a live Spark 4.2 session on
     /// 2026-08-18.** DuckDB's `median` accepts a frame; Spark's refuses one —
@@ -213,7 +215,21 @@ pub struct Dialect {
     /// workaround.
     ///
     /// `{}` is the value being measured.
-    rolling_median: &'static str,
+    median: &'static str,
+    /// What reads a date written year first, and is missing where the text is
+    /// not one. **DuckDB reads `1/2/24` as the second of the year 1** and says
+    /// nothing (2026-12-22), so it is handed only text with four digits first.
+    dated: &'static str,
+    /// What reads a date and a time out of text `moment` has already put year
+    /// first, with the time on the 24-hour clock or with AM or PM. **DuckDB's
+    /// cast reads `1:45 PM` as a quarter to two in the morning**, so its
+    /// formats are named instead.
+    timed: &'static str,
+    /// How a replacement names what a pattern's group caught.
+    caught: &'static str,
+    /// How this engine takes a percentile, over a group or over a frame:
+    /// `{value}` is what is measured, and `{share}` how far up it, out of 1.
+    percentile: &'static str,
     /// How this engine runs a group's values together into one text, which is
     /// what `join_rows` is built from.
     ///
@@ -279,12 +295,19 @@ pub struct Dialect {
 const DUCKDB: Dialect = Dialect {
     quote: '"',
     exclude: "EXCLUDE",
+    number: "ROW_NUMBER() OVER ()",
     raise: "error",
     escapes_backslash: false,
     weekday: "isodow({})",
     dynamic_pivot: true,
     last_present: "last_value({} IGNORE NULLS)",
-    rolling_median: "median({})",
+    // **As a `DOUBLE`, because DuckDB answers a decimal's middle as a decimal
+    // with no more places** (2026-12-22): the median of 1.1 and 1.2 was 1.1.
+    median: "median(CAST({} AS DOUBLE))",
+    percentile: "quantile_cont(CAST({value} AS DOUBLE), {share})",
+    dated: "TRY_CAST(regexp_extract({}, '^[0-9]{4}[^0-9].*') AS TIMESTAMP)",
+    timed: "try_strptime({}, ['%Y-%m-%d', '%Y-%m-%d %H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %I:%M %p', '%Y-%m-%d %I:%M:%S %p'])",
+    caught: "\\",
     group_concat: "string_agg({value}, {separator} ORDER BY {value} NULLS LAST){over}",
     framed_concat: "string_agg({value}, {separator}){over}",
     ordered_concat: "string_agg({value}, {separator} ORDER BY {order})",
@@ -352,12 +375,17 @@ pub fn read_csv_query(path: &str, text: &[String]) -> String {
 const SPARK: Dialect = Dialect {
     quote: '`',
     exclude: "EXCEPT",
+    number: "monotonically_increasing_id()",
     raise: "raise_error",
     escapes_backslash: true,
     weekday: "extract(DAYOFWEEK_ISO FROM {})",
     dynamic_pivot: false,
     last_present: "last_value({}, true)",
-    rolling_median: "percentile({}, 0.5)",
+    median: "percentile({}, 0.5)",
+    percentile: "percentile({value}, {share})",
+    dated: "TRY_CAST({} AS TIMESTAMP)",
+    timed: "coalesce(try_to_timestamp({}, 'y-M-d h:m[:s] a'), TRY_CAST({} AS TIMESTAMP))",
+    caught: "$",
     group_concat: "CASE WHEN count({value}){over} > 0 THEN array_join(array_sort(collect_list({value}){over}), {separator}) END",
     framed_concat: "CASE WHEN count({value}){over} > 0 THEN array_join(collect_list({value}){over}, {separator}) END",
     ordered_concat: "listagg({value}, {separator}) WITHIN GROUP (ORDER BY {order})",
@@ -421,6 +449,7 @@ impl Backend for SparkSql {
 impl Dialect {
     fn render(&self, plan: &Plan, entering: &[Schema]) -> String {
         let step = steps_named(plan);
+        let numbered = super::Numbered::new(plan, entering);
         let mut parts = Vec::new();
         parts.push(format!(
             "{step}0 AS (SELECT * FROM {})",
@@ -430,13 +459,32 @@ impl Dialect {
         for (i, step_) in plan.steps.iter().enumerate() {
             let from = format!("{step}{i}");
             super::writing(plan, entering, Some(i));
+            // The order the rows are in, and the number that settles its ties
+            // where this step hands it on or is the last to read it.
+            let in_force = numbered.order(plan, entering, i);
+            let sorted = in_force.as_ref().map(|(keys, missing_first)| (keys.as_slice(), *missing_first));
+            let carried = numbered.carried(i).map(|place| self.name(place));
+            let dropped = numbered.dropped(i).map(|place| self.name(place));
+            // Every column, with the rows' number beside them where this step
+            // makes it, and without it where this step is the last to read it.
+            let every = match (numbered.made(i), &dropped) {
+                (Some(place), _) => format!("*, {} AS {}", self.number, self.name(place)),
+                (None, Some(place)) => format!("* {} ({place})", self.exclude),
+                (None, None) => "*".to_string(),
+            };
             // Set where a step takes every step before it inside itself, so
             // they are not written twice.
             let mut nested = false;
             let body = match step_ {
                 Step::Keep { condition, .. } => {
+                    // **A `keep` that asks another table is a join underneath,
+                    // and moves the rows** (2026-12-22): where that table is the
+                    // larger one, `sort [revenue] then keep where matching(...)
+                    // then take 5` took five rows from anywhere in the order.
+                    // So the order is said again, as after a window.
+                    let ordered = if super::asks_a_table(condition) { self.said_again(numbered.standing(plan, entering, i), &from, &[]) } else { String::new() };
                     format!(
-                        "SELECT * FROM {from} WHERE {}",
+                        "SELECT {every} FROM {from} WHERE {}{ordered}",
                         self.condition_sql(condition, &from)
                     )
                 }
@@ -450,7 +498,8 @@ impl Dialect {
                             dropped.join(", ")
                         )
                     } else {
-                        let kept: Vec<String> = names.iter().map(|n| self.name(&n.text)).collect();
+                        let mut kept: Vec<String> = names.iter().map(|n| self.name(&n.text)).collect();
+                        kept.extend(carried);
                         format!("SELECT {} FROM {from}", kept.join(", "))
                     }
                 }
@@ -461,7 +510,6 @@ impl Dialect {
                             // An aggregate written in `add` spans the group and
                             // hands the same answer back to every row in it,
                             // which is a window rather than a collapse.
-                            let sorted = last_sort(plan, entering, i);
                             let over = Over {
                                 partition: by,
                                 order: sorted.map(|(keys, _)| keys),
@@ -503,7 +551,10 @@ impl Dialect {
                     // the columns arriving, in their order, each remade one in
                     // its own place, and the new ones after them.
                     let projection = if replaced.is_empty() {
-                        format!("*, {}", added.join(", "))
+                        match &dropped {
+                            Some(place) => format!("* {} ({place}), {}", self.exclude, added.join(", ")),
+                            None => format!("*, {}", added.join(", ")),
+                        }
                     } else {
                         let mut list: Vec<String> = held
                             .iter()
@@ -517,6 +568,7 @@ impl Dialect {
                                 list.push(added[k].clone());
                             }
                         }
+                        list.extend(carried);
                         list.join(", ")
                     };
                     // **A window makes the row order the engine's choice, so
@@ -538,22 +590,14 @@ impl Dialect {
                     // the same way. It was left out of this rule until
                     // 2026-10-01, so `sort [when] then add [share] as [x] /
                     // total([x]) by [g]` came back grouped in the engine's order.
+                    //
+                    // **A key this step remakes is named with the step it came
+                    // from** (2026-12-22). `ORDER BY` reads a name the `SELECT`
+                    // makes before a column of the table, so `sort [day] then
+                    // add [day] as [x] / total([x])` came back in the order of
+                    // the new values, and a `take 1` after it took another row.
                     let ordered = if values.iter().any(|v| v.value.windows() || v.value.aggregates()) {
-                        last_sort(plan, entering, i)
-                            .map(|(keys, missing_first)| {
-                                let written: Vec<String> = keys
-                                    .iter()
-                                    .map(|k| {
-                                        window_key(
-                                            &self.name(&k.column.text),
-                                            k.descending,
-                                            missing_first,
-                                        )
-                                    })
-                                    .collect();
-                                format!(" ORDER BY {}", written.join(", "))
-                            })
-                            .unwrap_or_default()
+                        self.said_again(numbered.standing(plan, entering, i), &from, &replaced)
                     } else {
                         String::new()
                     };
@@ -580,7 +624,6 @@ impl Dialect {
                     // its group's whole text: `join_rows` is the dialect's
                     // ordered aggregate, and only the `first` and `last` beside
                     // it are windows, parked one by one.
-                    let sorted = last_sort(plan, entering, i);
                     let mut taken: Vec<String> = entering.get(i).map(|s| s.names()).unwrap_or_default();
                     let mut windows: Vec<String> = Vec::new();
                     let mut whole: Vec<Option<String>> = vec![None; values.len()];
@@ -663,18 +706,17 @@ impl Dialect {
                     // nulls last in both directions while Spark defaults to
                     // first ascending and last descending, so a bare `ORDER BY`
                     // means two different things. Measured on live sessions.
+                    //
+                    // **Where later steps read this order more than once, the
+                    // rows are numbered here**, and the number is the last key,
+                    // so rows that tie stand one way round for every step.
                     let ordered: Vec<String> = keys
                         .iter()
-                        .map(|k| {
-                            format!(
-                                "{}{} {}",
-                                self.name(&k.column.text),
-                                if k.descending { " DESC" } else { "" },
-                                if *missing_first { "NULLS FIRST" } else { "NULLS LAST" }
-                            )
-                        })
+                        .cloned()
+                        .chain(numbered.made(i).map(super::place_key))
+                        .map(|k| window_key(&self.name(&k.column.text), k.descending, *missing_first))
                         .collect();
-                    format!("SELECT * FROM {from} ORDER BY {}", ordered.join(", "))
+                    format!("SELECT {every} FROM {from} ORDER BY {}", ordered.join(", "))
                 }
                 Step::AddRows { other, .. } => {
                     // `UNION ALL` rather than `UNION`, because adding rows adds
@@ -827,7 +869,7 @@ impl Dialect {
                     // so the order is the order they were in. `SELECT * EXCLUDE`
                     // plus the new name would move every renamed column to the
                     // end, which is a change nobody asked for.
-                    let renamed: Vec<String> = entering[i]
+                    let mut renamed: Vec<String> = entering[i]
                         .columns
                         .iter()
                         .map(|(column, _)| {
@@ -842,6 +884,7 @@ impl Dialect {
                             }
                         })
                         .collect();
+                    renamed.extend(carried);
                     format!("SELECT {} FROM {from}", renamed.join(", "))
                 }
 
@@ -855,11 +898,11 @@ impl Dialect {
                         .iter()
                         .map(|c| format!("{} IS NOT NULL", self.name(c)))
                         .collect();
-                    format!("SELECT * FROM {from} WHERE {}", tests.join(" AND "))
+                    format!("SELECT {every} FROM {from} WHERE {}", tests.join(" AND "))
                 }
 
                 Step::FillMissing { values, .. } => {
-                    let filled: Vec<String> = entering[i]
+                    let mut filled: Vec<String> = entering[i]
                         .columns
                         .iter()
                         .map(
@@ -874,6 +917,7 @@ impl Dialect {
                             },
                         )
                         .collect();
+                    filled.extend(carried);
                     format!("SELECT {} FROM {from}", filled.join(", "))
                 }
 
@@ -1036,7 +1080,7 @@ impl Dialect {
                     // text. Its `first` and `last` are parked as windows, each
                     // cell is grouped to one row with `join_rows` ordered inside
                     // it, and the pivot hands that row on.
-                    let sorted = last_sort(plan, entering, i).filter(|_| super::reads_order(value));
+                    let sorted = sorted.filter(|_| super::reads_order(value));
                     // In its own order (2026-12-08), `join_rows` is neither
                     // collapsed by the sort nor read as a `first`.
                     let joins = sorted.is_some() && super::joins_rows(value) && !super::in_own_order();
@@ -1396,7 +1440,18 @@ impl Dialect {
                     // list was searched for every column, so the query took
                     // the square of the table's width to write, 2.9 seconds
                     // for a grouped `take` over 60,000 columns.
+                    //
+                    // **Rows the `sort` numbered go back by their number**, as
+                    // every other step reads them.
+                    let left_out = |also: &[String]| {
+                        let out: Vec<String> = also.iter().cloned().chain(dropped.clone()).collect();
+                        if out.is_empty() { String::new() } else { format!(" {} ({})", self.exclude, out.join(", ")) }
+                    };
+                    let settles = numbered.settles(i);
                     let restored = |sorted: &[SortKey], absent: bool| {
+                        if settles {
+                            return written(sorted, absent, false);
+                        }
                         let keyed: std::collections::HashSet<&str> =
                             sorted.iter().map(|k| k.column.text.as_str()).collect();
                         let mut seen: std::collections::HashSet<&str> =
@@ -1425,9 +1480,11 @@ impl Dialect {
                         // `ROW_NUMBER` is what the untied case uses and is
                         // exactly the wrong function here, since it breaks ties
                         // arbitrarily and silently.
-                        let (sorted, absent) = last_sort(plan, entering, i)
-                            .expect("ties are only reached after a sort");
-                        let keys = written(sorted, absent, *last);
+                        let (sorted, absent) = sorted.expect("ties are only reached after a sort");
+                        // Level on the reader's own keys, which no two rows
+                        // are once the number is among them.
+                        let level = &sorted[..sorted.len() - usize::from(settles)];
+                        let keys = written(level, absent, *last);
                         let restore = restored(sorted, absent);
                         let partition = if by.is_empty() {
                             String::new()
@@ -1437,14 +1494,13 @@ impl Dialect {
                             format!("PARTITION BY {} ", groups.join(", "))
                         };
                         format!(
-                            "SELECT * {} ({rank}) FROM (SELECT *, RANK() OVER ({partition}ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
-                            self.exclude,
+                            "SELECT *{} FROM (SELECT *, RANK() OVER ({partition}ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
+                            left_out(&[self.name(&rank)]),
                             rank = self.name(&rank)
                         )
                     } else if by.is_empty() {
                         if *last {
-                            let (keys, absent) = last_sort(plan, entering, i)
-                                .expect("take_last is only reached after a sort");
+                            let (keys, absent) = sorted.expect("take_last is only reached after a sort");
                             // Restored with the same tiebreak the grouped and
                             // tied shapes use. The sort's keys alone left two
                             // rows tied at the far end in each engine's order:
@@ -1452,7 +1508,8 @@ impl Dialect {
                             // DuckDB and the other on Spark. Found 2026-10-01
                             // on the parity fixture with holes.
                             format!(
-                                "SELECT * FROM (SELECT * FROM {from} ORDER BY {} LIMIT {count}) ORDER BY {}",
+                                "SELECT *{} FROM (SELECT * FROM {from} ORDER BY {} LIMIT {count}) ORDER BY {}",
+                                left_out(&[]),
                                 written(keys, absent, true),
                                 restored(keys, absent)
                             )
@@ -1467,8 +1524,7 @@ impl Dialect {
                         // query that works and a query that works here. The
                         // checker has already refused this without a sort before
                         // it, so there is always something to find.
-                        let (sorted, absent) = last_sort(plan, entering, i)
-                            .expect("a grouped take is only reached after a sort");
+                        let (sorted, absent) = sorted.expect("a grouped take is only reached after a sort");
                         // Numbering from the far end is the same window counting
                         // the other way, which is why this needs no second query
                         // shape. The `ORDER BY` at the end is always the order
@@ -1485,8 +1541,8 @@ impl Dialect {
                         // ran this sentence and returned the same two rows the
                         // other way round.
                         format!(
-                                "SELECT * {} ({rank}) FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
-                                self.exclude,
+                                "SELECT *{} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY {} ORDER BY {keys}) AS {rank} FROM {from}) WHERE {rank} <= {count} ORDER BY {restore}",
+                                left_out(&[self.name(&rank)]),
                                 groups.join(", "),
                                 rank = self.name(&rank)
                             )
@@ -1507,7 +1563,52 @@ impl Dialect {
         )
     }
 
+    /// The order a step that moved its rows puts them back in, as the clause
+    /// that ends its query. A column in `remade` is one the step writes over,
+    /// so it is named with `from`, the step it was read from.
+    fn said_again(&self, standing: Option<(Vec<SortKey>, bool)>, from: &str, remade: &[String]) -> String {
+        let Some((keys, missing_first)) = standing else {
+            return String::new();
+        };
+        let written: Vec<String> = keys
+            .iter()
+            .map(|k| {
+                let mut key = self.name(&k.column.text);
+                if remade.contains(&key) {
+                    key = format!("{from}.{key}");
+                }
+                window_key(&key, k.descending, missing_first)
+            })
+            .collect();
+        format!(" ORDER BY {}", written.join(", "))
+    }
+
     /// An identifier, quoted so that a column called `select` or `순서` is a column.
+    /// Text holding a date and perhaps a time, rewritten year first: `1/2/2026
+    /// 3:04pm` as `2026-1-2 3:04 pm`. Text written any other way comes out as
+    /// `--`, which nothing reads as a date.
+    ///
+    /// **The year has four digits**, since `1/2/24` does not say its century,
+    /// and **the only time zone read is UTC**, which moves no clock.
+    fn moment(&self, x: &str, order: Option<super::DateOrder>, with_time: bool) -> String {
+        let (year, part) = ("([0-9]{4})", "([0-9]{1,2})");
+        let (written, [y, m, d]) = match order {
+            None => (format!("{year}[-/]{part}[-/]{part}"), [1, 2, 3]),
+            Some(super::DateOrder::MonthFirst) => (format!("{part}[-/.]{part}[-/.]{year}"), [3, 1, 2]),
+            Some(super::DateOrder::DayFirst) => (format!("{part}[-/.]{part}[-/.]{year}"), [3, 2, 1]),
+        };
+        let time = "(?:[ T]([0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:[.][0-9]{1,6})?)?)[0-9]* ?([AaPp][Mm])?(?: ?(?:Z|UTC|[+]00(?::?00)?))?)?";
+        let c = self.caught;
+        let (kept, end) = if with_time { (format!(" {c}4 {c}5"), ")") } else { (String::new(), "") };
+        let rewritten = format!("regexp_replace({x}, '^(?:{written}{time}|.*)$', '{c}{y}-{c}{m}-{c}{d}{kept}')");
+        if end.is_empty() { rewritten } else { format!("trim({rewritten}{end}") }
+    }
+
+    /// The value `share` in a hundred fall at or below, over a group or a frame.
+    fn percentile(&self, value: &str, share: Option<&Expr>) -> String {
+        self.percentile.replace("{value}", value).replace("{share}", &super::out_of_one(share))
+    }
+
     /// A text value, quoted so that an apostrophe is an apostrophe and a
     /// backslash is a backslash.
     fn text(&self, value: &str) -> String {
@@ -1840,6 +1941,17 @@ impl Dialect {
                 out
             }
 
+            // Both engines pass over a hole in `greatest` and `least`, and
+            // Spark's takes two values or more.
+            Expr::AcrossRow { agg, parts, span, .. } => match (agg.as_str(), parts.as_slice()) {
+                ("largest" | "smallest", [_, _, ..]) => {
+                    let parts: Vec<String> = parts.iter().map(|p| self.expr_over(p, over)).collect();
+                    let word = if agg == "largest" { "greatest" } else { "least" };
+                    format!("{word}({})", parts.join(", "))
+                }
+                _ => self.expr_over(&super::across_the_row(agg, parts, *span), over),
+            },
+
             // **The frame is the window and the guard is the meaning.** A
             // `ROWS BETWEEN n-1 PRECEDING AND CURRENT ROW` frame computes over
             // whatever rows it can reach, so at the top of the table SQL would
@@ -1879,7 +1991,8 @@ impl Dialect {
                 let call = match agg.as_str() {
                     "total" => format!("sum({inner})"),
                     "average" => format!("avg({inner})"),
-                    "median" => self.rolling_median.replace("{}", &inner),
+                    "median" => self.median.replace("{}", &inner),
+                    "percentile" => self.percentile(&inner, args.get(1)),
                     "smallest" => format!("min({inner})"),
                     "largest" => format!("max({inner})"),
                     "standard_deviation" => format!("stddev({inner})"),
@@ -2111,7 +2224,8 @@ impl Dialect {
         match fname {
             "total" => format!("sum({})", arg(0)),
             "average" => format!("avg({})", arg(0)),
-            "median" => format!("median({})", arg(0)),
+            "median" => self.median.replace("{}", &arg(0)),
+            "percentile" => self.percentile(&arg(0), args.get(1)),
             "smallest" => format!("min({})", arg(0)),
             "largest" => format!("max({})", arg(0)),
             // The sample deviation, which is what a bare `stddev` means on both
@@ -2286,18 +2400,51 @@ impl Dialect {
             //
             // **And text that is not a date is refused in god's words**, as
             // `to_number`'s is, by the same rule it is read by.
-            "to_date" => {
+            "to_date" | "to_datetime" => {
+                let (whole, kind) = if fname == "to_date" { ("a date", "DATE") } else { ("a date and a time", "TIMESTAMP") };
+                let order = super::date_order(args);
                 if args.first().is_some_and(super::holds_text) {
                     let x = format!("trim({})", arg(0));
+                    let of = super::god::expr(&args[0]);
+                    let (attempt, cast) = match (fname, order) {
+                        ("to_date", None) => (self.dated.replace("{}", &x), format!("CAST(CAST({x} AS TIMESTAMP) AS DATE)")),
+                        ("to_date", _) => {
+                            let read = format!("TRY_CAST({} AS DATE)", self.moment(&x, order, false));
+                            (read.clone(), read)
+                        }
+                        _ => {
+                            let read = self.timed.replace("{}", &self.moment(&x, order, true));
+                            (read.clone(), read)
+                        }
+                    };
+                    // **A date the other way round is told the words that read
+                    // it**, since `01/15/2026` is what most readers meet this
+                    // refusal with.
+                    let time = if fname == "to_date" { "" } else { " 14:30" };
+                    let (told, how) = match order {
+                        None => (
+                            String::new(),
+                            format!("{} is read written year first, as \"2026-01-15{time}\". Where the month or the day comes first, say so: `{fname}({of}, \"month first\")` or `{fname}({of}, \"day first\")`", whole.replacen('a', "A", 1)),
+                        ),
+                        Some(super::DateOrder::MonthFirst) => (
+                            ", \"month first\"".to_string(),
+                            format!("One written month first is \"01/15/2026{time}\", the year in four digits"),
+                        ),
+                        Some(super::DateOrder::DayFirst) => (
+                            ", \"day first\"".to_string(),
+                            format!("One written day first is \"15/01/2026{time}\", the year in four digits"),
+                        ),
+                    };
+                    let zone = if fname == "to_date" { "" } else { ". A time zone other than UTC is not read" };
                     self.converted(
                         &x,
-                        &format!("TRY_CAST({x} AS TIMESTAMP)"),
-                        &format!("CAST(CAST({x} AS TIMESTAMP) AS DATE)"),
-                        &format!("`{}` met the text \"", format!("{fname}({})", super::god::expr(&args[0]))),
-                        "\", which is not a date. A date is read written year first, as \"2026-01-15\"",
+                        &attempt,
+                        &cast,
+                        &format!("`{fname}({of}{told})` met the text \""),
+                        &format!("\", which is not {whole}. {how}{zone}"),
                     )
                 } else {
-                    format!("CAST({} AS DATE)", arg(0))
+                    format!("CAST({} AS {kind})", arg(0))
                 }
             }
             "trim" => format!("trim({})", arg(0)),

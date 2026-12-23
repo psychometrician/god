@@ -130,6 +130,15 @@ pub const FUNCTIONS: &[Function] = &[
     Function { name: "total", kind: Kind::Aggregate, arity: Arity::Exactly(1) },
     Function { name: "average", kind: Kind::Aggregate, arity: Arity::Exactly(1) },
     Function { name: "median", kind: Kind::Aggregate, arity: Arity::Exactly(1) },
+    // **The value that so many in a hundred fall at or below** (2026-12-22):
+    // `percentile([wait], 90)`. A quartile and a decile are two of these, and
+    // `median` is the fiftieth, which keeps its own everyday word.
+    //
+    // **It counts to 100**, because that is how the word is said, and the
+    // other libraries' `quantile` counts to 1. Between two values it takes the
+    // point between them, as `median` does and as R, pandas, numpy, DuckDB and
+    // Spark do unasked.
+    Function { name: "percentile", kind: Kind::Aggregate, arity: Arity::Exactly(2) },
     Function { name: "smallest", kind: Kind::Aggregate, arity: Arity::Exactly(1) },
     Function { name: "largest", kind: Kind::Aggregate, arity: Arity::Exactly(1) },
 
@@ -282,7 +291,13 @@ pub const FUNCTIONS: &[Function] = &[
     // way it went. It is `round_below` and `round_above` now (2026-08-16).
     Function { name: "to_number", kind: Kind::Scalar, arity: Arity::Exactly(1) },
     Function { name: "to_text", kind: Kind::Scalar, arity: Arity::Exactly(1) },
-    Function { name: "to_date", kind: Kind::Scalar, arity: Arity::Exactly(1) },
+    // **A date written another way round says so** (2026-12-22):
+    // `to_date([d], "month first")` or `"day first"`. `01/02/2026` is a day in
+    // January or in February, and nothing in the text says which, so the
+    // reader does. Without it a date is read year first.
+    Function { name: "to_date", kind: Kind::Scalar, arity: Arity::Between(1, 2) },
+    // The same reading with the time of day kept, which `to_date` drops.
+    Function { name: "to_datetime", kind: Kind::Scalar, arity: Arity::Between(1, 2) },
 
     // **The whole number below, and the whole number above.** Direction is in
     // the name, which is Law 4, and it is in it *literally* rather than as a

@@ -143,7 +143,7 @@ except GodError as refusal:
 
 `rolling` computes an aggregate over the last few rows, once for every row, so
 a moving average is one function inside another. The aggregate goes inside,
-one of `total`, `average`, `median`, `smallest`, `largest` and
+one of `total`, `average`, `median`, `percentile`, `smallest`, `largest` and
 `standard_deviation`. The number says how many rows the window holds, the row
 itself included:
 

@@ -162,6 +162,7 @@ impl Backend for Pandas {
 
     fn render(&self, plan: &Plan, entering: &[Schema]) -> String {
         let mut calls: Vec<String> = Vec::new();
+        let numbered = super::Numbered::new(plan, entering);
 
         for (i, step) in plan.steps.iter().enumerate() {
             super::writing(plan, entering, Some(i));
@@ -328,6 +329,22 @@ impl Backend for Pandas {
                     // `rank <= n` keep everything level with the cut.
                     let sorted = last_sort(plan, i)
                         .expect("ties are only reached after a sort");
+                    // Several keys are not one column to rank, so the rows are
+                    // counted where they stand: [`super::level_on`].
+                    if sorted.len() > 1 {
+                        let end = if *last { "ascending=False" } else { "" };
+                        let counted = |of: &[Name]| format!("d.groupby({}, dropna=False).cumcount({end})", list(of));
+                        let within = if by.is_empty() {
+                            format!("np.arange(len(d)){}", if *last { "[::-1]" } else { "" })
+                        } else {
+                            counted(by)
+                        };
+                        calls.push(format!("loc[lambda d: {within} - {} < {count}]", counted(&super::level_on(by, sorted))));
+                        if !numbered.settles(i) {
+                            calls.push(restored(sorted, last_missing_first(plan, i), by, &entering[i]));
+                        }
+                        continue;
+                    }
                     let first = &sorted[0];
                     let ascend = if first.descending != *last { "False" } else { "True" };
                     let grouped = if by.is_empty() {
@@ -347,17 +364,25 @@ impl Backend for Pandas {
                     calls.push(format!(
                         "loc[lambda d: {grouped}.rank(method=\"min\", ascending={ascend}, na_option=\"{at}\") <= {count}]"
                     ));
-                    calls.push(restored(sorted, last_missing_first(plan, i), by, &entering[i]));
+                    if !numbered.settles(i) {
+                        calls.push(restored(sorted, last_missing_first(plan, i), by, &entering[i]));
+                    }
                 }
 
                 Step::Take { count, by, last, .. } => {
                     let end = if *last { "tail" } else { "head" };
+                    // **pandas takes rows without moving them**, so where a
+                    // step before or after reads the order too, they stay in
+                    // the one it read (2026-12-22). Sorting them again by
+                    // every column gave rows tied on the sort's keys a second
+                    // order.
+                    let again = last_sort(plan, i).filter(|_| !numbered.settles(i));
                     if by.is_empty() {
                         calls.push(format!("{end}({count})"));
                         // The far end is restated with the query's tiebreak,
                         // so rows tied at it come back the same way round.
                         if *last {
-                            if let Some(keys) = last_sort(plan, i) {
+                            if let Some(keys) = again {
                                 calls.push(restored(keys, last_missing_first(plan, i), by, &entering[i]));
                             }
                         }
@@ -366,7 +391,7 @@ impl Backend for Pandas {
                             "groupby({}, as_index=False, dropna=False).{end}({count})",
                             list(by)
                         ));
-                        if let Some(keys) = last_sort(plan, i) {
+                        if let Some(keys) = again {
                             calls.push(restored(keys, last_missing_first(plan, i), by, &entering[i]));
                         }
                     }
@@ -841,14 +866,16 @@ fn aggregation(value: &Expr, by: &[Name]) -> (String, String) {
     // a total of no values is missing, so `min_count=1` asks for one.
     // `"first"` and `"last"` skip a missing value, and the grammar's words
     // read the row, whatever it holds, the way every other target does.
+    // A percentile is a callable because it is told how far up to look.
     let call = match fname.as_str() {
-        "total" => Some("lambda s: s.sum(min_count=1)"),
-        "first" => Some("lambda s: s.iloc[0]"),
-        "last" => Some("lambda s: s.iloc[-1]"),
+        "total" => Some("lambda s: s.sum(min_count=1)".to_string()),
+        "first" => Some("lambda s: s.iloc[0]".to_string()),
+        "last" => Some("lambda s: s.iloc[-1]".to_string()),
+        "percentile" => Some(format!("lambda s: s.quantile({})", super::out_of_one(args.get(1)))),
         _ => None,
     };
     if let Some(call) = call {
-        return (column, call.to_string());
+        return (column, call);
     }
     let how = match fname.as_str() {
         "total" => "sum",
@@ -1441,11 +1468,29 @@ fn inner(e: &Expr, over: Over) -> String {
         // hole in a full window included. The grouped form goes through
         // `transform` because `.rolling` on a grouped column hands back a
         // two-level index that `assign` cannot line up.
+        // Columns read as they are are chosen in one list. Anything computed
+        // from them is a column each, put side by side.
+        Expr::AcrossRow { agg, parts, .. } => {
+            let names: Vec<String> = parts.iter().filter_map(|p| if let Expr::Column(c) = p { Some(text(&c.text)) } else { None }).collect();
+            let table = if names.len() == parts.len() {
+                format!("d[[{}]]", names.join(", "))
+            } else {
+                let parts: Vec<String> = parts.iter().map(flat).collect();
+                format!("pd.concat([{}], axis=1)", parts.join(", "))
+            };
+            match agg.as_str() {
+                "average" => format!("{table}.mean(axis=1)"),
+                "largest" => format!("{table}.max(axis=1)"),
+                "smallest" => format!("{table}.min(axis=1)"),
+                _ => format!("{table}.sum(axis=1, min_count=1)"),
+            }
+        }
         Expr::Rolling { agg, args, count, .. } => {
             let method = match agg.as_str() {
                 "total" => "sum",
                 "average" => "mean",
                 "median" => "median",
+                "percentile" => "quantile",
                 "smallest" => "min",
                 "largest" => "max",
                 "standard_deviation" => "std",
@@ -1455,14 +1500,15 @@ fn inner(e: &Expr, over: Over) -> String {
                 Expr::Whole { value, .. } => *value,
                 _ => unreachable!("the checker admits only a written whole number"),
             };
+            let told = if agg == "percentile" { super::out_of_one(args.get(1)) } else { String::new() };
             match args.first() {
                 Some(Expr::Column(c)) if !over.partition.is_empty() => format!(
-                    "d.{}[{}].transform(lambda s: s.rolling({n}).{method}())",
+                    "d.{}[{}].transform(lambda s: s.rolling({n}).{method}({told}))",
                     grouped(over.partition),
                     text(&c.text)
                 ),
                 Some(Expr::Column(c)) => {
-                    format!("d[{}].rolling({n}).{method}()", text(&c.text))
+                    format!("d[{}].rolling({n}).{method}({told})", text(&c.text))
                 }
                 _ => unreachable!("the checker admits only a plain column"),
             }
@@ -1553,7 +1599,9 @@ fn can_be_missing(e: &Expr) -> bool {
 /// and a West whose first date was that day was told `false`.
 fn member(v: &Expr) -> String {
     match v {
-        Expr::Call { name, args, .. } if name == "to_date" && matches!(args.first(), Some(Expr::Text { .. })) => {
+        Expr::Call { name, args, .. }
+            if matches!(name.as_str(), "to_date" | "to_datetime") && matches!(args.as_slice(), [Expr::Text { .. }]) =>
+        {
             format!("pd.Timestamp({})", inner(&args[0], Over::default()))
         }
         _ => inner(v, Over::default()),
@@ -1779,7 +1827,7 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         // numpy's `floor` and `log` refuse: "must be real number, not
         // NAType". Two answers are never missing, and need nothing.
         if !matches!(fname, "row_count" | "unique_count")
-            && (matches!(fname, "total" | "average" | "median" | "standard_deviation")
+            && (matches!(fname, "total" | "average" | "median" | "percentile" | "standard_deviation")
                 || (fname != "join_rows" && args.first().is_some_and(super::holds_number)))
         {
             return held_as(&written, ", dtype=\"Float64\"", over.answers);
@@ -1811,7 +1859,7 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
             "row_count" => "size",
             // No method of pandas' joins a group's text, so `how` below spells
             // it as the lambda `summarize` uses.
-            "join_rows" => "",
+            "join_rows" | "percentile" => "",
             _ => unreachable!("every aggregate has a transform word"),
         };
         let groups = grouped(over.partition);
@@ -1825,6 +1873,7 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
             "total" => format!("{}, min_count=1", text(word)),
             "first" => "lambda s: s.iloc[0]".to_string(),
             "last" => "lambda s: s.iloc[-1]".to_string(),
+            "percentile" => format!("\"quantile\", {}", super::out_of_one(args.get(1))),
             "join_rows" => format!(
                 "lambda s: {}.join({}) if s.notna().any() else None",
                 inner(&args[1], Over::default()),
@@ -1885,6 +1934,7 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         "total" => format!("{}.sum(min_count=1)", arg(0)),
         "average" => format!("{}.mean()", arg(0)),
         "median" => format!("{}.median()", arg(0)),
+        "percentile" => format!("{}.quantile({})", arg(0), super::out_of_one(args.get(1))),
         "smallest" => format!("{}.min()", arg(0)),
         "largest" => format!("{}.max()", arg(0)),
         // `.std()` is the sample deviation — `ddof=1` is pandas' own default,
@@ -2003,8 +2053,10 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         // the query's rule: a column with a hole in it is a float column in
         // pandas, and `astype` writes its 100 as `100.0`. Past 1e15 a float
         // stops holding whole numbers exactly, so it is written as it is.
+        // `map` over a group with no number in it answers a column of numbers,
+        // which text will not join to, so the kind is said.
         "to_text" if args.first().is_some_and(super::holds_number) => format!(
-            "{}.map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action=\"ignore\")",
+            "{}.map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action=\"ignore\").astype(\"string\")",
             arg(0)
         ),
         // A truth is written `true` or `false`, as the query writes it, where
@@ -2013,6 +2065,9 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
             "{}.map({{True: \"true\", False: \"false\"}}).astype(\"string\")",
             arg(0)
         ),
+        "to_text" if args.first().is_some_and(super::holds_moment) => {
+            format!("{}.dt.strftime(\"%Y-%m-%d %H:%M:%S\").astype(\"string\")", arg(0))
+        }
         "to_text" => format!("{}.astype(\"string\")", arg(0)),
         // **`format="mixed"` and `.dt.normalize()` are both corrections, and both
         // were found by running this against the engine rather than reading it.**
@@ -2027,7 +2082,19 @@ fn spelled(fname: &str, args: &[Expr], over: Over) -> String {
         // `2026-01-02 14:30:00` and `2026-03-15` is one DuckDB parses without
         // complaint and a bare `pd.to_datetime` *raises* on, so the printed code
         // did not merely disagree, it stopped.
-        "to_date" => format!("pd.to_datetime({}, format=\"mixed\").dt.normalize()", arg(0)),
+        //
+        // `dayfirst` is how pandas is told a day comes first; a month first is
+        // how it reads `01/02/2026` unasked. **`utc=True` and then no zone**,
+        // because one `Z` in a column of times makes pandas' column carry a
+        // zone, which it will not compare with a column that has none.
+        "to_date" | "to_datetime" => {
+            let order = if super::date_order(args) == Some(super::DateOrder::DayFirst) { ", dayfirst=True" } else { "" };
+            if fname == "to_date" {
+                format!("pd.to_datetime({}, format=\"mixed\"{order}).dt.normalize()", arg(0))
+            } else {
+                format!("pd.to_datetime({}, format=\"mixed\"{order}, utc=True).dt.tz_localize(None)", arg(0))
+            }
+        }
         "trim" => format!("{}.str.strip()", arg(0)),
         "characters" => format!("{}.str.len()", arg(0)),
         // `regex=False` because the grammar's word looks for text a person

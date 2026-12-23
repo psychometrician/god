@@ -41,6 +41,7 @@ impl Backend for Polars {
 
     fn render(&self, plan: &Plan, entering: &[Schema]) -> String {
         let mut calls: Vec<String> = Vec::new();
+        let numbered = super::Numbered::new(plan, entering);
 
         for (i, step) in plan.steps.iter().enumerate() {
             super::writing(plan, entering, Some(i));
@@ -84,14 +85,18 @@ impl Backend for Polars {
                         })
                         .collect();
                     calls.push(format!("with_columns({})", args.join(", ")));
-                    // Computing a window regroups the rows and nothing puts them
-                    // back, so a sort written earlier has to be said again.
+                    // **A window moves no row in polars**, so a sort still in
+                    // force is not said again (2026-12-22): `sort` breaks ties
+                    // as it likes unless told to keep them, and a second one
+                    // may break them another way. After a step that settled an
+                    // order of its own, a `join` or an `add_rows`, the query
+                    // sorts the rows again, and so does this.
                     //
                     // **Only where its columns are still there** (2026-12-06),
                     // as the query says it: after `pick` took the sort's column
                     // away, `rank(...) by` was followed by a sort on it, and
                     // polars stopped with `ColumnNotFoundError`.
-                    if values.iter().any(|v| v.value.windows()) {
+                    if values.iter().any(|v| v.value.windows()) && super::order_in_force(plan, entering, i).is_none() {
                         let names = entering[i].names();
                         if let Some(keys) = last_sort(plan, i).filter(|keys| keys.iter().all(|k| names.contains(&k.column.text))) {
                             calls.push(sort_by(keys, last_missing_first(plan, i)));
@@ -128,6 +133,17 @@ impl Backend for Polars {
                     // the whole of what makes this keep them.
                     let sorted = last_sort(plan, i)
                         .expect("ties are only reached after a sort");
+                    // Several keys are not one column to rank, so the rows are
+                    // counted where they stand: [`super::level_on`].
+                    if sorted.len() > 1 {
+                        let place = format!("pl.int_range(pl.len()){}", if *last { ".reverse()" } else { "" });
+                        let within = if by.is_empty() { place.clone() } else { format!("{place}.over({})", list(by)) };
+                        calls.push(format!("filter({within} - {place}.over({}) < {count})", list(&super::level_on(by, sorted))));
+                        if !numbered.settles(i) {
+                            calls.push(restored(sorted, last_missing_first(plan, i), by, &entering[i]));
+                        }
+                        continue;
+                    }
                     let first = &sorted[0];
                     let descending = first.descending != *last;
                     // **A missing key is ranked where the sort put it.** polars
@@ -150,7 +166,27 @@ impl Backend for Polars {
                         format!("{ranked}.over({})", list(by))
                     };
                     calls.push(format!("filter({scoped} <= {count})"));
-                    calls.push(restored(sorted, last_missing_first(plan, i), by, &entering[i]));
+                    if !numbered.settles(i) {
+                        calls.push(restored(sorted, last_missing_first(plan, i), by, &entering[i]));
+                    }
+                }
+
+                // **Where a step before or after reads the order too, the rows
+                // stay in the one it read** (2026-12-22). `group_by` hands its
+                // groups back in any order, and sorting them again by every
+                // column gave rows tied on the sort's keys a second order, so
+                // the rows are counted in their group and kept where they are.
+                Step::Take { count, by, last, .. } if numbered.settles(i) => {
+                    let end = if *last { "tail" } else { "head" };
+                    calls.push(if by.is_empty() {
+                        format!("{end}({count})")
+                    } else {
+                        format!(
+                            "filter(pl.int_range(pl.len()){}.over({}) < {count})",
+                            if *last { ".reverse()" } else { "" },
+                            list(by)
+                        )
+                    });
                 }
 
                 Step::Take { count, by, last, .. } => {
@@ -401,6 +437,11 @@ impl Backend for Polars {
                                 "aggregate_function=pl.when(pl.element().count() > 0).then(pl.element().drop_nulls(){sorted}.str.join({}))",
                                 expr(&given[1])
                             ));
+                        }
+                        _ if matches!(value, Expr::Call { name, .. } if name == "percentile") => {
+                            let Expr::Call { args: given, .. } = value else { unreachable!() };
+                            args.push(format!("values={}", column_text(&given[0])));
+                            args.push(format!("aggregate_function=pl.element().quantile({}, \"linear\")", super::out_of_one(given.get(1))));
                         }
                         // A cell of nothing but holes totals to missing, and a
                         // distinct count skips them, as in `summarize`. Both
@@ -877,7 +918,9 @@ fn expr(e: &Expr) -> String {
         }
         Expr::In { left, set, negated, .. } => {
             let values: Vec<String> = set.iter().map(expr).collect();
-            let written_date = |v: &Expr| matches!(v, Expr::Call { name, args, .. } if name == "to_date" && matches!(args.first(), Some(Expr::Text { .. })));
+            let written_as = |v: &Expr, word: &str| matches!(v, Expr::Call { name, args, .. } if name == word && matches!(args.as_slice(), [Expr::Text { .. }]));
+            let word = if set.iter().any(|v| written_as(v, "to_datetime")) { "to_datetime(time_unit=\"us\")" } else { "to_date()" };
+            let written_date = |v: &Expr| written_as(v, "to_date") || written_as(v, "to_datetime");
             // **The set is a Series of the left side's own kind** (round 13):
             // `is_in` refused Float64 values in a list of whole numbers, which
             // is what `average(...) in {100, 500}` asks, and a list of written
@@ -898,7 +941,7 @@ fn expr(e: &Expr) -> String {
                         _ => unreachable!("every member is a written date"),
                     })
                     .collect();
-                format!("{}.is_in(pl.lit(pl.Series([{}]).str.to_date()).implode())", receiver(left), days.join(", "))
+                format!("{}.is_in(pl.lit(pl.Series([{}]).str.{word}).implode())", receiver(left), days.join(", "))
             } else {
                 format!("{}.is_in([{}])", receiver(left), values.join(", "))
             };
@@ -1001,6 +1044,24 @@ fn expr(e: &Expr) -> String {
         // until the window holds n values, a hole in a full window included.
         // The step's `.over(...)` wraps the whole value where a `by` is
         // present, so the grouped form needs nothing said here.
+        // polars' own words across a row pass over a hole, and its sum of none
+        // is 0, so a row with no value is asked about first.
+        Expr::AcrossRow { agg, parts, .. } => {
+            let read = |how: &str| parts.iter().map(|p| format!("{}{how}", receiver(p))).collect::<Vec<_>>().join(", ");
+            let parts = read("");
+            match agg.as_str() {
+                "average" => format!("pl.mean_horizontal({parts})"),
+                "largest" => format!("pl.max_horizontal({parts})"),
+                "smallest" => format!("pl.min_horizontal({parts})"),
+                _ => format!("pl.when(pl.any_horizontal({})).then(pl.sum_horizontal({parts}))", read(".is_not_null()")),
+            }
+        }
+        Expr::Rolling { agg, args, count, .. } if agg == "percentile" => format!(
+            "{}.rolling_quantile({}, \"linear\", window_size={})",
+            expr(&args[0]),
+            super::out_of_one(args.get(1)),
+            count.written_whole().unwrap_or_default()
+        ),
         Expr::Rolling { agg, args, count, .. } => {
             let method = match agg.as_str() {
                 "total" => "rolling_sum",
@@ -1050,6 +1111,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "total" => format!("pl.when({0}.count() > 0).then({0}.sum())", arg(0)),
         "average" => format!("{}.mean()", arg(0)),
         "median" => format!("{}.median()", arg(0)),
+        "percentile" => format!("{}.quantile({}, \"linear\")", arg(0), super::out_of_one(args.get(1))),
         "smallest" => format!("{}.min()", arg(0)),
         "largest" => format!("{}.max()", arg(0)),
         // `.std()` defaults to `ddof=1`, the sample deviation, which is the
@@ -1193,6 +1255,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
             "pl.when(({0} % 1 == 0) & ({0}.abs() < 1e15)).then({0}.cast(pl.Int64, strict=False).cast(pl.String)).otherwise({0}.cast(pl.String))",
             arg(0)
         ),
+        "to_text" if args.first().is_some_and(super::holds_moment) => format!("{}.dt.to_string(\"%Y-%m-%d %H:%M:%S%.f\")", arg(0)),
         "to_text" => format!("{}.cast(pl.String)", arg(0)),
         // **Parsed as a timestamp and then taken down to a date, and it needs
         // both halves.** `str.to_date` alone cannot parse `2026-01-02 14:30:00`
@@ -1214,6 +1277,26 @@ fn call(fname: &str, args: &[Expr]) -> String {
         // refused, "expected `String`, got `null`", so the one conversion that
         // writes a date's hole would not run, nor anything built on it.
         "to_date" if matches!(args.first(), Some(Expr::Missing { .. })) => format!("{}.cast(pl.Date)", arg(0)),
+        "to_datetime" if !args.first().is_some_and(super::holds_text) => format!("{}.cast(pl.Datetime(\"us\"))", arg(0)),
+        // **polars reads a format, and guesses only at a date written year
+        // first**, so a date the other way round is put year first.
+        "to_date" | "to_datetime" if args.len() > 1 => {
+            let order = match super::date_order(args) {
+                Some(super::DateOrder::DayFirst) => "${3}-${2}-${1}",
+                _ => "${3}-${1}-${2}",
+            };
+            if fname == "to_date" {
+                format!("{}.str.replace(r\"^\\s*(\\d+)\\D(\\d+)\\D(\\d{{4}}).*$\", \"{order}\").str.to_date(\"%Y-%m-%d\")", arg(0))
+            } else {
+                // Each way of writing the time has a format of its own, and a
+                // text is read by the one that fits it.
+                format!(
+                    "pl.coalesce([{}.str.replace(r\"^\\s*(\\d+)\\D(\\d+)\\D(\\d{{4}})\", \"{order}\").str.to_datetime(f, time_unit=\"us\", strict=False) for f in (\"%Y-%m-%d\", \"%Y-%m-%d %H:%M\", \"%Y-%m-%d %H:%M:%S%.f\", \"%Y-%m-%d %I:%M %p\", \"%Y-%m-%d %I:%M:%S %p\")])",
+                    arg(0)
+                )
+            }
+        }
+        "to_datetime" => format!("{}.str.to_datetime(time_unit=\"us\").dt.replace_time_zone(None)", arg(0)),
         "to_date" => format!("{}.str.to_datetime(time_unit=\"us\").dt.date()", arg(0)),
         "trim" => format!("{}.str.strip_chars()", arg(0)),
         "characters" => counted(format!("{}.str.len_chars()", arg(0))),

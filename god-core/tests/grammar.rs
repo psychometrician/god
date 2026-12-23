@@ -58,8 +58,13 @@ fn pipeline_using(f: &vocabulary::Function) -> String {
         "round_to" | "power" => Some(", 2"),
         "first_characters" | "last_characters" => Some(", 3"),
         "characters_from" => Some(", 2, 3"),
+        "percentile" => Some(", 90"),
+        "to_date" | "to_datetime" => Some(", \"month first\""),
         _ => None,
     };
+    if let (Some(rest), vocabulary::Kind::Aggregate) = (written, f.kind) {
+        return format!("sales then summarize [answer] as {}([anything]{rest})", f.name);
+    }
     if let Some(rest) = written {
         return format!("sales then add [answer] as {}([anything]{rest})", f.name);
     }

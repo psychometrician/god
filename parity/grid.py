@@ -70,7 +70,8 @@ HOLES = [(1, 2), (2, 3), (3, 0), (4, 4), (5, 1), (4, 7), (4, 9), (6, 5), (5, 6),
 ]
 
 # Each function of one row, as it is written, and the kind it answers: a
-# number, a text, a truth or a date. An operator is a function here too.
+# number, a text, a truth, a date, or a date and a time ("w", for when). An
+# operator is a function here too.
 SCALARS = [
     ("absolute([x])", "n"), ("round_below([x])", "n"), ("round_above([x])", "n"), ("round_to([x], 1)", "n"),
     ("round_to([revenue], -2)", "n"), ("square_root([revenue])", "n"), ("square_root([x])", "n"),
@@ -92,6 +93,10 @@ SCALARS = [
     ('look_up([region], "West", "W", otherwise [region])', "t"),
     ('look_up([region], "West", "home", otherwise missing)', "t"),
     ('when([x] > 0, "up", otherwise "down")', "t"), ("when([x] > 0, [region])", "t"),
+    ('total(where name in {"revenue", "cost", "x"})', "n"), ('average(where name in {"cost", "x"})', "n"),
+    ('largest(where name in {"cost", "x"})', "n"), ('smallest(where name in {"cost", "x"} as value * 2)', "n"),
+    ('total(where kind is "number" as when(value is missing, 1, otherwise 0))', "n"),
+    ('total(where name in {"cost"})', "n"), ('largest(where name in {"region", "product"})', "t"),
     ("between([cost], 50, 100)", "b"), ("[x] > 0", "b"), ('[region] is "West"', "b"),
     ('[region] is not "West"', "b"), ('[region] in {"West", "North"}', "b"), ('not ([region] in {"West"})', "b"),
     ("[cost] is missing", "b"), ("[cost] is not missing", "b"), ('[note] starts "r"', "b"),
@@ -100,6 +105,11 @@ SCALARS = [
     ("[x] > 0 and [cost] > 50", "b"), ("[x] > 0 or [ok] and [cost] > 50", "b"),
     ("([x] > 0 or [ok]) and [cost] > 50", "b"), ("not ([ok] or [x] > 0)", "b"), ("not [ok] and [cost] > 50", "b"),
     ("when([x] > 0, [ok])", "b"), ("first_present([ok], no)", "b"),
+    ('to_date(join_text(to_text(month([d])), "/", to_text(day([d])), "/", to_text(year([d]))), "month first")', "d"),
+    ('to_date(join_text(to_text(day([d])), "-", to_text(month([d])), "-", to_text(year([d])), " 23:59"), "day first")', "d"),
+    ("to_datetime(to_text([at]))", "w"), ("hour(to_datetime(to_text([at])))", "n"),
+    ('hour(to_datetime(join_text(to_text(month([d])), ".", to_text(day([d])), ".2026 7:05 PM"), "month first"))', "n"),
+    ('to_datetime([ordered_on]) < to_datetime("2026-01-05 12:00")', "b"),
     ("to_date([ordered_on])", "d"), ("to_date([at])", "d"), ("days_after([d], 10)", "d"),
     ('first_present([d], to_date("2026-01-01"))', "d"), ("when([x] > 0, [d])", "d"),
     ('look_up([region], "West", to_date("2026-01-01"), otherwise missing)', "d"),
@@ -123,24 +133,32 @@ OUTER = {
         "year({})", "month({})", "day({})", "weekday({})", "to_text({})", 'days_between({}, to_date("2026-02-01"))',
         "days_after({}, -3)", "first_present({}, [d])",
     ],
+    "w": [
+        "year({})", "month({})", "weekday({})", "hour({})", "to_text({})", "to_date({})", "first_present({}, [at])",
+        '{} > to_datetime("2026-01-04 12:00")', '{} in {to_datetime("2026-01-04 00:00")}',
+    ],
 }
 ASKED = {
     "n": ["{} > 2", "{} is not 3", "not ({} >= 2)"],
     "t": ['{} is "West"', '{} is not "up"', '{} contains "e"'],
     "b": ["{}", "not ({})"],
     "d": ['{} > to_date("2026-01-04")'],
+    "w": ['{} > to_datetime("2026-01-04 12:00")'],
 }
 AGGREGATES = {
     "n": ["total", "average", "median"], "t": ["largest", "unique_count"],
     "b": ["unique_count", "largest"], "d": ["smallest", "unique_count"],
+    "w": ["largest", "unique_count"],
 }
-FILLED = {"n": "cost", "t": "product", "b": "ok", "d": "d"}
+FILLED = {"n": "cost", "t": "product", "b": "ok", "d": "d", "w": "at"}
 LOOKED_UP = {"n": '2, "two", 1', "t": '"West", "w", "up"', "b": 'yes, "y", no'}
 # Each word that reads a group or a place along the rows, over columns of each
 # kind it takes. `rolling` reads another aggregate and has a loop of its own.
 OF_ROWS = {"n": ["revenue", "x"], "t": ["product"], "b": ["ok"], "d": ["d", "at"]}
 OF_ANY = ["smallest", "largest", "unique_count", "first", "last"]
-OF_NUMBERS = ["total", "average", "median", "standard_deviation"]
+OF_NUMBERS = ["total", "average", "median", "standard_deviation", "percentile"]
+# What a word is told beside its column.
+TOLD = {"join_rows": ', "+"', "percentile": ", 90"}
 WINDOWS = ["previous", "following", "latest", "rank"]
 PLACES = [
     "row_number()", "row_number() * 2", "row_number() <= 2", "row_number() in {1, 3}", "row_number() - 100",
@@ -227,13 +245,14 @@ def sentences() -> list[tuple[str, str]]:
             ask(f"a column in {g}, add by", f"{made}add [m] as {g}([k]) by [region]")
         # The same function round a group's answer.
         g = re.sub(r"\[(\w+)\]", lambda m: f"largest([{m[1]}])", f)
-        ask("round an aggregate, summarize", f"summarize [k] as {g}")
-        ask("round an aggregate, summarize by", f"summarize [k] as {g} by [region]")
-        ask("round an aggregate, add", f"add [k] as {g}")
-        ask("round an aggregate, add by", f"add [k] as {g} by [region]")
-        ask("round an aggregate, widen", CELL.format(g))
-        ask("round an aggregate, when", f"add [k] as when([x] > 0, {g}, otherwise {g}) by [region]")
-        ask("round an aggregate, look_up", f'add [k] as look_up([product], "Widget", missing, otherwise {g}) by [region]')
+        if g != f:  # a word read across a row has no column in brackets
+            ask("round an aggregate, summarize", f"summarize [k] as {g}")
+            ask("round an aggregate, summarize by", f"summarize [k] as {g} by [region]")
+            ask("round an aggregate, add", f"add [k] as {g}")
+            ask("round an aggregate, add by", f"add [k] as {g} by [region]")
+            ask("round an aggregate, widen", CELL.format(g))
+            ask("round an aggregate, when", f"add [k] as when([x] > 0, {g}, otherwise {g}) by [region]")
+            ask("round an aggregate, look_up", f'add [k] as look_up([product], "Widget", missing, otherwise {g}) by [region]')
         for w in ["previous", "following", "latest"] + (["running_total"] if kind == "n" else []):
             ask(f"in {w}", f"{SORTED}add [k] as {w}({f})")
             ask(f"in {w} by", f"{SORTED}add [k] as {w}({f}) by [region]")
@@ -251,7 +270,8 @@ def sentences() -> list[tuple[str, str]]:
         ask("sorted by", f"{made}sort [k], [revenue] then pick [k, revenue]")
         ask("sorted down by", f"{made}sort [k] descending, [revenue] missing first then pick [k, revenue]")
         ask("made distinct", f"{made}pick [region, k] then drop_duplicates")
-        ask("widened by", f"{made}drop_missing [k] then widen name [k], value total([revenue]) by [region]")
+        if kind != "w":  # a column named for a midnight is `2026-01-04` in dplyr
+            ask("widened by", f"{made}drop_missing [k] then widen name [k], value total([revenue]) by [region]")
         for o in OUTER[kind]:
             ask(f"in {o}", "add [k] as " + o.replace("{}", p))
 
@@ -259,7 +279,7 @@ def sentences() -> list[tuple[str, str]]:
         for c in columns:
             words = OF_ANY + (OF_NUMBERS if kind == "n" else []) + (["join_rows"] if kind == "t" else [])
             for g in words:
-                call = f'join_rows([{c}], "+")' if g == "join_rows" else f"{g}([{c}])"
+                call = f"{g}([{c}]{TOLD.get(g, '')})"
                 start = SORTED if g in ("first", "last", "join_rows") else ""
                 for by in BYS:
                     ask(f"add{by}", f"{start}add [k] as {call}{by}")
@@ -288,7 +308,7 @@ def sentences() -> list[tuple[str, str]]:
     for g in OF_NUMBERS + ["smallest", "largest"]:
         for n in (2, 3):
             for by in BYS:
-                ask(f"rolling{by}", f"{SORTED}add [k] as rolling({g}([x]), {n}){by}")
+                ask(f"rolling{by}", f"{SORTED}add [k] as rolling({g}([x]{TOLD.get(g, '')}), {n}){by}")
     for by in BYS:
         for g in ("first", "last"):
             for step in ("add", "summarize"):
@@ -297,7 +317,7 @@ def sentences() -> list[tuple[str, str]]:
             ask(f"a place{by}", f"{SORTED}add [k] as {e}{by}")
             ask(f"a place kept{by}", f"{SORTED}add [k] as {e}{by} then keep where [k] is not missing")
         for g in ["row_count()", "unique_count([product])", "unique_count([ok])", "total([cost])", "median([x])",
-                  "smallest([cost])", "standard_deviation([x])"]:
+                  "smallest([cost])", "standard_deviation([x])", "percentile([x], 25)"]:
             for o in COUNTED:
                 e = o.replace("{}", g)
                 ask(f"counted, summarize{by}", f"summarize [k] as {e}{by}")

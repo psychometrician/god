@@ -216,7 +216,14 @@ python3 parity/steady.py                  # the corpus again and again at a size
                                           # reads in parallel, every answer compared to
                                           # the first. About five minutes, so it is not
                                           # in either suite: run it after a change to
-                                          # how the grammar tracks or keeps an order
+                                          # how the grammar tracks or keeps an order.
+                                          # `--part 1/3` runs a third of it, so three
+                                          # can run side by side
+python3 parity/ordered.py                 # the corpus on 400 rows and on two of DuckDB's
+                                          # row groups, the query's row order compared
+                                          # to printed polars'. About a minute, and in
+                                          # neither suite: run it after a change to how
+                                          # the grammar keeps an order, or adding a verb
 python3 parity/shuffled.py                # every sentence the book runs, and the corpus,
                                           # on tables stored reversed and shuffled, every
                                           # answer compared to the first. About a minute;
@@ -295,6 +302,12 @@ order nobody set answers rightly on the fixture and wrongly on a real table.
 on one thread and then on several; an answer that moves is a sentence the
 grammar accepted without the order it needed. A sentence that moves on a tie
 in the data is listed in the file with its reason.
+
+**Nor can a query say that it lost its order.** `printed.py` compares row order
+where the query settles it, and asks the query, so one that loses a `sort` looks
+like one that never had it. `parity/ordered.py` asks printed polars, which keeps rows
+where they are: a column that comes back in one sequence however the tables are
+shuffled is one the sentence orders, and the query has to match it.
 
 **Nor does a table stored in one order.** Every check reads each table in the
 order its file holds, so a sentence whose answer depends on which of two tied

@@ -141,7 +141,8 @@ nothing more: the column `fill_missing` fills, or the other answer of a
 `when`. Handed to a function or an operator, as in `year(missing)` or
 `[revenue] + missing`, it is refused as well. The answer would be missing on
 every row, and the hole it was handed has no kind. So the refusal shows what
-you wrote, with the hole given a kind by `to_date` or `to_number`:
+you wrote, with the hole given a kind by a conversion such as `to_date` or
+`to_number`:
 
 ::: {.panel-tabset}
 
@@ -163,6 +164,49 @@ except GodError as refusal:
 ```
 
 :::
+
+A whole column with nothing in it is different, because it is part of your
+table. A monthly export often has one, such as a discount nobody used yet. It
+holds no value to say what kind it is, so god takes it as whatever kind the
+step needs:
+
+```{r}
+#| include: false
+march <- data.frame(item = c("cup", "pen"), price = c(8, 3), discount = NA)
+```
+
+```{python}
+#| include: false
+march = pd.DataFrame({"item": ["cup", "pen"], "price": [8, 3], "discount": [None, None]})
+```
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  march
+    then add [paid] as [price] - first_present([discount], 0)
+')
+```
+
+### R
+
+```{r}
+march |> add(paid = price - first_present(discount, 0))
+```
+
+### Python
+
+```{python}
+march >> add(paid = col.price - first_present(col.discount, 0))
+```
+
+:::
+
+Next month the column will hold numbers, and the same sentence reads them. It
+would have worked beside text or a date in the same way.
 
 ## Asking whether a value is missing
 

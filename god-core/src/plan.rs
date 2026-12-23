@@ -134,6 +134,15 @@ pub enum Step {
         /// rule that chose them, which is how a reader sees what they actually
         /// asked for.
         condition: Option<Expr>,
+        /// `pick [date], all_but [date]`: several ways of choosing, one after
+        /// another, each taking the columns no part before it took. Empty where
+        /// the step chooses one way, which the three fields above then hold.
+        ///
+        /// **A column named in a bracket stands where it is named**, whichever
+        /// other part would reach it, so moving a column is naming it before or
+        /// after the rest. The checker resolves this into `names` and clears
+        /// it, as it does a condition.
+        parts: Vec<Choice>,
         span: Span,
     },
 
@@ -151,10 +160,13 @@ pub enum Step {
         /// pattern was involved.
         ///
         /// The matched columns keep their names, because `add` already covers
-        /// making a column and replacing one. That is why this needs no rule for
-        /// naming the results, and why dplyr's `.names` template has nothing to
-        /// answer here.
-        across: Option<Across>,
+        /// making a column and replacing one, and a `name "{name}_share"` after
+        /// the value gives each answer a name of its own instead.
+        ///
+        /// **A column in `by` is never one of them**: it says which rows go
+        /// together, so `where kind is "number" ... by [store]` means every
+        /// other number.
+        across: Vec<Across>,
         span: Span,
     },
 
@@ -163,9 +175,9 @@ pub enum Step {
         values: Vec<Named>,
         by: Vec<Name>,
         /// `summarize where name starts "q" as average(value)`. Same expansion
-        /// as `add`'s, and the matched columns keep their names for the same
-        /// reason.
-        across: Option<Across>,
+        /// as `add`'s. Several may stand in one step, beside named values, which
+        /// is how one `summarize` gives an average and a largest of each column.
+        across: Vec<Across>,
         span: Span,
     },
 
@@ -295,7 +307,11 @@ pub enum Step {
     /// The value is a column rather than an expression, which is the only thing
     /// separating this from `add`. It reuses `as` and the same shape, so the
     /// grammar gains a verb and no syntax.
-    Rename { values: Vec<Named>, span: Span },
+    ///
+    /// `rename where name starts "q" as join_text("old_", name)` is one rule for
+    /// many columns, and `rename as lower(name)` is one for all of them. The
+    /// checker works each new name out from the old and clears the rule.
+    Rename { values: Vec<Named>, rule: Option<Renaming>, span: Span },
 
     /// `drop_missing [cost]`, or bare for every column. `all_but` is read
     /// only to be refused by the checker, with the table's other columns.
@@ -465,22 +481,30 @@ impl Step {
             Step::Keep { condition, .. } => {
                 Step::Keep { condition: condition.without_spans(), span: flat }
             }
-            Step::Pick { names: ns, all_but, condition, .. } => Step::Pick {
+            Step::Pick { names: ns, all_but, condition, parts, .. } => Step::Pick {
                 names: names(ns),
                 all_but: *all_but,
                 condition: condition.as_ref().map(Expr::without_spans),
+                parts: parts
+                    .iter()
+                    .map(|part| match part {
+                        Choice::Named(ns) => Choice::Named(names(ns)),
+                        Choice::AllBut(ns) => Choice::AllBut(names(ns)),
+                        Choice::Where(c) => Choice::Where(c.without_spans()),
+                    })
+                    .collect(),
                 span: flat,
             },
             Step::Add { values: vs, by, across, .. } => Step::Add {
                 values: values(vs),
                 by: names(by),
-                across: across.as_ref().map(Across::without_spans),
+                across: across.iter().map(Across::without_spans).collect(),
                 span: flat,
             },
             Step::Summarize { values: vs, by, across, .. } => Step::Summarize {
                 values: values(vs),
                 by: names(by),
-                across: across.as_ref().map(Across::without_spans),
+                across: across.iter().map(Across::without_spans).collect(),
                 span: flat,
             },
             Step::Sort { keys, missing_first, all_but, .. } => Step::Sort {
@@ -502,7 +526,14 @@ impl Step {
                 Step::AddRows { other: other.without_span(), span: flat }
             }
             Step::DropDuplicates { .. } => Step::DropDuplicates { span: flat },
-            Step::Rename { values: vs, .. } => Step::Rename { values: values(vs), span: flat },
+            Step::Rename { values: vs, rule, .. } => Step::Rename {
+                values: values(vs),
+                rule: rule.as_ref().map(|r| Renaming {
+                    selector: r.selector.as_ref().map(Expr::without_spans),
+                    value: r.value.without_spans(),
+                }),
+                span: flat,
+            },
             Step::DropMissing { names: ns, all_but, .. } => {
                 Step::DropMissing { names: names(ns), all_but: *all_but, span: flat }
             }
@@ -637,6 +668,45 @@ impl JoinKey {
     }
 }
 
+/// One of the ways a `pick` chooses, where it chooses in more than one.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choice {
+    /// `[id, date]`
+    Named(Vec<Name>),
+    /// `all_but [cost]`
+    AllBut(Vec<Name>),
+    /// `where name starts "q"`
+    Where(Expr),
+}
+
+/// `rename where name starts "q" as join_text("old_", name)`.
+///
+/// `name` in the value is the column's name, as it is in the question, and the
+/// value is worked out when the sentence is checked, because a column's name is
+/// known before any row is read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Renaming {
+    /// Which columns. `None` is every one of them.
+    pub selector: Option<Expr>,
+    pub value: Expr,
+}
+
+/// `"{name}_average"`, the shape of the names a rule gives what it makes.
+///
+/// `{name}` stands for the column's own name, the word the question asks about.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    pub text: String,
+    pub span: Span,
+}
+
+impl Template {
+    /// The name this gives the answer for `column`.
+    pub fn of(&self, column: &str) -> String {
+        self.text.replace("{name}", column)
+    }
+}
+
 /// One value written once and applied to every column whose name matches.
 ///
 /// This is dplyr's `across`, and it costs no verb and one word. The selector is
@@ -646,17 +716,25 @@ impl JoinKey {
 /// it holds (§4.5), so neither word is new to the vocabulary's ear.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Across {
+    /// How many named values of the step come before it, so the answer keeps
+    /// the order the sentence was written in.
+    pub at: usize,
     /// A question about a column's name, the same shape `pick where` takes.
     pub selector: Expr,
     /// What to make of each matched column, with `value` standing for it.
     pub value: Expr,
+    /// `name "{name}_average"`: what each answer is called. `None` keeps the
+    /// column's own name.
+    pub name: Option<Template>,
 }
 
 impl Across {
     fn without_spans(&self) -> Across {
         Across {
+            at: self.at,
             selector: self.selector.without_spans(),
             value: self.value.without_spans(),
+            name: self.name.as_ref().map(|t| Template { text: t.text.clone(), span: Span::new(0, 0) }),
         }
     }
 }
@@ -1097,6 +1175,29 @@ pub enum Expr {
         span: Span,
     },
 
+    /// `total(where name starts "q")` — one answer for each row, from many
+    /// of its columns (2026-12-22).
+    ///
+    /// **The words are the ones that reduce a column**, and what stands inside
+    /// says which way they read: a column is read down its rows, and a `where`
+    /// chooses columns to be read across one row. Missing values are passed
+    /// over either way, and a row with none to read answers `missing`.
+    ///
+    /// The checker fills in `parts`, one value for each column the question
+    /// reaches, and a backend reads only those. The question stays beside them
+    /// because it is what the reader wrote, and what god writes back.
+    AcrossRow {
+        /// `total`, `average`, `largest` or `smallest`. Checked there, not in
+        /// the parser, so the refusal can say what to write instead.
+        agg: String,
+        selector: Box<Expr>,
+        /// What is read from each column, with `value` standing for it. `None`
+        /// reads the column as it is.
+        value: Option<Box<Expr>>,
+        parts: Vec<Expr>,
+        span: Span,
+    },
+
     /// `matching(products, by [id])` — does this row have a partner over there?
     ///
     /// **A filtering join, spelled as what it is.** A semi join and an anti join
@@ -1179,6 +1280,7 @@ impl Expr {
             | Expr::Matching { span, .. }
             | Expr::Quantified { span, .. }
             | Expr::Rolling { span, .. }
+            | Expr::AcrossRow { span, .. }
             | Expr::Lookup { span, .. }
             | Expr::Call { span, .. } => *span,
         }
@@ -1272,6 +1374,13 @@ impl Expr {
                 count: boxed(count),
                 span: flat,
             },
+            Expr::AcrossRow { agg, selector, value, parts, .. } => Expr::AcrossRow {
+                agg: agg.clone(),
+                selector: boxed(selector),
+                value: value.as_deref().map(|v| Box::new(v.without_spans())),
+                parts: parts.iter().map(Expr::without_spans).collect(),
+                span: flat,
+            },
             Expr::Lookup { subject, pairs, otherwise, .. } => Expr::Lookup {
                 subject: boxed(subject),
                 pairs: pairs
@@ -1281,6 +1390,41 @@ impl Expr {
                 otherwise: boxed(otherwise),
                 span: flat,
             },
+        }
+    }
+
+    /// The values standing directly inside this one, to be changed in place.
+    pub fn children_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            Expr::Arithmetic { left, right, .. }
+            | Expr::Compare { left, right, .. }
+            | Expr::Logic { left, right, .. }
+            | Expr::TextTest { left, value: right, .. } => vec![left, right],
+            Expr::Not { inner, .. } | Expr::IsMissing { inner, .. } => vec![inner],
+            Expr::In { left, set, .. } => std::iter::once(&mut **left).chain(set).collect(),
+            Expr::Call { args, .. } | Expr::AcrossRow { parts: args, .. } => args.iter_mut().collect(),
+            Expr::Rolling { args, count, .. } => args.iter_mut().chain([&mut **count]).collect(),
+            Expr::When { arms, otherwise, .. } => arms
+                .iter_mut()
+                .flat_map(|(test, value)| [test, value])
+                .chain(otherwise.as_deref_mut())
+                .collect(),
+            Expr::Lookup { subject, pairs, otherwise, .. } => std::iter::once(&mut **subject)
+                .chain(pairs.iter_mut().flat_map(|(from, to)| [from, to]))
+                .chain([&mut **otherwise])
+                .collect(),
+            Expr::Column(_)
+            | Expr::Text { .. }
+            | Expr::Whole { .. }
+            | Expr::Decimal { .. }
+            | Expr::Truth { .. }
+            | Expr::Missing { .. }
+            | Expr::ColumnName { .. }
+            | Expr::ColumnValue { .. }
+            | Expr::ColumnKind { .. }
+            | Expr::Window { .. }
+            | Expr::Matching { .. }
+            | Expr::Quantified { .. } => Vec::new(),
         }
     }
 
@@ -1305,7 +1449,7 @@ impl Expr {
                     e.walk(f);
                 }
             }
-            Expr::Call { args, .. } => {
+            Expr::Call { args, .. } | Expr::AcrossRow { parts: args, .. } => {
                 for a in args {
                     a.walk(f);
                 }
@@ -1424,6 +1568,8 @@ impl Expr {
             | Expr::ColumnKind { .. }
             | Expr::Window { .. }
             | Expr::Matching { .. }
+            // One answer for each row, whatever word it is asked with.
+            | Expr::AcrossRow { .. }
             | Expr::Quantified { .. } => false,
         }
     }

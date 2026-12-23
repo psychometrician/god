@@ -12,7 +12,7 @@
 
 use duckdb::Connection;
 use god_core::check::Tables;
-use god_core::{compile, compile_tables, Schema, Type};
+use god_core::{compile, compile_tables, Held, Schema, Type};
 
 /// The table every test in this file runs against.
 ///
@@ -548,6 +548,36 @@ fn every_keeps_a_row_only_where_all_of_them_do() {
     // revenue and cost both over 90: (300, 100) and (500, 100).
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|r| r[1] == "100.0"), "{rows:?}");
+}
+
+/// **`value` inside a `when` is the column being worked on**, as it is
+/// everywhere else those three words put it. One kind of value was skipped
+/// where the column goes in, so how many values each column is missing could
+/// not be asked at once, and the refusal named `summarize where` as a place
+/// that has a `value` to a reader who was in one.
+#[test]
+fn value_is_read_inside_a_when() {
+    let conn = sales();
+    for (short, long) in [
+        (
+            r#"summarize where name is "revenue" or name is "cost" as total(when(value > 250, 1, otherwise 0))"#,
+            "summarize [revenue] as total(when([revenue] > 250, 1, otherwise 0)), [cost] as total(when([cost] > 250, 1, otherwise 0))",
+        ),
+        (
+            r#"add where name is "revenue" or name is "cost" as when(value < 100, 0, otherwise value)"#,
+            "add [revenue] as when([revenue] < 100, 0, otherwise [revenue]), [cost] as when([cost] < 100, 0, otherwise [cost])",
+        ),
+        (
+            r#"summarize where name is "revenue" or name is "cost" as total(when(value is missing, 1)) by [region]"#,
+            "summarize [revenue] as total(when([revenue] is missing, 1)), [cost] as total(when([cost] is missing, 1)) by [region]",
+        ),
+        (
+            r#"keep where any name is "revenue" or name is "cost" as when(value > 250, yes, otherwise no)"#,
+            "keep where when([revenue] > 250, yes, otherwise no) or when([cost] > 250, yes, otherwise no)",
+        ),
+    ] {
+        assert_eq!(run(&conn, &format!("sales then {short}")), run(&conn, &format!("sales then {long}")), "{short}");
+    }
 }
 
 /// It expands into ordinary conditions before anything is checked, which is the
@@ -2546,8 +2576,10 @@ fn printed_pyspark_carries_a_sort_into_values_that_read_the_rows_in_order() {
     let printed = |sentence: &str| compile(sentence, &schema, "pyspark").expect("legal").text;
     let frame = |keys: &str| format!(".orderBy({keys}).rowsBetween(Window.unboundedPreceding, Window.unboundedFollowing)");
 
+    // `first` and `join_rows` each read the order, so the `sort` numbers the
+    // rows and the number is the last key of both.
     let grouped = printed("sales then sort [k] then summarize [f] as first([revenue]), [l] as last([revenue]), [j] as join_rows([t], \",\") by [region]");
-    let over = format!("Window.partitionBy(\"region\"){}", frame("F.col(\"k\").asc_nulls_last()"));
+    let over = format!("Window.partitionBy(\"region\"){}", frame("F.col(\"k\").asc_nulls_last(), F.col(\"__god_place\").asc_nulls_last()"));
     for held in [
         format!(".withColumn(\"f\", F.first(F.col(\"revenue\")).over({over}))"),
         format!(".withColumn(\"l\", F.last(F.col(\"revenue\")).over({over}))"),
@@ -2562,7 +2594,7 @@ fn printed_pyspark_carries_a_sort_into_values_that_read_the_rows_in_order() {
     // rows are numbered in the sort's order, collected with their places, and
     // put in order before they are joined.
     for held in [
-        ".withColumn(\"__place\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"k\").asc_nulls_last())))",
+        ".withColumn(\"__place\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"k\").asc_nulls_last(), F.col(\"__god_place\").asc_nulls_last())))",
         "F.when(F.count(F.col(\"t\")) > 0, F.array_join(F.sort_array(F.collect_list(F.struct(\"__place\", F.col(\"t\").alias(\"value\")))).getField(\"value\"), \",\")).alias(\"j\")",
     ] {
         assert!(grouped.contains(held), "{held}\n  {grouped}");
@@ -2576,10 +2608,10 @@ fn printed_pyspark_carries_a_sort_into_values_that_read_the_rows_in_order() {
         "sales then rename [__place] as [product] then sort [k] descending missing first then summarize [j] as join_text(join_rows([t], \",\"), \"!\", first([t])) by [region]",
     );
     for held in [
-        ".withColumn(\"__place_1\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"k\").desc_nulls_first())))",
+        ".withColumn(\"__place_1\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"k\").desc_nulls_first(), F.col(\"__god_place\").asc_nulls_first())))",
         &format!(
             ".withColumn(\"__first\", F.first(F.col(\"t\")).over(Window.partitionBy(\"region\"){}))",
-            frame("F.col(\"k\").desc_nulls_first()")
+            frame("F.col(\"k\").desc_nulls_first(), F.col(\"__god_place\").asc_nulls_first()")
         ),
         "F.sort_array(F.collect_list(F.struct(\"__place_1\", F.col(\"t\").alias(\"value\"))))",
         "F.max(\"__first\")",
@@ -2655,10 +2687,11 @@ fn every_value_of_one_add_reads_the_table_as_it_arrives_in_every_printer() {
     assert!(printed(plain, "pyspark").contains(".withColumn(\"region\", F.lower(F.col(\"region\")))\n    .withColumn(\"f\","), "{}", printed(plain, "pyspark"));
 }
 
-/// **Printed polars sorts again after a window only by columns still there**
-/// (2026-12-06), as the query does: after `pick` took the sort's column away,
-/// `rank(...) by` was followed by a sort on it, and polars stopped with
-/// `ColumnNotFoundError`.
+/// **Printed polars sorts again only after a step that settled an order of its
+/// own, and only by columns still there** (2026-12-06 and 2026-12-22). A window
+/// moves no row in polars, so after one there is nothing to put back, and a
+/// second `sort` may break a tie another way than the first. After `pick` took
+/// the sort's column away, a sort on it stopped with `ColumnNotFoundError`.
 #[test]
 fn printed_polars_does_not_sort_by_a_column_that_is_gone() {
     let schema = Schema::new([("region", Type::Text), ("product", Type::Text), ("k", Type::Number), ("revenue", Type::Number)]);
@@ -2670,6 +2703,668 @@ fn printed_polars_does_not_sort_by_a_column_that_is_gone() {
     .expect("legal")
     .text;
     assert_eq!(polars.matches("\"k\"").count(), 1, "{polars}");
-    let kept = compile("sales then sort [k] then add [r] as rank([revenue]) by [region]", &schema, "polars").expect("legal").text;
-    assert_eq!(kept.matches(".sort([\"k\"], nulls_last=True)").count(), 2, "{kept}");
+    for (sentence, sorts) in [
+        ("sales then sort [k] then add [r] as rank([revenue]) by [region]", 1),
+        ("sales then sort [k] then add_rows sales then add [r] as rank([revenue]) by [region]", 2),
+    ] {
+        let others = god_core::check::Tables::new([("sales", schema.clone())]);
+        let kept = god_core::compile_tables(sentence, &schema, &others, "polars").expect("legal").text;
+        assert_eq!(kept.matches(".sort([\"k\"], nulls_last=True)").count(), sorts, "{kept}");
+    }
+}
+
+/// 30,000 rows on 60 days, so about 500 rows tie on each day, which DuckDB
+/// reads on several threads. `seq` is the order the rows were stored in.
+fn tied() -> Connection {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "SET threads = 8;
+         CREATE TABLE orders AS
+             SELECT (hash(i) % 60)::DOUBLE AS day, 'r' || (hash(i * 3) % 4) AS region,
+                    'p' || (hash(i * 7) % 5) AS product, (hash(i * 11) % 300)::DOUBLE AS revenue,
+                    i::DOUBLE AS seq, 's' || i AS label, 's' || i AS again,
+                    i::DOUBLE AS __god_place
+             FROM range(30000) t(i);",
+    )
+    .expect("the fixture table");
+    conn
+}
+
+/// **Rows that tie on a `sort` stand in one order for every step after it**
+/// (2026-12-22). Each step said the sort's keys again, and DuckDB on several
+/// threads broke one tie two ways, so an answer could be one no order of the
+/// rows gives: a streak holding both kinds of row, a second numbering that
+/// contradicted the first, two joined lists that did not line up. Each case
+/// here counts the rows that contradict each other, whatever the ties' order.
+///
+/// The table has a column called `__god_place`, the name the number is held
+/// under, and `run_on` compares the columns that come back with the checker's
+/// own account, so the number is never in an answer.
+#[test]
+fn rows_that_tie_stand_in_one_order_for_every_step() {
+    let conn = tied();
+    let compiled = |sentence: &str| {
+        compile(sentence, &schema_of(&conn, "orders"), "sql").unwrap_or_else(|d| panic!("{}", d.render(sentence))).text
+    };
+    let one = |sql: String| texts(&conn, &sql)[0][0].clone();
+
+    // A streak holds one kind of row, and the rows come back as numbered.
+    let streaks = "orders then sort [day] then add [big] as [revenue] >= 150 then add [new] as when([big] is previous([big]), 0, otherwise 1) then add [streak] as running_total([new]) then add [n] as row_number()";
+    let mixed = one(format!("SELECT count(*)::VARCHAR FROM (SELECT streak FROM ({}) GROUP BY streak HAVING count(DISTINCT big) > 1)", compiled(streaks)));
+    assert_eq!(mixed, "0", "streaks holding both kinds of row");
+    let (names, rows) = run_on(&conn, streaks, "orders");
+    let n = names.iter().position(|c| c == "n").expect("n");
+    assert!(rows.iter().enumerate().all(|(i, row)| row[n].parse::<f64>().expect("a number") == (i + 1) as f64), "the rows come back in the order they were numbered");
+
+    // A step between two readings hands the number on, whatever it does to the
+    // columns, and a second count never contradicts the first.
+    for between in [
+        "keep where [revenue] > 20",
+        "pick [day, n, region, product]",
+        "pick all_but [seq]",
+        "rename [place] as [product]",
+        "fill_missing [product] as \"none\"",
+        "drop_missing [product]",
+        "add [region] as upper([region])",
+        "add [share] as [revenue] / total([revenue]) by [region]",
+        "take 20000",
+        "take 40 by [region]",
+        "take_last 40 by [region]",
+        "take_last 20000",
+        "take 40 by [region] with ties",
+        "take_last 300 with ties",
+    ] {
+        let sentence = format!("orders then sort [day] then add [n] as row_number() then {between} then add [m] as row_number()");
+        let (names, rows) = run_on(&conn, &sentence, "orders");
+        let at = |c: &str| names.iter().position(|n| n == c).expect("the column");
+        let read = |row: &Vec<String>, i: usize| row[i].parse::<f64>().expect("a number");
+        assert!(!rows.is_empty(), "{sentence}");
+        assert!(rows.windows(2).all(|w| read(&w[0], at("n")) < read(&w[1], at("n"))), "the first count is out of order: {sentence}");
+        assert!(rows.iter().enumerate().all(|(i, row)| read(row, at("m")) == (i + 1) as f64), "the second count is out of order: {sentence}");
+    }
+
+    // Two lists joined from one group line up, and so do a list and its first.
+    let lists = compiled("orders then sort [day] then summarize [a] as join_rows([label], \",\"), [b] as join_rows([again], \",\"), [f] as first([label]) by [region]");
+    assert_eq!(one(format!("SELECT count(*)::VARCHAR FROM ({lists}) WHERE a <> b OR split_part(a, ',', 1) <> f")), "0");
+
+    // **Rows that tie keep the order they were stored in**, so the answer is
+    // the same on every run.
+    let stored = compiled("orders then sort [day] descending then add [p] as previous([seq])");
+    assert_eq!(one(format!("SELECT count(*)::VARCHAR FROM (SELECT p, lag(seq) OVER (ORDER BY day DESC, seq) AS q FROM ({stored})) WHERE p IS DISTINCT FROM q")), "0");
+}
+
+/// **The rows are numbered where an order is read more than once, and nowhere
+/// else** (2026-12-22): one reading has nothing to disagree with, and its query
+/// stays the short one. The number goes no further than the last step that
+/// reads it.
+#[test]
+fn a_sort_numbers_its_rows_only_where_its_order_is_read_twice() {
+    let schema = Schema::new([("region", Type::Text), ("product", Type::Text), ("k", Type::Number), ("revenue", Type::Number)]);
+    let numbered = |sentence: &str| {
+        let found: Vec<bool> = ["sql", "spark", "pyspark"]
+            .iter()
+            .map(|b| compile(sentence, &schema, b).unwrap_or_else(|d| panic!("{}", d.render(sentence))).text.contains("__god_place"))
+            .collect();
+        assert!(found.iter().all(|f| *f == found[0]), "the query and printed PySpark number the same sentences: {sentence}");
+        found[0]
+    };
+    for once in [
+        "sales then sort [k]",
+        "sales then sort [k] then take 3",
+        "sales then sort [k] then take 1 by [region]",
+        "sales then sort [k] then take_last 2",
+        "sales then sort [k] then take 2 with ties",
+        "sales then sort [k] then add [s] as [revenue] / total([revenue]) by [region]",
+        "sales then sort [k] then add [r] as rank([revenue])",
+        "sales then sort [k] then summarize [f] as first([revenue]), [l] as last([revenue]) by [region]",
+        "sales then sort [k] then summarize [j] as join_rows([product], \",\") by [region]",
+        "sales then sort [k] then summarize [t] as total([revenue]) by [region] then add [s] as [t] / total([t])",
+        "sales then add [r] as rank([revenue])",
+    ] {
+        assert!(!numbered(once), "{once}");
+    }
+    for twice in [
+        "sales then sort [k] then add [n] as row_number()",
+        "sales then sort [k] then add [p] as previous([revenue]) by [region]",
+        "sales then sort [k] then add [m] as rolling(average([revenue]), 3)",
+        "sales then sort [k] then add [f] as first([revenue]) by [region]",
+        "sales then sort [k] then take 3 by [region] then take_last 2",
+        "sales then sort [k] then summarize [a] as join_rows([product], \",\"), [b] as join_rows([region], \",\")",
+        "sales then sort [k] then summarize [f] as first([revenue]), [j] as join_rows([product], \",\") by [region]",
+    ] {
+        assert!(numbered(twice), "{twice}");
+    }
+
+    // Dropped by the last step that reads it, and each `sort` numbers its own.
+    let sql = compile("sales then sort [k] then add [n] as row_number() then keep where [n] > 1 then sort [revenue] then add [m] as row_number() then keep where [m] > 1", &schema, "sql").expect("legal").text;
+    assert_eq!(sql.matches("ROW_NUMBER() OVER () AS \"__god_place\"").count(), 2, "{sql}");
+    assert_eq!(sql.matches("SELECT * EXCLUDE (\"__god_place\")").count(), 2, "{sql}");
+}
+
+/// **A sort's own column written over in an `add` does not move the rows**
+/// (2026-12-22). `ORDER BY` reads a name the `SELECT` makes before a column of
+/// the table, so the rows came back in the order of the new values, and a
+/// `take 1` after it took a row the sort had not put first.
+#[test]
+fn a_sort_column_written_over_leaves_the_rows_where_they_were() {
+    let conn = sales();
+    for (step, wanted) in [
+        ("add [revenue] as 0 - [revenue], [t] as total([cost])", [-100.0, -150.0, -200.0, -300.0, -500.0]),
+        ("add [revenue] as rank([revenue] descending)", [5.0, 4.0, 3.0, 2.0, 1.0]),
+    ] {
+        let sentence = format!("sales then sort [revenue] then {step} then pick [revenue]");
+        let (_, rows) = run(&conn, &sentence);
+        let read = |rows: Vec<Vec<String>>| rows.iter().map(|r| r[0].parse::<f64>().expect("a number")).collect::<Vec<_>>();
+        assert_eq!(read(rows), wanted, "{sentence}");
+        let (_, first) = run(&conn, &format!("{sentence} then take 1"));
+        assert_eq!(read(first), wanted[..1], "{sentence}");
+    }
+}
+
+/// **A step that moves its rows puts them back in the last order settled**
+/// (2026-12-22), whichever step settled it. `keep where matching(...)` is a join
+/// underneath, and where the other table is the larger one it lost a `sort`
+/// before it, so a `take 5` after it took five rows from anywhere. And only a
+/// `sort` was ever said again after a window: a `summarize`'s sorted groups came
+/// back in the engine's order from an `add ... by` after it, on sixty rows.
+#[test]
+fn a_step_that_moves_its_rows_puts_them_back_in_the_order_settled_before_it() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "SET threads = 8;
+         CREATE TABLE orders AS
+             SELECT 'r' || (hash(i * 5) % 6) AS region, 'p' || (hash(i) % 40) AS product,
+                    (hash(i * 3) % 1000003)::DOUBLE AS revenue, i::DOUBLE AS seq
+             FROM range(3000) t(i);
+         CREATE TABLE stocked AS SELECT 'r' || (i % 4) AS region FROM range(100000) t(i);",
+    )
+    .expect("the fixture tables");
+    let others = god_core::check::Tables::new([("stocked", schema_of(&conn, "stocked"))]);
+    let schema = schema_of(&conn, "orders");
+    let query = |sentence: &str| {
+        god_core::compile_tables(sentence, &schema, &others, "sql").unwrap_or_else(|d| panic!("{}", d.render(sentence))).text
+    };
+    for (settled, columns) in [
+        ("sort [revenue]", vec!["revenue"]),
+        ("sort [revenue] then take 3 by [region, product]", vec!["revenue"]),
+        ("summarize [t] as total([revenue]) by [region, product]", vec!["region", "product"]),
+        ("pick [region, product] then drop_duplicates", vec!["region", "product"]),
+        ("pick [region, product, revenue, seq] then lengthen [revenue, seq] as name [what], value [held]", vec!["region", "product", "what", "held"]),
+        ("add [q] as when([seq] > 9, \"a\", otherwise \"b\") then summarize [t] as total([revenue]) by [region, product, q] then widen name [q], value [t] by [region, product] giving [a, b]", vec!["region", "product"]),
+    ] {
+        for moves in [
+            "keep where matching(stocked, by [region])",
+            "keep where not matching(stocked, by [region])",
+            "add [z] as row_count() by [region]",
+            "add [z] as rank([product]) by [region]",
+        ] {
+            let sentence = format!("orders then {settled} then {moves}");
+            // As text that sorts the way the column does: numbers to the
+            // right, words to the left.
+            let keys: Vec<String> = columns
+                .iter()
+                .map(|c| format!("{}({c}::VARCHAR, 24, ' ')", if matches!(*c, "revenue" | "held") { "lpad" } else { "rpad" }))
+                .collect();
+            let rows = texts(&conn, &format!("SELECT {} FROM ({})", keys.join(", "), query(&sentence)));
+            assert!(rows.len() > 9, "{sentence}");
+            assert!(rows.windows(2).all(|w| w[0] <= w[1]), "the rows moved: {sentence}");
+        }
+    }
+
+    // The five a reader asked for, wherever the other table is larger.
+    let five = texts(&conn, &format!("SELECT revenue::VARCHAR FROM ({})", query("orders then sort [revenue] then keep where matching(stocked, by [region]) then take 5")));
+    assert_eq!(five, texts(&conn, "SELECT revenue::VARCHAR FROM orders WHERE region IN ('r0', 'r1', 'r2', 'r3') ORDER BY revenue LIMIT 5"));
+
+    // A group's name written over is an order lost, and is not said again by
+    // the new names; written over in the step itself, it is read as it was.
+    let over = query("orders then summarize [t] as total([revenue]) by [region] then add [region] as \"x\" then add [z] as row_count() by [region]");
+    assert_eq!(over.matches("ORDER BY").count(), 1, "{over}");
+    let within = query("orders then summarize [t] as total([revenue]) by [region] then add [region] as \"x\", [z] as row_count()");
+    assert!(within.contains("ORDER BY step1.\"region\" NULLS LAST"), "{within}");
+
+    let spark = god_core::compile_tables("orders then sort [revenue] then keep where matching(stocked, by [region])", &schema, &others, "pyspark").expect("legal").text;
+    assert!(spark.ends_with(".orderBy(F.col(\"revenue\").asc_nulls_last()))"), "{spark}");
+}
+
+/// **Whatever follows a `sort`, up to three steps of it, the answer holds no
+/// column of god's own and its rows stand in the sort's order** (2026-12-22).
+///
+/// The number a sort's rows are held by has to be left out by the last step
+/// that reads it, whichever step that is. `keep where matching(...)` did not
+/// when it was the last, so `__god_place` came back as a column of the answer,
+/// with every other test green: each had put that step first.
+#[test]
+fn no_steps_after_a_sort_show_the_number_or_lose_the_order() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE t AS
+             SELECT i::DOUBLE AS id, (hash(i * 3) % 40)::DOUBLE AS k, (hash(i * 7) % 100)::DOUBLE AS x,
+                    'r' || (hash(i * 5) % 6) AS r, 'a' AS note
+             FROM range(300) s(i);
+         CREATE TABLE stocked AS SELECT 'r' || (i % 4) AS r FROM range(4000) s(i);",
+    )
+    .expect("the fixture tables");
+    let others = Tables::new([("stocked", schema_of(&conn, "stocked"))]);
+    let schema = schema_of(&conn, "t");
+    let steps = [
+        "add [n#] as row_number()",
+        "add [p#] as previous([x]) by [r]",
+        "add [s#] as [x] / total([x]) by [r]",
+        "add [c#] as [x] + 1",
+        "add [note] as to_text(running_total([x]))",
+        "keep where not matching(stocked, by [r])",
+        "keep where matching(stocked, by [r])",
+        "keep where [x] > 5",
+        "drop_missing [x]",
+        "fill_missing [note] as \"none\"",
+        "pick [id, k, x, r, note]",
+        "take 9 by [r]",
+        "take_last 90",
+        "take 80 with ties",
+        "summarize [first_id#] as first([id]), [last_id#] as last([id]) by [r]",
+    ];
+    let one = |at: usize, place: usize| steps[at].replace('#', &place.to_string());
+    let mut sentences = Vec::new();
+    for a in 0..steps.len() {
+        for b in 0..steps.len() {
+            sentences.push((format!("t then sort [k] then {} then {}", one(a, 1), one(b, 2)), a + 1 == steps.len() || b + 1 == steps.len()));
+            for c in 0..steps.len() {
+                let summed = [a, b, c].contains(&(steps.len() - 1));
+                sentences.push((format!("t then sort [k] then {} then {} then {}", one(a, 1), one(b, 2), one(c, 3)), summed));
+            }
+        }
+    }
+    let mut ran = 0;
+    for (sentence, summed) in &sentences {
+        // A step after a `summarize` asks for columns it took away.
+        let Ok(query) = compile_tables(sentence, &schema, &others, "sql") else { continue };
+        let query = query.text;
+        let names: Vec<String> = describe(&conn, &query).into_iter().map(|(name, _)| name).collect();
+        assert!(!names.iter().any(|n| n.starts_with("__")), "{sentence} answers with {names:?}");
+        ran += 1;
+        // The sort's column, and the numbers given in its order.
+        for held in names.iter().filter(|n| *n == "k" || (n.starts_with('n') && *n != "note")) {
+            let values = texts(&conn, &format!("SELECT lpad({held}::VARCHAR, 9, ' ') FROM ({query})"));
+            assert!(values.windows(2).all(|w| w[0] <= w[1]), "`{held}` is out of order: {sentence}");
+        }
+        let spark = compile_tables(sentence, &schema, &others, "pyspark").expect("legal").text;
+        let made = spark.contains("withColumn(\"__god_place\"");
+        let left_out = spark.split(".drop(").skip(1).any(|d| d.split(')').next().unwrap_or("").contains("\"__god_place\""));
+        assert!(*summed || made == left_out, "{sentence} prints\n{spark}");
+    }
+    assert!(ran > 2_500, "only {ran} of {} were legal", sentences.len());
+}
+
+/// **The rows are numbered after the filters that stand before the first step to
+/// read their order** (2026-12-22): a filter cannot reach the table past a
+/// number, and a query that kept one row in a hundred read them all.
+#[test]
+fn a_filter_after_a_sort_comes_before_the_numbering() {
+    let schema = Schema::new([("k", Type::Number), ("x", Type::Number)]);
+    let sql = |sentence: &str| compile(sentence, &schema, "sql").expect("legal").text;
+    let filtered = sql("t then sort [k] then keep where [x] > 1 then drop_missing [x] then add [p] as previous([x])");
+    assert!(filtered.contains("step1 AS (SELECT * FROM step0 ORDER BY \"k\" NULLS LAST)"), "{filtered}");
+    assert!(filtered.contains("step3 AS (SELECT *, ROW_NUMBER() OVER () AS \"__god_place\" FROM step2 WHERE \"x\" IS NOT NULL)"), "{filtered}");
+    // Not one between two readings, which the number has to outlive.
+    let between = sql("t then sort [k] then add [p] as previous([x]) then keep where [x] > 1 then add [n] as row_number()");
+    assert!(between.contains("step1 AS (SELECT *, ROW_NUMBER() OVER () AS \"__god_place\" FROM step0 ORDER BY"), "{between}");
+    assert!(between.contains("step3 AS (SELECT * FROM step2 WHERE"), "{between}");
+}
+
+/// **`with ties` is level on every key of the `sort`, in every printer**
+/// (2026-12-22). polars, pandas and dplyr ranked the first key alone, so after
+/// `sort [k], [day]` a `take 3 with ties` handed back each row of the lowest
+/// `k`, and after `sort [g], [k]` a `take 1 by [g] with ties` handed back the
+/// table. No sentence of the corpus had a second key and `with ties`; three do.
+#[test]
+fn ties_are_level_on_every_key_of_the_sort_in_every_printer() {
+    let schema = Schema::new([("g", Type::Text), ("k", Type::Number), ("day", Type::Text)]);
+    let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("legal").text;
+    let two = "t then sort [k], [day] descending then take 3 with ties";
+    let grouped = "t then sort [g], [k] then take_last 1 by [g] with ties";
+    for (sentence, backend, wanted) in [
+        (two, "polars", ".filter(pl.int_range(pl.len()) - pl.int_range(pl.len()).over([\"k\", \"day\"]) < 3)"),
+        (two, "pandas", ".loc[lambda d: np.arange(len(d)) - d.groupby([\"k\", \"day\"], dropna=False).cumcount() < 3]"),
+        (two, "dplyr", "mutate(place = min(place), .by = c(k, day)) |>\n  filter(place <= 3)"),
+        (grouped, "polars", ".reverse().over([\"g\"]) - pl.int_range(pl.len()).reverse().over([\"g\", \"k\"]) < 1)"),
+        (grouped, "pandas", "d.groupby([\"g\"], dropna=False).cumcount(ascending=False) - d.groupby([\"g\", \"k\"], dropna=False).cumcount(ascending=False) < 1]"),
+        (grouped, "dplyr", "mutate(place = rev(row_number()), .by = g) |>\n  mutate(place = min(place), .by = c(g, k))"),
+    ] {
+        let text = printed(sentence, backend);
+        assert!(text.contains(wanted), "{backend} prints\n{text}");
+    }
+    // One key is one column to rank, and keeps the shorter code.
+    let one = printed("t then sort [k] then take 3 with ties", "dplyr");
+    assert!(one.contains("slice_min(order_by = k, n = 3, with_ties = TRUE)"), "{one}");
+}
+
+/// **A library that keeps rows where they are takes from each group without
+/// moving them** (2026-12-22), where another step reads the order too: sorted
+/// again by every column, rows tied on the sort's keys took a second order, and
+/// a count after the `take` contradicted the one before it.
+#[test]
+fn a_printed_take_keeps_the_rows_where_another_step_reads_their_order() {
+    let schema = Schema::new([("the region", Type::Text), ("k", Type::Number), ("place", Type::Number)]);
+    let printed = |take: &str, backend: &str| {
+        compile(&format!("sales then sort [k] then add [n] as row_number() then {take}"), &schema, backend).expect("legal").text
+    };
+    for (take, backend, wanted) in [
+        ("take 2 by [the region]", "dplyr", "\n  filter(row_number() <= 2, .by = c(`the region`))"),
+        ("take_last 2 by [the region]", "dplyr", "\n  filter(row_number() > n() - 2, .by = c(`the region`))"),
+        ("take_last 2", "dplyr", "\n  tail(2)"),
+        ("take 2 with ties", "dplyr", "\n  mutate(place_1 = row_number()) |>\n  slice_min(order_by = k, n = 2, with_ties = TRUE) |>\n  arrange(place_1) |>\n  select(-place_1)"),
+        ("take 2 by [the region]", "pandas", ".groupby([\"the region\"], as_index=False, dropna=False).head(2))"),
+        ("take_last 2", "pandas", ".tail(2))"),
+        ("take 2 by [the region]", "polars", ".filter(pl.int_range(pl.len()).over([\"the region\"]) < 2))"),
+        ("take_last 2 by [the region]", "polars", ".filter(pl.int_range(pl.len()).reverse().over([\"the region\"]) < 2))"),
+        ("take_last 2", "polars", ".tail(2))"),
+    ] {
+        let text = printed(take, backend);
+        assert!(text.ends_with(wanted), "wanted {wanted}\n{text}");
+    }
+    // A name R cannot read bare is in backticks where the order is read once too.
+    let alone = compile("sales then sort [k] then take 1 by [the region]", &schema, "dplyr").expect("legal").text;
+    assert!(alone.contains("slice_head(n = 1, by = c(`the region`))"), "{alone}");
+}
+
+/// **Another library's way of saying it is told what to write** (2026-12-22):
+/// several columns in one aggregate, a name the grammar says in a few words,
+/// text put together with `+`, and a column's name in quotes. Each example is
+/// compiled in its turn, because one refused a second time is worse than none.
+#[test]
+fn a_reader_from_another_library_is_told_what_to_write() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    for (written, told) in [
+        ("sales then add [m] as max([revenue], [cost])", "largest(where name in {\"revenue\", \"cost\"})"),
+        ("sales then add [m] as pmin([revenue], [cost])", "smallest(where name in {\"revenue\", \"cost\"})"),
+        ("sales then add [m] as pmax([revenue], 0)", "when([revenue] > 0, [revenue], otherwise 0)"),
+        ("sales then add [m] as mdy([product])", "to_date([product], \"month first\")"),
+        ("sales then add [m] as as.Date([product], \"%d.%m.%Y\")", "to_date([product], \"day first\")"),
+        ("sales then add [m] as pd.to_datetime([product])", "to_datetime([product])"),
+        ("sales then add [m] as hour([product])", "hour(to_datetime([product]))"),
+        ("sales then add [m] as total([revenue], [cost])", "[revenue] + [cost]"),
+        ("sales then add [m] as mean([revenue], [cost])", "average(where name in {\"revenue\", \"cost\"})"),
+        ("sales then add [m] as na_if([revenue], 0)", "when([revenue] is not 0, [revenue])"),
+        ("sales then add [m] as cut([revenue], 3)", "when([revenue] > 100, \"high\", [revenue] > 50, \"middle\", otherwise \"low\")"),
+        ("sales then add [m] as [region] + \"-\" + [product]", "join_text([region], \"-\", [product])"),
+        ("sales then add [m] as [region] + \"-\" + [revenue]", "join_text([region], \"-\", to_text([revenue]))"),
+    ] {
+        let message = refusal(&conn, written);
+        assert!(message.contains(&format!("`{told}`")), "{written}\n{message}");
+        compile(&format!("sales then add [m] as {told}"), &schema, "sql").unwrap_or_else(|d| panic!("{told}\n{}", d.message));
+    }
+    for (written, told) in [
+        ("sales then summarize [m] as var([revenue])", "power(standard_deviation([revenue]), 2)"),
+        ("sales then summarize [m] as quantile([revenue], 0.9)", "percentile([revenue], 90)"),
+        ("sales then summarize [m] as percentile_cont([revenue], 0.025)", "percentile([revenue], 2.5)"),
+        ("sales then summarize [m] as np.percentile([revenue], 90)", "percentile([revenue], 90)"),
+        ("sales then summarize [m] as average(\"revenue\")", "average([revenue])"),
+    ] {
+        let message = refusal(&conn, written);
+        assert!(message.contains(&format!("`{told}`")), "{written}\n{message}");
+        compile(&format!("sales then summarize [m] as {told}"), &schema, "sql").unwrap_or_else(|d| panic!("{told}\n{}", d.message));
+    }
+    // One column is asked down its rows, as before, and text beside a number is
+    // a reader who wants a number.
+    assert!(refusal(&conn, "sales then summarize [m] as max([revenue])").contains("`largest([revenue])`"));
+    assert!(refusal(&conn, "sales then add [m] as [region] + 1").contains("Convert it first"));
+}
+
+/// **A column with nothing in it fits beside any kind** (2026-12-22). Its host
+/// calls it a truth, a number or text for want of anything better, and a file
+/// with one empty column was refused in five verbs over a kind nobody chose.
+/// `kind` still answers with the host's word, so no choice of columns moves.
+#[test]
+fn an_empty_column_fits_beside_any_kind() {
+    let conn = sales();
+    conn.execute_batch("CREATE VIEW notes AS SELECT *, NULL AS note FROM sales").expect("the fixture view");
+    for held in [Held::Number, Held::Text, Held::Truth] {
+        let mut schema = schema_of(&conn, "sales");
+        schema.columns.push(("note".to_string(), Type::Empty(held)));
+        for sentence in [
+            "notes then lengthen [revenue, note]",
+            "notes then lengthen [region, note]",
+            "notes then add [n] as [revenue] + [note]",
+            "notes then add [n] as first_present([note], [revenue])",
+            "notes then add [n] as first_present([note], [region])",
+            "notes then add [n] as when([revenue] > 150, [note], otherwise [region])",
+            "notes then add [n] as upper([note])",
+            "notes then summarize [n] as total([note]) by [region]",
+            "notes then keep where [note] > 3",
+            "notes then fill_missing [note] as \"none\"",
+            "notes then fill_missing [note] as 0",
+        ] {
+            let sql = compile(sentence, &schema, "sql").unwrap_or_else(|d| panic!("{sentence}\n{}", d.message)).text;
+            conn.prepare(&sql).and_then(|mut s| s.query([]).map(|_| ())).unwrap_or_else(|e| panic!("{sentence}\n{e}\n{sql}"));
+        }
+        let word = match held { Held::Number => "number", Held::Text => "text", Held::Truth => "truth" };
+        let kept = compile(&format!("notes then rename [n] as [note] then pick where kind is \"{word}\""), &schema, "sql").expect("legal").text;
+        assert!(kept.contains("\"n\""), "{kept}");
+        let message = compile("notes then add [n] as year([note])", &schema, "sql").err().expect("a kind is needed").message;
+        assert!(message.contains("`year(to_date([note]))`"), "{message}");
+        compile("notes then add [n] as year(to_date([note]))", &schema, "sql").expect("what it is told");
+    }
+    // Stacked on a table where the column holds something, it holds that.
+    let mut mine = schema_of(&conn, "sales");
+    let mut theirs = mine.clone();
+    mine.columns.push(("note".to_string(), Type::Empty(Held::Number)));
+    theirs.columns.push(("note".to_string(), Type::Text));
+    let tables = Tables::new([("march", theirs)]);
+    let stacked = compile_tables("notes then add_rows march then add [n] as [note] + 1", &mine, &tables, "sql").err().expect("text now").message;
+    assert!(stacked.contains("text"), "{stacked}");
+}
+
+/// **A `pick` of several parts, and rules that name what they make**
+/// (2026-12-22). Each is said in the columns it comes to, which is what every
+/// backend is handed.
+#[test]
+fn a_rule_comes_to_the_columns_it_reaches() {
+    let conn = sales();
+    let schema = schema_of(&conn, "sales");
+    let names = |s: &str| {
+        let sql = compile(s, &schema, "sql").unwrap_or_else(|d| panic!("{s}\n{}", d.message)).text;
+        describe(&conn, &sql).into_iter().map(|(n, _)| n).collect::<Vec<_>>().join(" ")
+    };
+    let refused = |s: &str| compile(s, &schema, "sql").err().unwrap_or_else(|| panic!("{s} was accepted")).message;
+    let all = names("sales then pick all_but [cost]");
+    assert_eq!(names("sales then pick [cost], all_but [cost]"), format!("cost {all}"));
+    assert_eq!(names("sales then pick all_but [cost], [cost]"), format!("{all} cost"));
+    assert_eq!(names("sales then pick where kind is \"number\", [revenue]"), "cost revenue");
+    assert_eq!(names("sales then pick [cost], where kind is \"number\""), "cost revenue");
+    assert!(refused("sales then pick all_but [cost], [region]").contains("`pick all_but [cost, region], [region]`"));
+    assert!(refused("sales then pick [cost], [region]").contains("`pick [cost, region]`"));
+    assert!(refused("sales then pick [cost], all_but [cost], [cost]").contains("twice"));
+
+    assert_eq!(
+        names("sales then summarize where kind is \"number\" as average(value) name \"mean {name}\", [n] as row_count(), where kind is \"number\" as total(value) by [region]"),
+        "region mean revenue mean cost n revenue cost"
+    );
+    // `region` is text too, and it says which rows go together.
+    assert!(!names("sales then summarize where kind is \"text\" as unique_count(value) by [region]").contains("region region"));
+    assert!(refused("sales then summarize where name is \"region\" as unique_count(value) by [region]").contains("nothing left to compute"));
+    assert!(refused("sales then add where name is \"cost\" as value * 2 name \"twice\"").contains("`name \"{name}_twice\"`"));
+    assert!(refused("sales then add where name is \"cost\" as value, [cost] as 1").contains("made twice"), "a rule and a name");
+
+    assert_eq!(names("sales then rename as upper(name) then pick [COST, REVENUE]"), "COST REVENUE");
+    for (rule, want) in [
+        ("join_text(\"old_\", name)", "old_cost"),
+        ("join_text(name, \"_\", first_characters(name, 1))", "cost_c"),
+        ("replace_text(name, \"o\", \"0\")", "c0st"),
+        ("replace_text(name, \"\", \"0\")", "cost"),
+        ("last_characters(name, 2)", "st"),
+        ("characters_from(name, 2, 2)", "os"),
+        ("split_text(name, \"o\", 2)", "st"),
+        ("trim(\" spend \")", "spend"),
+    ] {
+        let sentence = format!("sales then rename where name is \"cost\" as {rule} then pick where name ends \"{want}\"");
+        assert!(names(&sentence).split(' ').any(|n| n == want), "{rule} gives {}", names(&sentence));
+    }
+    for (rule, told) in [
+        ("total(name)", "not one of them"),
+        ("[region]", "before any row is read"),
+        ("\"region\"", "already has a column of that name"),
+        ("split_text(name, \"_\", 2)", "no piece 2"),
+        ("last_characters(name, 0)", "no name at all"),
+        ("lower(3)", ""),
+    ] {
+        let message = refused(&format!("sales then rename where name is \"cost\" as {rule}"));
+        assert!(message.contains(told), "{rule}: {message}");
+    }
+    // Every word of the new sentences is written back as it was read.
+    for sentence in [
+        "sales then rename as lower(name)",
+        "sales then pick [cost], all_but [cost]",
+        "sales then add where kind is \"number\" as value * 2 name \"{name}_twice\" by [region]",
+    ] {
+        let once = compile(sentence, &schema, "god").expect("legal").text;
+        assert_eq!(compile(&once, &schema, "god").expect("its own answer").text, once);
+    }
+}
+
+/// **`total(where …)` reads across a row** (2026-12-22): a hole is passed over,
+/// and a row with nothing to read answers `missing`.
+#[test]
+fn a_word_over_chosen_columns_reads_across_each_row() {
+    let conn = Connection::open_in_memory().expect("duckdb");
+    conn.execute_batch(
+        "CREATE TABLE marks AS SELECT * FROM (VALUES
+           (1, 'a', 1.0::DOUBLE, 4.0::DOUBLE, DATE '2024-01-01', DATE '2024-02-01', true),
+           (2, 'a', NULL, 5.0, NULL, DATE '2024-03-01', false),
+           (3, 'b', NULL, NULL, NULL, NULL, true)) t(id, grp, q1, q2, d1, d2, ok)",
+    )
+    .expect("the fixture");
+    let schema = schema_of(&conn, "marks");
+    let rows = |s: &str| run_on(&conn, s, "marks").1.into_iter().map(|r| r.join(" ")).collect::<Vec<_>>();
+    assert_eq!(rows("marks then add [s] as total(where name starts \"q\") then pick [s]"), ["5.0", "5.0", "missing"]);
+    assert_eq!(rows("marks then add [s] as average(where name in {\"q1\", \"q2\"}) then pick [s]"), ["2.5", "5.0", "missing"]);
+    assert_eq!(rows("marks then add [s] as smallest(where name starts \"q\" as value * 10) then pick [s]"), ["10.0", "50.0", "missing"]);
+    assert_eq!(rows("marks then add [s] as to_text(largest(where kind is \"date\")) then pick [s]"), ["2024-02-01", "2024-03-01", "missing"]);
+    assert_eq!(rows("marks then add [s] as total(where name starts \"q\" as when(value is missing, 1, otherwise 0)) then pick [s]"), ["0", "1", "2"]);
+    // Inside a word that reads down, and inside a rule with a `value` of its own.
+    assert_eq!(rows("marks then summarize [s] as total(total(where name starts \"q\")) by [grp]"), ["a 10.0", "b missing"]);
+    assert_eq!(rows("marks then add where name starts \"q\" as value / total(where name starts \"q\") then pick where name starts \"q\" then take 1"), ["0.2 0.8"]);
+    assert_eq!(rows("marks then keep where every name starts \"q\" as value <= largest(where name starts \"q\") then pick [id]"), ["1"]);
+    // The columns in `by` are passed over: `id` here is not added.
+    assert_eq!(rows("marks then summarize [s] as largest(total(where kind is \"number\")) by [id]"), ["1 5.0", "2 5.0", "3 missing"]);
+
+    let refused = |s: &str| compile(&format!("marks then {s}"), &schema, "sql").err().unwrap_or_else(|| panic!("{s} was accepted")).message;
+    for (sentence, told) in [
+        ("add [s] as total(where kind is \"text\" or name starts \"q\")", "and kind is \"number\")`"),
+        ("add [s] as total(where kind is \"text\")", "none of the columns this reaches holds any"),
+        ("add [s] as largest(where name in {\"q1\", \"d1\"})", "hold one kind of thing"),
+        ("add [s] as largest(where kind is \"truth\")", "puts values in order"),
+        ("add [s] as median(where name starts \"q\")", "does not read across a row"),
+        ("add [s] as unique_count(where name starts \"q\")", "total(where name starts \"q\" as when(value is missing, 1, otherwise 0))"),
+        ("add [s] as total(where name starts \"z\")", "no column's name matches"),
+        ("add [s] as total(where name in {\"q1\", \"q3\"})", "there is no column called `q3`"),
+        ("add [s] as total(where name starts \"q\" as 1)", "with `value` standing for it"),
+        ("add [s] as total(where name starts \"q\" as average(value))", "reads many"),
+        ("summarize [s] as total(where name starts \"q\")", "`average(total(where name starts \"q\"))`"),
+        ("add [s] as pmax([q1], [q2], yes)", "`largest(where name in {\"q1\", \"q2\"})`"),
+        ("add [s] as total([q1], [q2])", "`[q1] + [q2]`"),
+    ] {
+        let message = refused(sentence);
+        assert!(message.contains(told), "{sentence}\n{message}");
+    }
+}
+
+/// **`percentile` counts to 100** (2026-12-22), and takes the point between two
+/// values as `median` does. DuckDB answers a decimal's middle as a decimal of
+/// no more places, so both are asked of a `DOUBLE`.
+#[test]
+fn a_percentile_stands_between_its_values() {
+    let conn = Connection::open_in_memory().expect("duckdb");
+    conn.execute_batch(
+        "CREATE TABLE waits AS SELECT * FROM (VALUES
+           (1, 'a', 1.1), (2, 'a', 1.2), (3, 'b', 2.0), (4, 'b', 4.0), (5, 'b', 10.0), (6, 'c', NULL)) t(id, grp, x)",
+    )
+    .expect("the fixture");
+    let schema = schema_of(&conn, "waits");
+    let rows = |s: &str| run_on(&conn, s, "waits").1.into_iter().map(|r| r.join(" ")).collect::<Vec<_>>();
+    assert_eq!(rows("waits then summarize [m] as median([x]) by [grp]"), ["a 1.15", "b 4.0", "c missing"]);
+    assert_eq!(rows("waits then summarize [m] as percentile([x], 25) by [grp]"), ["a 1.125", "b 3.0", "c missing"]);
+    assert_eq!(rows("waits then summarize [m] as percentile([x], 0), [n] as percentile([x], 100)"), ["1.1 10.0"]);
+    assert_eq!(rows("waits then add [m] as percentile([x], 50) by [grp] then keep where [id] is 3 then pick [m]"), ["4.0"]);
+    assert_eq!(rows("waits then sort [id] then add [m] as rolling(percentile([x], 25), 3) then keep where [id] in {3, 4} then pick [m]"), ["1.15", "1.6"]);
+
+    let refused = |s: &str| compile(&format!("waits then {s}"), &schema, "sql").err().unwrap_or_else(|| panic!("{s} was accepted")).message;
+    for (sentence, told) in [
+        ("summarize [m] as percentile([x])", "takes 2 columns"),
+        ("summarize [m] as percentile([x], 101)", "to 100, the largest"),
+        ("summarize [m] as percentile([x], -1)", "to 100, the largest"),
+        ("summarize [m] as percentile([x], [id])", "a number written out"),
+        ("summarize [m] as percentile([grp], 50)", "works on numbers"),
+        ("summarize [m] as percentile(to_date(\"2026-01-01\"), 50)", "`percentile(year(to_date(\"2026-01-01\")), 50)`"),
+        ("sort [id] then add [m] as rolling(percentile([x], 200), 3)", "to 100, the largest"),
+    ] {
+        let message = refused(sentence);
+        assert!(message.contains(told), "{sentence}\n{message}");
+    }
+    let noted = compile("waits then summarize [m] as percentile([x], 0.9)", &schema, "sql").expect("legal").assumptions;
+    assert!(noted.iter().any(|d| d.message.contains("`percentile([x], 90)`")), "{noted:?}");
+}
+
+/// **Text holding a date is read in the order the reader names, and no other**
+/// (2026-12-22). DuckDB alone reads `1/2/24` as a day in the year 1, and
+/// `1:45 PM` as a quarter to two in the morning, and says neither.
+#[test]
+fn a_date_in_text_is_read_in_the_order_it_was_written() {
+    let conn = Connection::open_in_memory().expect("duckdb");
+    conn.execute_batch(
+        "CREATE TABLE notes (id INTEGER, iso VARCHAR, us VARCHAR, eu VARCHAR);
+         INSERT INTO notes VALUES
+           (1, '2026-01-02', '1/2/2026', '2.1.2026'),
+           (2, '2026-01-02T13:45:10Z', '01/02/2026 1:45:10 PM', '02-01-2026 13:45:10'),
+           (3, '2026/1/2 0:05', ' 1/2/2026 12:05am ', '02/01/2026 0:05'),
+           (4, NULL, NULL, NULL);",
+    )
+    .expect("the fixture");
+    let schema = schema_of(&conn, "notes");
+    let rows = |s: &str| run_on(&conn, s, "notes").1.into_iter().map(|r| r.join(" ")).collect::<Vec<_>>();
+    let days = ["2026-01-02", "2026-01-02", "2026-01-02", "missing"];
+    let times = ["2026-01-02 00:00:00", "2026-01-02 13:45:10", "2026-01-02 00:05:00", "missing"];
+    for (column, order) in [("iso", ""), ("us", ", \"month first\""), ("eu", ", \"day first\"")] {
+        assert_eq!(rows(&format!("notes then add [x] as to_text(to_date([{column}]{order})) then pick [x]")), days, "{column}");
+        assert_eq!(rows(&format!("notes then add [x] as to_text(to_datetime([{column}]{order})) then pick [x]")), times, "{column}");
+    }
+    assert_eq!(rows("notes then keep where to_datetime([iso]) > to_datetime(\"2026-01-02 12:00\") then pick [id]"), ["2"]);
+    assert_eq!(rows("notes then add [h] as hour(to_datetime([us], \"month first\")) then pick [h]"), ["0", "13", "0", "missing"]);
+
+    // Each of these has more than one reading, or none.
+    for (text, sentence) in [
+        ("1/2/24", "to_date([t])"),
+        ("1/2/24", "to_date([t], \"month first\")"),
+        ("2026-01-02", "to_date([t], \"month first\")"),
+        ("13/02/2026", "to_date([t], \"month first\")"),
+        ("2026-01-02 13:45:10+02", "to_datetime([t])"),
+        ("2026-01-02 13:45 PM", "to_datetime([t])"),
+        ("2026-02-30", "to_datetime([t])"),
+    ] {
+        conn.execute_batch(&format!("CREATE OR REPLACE TABLE one AS SELECT '{text}' AS t")).expect("one row");
+        let schema = schema_of(&conn, "one");
+        let query = compile(&format!("one then add [x] as {sentence}"), &schema, "sql").expect("legal").text;
+        let ran: Result<i64, _> = conn.query_row(&format!("SELECT count(x) FROM ({query})"), [], |r| r.get(0));
+        let message = ran.err().unwrap_or_else(|| panic!("{sentence} read {text}")).to_string();
+        assert!(message.contains("met the text") && message.contains(text), "{message}");
+    }
+
+    let refused = |s: &str| compile(&format!("notes then {s}"), &schema, "sql").err().unwrap_or_else(|| panic!("{s} was accepted")).message;
+    for (sentence, told) in [
+        ("add [x] as to_date([us], \"%m/%d/%Y\")", "`to_date([us], \"month first\")`"),
+        ("add [x] as to_datetime([eu], \"dmy\")", "`to_datetime([eu], \"day first\")`"),
+        ("add [x] as to_date([iso], \"year first\")", "without being told: `to_date([iso])`"),
+        ("add [x] as to_date([us], [eu])", "in words"),
+        ("add [x] as to_datetime([id])", "holds no date"),
+        ("add [x] as to_date(to_date([iso]), \"day first\")", "a date already"),
+        ("add [x] as hour(to_date([us], \"month first\"))", "`hour(to_datetime([us], \"month first\"))`"),
+        ("keep where to_date([iso]) > \"2026-01-01\"", "`to_date([iso]) > to_date(\"2026-01-01\")`"),
+        ("keep where to_date([iso]) > \"2026-01-01 14:00\"", "`to_date([iso]) > to_datetime(\"2026-01-01 14:00\")`"),
+        ("keep where to_date([iso]) in {\"2026-01-01\"}", "`to_date([iso]) in {to_date(\"2026-01-01\")}`"),
+        ("keep where between(to_date([iso]), \"2026-01-01\", \"2026-02-01\")", "`between(to_date([iso]), to_date(\"2026-01-01\"), to_date(\"2026-02-01\"))`"),
+        ("keep where to_date([iso]) is \"1/2/2026\"", "year first"),
+    ] {
+        let message = refused(sentence);
+        assert!(message.contains(told), "{sentence}\n{message}");
+    }
 }

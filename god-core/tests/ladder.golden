@@ -69,7 +69,7 @@ sales                                   region:text  product:text  revenue:numbe
 ├ keep where (not ([region] is "West"))
 │                                       region  product  revenue  cost  ordered_on
 └ take 1                                region  product  revenue  cost  ordered_on
-    at most 1 rows
+    at most 1 row
 ---
 sales then add [net] as ([revenue] - [cost]) * 2 then sort [net] descending then take 2
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
@@ -157,7 +157,7 @@ sales then sort [region], [revenue] descending then take 1 by [region]
 sales                                  region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ sort [region], [revenue] descending  region  product  revenue  cost  ordered_on
 └ take 1 by [region]                   region  product  revenue  cost  ordered_on
-    at most 1 rows per group
+    at most 1 row per group
 ---
 sales then keep where matching(products, by [product]) then summarize [total] as total([revenue]) by [product]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
@@ -605,7 +605,7 @@ sales then sort [revenue] then take_last 1 by [region] then pick [region, produc
 sales                              region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ sort [revenue]                   region  product  revenue  cost  ordered_on
 ├ take_last 1 by [region]          region  product  revenue  cost  ordered_on
-│   at most 1 rows per group, from the far end
+│   at most 1 row per group, from the far end
 └ pick [region, product, revenue]  region  product  revenue
                                    -cost  -ordered_on
 ---
@@ -685,7 +685,7 @@ sales then sort [revenue] descending then take 3 with ties then pick [product, r
 sales                        region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ sort [revenue] descending  region  product  revenue  cost  ordered_on
 ├ take 3 with ties           region  product  revenue  cost  ordered_on
-│   at most 3 rows
+│   3 rows, and any that tie with the last
 └ pick [product, revenue]    product  revenue
                              -region  -cost  -ordered_on
 ---
@@ -877,7 +877,7 @@ sales then sort [revenue] missing first then take 3 with ties then pick [product
 sales                           region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ sort [revenue] missing first  region  product  revenue  cost  ordered_on
 ├ take 3 with ties              region  product  revenue  cost  ordered_on
-│   at most 3 rows
+│   3 rows, and any that tie with the last
 └ pick [product, revenue]       product  revenue
                                 -region  -cost  -ordered_on
 ---
@@ -885,7 +885,7 @@ sales then sort [revenue] then take_last 3 with ties then pick [product, revenue
 sales                      region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ sort [revenue]           region  product  revenue  cost  ordered_on
 ├ take_last 3 with ties    region  product  revenue  cost  ordered_on
-│   at most 3 rows, from the far end
+│   3 rows, from the far end, and any that tie with the last
 └ pick [product, revenue]  product  revenue
                            -region  -cost  -ordered_on
 ---
@@ -903,7 +903,7 @@ sales                                   region:text  product:text  revenue:numbe
 │                                       -product  -revenue  -cost  -ordered_on
 │   one row per group
 └ take 1                                region  n
-    at most 1 rows
+    at most 1 row
 ---
 sales then sort [ordered_on] then add [sold] as join_rows([product], ", "), [kinds] as unique_count([product]) by [region] then pick [region, ordered_on, sold, kinds]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
@@ -1100,7 +1100,7 @@ sales                                   region:text  product:text  revenue:numbe
 │
 ╳ keep where between([ordered_on], "2026-01-03", "2026-01-06")
                                    ^^^^^^^^^^^^
-    `between` compares one thing against two ends, so all three have to hold the same kind of thing. This one is text and an earlier one is a date
+    `between` compares one thing against two ends, so all three have to hold the same kind of thing. This one is text and an earlier one is a date. Make the text a date: `between([ordered_on], to_date("2026-01-03"), to_date("2026-01-06"))`
 ---
 sales then add [r] as replace_text(join_text([region], "-", [product]), [region], "R") then pick [region, product, r]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
@@ -1595,4 +1595,201 @@ sales                                   region:text  product:text  revenue:numbe
                                         region  +ratio:number
                                         -product  -revenue  -cost  -ordered_on  -paid
     one row per group
+---
+sales then summarize where kind is "number" as total(when(value is missing, 1, otherwise 0)) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [revenue] as total(when([revenue] is missing, 1, otherwise 0)), [cost] as total(when([cost] is missing, 1, otherwise 0)) by [region]
+                                        region  revenue  cost
+                                        -product  -ordered_on
+    one row per group
+---
+sales then keep where [revenue] >= 150 and [region] in {"West", "North"}
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ keep where (([revenue] >= 150) and ([region] in {"West", "North"}))
+                                        region  product  revenue  cost  ordered_on
+---
+sales then pick [ordered_on], all_but [ordered_on, cost], where name starts "c"
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ pick [ordered_on, region, product, revenue, cost]
+                                        ordered_on  region  product  revenue  cost
+---
+sales then summarize where kind is "number" as average(value) name "{name}_average", where kind is "number" as largest(value) name "{name}_largest", [rows] as row_count() by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [revenue_average] as average([revenue]), [cost_average] as average([cost]), [revenue_largest] as largest([revenue]), [cost_largest] as largest([cost]), [rows] as row_count() by [region]
+                                        region  +revenue_average:number  +cost_average:number  +revenue_largest:number  +cost_largest:number  +rows:number
+                                        -product  -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then summarize where kind is "text" as unique_count(value) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [product] as unique_count([product]) by [region]
+                                        region  product
+                                        -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then rename where kind is "number" as join_text("old_", name) then rename as upper(name)
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ rename [old_revenue] as [revenue], [old_cost] as [cost]
+│                                       region  product  +old_revenue:number  +old_cost:number  ordered_on
+│                                       -revenue  -cost
+└ rename [REGION] as [region], [PRODUCT] as [product], [OLD_REVENUE] as [old_revenue], [OLD_COST] as [old_cost], [ORDERED_ON] as [ordered_on]
+                                        +REGION:text  +PRODUCT:text  +OLD_REVENUE:number  +OLD_COST:number  +ORDERED_ON:date
+                                        -region  -product  -old_revenue  -old_cost  -ordered_on
+---
+sales then add [both] as total(where kind is "number"), [middle] as average(where name in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ add [both] as total(where kind is "number"), [middle] as average(where name in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
+                                        region  product  revenue  cost  ordered_on  +both:number  +middle:number  +top:number
+                                        +low:number
+---
+sales then summarize [typical] as average(total(where kind is "number")) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [typical] as average(total(where kind is "number")) by [region]
+                                        region  +typical:number
+                                        -product  -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then add where kind is "number" as value / total(where kind is "number") name "{name}_share" then pick where name not in {"revenue", "cost"}
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [revenue_share] as ([revenue] / total(where kind is "number")), [cost_share] as ([cost] / total(where kind is "number"))
+│                                       region  product  revenue  cost  ordered_on  +revenue_share:number  +cost_share:number
+└ pick [region, product, ordered_on, revenue_share, cost_share]
+                                        region  product  ordered_on  revenue_share  cost_share
+                                        -revenue  -cost
+---
+sales then keep where total(where kind is "number" as when(value is missing, 1, otherwise 0)) is 0
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ keep where (total(where kind is "number" as when(value is missing, 1, otherwise 0)) is 0)
+                                        region  product  revenue  cost  ordered_on
+---
+sales then add [later] as days_after(to_date([ordered_on]), 3) then add [last_day] as largest(where kind is "date") then pick [region, last_day]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [later] as days_after(to_date([ordered_on]), 3)
+│                                       region  product  revenue  cost  ordered_on  +later:date
+├ add [last_day] as largest(where kind is "date")
+│                                       region  product  revenue  cost  ordered_on  later  +last_day:date
+└ pick [region, last_day]               region  last_day
+                                        -product  -revenue  -cost  -ordered_on  -later
+---
+sales then summarize [middle] as median([revenue]), [high] as percentile([revenue], 90), [low] as percentile([cost], 12.5) by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ summarize [middle] as median([revenue]), [high] as percentile([revenue], 90), [low] as percentile([cost], 12.5) by [region]
+                                        region  +middle:number  +high:number  +low:number
+                                        -product  -revenue  -cost  -ordered_on
+    one row per group
+---
+sales then keep where [revenue] is not missing then add [bar] as percentile([revenue], 75) by [region] then sort [ordered_on], [revenue] then add [near] as rolling(percentile([revenue], 50), 2)
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ keep where ([revenue] is not missing)
+│                                       region  product  revenue  cost  ordered_on
+├ add [bar] as percentile([revenue], 75) by [region]
+│                                       region  product  revenue  cost  ordered_on  +bar:number
+├ sort [ordered_on], [revenue]          region  product  revenue  cost  ordered_on  bar
+└ add [near] as rolling(percentile([revenue], 50), 2)
+                                        region  product  revenue  cost  ordered_on  bar  +near:number
+---
+sales then add [at] as to_datetime(join_text(to_text([ordered_on]), " 14:30:15")) then add [h] as hour([at]) then keep where [at] > to_datetime("2026-01-03 14:00")
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [at] as to_datetime(join_text(to_text([ordered_on]), " 14:30:15"))
+│                                       region  product  revenue  cost  ordered_on  +at:date
+├ add [h] as hour([at])                 region  product  revenue  cost  ordered_on  at  +h:number
+└ keep where ([at] > to_datetime("2026-01-03 14:00"))
+                                        region  product  revenue  cost  ordered_on  at  h
+---
+sales then add [us] as join_text(to_text(month(to_date([ordered_on]))), "/", to_text(day(to_date([ordered_on]))), "/2026") then add [day] as to_date([us], "month first"), [at] as to_datetime(join_text([us], " 2:30 PM"), "month first") then pick [us, day, at]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ add [us] as join_text(to_text(month(to_date([ordered_on]))), "/", to_text(day(to_date([ordered_on]))), "/2026")
+│                                       region  product  revenue  cost  ordered_on  +us:text
+├ add [day] as to_date([us], "month first"), [at] as to_datetime(join_text([us], " 2:30 PM"), "month first")
+│                                       region  product  revenue  cost  ordered_on  us  +day:date  +at:date
+└ pick [us, day, at]                    us  day  at
+                                        -region  -product  -revenue  -cost  -ordered_on
+---
+sales then sort [cost], [ordered_on] then add [n] as row_number() then take 2 by [region] then add [m] as row_number() then pick [region, product, n, m]
+sales                           region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [cost], [ordered_on]     region  product  revenue  cost  ordered_on
+├ add [n] as row_number()       region  product  revenue  cost  ordered_on  +n:number
+├ take 2 by [region]            region  product  revenue  cost  ordered_on  n
+│   at most 2 rows per group
+├ add [m] as row_number()       region  product  revenue  cost  ordered_on  n  +m:number
+└ pick [region, product, n, m]  region  product  n  m
+                                -revenue  -cost  -ordered_on
+---
+sales then sort [cost], [ordered_on] then add [n] as row_number() then take_last 2 by [region] then take 3 with ties then add [m] as row_number()
+sales                        region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [cost], [ordered_on]  region  product  revenue  cost  ordered_on
+├ add [n] as row_number()    region  product  revenue  cost  ordered_on  +n:number
+├ take_last 2 by [region]    region  product  revenue  cost  ordered_on  n
+│   at most 2 rows per group, from the far end
+├ take 3 with ties           region  product  revenue  cost  ordered_on  n
+│   3 rows, and any that tie with the last
+└ add [m] as row_number()    region  product  revenue  cost  ordered_on  n  +m:number
+---
+sales then sort [revenue] descending then add [revenue] as rank([revenue] descending) then take 3 then pick [product, revenue]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [revenue] descending             region  product  revenue  cost  ordered_on
+├ add [revenue] as rank([revenue] descending)
+│                                       region  product  revenue  cost  ordered_on
+├ take 3                                region  product  revenue  cost  ordered_on
+│   at most 3 rows
+└ pick [product, revenue]               product  revenue
+                                        -region  -cost  -ordered_on
+---
+sales then sort [revenue] then keep where matching(products, by [product]) then take 2
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [revenue]                        region  product  revenue  cost  ordered_on
+├ keep where matching(products, by [product])
+│                                       region  =product  revenue  cost  ordered_on
+│   └ products                          =product  maker:text
+│     matched on product · no columns cross, only rows go
+│   only the rows that match products — never more than it started with
+└ take 2                                region  product  revenue  cost  ordered_on
+    at most 2 rows
+---
+sales then summarize [t] as total([revenue]) by [region, product] then add [share] as [t] / total([t]) by [region] then take 2
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ summarize [t] as total([revenue]) by [region, product]
+│                                       region  product  +t:number
+│                                       -revenue  -cost  -ordered_on
+│   one row per group
+├ add [share] as ([t] / total([t])) by [region]
+│                                       region  product  t  +share:number
+└ take 2                                region  product  t  share
+    at most 2 rows
+---
+sales then sort [cost], [ordered_on] then summarize [products] as join_rows([product], ", "), [regions] as join_rows([region], ", "), [top] as first([product])
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [cost], [ordered_on]             region  product  revenue  cost  ordered_on
+└ summarize [products] as join_rows([product], ", "), [regions] as join_rows([region], ", "), [top] as first([product])
+                                        +products:text  +regions:text  +top:text
+                                        -region  -product  -revenue  -cost  -ordered_on
+    one row, for the whole table
+---
+sales then sort [cost], [ordered_on] then add [n] as row_number() then keep where matching(products, by [product])
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [cost], [ordered_on]             region  product  revenue  cost  ordered_on
+├ add [n] as row_number()               region  product  revenue  cost  ordered_on  +n:number
+└ keep where matching(products, by [product])
+                                        region  =product  revenue  cost  ordered_on  n
+    └ products                          =product  maker:text
+      matched on product · no columns cross, only rows go
+    only the rows that match products — never more than it started with
+---
+sales then sort [region], [product] descending then take 1 with ties
+sales                                  region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [region], [product] descending  region  product  revenue  cost  ordered_on
+└ take 1 with ties                     region  product  revenue  cost  ordered_on
+    1 row, and any that tie with the last
+---
+sales then sort [product], [region] descending then take 1 by [product] with ties
+sales                                  region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [product], [region] descending  region  product  revenue  cost  ordered_on
+└ take 1 by [product] with ties        region  product  revenue  cost  ordered_on
+    1 row per group, and any that tie with the last
+---
+sales then sort [region], [product] then take_last 1 with ties
+sales                       region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [region], [product]  region  product  revenue  cost  ordered_on
+└ take_last 1 with ties     region  product  revenue  cost  ordered_on
+    1 row, from the far end, and any that tie with the last
 ---

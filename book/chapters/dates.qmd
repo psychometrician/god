@@ -6,17 +6,14 @@ title: "Dates"
 
 ```{r}
 #| include: false
-# **`at` is made a real timestamp here, in R and in Python**, because that is
-# what `hour` reads and a CSV cannot carry one: every value in a CSV is text.
-# The chapter says so in prose below rather than hiding it.
 stamps <- god_table("stamps")
-stamps$at <- as.POSIXct(stamps$at, tz = "UTC")
+bookings <- god_table("bookings")
 ```
 
 ```{python}
 #| include: false
 stamps = god_table("stamps")
-stamps["at"] = pd.to_datetime(stamps["at"])
+bookings = god_table("bookings")
 ```
 
 What year was that, what month, and was it a weekday? A date usually arrives
@@ -111,7 +108,10 @@ diary |>
 four above read parts of the calendar, which every date has. An hour is not part
 of the calendar, so a column has to have brought one with it.
 
-`stamps` did. Its `at` column arrived as a timestamp rather than as a date:
+## A date with a time of day
+
+`to_date` reads a date. `to_datetime` reads a date and keeps the time of day
+beside it. `stamps` holds two such moments as text:
 
 ```{r}
 #| echo: false
@@ -125,8 +125,8 @@ stamps
 ```{r}
 run('
   stamps
-    then add [h] as hour([at])
-    then pick [at, h]
+    then add [moment] as to_datetime([at])
+    then add [h] as hour([moment])
 ')
 ```
 
@@ -134,21 +134,130 @@ run('
 
 ```{r}
 stamps |>
-  add(h = hour(at)) |>
-  pick(at, h)
+  add(moment = to_datetime(at)) |>
+  add(h = hour(moment))
 ```
 
 ### Python
 
 ```{python}
 (stamps
-  >> add(h = hour(col.at))
-  >> pick(col.at, col.h))
+  >> add(moment = to_datetime(col.at))
+  >> add(h = hour(col.moment)))
 ```
 
 :::
 
-*`stamps then add [h] as hour([at]) then pick [at, h]`*
+*`stamps then add [moment] as to_datetime([at]) then add [h] as hour([moment])`*
+
+A column that arrives as a timestamp, such as R's `POSIXct` or pandas'
+`datetime64`, needs no conversion. `hour` reads it as it is.
+
+Text with no time in it is read as midnight. The seconds can be left out, and
+a clock of twelve hours is read with its `AM` or `PM`. A time zone is not read,
+except for `Z` or `UTC` at the end, so text that names another one is refused
+rather than moved to a different hour.
+
+## Month first and day first
+
+Both conversions expect the year first, as in `2026-01-15`. Files from a
+spreadsheet often put the month or the day first instead. `bookings` holds
+the dates as an American office writes them:
+
+```{r}
+#| echo: false
+bookings
+```
+
+Nothing in `1/5/2026` says whether it means the fifth of January or the first
+of May. god does not guess, and the refusal asks you:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+bookings |> add(day = to_date(booked)) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(bookings >> add(day = to_date(col.booked)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The second value answers. It is `"month first"` or `"day first"`, and
+`to_datetime` takes it too:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  bookings
+    then add [day] as to_date([booked], "month first"),
+             [begins] as to_datetime([starts], "month first")
+    then pick [room, day, begins]
+')
+```
+
+### R
+
+```{r}
+bookings |>
+  add(day = to_date(booked, "month first"),
+      begins = to_datetime(starts, "month first")) |>
+  pick(room, day, begins)
+```
+
+### Python
+
+```{python}
+(bookings
+  >> add(day = to_date(col.booked, "month first"),
+         begins = to_datetime(col.starts, "month first"))
+  >> pick(col.room, col.day, col.begins))
+```
+
+:::
+
+*`bookings then add [day] as to_date([booked], "month first"), [begins] as to_datetime([starts], "month first") then pick [room, day, begins]`*
+
+R's lubridate has a function for each order, `mdy` and `dmy`, and pandas has
+`dayfirst=True`. Here the order is said in words, and it is checked. A column
+read with the wrong order stops at the first date that cannot exist in it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+bookings |> add(day = to_date(booked, "day first")) |> collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(bookings >> add(day = to_date(col.booked, "day first")))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+That check needs a day above 12 somewhere in the column. If every day is 12 or
+lower, both orders can be read, and only you know which one the file meant.
 
 ## Days between, and days after
 
@@ -228,6 +337,75 @@ except GodError as refusal:
 Counting the days of the month instead, `day([e]) - day([d])`, gives the wrong
 answer whenever the two dates fall in different months.
 
+## Rows after a date
+
+To keep the rows after a day, compare the column with a date. The day you type
+is text until `to_date` reads it, exactly as a column of text is:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [date] as to_date([date])
+    then keep where [date] > to_date("2026-08-01")
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(date = to_date(date)) |>
+  keep(date > to_date("2026-08-01"))
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(date = to_date(col.date))
+  >> keep(col.date > to_date("2026-08-01")))
+```
+
+:::
+
+*`sales then add [date] as to_date([date]) then keep where [date] > to_date("2026-08-01")`*
+
+Leave the `to_date` out and the two sides are a date and some text. The refusal
+writes the comparison for you:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales |>
+  add(date = to_date(date)) |>
+  keep(date > "2026-08-01") |>
+  collect()
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales
+      >> add(date = to_date(col.date))
+      >> keep(col.date > "2026-08-01"))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+`between` asks for the days from one date to another and includes both, as in
+`between([date], to_date("2026-08-01"), to_date("2026-08-31"))`.
+
 ## Why `hour` will not read a plain date
 
 A column either carries a time or it does not, and the grammar knows which. Ask
@@ -260,17 +438,10 @@ work, the answer would have been a number, and nothing about a column of zeros
 would have looked wrong on the page. Handing one back is what the grammar will
 not do.
 
-`to_date` is the repair everybody reaches for, and here it is the cause: it
-makes a **date**, which has no time in it. Splitting it over two steps does
-not help either, and the refusal uses the same words. What the grammar reads
-is the column, not the spelling that made it.
-
-So a time has to reach the table as a time. Where the values are text, the
-conversion belongs to the language you are calling from, above the pipeline: R
-has `as.POSIXct` and Python has `pd.to_datetime`, and that is how `at` above
-became a timestamp before any of these examples ran. Write either one inside a
-pipeline instead, and the refusal offers `to_date` and says that it drops the
-time.
+`to_date` is the cause here: it makes a **date**, which has no time in it.
+Splitting it over two steps does not help either, and the refusal uses the
+same words. What the grammar reads is the column, not the spelling that made
+it. `to_datetime` is the repair, and the refusal writes it out.
 
 The four calendar words are untouched by all of this. A year, a month, a day and
 a weekday are parts of the calendar, and every date has them whether or not a
@@ -302,7 +473,7 @@ except GodError as refusal:
 
 :::
 
-That is the whole date vocabulary. `to_date` reads the text, five words take
-the part you ask for, `days_between` counts the days between two dates, and
-`days_after` moves a date by days. The answers agree wherever the sentence
-runs, and Monday counts as 1 on every engine.
+That is the whole date vocabulary. `to_date` and `to_datetime` read the text,
+and five words take the part you ask for. `days_between` counts the days
+between two dates, and `days_after` moves a date by days. The answers agree
+wherever the sentence runs, and Monday counts as 1 on every engine.

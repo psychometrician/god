@@ -97,6 +97,8 @@ const IDIOMS: &[(Language, &str, &str)] = &[
         "(col.cost - col.revenue) % 7",
         "Python's `%` and `//`, which the binding reads as `remainder` and `round_below` of a division",
     ),
+    (Language::R, "wanted <- c(", "two values the session holds, which the binding writes into the sentence"),
+    (Language::Python, "lambda limit, wanted:", "two values the session holds, which Python has already read"),
 ];
 
 #[test]
@@ -294,7 +296,6 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
         ("sales then add [.d] as 1", ".data"),
         ("sales then keep where name is \"x\"", "where(...)"),
         ("sales then add where name starts \"q\" as [value] * 2", "column called `value`"),
-        ("sales then pick where name in {\"a\"}", "where(...)"),
         ("sales then pick where \"a\" is name", "written first"),
         ("sales then keep where [a] > 9007199254740993", "exact"),
     ];

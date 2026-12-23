@@ -6,6 +6,124 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Every step after a `sort` reads the rows in one order
+
+- **Rows that tie on a `sort`'s keys stand in one order for every step after
+  it.** Each step wrote the order again, and DuckDB could break one tie two ways,
+  so from about 3,000 rows a streak could hold both kinds of row, which no order
+  of the rows gives. Where the order is read more than once, the query now
+  numbers the rows and ends every `ORDER BY` with that number. A sentence that
+  reads the order once keeps the query it had.
+- **A `sort` is kept by `keep where matching(...)`.** Where the other table was
+  the larger one, DuckDB handed the rows back in another order, and a `take 5`
+  after it took the wrong five.
+- **Sorted groups stay sorted through an `add`.** `summarize ... by [region,
+  product]` then `add ... by [region]` came back in the engine's order. So did
+  the rows of a `drop_duplicates`, a `lengthen` and a `widen`.
+- **An `add` that writes over the column the rows are sorted by leaves the rows
+  where they were.** With a total or a rank in the same step they came back in
+  the order of the new values, and a `take 1` after it took the wrong row.
+- Printed dplyr, pandas and polars sort less often, because those libraries keep
+  rows where they are. Printed dplyr quotes a column name with a space in it in
+  `take ... by`.
+- **Printed `take ... with ties` reads every key of the `sort`.** Printed polars,
+  pandas and dplyr read the first key only, so after `sort [cost], [day]` a `take
+  3 with ties` kept every row of the lowest cost. The query was right.
+- A drawing of `take 3 with ties` says that rows tied with the last come too. It
+  said "at most 3 rows".
+- **`parity/ordered.py` is a new check**: every shared sentence on 400 rows and on
+  245,760, with the query's row order compared to printed polars'. The comparison
+  that ran before asked the query itself whether it had an order, so a query that
+  lost one passed.
+- A test runs every two and three steps that can follow a `sort`, more than 2,500
+  sentences, and checks that each answer keeps the sort's order and holds only
+  the reader's columns.
+- `parity/check.py` reads several sentences at once, which takes two minutes in
+  place of seven, and `parity/steady.py --part 1/3` runs a third of the corpus,
+  so that three can run side by side.
+- "Has a partner" shows a `sort`, a `matching` and a `take` in one sentence.
+
+### Six things the other packages say, and god could not
+
+- **R: a value from your session stands in a sentence by its name.** With
+  `limit <- 100`, `keep(revenue > limit)` compares with 100, and
+  `keep(region %in% wanted)` takes a whole vector. So does a piece of one, as
+  `cfg$limit` or `wanted[1:2]`. A column of the table always comes first. god
+  runs no function of yours: `Sys.Date()` is told to keep its answer in a name.
+- **A rule over many columns leaves out the ones in `by`**, so
+  `summarize where kind is "number" as average(value) by [year]` no longer
+  refuses because `year` is a number too.
+- **`total`, `average`, `smallest` and `largest` read across the columns of a
+  row** when a `where` stands inside them: `total(where name starts "q")`. A
+  missing value is passed over, and a row with nothing in it answers missing.
+- **`percentile([x], 90)` is a new word**, in `summarize`, `add` and `rolling`.
+  The share counts to 100, so `percentile([x], 0.9)` is answered with a note
+  that shows `percentile([x], 90)`.
+- **`to_datetime([t])` is a new word**, for text that holds a date with a time of
+  day. It and `to_date` read text that is not year first when told so:
+  `to_date([d], "month first")`, or `"day first"`.
+- **A `pick` may have several parts, and the answer holds them in that order.**
+  `pick [date], all_but [date]` puts `date` first.
+- **Names can be made by a rule.** `rename as lower(name)` renames every column,
+  and `rename where name starts "q" as join_text("old_", name)` some of them. A
+  rule in `add` or `summarize` can name what it makes, `name "{name}_average"`,
+  and so several rules can stand in one step.
+- `where name in {"q1", "q3"}` and `where name is "q1"` choose columns. A name
+  the table does not have is refused, with the nearest one offered.
+- **A column with nothing in it takes the kind the sentence asks for.** R held one
+  as yes-or-no values and pandas as text, so `lengthen`, `+` and `first_present`
+  refused it beside a number.
+- The book shows each of these as a live example, in the chapters on choosing
+  columns, renaming, summarizing, dates, converting, missing values and one
+  value per column. It gains a small table, `bookings`, of dates and times as
+  text. "What this grammar does not do" now says how much of the four packages'
+  own guides god can do: 262 of 323 tasks.
+
+### Two wrong answers in the query, found on the way
+
+- **`median` of numbers with a fixed count of decimals was rounded to that
+  count.** DuckDB answered 1.1 for 1.1 and 1.2, which is 1.15.
+- **`to_date("1/2/24")` answered a day in the year 1**, and a time ending in `PM`
+  was read as the morning. Text whose year has two digits is refused now, with
+  what to write, and `1:45 PM` is 13:45.
+- Printed `to_text` of a date with a time writes the time as the query does, in
+  dplyr, pandas and polars.
+- A date compared with text is refused with the text made a date, in the sentence
+  that was written, or told to be written year first.
+
+### What a dplyr, tidyr, pandas or polars user writes first
+
+- **R: a join key named inside `c()` is refused.** `by = c("buyer" = "person")`,
+  dplyr's spelling, dropped `buyer` and joined `person` to `person`, so every
+  row could take the wrong partner and nothing said so. `matching` did the same.
+  The message shows `by = buyer == person`.
+- **R: `.by`, `.keep`, `.before`, `.after` and `.groups` are refused.** `add` and
+  `summarize` had made a column of each, and `.by = region` gave the whole
+  table's answer. The message shows `by = region`.
+- **`value` can stand inside a `when`** in `add where` and `summarize where`, so
+  `total(when(value is missing, 1, otherwise 0))` counts the missing values of
+  every column at once. It had been refused.
+- **A step written the way another package writes it is told god's words**, with
+  the reader's own columns in the example: `pick(-cost)`, `pick(starts_with("q"))`
+  and `pick(a:b)`; `widen(names_from = )`, `join(on = , how = )` and
+  `sort(ascending=False)`; `rename(columns = )`; `summarize(m = ("v", "mean"))`;
+  polars' methods, as pandas' already were; several columns in one `sum` or
+  `max`; `var`, `diff`, `quarter`, `na_if`, `cut` and a weighted mean; text
+  joined with `+`; and a column's name in quotes inside `total` or `average`.
+  Python had answered many of these with its own `TypeError`, which the new
+  message still is.
+- **The words above are named where another package's are written**: `quantile`
+  is told `percentile`; `rowSums(across(...))` and `pmax` are told `total` and
+  `largest` with a `where` inside; `dayfirst` is told `"day first"`; `.before`
+  is told how a `pick` moves a column; and `rename(toupper)` and
+  `rename(columns = str.lower)` are told `rename(upper(name))` and
+  `rename(lower(name))`.
+- A wrong join key is told in the reader's own language, with every key it had.
+- The book counts the missing values in each column, in "One value per column".
+  "The verb you know" gains a table for polars. The R and Python chapters show
+  what a step in another package's spelling is told, and "What this grammar does
+  not do" lists more gaps, each with its way out.
+
 ### A division by zero is missing
 
 - **Dividing by 0 answers missing, on every engine**, as a logarithm of 0 does.

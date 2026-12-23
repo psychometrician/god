@@ -264,7 +264,7 @@ fn printed_code_keeps_a_names_own_text_round_its_columns() {
         ("mark", Type::Number),
     ]);
     let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("the sentence checks").text;
-    let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore")"#;
+    let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore").astype("string")"#;
     let whole_polars = r#"pl.when((pl.col("week") % 1 == 0) & (pl.col("week").abs() < 1e15)).then(pl.col("week").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col("week").cast(pl.String))"#;
     let whole_spark = r#"F.when((F.col("week") == F.floor(F.col("week"))) & (F.abs(F.col("week")) < 1e15), F.col("week").cast("bigint").cast("string")).otherwise(F.col("week").cast("string"))"#;
     let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', as.double(week)), as.character(week))}";
@@ -324,7 +324,7 @@ fn printed_code_orders_a_widens_columns_by_what_names_them() {
         ("mark", Type::Number),
     ]);
     let printed = |sentence: &str, backend: &str| compile(sentence, &schema, backend).expect("the sentence checks").text;
-    let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore")"#;
+    let whole = r#"d["week"].map(lambda v: str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else str(v), na_action="ignore").astype("string")"#;
     let whole_polars = r#"pl.when((pl.col("week") % 1 == 0) & (pl.col("week").abs() < 1e15)).then(pl.col("week").cast(pl.Int64, strict=False).cast(pl.String)).otherwise(pl.col("week").cast(pl.String))"#;
     let whole_spark = r#"F.when((F.col("week") == F.floor(F.col("week"))) & (F.abs(F.col("week")) < 1e15), F.col("week").cast("bigint").cast("string")).otherwise(F.col("week").cast("string"))"#;
     let whole_r = "{ifelse(week == floor(week) & abs(week) < 1e15, sprintf('%.0f', as.double(week)), as.character(week))}";

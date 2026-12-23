@@ -74,6 +74,36 @@ survey |>
 
 :::
 
+The columns named in `by` are left out of the rule. They already say which
+group each row is about, so a rule about every text column counts the others:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then summarize where (kind is "text") as unique_count(value) by [region]
+')
+```
+
+### R
+
+```{r}
+survey |>
+  summarize(where(kind == "text", unique_count(value)), by = region)
+```
+
+### Python
+
+```{python}
+(survey
+  >> summarize(where(kind == "text", unique_count(value)), by = col.region))
+```
+
+:::
+
 dplyr calls this `across`. Here it needed no verb and only one word, `where`,
 because the condition was already there for `pick` and `where` already
 introduces a condition.
@@ -104,6 +134,58 @@ except GodError as refusal:
 
 :::
 
+`value` can stand anywhere a column can, inside a `when` too. That answers one
+of the first questions to ask of a new table: how many values are missing in
+each column? Give every missing value a 1 and every other value a 0, and add
+them up. The `contacts` table holds a name, two telephone numbers and an email
+address for three people, and some of the numbers are missing.
+
+```{r}
+#| include: false
+contacts <- god_table("contacts")
+```
+
+```{python}
+#| include: false
+contacts = god_table("contacts")
+```
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  contacts
+    then summarize where kind is "text"
+      as total(when(value is missing, 1, otherwise 0))
+')
+```
+
+### R
+
+```{r}
+contacts |>
+  summarize(
+    where(kind == "text", total(when(is.na(value), 1, otherwise = 0)))
+  )
+```
+
+### Python
+
+```{python}
+(contacts
+  >> summarize(
+    where(kind == "text", total(when(value.is_missing(), 1, otherwise = 0)))))
+```
+
+:::
+
+Two people have no mobile number, one has no landline, and nobody is missing a
+name or an email address. Every column here holds text. Where a table holds
+numbers as well, ask for both kinds in the condition: `kind is "text" or kind
+is "number"`.
+
 The first few times, look at what the condition expanded to. `format` in R and
 `written()` in Python show the sentence you wrote; `show_as` shows the one the
 grammar runs.
@@ -129,6 +211,175 @@ show_as(survey >> add(where(name.starts("q"), value * 10)), "god")
 The grammar's own printing expands the condition into the columns it matched.
 What actually ran is on the page, so the next person who reads the pipeline
 does not have to guess.
+
+## Several answers for each column
+
+One rule gives each column one answer, under the column's own name. To ask for
+two answers, write two rules and give each a `name`. Inside the quotes,
+`{name}` stands for the column's name, and the rest is kept as you wrote it:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize
+      where (kind is "number") as smallest(value) name "{name}_low",
+      where (kind is "number") as largest(value) name "{name}_high"
+      by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(
+    where(kind == "number", smallest(value), name = "{name}_low"),
+    where(kind == "number", largest(value), name = "{name}_high"),
+    by = region
+  )
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(
+    where(kind == "number", smallest(value), name = "{name}_low"),
+    where(kind == "number", largest(value), name = "{name}_high"),
+    by = col.region))
+```
+
+:::
+
+*`sales then summarize where (kind is "number") as smallest(value) name "{name}_low", where (kind is "number") as largest(value) name "{name}_high" by [region]`*
+
+The answers stand in the order you wrote the rules. A rule can also stand
+beside an ordinary named value, such as `rows = row_count()`.
+
+`add where` takes a `name` too. Without one it replaces the columns it matched,
+and with one it keeps them and puts new columns after them:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add where (name in {"revenue", "cost"}) as (value / 1000) name "{name}_thousands"
+    then pick where (name contains "revenue" or name contains "cost")
+    then take 3
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(where(name %in% c("revenue", "cost"), value / 1000,
+            name = "{name}_thousands")) |>
+  pick(where(grepl("revenue", name) | grepl("cost", name))) |>
+  take(3)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(where(name.is_in(["revenue", "cost"]), value / 1000,
+               name = "{name}_thousands"))
+  >> pick(where(name.contains("revenue") | name.contains("cost")))
+  >> take(3))
+```
+
+:::
+
+Two rules that would make a column of the same name are refused, and the
+message shows where to put the `name`.
+
+## One answer across a row
+
+`total(value)` adds up each column. The other direction is one answer per row:
+what did each respondent score in all? Put the `where` inside the word itself,
+with no `value`, and it reads across the columns the question chooses:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then add [score] as total(where name starts "q"),
+             [best] as largest(where name starts "q")
+    then pick [name, score, best]
+')
+```
+
+### R
+
+```{r}
+survey |>
+  add(score = total(where(startsWith(name, "q"))),
+      best = largest(where(startsWith(name, "q")))) |>
+  pick(name, score, best)
+```
+
+### Python
+
+```{python}
+(survey
+  >> add(score = total(where(name.starts("q"))),
+         best = largest(where(name.starts("q"))))
+  >> pick(col.name, col.score, col.best))
+```
+
+:::
+
+*`survey then add [score] as total(where name starts "q"), [best] as largest(where name starts "q") then pick [name, score, best]`*
+
+Four words read a row this way: `total`, `average`, `smallest` and `largest`.
+They pass over a missing value, as they do down a column, so a respondent who
+skipped two questions gets the average of the other six. A row where every
+chosen column is missing has a missing answer.
+
+A value can follow the question, as it does in `add where`. This counts what
+is missing from each person's row of `contacts`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  contacts
+    then add [gaps] as total(where (name is not "name") as when(value is missing, 1, otherwise 0))
+')
+```
+
+### R
+
+```{r}
+contacts |>
+  add(gaps = total(where(name != "name", when(is.na(value), 1, otherwise = 0))))
+```
+
+### Python
+
+```{python}
+(contacts
+  >> add(gaps = total(where(name != "name",
+                            when(value.is_missing(), 1, otherwise = 0)))))
+```
+
+:::
+
+`+` does the opposite. `[q1_score] + [q2_score]` is missing where either one
+is, so the two spellings can differ on a table with holes in it.
 
 ## Asking one question of every column
 

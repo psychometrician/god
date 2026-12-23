@@ -4,10 +4,12 @@
 \alias{drop_duplicates}
 \title{Drop repeated rows}
 \usage{
-drop_duplicates(.data)
+drop_duplicates(.data, ...)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
+
+\item{...}{Nothing. A column named here is refused: `pick` it first.}
 }
 \value{
 A pipeline.

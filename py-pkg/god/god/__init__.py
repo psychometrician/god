@@ -57,6 +57,7 @@ from .verbs import (
     month,
     name,
     median,
+    percentile,
     pick,
     previous,
     rank,
@@ -87,6 +88,7 @@ from .verbs import (
     take,
     take_last,
     to_date,
+    to_datetime,
     to_number,
     to_text,
     round_below,
@@ -124,7 +126,7 @@ __all__ = [
     "matching",
     # The functions. These are real functions in Python and are names in a
     # syntax tree in R, because Python evaluates an expression and R does not.
-    "total", "average", "median", "smallest", "largest", "standard_deviation",
+    "total", "average", "median", "percentile", "smallest", "largest", "standard_deviation",
     "first", "last", "unique_count", "row_count",
     # The rank family. Two, where dplyr has six.
     "rank", "row_number",
@@ -134,7 +136,7 @@ __all__ = [
     "lower", "upper",
     # Converting, always explicitly. Every one begins `to_`, and nothing else
     # does.
-    "to_number", "to_text", "to_date", "round_below", "round_above",
+    "to_number", "to_text", "to_date", "to_datetime", "round_below", "round_above",
     # The rest of the text functions. The `_text` suffix says what they operate
     # on, where `to_` says what they convert into.
     "trim", "characters", "replace_text", "split_text",

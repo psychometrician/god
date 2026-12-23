@@ -7,11 +7,13 @@ title: "Renaming and repeats"
 ```{r}
 #| include: false
 repeats <- god_table("repeats")
+mixed <- god_table("mixed")
 ```
 
 ```{python}
 #| include: false
 repeats = god_table("repeats")
+mixed = god_table("mixed")
 ```
 
 Why is this row in the table twice? And why is the column called `revenue`
@@ -54,6 +56,80 @@ pandas, note that order. `rename(columns={"old": "new"})` is the
 other way around, and nothing about the shape of the line tells you which
 convention you are in. Here the rule is single, the new name first, so a
 pipeline stays readable without a glossary.
+
+## Renaming many at once
+
+A table from a spreadsheet often has names in mixed case. Writing each new
+name by hand is slow, so `rename` also takes a rule. In the rule, `name`
+stands for the name each column has now. `mixed` calls its columns
+`Q1_score`, `q2_score` and `Region`, and this makes all three lowercase:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  mixed
+    then rename as lower(name)
+')
+```
+
+### R
+
+```{r}
+mixed |> rename(tolower(name))
+```
+
+### Python
+
+```{python}
+mixed >> rename(lower(name))
+```
+
+:::
+
+*`mixed then rename as lower(name)`*
+
+The rule can use any of the words for text, such as `replace_text(name, " ",
+"_")` for names with spaces in them. A `where` in front of it limits the rule
+to the columns it chooses:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then rename where (name ends "_score") as replace_text(name, "_score", "")
+    then take 2
+')
+```
+
+### R
+
+```{r}
+survey |>
+  rename(where(endsWith(name, "_score"), replace_text(name, "_score", ""))) |>
+  take(2)
+```
+
+### Python
+
+```{python}
+(survey
+  >> rename(where(name.ends("_score"), replace_text(name, "_score", "")))
+  >> take(2))
+```
+
+:::
+
+*`survey then rename where (name ends "_score") as replace_text(name, "_score", "") then take 2`*
+
+`where` is the word [choosing columns without naming
+them](../parts/choosing-columns.qmd) is about. A rule that would give two
+columns one name is refused, and the message says which name it is.
 
 ## Dropping repeats
 

@@ -453,12 +453,226 @@ check("a notebook shows a refusal as its message alone",
       GodError("\nillegal: x")._render_traceback_(), ["GodError: \nillegal: x"])
 
 print("\na misspelled argument is refused by its own name")
-# Python's own `TypeError` names the word, because the functions declare their
-# arguments. R's verbs take `...`, and its suite asks the same of its own check.
-check_error("sort names the misspelled word",
-            lambda: sales >> sort(col.revenue, desending=True), "'desending'")
+# Python's own `TypeError` named the word and no more until 2026-12-22, and the
+# next section holds what is said of the words other libraries use.
+check_error("sort names the misspelled word, and says what the word is here",
+            lambda: sales >> sort(col.revenue, desending=True),
+            "`sort` takes no argument called `desending`. Largest first is `descending()` around the column: "
+            "sort(descending(col.revenue))")
 check_error("and so does a grammar function",
-            lambda: add(x=god.join_rows(col.product, seperator=", ")), "'seperator'")
+            lambda: add(x=god.join_rows(col.product, seperator=", ")),
+            "`join_rows` takes no argument called `seperator`. Did you mean `separator`?")
+
+print("\nwhat other libraries call it, told in god's words (2026-12-22)")
+# Each was Python's own `TypeError` or `AttributeError`, or a refusal that named
+# nothing to write. **What each is told is pasted**, because an example refused a
+# second time is worse than none: `told` builds the table from it.
+from god import (  # noqa: E402
+    add, all_but, average, col, collect, descending, drop_missing, join, keep, lengthen,
+    pick, rename, sort, summarize, total, where, widen,
+)
+
+_makers = pd.DataFrame({"item": ["Widget", "Gadget"], "maker": ["Acme", "Globex"]})
+_patchy = pd.DataFrame({"g": ["a", "a", "b"], "k": ["x", "y", "x"], "v": [1.0, 2.0, 3.0], "w": [5.0, None, 1.0]})
+for _label, _thunk, _told, _paste in [
+    ("ascending=False", lambda: _patchy >> sort(col.v, ascending=False),
+     "sort(descending(col.v))", lambda: _patchy >> sort(descending(col.v))),
+    ("ascending=True", lambda: _patchy >> sort(col.v, ascending=True),
+     "Smallest first is what `sort` does", lambda: _patchy >> sort(col.v)),
+    ("by= in a sort", lambda: _patchy >> sort(by=["g", "v"]),
+     "sort(col.g, col.v)", lambda: _patchy >> sort(col.g, col.v)),
+    ("na_position", lambda: _patchy >> sort(col.w, na_position="first"),
+     'missing="first"', lambda: _patchy >> sort(col.w, missing="first")),
+    ("on= in a join", lambda: _patchy >> join(_patchy, on="k"), "by=col.k", None),
+    ("left_on and right_on", lambda: sales >> join(_makers, left_on="product", right_on="item"),
+     "by=col.product == col.item", lambda: sales >> join(_makers, by=col.product == col.item)),
+    ("a dictionary of keys", lambda: sales >> join(_makers, by={"product": "item"}),
+     "by=col.product == col.item", None),
+    ("how='inner'", lambda: sales >> join(_makers, by=col.product == col.item, how="inner"),
+     'unmatched="none"', lambda: sales >> join(_makers, by=col.product == col.item, unmatched="none")),
+    ("keys given by position", lambda: sales >> join(_makers, col.product == col.item),
+     "join(other, by=col.product == col.item)", None),
+    ("melt's four words", lambda: _patchy >> pick(col.g, col.v, col.w) >> lengthen(
+        id_vars="g", value_vars=["v", "w"], var_name="m", value_name="x"),
+     "lengthen(all_but(col.g))", lambda: _patchy >> pick(col.g, col.v, col.w) >> lengthen(
+         all_but(col.g), name=col.m, value=col.x)),
+    ("pivot's three", lambda: _patchy >> pick(col.g, col.k, col.v) >> widen(index="g", columns="k", values="v"),
+     "name=col.k", lambda: _patchy >> pick(col.g, col.k, col.v) >> widen(name=col.k, value=col.v, by=col.g)),
+    ("subset=", lambda: _patchy >> drop_missing(subset=["w"]), "drop_missing(col.w)", lambda: _patchy >> drop_missing(col.w)),
+    ("a dictionary of names", lambda: _patchy >> rename({"v": "price"}), "rename(price=col.v)",
+     lambda: _patchy >> rename(price=col.v)),
+    ("columns= in a rename", lambda: _patchy >> rename(columns={"v": "price"}), "rename(price=col.v)", None),
+    ("a name in a pick", lambda: _patchy >> pick(price=col.v), "rename(price=col.v)", None),
+    ("~ in a pick", lambda: _patchy >> pick(~col.v), "pick(all_but(col.v))", lambda: _patchy >> pick(all_but(col.v))),
+    ("a minus sign in a pick", lambda: _patchy >> pick(-col.v), "pick(all_but(col.v))", None),
+    ("a question outside where", lambda: _patchy >> pick(god.name.starts("v")),
+     'pick(where(name.starts("v")))', lambda: _patchy >> pick(where(god.name.starts("v")))),
+    ("two questions", lambda: _patchy >> keep(col.v > 1, col.g == "a"),
+     'keep((col.v > 1) & (col.g == "a"))', lambda: _patchy >> keep((col.v > 1) & (col.g == "a"))),
+    ("a group given to the function", lambda: _patchy >> summarize(m=average(col.v, by=col.g)),
+     "summarize(answer=average(col.v), by=col.g)", lambda: _patchy >> summarize(answer=average(col.v), by=col.g)),
+    ("two columns in total", lambda: _patchy >> add(m=total(col.v, col.w)), "col.v + col.w",
+     lambda: _patchy >> add(m=col.v + col.w)),
+    ("two columns in largest", lambda: _patchy >> add(m=god.largest(col.v, col.w)),
+     'largest(where(name.is_in(["v", "w"])))', lambda: _patchy >> add(m=god.largest(where(name.is_in(["v", "w"]))))),
+    ("pandas' named aggregates", lambda: _patchy >> summarize(m=("v", "mean")), "summarize(m=average(col.v))",
+     lambda: _patchy >> summarize(m=average(col.v))),
+    ("is_null", lambda: _patchy >> keep(col.w.is_null()), "col.w.is_missing()", lambda: _patchy >> keep(col.w.is_missing())),
+    ("n_unique", lambda: _patchy >> summarize(n=col.g.n_unique()), "unique_count(col.g)", None),
+    ("fill_null", lambda: _patchy >> add(w=col.w.fill_null(0)), "fill_missing(w = 0)", None),
+    ("over", lambda: _patchy >> add(m=average(col.v).over("g")), "by = col.g", None),
+    ("alias", lambda: _patchy >> add(col.v.alias("price")), "add(price = col.v)", None),
+    ("startswith", lambda: _patchy >> keep(col.g.startswith("a")), 'col.g.starts("a")', None),
+    ("map", lambda: _patchy >> add(s=col.g.map({"a": 1, "b": 2})), 'look_up(col.g, "a", 1, "b", 2, otherwise = None)', None),
+    ("diff", lambda: _patchy >> sort(col.v) >> add(d=col.v.diff()), "col.v - previous(col.v)",
+     lambda: _patchy >> sort(col.v) >> add(d=col.v - god.previous(col.v))),
+    ("text put together with +", lambda: collect(_patchy >> add(s=col.g + "-" + col.k)), 'join_text(col.g, "-", col.k)',
+     lambda: _patchy >> add(s=god.join_text(col.g, "-", col.k))),
+    ("a column's name in quotes", lambda: collect(_patchy >> summarize(m=average("v"))), "`average(col.v)`", None),
+    ("a wrong key", lambda: collect(sales >> join(_makers, by=col.product)),
+     "by = col.product == col.their_name)`", None),
+]:
+    check_error(f"{_label} is told what to write", _thunk, _told)
+    if _paste is not None:
+        check(f"and it runs", len(collect(_paste()).columns) > 0, True)
+try:
+    sales >> sort(col.revenue, ascending=False)
+except Exception as e:  # noqa: BLE001
+    check("an argument god does not take is a GodError, and the TypeError it was",
+          (isinstance(e, god.GodError), isinstance(e, TypeError)), (True, True))
+check("a TypeError that is somebody else's goes on as it was",
+      god.habits.misfit(god.sort, (col.revenue,), {}), None)
+
+print("\na column with nothing in it fits beside any kind (2026-12-22)")
+# pandas files one under `float64` when a file held nothing there, and under
+# `object` when every value is None. Five verbs refused it over the difference.
+for _kind, _nothing in [("float64", [float("nan")] * 2), ("object", [None, None])]:
+    hollow = pd.DataFrame({"g": ["a", "b"], "v": [1.0, 2.0], "e": pd.Series(_nothing, dtype=_kind)})
+    march = pd.DataFrame({"g": ["c"], "v": [3.0], "e": ["seen"]})
+    check(f"{_kind}: it stacks with text",
+          sorted(collect(hollow >> lengthen(col.g, col.e))["value"].dropna()), ["a", "b"])
+    check(f"{_kind}: and with numbers",
+          sorted(collect(hollow >> lengthen(col.v, col.e))["value"].dropna()), [1.0, 2.0])
+    check(f"{_kind}: and goes under last month's text",
+          list(collect(march >> god.add_rows(hollow))["e"].fillna("none")), ["seen", "none", "none"])
+    check(f"{_kind}: and on top of it",
+          list(collect(hollow >> god.add_rows(march))["e"].fillna("none")), ["none", "none", "seen"])
+    check(f"{_kind}: and stands in for nothing",
+          list(collect(hollow >> add(z=god.first_present(col.e, col.g)))["z"]), ["a", "b"])
+    check(f"{_kind}: carried, it comes back as it was",
+          str(collect(hollow >> keep(col.v > 1))["e"].dtype), _kind)
+    check(f"{_kind}: `kind` calls it what pandas does",
+          list(collect(hollow >> pick(where(god.kind == ("number" if _kind == "float64" else "text")))).columns),
+          ["v", "e"] if _kind == "float64" else ["g", "e"])
+    check_error(f"{_kind}: a part of its date is told to_date",
+                lambda: collect(hollow >> add(y=god.year(col.e))), "year(to_date(col.e))")
+
+print("\nseveral parts in one pick, and several rules in one step (2026-12-22)")
+_parts = pd.DataFrame({"id": [1, 2, 3], "region": ["West", "East", "West"],
+                       "q1": [1, 2, 3], "q2": [4, 5, 6], "Notes": ["a", "b", "c"]})
+_q, _all = god.name.starts("q"), god.all_but
+check("a column named first goes first, and the rest follow",
+      list(collect(_parts >> pick(col.Notes, _all(col.Notes))).columns), ["Notes", "id", "region", "q1", "q2"])
+check("and one named last goes last",
+      list(collect(_parts >> pick(_all(col.id), col.id)).columns), ["region", "q1", "q2", "Notes", "id"])
+check("a rule stands between names",
+      list(collect(_parts >> pick(col.id, where(_q), col.region)).columns), ["id", "q1", "q2", "region"])
+check_error("a name after all_but could mean two things, and both are shown",
+            lambda: collect(_parts >> pick(_all(col.id), col.region)),
+            "pick(all_but(col.id, col.region), col.region)")
+check("a rule passes over the columns in `by`",
+      collect(_parts >> summarize(where(god.kind == "text", god.unique_count(god.value)), by=col.region)
+              >> sort(col.region)).to_dict("list"), {"region": ["East", "West"], "Notes": [1, 2]})
+_both = collect(_parts >> summarize(where(_q, average(god.value), name="{name}_average"),
+                                    where(_q, god.largest(god.value), name="{name}_largest"),
+                                    rows=row_count(), by=col.region) >> sort(col.region))
+check("two rules and a named value stand in the order written", list(_both.columns),
+      ["region", "q1_average", "q2_average", "q1_largest", "q2_largest", "rows"])
+check("and each answers its own", list(_both["q2_average"]), [5, 5])
+check_error("two rules with one set of names are told `name`",
+            lambda: collect(_parts >> summarize(where(_q, average(god.value)), where(_q, god.largest(god.value)))),
+            'name = "{name}_largest"')
+check_error("a name with no `{name}` in it is told where it goes",
+            lambda: collect(_parts >> add(where(_q, god.value * 2, name="twice"))), "{name}_twice")
+check_error("a list of names is told the names, and `*`", lambda: _parts >> pick(["q1", "q2"]),
+            "`pick(col.q1, col.q2)`, or `pick(*names)` for a list you keep as `names`")
+check_error("a function of names is told the rule", lambda: _parts >> god.rename(columns=str.upper), "rename(upper(name))")
+check_error("and so is one on its own", lambda: _parts >> god.rename(str.lower), "rename(lower(name))")
+check_error("a method on `name` is told the word around it", lambda: _parts >> god.rename(god.name.lower()), "`lower(name)`")
+check("a rule renames every column", list(collect(_parts >> god.rename(god.upper(god.name))).columns),
+      ["ID", "REGION", "Q1", "Q2", "NOTES"])
+check("and the ones a question chooses",
+      list(collect(_parts >> god.rename(where(_q, god.join_text("old_", god.name)))).columns),
+      ["id", "region", "old_q1", "old_q2", "Notes"])
+check_error("two columns cannot take one name",
+            lambda: collect(_parts >> god.rename(where(_q, god.first_characters(god.name, 1)))),
+            "would both be called `q`")
+_marks = pd.DataFrame({"id": [1, 2, 3], "q1": [1, None, None], "q2": [4, 5, None]})
+_seen = lambda frame, c: list(frame[c].fillna(-1))  # noqa: E731
+check("a total across the columns of each row passes over a hole",
+      _seen(collect(_marks >> add(s=total(where(_q)))), "s"), [5, 5, -1])
+check("columns named in a list are asked for with is_in",
+      _seen(collect(_marks >> add(s=average(where(god.name.is_in(["q1", "q2"]))))), "s"), [2.5, 5, -1])
+check("each column can be read through a value",
+      _seen(collect(_marks >> add(s=total(where(_q, god.when(god.value.is_missing(), 1, otherwise=0))))), "s"), [0, 1, 2])
+check("pick asks the same question, turned round",
+      list(collect(_marks >> pick(where(~god.name.is_in(["q1", "q2"])))).columns), ["id"])
+check_error("a word that reads across makes one answer, so a name has nothing to call",
+            lambda: _marks >> add(s=total(where(_q, name="{name}_t"))), "nothing for `name` to call")
+check_error("and a rule goes alone", lambda: _parts >> god.rename(god.lower(god.name), x=col.id),
+            "one rule and nothing beside it")
+
+# Large enough for DuckDB to read on several threads, where one tie was broken
+# two ways by two steps. And 300 rows asked about a larger table, which moved
+# the rows of a `keep(matching())`.
+print("\nrows that tie, and an order already settled (2026-12-22)")
+_at = pd.Series(range(1, 30001))
+tied = pd.DataFrame({"id": _at, "day": _at * 7919 % 60, "big": _at * 10007 % 7 > 3, "region": "r" + (_at % 5).astype(str)})
+_streaks = collect(tied >> sort(col.day) >> add(new=god.when(col.big == god.previous(col.big), 0, otherwise=1))
+                   >> add(streak=god.running_total(col.new)) >> add(n=god.row_number()))
+check("every step sees rows that tie in one order, so a streak holds one kind of row",
+      int((_streaks.groupby("streak")["big"].nunique() > 1).sum()), 0)
+check("and the rows come back in the order they were numbered", _streaks["n"].tolist() == _at.tolist(), True)
+check("no column of god's own comes back with them", list(_streaks.columns), [*tied.columns, "new", "streak", "n"])
+few = tied.head(300)
+larger = pd.DataFrame({"region": ["r0", "r1", "r2", "r3"] * 25000})
+check("a keep that asks a larger table keeps the order of the sort before it",
+      collect(few >> sort(god.descending(col.id)) >> keep(god.matching(larger, by=col.region)) >> take(5))["id"].tolist(),
+      [300, 298, 297, 296, 295])
+_shares = collect(tied >> summarize(n=row_count(), by=[col.region, col.day]) >> add(share=col.n / total(col.n), by=col.region))
+check("and an add by group keeps a summarize's groups sorted",
+      _shares.equals(_shares.sort_values(["region", "day"], ignore_index=True)), True)
+
+print("\npercentiles, and dates in text (2026-12-22)")
+_waits = pd.DataFrame({"ward": ["a", "a", "a", "b", "c"], "wait": [1, 2, 4, 9, None]})
+check("a percentile is pandas' own quantile, for each group",
+      list(collect(_waits >> summarize(p=god.percentile(col.wait, 90), by=col.ward) >> sort(col.ward))["p"].fillna(-1)),
+      [_waits.wait[:3].quantile(0.9), 9, -1])
+check_error("pandas' .quantile() is told percentile, with its share in a hundred",
+            lambda: col.wait.quantile(0.25), "`percentile(col.wait, 25)`")
+check_error("and so is np.percentile, which counts to a hundred already",
+            lambda: god.run("waits then summarize [p] as np.percentile([wait], 25)", waits=_waits), "`percentile([wait], 25)`")
+_seen_at = pd.DataFrame({"id": [1, 2, 3], "us": ["1/2/2026", "01/15/2026 2:30 PM", None],
+                         "iso": ["2026-01-02", "2026-01-15 14:30", None]})
+_read = collect(_seen_at >> add(day=god.to_date(col.us, "month first"), at=god.to_datetime(col.us, "month first"),
+                                same=god.to_datetime(col.iso)))
+check("a date written month first is read when told so", _read["day"].astype(str).tolist()[:2], ["2026-01-02", "2026-01-15"])
+check("and keeps its time of day in to_datetime", _read["at"].astype(str).tolist()[:2],
+      ["2026-01-02 00:00:00", "2026-01-15 14:30:00"])
+check("which answers as the year-first text does", _read["at"].equals(_read["same"]), True)
+check("a time Python holds is compared by its moment",
+      list(collect(_seen_at >> keep(god.to_datetime(col.iso) > datetime.datetime(2026, 1, 15, 12)))["id"]), [2])
+check_error("pandas' format is told the order in words", lambda: pd.to_datetime(col.us, format="%m/%d/%Y"),
+            '`to_datetime(col.us, "month first")`')
+check_error("and so is its dayfirst", lambda: pd.to_datetime(col.us, dayfirst=True), '`to_datetime(col.us, "day first")`')
+check_error("a format given to to_date is told the same", lambda: god.to_date(col.us, format="%d/%m/%Y"),
+            'to_date(col.us, "day first")')
+check_error("a date beside text shows the text made a date",
+            lambda: collect(_seen_at >> add(d=god.to_date(col.iso)) >> keep(col.d > "2026-01-01")),
+            '`col.d > to_date("2026-01-01")`')
+check_error("a date read in the wrong order says what it met",
+            lambda: collect(_seen_at >> add(d=god.to_date(col.us))),
+            'Where the month or the day comes first, say so: `to_date(col.us, "month first")`')
 
 print("\na pipeline answers no question a table answers, and says so")
 plan = sales >> keep(col.region == "West")
@@ -799,14 +1013,13 @@ check("and a value fill_missing puts in a hole",
 check("and an answer of when",
       (_days >> add(w=god.when(col.n > 1, _jan15, otherwise=datetime.date(2020, 1, 1)))).written().splitlines()[-1],
       '  then add [w] as when([n] > 1, to_date("2026-01-15"), otherwise to_date("2020-01-01"))')
-check_error("a date with a time of day is refused, with its own day and time",
-            lambda: keep(col.when > datetime.datetime(2026, 1, 15, 10)),
-            'a date with a time of day, 2026-01-15 10:00:00, cannot be written into a sentence: the grammar '
-            'writes a day, as to_date("2026-01-15"), and has no value for a time of day. A question about the '
-            "time is asked in Python, as a column of yes and no, before the pipeline")
-check_error("pandas' Timestamp is one",
-            lambda: keep(col.when > pd.Timestamp("2026-01-15 10:30:05")),
-            "a date with a time of day, 2026-01-15 10:30:05, cannot be written")
+check("a date with a time of day is written with it",
+      [str(col.when > datetime.datetime(2026, 1, 15, 10)), str(col.when > pd.Timestamp("2026-01-15 10:30:05.250"))],
+      ['([when] > to_datetime("2026-01-15 10:00:00"))', '([when] > to_datetime("2026-01-15 10:30:05.25"))'])
+check_error("and refused in a time zone, which the grammar's times have none of",
+            lambda: keep(col.when > pd.Timestamp("2026-01-15 10:30", tz="UTC")), "in a time zone")
+check_error("and where it is finer than the engine keeps",
+            lambda: keep(col.when > pd.Timestamp("2026-01-15 10:30:05.000000001")), "a millionth of a second")
 check("and pandas' NaT is missing, as its NaN is",
       keep(col.when == pd.NaT)._write(), "keep where ([when] is missing)")
 # 2026-12-06: pandas has no value for a day alone, so `pd.Timestamp` of a
@@ -833,17 +1046,15 @@ check("numpy's day is one, held to the day or to the nanosecond",
       ['([when] > to_date("2026-01-15"))'] * 2)
 check("and numpy's NaT is missing", keep(col.when == _np.datetime64("NaT", "ns"))._write(),
       "keep where ([when] is missing)")
-check_error("numpy's date with a time of day is refused as pandas' is",
-            lambda: keep(col.when > _np.datetime64("2026-01-15T10:30")),
-            "a date with a time of day, 2026-01-15 10:30:00, cannot be written")
+check("numpy's date with a time of day is written as pandas' is",
+      str(col.when > _np.datetime64("2026-01-15T10:30")), '([when] > to_datetime("2026-01-15 10:30:00"))')
 # 2026-12-06: numpy cannot make a day of a moment held to the picosecond or
 # finer, and its `OverflowError` about a conversion factor reached the reader.
 check("numpy's date held finer than a nanosecond is a day at midnight",
       [str(col.when > _np.datetime64(0, "as")), str(col.when > _np.datetime64(86400 * 10**12, "ps"))],
       ['([when] > to_date("1970-01-01"))', '([when] > to_date("1970-01-02"))'])
-check_error("and is refused as any other where it has a time of day",
-            lambda: keep(col.when > _np.datetime64(3600 * 10**15, "fs")),
-            "a date with a time of day, 1970-01-01 01:00:00, cannot be written")
+check("and is a date and a time where it has a time of day",
+      str(col.when > _np.datetime64(3600 * 10**15, "fs")), '([when] > to_datetime("1970-01-01 01:00:00"))')
 # 2026-12-06: numpy's length of time counts as a whole number to Python, and
 # met `int()`: Python's own `TypeError`.
 check("a length of time is refused by name, numpy's, Python's and pandas'",
@@ -1019,8 +1230,8 @@ check_error("pandas' .astype(str) is told to_text", lambda: god.col.cost.astype(
 check_error("pandas' .str is told the words for text", lambda: god.col.region.str, "`lower(col.region)`")
 check("a name pandas does not have is still Python's own", hasattr(god.col.region, "foo"), False)
 check("and .str answers hasattr with no, as before", hasattr(god.col.region, "str"), False)
-check_error("pd.to_datetime says what to_date drops", lambda: pd.to_datetime(god.col.at),
-            "`to_date` keeps the day and drops the time of day")
+check_error("pd.to_datetime is told god's own", lambda: pd.to_datetime(god.col.at),
+            "`to_datetime(col.at)`. Where only the day is wanted, `to_date(col.at)`")
 # A column given to `fill_missing` without its value (2026-12-05) was
 # Python's own TypeError, "takes 0 positional arguments".
 check_error("fill_missing without a value is told its shape, with the reader's column",
@@ -1099,8 +1310,8 @@ else:
                 "pandas' `isna` reads the values a table holds, and a column in a pipeline holds none until the pipeline runs. "
                 "The grammar asks it of every row: `col.cost.is_missing()`")
     check_error("pd.notna is told the other way", lambda: pd.notna(god.col.cost), "`~col.cost.is_missing()`")
-    check_error("pd.to_datetime of a column is told to_date, not about len",
-                lambda: pd.to_datetime(god.col.a), "The grammar asks it of every row: `to_date(col.a)`")
+    check_error("pd.to_datetime of a column is told to_datetime, not about len",
+                lambda: pd.to_datetime(god.col.a), "The grammar asks it of every row: `to_datetime(col.a)`")
     check_error("pd.to_numeric is told to_number", lambda: pd.to_numeric(god.col.t), "`to_number(col.t)`")
     check_error("a column's position is told take and first", lambda: god.col.n[0], "`take(3)`, `first(col.n)`")
     check_error("Python's int of a column is told round_below", lambda: int(god.col.n), "`round_below(col.n)`")
@@ -1819,6 +2030,16 @@ check("summarize takes the same shape",
 check("and it groups",
       len(collect(survey >> summarize(where(name.ends("_score"), average(value)), by = col.region))),
       2)
+# **`value` inside a `when`** (2026-12-21): the one kind of value it was not
+# put into, so counting each column's missing values was refused.
+gappy = pd.DataFrame({"a": [1, None, 3], "b": [None, None, 6], "region": ["West", None, "East"]})
+check("how many values each column is missing is one step",
+      collect(gappy >> summarize(where(kind == "number", total(when(value.is_missing(), 1, otherwise = 0))))).to_dict("list"),
+      {"a": [1.0], "b": [2.0]})
+check("and a when can answer with the value itself",
+      [None if pd.isna(v) else v for v in
+       collect(gappy >> add(where(kind == "number", when(value > 2, 0, otherwise = value))))["a"]],
+      [1.0, None, 0.0])
 
 check_error("value is not a word outside where",
             lambda: collect(survey >> add(x = value * 2)),
@@ -1889,10 +2110,6 @@ check_error("name is not a word outside pick where",
 check_error("a pattern matching nothing is refused",
             lambda: collect(wide >> pick(where(name.starts("zzz")))),
             "no column's name matches")
-check_error("where chooses on its own",
-            lambda: wide >> pick(where(name.starts("q")), col.region),
-            "nothing goes beside it")
-
 print("\nthe first column that has a value")
 
 patchy_three = pd.DataFrame({"a": [1.0, None, None], "b": [None, 2.0, None], "c": [9.0, 9.0, 9.0]})
@@ -2502,8 +2719,9 @@ check_error("columns come one at a time, not in a list",
             lambda: sales >> pick([col.region, col.cost]), "one at a time")
 check_error("and anything else is named with its kind",
             lambda: sales >> sort(3.14), "is float, not a column name")
-check_error("all_but wants all its columns inside it",
-            lambda: sales >> pick(all_but(col.cost), col.region), "pick(all_but(col.cost, col.region))")
+check_error("a name after all_but is told both ways",
+            lambda: collect(sales >> pick(god.all_but(col.cost), col.region)),
+            "pick(all_but(col.cost, col.region))")
 # 2026-12-06: these showed Python's name for the object,
 # `<god.verbs._AllBut object at 0x...>`, where the reader wrote `all_but`.
 check("all_but where one column goes is shown as the reader wrote it, in each verb",

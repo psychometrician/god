@@ -123,9 +123,10 @@ list, as in `by = [col.region, col.product]`, where R writes `c()`.
 
 A `datetime.date` is written the way the grammar writes a day, as in
 `to_date("2026-01-01")`. A `datetime`, which holds a time of day too, is
-refused, because the grammar has no value for a time of day.
-[Dates](../chapters/dates.qmd) shows how a column of text becomes a column of
-dates.
+written as `to_datetime("2026-01-01 14:30:00")`. One that carries a time zone
+is refused, because the grammar's times have no zone, and the message shows
+how to write it without one. [Dates](../chapters/dates.qmd) shows how a column
+of text becomes a column of dates.
 
 ## Python's operators, in the grammar's words
 
@@ -224,7 +225,7 @@ Most of the rest are refused, and the refusal names the grammar's word. It
 also writes your call with that word, using your columns and values. pandas'
 functions work on the values a table holds, and a column in a pipeline holds
 none until the pipeline runs. So `pd.to_datetime` is refused, and the message
-names `to_date`:
+names `to_datetime`:
 
 ```{python}
 #| classes: refusal
@@ -263,7 +264,8 @@ functions = [
     ("len(col.product)", "characters"),
     ("float(col.quantity)", "to_number"), ("pd.to_numeric(col.quantity)", "to_number"),
     ("col.revenue.astype(str)", "to_text"), ("str(col.revenue)", "to_text"),
-    ("pd.to_datetime(col.date)", "to_date"), ("col.date.dt.year", "year"),
+    ("pd.to_datetime(col.date)", "to_datetime"),
+    ("np.percentile(col.revenue, 90)", "percentile"), ("col.date.dt.year", "year"),
     ("col.product.str.lower()", "lower"),
     ("np.where(col.revenue > 150, 'large', 'small')", "when"),
     ("col.cost.fillna(0)", "fill_missing"),
@@ -312,12 +314,39 @@ it away from zero, as [Numbers](../chapters/numbers.qmd) shows. `np.floor`,
 Reading one as the other would silently change the result for every half.
 
 Some pandas methods missing from the table are refused the same way, such as
-`.abs()`, which names `absolute`. The rest raise Python's own
+`.abs()`, which names `absolute`, and so are polars' own, such as `.is_null()`
+and `.over()`. The rest raise Python's own
 `AttributeError`, as on any object without that method. A function the grammar
 has no word for, such as `np.exp`, is refused with the list of every function
 the grammar has. For a step like that, [What it
 wrote](../chapters/what-it-wrote.qmd) shows another route: god writes the
 pipeline as pandas code, and you write that step in pandas.
+
+## What pandas and polars write differently
+
+An argument god does not take is refused, and the message shows the same step
+in god's words, with your own columns in it:
+
+```{python}
+#| classes: refusal
+try:
+    sales >> sort(col.revenue, ascending=False)
+except GodError as refusal:
+    print(refusal)
+```
+
+Several are told at once:
+
+```{python}
+#| classes: refusal
+try:
+    sales >> widen(index="region", columns="product", values="revenue")
+except GodError as refusal:
+    print(refusal)
+```
+
+[The verb you know](../appendices/d-the-verb-you-know.qmd) puts the
+vocabularies side by side, one name to a row.
 
 ## What Python decides before god sees it
 

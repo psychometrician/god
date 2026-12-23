@@ -4,7 +4,7 @@
 \alias{widen}
 \title{Turn rows into columns}
 \usage{
-widen(.data, name, value, by, missing, giving)
+widen(.data, name, value, by, missing, giving, ...)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
@@ -25,6 +25,9 @@ an empty cell holds means knowing which cells there are.}
 
 \item{giving}{The columns this makes. Without it the columns come from the
 data, which nothing can know before the query runs, so nothing may follow.}
+
+\item{...}{Nothing. An argument of another package's, or a second one of
+these, is refused here in god's words.}
 }
 \value{
 A pipeline.

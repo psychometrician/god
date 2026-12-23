@@ -34,7 +34,7 @@
 use std::io::Read;
 use std::process::ExitCode;
 
-use god_core::{backend, Schema, Type};
+use god_core::{backend, Held, Schema, Type};
 
 const USAGE: &str = "\
 god — a grammar of data
@@ -48,6 +48,9 @@ Options
                        else is read as a type the grammar has no opinion about.
                        A timestamp is a date carrying a time. The two differ for
                        `hour` alone, and `kind` reports both as a date.
+                       `empty-number`, `empty-text` and `empty-truth` describe a
+                       column in which every value is missing: it fits wherever
+                       any kind does, and `kind` reports the kind after the dash.
                        A name holding `,` `=` `:` `%` or a space writes it as
                        %XX (`%2C`, `%3D`, `%3A`, `%25`, `%20`), which is how
                        the bindings send any name whole.
@@ -73,6 +76,10 @@ Options
                        head table first, and stop. A launcher asks this first,
                        so it knows which tables to describe without having to
                        read the pipeline itself.
+    --names            print the columns the table has once the pipeline has
+                       run, one per line, and stop. `%` is written `%25` in
+                       one, and a newline `%0A`. R's binding asks it whether a
+                       bare name is a column or a value the session holds.
     --vocabulary       print every word the grammar has, one per line, tagged
                        with what kind of word it is. Nothing else should keep
                        its own copy of this list.
@@ -214,6 +221,7 @@ fn run() -> Result<String, Failure> {
     let mut wanted: Option<String> = None;
     let mut pipeline: Option<String> = None;
     let mut needs_only = false;
+    let mut names_only = false;
     let mut drawing: Option<String> = None;
     let mut reading: Option<String> = None;
     let mut text: Vec<String> = Vec::new();
@@ -238,6 +246,7 @@ fn run() -> Result<String, Failure> {
                 Failure::Usage("`--text` needs the name of a column to keep as text".into())
             })?),
             "--needs" => needs_only = true,
+            "--names" => names_only = true,
             "--draw" => {
                 if drawing.is_some() {
                     return Err(Failure::Usage(
@@ -437,6 +446,14 @@ fn run() -> Result<String, Failure> {
         d.render(&pipeline)
     };
 
+    if names_only {
+        let names = god_core::columns_after(&pipeline, &schema, &others).map_err(|d| Failure::Refused(said(d)))?;
+        return Ok(names
+            .iter()
+            .map(|n| n.replace('%', "%25").replace('\n', "%0A").replace('\r', "%0D") + "\n")
+            .collect());
+    }
+
     // **The drawing answers a different question and so it takes a different
     // route.** Every other path here ends in a refusal or a query; this one ends
     // in a picture either way, because a pipeline that will not run is exactly
@@ -574,6 +591,9 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
             // Everything else treats the two as one kind, and `kind` reports
             // both as "date".
             "timestamp" | "datetime" | "posixct" => Type::Timestamp,
+            "empty-number" => Type::Empty(Held::Number),
+            "empty-text" => Type::Empty(Held::Text),
+            "empty-truth" => Type::Empty(Held::Truth),
             _ => Type::Unknown,
         };
         columns.push((name.to_string(), kind));

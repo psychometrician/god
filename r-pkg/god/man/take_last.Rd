@@ -4,7 +4,7 @@
 \alias{take_last}
 \title{The last n rows, or the last n of each group}
 \usage{
-take_last(.data, n, by, ties = FALSE)
+take_last(.data, n, by, ties = FALSE, ...)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
@@ -15,6 +15,9 @@ take_last(.data, n, by, ties = FALSE)
 
 \item{ties}{Keep every row level with the last one taken, rather than
 exactly `n` rows. Needs a `sort` before it.}
+
+\item{...}{Nothing. An argument of another package's, or a second one of
+these, is refused here in god's words.}
 }
 \value{
 A pipeline.

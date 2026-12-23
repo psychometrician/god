@@ -819,15 +819,12 @@ class Expr:
                 f"{lead} Write it in the grammar's words, which work on every row: "
                 f"`to_number({subject})`, `to_date({subject})` or `{subject}.is_missing()`{where}"
             )
-        # `to_date` keeps the day and drops the time of day (2026-12-04), so
-        # a reader converting for `hour` is told where the time is kept, as
-        # the engine tells the same name written in a sentence.
-        note = (
-            ". `to_date` keeps the day and drops the time of day. Where `hour` is wanted, convert "
-            "the column in Python before the pipeline, and god reads it as a date and a time"
-            if asking == "to_datetime"
-            else ""
-        )
+        # `to_datetime` keeps the time of day and `to_date` drops it, and a
+        # pandas reader uses the one name for both.
+        note = ""
+        if asking == "to_datetime":
+            subject = f"{subject}{_date_order_of(*_pandas_dates_asked())}"
+            note = f". Where only the day is wanted, `to_date({subject})`"
         raise GodError(f"{lead} The grammar asks it of every row: `{word.format(subject)}`{where}{note}")
 
     # -- pandas' methods, written on a column ---------------------------------
@@ -854,15 +851,19 @@ class Expr:
                 f"until the pipeline runs. The grammar's words for it are "
                 f"{accessor[1].format(s=subject)}{where}"
             )
-        told = _PANDAS_METHODS.get(name)
+        told, whose = _PANDAS_METHODS.get(name), "pandas'"
+        if told is None:
+            whose, told = _OTHER_METHODS.get(name, (None, None))
         if told is None:
             raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
         def method(*args, **kwargs):
             subject, where = self._spelled("the column")
             word, example = told(subject, self._column, args, kwargs)
+            if word is None:
+                raise GodError(f"`.{name}()` is {whose} method. {example}{where if '...' in example else ''}")
             raise GodError(
-                f"`.{name}()` is pandas' method, and a column in a pipeline holds no values until "
+                f"`.{name}()` is {whose} method, and a column in a pipeline holds no values until "
                 f"the pipeline runs. The grammar's word for it is {word}: `{example}`{where}"
             )
 
@@ -873,6 +874,10 @@ class Expr:
         """This expression as a reader would write it, for an example, and
         what to say where it is not one column."""
         if self._column is None:
+            # `name` and `value` are written as they stand: `name.lower()` is
+            # told `lower(name)`.
+            if self._text in ("name", "value"):
+                return self._text, ""
             return "...", f", with {what} where the dots are"
         # `col` turns down a name beginning `__`, which Python keeps for itself.
         if self._column.isidentifier() and not keyword.iskeyword(self._column) \
@@ -980,11 +985,32 @@ _NUMPY_THROUGH = {
 # pandas' functions a column is handed to, and the grammar's word for each,
 # where it has one. `isnull` and `notnull` are the same functions as these.
 _PANDAS_WORDS = {
-    "to_datetime": "to_date({})",
+    "to_datetime": "to_datetime({})",
     "to_numeric": "to_number({})",
     "isna": "{}.is_missing()",
     "notna": "~{}.is_missing()",
 }
+
+
+def _date_order_of(pattern, day_first=False) -> str:
+    """The second argument `to_date` takes for a date another library reads
+    with `format="%m/%d/%Y"` or `dayfirst=True`, or nothing for year first."""
+    first = pattern.lstrip("%-").lower()[:1] if isinstance(pattern, str) else ""
+    if day_first is True or first in ("d", "e"):
+        return ', "day first"'
+    return ', "month first"' if first in ("m", "b") else ""
+
+
+def _pandas_dates_asked():
+    """The `format` and `dayfirst` a reader gave `pd.to_datetime`, read from
+    its own frame, since a column is handed to it and nothing else is."""
+    frame = _caller(2)
+    while frame is not None:
+        if frame.f_code.co_name == "to_datetime" and _module_name(frame).startswith("pandas."):
+            given = frame.f_locals
+            return given.get("format"), given.get("dayfirst")
+        frame = frame.f_back
+    return None, None
 
 
 def _python_asking_in():
@@ -1280,7 +1306,7 @@ def _in_python(text: str):
 # The grammar's functions whose answer is always a number, so a piece of an
 # f-string made by one goes to `join_text` through `to_text`.
 _NUMBER_WORDS = frozenset({
-    "absolute", "average", "characters", "days_between", "log", "median", "power", "rank",
+    "absolute", "average", "characters", "days_between", "log", "median", "percentile", "power", "rank",
     "remainder", "round_above", "round_below", "round_to", "row_count", "row_number",
     "running_total", "square_root", "standard_deviation", "total", "unique_count",
 })
@@ -2140,13 +2166,23 @@ def _told_astype(s, column, args, kwargs):
     name = (kind if isinstance(kind, str) else getattr(kind, "__name__", str(kind))).lower()
     if name.startswith(("str", "object", "string")):
         word = "to_text"
-    elif name.startswith(("datetime", "date")):
+    elif name.startswith("datetime"):
+        word = "to_datetime"
+    elif name.startswith("date"):
         word = "to_date"
     elif name.startswith(("float", "int", "uint", "number", "double")):
         word = "to_number"
     else:
         return "one of its conversions", f"to_number({s})`, `to_text({s})` or `to_date({s})"
     return f"`{word}`", f"{word}({s})"
+
+
+def _told_quantile(s, column, args, kwargs):
+    # pandas and polars count to 1, and god to 100.
+    share = kwargs.get("q", kwargs.get("quantile", args[0] if args else 0.5))
+    if isinstance(share, bool) or not isinstance(share, (int, float)):
+        share = 0.9
+    return "`percentile`, which counts to 100", f"percentile({s}, {round(share * 100, 4):g})"
 
 
 def _told_fillna(s, column, args, kwargs):
@@ -2179,6 +2215,7 @@ _PANDAS_METHODS = {
     "min": _told("smallest", "smallest({s})"),
     "max": _told("largest", "largest({s})"),
     "median": _told("median", "median({s})"),
+    "quantile": _told_quantile,
     "std": _told("standard_deviation", "standard_deviation({s})"),
     "nunique": _told("unique_count", "unique_count({s})"),
     "cumsum": _told("running_total", "running_total({s})"),
@@ -2197,6 +2234,77 @@ _PANDAS_METHODS = {
     "count": _told_count,
 }
 
+def _group_in_the_verb(s, column, args, kwargs):
+    groups = [a if isinstance(a, str) else getattr(a, "_column", None) for a in args]
+    by = _spelled_name(groups[0]) if groups and isinstance(groups[0], str) else "col.region"
+    return None, f"The group goes in the verb, beside the value: `add(answer = average({s if s != '...' else 'col.revenue'}), by = {by})`"
+
+
+def _name_in_the_verb(s, column, args, kwargs):
+    name = args[0] if args and isinstance(args[0], str) and args[0].isidentifier() else "answer"
+    return None, f"A new column's name goes in front of its value: `add({name} = {s})`"
+
+
+def _told_map(s, column, args, kwargs):
+    given = args[0] if args else None
+    if isinstance(given, dict) and given and all(isinstance(k, (str, int, float)) for k in given):
+        pairs = ", ".join(f"{_python_written(k)}, {_python_written(v)}" for k, v in given.items())
+        return "`look_up`", f"look_up({s}, {pairs}, otherwise = None)"
+    return "`look_up`, for values changed one by one", f'look_up({s}, "W", "West", otherwise = {s})'
+
+
+def _told_replace(s, column, args, kwargs):
+    old, new = ([_python_written(a) for a in args[:2]] + ['"old"', '"new"'])[:2] if len(args) == 2 else ('"old"', '"new"')
+    return None, (
+        f"A part of a text is changed by `replace_text({s}, {old}, {new})`, and a whole value "
+        f"by `look_up({s}, {old}, {new}, otherwise = {s})`"
+    )
+
+
+def _choice(s, column, args, kwargs):
+    return None, ("`when` takes its questions and answers in one place, and the rest by name: "
+                  '`when(col.revenue > 100, "big", otherwise = "small")`')
+
+
+# polars' methods of an expression and Python's own of a text, where the
+# grammar has a word that means the same (2026-12-22). pandas' were told and
+# these were not, so `col.price.is_null()` was Python's own `AttributeError`.
+_OTHER_METHODS = {
+    "is_null": ("polars'", _told("is_missing", "{s}.is_missing()")),
+    "is_nan": ("polars'", _told("is_missing", "{s}.is_missing()")),
+    "is_not_null": ("polars'", _told("is_missing", "~{s}.is_missing()")),
+    "is_not_nan": ("polars'", _told("is_missing", "~{s}.is_missing()")),
+    "n_unique": ("polars'", _told("unique_count", "unique_count({s})")),
+    "cum_sum": ("polars'", _told("running_total", "running_total({s})")),
+    "is_between": ("polars'", _told("between", "between({s}, {0}, {1})")),
+    "fill_null": ("polars'", _told_fillna),
+    "fill_nan": ("polars'", _told_fillna),
+    "cast": ("polars'", _told_astype),
+    "sqrt": ("polars'", _told("square_root", "square_root({s})")),
+    "log": ("polars'", _told("log", "log({s})")),
+    "floor": ("polars'", _told("round_below", "round_below({s})")),
+    "ceil": ("polars'", _told("round_above", "round_above({s})")),
+    "first": ("polars'", _told("first", "first({s})")),
+    "last": ("polars'", _told("last", "last({s})")),
+    "desc": ("another library's", _told("descending", "sort(descending({s}))")),
+    "diff": ("pandas' and polars'", _told("previous", "{s} - previous({s})")),
+    "pct_change": ("pandas' and polars'", _told("previous", "{s} / previous({s}) - 1")),
+    "var": ("pandas' and polars'", _told("standard_deviation", "power(standard_deviation({s}), 2)")),
+    "over": ("polars'", _group_in_the_verb),
+    "alias": ("polars'", _name_in_the_verb),
+    "map": ("pandas'", _told_map),
+    "replace": ("another library's", _told_replace),
+    "then": ("polars'", _choice),
+    "otherwise": ("polars'", _choice),
+    "upper": ("Python's", _told("upper", "upper({s})")),
+    "lower": ("Python's", _told("lower", "lower({s})")),
+    "strip": ("Python's", _told("trim", "trim({s})")),
+    "startswith": ("Python's", _told("starts", "{s}.starts({0})")),
+    "starts_with": ("polars'", _told("starts", "{s}.starts({0})")),
+    "endswith": ("Python's", _told("ends", "{s}.ends({0})")),
+    "ends_with": ("polars'", _told("ends", "{s}.ends({0})")),
+}
+
 # pandas' accessors, which are attributes rather than calls, so they are told
 # at once: what each is, and the grammar's functions for it.
 _PANDAS_ACCESSORS = {
@@ -2206,9 +2314,10 @@ _PANDAS_ACCESSORS = {
     "str": (
         "accessor for text",
         "`lower({s})`, `trim({s})`, `characters({s})` or `replace_text({s}, ...)`, "
-        'and its tests are `{s}.starts("...")`, `{s}.ends("...")` and `{s}.contains("...")`',
+        'and its tests are `{s}.starts("...")`, `{s}.ends("...")` and `{s}.contains("...")`. '
+        "A date in text is read by `to_date({s})`, and one with a time by `to_datetime({s})`",
     ),
-    "dt": ("accessor for dates", "`year({s})`, `month({s})`, `day({s})` or `weekday({s})`"),
+    "dt": ("accessor for dates", "`year({s})`, `month({s})`, `day({s})`, `weekday({s})` or `hour({s})`"),
 }
 
 
@@ -2305,6 +2414,17 @@ def _door(function):
             return function(*args, **kwargs)
         except GodError as refusal:
             raise refusal.with_traceback(None) from None
+        except TypeError:
+            # **An argument the function does not take** (2026-12-22) was
+            # Python's own error, which names it and says nothing of what god
+            # calls the same thing. Only that one: a `TypeError` from inside is
+            # somebody else's, and goes on as it is.
+            from .habits import Misfit, misfit
+
+            told = misfit(function, args, kwargs)
+            if told is None:
+                raise
+        raise Misfit(told)
 
     try:
         door.__code__ = door.__code__.replace(co_name=function.__name__, co_qualname=function.__qualname__)
@@ -2492,6 +2612,7 @@ def _value(value) -> str:
     if isinstance(value, Expr):
         return value._text
 
+    _refuse_polars(value)
     # `bool` before `int`, because in Python a bool **is** an int and the wrong
     # order would write `yes` as `1`. One Python's `is` made of a column is
     # refused here, wherever it was handed (round 22's findings 2 and 3).
@@ -2517,8 +2638,7 @@ def _value(value) -> str:
     # **A day Python holds is written as the grammar writes a day**
     # (2026-12-05): `datetime.date(2026, 1, 15)` was refused as a value god
     # could not write, where the grammar has `to_date("2026-01-15")`. A date
-    # with a time of day is refused, since the grammar has no value for one,
-    # and dropping the time would compare a different moment without a word.
+    # with a time of day is written with it, in `to_datetime` (2026-12-22).
     # pandas' `Timestamp` is one of those, and its `NaT` is missing above.
     #
     # **pandas' `Timestamp` at midnight, with no time zone, is a day**
@@ -2527,17 +2647,25 @@ def _value(value) -> str:
     # of a date, and `df.day.max()` of a column of days were each refused as
     # "a date with a time of day, 2026-01-15 00:00:00". The grammar compares
     # a column of dates and times with `to_date` at midnight, so the answer
-    # is pandas' own. Python's `datetime.datetime` is still refused at
-    # midnight, as R's `POSIXct` is: Python has `datetime.date` for a day.
+    # is pandas' own.
     if _pandas_day(value):
         return f'to_date("{value:%Y-%m-%d}")'
     if isinstance(value, datetime.datetime):
-        raise GodError(
-            f"a date with a time of day, {value:%Y-%m-%d %H:%M:%S}, cannot be written into a "
-            f'sentence: the grammar writes a day, as to_date("{value:%Y-%m-%d}"), and has no value '
-            "for a time of day. A question about the time is asked in Python, as a column of yes "
-            "and no, before the pipeline"
-        )
+        # **A zone is refused rather than dropped**: a column of times without
+        # one would be compared with another moment, and nothing would say so.
+        if value.tzinfo is not None:
+            raise GodError(
+                f"a date and a time in a time zone, {value}, cannot be written into a sentence: the grammar's "
+                "times have no zone. Write it on the column's own clock, without one: "
+                "`value.astimezone(datetime.timezone.utc).replace(tzinfo=None)` for a column in UTC"
+            )
+        if getattr(value, "nanosecond", 0):
+            raise GodError(
+                f"{value} is finer than a millionth of a second, which is as far as the grammar's times go. "
+                'Round it first: `value.round("us")`'
+            )
+        part = f"{value:%f}".rstrip("0")
+        return f'to_datetime("{value:%Y-%m-%d %H:%M:%S}{"." + part if part else ""}")'
     if isinstance(value, datetime.date):
         return f'to_date("{value.isoformat()}")'
 
@@ -2601,14 +2729,16 @@ def _numpy_moment(value):
     """numpy's `datetime64` as Python's own value: a `datetime.date` where it
     is a day, at midnight or held to the day, a `datetime.datetime` where it
     has a time of day, and None where it is `NaT`. numpy is loaded, since
-    the value is numpy's. A moment Python cannot hold stays as it was, and
-    is refused as a value god cannot write."""
+    the value is numpy's. A moment Python cannot hold, finer than a millionth
+    of a second or thousands of years off, stays as it was, and is refused as
+    a value god cannot write."""
     numpy = sys.modules["numpy"]
     if numpy.isnat(value):
         return None
     try:
         day = value.astype("datetime64[D]")
-        moment = day.item() if day == value else value.astype("datetime64[us]").item()
+        fine = value.astype("datetime64[us]")
+        moment = day.item() if day == value else fine.item() if fine == value else value
     except OverflowError:
         moment = _numpy_fine_moment(numpy, value)
     return moment if isinstance(moment, datetime.date) else value
@@ -2626,12 +2756,14 @@ def _numpy_fine_moment(numpy, value):
     "as")` was Python's `OverflowError` about a conversion factor
     (2026-12-06). Such a moment lies within days of 1970, and is counted
     here in Python's whole numbers, which do not overflow: a day where it
-    is midnight, and a date and time otherwise, refused as any is."""
+    is midnight, and a date and time otherwise."""
     unit, many = numpy.datetime_data(value.dtype)
     per_second = _FINER_THAN_NANOSECONDS.get(unit)
     if per_second is None:
         return value
     seconds, rest = divmod(int(value.astype("int64")) * many, per_second)
+    if rest * 10**6 % per_second:
+        return value
     moment = datetime.datetime(1970, 1, 1) + datetime.timedelta(
         seconds=seconds, microseconds=rest * 10**6 // per_second
     )
@@ -2857,6 +2989,27 @@ def _spelled_name(written: str) -> str:
     return Expr("", column=written)._spelled("x")[0]
 
 
+def _refuse_polars(value):
+    """**polars' and PySpark's own columns are told god's** (2026-12-22):
+    `pl.col("revenue")` was shown by its `repr`, an address in memory, and said
+    not to be something god can write."""
+    library = {"polars": "polars", "pyspark": "PySpark"}.get((type(value).__module__ or "").split(".")[0])
+    if library is None or type(value).__name__ not in ("Expr", "Column"):
+        return
+    named = None
+    if library == "polars":
+        try:
+            names = value.meta.root_names()
+            named = names[0] if len(names) == 1 else None
+        except Exception:  # noqa: BLE001 - only an example is lost
+            named = None
+    whose = "polars'" if library == "polars" else "PySpark's"
+    raise GodError(
+        f"this is {whose} column, which only {library} reads. "
+        f"god's is written `{_spelled_name(named) if named else 'col.revenue'}`"
+    )
+
+
 def name_of(value, where: str) -> str:
     """The column a name-taking position was given, spelled for a bracket.
 
@@ -2879,15 +3032,36 @@ def name_of(value, where: str) -> str:
     if data is not None:
         raise GodError(f"`{where}` names a column, and this is {data}")
     if isinstance(value, (list, tuple, set)):
+        names = [_spelled_name(v) if isinstance(v, str) else _in_python(v._text) if isinstance(v, Expr) else "" for v in value]
+        shown = ", ".join(names) if names and all(names) and not isinstance(value, set) else "col.a, col.b"
+        # A list a reader keeps by name goes in whole behind Python's own `*`.
+        kept = f", or `{where}(*names)` for a list you keep as `names`" if where in ("pick", "lengthen", "drop_missing") else ""
         raise GodError(
             f"`{where}` takes its columns one at a time rather than in a list: "
-            f"`{where}(col.a, col.b)`"
+            f"`{where}({shown})`{kept}"
         )
     if isinstance(value, Expr):
+        # **`~` and a minus sign in front of a column** (2026-12-22) leave it
+        # out in dplyr and in polars' selectors, and were told to make the
+        # computed value a column first, which is no help to that wish.
+        if where in ("pick", "lengthen"):
+            left_out = re.fullmatch(r"-\[([^\[\]]*)\]|\(not \[([^\[\]]*)\]\)", value._text)
+            if left_out is not None:
+                spelled = _spelled_name(left_out.group(1) or left_out.group(2))
+                raise GodError(
+                    f"`{where}` names the columns it wants. god's word for every column but these is "
+                    f"`all_but`: `{where}(all_but({spelled}))`"
+                )
+            if re.search(r"\b(name|kind)\b", re.sub(r'\[[^\]]*\]|"[^"]*"', "", value._text)):
+                asked = _in_python(value._text) or "..."
+                raise GodError(
+                    f"a question about the columns goes inside `where`: `{where}(where({asked}))`"
+                )
         raise GodError(
             f"`{where}` names a column, and `{value._text}` is a computed value. "
             f"Make it a column first with `add`, then name it here"
         )
+    _refuse_polars(value)
     # **A pipeline is named, never shown** (2026-12-06): its `repr` runs the
     # query, so `sort(sales >> take(1))` ran a pipeline to print its rows into
     # the message, and `sort(take(1))` said "`god verb: take` is _Verb".

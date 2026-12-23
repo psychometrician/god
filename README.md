@@ -114,7 +114,7 @@ same person.
 
 | | |
 |---|---|
-| The grammar: parse, check, compile | ✅ sixteen verbs, forty-nine functions |
+| The grammar: parse, check, compile | ✅ sixteen verbs, fifty-one functions |
 | Backends: SQL, Spark SQL, dplyr, pandas, polars, PySpark, and god itself | ✅ |
 | A command line, and running it from R and Python | ✅ |
 | The verbs written natively in both languages | ✅ |
@@ -152,9 +152,9 @@ unrelated package, and **the import is `god` in both languages regardless**.
 sequence of instructions, so a step named with a noun reads against the grain of
 what it is. That is why choosing columns is `pick` and not `columns`.
 
-**Functions.** `total` · `average` · `median` · `smallest` · `largest` ·
-`standard_deviation` · `first` · `last` · `row_count` · `unique_count` ·
-`first_present` · `between` · `remainder`
+**Functions.** `total` · `average` · `median` · `percentile`, which counts to
+100 · `smallest` · `largest` · `standard_deviation` · `first` · `last` ·
+`row_count` · `unique_count` · `first_present` · `between` · `remainder`
 
 **Numbers.** `round_to`, where a half goes away from zero · `absolute` ·
 `power` · `square_root` · `log`
@@ -172,10 +172,11 @@ Monday as 1 wherever it runs · `days_between` · `days_after`
 `digits_of`, which reads the first number written in text
 
 **Converting**, always written out, never on your behalf. Every one begins
-`to_`, and nothing else does: `to_number` · `to_text` · `to_date`. Moving a
-number to a whole one is not a conversion and does not begin `to_`:
-`round_below` and `round_above` say which way they go, and `round_to([x], 0)`
-goes to the nearest
+`to_`, and nothing else does: `to_number` · `to_text` · `to_date` ·
+`to_datetime`, which keeps the time of day. The last two take `"month first"`
+or `"day first"` where the text is written that way. Moving a number to a whole
+one is not a conversion and does not begin `to_`: `round_below` and
+`round_above` say which way they go, and `round_to([x], 0)` goes to the nearest
 
 **The conditional.** `when(question, answer, …, otherwise = )`, where the first
 question that is true wins.
@@ -191,7 +192,9 @@ steps, `where` asks a question, `as` names what a step makes, `by` groups,
 `unmatched` says whose rows survive a `join`, `with ties` keeps the rows level
 with the last one a `take` took, and `giving` declares the columns a `widen`
 makes. Choosing columns by rule uses `name`, `value` and `kind`, and `any` or
-`every` asks one question of all of them at once; text is tested with `starts`,
+`every` asks one question of all of them at once; `total(where name starts "q")`
+adds up a row across the columns it chooses, and `name "{name}_total"` names
+what a rule makes; text is tested with `starts`,
 `ends` and `contains`; and `matching` is the join that cannot multiply rows,
 asking "has a partner?" without bringing any columns in.
 

@@ -166,6 +166,246 @@ pub(crate) fn order_in_force<'p>(plan: &'p Plan, entering: &[Schema], before: us
     sort_in_force(plan, entering, before)
 }
 
+/// The name a row's number is held under between the step that numbers it and
+/// the last one that reads it. Made fresh, and never in the answer.
+const PLACE: &str = "__god_place";
+
+/// **Rows that tie on every key of a `sort` stand in one order for every step
+/// after it** (ruled 2026-12-22).
+///
+/// Each step that reads the rows in order says the sort's keys again, and an
+/// engine asked twice for the same order may break one tie two ways. So
+/// `sort [day] then add [p] as previous([x])` and an `add` after it saw two
+/// orders of one day differently, and a streak came out holding both kinds of
+/// row: an answer no order of the rows gives. Measured on DuckDB with 8
+/// threads, from about 3,000 rows.
+///
+/// So where the order is read more than once, the rows are numbered once, at the
+/// `sort`, and that number is one more key, after the reader's own, in every
+/// place the order is said. No two rows share it, so no tie is left to break.
+/// Where the order is read once there is nothing to disagree with, and the
+/// query stays the short one.
+///
+/// **A `keep` between the `sort` and the first step that reads the order is let
+/// through first**, and the rows it leaves are the ones numbered. An engine
+/// reads only the rows a filter wants where the filter reaches the table, and it
+/// cannot pass a number: with one at the `sort`, a query keeping 200,000 rows of
+/// 20,000,000 took 0.45 seconds where it had taken 0.02.
+///
+/// **The number breaks ties and does not replace the keys**, though `ORDER BY`
+/// one number is shorter: numbering rows in a sort's order hands Spark's whole
+/// table to one machine, and a number that breaks ties can be made where each
+/// row already is. It also needs only to be different for every row to be
+/// right, whatever order an engine makes it in.
+pub(crate) struct Numbered {
+    /// The step that numbers the rows, the last one that reads the number, and
+    /// the name it is held under.
+    spans: Vec<(usize, usize, String)>,
+}
+
+impl Numbered {
+    pub(crate) fn new(plan: &Plan, entering: &[Schema]) -> Numbered {
+        let mut spans = Vec::new();
+        for (at, _) in plan.steps.iter().enumerate().filter(|(_, s)| matches!(s, Step::Sort { .. })) {
+            let (mut read, mut made, mut last) = (0, at, at);
+            for (i, step) in plan.steps.iter().enumerate().skip(at + 1) {
+                if matches!(step, Step::Sort { .. }) {
+                    break;
+                }
+                let times = if order_in_force(plan, entering, i).is_some() { reads_the_order(step) } else { 0 };
+                if read == 0 && matches!(step, Step::Keep { .. } | Step::DropMissing { .. }) {
+                    made = i;
+                }
+                if times > 0 {
+                    read += times;
+                    last = i;
+                }
+            }
+            if read < 2 {
+                continue;
+            }
+            // No column the rows hold while the number stands beside them, nor
+            // one the last step makes, which its `ORDER BY` would read instead.
+            let mut taken: Vec<String> =
+                entering[made..=last].iter().flat_map(|s| s.names()).collect();
+            if let Step::Add { values, .. } = &plan.steps[last] {
+                taken.extend(values.iter().map(|v| v.name.text.clone()));
+            }
+            spans.push((made, last, fresh(PLACE, &taken)));
+        }
+        Numbered { spans }
+    }
+
+    fn at(&self, holds: impl Fn(usize, usize) -> bool) -> Option<&str> {
+        self.spans.iter().find(|(made, last, _)| holds(*made, *last)).map(|(_, _, place)| place.as_str())
+    }
+
+    /// The name this step numbers its rows under, where it is the one that does.
+    pub(crate) fn made(&self, step: usize) -> Option<&str> {
+        self.at(|made, _| made == step)
+    }
+
+    /// The number this step has to hand on, where a later one reads it.
+    pub(crate) fn carried(&self, step: usize) -> Option<&str> {
+        self.at(|made, last| made < step && step < last)
+    }
+
+    /// The number this step is the last to read, and so leaves out.
+    pub(crate) fn dropped(&self, step: usize) -> Option<&str> {
+        self.at(|_, last| last == step)
+    }
+
+    /// Whether the rows this step receives are numbered, so that a `take`
+    /// hands them back by their number: for a printer whose library keeps rows
+    /// where they are, in the order they came.
+    pub(crate) fn settles(&self, step: usize) -> bool {
+        self.at(|made, last| made < step && step <= last).is_some()
+    }
+
+    /// The order the rows a step receives are in, with the number as its last
+    /// key where they have one: [`sort_in_force`], settled.
+    pub(crate) fn order(&self, plan: &Plan, entering: &[Schema], step: usize) -> Option<(Vec<SortKey>, bool)> {
+        let (keys, missing_first) = sort_in_force(plan, entering, step)?;
+        let mut keys = keys.to_vec();
+        if let Some(place) = self.at(|made, last| made < step && step <= last) {
+            keys.push(place_key(place));
+        }
+        Some((keys, missing_first))
+    }
+
+    /// The order a step that moves rows has to put them back in, which is the
+    /// last one settled before it.
+    ///
+    /// **Not only a `sort`'s** (2026-12-22). A grouped `summarize`, a
+    /// `drop_duplicates`, a `lengthen` and a `widen` each hand their rows back
+    /// in an order of their own, and only a `sort` was ever said again: so
+    /// `summarize [t] as total([x]) by [region, product] then add [share] as
+    /// [t] / total([t]) by [region]` came back in the engine's order, on sixty
+    /// rows, where every printer kept the groups sorted.
+    ///
+    /// An order whose columns are gone, or written over since, is not said.
+    pub(crate) fn standing(&self, plan: &Plan, entering: &[Schema], step: usize) -> Option<(Vec<SortKey>, bool)> {
+        let settled = plan.steps[..step].iter().rposition(|s| {
+            matches!(
+                s,
+                Step::Sort { .. }
+                    | Step::Summarize { .. }
+                    | Step::DropDuplicates { .. }
+                    | Step::Lengthen { .. }
+                    | Step::Widen { .. }
+                    | Step::Join { .. }
+                    | Step::AddRows { .. }
+                    | Step::AddCombinations { .. }
+            )
+        })?;
+        let names: Vec<String> = match &plan.steps[settled] {
+            Step::Summarize { by, .. } | Step::Widen { by, .. } => by.iter().map(|n| n.text.clone()).collect(),
+            Step::DropDuplicates { .. } => entering[settled].names(),
+            Step::Lengthen { resolved: Some(shape), .. } => {
+                [&shape.keep, &shape.name_columns, &shape.value_columns].into_iter().flatten().cloned().collect()
+            }
+            // A `sort`, or the engine's own order after a `join`, an `add_rows`
+            // or an `add_combinations`, where a sort before it is said again.
+            _ => {
+                let (mut keys, missing_first) = self.order(plan, entering, step)?;
+                keys.extend(self.made(step).map(place_key));
+                return Some((keys, missing_first));
+            }
+        };
+        // Sets, because a `drop_duplicates` orders by every column, and a list
+        // asked once for each takes the square of the table's width.
+        let mut held: std::collections::HashSet<&str> =
+            entering[step].columns.iter().map(|(n, _)| n.as_str()).collect();
+        for s in &plan.steps[settled + 1..step] {
+            if let Step::Add { values, .. } | Step::FillMissing { values, .. } | Step::Rename { values, .. } = s {
+                values.iter().for_each(|v| {
+                    held.remove(v.name.text.as_str());
+                });
+            }
+        }
+        if names.is_empty() || !names.iter().all(|n| held.contains(n.as_str())) {
+            return None;
+        }
+        Some((names.iter().map(|n| place_key(n)).collect(), false))
+    }
+}
+
+/// The columns on which two rows are level for a `take ... with ties`: the
+/// groups, then every key of the `sort`.
+///
+/// **Every key, and not the first one** (2026-12-22). Three printers ranked the
+/// first key alone, so `sort [cost], [day] then take 3 with ties` handed back
+/// each row of the lowest cost, 14 rows where the answer is 4, and `sort
+/// [region], [revenue] then take 1 by [region] with ties` handed back the table.
+/// Rows level on all of them stand together after the `sort`, so a row is kept
+/// where the first of its level rows stands inside the cut.
+pub(crate) fn level_on(by: &[Name], sorted: &[SortKey]) -> Vec<Name> {
+    let mut names = by.to_vec();
+    for key in sorted {
+        if !names.iter().any(|n| n.text == key.column.text) {
+            names.push(key.column.clone());
+        }
+    }
+    names
+}
+
+/// Whether a `keep` asks about another table, which every engine answers with a
+/// join, and a join hands rows back in an order of its own.
+pub(crate) fn asks_a_table(condition: &Expr) -> bool {
+    match condition {
+        Expr::Matching { .. } => true,
+        Expr::Not { inner, .. } => asks_a_table(inner),
+        _ => false,
+    }
+}
+
+/// A column as a sort key, ascending: a row's number, or a group's name.
+pub(crate) fn place_key(column: &str) -> SortKey {
+    SortKey { column: Name { text: column.to_string(), span: Span::new(0, 0) }, descending: false }
+}
+
+/// How many times a step says the order its rows are in.
+///
+/// Windows of one step share one `OVER`, which the SQL standard has an engine
+/// work out in one order, so they count once. An `add` with a window in it says
+/// the order again round the whole step, and each `join_rows` that collapses a
+/// group sorts for itself. A `take` that says it twice, to choose rows and to
+/// hand them back, settles the second by every column and shows no tie broken
+/// two ways, so it counts once; a plain `take` says nothing. A `keep` says it
+/// where it asks another table, to put back the rows that moved.
+fn reads_the_order(step: &Step) -> usize {
+    let along = |e: &Expr| {
+        let mut found = false;
+        e.walk(&mut |x| {
+            found |= match x {
+                Expr::Window { key, .. } => key.is_none(),
+                Expr::Rolling { .. } => true,
+                Expr::Call { name, .. } => crate::vocabulary::is_window(name),
+                _ => false,
+            }
+        });
+        found || reads_order(e)
+    };
+    let collapsed = |values: Vec<&Expr>| {
+        let mut joins = 0;
+        for value in &values {
+            value.walk(&mut |x| joins += usize::from(matches!(x, Expr::Call { name, .. } if name == "join_rows")));
+        }
+        joins + usize::from(values.iter().any(|v| reads_first_or_last(v)))
+    };
+    match step {
+        Step::Add { values, .. } => {
+            usize::from(values.iter().any(|v| along(&v.value)))
+                + usize::from(values.iter().any(|v| v.value.windows() || v.value.aggregates()))
+        }
+        Step::Summarize { values, .. } => collapsed(values.iter().map(|v| &v.value).collect()),
+        Step::Widen { value, .. } => collapsed(vec![value]),
+        Step::Take { by, last, ties, .. } => usize::from(!by.is_empty() || *last || *ties),
+        Step::Keep { condition, .. } => usize::from(asks_a_table(condition)),
+        _ => 0,
+    }
+}
+
 /// Say which columns the step being written receives, or `None` when done.
 pub(crate) fn entering(schema: Option<&Schema>) {
     ENTERING.with(|slot| *slot.borrow_mut() = schema.cloned());
@@ -191,6 +431,13 @@ pub(crate) fn holds_text(e: &Expr) -> bool {
 /// Whether a value holds a date, with a time of day or without.
 pub(crate) fn holds_date(e: &Expr) -> bool {
     holds(e, Type::Date) || holds(e, Type::Timestamp)
+}
+
+/// Whether a value holds a date and a time, whose text every library but the
+/// engines writes its own way: R and pandas leave a midnight's time out, and
+/// polars writes six places of a second.
+pub(crate) fn holds_moment(e: &Expr) -> bool {
+    holds(e, Type::Timestamp)
 }
 
 fn holds(e: &Expr, kind: Type) -> bool {
@@ -445,6 +692,67 @@ pub(crate) fn round_to(x: &str, places: &Expr, sign: &str, floor: &str, abs: &st
     }
 }
 
+/// The order a date's text is written in, where it is not year first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DateOrder {
+    MonthFirst,
+    DayFirst,
+}
+
+/// The order `to_date` and `to_datetime` are told, or `None` for year first.
+/// The checker has already refused any other words.
+pub(crate) fn date_order(args: &[Expr]) -> Option<DateOrder> {
+    match args.get(1) {
+        Some(Expr::Text { value, .. }) if value == "month first" => Some(DateOrder::MonthFirst),
+        Some(Expr::Text { value, .. }) if value == "day first" => Some(DateOrder::DayFirst),
+        _ => None,
+    }
+}
+
+/// How far up the values a `percentile` looks, out of 1 as every target counts
+/// it: 90 is `0.9`, and 2.5 is `0.025`, with no digits a division by a hundred
+/// would leave behind it.
+pub(crate) fn out_of_one(asked: Option<&Expr>) -> String {
+    let share = asked.and_then(Expr::written_number).unwrap_or(50.0);
+    format!("{}", (share * 1e10).round() / 1e12)
+}
+
+/// `total` and `average` read across a row, in words every target already has
+/// (2026-12-22): the columns with a value are added, a hole counting as 0, and
+/// a row with none answers `missing`. The average divides by how many had one.
+///
+/// A target with a word of its own for it writes that instead, and SQL and
+/// Spark's frames, which have none, write this.
+pub(crate) fn across_the_row(agg: &str, parts: &[Expr], span: crate::plan::Span) -> Expr {
+    use crate::plan::Arith;
+    let whole = |value| Expr::Whole { value, span };
+    let added = |each: Vec<Expr>| {
+        each.into_iter()
+            .reduce(|left, right| Expr::Arithmetic { op: Arith::Add, left: Box::new(left), right: Box::new(right), span })
+            .expect("a question that reaches no column was refused")
+    };
+    if let [only] = parts {
+        return only.clone();
+    }
+    let present = |args| Expr::Call { name: "first_present".into(), args, span };
+    let mut answer = added(parts.iter().map(|p| present(vec![p.clone(), whole(0)])).collect());
+    if agg == "average" {
+        let counted = added(
+            parts
+                .iter()
+                .map(|p| Expr::When {
+                    arms: vec![(Expr::IsMissing { inner: Box::new(p.clone()), negated: false, span }, whole(0))],
+                    otherwise: Some(Box::new(whole(1))),
+                    span,
+                })
+                .collect(),
+        );
+        answer = Expr::Arithmetic { op: Arith::Divide, left: Box::new(answer), right: Box::new(counted), span };
+    }
+    let any = Expr::IsMissing { inner: Box::new(present(parts.to_vec())), negated: true, span };
+    Expr::When { arms: vec![(any, answer)], otherwise: None, span }
+}
+
 /// Whether a value reads no row at all: written values, and functions and
 /// operators over them alone. A group's answer or a place along the rows does
 /// read them, though it names no column.
@@ -463,7 +771,7 @@ pub(crate) fn reads_no_row(e: &Expr) -> bool {
 pub(crate) fn written_member(v: &Expr) -> bool {
     match v {
         Expr::Text { .. } | Expr::Whole { .. } | Expr::Decimal { .. } | Expr::Truth { .. } => true,
-        Expr::Call { name, args, .. } => name == "to_date" && matches!(args.as_slice(), [Expr::Text { .. }]),
+        Expr::Call { name, args, .. } => matches!(name.as_str(), "to_date" | "to_datetime") && matches!(args.as_slice(), [Expr::Text { .. }]),
         _ => false,
     }
 }

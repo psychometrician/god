@@ -47,7 +47,7 @@ pub mod seats;
 pub mod spelling;
 pub mod vocabulary;
 
-pub use check::{Schema, Type};
+pub use check::{Held, Schema, Type};
 pub use diagnostic::Diagnostic;
 pub use plan::Plan;
 
@@ -116,6 +116,16 @@ pub fn compile_tables(
         schema: checked.schema,
         assumptions: checked.assumptions,
     })
+}
+
+/// The columns the table has once the pipeline has run, in order.
+///
+/// A host asks this when a word of its own could be a column or could be
+/// something else, and only the grammar knows which: R reads `limit` in
+/// `keep(revenue > limit)` as the value its session holds, unless a step before
+/// it made a column of that name.
+pub fn columns_after(source: &str, schema: &Schema, others: &check::Tables) -> Result<Vec<String>, Diagnostic> {
+    Ok(check::check_tables(&parse::parse(source)?, schema, others)?.schema.names())
 }
 
 /// Read a pipeline and draw what it does to the table, without running it.

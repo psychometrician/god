@@ -42,6 +42,7 @@ impl Backend for Dplyr {
     // covers both, exactly as `add` does.
     fn render(&self, plan: &Plan, entering: &[Schema]) -> String {
         let mut lines = vec![plan.source.clone()];
+        let numbered = super::Numbered::new(plan, entering);
 
         for (i, step) in plan.steps.iter().enumerate() {
             super::writing(plan, entering, Some(i));
@@ -450,6 +451,25 @@ impl Backend for Dplyr {
                 }
                 // dplyr names both ends, so this is the one target where the
                 // grammar's pair maps onto a pair rather than onto a mechanism.
+                // Several keys may run in two directions, which one `slice_min`
+                // cannot say of text, so the rows are counted where they stand:
+                // [`super::level_on`].
+                Step::Take { count, by, last, ties, .. } if *ties && last_sort(plan, i).is_some_and(|keys| keys.len() > 1) => {
+                    let sorted = last_sort(plan, i).expect("ties are only reached after a sort");
+                    let place = name(&super::fresh("place", &entering[i].names()));
+                    let within = if by.is_empty() { String::new() } else { format!(", .by = {}", columns(by)) };
+                    let counted = if *last { "rev(row_number())" } else { "row_number()" };
+                    let taken = format!(
+                        "mutate({place} = {counted}{within}) |>\n  mutate({place} = min({place}), .by = {}) |>\n  filter({place} <= {count}) |>\n  select(-{place})",
+                        columns(&super::level_on(by, sorted))
+                    );
+                    if numbered.settles(i) {
+                        taken
+                    } else {
+                        format!("{taken} |>\n  {}", restored(sorted, holes_sorted_first(plan, i), by, &entering[i]))
+                    }
+                }
+
                 Step::Take { count, by, last, ties, .. } if *ties => {
                     // **dplyr is the one target with a word for this**, which
                     // is why the rendering changes shape rather than gaining a
@@ -492,6 +512,17 @@ impl Backend for Dplyr {
                     if !by.is_empty() {
                         args.push(format!("by = {}", columns(by)));
                     }
+                    // Where a step before or after reads the order too, the
+                    // rows go back to the places they had (2026-12-22): said
+                    // again by every column, rows tied on the sort's keys took
+                    // a second order.
+                    if numbered.settles(i) {
+                        let place = name(&super::fresh("place", &entering[i].names()));
+                        format!(
+                            "mutate({place} = row_number()) |>\n  {verb}({}) |>\n  arrange({place}) |>\n  select(-{place})",
+                            args.join(", ")
+                        )
+                    } else {
                     // `slice_max` hands its rows back largest first, whatever
                     // the sort said, so the order is said again.
                     format!(
@@ -499,6 +530,21 @@ impl Backend for Dplyr {
                         args.join(", "),
                         restored(sorted, holes_sorted_first(plan, i), by, &entering[i])
                     )
+                    }
+                }
+
+                // **`slice_head` hands a table back group by group, and
+                // `filter` leaves every row where it is**, which is what a
+                // step before or after that reads the order too needs
+                // (2026-12-22). `head` and `tail` move nothing.
+                Step::Take { count, by, last, .. } if numbered.settles(i) => {
+                    let groups: Vec<String> = by.iter().map(|n| name(&n.text)).collect();
+                    match (by.is_empty(), *last) {
+                        (true, true) => format!("tail({count})"),
+                        (true, false) => format!("head({count})"),
+                        (false, true) => format!("filter(row_number() > n() - {count}, .by = c({}))", groups.join(", ")),
+                        (false, false) => format!("filter(row_number() <= {count}, .by = c({}))", groups.join(", ")),
+                    }
                 }
 
                 Step::Take { count, by, last, .. } => {
@@ -515,7 +561,7 @@ impl Backend for Dplyr {
                         }
                     } else {
                         let groups: Vec<String> =
-                            by.iter().map(|n| n.text.clone()).collect();
+                            by.iter().map(|n| name(&n.text)).collect();
                         let slice = format!("slice_{end}(n = {count}, by = c({}))", groups.join(", "));
                         match last_sort(plan, i) {
                             Some(keys) => format!(
@@ -859,6 +905,18 @@ fn expr(e: &Expr) -> String {
             )
         }
 
+        // base R reads across a row by itself, and its sum of no values is 0,
+        // so a row with none is asked about first. `pmax` answers `NA` there.
+        Expr::AcrossRow { agg, parts, .. } => {
+            let parts = parts.iter().map(expr).collect::<Vec<_>>().join(", ");
+            match agg.as_str() {
+                "average" => format!("rowMeans(cbind({parts}), na.rm = TRUE)"),
+                "largest" => format!("pmax({parts}, na.rm = TRUE)"),
+                "smallest" => format!("pmin({parts}, na.rm = TRUE)"),
+                _ => format!("if_else(is.na(coalesce({parts})), NA, rowSums(cbind({parts}), na.rm = TRUE))"),
+            }
+        }
+
         // **slider, which is the tidyverse's own rolling.** Base R has no
         // readable spelling for a moving window — `stats::filter` reads as
         // nothing and handles one aggregate — and this backend already writes
@@ -868,7 +926,10 @@ fn expr(e: &Expr) -> String {
         // R function inside (no `na.rm`) is what makes a missing value in a
         // full window answer missing, the way every engine here answers it.
         Expr::Rolling { agg, args, count, .. } => {
+            // `quantile` stops at a hole where the others answer one.
+            let percentile = format!("~ if (anyNA(.x)) NA else quantile(.x, {}, names = FALSE)", super::out_of_one(args.get(1)));
             let rfun = match agg.as_str() {
+                "percentile" => percentile.as_str(),
                 "total" => "sum",
                 "average" => "mean",
                 "median" => "median",
@@ -1068,6 +1129,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "total" => format!("if (all(is.na({0}))) {0}[NA_integer_] else sum({0}, na.rm = TRUE)", arg(0)),
         "average" => format!("mean({}, na.rm = TRUE)", arg(0)),
         "median" => format!("median({}, na.rm = TRUE)", arg(0)),
+        "percentile" => format!("quantile({}, {}, na.rm = TRUE, names = FALSE)", arg(0), super::out_of_one(args.get(1))),
         "smallest" | "largest" => extreme(fname, &arg(0), args.first()),
         // R's own `sd` is the sample deviation, which is what the grammar's
         // word means — measured against all five engines rather than assumed.
@@ -1225,7 +1287,21 @@ fn call(fname: &str, args: &[Expr]) -> String {
         "to_text" if args.first().is_some_and(super::holds_truth) => {
             format!("if_else({}, \"true\", \"false\")", arg(0))
         }
+        "to_text" if args.first().is_some_and(super::holds_moment) => format!("format({}, \"%Y-%m-%d %H:%M:%S\")", arg(0)),
         "to_text" => format!("as.character({})", arg(0)),
+        // **lubridate's names are the ones an R reader knows for a date
+        // written another way round**, and `truncated = 3` lets each value stop
+        // at the day or the minute. They read AM and PM, and a `Z`.
+        "to_date" | "to_datetime" if args.first().is_some_and(super::holds_text) && (fname == "to_datetime" || args.len() > 1) => {
+            let word = match super::date_order(args) {
+                None => "ymd_hms",
+                Some(super::DateOrder::MonthFirst) => "mdy_hms",
+                Some(super::DateOrder::DayFirst) => "dmy_hms",
+            };
+            let read = format!("lubridate::{word}({}, truncated = 3)", arg(0));
+            if fname == "to_date" { format!("as.Date({read})") } else { read }
+        }
+        "to_datetime" => format!("as.POSIXct({}, tz = \"UTC\")", arg(0)),
         "to_date" => format!("as.Date({})", arg(0)),
         "trim" => format!("trimws({})", arg(0)),
         "characters" => format!("nchar({})", arg(0)),

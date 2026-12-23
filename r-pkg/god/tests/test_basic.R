@@ -821,6 +821,16 @@ check("summarize takes the same shape",
 check("and it groups",
       nrow(collect(survey |> summarize(where(endsWith(name, "_score"), average(value)), by = region))),
       2L)
+# **`value` inside a `when`** (2026-12-21): the one kind of value it was not
+# put into, so counting each column's missing values was refused.
+gappy <- data.frame(a = c(1, NA, 3), b = c(NA, NA, 6), region = c("West", NA, "East"),
+                    stringsAsFactors = FALSE)
+check("how many values each column is missing is one step",
+      collect(gappy |> summarize(where(kind == "number", total(when(is.na(value), 1, otherwise = 0))))),
+      data.frame(a = 1, b = 2))
+check("and a when can answer with the value itself",
+      collect(gappy |> add(where(kind == "number", when(value > 2, 0, otherwise = value))))$a,
+      c(1, NA, 0))
 
 # Same split as `name`: R marks `value` only inside `where(...)`, so everywhere
 # else it is an ordinary column reference. That is what keeps the check below
@@ -920,12 +930,193 @@ check_error("and so is a minus sign",
             wide |> sort(-region),
             "sort(descending(region))")
 
+# **dplyr's spellings that answered with the wrong numbers** (2026-12-21).
+# `by = c("buyer" = "person")` lost the name and joined `person` to `person`,
+# and `.by` became a column while the whole table was averaged. Neither said a
+# word. The table on the left has both names, which is what let it answer.
+bought <- data.frame(id = 1:3, buyer = c("a", "b", "c"), person = c("c", "c", "a"))
+buyers <- data.frame(person = c("a", "b", "c"), city = c("Rome", "Oslo", "Lima"))
+check_error("dplyr's named c() in a join is told ==, not read by its values",
+            bought |> join(buyers, by = c("buyer" = "person")),
+            "god writes `==` between them, this table's name first: by = buyer == person")
+check("and what it is told answers",
+      collect(bought |> pick(id, buyer) |> join(buyers, by = buyer == person) |> sort(id))$city,
+      c("Rome", "Oslo", "Lima"))
+check_error("in a matching too",
+            bought |> keep(matching(buyers, by = c("buyer" = "person"))),
+            "by = buyer == person")
+check_error("a key both tables share stays a name beside it",
+            bought |> join(buyers, by = c("id", "buyer" = "person")),
+            "by = c(id, buyer == person)")
+check_error("one name twice is told the name by itself",
+            bought |> join(buyers, by = c("person" = "person")),
+            "god writes the name by itself: by = person")
+check_error("a name R cannot write bare keeps its backticks",
+            bought |> join(buyers, by = c("the buyer" = "person")),
+            "by = `the buyer` == person")
+check_error("dplyr's join_by() is told the same",
+            bought |> join(buyers, by = join_by(buyer == person)),
+            "by = buyer == person")
+check_error("a key compared with anything but == is told why",
+            bought |> join(buyers, by = buyer > person),
+            "a join pairs the rows whose keys are equal")
+check_error("a name inside the c() of a group is not dropped",
+            sales |> summarize(sold = total(revenue), by = c(area = region)),
+            "Rename it in a step before this one: rename(area = region)")
+check_error("nor inside giving's",
+            sales |> widen(name = product, value = revenue, by = region, giving = c(w = Widget)),
+            "Rename it in the next step: rename(w = Widget)")
+check_error("dplyr's .by is told by, and never makes a column",
+            sales |> add(mean = average(revenue), .by = region),
+            "god writes it without the dot: by = region")
+check_error("in a summarize too, with every column it was given",
+            sales |> summarize(sold = total(revenue), .by = c(region, product)),
+            "god writes it without the dot: by = c(region, product)")
+check_error("and beside a where",
+            sales |> add(where(kind == "number", value * 2), .by = region),
+            "god writes it without the dot: by = region")
+for (dotted in c(".keep", ".before", ".after", ".groups")) {
+  check_error(sprintf("dplyr's %s is told, and never makes a column", dotted),
+              do.call(summarize, stats::setNames(list(quote(sales), quote(total(revenue)), "x"),
+                                                 c("", "sold", dotted))),
+              sprintf("`%s` is dplyr's", dotted))
+}
+check("a column really called .by can be made in the text form",
+      run("sales then add [.by] as 1 then take 1")$.by, 1)
+
+# **What dplyr and tidyr call it, told in god's words** (2026-12-22). Each was R's
+# own "unused argument", or a refusal that named nothing to write. What each is
+# told is pasted where it is a whole sentence, because an example refused a
+# second time is worse than none.
+patches <- data.frame(g = c("a", "a", "b"), k = c("x", "y", "x"), v = c(1, 2, 3), w = c(5, NA, 1))
+for (case in list(
+  list("starts_with()", quote(patches |> pick(starts_with("v"))), "pick(where(startsWith(name, \"v\")))",
+       quote(patches |> pick(where(startsWith(name, "v"))))),
+  list("contains()", quote(patches |> pick(contains("v"))), "pick(where(grepl(\"v\", name, fixed = TRUE)))",
+       quote(patches |> pick(where(grepl("v", name, fixed = TRUE))))),
+  list("a minus sign in a pick", quote(patches |> pick(-v)), "pick(all_but(v))", quote(patches |> pick(all_but(v)))),
+  list("! and c() in a pick", quote(patches |> pick(!c(v, w))), "pick(all_but(v, w))", NULL),
+  list("a minus sign before a question", quote(patches |> pick(-starts_with("v"))),
+       "pick(where(!startsWith(name, \"v\")))", quote(patches |> pick(where(!startsWith(name, "v"))))),
+  list("a c() of columns", quote(patches |> pick(c(g, v))), "pick(g, v)", quote(patches |> pick(g, v))),
+  list("a run of columns", quote(patches |> pick(g:v)), "Write each one", NULL),
+  list("a new name in a pick", quote(patches |> pick(price = v)), "rename(price = v)", quote(patches |> rename(price = v))),
+  list("a minus sign in lengthen", quote(patches |> pick(g, v, w) |> lengthen(-g)), "lengthen(all_but(g))",
+       quote(patches |> pick(g, v, w) |> lengthen(all_but(g)))),
+  list("tidyr's three words for lengthen",
+       quote(patches |> lengthen(cols = c(v, w), names_to = "m", values_to = "x")),
+       "`names_to` is `name` here: name = m. `values_to` is `value` here: value = x",
+       quote(patches |> lengthen(v, w, name = m, value = x))),
+  list("tidyr's two for widen", quote(patches |> pick(g, k, v) |> widen(names_from = k, values_from = v)),
+       "`names_from` is `name` here: name = k. `values_from` is `value` here: value = v",
+       quote(patches |> pick(g, k, v) |> widen(name = k, value = v))),
+  list("id_cols", quote(patches |> widen(k, v, id_cols = g)), "by = g", NULL),
+  list("two questions in a keep", quote(patches |> keep(v > 1, g == "a")), "keep(v > 1 & g == \"a\")",
+       quote(patches |> keep(v > 1 & g == "a"))),
+  list("an | among them", quote(patches |> keep(v > 1 | w > 1, g == "a")), "keep((v > 1 | w > 1) & g == \"a\")", NULL),
+  list("a question beside a quantifier", quote(patches |> keep(where_any(kind == "number", value > 2), g == "a")),
+       "keep(where_any(kind == \"number\", value > 2)) |> keep(g == \"a\")", NULL),
+  list(".by in a take", quote(patches |> sort(v) |> take(1, .by = g)), "by = g", quote(patches |> sort(v) |> take(1, by = g))),
+  list("how = in a join", quote(bought |> join(buyers, by = buyer == person, how = "inner")), "\"none\" for an inner join",
+       NULL),
+  list("a misspelled argument", quote(bought |> join(buyers, unmatchd = "none")), "Did you mean `unmatched`?", NULL),
+  list("one argument too many", quote(patches |> take(1, g, TRUE, 5)), "`5` is left over", NULL),
+  list("a second table in add_rows", quote(patches |> add_rows(patches, bought)), "|> add_rows(bought)", NULL),
+  list("a formula in when", quote(patches |> add(s = when(v > 2 ~ "high", TRUE ~ "low"))),
+       "when(v > 2, \"high\", otherwise = \"low\")", quote(patches |> add(s = when(v > 2, "high", otherwise = "low")))),
+  list(".default in when", quote(patches |> add(s = when(v > 2, "high", .default = "low"))), "otherwise = \"low\"", NULL),
+  list("across", quote(patches |> summarize(across(c(v, w), mean), by = g)),
+       "summarize(where(name %in% c(\"v\", \"w\"), average(value)))",
+       quote(patches |> summarize(where(name == "v" | name == "w", average(value)), by = g))),
+  list("== beside a c()", quote(patches |> keep(v == c(1, 3))), "v %in% c(1, 3)", quote(patches |> keep(v %in% c(1, 3)))),
+  list("!= beside a c()", quote(patches |> keep(v != c(1, 3))), "!(v %in% c(1, 3))", NULL),
+  list(".data$", quote(patches |> keep(.data$v > 1)), "so write `v`", NULL),
+  list(".env$", quote(patches |> keep(v > .env$limit)), "so write `limit`", NULL),
+  list("{{ }}", quote(patches |> keep(v > {{ limit }})), "so write `limit`", NULL),
+  list("fill's .direction", quote(patches |> fill_missing(w, .direction = "down")), "sort(day) |> add(w = latest(w))", NULL),
+  list("a group given to the function", quote(patches |> summarize(m = average(v, by = g))),
+       "The group goes in the verb", NULL),
+  list("two columns in total", quote(collect(patches |> add(m = total(v, w)))), "`v + w`", quote(patches |> add(m = v + w))),
+  list("two columns in max", quote(collect(patches |> add(m = max(v, w)))),
+       "`largest(where(name %in% c(\"v\", \"w\")))`",
+       quote(patches |> add(m = largest(where(name %in% c("v", "w")))))),
+  list("text put together with +", quote(collect(patches |> add(s = g + "-" + k))), "`join_text(g, \"-\", k)`",
+       quote(patches |> add(s = join_text(g, "-", k)))),
+  list("a wrong key", quote(collect(bought |> join(buyers, by = buyer))),
+       "`join(buyers, by = buyer == their_name)`", NULL)
+)) {
+  check_error(paste(case[[1L]], "is told what to write"), eval(case[[2L]]), case[[3L]])
+  if (!is.null(case[[4L]])) check("and it runs", ncol(collect(eval(case[[4L]]))) > 0L, TRUE)
+}
+# **A column with nothing in it fits beside any kind** (2026-12-22). R files it
+# under logical, which is what `read.csv` makes of an empty column, and five
+# verbs refused it as a yes or no.
+hollow <- data.frame(g = c("a", "b"), v = c(1, 2), e = c(NA, NA))
+march <- data.frame(g = "c", v = 3, e = "seen")
+check("an empty column stacks with numbers", collect(hollow |> pick(g, v, e) |> lengthen(v, e) |> sort(value))$value, c(1, 2, NA, NA))
+check("and adds to one", collect(hollow |> add(z = v + e))$z, c(NA_real_, NA_real_))
+check("and goes on top of last month's text", collect(hollow |> add_rows(march))$e, c(NA, NA, "seen"))
+check("and under it", collect(march |> add_rows(hollow))$e, c("seen", NA, NA))
+check("and is still the column it was when only carried", collect(hollow |> keep(v > 1))$e, NA)
+check("and `kind` calls it what R does", names(collect(hollow |> pick(where(kind == "truth")))), "e")
+check("a column read from a file with nothing in it is one", {
+  path <- tempfile(fileext = ".csv")
+  writeLines(c("g,v,e", "a,1,", "b,2,"), path)
+  read <- read.csv(path)
+  collect(read |> add(z = first_present(e, g)))$z
+}, c("a", "b"))
+check_error("a part of its date is told `to_date`", collect(hollow |> add(y = year(e))), "year(to_date(e))")
+
+# **A name no column has is the value the session holds** (2026-12-22), and the
+# sentence is the one Python writes, with the value in it.
+cutoff <- 1
+held_low <- list(low = 1, high = 3, names = c("a", "z"))
+wanted_g <- c("a", "z")
+for (case in list(
+  list("a number", quote(patches |> keep(v > cutoff)), "keep where ([v] > 1)"),
+  list("a piece of a list", quote(patches |> keep(v > held_low$low & v < held_low[["high"]])), "(([v] > 1) and ([v] < 3))"),
+  list("a set", quote(patches |> keep(g %in% wanted_g)), "[g] in {\"a\", \"z\"}"),
+  list("a set with more beside it", quote(patches |> keep(!(g %in% c("q", wanted_g)))), "[g] not in {\"q\", \"a\", \"z\"}"),
+  list("a set from a list", quote(patches |> keep(g %in% held_low$names)), "[g] in {\"a\", \"z\"}"),
+  list("a run of numbers", quote(patches |> keep(v %in% cutoff:2)), "[v] in {1, 2}"),
+  list("a value in an add", quote(patches |> add(limit = cutoff)), "[limit] as 1"),
+  list("one named for the column it makes", quote(patches |> add(cutoff = cutoff)), "[cutoff] as 1"),
+  list("one in a rule about names", quote(patches |> add(where(name == held_low$names[1], value + cutoff))), "where (name is \"a\") as (value + 1)"),
+  list("one that fills", quote(patches |> fill_missing(w = cutoff)), "fill_missing [w] as 1"),
+  list("a function's own argument", quote((function(least) patches |> keep(v > least))(2)), "([v] > 2)"),
+  list("pi", quote(patches |> add(x = v * pi)), "3.14159265358979")
+)) check(paste("from the session:", case[[1L]]), grepl(case[[3L]], format(eval(case[[2L]])), fixed = TRUE), TRUE)
+check("and it answers", nrow(collect(patches |> keep(v > cutoff))), 2L)
+check("a column of the same name is the column", {
+  w <- 100
+  nrow(collect(patches |> keep(w > 2)))
+}, 1L)
+check("and so is one a step before it made", {
+  made <- 100
+  nrow(collect(patches |> add(made = v * 2) |> keep(made > 2)))
+}, 2L)
+check_error("a column a step has dropped is not looked for in the session", {
+  v <- 1
+  collect(patches |> summarize(n = row_count(), by = g) |> keep(v > 0))
+}, "so the name is not read from the session")
+check_error("a name nothing holds is a missing column", collect(patches |> keep(v > cutof)), "no column called `cutof`")
+check_error("several values where one goes", patches |> keep(v > c(cutoff, 2)[1:2]), "`c(cutoff, 2)[1:2]` holds 2 values")
+check_error("and in an add", patches |> add(x = wanted_g), "put it on the table in R before the pipeline")
+check_error("no values", { nobody <- character(); patches |> keep(g %in% nobody) }, "`nobody` holds no values")
+check_error("a piece that is not there", patches |> keep(v > held_low$lwo), "`held_low$lwo` is nothing at all")
+check_error("a class a sentence has no value for", { gap <- as.difftime(3, units = "days"); patches |> keep(v > gap) }, "`difftime`")
+check_error("a call that reads nothing from the table is R's to answer first",
+            collect(patches |> keep(v > nrow(patches))), "answer <- nrow(patches)")
+check_error("the text form never looks at the session", run("patches then keep where [v] > [cutoff]"), "no column called `cutoff`")
+check_error("a column's name held in a value", { by_what <- "v"; collect(patches |> sort(by_what)) }, "sort(.(as.name(by_what)))")
+check("and what it is told answers", { by_what <- "v"; collect(eval(bquote(patches |> sort(.(as.name(by_what))))))$v }, c(1, 2, 3))
+
 # **What the book's reading left open, each told what it means** (2026-12-05,
 # later).
 limit <- 2
-check_error("rlang's !! is told bquote, not read as two nots",
+check_error("rlang's !! is told the bare name, not read as two nots",
             wide |> keep(revenue > !!limit),
-            "write `.(limit)` in its place and build the pipeline with `bquote`")
+            "so write `limit` with no `!!`")
 # A double negation in parentheses is R's, not rlang's (2026-12-06): R's tree
 # keeps the `(` node between the two `!`, and it was refused as `!!`.
 check("!(!x) with its parentheses is two nots",
@@ -941,9 +1132,9 @@ check("a day R holds is written as to_date",
 check("and it answers",
       collect(eval(bquote(dated |> keep(on > .(day)))))$n, 2L)
 stamp <- as.POSIXct("2026-01-15 10:00:00", tz = "UTC")
-check_error("a date with a time of day is refused, naming the day",
-            eval(bquote(dated |> keep(on > .(stamp)))),
-            "a date with a time of day, 2026-01-15 10:00:00, cannot be written into a sentence: the grammar writes a day, as to_date(\"2026-01-15\")")
+check("a date with a time of day is written as to_datetime",
+      format(eval(bquote(dated |> keep(on > .(stamp))))),
+      "dated\n  then keep where ([on] > to_datetime(\"2026-01-15 10:00:00\"))")
 check("a function's argument keeps no parentheses of its operator's",
       format(wide |> add(w = round_below(revenue / 7), s = when(revenue > 1, "big", otherwise = "small"))),
       "wide\n  then add [w] as round_below([revenue] / 7), [s] as when([revenue] > 1, \"big\", otherwise \"small\")")
@@ -1068,9 +1259,132 @@ check("and a column really called name is reachable",
 check_error("a pattern matching nothing is refused",
             collect(wide |> pick(where(startsWith(name, "zzz")))),
             "no column's name matches")
-check_error("where chooses on its own",
-            wide |> pick(where(startsWith(name, "q")), region),
-            "nothing goes beside it")
+
+cat("\npercentiles, and dates in text (2026-12-22)\n")
+{
+  waits <- data.frame(ward = c("a", "a", "a", "b", "c"), wait = c(1, 2, 4, 9, NA))
+  check("a percentile is R's own quantile, for each group",
+        collect(waits |> summarize(p = percentile(wait, 90), by = ward) |> sort(ward))$p,
+        c(quantile(c(1, 2, 4), 0.9, names = FALSE), 9, NA))
+  check_error("quantile is told percentile, with its share in a hundred",
+              collect(waits |> summarize(p = quantile(wait, 0.25))), "`percentile(wait, 25)`")
+  seen <- data.frame(id = 1:3, us = c("1/2/2026", "01/15/2026 2:30 PM", NA),
+                     iso = c("2026-01-02", "2026-01-15 14:30", NA))
+  read <- collect(seen |> add(day = to_date(us, "month first"), at = to_datetime(us, "month first"),
+                              same = to_datetime(iso)))
+  check("a date written month first is read when told so", read$day, as.Date(c("2026-01-02", "2026-01-15", NA)))
+  check("and keeps its time of day in to_datetime", format(read$at, "%Y-%m-%d %H:%M", tz = "UTC"),
+        c("2026-01-02 00:00", "2026-01-15 14:30", NA))
+  check("which answers as the year-first text does", read$at, read$same)
+  noon <- as.POSIXct("2026-01-15 12:00:00", tz = "UTC")
+  check("a time R holds is compared by its moment", collect(seen |> keep(to_datetime(iso) > noon))$id, 2L)
+  noon <- as.POSIXct("2026-01-15 07:00:00.25", tz = "America/New_York")
+  check("and on another clock it is the same moment, in UTC", format(seen |> keep(to_datetime(iso) > noon)),
+        "seen\n  then keep where (to_datetime([iso]) > to_datetime(\"2026-01-15 12:00:00.25\"))")
+  check_error("lubridate's mdy is told the order in words", collect(seen |> add(d = mdy(us))),
+              "`to_date(us, \"month first\")`")
+  check_error("a date beside text shows the text made a date", collect(seen |> add(d = to_date(iso)) |> keep(d > "2026-01-01")),
+              "`d > to_date(\"2026-01-01\")`")
+  check_error("a date read in the wrong order says what it met", collect(seen |> add(d = to_date(us))),
+              "Where the month or the day comes first, say so: `to_date(us, \"month first\")`")
+}
+
+# Large enough for DuckDB to read on several threads, where one tie was broken
+# two ways by two steps. And 300 rows asked about a larger table, which moved
+# the rows of a `keep(matching())`.
+cat("\nrows that tie, and an order already settled (2026-12-22)\n")
+{
+  at <- seq_len(30000L)
+  tied <- data.frame(id = at, day = (at * 7919L) %% 60L, big = (at * 10007L) %% 7L > 3L,
+                     region = paste0("r", at %% 5L))
+  streaks <- collect(tied |> sort(day) |> add(new = when(big == previous(big), 0, otherwise = 1)) |>
+                       add(streak = running_total(new)) |> add(n = row_number()))
+  check("every step sees rows that tie in one order, so a streak holds one kind of row",
+        sum(tapply(streaks$big, streaks$streak, function(b) length(unique(b))) > 1L), 0L)
+  check("and the rows come back in the order they were numbered", all(streaks$n == at), TRUE)
+  check("no column of god's own comes back with them", names(streaks), c(names(tied), "new", "streak", "n"))
+  few <- head(tied, 300L)
+  larger <- data.frame(region = rep(paste0("r", 0:3), 25000L))
+  check("a keep that asks a larger table keeps the order of the sort before it",
+        collect(few |> sort(descending(id)) |> keep(matching(larger, by = region)) |> take(5))$id,
+        c(300L, 298L, 297L, 296L, 295L))
+  shares <- collect(tied |> summarize(n = row_count(), by = c(region, day)) |> add(share = n / total(n), by = region))
+  check("and an add by group keeps a summarize's groups sorted",
+        identical(order(shares$region, shares$day), seq_len(nrow(shares))), TRUE)
+}
+
+cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
+{
+  parts <- data.frame(id = 1:3, region = c("West", "East", "West"),
+                      q1 = c(1, 2, 3), q2 = c(4, 5, 6), Notes = c("a", "b", "c"))
+  check("a column named first goes first, and the rest follow",
+        names(collect(parts |> pick(Notes, all_but(Notes)))), c("Notes", "id", "region", "q1", "q2"))
+  check("and one named last goes last",
+        names(collect(parts |> pick(all_but(id), id))), c("region", "q1", "q2", "Notes", "id"))
+  check("a rule stands between names",
+        names(collect(parts |> pick(id, where(startsWith(name, "q")), region))), c("id", "q1", "q2", "region"))
+  check_error("a name after all_but could mean two things, and both are shown",
+              collect(parts |> pick(all_but(id), region)),
+              "pick(all_but(id, region), region)")
+  check("a rule passes over the columns in `by`",
+        collect(parts |> summarize(where(kind == "text", unique_count(value)), by = region) |> sort(region)),
+        data.frame(region = c("East", "West"), Notes = c(1, 2)))
+  both <- collect(parts |>
+    summarize(rows = row_count(),
+              where(startsWith(name, "q"), average(value), name = "{name}_average"),
+              where(startsWith(name, "q"), largest(value), name = "{name}_largest"), by = region) |>
+    sort(region))
+  check("two rules and a named value stand in the order written",
+        names(both), c("region", "rows", "q1_average", "q2_average", "q1_largest", "q2_largest"))
+  check("and each answers its own", both$q2_average, c(5, 5))
+  check_error("two rules with one set of names are told `name`",
+              collect(parts |> summarize(where(startsWith(name, "q"), average(value)), where(startsWith(name, "q"), largest(value)))),
+              "name = \"{name}_largest\"")
+  check_error("glue's `{.col}` is told `{name}`",
+              collect(parts |> add(where(startsWith(name, "q"), value * 2, name = "{.col}_twice"))),
+              "`{.col}` stands for nothing")
+  check_error("two functions in one across are two rules, each with a name",
+              parts |> summarize(across(c(q1, q2), list(mean = mean, max = max))),
+              "average(value), name = \"{name}_mean\"), where(name %in% c(\"q1\", \"q2\"), largest(value), name = \"{name}_max\"))")
+  check_error("and dplyr's own template is written as god's",
+              parts |> summarize(across(q1, mean, .names = "{.col}_mean")),
+              "summarize(where(name == \"q1\", average(value), name = \"{name}_mean\"))")
+  check_error("everything() after a name is told all_but", parts |> pick(q1, everything()), "pick(region, all_but(region))")
+  check_error(".before is told how to move the column it makes",
+              parts |> add(gap = q2 - q1, .before = q1), "pick(gap, all_but(gap)) puts it first")
+  check_error("and .before in a pick is not told to be a new name",
+              parts |> pick(q1, .before = q2), "pick(q1, all_but(q1)) puts it first")
+  wanted <- c("q1", "q2")
+  check_error("all_of is told the question about a name", parts |> pick(all_of(wanted)), "pick(where(name %in% wanted))")
+  check_error("and so is the list on its own", collect(parts |> pick(wanted)), "pick(where(name %in% wanted))")
+  check("which reads it", names(collect(parts |> pick(where(name %in% wanted)))), wanted)
+  check_error("a function of names is told the rule", parts |> rename(toupper), "rename(upper(name))")
+  check("a rule renames every column", names(collect(parts |> rename(toupper(name)))),
+        c("ID", "REGION", "Q1", "Q2", "NOTES"))
+  before <- "old_"
+  check("and the ones a question chooses, with a value from the session",
+        names(collect(parts |> rename(where(startsWith(name, "q"), join_text(before, name))))),
+        c("id", "region", "old_q1", "old_q2", "Notes"))
+  check_error("two columns cannot take one name",
+              collect(parts |> rename(where(startsWith(name, "q"), first_characters(name, 1)))),
+              "would both be called `q`")
+  marks <- data.frame(id = 1:3, q1 = c(1, NA, NA), q2 = c(4, 5, NA))
+  wanted <- c("q1", "q2")
+  check("a total across the columns of each row passes over a hole",
+        collect(marks |> add(s = total(where(startsWith(name, "q")))))$s, c(5, 5, NA))
+  check("columns named in the session are asked for with %in%",
+        collect(marks |> add(s = average(where(name %in% wanted))))$s, c(2.5, 5, NA))
+  check("each column can be read through a value",
+        collect(marks |> add(s = total(where(name %in% wanted, when(is.na(value), 1, otherwise = 0)))))$s, c(0, 1, 2))
+  check("pick asks the same question, turned round",
+        names(collect(marks |> pick(where(!(name %in% wanted))))), "id")
+  check_error("rowSums over across() is told the word and the question",
+              marks |> add(s = rowSums(across(starts_with("q")))), "total(where(startsWith(name, \"q\")))")
+  check_error("and over named columns, their names",
+              marks |> add(s = rowMeans(pick(q1, q2))), "average(where(name %in% c(\"q1\", \"q2\")))")
+  check("a rule that changes nothing hands the table on",
+        names(collect(parts |> rename(trim(name)))), names(parts))
+}
 
 cat("\nthe first column that has a value\n")
 
@@ -1603,8 +1917,8 @@ check_error("and the rows with none",
 # Only a name holding a table is sent there (found by a review): a list's
 # values, or an environment's, are a set, and asking never stops the refusal.
 settings <- list(regions = c("West", "East"))
-check_error("a set taken from a list is told to write the values out",
-            collect(priced |> keep(region %in% settings$regions)), "Write them out")
+check("a set taken from a list is its values",
+      grepl("in {\"West\", \"East\"}", format(priced |> keep(region %in% settings$regions)), fixed = TRUE), TRUE)
 wanted <- "area"
 check_error("a column named by a variable is not named by the variable",
             collect(priced |> keep(region %in% odd[[wanted]])), "write keep(matching(odd, by = region))")
@@ -1681,8 +1995,8 @@ check("a division by 0 is missing in every spelling",
       vapply(nought[c("d", "r", "w", "p", "s")], function(v) all(is.na(v) & !is.nan(v)), logical(1)),
       c(d = TRUE, r = TRUE, w = TRUE, p = TRUE, s = TRUE))
 check("and a division of 0 is 0", nought$h, c(3, 0))
-check_error("as.POSIXct says what to_date drops", collect(words |> add(d = as.POSIXct(a))),
-            "`to_date` keeps the day and drops the time of day")
+check_error("as.POSIXct is told to_datetime", collect(words |> add(d = as.POSIXct(a))),
+            "`to_datetime(a)`. Where only the day is wanted, `to_date`")
 # A column given to `fill_missing` without its value (2026-12-05) was told the
 # words for `add`, with an example that makes a column.
 check_error("fill_missing without a value is told its own shape, with the reader's column",
@@ -1838,15 +2152,15 @@ check_error("add names the column it makes",
 check_error("pick takes columns, not expressions",
             sales |> pick(revenue + cost),
             "is not a column name")
-check_error("all_but wants all its columns inside it",
-            sales |> pick(all_but(cost), region),
+check_error("a name after all_but is told both ways",
+            collect(sales |> pick(all_but(cost), region)),
             "pick(all_but(cost, region))")
 check_error("take wants a whole number",
             sales |> take(2.5),
             "take(10)")
-check_error("a set has to be written out, not named",
-            sales |> keep(region %in% wanted),
-            "Write them out")
+check_error("a set that nothing holds is told both ways of writing one",
+            sales |> keep(region %in% nobody_holds_this),
+            "or name a vector your session holds")
 
 cat("\na pipeline printed in a document is a table, not console text\n")
 

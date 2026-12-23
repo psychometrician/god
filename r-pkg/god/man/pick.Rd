@@ -10,7 +10,10 @@ pick(.data, ...)
 \item{.data}{A table, or a pipeline.}
 
 \item{...}{Column names. Wrap them in `all_but()` to name the ones to drop
-instead: `pick(all_but(cost))`.}
+instead: `pick(all_but(cost))`. The two go together, and the answer holds
+them in the order written: `pick(revenue, all_but(revenue))` puts
+`revenue` first. `where()` asks about a column's name or what it holds:
+`pick(where(startsWith(name, "q")))`.}
 }
 \value{
 A pipeline.

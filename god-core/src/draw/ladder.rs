@@ -644,13 +644,17 @@ pub(crate) fn rows_notes(step: &Step, arrivals: &[Arrival]) -> Vec<(String, Ink)
             },
             Ink::Note,
         )),
-        Step::Take { count, by, last, .. } => said.push((
+        Step::Take { count, by, last, ties, .. } => said.push((
             {
+                let rows = if *count == 1 { "row" } else { "rows" };
+                let each = if by.is_empty() { "" } else { " per group" };
                 let end = if *last { ", from the far end" } else { "" };
-                if by.is_empty() {
-                    format!("at most {count} rows{end}")
+                // `with ties` is asked for to get more than the count, so
+                // `at most` was untrue of it.
+                if *ties {
+                    format!("{count} {rows}{each}{end}, and any that tie with the last")
                 } else {
-                    format!("at most {count} rows per group{end}")
+                    format!("at most {count} {rows}{each}{end}")
                 }
             },
             Ink::Note,

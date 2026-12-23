@@ -222,6 +222,47 @@ print(len(collect(
 The question keeps each Widget sale once. The join returns each one three
 times, once for every restock.
 
+A question also leaves the rows in the order they were in, and a join does not.
+So you can sort first, ask, and then take. These are the two largest orders of
+a product in `stocked`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [revenue] descending, [date]
+    then keep where matching(stocked, by [product])
+    then take 2
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(descending(revenue), date) |>
+  keep(matching(stocked, by = product)) |>
+  take(2)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(descending(col.revenue), col.date)
+  >> keep(matching(stocked, by = col.product))
+  >> take(2))
+```
+
+:::
+
+*`sales then sort [revenue] descending, [date] then keep where matching(stocked, by [product]) then take 2`*
+
+After a `join`, the same `take` is refused until you sort again.
+
 `matching` is the whole question `keep` asks rather than one part of it, so
 it does not combine with `and` or `or`. Ask it in its own step.
 

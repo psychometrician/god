@@ -290,7 +290,7 @@ def _scannable(frame):
     nowhere would change what a sentence means. A frame Arrow cannot convert,
     a column of mixed junk, keeps the old road, because slower is not wrong.
     """
-    frame = _whole_numbers_as_64_bit(_categories_as_values(frame))
+    frame = _nothing_as_no_kind(_whole_numbers_as_64_bit(_categories_as_values(frame)))
     try:
         import pandas
         import pyarrow
@@ -302,6 +302,63 @@ def _scannable(frame):
     except Exception:
         pass
     return frame
+
+
+def _is_empty(column) -> bool:
+    """Whether a column holds nothing and its kind is only the reader's guess.
+
+    **`object` and `float64` are what pandas files a column under when it found
+    nothing in it** (2026-12-22): `read_csv` makes a column of numbers of one,
+    and `None` in every row makes a column of objects. Neither is a kind anybody
+    chose. polars does the same with text, and has a kind of its own for a
+    column of nothing. A kind that was asked for, such as a date's, stands.
+    """
+    kind = str(getattr(column, "dtype", ""))
+    if type(column).__module__.startswith("polars"):
+        return kind == "Null" or (kind in ("String", "Utf8") and column.null_count() == len(column))
+    if kind not in ("object", "float64"):
+        return False
+    # The first value first, so that a full column is not read to its end.
+    return bool(len(column) == 0 or column.iloc[:1].isna().all()) and bool(column.isna().all())
+
+
+def _nothing_as_no_kind(frame):
+    """A `float64` column with nothing in it, handed over as one with no kind.
+
+    DuckDB reads an `object` column of nothing that way already, and a
+    `float64` one as numbers, which it would not put beside text. What comes
+    back is made `float64` again by `_as_it_came`.
+    """
+    try:
+        import pandas
+    except ImportError:
+        return frame
+    if not isinstance(frame, pandas.DataFrame) or not frame.columns.is_unique:
+        return frame
+    empty = [c for c in frame.columns if str(frame[c].dtype) == "float64" and _is_empty(frame[c])]
+    if not empty:
+        return frame
+    frame = frame.copy(deep=False)
+    for c in empty:
+        frame[c] = pandas.Series([None] * len(frame), index=frame.index, dtype=object)
+    return frame
+
+
+def _as_it_came(answer, tables):
+    """An empty column a pipeline only carried, back in the kind it had."""
+    for frame in tables:
+        if not type(frame).__module__.startswith("pandas"):
+            continue
+        for c in frame.columns:
+            if (
+                c in answer.columns
+                and str(answer[c].dtype) == "object"
+                and str(frame[c].dtype) == "float64"
+                and _is_empty(answer[c])
+                and _is_empty(frame[c])
+            ):
+                answer[c] = answer[c].astype("float64")
+    return answer
 
 
 def _categories_as_values(frame):
@@ -414,7 +471,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
                     raise GodError(_unregistrable(name, frame, said)) from None
             registered.append(name)
         try:
-            return connection.sql(sql).df()
+            return _as_it_came(connection.sql(sql).df(), [tables[name] for name in registered])
         except Exception as e:
             # One refusal fires from inside the query rather than before it —
             # `widen` on a name that appears twice — so it arrives as the
@@ -638,7 +695,7 @@ def show_steps(pipeline, **tables) -> _Steps:
     sales                              region:text  revenue:number
     ├ keep where ([region] is "West")  region  revenue
     └ take 1                           region  revenue
-        at most 1 rows
+        at most 1 row
     """
     try:
         args, sentence = _asking(pipeline, tables, _asked_from(), "show_steps")
@@ -1449,7 +1506,10 @@ def _kinds(frame) -> list[str]:
         return [_god_type_named(kind) for _, kind in frame.dtypes]
     kinds = []
     for column in frame.columns:
-        kinds.append(_god_type(frame[column]))
+        kind = _god_type(frame[column])
+        if _is_empty(frame[column]):
+            kind = {"number": "empty-number"}.get(kind, "empty-text")
+        kinds.append(kind)
     return kinds
 
 

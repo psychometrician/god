@@ -438,3 +438,53 @@ sales >> add(over = col.revenue - 100) >> add(each = col.cost / col.over, left =
 sales >> sort(col.ordered_on) >> add(over = col.revenue - 100) >> add(growth = (col.over - previous(col.over)) / previous(col.over), by = col.region) >> pick(col.region, col.ordered_on, col.over, col.growth)
 ---
 sales >> add(paid = when(col.region == "West", 0, otherwise = col.cost)) >> summarize(ratio = total(col.revenue) / total(col.paid), by = col.region)
+---
+sales >> summarize(where(kind == "number", total(when(value.is_missing(), 1, otherwise = 0))), by = col.region)
+---
+(lambda limit, wanted: sales >> keep((col.revenue >= limit) & col.region.is_in(wanted)))(150, ["West", "North"])
+---
+sales >> pick(col.ordered_on, all_but(col.ordered_on, col.cost), where(name.starts("c")))
+---
+sales >> summarize(where(kind == "number", average(value), name = "{name}_average"), where(kind == "number", largest(value), name = "{name}_largest"), rows = row_count(), by = col.region)
+---
+sales >> summarize(where(kind == "text", unique_count(value)), by = col.region)
+---
+sales >> rename(where(kind == "number", join_text("old_", name))) >> rename(upper(name))
+---
+sales >> add(both = total(where(kind == "number")), middle = average(where(name.is_in(["revenue", "cost"]))), top = largest(where(kind == "number", value / 2)), low = smallest(where(kind == "number")))
+---
+sales >> summarize(typical = average(total(where(kind == "number"))), by = col.region)
+---
+sales >> add(where(kind == "number", value / total(where(kind == "number")), name = "{name}_share")) >> pick(where(~name.is_in(["revenue", "cost"])))
+---
+sales >> keep(total(where(kind == "number", when(value.is_missing(), 1, otherwise = 0))) == 0)
+---
+sales >> add(later = days_after(to_date(col.ordered_on), 3)) >> add(last_day = largest(where(kind == "date"))) >> pick(col.region, col.last_day)
+---
+sales >> summarize(middle = median(col.revenue), high = percentile(col.revenue, 90), low = percentile(col.cost, 12.5), by = col.region)
+---
+sales >> keep(~col.revenue.is_missing()) >> add(bar = percentile(col.revenue, 75), by = col.region) >> sort(col.ordered_on, col.revenue) >> add(near = rolling(percentile(col.revenue, 50), 2))
+---
+sales >> add(at = to_datetime(join_text(to_text(col.ordered_on), " 14:30:15"))) >> add(h = hour(col.at)) >> keep(col.at > to_datetime("2026-01-03 14:00"))
+---
+sales >> add(us = join_text(to_text(month(to_date(col.ordered_on))), "/", to_text(day(to_date(col.ordered_on))), "/2026")) >> add(day = to_date(col.us, "month first"), at = to_datetime(join_text(col.us, " 2:30 PM"), "month first")) >> pick(col.us, col.day, col.at)
+---
+sales >> sort(col.cost, col.ordered_on) >> add(n = row_number()) >> take(2, by = col.region) >> add(m = row_number()) >> pick(col.region, col.product, col.n, col.m)
+---
+sales >> sort(col.cost, col.ordered_on) >> add(n = row_number()) >> take_last(2, by = col.region) >> take(3, ties = True) >> add(m = row_number())
+---
+sales >> sort(descending(col.revenue)) >> add(revenue = rank(descending(col.revenue))) >> take(3) >> pick(col.product, col.revenue)
+---
+sales >> sort(col.revenue) >> keep(matching(products, by = col.product)) >> take(2)
+---
+sales >> summarize(t = total(col.revenue), by = [col.region, col.product]) >> add(share = col.t / total(col.t), by = col.region) >> take(2)
+---
+sales >> sort(col.cost, col.ordered_on) >> summarize(products = join_rows(col.product, ", "), regions = join_rows(col.region, ", "), top = first(col.product))
+---
+sales >> sort(col.cost, col.ordered_on) >> add(n = row_number()) >> keep(matching(products, by = col.product))
+---
+sales >> sort(col.region, descending(col.product)) >> take(1, ties = True)
+---
+sales >> sort(col.product, descending(col.region)) >> take(1, by = col.product, ties = True)
+---
+sales >> sort(col.region, col.product) >> take_last(1, ties = True)

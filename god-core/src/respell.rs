@@ -117,6 +117,13 @@ fn example(text: &str, language: Language) -> Option<String> {
     if text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
+    // `name "{name}_average"`, the shape of the names a rule gives, is an
+    // argument in either language (2026-12-22).
+    if let Some(shape) = text.strip_prefix("name \"").and_then(|t| t.strip_suffix('"')) {
+        if shape.contains("{name}") {
+            return Some(format!("name = \"{shape}\""));
+        }
+    }
     // **A gap the reader fills, `...`, is carried through** (2026-12-08):
     // `then fill_missing [question] as ...` stayed in the text form beside
     // an example respelled in the same sentence. Each gap is read as a piece

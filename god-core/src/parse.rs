@@ -1002,6 +1002,13 @@ impl<'a> Parser<'a> {
                     this: names.into_iter().next().unwrap(),
                     other: others.into_iter().next().unwrap(),
                 });
+            } else if matches!(self.peek(), Some(Tok::Less | Tok::LessOrEqual | Tok::Greater | Tok::GreaterOrEqual)) {
+                // **A key compared any other way was told a `then` is missing**
+                // (2026-12-22), which is about the step and not about the key.
+                return Err(Diagnostic::illegal(
+                    "the rows of two tables correspond where their keys are equal, so a key is paired with `is` and with nothing else: `by [customer_id] is [id]`",
+                    span.to(self.peek_span()),
+                ));
             } else {
                 keys.extend(names.into_iter().map(JoinKey::same));
             }
@@ -1276,6 +1283,46 @@ impl<'a> Parser<'a> {
             self.at += 1;
         }
         Ok((name, value, end))
+    }
+
+    /// `name "{name}_average"`, after what a `where` makes of each column.
+    ///
+    /// The same word `lengthen` and `widen` say a name's shape after. `{name}`
+    /// has to be in it, because without it every column's answer would be
+    /// called the same.
+    fn template(&mut self) -> Result<Template, Diagnostic> {
+        let marker = self.peek_span();
+        self.at += 1;
+        let at = self.peek_span();
+        let Some(Tok::Text(text)) = self.peek().cloned() else {
+            return Err(Diagnostic::illegal(
+                "`name` says what to call each answer, in quotes, with `{name}` standing for the column's own name: `name \"{name}_average\"`",
+                marker,
+            ));
+        };
+        self.at += 1;
+        let mut rest = text.as_str();
+        let mut found = false;
+        while let Some(open) = rest.find('{') {
+            let Some(close) = rest[open..].find('}') else { break };
+            let inside = &rest[open + 1..open + close];
+            if inside != "name" {
+                let mended = text.replacen(&format!("{{{inside}}}"), "{name}", 1);
+                return Err(Diagnostic::illegal(
+                    format!("`{{name}}` stands for the column's own name here, and `{{{inside}}}` stands for nothing: `name \"{mended}\"`"),
+                    at,
+                ));
+            }
+            found = true;
+            rest = &rest[open + close + 1..];
+        }
+        if !found {
+            return Err(Diagnostic::illegal(
+                format!("every column's answer would be called `{text}`. Say where the column's own name goes: `name \"{{name}}_{text}\"`"),
+                at,
+            ));
+        }
+        Ok(Template { text, span: at })
     }
 
     /// Either `[question]` or `"{question}_{year}"`.
@@ -1610,52 +1657,113 @@ impl<'a> Parser<'a> {
                 // `pick where …` chooses by the shape of a name instead of by
                 // listing them. `where` is already the word that introduces a
                 // condition, so this adds no construct.
-                if self.eat_word("where") {
-                    let condition = self.expression()?;
-                    let span = start.to(condition.span());
-                    return Ok(Step::Pick {
+                //
+                // **Several ways of choosing stand one after another**
+                // (2026-12-22): `pick [date], all_but [date]` puts `date`
+                // first and the rest behind it.
+                let mut parts: Vec<Choice> = Vec::new();
+                let mut end;
+                loop {
+                    let at = self.peek_span();
+                    if self.eat_word("where") {
+                        let condition = self.expression()?;
+                        end = condition.span();
+                        parts.push(Choice::Where(condition));
+                    } else {
+                        let all_but = self.eat_word("all_but");
+                        let names = self.expect_columns(
+                            "`pick` needs the columns to choose, in brackets: `pick [a, b]`. A `where` after it chooses them by the shape of their names instead",
+                        )?;
+                        end = names.last().map(|n| n.span).unwrap_or(at);
+                        // **`all_but [cost], [region]` has two readings**, both
+                        // dropped or `region` last, so it is told how each is
+                        // written. A column `all_but` names may stand after it.
+                        if let (false, Some(Choice::AllBut(left))) = (all_but, parts.last()) {
+                            if let Some(more) = names.iter().find(|n| !left.iter().any(|l| l.text == n.text)) {
+                                let list = |names: &mut dyn Iterator<Item = &Name>| names.map(|n| piece(&n.text)).collect::<Vec<_>>().join(", ");
+                                let both = list(&mut left.iter().chain(names.iter().filter(|n| !left.iter().any(|l| l.text == n.text))));
+                                return Err(Diagnostic::illegal(
+                                    format!(
+                                        "`[{}]` after `all_but` could mean one more column to leave out, or one to put last. To leave them all out: `pick all_but [{both}]`. To put it last: `pick all_but [{both}], [{}]`",
+                                        piece(&more.text),
+                                        list(&mut names.iter()),
+                                    ),
+                                    at,
+                                ));
+                            }
+                        }
+                        parts.push(if all_but { Choice::AllBut(names) } else { Choice::Named(names) });
+                    }
+                    if !matches!(self.peek(), Some(Tok::Comma)) {
+                        break;
+                    }
+                    let next = self.tokens.get(self.at + 1).map(|t| &t.tok);
+                    let chooses = matches!(next, Some(Tok::Word(w)) if w == "where" || w == "all_but");
+                    let bracket = matches!(next, Some(Tok::Columns(_)));
+                    if let (false, Some(Choice::Named(names))) = (chooses, parts.last()) {
+                        // Every bracket the reader wrote, and a bare name
+                        // among them, goes into the one list.
+                        let mut listed: Vec<String> = names.iter().map(|n| piece(&n.text)).collect();
+                        let mut i = self.at;
+                        while matches!(self.tokens.get(i).map(|t| &t.tok), Some(Tok::Comma)) {
+                            match self.tokens.get(i + 1).map(|t| &t.tok) {
+                                Some(Tok::Columns(more)) => listed.extend(more.iter().map(|n| piece(&n.text))),
+                                Some(Tok::Word(w)) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => {
+                                    listed.push(piece(w))
+                                }
+                                _ => break,
+                            }
+                            i += 2;
+                        }
+                        return Err(Diagnostic::illegal(
+                            format!("`pick` takes one list of columns in one bracket. Write `pick [{}]`", listed.join(", ")),
+                            self.peek_span(),
+                        ));
+                    }
+                    if !chooses && !bracket {
+                        break;
+                    }
+                    self.at += 1;
+                }
+                let span = start.to(end);
+                if parts.len() > 1 {
+                    return Ok(Step::Pick { names: Vec::new(), all_but: false, condition: None, parts, span });
+                }
+                Ok(match parts.remove(0) {
+                    Choice::Where(condition) => Step::Pick {
                         names: Vec::new(),
                         all_but: false,
                         condition: Some(condition),
+                        parts,
                         span,
-                    });
-                }
-
-                let all_but = self.eat_word("all_but");
-                let names = self.expect_columns(
-                    "`pick` needs the columns to choose, in brackets: `pick [a, b]`. A `where` after it chooses them by the shape of their names instead",
-                )?;
-                // Every bracket the reader wrote, and a bare name among them,
-                // goes into the one list.
-                if matches!(self.peek(), Some(Tok::Comma)) {
-                    let mut listed: Vec<String> = names.iter().map(|n| piece(&n.text)).collect();
-                    let mut i = self.at;
-                    while matches!(self.tokens.get(i).map(|t| &t.tok), Some(Tok::Comma)) {
-                        match self.tokens.get(i + 1).map(|t| &t.tok) {
-                            Some(Tok::Columns(more)) => listed.extend(more.iter().map(|n| piece(&n.text))),
-                            Some(Tok::Word(w)) if !vocabulary::GRAMMAR_WORDS.contains(&w.as_str()) => {
-                                listed.push(piece(w))
-                            }
-                            _ => break,
-                        }
-                        i += 2;
-                    }
-                    let all_but = if all_but { "all_but " } else { "" };
-                    return Err(Diagnostic::illegal(
-                        format!(
-                            "`pick` takes one list of columns in one bracket. Write `pick {all_but}[{}]`",
-                            listed.join(", ")
-                        ),
-                        self.peek_span(),
-                    ));
-                }
-                let span = start.to(names.last().map(|n| n.span).unwrap_or(start));
-                Ok(Step::Pick { names, all_but, condition: None, span })
+                    },
+                    Choice::Named(names) => Step::Pick { names, all_but: false, condition: None, parts, span },
+                    Choice::AllBut(names) => Step::Pick { names, all_but: true, condition: None, parts, span },
+                })
             }
 
             "rename" | "fill_missing" => {
                 // The same `[name] as <value>` shape `add` uses, which is the
                 // whole reason these two verbs need no syntax of their own.
+                //
+                // **`rename where name starts "q" as ...` is one rule for many
+                // columns** (2026-12-22), and `rename as ...` is one for all.
+                if word == "rename" && (self.at_word("where") || self.at_word("as")) {
+                    let selector = if self.eat_word("where") { Some(self.expression()?) } else { None };
+                    self.expect_word(
+                        "as",
+                        "`rename where ...` has to say what each column is called now: write `as` and then the new name, with `name` standing for the old one, as in `rename where name starts \"q\" as join_text(\"old_\", name)`",
+                    )?;
+                    let value = self.expression()?;
+                    let span = start.to(value.span());
+                    if matches!(self.peek(), Some(Tok::Comma)) {
+                        return Err(Diagnostic::illegal(
+                            "a `rename` takes one rule and nothing beside it. Rename the rest in a step of its own: `then rename [new] as [old]`",
+                            self.peek_span(),
+                        ));
+                    }
+                    return Ok(Step::Rename { values: Vec::new(), rule: Some(Renaming { selector, value }), span });
+                }
                 let mut values = Vec::new();
                 loop {
                     let name = self.one_column(&word, &format!(
@@ -1675,7 +1783,7 @@ impl<'a> Parser<'a> {
                 let end = values.last().map(|v| v.value.span()).unwrap_or(start);
                 let span = start.to(end);
                 if word == "rename" {
-                    Ok(Step::Rename { values, span })
+                    Ok(Step::Rename { values, rule: None, span })
                 } else {
                     Ok(Step::FillMissing { values, span })
                 }
@@ -1815,34 +1923,31 @@ impl<'a> Parser<'a> {
 
             "add" | "summarize" => {
                 // `add where name starts "q" as value * 2`: one value for every
-                // column whose name matches, instead of a list written out.
-                if self.eat_word("where") {
-                    let selector = self.expression()?;
-                    self.expect_word(
-                        "as",
-                        &format!("`{word} where ...` has to say what to make of each column: write `as` and then the value, with `value` standing for the column"),
-                    )?;
-                    let value = self.expression()?;
-                    let by = if self.eat_word("by") {
-                        self.columns_after(
-                            "`by` needs the columns that say which rows go together, in brackets",
-                            "`by` needs the columns that say which rows go together, in brackets: `by [product]`",
-                        )?
-                    } else {
-                        Vec::new()
-                    };
-                    let end = by.last().map(|n| n.span).unwrap_or_else(|| value.span());
-                    let span = start.to(end);
-                    let across = Some(Across { selector, value });
-                    return Ok(if word == "add" {
-                        Step::Add { values: Vec::new(), by, across, span }
-                    } else {
-                        Step::Summarize { values: Vec::new(), by, across, span }
-                    });
-                }
-
+                // column whose name matches, instead of a list written out. A
+                // step may hold several, beside the values it names.
+                let mut across: Vec<Across> = Vec::new();
+                let mut reached;
                 let mut values = Vec::new();
                 loop {
+                    if self.eat_word("where") {
+                        let selector = self.expression()?;
+                        self.expect_word(
+                            "as",
+                            &format!("`{word} where ...` has to say what to make of each column: write `as` and then the value, with `value` standing for the column"),
+                        )?;
+                        let value = self.expression()?;
+                        reached = value.span();
+                        let name = if self.at_word("name") { Some(self.template()?) } else { None };
+                        if let Some(name) = &name {
+                            reached = name.span;
+                        }
+                        across.push(Across { at: values.len(), selector, value, name });
+                        if !matches!(self.peek(), Some(Tok::Comma)) {
+                            break;
+                        }
+                        self.at += 1;
+                        continue;
+                    }
                     let bracket = self.peek_span();
                     let name = self.one_column(&word, &format!(
                         "`{word}` names the column it is making, in brackets: `{word} [name] as ...`"
@@ -1877,6 +1982,7 @@ impl<'a> Parser<'a> {
                         // span, which no written value can share with its name,
                         // and the checker says it with the column's kind.
                         let held = Name { text: name.text.clone(), span: bracket };
+                        reached = bracket;
                         values.push(Named { name: held.clone(), value: Expr::Column(held) });
                     } else {
                         self.expect_word(
@@ -1884,6 +1990,7 @@ impl<'a> Parser<'a> {
                             &format!("`{word} [{}]` has to say what it is: write `as` and then the value", name.text),
                         )?;
                         let value = self.expression()?;
+                        reached = value.span();
                         values.push(Named { name, value });
                     }
                     if !matches!(self.peek(), Some(Tok::Comma)) {
@@ -1904,12 +2011,12 @@ impl<'a> Parser<'a> {
                 let end = by
                     .last()
                     .map(|n| n.span)
-                    .unwrap_or_else(|| values.last().map(|v| v.value.span()).unwrap_or(start));
+                    .unwrap_or(reached);
                 let span = start.to(end);
                 if word == "add" {
-                    Ok(Step::Add { values, by, across: None, span })
+                    Ok(Step::Add { values, by, across, span })
                 } else {
-                    Ok(Step::Summarize { values, by, across: None, span })
+                    Ok(Step::Summarize { values, by, across, span })
                 }
             }
 
@@ -3023,6 +3130,12 @@ impl<'a> Parser<'a> {
         let open = self.at;
         self.at += 1;
 
+        // `total(where name starts "q")`: the columns are chosen by a question,
+        // as `pick` chooses them, and are read across each row (2026-12-22).
+        if self.at_word("where") {
+            return self.across_row(word, span, open);
+        }
+
         // **A call that takes nothing, with the step ending after its `(`, is
         // told to close it**, as a call with its arguments written is:
         // `row_count(` was told a value belongs there, and the reader who
@@ -3059,6 +3172,28 @@ impl<'a> Parser<'a> {
         self.at += 1;
 
         Ok(Expr::Call { name: word, args, span: span.to(close) })
+    }
+
+    /// `where name starts "q"`, and `as value * 2` after it where there is one,
+    /// with `self.at` on the `where` inside a function's parentheses.
+    fn across_row(&mut self, agg: String, span: Span, open: usize) -> Result<Expr, Diagnostic> {
+        self.at += 1;
+        let selector = Box::new(self.expression()?);
+        let value = if self.at_word("as") {
+            self.at += 1;
+            Some(Box::new(self.expression()?))
+        } else {
+            None
+        };
+        let close = self.peek_span();
+        if !matches!(self.peek(), Some(Tok::CloseParen)) {
+            if self.closes_later(open) {
+                return Err(self.stands_before_close(&agg));
+            }
+            return Err(Diagnostic::illegal(format!("`{agg}(` is never closed. Add a `)` after its `where`"), span));
+        }
+        self.at += 1;
+        Ok(Expr::AcrossRow { agg, selector, value, parts: Vec::new(), span: span.to(close) })
     }
 
     /// `rank([delay])`, `rank([delay] descending)` and `row_number()`, with

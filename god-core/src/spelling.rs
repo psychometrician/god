@@ -253,27 +253,46 @@ fn verb<H: Host>(step: &Step) -> Spelled {
     Ok(match step {
         Step::Keep { condition, .. } => call("keep", vec![H::question(condition, Place::Row)?]),
 
+        Step::Pick { parts, .. } if !parts.is_empty() => {
+            let parts = parts
+                .iter()
+                .map(|part| match part {
+                    Choice::Named(names) => chosen::<H>(names, false, None),
+                    Choice::AllBut(names) => chosen::<H>(names, true, None),
+                    Choice::Where(question) => chosen::<H>(&[], false, Some(question)),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            call("pick", parts)
+        }
         Step::Pick { names, all_but, condition, .. } => {
             call("pick", vec![chosen::<H>(names, *all_but, condition.as_ref())?])
         }
 
         Step::Add { values, by, across, .. } | Step::Summarize { values, by, across, .. } => {
             let word = step.verb();
-            let mut parts = match across {
-                // Both bindings take one `where(...)` and nothing beside it.
-                Some(_) if !values.is_empty() => {
-                    return refuse(
-                        H::LANGUAGE,
-                        format!("`{word}` takes named columns or one `where(...)`, and not both"),
-                    )
+            // Python takes its rules before its named values, because a call's
+            // unnamed arguments come first, so a rule after a named value has
+            // no spelling there that keeps the order.
+            if H::LANGUAGE == Language::Python && across.iter().any(|r| r.at > 0) {
+                return refuse(H::LANGUAGE, "Python takes a `where(...)` before the values that are named, so a rule after one cannot be written in that order");
+            }
+            let mut parts = Vec::new();
+            // The named values between one rule and the next are one list, so
+            // a name written twice in it is seen.
+            let mut from = 0;
+            for at in 0..=values.len() {
+                if at > from && (at == values.len() || across.iter().any(|r| r.at == at)) {
+                    parts.push(H::named(word, named::<H>(&values[from..at])?)?);
+                    from = at;
                 }
-                Some(rule) => vec![format!(
-                    "where({}, {})",
-                    H::selector(&rule.selector)?,
-                    H::question(&rule.value, Place::Each)?
-                )],
-                None => vec![H::named(word, named::<H>(values)?)?],
-            };
+                for rule in across.iter().filter(|r| r.at == at) {
+                    let name = match &rule.name {
+                        Some(template) => format!(", name = {}", H::text(&template.text)?),
+                        None => String::new(),
+                    };
+                    parts.push(format!("where({}, {}{name})", H::selector(&rule.selector)?, H::question(&rule.value, Place::Each)?));
+                }
+            }
             grouped(&mut parts, by)?;
             call(word, parts)
         }
@@ -315,6 +334,14 @@ fn verb<H: Host>(step: &Step) -> Spelled {
 
         Step::DropDuplicates { .. } => "drop_duplicates()".to_string(),
 
+        Step::Rename { rule: Some(rule), .. } => {
+            let new = H::argument(&rule.value, Place::Each)?;
+            let part = match &rule.selector {
+                Some(question) => format!("where({}, {new})", H::selector(question)?),
+                None => new,
+            };
+            call("rename", vec![part])
+        }
         Step::Rename { values, .. } => {
             let mut pairs = Vec::new();
             for v in values {
@@ -432,6 +459,16 @@ fn keys<H: Host>(keys: &[JoinKey]) -> Spelled {
     }
     Ok(H::several(parts))
 }
+
+/// The `where(...)` a word reading across a row is handed.
+fn across<H: Host>(selector: &Expr, value: Option<&Expr>) -> Result<String, Unspellable> {
+    let read = match value {
+        Some(value) => format!(", {}", H::question(value, Place::Each)?),
+        None => String::new(),
+    };
+    Ok(format!("where({}{read})", H::selector(selector)?))
+}
+
 
 fn matching<H: Host>(other: &Name, by: &[JoinKey]) -> Spelled {
     let table = H::table(&other.text)?;
@@ -573,6 +610,7 @@ impl R {
                     "R reads `value` as the column being worked on only inside `where(...)`, `where_any` and `where_every`, and as a column called `value` anywhere else",
                 )
             }
+            Expr::ColumnName { .. } if place == Place::Each => ("name".to_string(), R_WHOLE),
             Expr::ColumnName { .. } | Expr::ColumnKind { .. } => {
                 return refuse(
                     Language::R,
@@ -685,6 +723,7 @@ impl R {
                 parts.push(format!("otherwise = {}", Self::argument(otherwise, place)?));
                 (format!("look_up({})", parts.join(", ")), R_WHOLE)
             }
+            Expr::AcrossRow { agg, selector, value, .. } => (format!("{agg}({})", across::<R>(selector, value.as_deref())?), R_WHOLE),
             Expr::Rolling { agg, args, count, .. } => (
                 format!("rolling({}, {})", Self::call(agg, args, place)?, Self::argument(count, place)?),
                 R_WHOLE,
@@ -760,10 +799,15 @@ impl R {
                 let (value, holds) = Self::expr(right, Place::Row)?;
                 (format!("{subject} {} {}", compared(*op), parenthesized(value, holds <= R_COMPARED)), R_COMPARED)
             }
+            Expr::In { left, set, negated, .. } => {
+                let values = set.iter().map(|v| Self::argument(v, Place::Row)).collect::<Result<Vec<_>, _>>()?;
+                let asked = format!("{} %in% c({})", Self::subject(left)?, values.join(", "));
+                if *negated { (format!("!({asked})"), R_NOT) } else { (asked, R_MEMBER) }
+            }
             _ => {
                 return refuse(
                     Language::R,
-                    "R's `where(...)` asks about a column's name or kind with `startsWith`, `endsWith`, `grepl(..., fixed = TRUE)`, `==` and `!=`, joined by `&`, `|` and `!`, and reads nothing else there",
+                    "R's `where(...)` asks about a column's name or kind with `startsWith`, `endsWith`, `grepl(..., fixed = TRUE)`, `%in%`, `==` and `!=`, joined by `&`, `|` and `!`, and reads nothing else there",
                 )
             }
         })
@@ -1082,6 +1126,7 @@ impl Python {
                 parts.push(format!("otherwise = {}", Self::argument(otherwise, Place::Row)?));
                 (format!("look_up({})", parts.join(", ")), PY_WHOLE)
             }
+            Expr::AcrossRow { agg, selector, value, .. } => (format!("{agg}({})", across::<Python>(selector, value.as_deref())?), PY_WHOLE),
             Expr::Rolling { agg, args, count, .. } => (
                 format!("rolling({}, {})", Self::call(agg, args)?, Self::argument(count, Place::Row)?),
                 PY_WHOLE,

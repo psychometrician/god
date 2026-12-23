@@ -52,6 +52,8 @@ one that does not stop when interrupted stops the check, naming the sentence.
 a missing sort key ties with every other missing one.
 
     python3 parity/steady.py
+    python3 parity/steady.py --part 1/3     # every third sentence, so the
+                                            # three can run side by side
 """
 
 import os
@@ -219,6 +221,21 @@ def grown(frame, rows: int):
     return pd.concat([frame] * copies, ignore_index=True)
 
 
+def part_asked() -> tuple[int, int]:
+    """Which part of the corpus to run, from `--part 1/3`: all of it unless
+    asked."""
+    if "--part" not in sys.argv:
+        return 1, 1
+    asked = sys.argv[sys.argv.index("--part") + 1 :][:1]
+    try:
+        this, of = (int(piece) for piece in asked[0].split("/"))
+    except (IndexError, ValueError):
+        raise SystemExit("--part takes which part and how many, as `--part 1/3` does") from None
+    if not 1 <= this <= of:
+        raise SystemExit(f"--part {asked[0]} asks for a part that is not there")
+    return this, of
+
+
 def run_fixture(fixture: Path, holed: bool) -> dict[str, int]:
     """The corpus on one fixture, counted by what each sentence did."""
     import pandas as pd
@@ -237,7 +254,10 @@ def run_fixture(fixture: Path, holed: bool) -> dict[str, int]:
         print(f"\nthe same sentences on {fixture.parent.name}/{fixture.name}\n")
 
     counts = dict(steady=0, moved=0, tied=0, square=0, refused=0)
+    this, of = part_asked()
     for n, sentence in enumerate(sentences(CORPUS), 1):
+        if n % of != this % of:
+            continue
         short = " ".join(sentence.split())[:64]
         ok, query = compile_to(sentence, columns)
         if not ok:

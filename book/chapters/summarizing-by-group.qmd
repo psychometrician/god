@@ -138,9 +138,9 @@ forget. god's claim is that you will remember `summarize ... by ...` after you
 forget the others. Read aloud, it says what the operation does, in the words
 you would use to describe it.
 
-## The eleven ways to collapse a group
+## The twelve ways to collapse a group
 
-`total` and `average` are the two you will use most. There are eleven
+`total` and `average` are the two you will use most. There are twelve
 aggregations altogether, and the list is closed on purpose: a short list you
 can remember is easier to use than a long one you have to search.
 
@@ -148,12 +148,12 @@ can remember is easier to use than a long one you have to search.
 `standard_deviation` says how spread out they are. It is the sample
 deviation, which is what R, pandas, polars and both SQL engines all mean by
 their own bare word. The answer does not change with the engine. `smallest`
-and `largest` take the ends. `first` and `last` take a value by position,
-which is why they want the rows in a known order. `row_count` counts the
-rows and takes no column at all. `unique_count` counts how many different
-values a column holds. `join_rows` joins a group's text values into one
-cell, with a separator you choose; [tidying text](tidying-text.qmd) teaches
-it.
+and `largest` take the ends, and `percentile` takes any point between them.
+`first` and `last` take a value by position, which is why they want the rows
+in a known order. `row_count` counts the rows and takes no column at all.
+`unique_count` counts how many different values a column holds. `join_rows`
+joins a group's text values into one cell, with a separator you choose;
+[tidying text](tidying-text.qmd) teaches it.
 
 ::: {.panel-tabset}
 
@@ -196,6 +196,56 @@ sales >> summarize(
 ```
 
 :::
+
+`percentile` takes a second value, a number from 0 to 100: the percentage of
+the values that lie below the answer. So `percentile([revenue], 90)` is the
+revenue that about nine orders in ten stay under, and `percentile([revenue],
+50)` is the median. The quartiles are 25 and 75:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [lower_quarter] as percentile([revenue], 25),
+         [upper_quarter] as percentile([revenue], 75),
+         [top_tenth] as percentile([revenue], 90) by [region]
+')
+```
+
+### R
+
+```{r}
+sales |> summarize(
+  lower_quarter = percentile(revenue, 25),
+  upper_quarter = percentile(revenue, 75),
+  top_tenth     = percentile(revenue, 90),
+  by = region
+)
+```
+
+### Python
+
+```{python}
+sales >> summarize(
+  lower_quarter = percentile(col.revenue, 25),
+  upper_quarter = percentile(col.revenue, 75),
+  top_tenth     = percentile(col.revenue, 90),
+  by = col.region
+)
+```
+
+:::
+
+*`sales then summarize [lower_quarter] as percentile([revenue], 25), [upper_quarter] as percentile([revenue], 75), [top_tenth] as percentile([revenue], 90) by [region]`*
+
+Where the point falls between two values, the answer is between them too, in
+proportion. R's `quantile`, pandas and polars' `"linear"` rule all count this
+way. They take a share between 0 and 1 where `percentile` takes a percentage,
+so their `0.9` is `90` here, and `quantile` is refused with that number
+already changed.
 
 `first` and `last` answer by position, so a sort in front of them decides
 which row they mean. By group they need one: without a sort, each group has no
@@ -367,7 +417,7 @@ the drawing in full.
 - `by` is the same word, with the same meaning, that grouped `take` in the
   last chapter and will group windows in the chapter [Each row a place](each-row-a-place.qmd): these rows belong together.
 - `as` names each answer, name first, exactly as it does in `add`.
-- The eleven aggregations reappear inside `add ... by`. There they copy a group's answer onto each of its rows instead of collapsing them, and [The words that repeat](words-that-repeat.qmd) uses this to give each row its share of the group.
+- The twelve aggregations reappear inside `add ... by`. There they copy a group's answer onto each of its rows instead of collapsing them, and [The words that repeat](words-that-repeat.qmd) uses this to give each row its share of the group.
 
 ## What it refuses
 

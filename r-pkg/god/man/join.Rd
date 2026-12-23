@@ -4,7 +4,7 @@
 \alias{join}
 \title{Add another table's columns}
 \usage{
-join(.data, other, by, unmatched = "this")
+join(.data, other, by, unmatched = "this", ...)
 }
 \arguments{
 \item{.data}{A table, or a pipeline.}
@@ -22,6 +22,9 @@ name. Several keys go in a `c()`, and the two forms mix:
 and is the default, `"none"` keeps neither, `"both"` keeps both. There is
 no `"other"`, because that is this join with the tables the other way
 round.}
+
+\item{...}{Nothing. An argument of another package's, or a second one of
+these, is refused here in god's words.}
 }
 \value{
 A pipeline.

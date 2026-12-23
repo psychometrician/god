@@ -102,6 +102,42 @@ survey >> pick(where(name.contains("q")))
 
 :::
 
+When you know the names themselves, `in` asks whether the name is on a list.
+Names and a `where` can stand in one `pick`, so the column that says who each
+row is about can come first:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then pick [name], where (name in {"q1_score", "q8_score"})
+')
+```
+
+### R
+
+```{r}
+survey |> pick(name, where(name %in% c("q1_score", "q8_score")))
+```
+
+### Python
+
+```{python}
+survey >> pick(col.name, where(name.is_in(["q1_score", "q8_score"])))
+```
+
+:::
+
+*`survey then pick [name], where (name in {"q1_score", "q8_score"})`*
+
+The list can also be a value from your own session. With
+`wanted <- c("q1_score", "q8_score")` in R, `where(name %in% wanted)` chooses
+the same columns, and Python writes `where(name.is_in(wanted))`. A name on the
+list that the table does not have is refused, the way a misspelled column is.
+
 If no column's name matches, the `pick` is refused before anything runs:
 
 ::: {.panel-tabset}

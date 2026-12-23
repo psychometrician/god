@@ -431,3 +431,53 @@ sales |> add(over = revenue - 100) |> add(each = cost / over, left = remainder(c
 sales |> sort(ordered_on) |> add(over = revenue - 100) |> add(growth = (over - previous(over)) / previous(over), by = region) |> pick(region, ordered_on, over, growth)
 ---
 sales |> add(paid = when(region == "West", 0, otherwise = cost)) |> summarize(ratio = total(revenue) / total(paid), by = region)
+---
+sales |> summarize(where(kind == "number", total(when(is.na(value), 1, otherwise = 0))), by = region)
+---
+{limit <- 150; wanted <- c("West", "North"); sales |> keep(revenue >= limit & region %in% wanted)}
+---
+sales |> pick(ordered_on, all_but(ordered_on, cost), where(startsWith(name, "c")))
+---
+sales |> summarize(where(kind == "number", average(value), name = "{name}_average"), where(kind == "number", largest(value), name = "{name}_largest"), rows = row_count(), by = region)
+---
+sales |> summarize(where(kind == "text", unique_count(value)), by = region)
+---
+sales |> rename(where(kind == "number", join_text("old_", name))) |> rename(upper(name))
+---
+sales |> add(both = total(where(kind == "number")), middle = average(where(name %in% c("revenue", "cost"))), top = largest(where(kind == "number", value / 2)), low = smallest(where(kind == "number")))
+---
+sales |> summarize(typical = average(total(where(kind == "number"))), by = region)
+---
+sales |> add(where(kind == "number", value / total(where(kind == "number")), name = "{name}_share")) |> pick(where(!(name %in% c("revenue", "cost"))))
+---
+sales |> keep(total(where(kind == "number", when(is.na(value), 1, otherwise = 0))) == 0)
+---
+sales |> add(later = days_after(to_date(ordered_on), 3)) |> add(last_day = largest(where(kind == "date"))) |> pick(region, last_day)
+---
+sales |> summarize(middle = median(revenue), high = percentile(revenue, 90), low = percentile(cost, 12.5), by = region)
+---
+sales |> keep(!is.na(revenue)) |> add(bar = percentile(revenue, 75), by = region) |> sort(ordered_on, revenue) |> add(near = rolling(percentile(revenue, 50), 2))
+---
+sales |> add(at = to_datetime(join_text(to_text(ordered_on), " 14:30:15"))) |> add(h = hour(at)) |> keep(at > to_datetime("2026-01-03 14:00"))
+---
+sales |> add(us = join_text(to_text(month(to_date(ordered_on))), "/", to_text(day(to_date(ordered_on))), "/2026")) |> add(day = to_date(us, "month first"), at = to_datetime(join_text(us, " 2:30 PM"), "month first")) |> pick(us, day, at)
+---
+sales |> sort(cost, ordered_on) |> add(n = row_number()) |> take(2, by = region) |> add(m = row_number()) |> pick(region, product, n, m)
+---
+sales |> sort(cost, ordered_on) |> add(n = row_number()) |> take_last(2, by = region) |> take(3, ties = TRUE) |> add(m = row_number())
+---
+sales |> sort(descending(revenue)) |> add(revenue = rank(descending(revenue))) |> take(3) |> pick(product, revenue)
+---
+sales |> sort(revenue) |> keep(matching(products, by = product)) |> take(2)
+---
+sales |> summarize(t = total(revenue), by = c(region, product)) |> add(share = t / total(t), by = region) |> take(2)
+---
+sales |> sort(cost, ordered_on) |> summarize(products = join_rows(product, ", "), regions = join_rows(region, ", "), top = first(product))
+---
+sales |> sort(cost, ordered_on) |> add(n = row_number()) |> keep(matching(products, by = product))
+---
+sales |> sort(region, descending(product)) |> take(1, ties = TRUE)
+---
+sales |> sort(product, descending(region)) |> take(1, by = product, ties = TRUE)
+---
+sales |> sort(region, product) |> take_last(1, ties = TRUE)

@@ -35,7 +35,7 @@ __all__ = [
     "add_rows", "add_combinations", "drop_duplicates", "rename",
     "drop_missing", "fill_missing",
     "descending", "all_but", "collect",
-    "total", "average", "median", "smallest", "largest",
+    "total", "average", "median", "percentile", "smallest", "largest",
     "first", "last", "unique_count", "row_count",
     "rank", "row_number", "first_present", "lower", "upper",
     "where", "where_any", "where_every", "name", "value", "kind",
@@ -397,6 +397,10 @@ def pick(*names):
     was `except`, and Python had to spell it `except_` because `except` is a
     keyword here. `all_but` reads as what it means and is legal in both.
 
+    The two go together, and the answer holds them in the order written:
+    ``pick(col.revenue, all_but(col.revenue))`` puts `revenue` first. ``where``
+    asks about a column's name or what it holds: ``pick(where(name.starts("q")))``.
+
     Examples
     --------
     >>> import pandas as pd
@@ -415,28 +419,27 @@ def pick(*names):
     if not names:
         raise GodError("`pick` needs at least one column")
 
-    if len(names) == 1 and isinstance(names[0], _Where):
-        condition = names[0].condition
-        return _Verb("pick", lambda: f"pick where {condition}")
-    if any(isinstance(n, _Where) for n in names):
-        raise GodError(
-            "`where` chooses the columns on its own, so nothing goes beside it: "
-            'pick(where(name.starts("q")))'
-        )
+    # Each part in the order it was written, with names side by side as one list:
+    # `pick(col.date, all_but(col.date))` puts `date` first (2026-12-22).
+    parts, listed = [], []
 
-    inverted = len(names) == 1 and isinstance(names[0], _AllBut)
-    if inverted:
-        chosen = names[0].names
-    else:
-        if any(isinstance(n, _AllBut) for n in names):
-            raise GodError(
-                "write the columns inside `all_but()`, all of them: "
-                "pick(all_but(col.cost, col.region))"
-            )
-        chosen = [name_of(n, "pick") for n in names]
+    def close():
+        if listed:
+            parts.append(f"[{', '.join(listed)}]")
+            listed.clear()
 
-    written = ", ".join(chosen)
-    return _Verb("pick", lambda: f"pick {'all_but ' if inverted else ''}[{written}]")
+    for n in names:
+        if isinstance(n, _Where):
+            close()
+            parts.append(f"where {n.condition}")
+        elif isinstance(n, _AllBut):
+            close()
+            parts.append(f"all_but [{', '.join(n.names)}]")
+        else:
+            listed.append(name_of(n, "pick"))
+    close()
+    written = ", ".join(parts)
+    return _Verb("pick", lambda: f"pick {written}")
 
 
 def add(*across, by=None, **values):
@@ -450,6 +453,11 @@ def add(*across, by=None, **values):
 
         survey >> add(where(name.starts("q"), value * 2))
 
+    With a ``name`` it makes new columns and keeps the old, as in
+    ``where(name.starts("q"), value * 2, name="{name}_doubled")``. Inside
+    ``total``, ``average``, ``smallest`` or ``largest``, ``where`` reads across
+    the columns of a row: ``score=total(where(name.starts("q")))``.
+
     Examples
     --------
     >>> import pandas as pd
@@ -462,13 +470,8 @@ def add(*across, by=None, **values):
     1   East      120      240
     2   West      150      300
     """
-    rule = _one_across(across, "add")
     grouping = _grouping(by)
-    if rule is not None:
-        return _Verb(
-            "add", lambda: f"add where {rule.condition} as {rule.value}{grouping}"
-        )
-    written = _assignments(values, "add")
+    written = _made(across, values, "add")
     return _Verb("add", lambda: f"add {written}{grouping}")
 
 
@@ -481,6 +484,9 @@ def summarize(*across, by=None, **values):
     One aggregation can be applied to every column whose name matches::
 
         survey >> summarize(where(name.ends("_score"), average(value)), by = col.region)
+
+    The columns in `by` are left out of the rule, and a ``name`` keeps two rules
+    apart: ``where(kind == "number", largest(value), name="{name}_largest")``.
 
     Examples
     --------
@@ -505,33 +511,34 @@ def summarize(*across, by=None, **values):
         grouping = _grouping(by)
         written = ", ".join(kept)
         return _Verb("summarize", lambda: f"summarize {written}{grouping}")
-    rule = _one_across(across, "summarize")
     grouping = _grouping(by)
-    if rule is not None:
-        return _Verb(
-            "summarize",
-            lambda: f"summarize where {rule.condition} as {rule.value}{grouping}",
-        )
-    written = _assignments(values, "summarize")
+    written = _made(across, values, "summarize")
     return _Verb("summarize", lambda: f"summarize {written}{grouping}")
 
 
-def _one_across(across, verb: str):
-    """The `where(...)` rule a verb was given, if it was given one."""
-    if not across:
-        return None
-    if len(across) > 1 or not isinstance(across[0], _Where):
-        raise GodError(
-            f"`{verb}` takes named columns, or one `where(...)` naming a pattern "
-            "and what to make of each column that matches"
-        )
-    rule = across[0]
-    if rule.value is None:
-        raise GodError(
-            f"`{verb} where ...` has to say what to make of each column: "
-            'where(name.starts("q"), value * 2)'
-        )
-    return rule
+def _made(across, values: dict, verb: str) -> str:
+    """What a verb makes: each `where(...)`, and then the named values.
+
+    The two stand beside each other in any number (2026-12-22). A call's unnamed
+    arguments come first in Python, so the rules come before the names.
+    """
+    parts = []
+    for rule in across:
+        if not isinstance(rule, _Where):
+            raise GodError(
+                f"`{verb}` takes named columns, and `where(...)` for a pattern "
+                "and what to make of each column that matches"
+            )
+        if rule.value is None:
+            raise GodError(
+                f"`{verb} where ...` has to say what to make of each column: "
+                'where(name.starts("q"), value * 2)'
+            )
+        named = "" if rule.name is None else f' name "{rule.name}"'
+        parts.append(f"where {rule.condition} as {rule.value}{named}")
+    if values or not parts:
+        parts.append(_assignments(values, verb))
+    return ", ".join(parts)
 
 
 def sort(*keys, missing="last"):
@@ -731,6 +738,17 @@ def _join_keys(by):
     if by is None:
         return ""
     given = by if isinstance(by, (list, tuple)) else [by]
+    # **A dictionary or a pair of names** (2026-12-22), which is how another
+    # library says that the two tables name a key differently.
+    pairs = list(by.items()) if isinstance(by, dict) else [
+        one for one in given if isinstance(one, tuple) and len(one) == 2
+    ]
+    if pairs and all(isinstance(name, str) for pair in pairs for name in pair):
+        said = ", ".join(f"{_spelled_name(ours)} == {_spelled_name(theirs)}" for ours, theirs in pairs)
+        raise GodError(
+            "`by` pairs two columns with `==`, this table's name first: "
+            f"by={said if len(pairs) == 1 else f'[{said}]'}"
+        )
 
     written = []
     shared = []
@@ -969,8 +987,12 @@ def drop_duplicates(*columns, **given):
     return _Verb("drop_duplicates", lambda: f"drop_duplicates [{listed}]")
 
 
-def rename(**pairs):
+def rename(*rule, **pairs):
     """Rename a column: ``rename(margin = col.profit)``.
+
+    A rule renames many at once, ``name`` standing for each column's old name:
+    ``rename(lower(name))`` for every column, or
+    ``rename(where(name.starts("q"), join_text("old_", name)))`` for some.
 
     The new name goes first, the way it does everywhere else in the grammar and
     the way assignment reads. Note that pandas writes the pair the other way
@@ -988,14 +1010,59 @@ def rename(**pairs):
     1  East      120
     2  West      150
     """
+    if rule:
+        return _renaming(rule, pairs)
     if not pairs:
         raise GodError(
-            "`rename` takes `new = old` pairs: rename(margin = col.profit)"
+            "`rename` takes `new = old` pairs: rename(margin = col.profit). A rule for "
+            "many columns makes each new name from the old, `name`: rename(lower(name))"
         )
+    # pandas' `rename(columns={"old": "new"})` (2026-12-22), told as it is for
+    # a dictionary on its own, and its `rename(columns=str.lower)`.
+    if isinstance(pairs.get("columns"), dict):
+        from .habits import renamed
+
+        raise GodError(renamed(pairs["columns"]))
+    if len(pairs) == 1 and callable(pairs.get("columns")) and not isinstance(pairs["columns"], Expr):
+        raise GodError(_renaming_function(pairs["columns"]))
     written = ", ".join(
         f"[{piece(new)}] as [{name_of(old, 'rename')}]" for new, old in pairs.items()
     )
     return _Verb("rename", lambda: f"rename {written}")
+
+
+def _renaming_function(function) -> str:
+    """`rename(str.lower)`, a function of a name, told the rule that asks it."""
+    word = {"lower": "lower", "casefold": "lower", "upper": "upper", "strip": "trim", "trim": "trim"}.get(
+        getattr(function, "__name__", ""), "lower")
+    return ("`rename` takes a rule written with `name`, each column's old name, rather than a "
+            f"function: rename({word}(name))")
+
+
+def _renaming(rule, pairs):
+    """`rename(lower(name))`, or the same of the columns a `where` chooses."""
+    one = rule[0]
+    if len(rule) > 1 or pairs:
+        raise GodError(
+            "a `rename` takes one rule and nothing beside it. Rename the rest in a "
+            "step of its own: rename(margin = col.profit)"
+        )
+    if isinstance(one, _Where):
+        if one.value is None or one.name is not None:
+            raise GodError(
+                "`rename(where(...))` has to say what each column is called now, with "
+                '`name` for the old name: where(name.starts("q"), join_text("old_", name))'
+            )
+        return _Verb("rename", lambda: f"rename where {one.condition} as {one.value}")
+    if isinstance(one, dict):
+        from .habits import renamed
+
+        raise GodError(renamed(one))
+    if callable(one) and not isinstance(one, Expr):
+        raise GodError(_renaming_function(one))
+    if not isinstance(one, Expr) or one._column is not None:
+        raise GodError("`rename` takes `new = old` pairs: rename(margin = col.profit)")
+    return _Verb("rename", lambda: f"rename as {one}")
 
 
 def drop_missing(*names):
@@ -1162,15 +1229,19 @@ name = _Name("name")
 
 
 class _Where(_Marker):
-    __slots__ = ("condition", "value")
+    __slots__ = ("condition", "value", "name")
 
-    def __init__(self, condition, value=None):
+    def __init__(self, condition, value=None, name=None):
         self.condition = condition
         self.value = value
+        self.name = name
 
     def __repr__(self) -> str:
         given = [self.condition] + ([] if self.value is None else [self.value])
-        return f"where({', '.join(_in_python(part._text) or '...' for part in given)})"
+        parts = [_in_python(part._text) or "..." for part in given]
+        if self.name is not None:
+            parts.append(f'name="{self.name}"')
+        return f"where({', '.join(parts)})"
 
 
 def where_any(condition, test):
@@ -1236,7 +1307,7 @@ def _quantified(condition, test, word):
     return Expr(f"{word} {condition} as {test}")
 
 
-def where(condition, value=None):
+def where(condition, value=None, name=None):
     """Columns chosen by the shape of their name.
 
     In `pick` it takes the question alone::
@@ -1250,7 +1321,16 @@ def where(condition, value=None):
         survey >> summarize(where(name.ends("_score"), average(value))))
 
     The matched columns keep their names, because `add` already means make or
-    replace. Joins with `&`, `|` and `~` like any other condition.
+    replace. ``name`` gives each answer another, with ``{name}`` for the
+    column's own::
+
+        survey >> summarize(where(name.starts("q"), average(value), name="{name}_average"))
+
+    In `rename`, what to make of each one is its new name, made from ``name``::
+
+        survey >> rename(where(name.starts("q"), join_text("old_", name)))
+
+    Joins with `&`, `|` and `~` like any other condition.
 
     Examples
     --------
@@ -1288,7 +1368,12 @@ def where(condition, value=None):
             "`where` takes what to make of each column second, "
             "with `value` standing for it: where(name.starts(\"q\"), value * 2)"
         )
-    return _Where(condition, value)
+    if name is not None and (not isinstance(name, str) or '"' in name):
+        raise GodError(
+            "`name` says what to call each answer, in quotes, with `{name}` for "
+            'the column\'s own name: name="{name}_average"'
+        )
+    return _Where(condition, value, name)
 
 
 def lower(column):
@@ -1427,8 +1512,14 @@ def to_text(column):
     return Expr(f"to_text({_written(column, 'to_text')})")
 
 
-def to_date(column):
+def to_date(column, order=None):
     """This, as a date: `to_date(col.ordered_on)`.
+
+    A date written in text is read year first, ``2026-01-15``. Where the month
+    or the day comes first, ``order`` says so: ``"month first"`` reads
+    ``01/15/2026``, and ``"day first"`` reads ``15/01/2026``. The year has four
+    digits, and ``/``, ``-`` or ``.`` stands between the parts. A time of day
+    after the date is dropped, and ``to_datetime`` keeps it.
 
     Examples
     --------
@@ -1440,8 +1531,42 @@ def to_date(column):
              day
     0 2026-01-02
     1 2026-01-05
+
+    >>> visits = pd.DataFrame({"seen": ["1/2/2026", "1/15/2026"]})
+    >>> collect(visits >> add(day=to_date(col.seen, "month first")))
+            seen        day
+    0   1/2/2026 2026-01-02
+    1  1/15/2026 2026-01-15
     """
-    return Expr(f"to_date({_written(column, 'to_date')})")
+    return Expr(f"to_date({_written(column, 'to_date')}{_order_said(order)})")
+
+
+def to_datetime(column, order=None):
+    """This, as a date and a time: `to_datetime(col.seen_at)`.
+
+    It reads what ``to_date`` reads and keeps the time of day:
+    ``2026-01-15 14:30``, with seconds or without, or ``2:30 PM``. A text with
+    no time is read as midnight. ``order`` is ``"month first"`` or ``"day
+    first"`` where the text is not year first.
+
+    A ``Z`` or ``UTC`` after the time is read, and any other time zone is
+    refused, since the answer carries none.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> visits = pd.DataFrame({"seen": ["1/2/2026 9:05", "1/15/2026 2:30 PM"]})
+    >>> collect(visits >> add(at=to_datetime(col.seen, "month first")) >> add(h=hour(col.at)))
+                    seen                  at   h
+    0      1/2/2026 9:05 2026-01-02 09:05:00   9
+    1  1/15/2026 2:30 PM 2026-01-15 14:30:00  14
+    """
+    return Expr(f"to_datetime({_written(column, 'to_datetime')}{_order_said(order)})")
+
+
+def _order_said(order) -> str:
+    return "" if order is None else f", {_argument(order)}"
 
 
 # -- text ---------------------------------------------------------------------
@@ -1909,13 +2034,10 @@ def weekday(column):
 def hour(column):
     """The hour of a time, 0 to 23.
 
-    **It needs a column that arrived carrying a time.** The other four date
-    words read parts of the calendar, which every date has; an hour is not part
-    of the calendar, so the column has to have brought one with it.
-
-    A plain date column is refused rather than answered with a column of
-    noughts, and ``to_date`` is no way around it: it makes a *date*, which is
-    the thing that has no time in it.
+    **It needs a column that carries a time.** The other four date words read
+    parts of the calendar, which every date has, and an hour is not one of
+    them. A plain date column is refused rather than answered with a column of
+    noughts.
 
     Examples
     --------
@@ -1928,12 +2050,10 @@ def hour(column):
     0  14
     1   9
 
-    Where the values are text, the conversion belongs above the pipeline, in
-    the language you are calling from:
+    Where the values are text, ``to_datetime`` reads the time out of it:
 
     >>> text = pd.DataFrame({"at": ["2026-01-02 14:30:00"]})
-    >>> text["at"] = pd.to_datetime(text["at"])
-    >>> collect(text >> add(h=hour(col.at)) >> pick(col.h))
+    >>> collect(text >> add(h=hour(to_datetime(col.at))) >> pick(col.h))
         h
     0  14
     """
@@ -2418,6 +2538,17 @@ def all_but(*columns):
 
 
 def _function(name: str, *args) -> Expr:
+    # `total(where(name.starts("q")))` reads across each row (2026-12-22).
+    if len(args) == 1 and isinstance(args[0], _Where):
+        rule = args[0]
+        if rule.name is not None:
+            raise GodError(
+                f"`{name}(where(...))` makes one answer for each row, so there is "
+                "nothing for `name` to call. The answer is named where it is made: "
+                f'add(score={name}(where(name.starts("q"))))'
+            )
+        read = "" if rule.value is None else f" as {rule.value}"
+        return Expr(f"{name}(where {rule.condition}{read})")
     written = ", ".join(_argument(a) for a in args)
     return Expr(f"{name}({written})")
 
@@ -2469,6 +2600,26 @@ def median(column):
     0   120.0
     """
     return _function("median", column)
+
+
+def percentile(column, share):
+    """The value that so many in a hundred fall at or below.
+
+    ``percentile(col.wait, 90)`` is the wait nine in ten were at or under.
+    ``share`` is a number from 0, the smallest value, to 100, the largest, and
+    ``median`` is the fiftieth. Between two values it takes the point between
+    them, as ``median`` does.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from god import *
+    >>> visits = pd.DataFrame({"wait": [5, 10, 15, 20, 60]})
+    >>> collect(visits >> summarize(typical=median(col.wait), slow=percentile(col.wait, 90)))
+       typical  slow
+    0     15.0  44.0
+    """
+    return Expr(f"percentile({_written(column, 'percentile')}, {_argument(share)})")
 
 
 def smallest(column):
@@ -2613,6 +2764,14 @@ def _assignments(values: dict, verb: str) -> str:
     parts = []
     for name, value in values.items():
         _refuse_python_is(value, verb)
+        if verb == "summarize" and not isinstance(value, Expr):
+            # pandas' `agg(sold=("revenue", "sum"))` (2026-12-22), which was
+            # told of a list of two.
+            from .habits import aggregated
+
+            told = aggregated(name, value)
+            if told is not None:
+                raise GodError(told)
         written = value._text if isinstance(value, Expr) else _value(value)
         parts.append(f"[{piece(name)}] as {written}")
     return ", ".join(parts)

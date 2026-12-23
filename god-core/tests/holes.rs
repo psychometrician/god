@@ -293,10 +293,11 @@ fn an_aggregate_of_nothing_answers_as_the_query_does() {
     // joins them in that order as it collapses, as the query does (2026-12-06):
     // a window handing every row the whole join grew with the square of the
     // group. The join of nothing is still asked for only where `count` finds a
-    // value.
+    // value. `first` reads the order too, so the rows were numbered at the
+    // `sort`, and rows that tie on it stand one way round for both.
     let pyspark = printed(summary, "pyspark");
     assert!(
-        pyspark.contains(".withColumn(\"__place\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"ordered_on\").asc_nulls_last())))")
+        pyspark.contains(".withColumn(\"__place\", F.row_number().over(Window.partitionBy(\"region\").orderBy(F.col(\"ordered_on\").asc_nulls_last(), F.col(\"__god_place\").asc_nulls_last())))")
             && pyspark.contains("F.when(F.count(F.col(\"product\")) > 0, F.array_join(F.sort_array(F.collect_list(F.struct(\"__place\", F.col(\"product\").alias(\"value\")))).getField(\"value\"), \", \")).alias(\"j\")")
             && !pyspark.contains("F.max(\"j\")"),
         "{pyspark}"

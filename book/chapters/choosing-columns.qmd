@@ -81,7 +81,44 @@ the same word in both languages and in the text form.
 
 `pick` also settles column order, because the order you name the columns is
 the order the table comes back in. There is no separate rearranging verb: if
-you want `revenue` first, ask for it first. A `pick` is a statement about the
+you want `revenue` first, ask for it first.
+
+To move one column and leave the rest alone, name it and then ask for all the
+others with `all_but`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then pick [revenue], all_but [revenue]
+    then take 3
+')
+```
+
+### R
+
+```{r}
+sales |> pick(revenue, all_but(revenue)) |> take(3)
+```
+
+### Python
+
+```{python}
+sales >> pick(col.revenue, all_but(col.revenue)) >> take(3)
+```
+
+:::
+
+*`sales then pick [revenue], all_but [revenue] then take 3`*
+
+Turn the two around, `all_but [revenue], [revenue]`, and `revenue` goes last.
+The parts of a `pick` are read from left to right, and a column named in one
+part cannot appear again in another.
+
+A `pick` is a statement about the
 table it receives, so a column a previous step made is as pickable as one the
 table arrived with. And a column you picked away is gone for every later step.
 Each step sees only the table the last step handed it.
@@ -104,6 +141,8 @@ narrow enough to name.
   conditions the way `keep` does, asking about a column's name and kind
   rather than its values, in [choosing columns without naming
   them](../parts/choosing-columns.qmd).
+- `where` and `all_but` can stand in one `pick` beside names, as in `pick
+  [respondent], where name starts "q"`.
 - The order of names is meaningful, which is the general rule about lists in
   this grammar: nothing you write is decoration.
 
