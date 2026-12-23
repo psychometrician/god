@@ -149,26 +149,26 @@ book:
         # reader knows how small the thing they are learning is. Appendix B
         # stays the reference card; this page is the sitting.
         - chapters/all-of-it-at-once.qmd
-        - chapters/keeping-rows.qmd
+        # The order somebody with a new table asks in: what is in it, which
+        # columns, what are they called, which rows come first, which rows, how
+        # much, how much for each, and then a number the table does not have.
+        # A page uses only words the reader has met. What a verb can do with
+        # later words is in the chapter that teaches those words, which is why
+        # `keep` and `summarize` have two pages each.
+        - chapters/a-first-look.qmd
         - chapters/choosing-columns.qmd
-        - chapters/adding-a-column.qmd
+        - chapters/renaming-columns.qmd
         - chapters/sorting-and-taking.qmd
+        - chapters/keeping-rows.qmd
+        - chapters/combining-conditions.qmd
+        - chapters/one-answer.qmd
         - chapters/summarizing-by-group.qmd
-        - chapters/renaming-and-repeats.qmd
+        - chapters/the-first-of-each-group.qmd
+        - chapters/adding-a-column.qmd
+        - chapters/dropping-repeats.qmd
         - chapters/words-that-repeat.qmd
         - chapters/reading-practice.qmd
         - chapters/writing-practice.qmd
-
-    - part: parts/shape.qmd
-      chapters:
-        - chapters/columns-into-rows.qmd
-        - chapters/rows-into-columns.qmd
-        # Third, and after the pair rather than between them: `lengthen` and
-        # `widen` are one idea read both ways, and a chapter in the middle would
-        # break the sentence they make together. This one changes the shape by
-        # making rows appear rather than by moving values, which is the same
-        # part's job from the other direction.
-        - chapters/rows-that-are-not-there.qmd
 
     - part: parts/values.qmd
       chapters:
@@ -185,8 +185,22 @@ book:
         - chapters/has-a-partner.qmd
         - chapters/adding-rows.qmd
 
+    # After the joins: its examples convert, fill and join before they reshape.
+    - part: parts/shape.qmd
+      chapters:
+        - chapters/columns-into-rows.qmd
+        - chapters/rows-into-columns.qmd
+        # Third, and after the pair rather than between them: `lengthen` and
+        # `widen` are one idea read both ways, and a chapter in the middle would
+        # break the sentence they make together. This one changes the shape by
+        # making rows appear rather than by moving values, which is the same
+        # part's job from the other direction.
+        - chapters/rows-that-are-not-there.qmd
+
     - part: parts/along-the-rows.qmd
       chapters:
+        # First, because it needs no order: `add ... by` and then `keep`.
+        - chapters/each-row-and-its-group.qmd
         - chapters/each-row-a-place.qmd
         - chapters/the-total-so-far.qmd
 

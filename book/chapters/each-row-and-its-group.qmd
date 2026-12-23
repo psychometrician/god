@@ -1,0 +1,223 @@
+---
+title: "Each row and its group"
+---
+
+{{< include ../_setup.qmd >}}
+
+Which orders were larger than usual for their region? The question has two parts.
+First you need each region's average, and then you can compare each order with it. `add` with a `by` does the first part, and `keep` does the second:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [usual] as average([revenue]) by [region]
+    then keep where [revenue] > [usual]
+    then pick [region, product, revenue, usual]
+    then sort [region], [product]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(usual = average(revenue), by = region) |>
+  keep(revenue > usual) |>
+  pick(region, product, revenue, usual) |>
+  sort(region, product)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(usual = average(col.revenue), by = col.region)
+  >> keep(col.revenue > col.usual)
+  >> pick(col.region, col.product, col.revenue, col.usual)
+  >> sort(col.region, col.product))
+```
+
+:::
+
+*`sales then add [usual] as average([revenue]) by [region] then keep where [revenue] > [usual] then pick [region, product, revenue, usual] then sort [region], [product]`*
+
+Every order got its own region's average in the new column `usual`. After that,
+both numbers are in the same row, and `keep` can compare them. The last two steps
+only tidy the answer. The West has six orders and only one of them is here,
+because one order of 300 raises the average for the rest.
+
+You know all four verbs already. This chapter is about the questions they answer
+together, when a row is kept or dropped because of its group.
+
+## Why it takes two steps
+
+`keep` looks at one row at a time, so it cannot find the average of many rows.
+Asked for both parts at once, it refuses:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> keep(revenue > average(revenue)))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> keep(col.revenue > average(col.revenue)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The message shows the two steps, with `g` in the place of the column you group by.
+Without a `by`, the average is over the whole table. With a `by`, it is over the
+rows of one group.
+
+The order of the steps matters too. `add` uses the rows the table has when the
+step runs. If an earlier `keep` removes the orders of 2025, `usual` is the average
+of the orders that are left.
+
+## Rows from the larger groups
+
+Which regions had at least five orders, and what were those orders? The steps are
+the same, and this time the group's answer is a count of its rows:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [orders] as row_count() by [region]
+    then keep where [orders] >= 5
+    then sort [region], [date]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(orders = row_count(), by = region) |>
+  keep(orders >= 5) |>
+  sort(region, date)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(orders = row_count(), by = col.region)
+  >> keep(col.orders >= 5)
+  >> sort(col.region, col.date))
+```
+
+:::
+
+*`sales then add [orders] as row_count() by [region] then keep where [orders] >= 5 then sort [region], [date]`*
+
+The North had four orders, so its rows are gone. This is a common first step
+before a comparison, because one more order can change an average of very few rows.
+
+## Groups where every row passes
+
+Which products never had an order under 80? The question is about all the orders
+of a product, and one number answers it. If the smallest order is at least 80, so
+are all the others:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [lowest] as smallest([revenue]) by [product]
+    then keep where [lowest] >= 80
+    then sort [product], [date]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(lowest = smallest(revenue), by = product) |>
+  keep(lowest >= 80) |>
+  sort(product, date)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(lowest = smallest(col.revenue), by = col.product)
+  >> keep(col.lowest >= 80)
+  >> sort(col.product, col.date))
+```
+
+:::
+
+*`sales then add [lowest] as smallest([revenue]) by [product] then keep where [lowest] >= 80 then sort [product], [date]`*
+
+Doohickey and Sprocket pass, and all of their orders come back. `keep where
+[revenue] >= 80` asks a different question. It looks at each order alone, so it
+also keeps the larger orders of a Widget and a Gadget.
+
+To ask whether at least one row passes, compare the group's `largest` value. A
+product whose largest order is over 250 had at least one order over 250, and only
+Gadget did.
+
+## The groups, or their rows
+
+Do you want the orders, or only the names of the regions? The section [Rows from the
+larger groups](#rows-from-the-larger-groups) gave back eleven orders, because `add`
+keeps the rows. `summarize` gives one row for each region, and a `keep` after it asks
+about the region:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [orders] as row_count() by [region]
+    then keep where [orders] >= 5
+')
+```
+
+### R
+
+```{r}
+sales |> summarize(orders = row_count(), by = region) |> keep(orders >= 5)
+```
+
+### Python
+
+```{python}
+sales >> summarize(orders = row_count(), by = col.region) >> keep(col.orders >= 5)
+```
+
+:::
+
+*`sales then summarize [orders] as row_count() by [region] then keep where [orders] >= 5`*
+
+`summarize` took the place of `add`. Choose between them by the rows you want back: `add` for the
+rows of the group, `summarize` for the groups. The recipe [Which groups pass a
+threshold?](../cookbook/comparing-groups.qmd#groups-above-a-bar) has another
+example.
+
+In this chapter, every row of a group got the same answer. The next chapter,
+[Each row a place](each-row-a-place.qmd), gives each row an answer of its own.

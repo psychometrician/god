@@ -450,6 +450,9 @@ survey >> keep(where_every(starts(name, "q"), value > 2)) >> pick(col.respondent
 The two are `or` and `and` written once instead of seven times. `show_as`
 prints the expansion, exactly as it does for `add`.
 
+A question about many columns is always the whole condition. It cannot be joined
+to another with `and` or `or`, so a second question goes in a second `keep`.
+
 A condition that matches no column is refused rather than answered. Both
 answers would be defensible: an `any` over no columns is false, and an `every`
 over no columns is true. Neither is guessable, so a mistyped condition would

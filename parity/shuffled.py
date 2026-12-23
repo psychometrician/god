@@ -91,8 +91,6 @@ TIES: dict[str, str] = {
         "the third and fourth largest sales are both 200; the page says so",
     "sales then sort [revenue] then take_last 3 then pick [product, revenue]":
         "the same two sales of 200, from the other end; the page says so",
-    "sales then sort [revenue] then take_last 1 by [region] then pick [region, product, revenue]":
-        "East's two sales of 200 tie for its last row; the page says so",
     "sales then sort [revenue] descending then take 5":
         "the fifth and sixth largest sales are both 150; the page says so",
     "sales then sort [revenue] descending then take 1 by [region]":

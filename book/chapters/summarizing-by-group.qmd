@@ -4,10 +4,9 @@ title: "Summarizing by group"
 
 {{< include ../_setup.qmd >}}
 
-How much did each product bring in over the year? The question is not about
-any row; it is about the rows that belong together. `summarize` collapses
-rows into answers: each new column is an aggregation, and `by` names the
-columns that say which rows go together.
+How much did each product bring in over the year? The last chapter gave one answer
+for the whole table. `by` says which rows belong together, and `summarize` gives one
+answer for each group of them:
 
 ::: {.panel-tabset}
 
@@ -40,11 +39,10 @@ sales |>
 
 *`sales then summarize [revenue] as total([revenue]), [orders] as row_count() by [product]`*
 
-Fifteen rows in, four out, one per product, and the groups come back in the
-order of their `by` column, here alphabetical. This is the verb that turns a
-record of what happened into a statement about it, and you will use it often.
+Fifteen rows went in and four came out, one for each product. The groups come back in
+the order of their `by` column, here alphabetical.
 
-## Several groups, or none
+## Several columns after `by`
 
 Grouping by several columns is a list, and every combination that appears in
 the data gets a row:
@@ -76,84 +74,9 @@ sales |> summarize(revenue = total(revenue), by = c(region, product))
 
 :::
 
-Without `by`, the whole table is one group, and the answer is one row:
+## Several answers for each group
 
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then summarize [biggest] as largest([revenue]),
-         [average] as average([cost])
-')
-```
-
-### R
-
-```{r}
-sales |> summarize(biggest = largest(revenue), average = average(cost))
-```
-
-### Python
-
-```{python}
-(sales
-  >> summarize(biggest = largest(col.revenue), average = average(col.cost)))
-```
-
-:::
-
-## Grouping as an argument
-
-In this grammar, grouping is a word inside the step it affects. It is not a
-mode you switch the table into. Nothing needs ungrouping afterwards. No verb
-behaves differently because of what an earlier verb declared. A pipeline read
-a year from now shows everything it does, at the step where it does it. dplyr
-readers will recognize the failure this avoids: a `group_by()` three steps up
-silently changing what `summarise()` and `mutate()` mean, and the `ungroup()`
-that many recipes add at the end. Here there is nothing to forget, because
-there is nothing being remembered.
-
-## Group and total in five tools
-
-Tools disagree about this one operation more than about any other. Group and
-total, five ways:
-
-```
-dplyr       df |> group_by(g) |> summarise(total = sum(x))
-pandas      df.groupby('g')['x'].sum().reset_index()
-polars      df.group_by('g').agg(pl.col('x').sum().alias('total'))
-data.table  df[, .(total = sum(x)), by = g]
-SQL         SELECT g, SUM(x) AS total FROM df GROUP BY g
-```
-
-Every one of these describes the same act: split the rows by a key, apply a
-collapse, combine the answers. The act is aggregation over a partition, older
-than the relational model itself [@codd1970], and the R world later named the
-pattern split-apply-combine [@wickham2011]. The ideas have been stable for
-fifty years. The spelling is what changes, and the spelling is what you
-forget. god's claim is that you will remember `summarize ... by ...` after you
-forget the others. Read aloud, it says what the operation does, in the words
-you would use to describe it.
-
-## The twelve ways to collapse a group
-
-`total` and `average` are the two you will use most. There are twelve
-aggregations altogether, and the list is closed on purpose: a short list you
-can remember is easier to use than a long one you have to search.
-
-`total`, `average` and `median` combine numbers into one, and
-`standard_deviation` says how spread out they are. It is the sample deviation,
-which is what R, pandas, polars and both SQL engines all mean by their own bare
-word. The answer does not change with the engine. `smallest` and `largest` take
-the ends, and `percentile` takes any point between them. `first` and `last` take
-a value by position, which is why they want the rows in a known order.
-`row_count` counts the rows and takes no column at all. `unique_count` counts
-how many different values a column holds. `join_rows` joins a group's text
-values into one cell, with a separator you choose; the [Tidying
-text](tidying-text.qmd) chapter teaches it.
+Every question from the last chapter can be asked of each group:
 
 ::: {.panel-tabset}
 
@@ -197,62 +120,17 @@ sales >> summarize(
 
 :::
 
-`percentile` takes a second value, a number from 0 to 100: the percentage of
-the values that lie below the answer. So `percentile([revenue], 90)` is the
-revenue that about nine orders in ten stay under, and `percentile([revenue],
-50)` is the median. The quartiles are 25 and 75:
+Each region has one row, and each answer has one column.
 
-::: {.panel-tabset}
+## `first` and `last`
 
-### run
+Which product was in the largest order of each region, and which was in the smallest?
+`first` and `last` take a value by its position in the group, so a `sort` in front of
+them decides which row they mean. Without a `sort`, a group has no first row, and
+both are refused.
 
-```{r}
-run('
-  sales
-    then summarize [lower_quarter] as percentile([revenue], 25),
-         [upper_quarter] as percentile([revenue], 75),
-         [top_tenth] as percentile([revenue], 90) by [region]
-')
-```
-
-### R
-
-```{r}
-sales |> summarize(
-  lower_quarter = percentile(revenue, 25),
-  upper_quarter = percentile(revenue, 75),
-  top_tenth     = percentile(revenue, 90),
-  by = region
-)
-```
-
-### Python
-
-```{python}
-sales >> summarize(
-  lower_quarter = percentile(col.revenue, 25),
-  upper_quarter = percentile(col.revenue, 75),
-  top_tenth     = percentile(col.revenue, 90),
-  by = col.region
-)
-```
-
-:::
-
-*`sales then summarize [lower_quarter] as percentile([revenue], 25), [upper_quarter] as percentile([revenue], 75), [top_tenth] as percentile([revenue], 90) by [region]`*
-
-Where the point falls between two values, the answer is between them too, in
-proportion. R's `quantile`, pandas and polars' `"linear"` rule all count this
-way. They take a share between 0 and 1 where `percentile` takes a percentage,
-so their `0.9` is `90` here, and `quantile` is refused with that number
-already changed.
-
-`first` and `last` answer by position, so a sort in front of them decides
-which row they mean. By group they need one: without a sort, each group has no
-first row, and `first` is refused as `take ... by` is. Here the sort puts each region's largest sale first.
-East has two sales of 200, so the sort names `[date]` as well, and the earlier
-of the two comes first. Without a second key, the engine would choose between
-them:
+East has two orders of 200. The sort names `[date]` as well, so the earlier of the two
+comes first. Without a second key, the engine would choose between them:
 
 ::: {.panel-tabset}
 
@@ -289,54 +167,42 @@ sales >> sort(col.revenue, col.date, desc = col.revenue) >> summarize(
 
 :::
 
-A group's answer is a value like any other, so arithmetic and a function of
-one value can stand around it. The aggregate reads the column, and what
-stands around it reads the group's answer:
+## Grouping as an argument
 
-::: {.panel-tabset}
+In this grammar, grouping is a word inside the step it affects. It is not a
+mode you switch the table into. Nothing needs ungrouping afterwards. No verb
+behaves differently because of what an earlier verb declared. A pipeline read
+a year from now shows everything it does, at the step where it does it. dplyr
+readers will recognize the failure this avoids: a `group_by()` three steps up
+silently changing what `summarise()` and `mutate()` mean, and the `ungroup()`
+that many recipes add at the end. Here each step says its own grouping, so there is
+nothing to undo.
 
-### run
+## Group and total in five tools
 
-```{r}
-run('
-  sales
-    then summarize [typical] as round_below(average([revenue])),
-         [margin] as total([revenue]) - total([cost]) by [region]
-')
+Tools disagree about this one operation more than about any other. Group and
+total, five ways:
+
+```
+dplyr       df |> group_by(g) |> summarise(total = sum(x))
+pandas      df.groupby('g')['x'].sum().reset_index()
+polars      df.group_by('g').agg(pl.col('x').sum().alias('total'))
+data.table  df[, .(total = sum(x)), by = g]
+SQL         SELECT g, SUM(x) AS total FROM df GROUP BY g
 ```
 
-### R
-
-```{r}
-sales |> summarize(
-  typical = round_below(average(revenue)),
-  margin  = total(revenue) - total(cost),
-  by = region
-)
-```
-
-### Python
-
-```{python}
-sales >> summarize(
-  typical = round_below(average(col.revenue)),
-  margin  = total(col.revenue) - total(col.cost),
-  by = col.region
-)
-```
-
-:::
-
-A column read outside every aggregate has no single value for its group. So
-`total([revenue]) - [cost]` is refused, and the message names the aggregations
-that would give `[cost]` one value per group.
+Each one splits the rows into groups, calculates one answer for each group, and puts
+the answers in one table. The idea is older than the relational model itself
+[@codd1970], and the R world later named it split-apply-combine [@wickham2011]. It has
+been stable for fifty years. The spelling is what changes, and the spelling is what you
+forget. god's claim is that you will remember `summarize ... by ...` after you
+forget the others. Read aloud, it says what the operation does, in the words
+you would use to describe it.
 
 ## The same sentence on a large table
 
-Everything above ran on fifteen rows you can check by hand, which is how a
-verb should be met. Here is the same verb meeting a table nobody checks by
-hand: `gapminder`, the cast's large table, holding a half century of
-countries and years.
+Everything above ran on fifteen rows, which you can check by hand. Here is the same
+verb on `gapminder`, the long table from the first chapter on `take`:
 
 ::: {.panel-tabset}
 
@@ -376,18 +242,17 @@ gapminder |>
 
 *`gapminder then keep where [year] is 2007 then summarize [life] as average([life]), [countries] as row_count() by [continent] then sort [life] descending`*
 
-Gapminder's 1,704 rows went in; five came out, one per continent, with the count
-beside each average, so you can see how many countries went into each number.
-The sentence is the same length it was on fifteen rows, and that is the point of
-the demonstration: the sentence does not depend on the size of the table. The
+Five rows came out, one for each continent. The count beside each average says how many
+countries went into it. The `summarize` step is written the same way for fifteen rows
+and for 1,704. The
 [Somewhere else](somewhere-else.qmd) chapter shows the same sentence running on
 a warehouse.
 
 ## Where the other columns went
 
 `summarize` keeps the columns you grouped by and the ones you named, and takes
-away everything else. That is its whole behavior, and it is the thing readers
-are most often surprised by. You can look at it before you run anything.
+away everything else. Many readers are surprised by that. `show_steps` draws what each
+step does to the columns, before anything runs:
 
 ::: {.panel-tabset}
 
@@ -406,17 +271,15 @@ show_steps(sales >> summarize(total = total(col.revenue), by = col.region))
 
 :::
 
-One line makes `total`, and the same line takes `date`, `product`, `quantity`,
-`revenue` and `cost` away. When a later step asks for a column that is not
+A `+` marks a column the step makes, and a `-` marks a column it takes away. This step
+makes `total`, and takes away `date`, `product`, `quantity`, `revenue` and `cost`. When a later step asks for a column that is not
 there, this is usually where it went. The [What it does to the
 table](what-it-does.qmd) chapter reads the drawing in full.
 
 ## What travels with it
 
-- `by` is the same word, with the same meaning, that grouped `take` in the last
-  chapter and will group windows in the [Each row a place](each-row-a-place.qmd)
-  chapter: these rows belong together.
-- `as` names each answer, name first, exactly as it does in `add`.
+- `by` means the same with every verb that takes it: these rows belong together. The
+  next chapter uses it with `take`.
 - The twelve aggregations reappear inside `add ... by`. There they copy a
   group's answer onto each of its rows instead of collapsing them, and the
   chapter [The words that repeat](words-that-repeat.qmd) uses this to give each
@@ -424,7 +287,7 @@ table](what-it-does.qmd) chapter reads the drawing in full.
 
 ## What it refuses
 
-Every value in a `summarize` must span its group. A bare column does not,
+Every value in a `summarize` must span its group. A column on its own does not,
 and the grammar will not guess which of a group's values you meant:
 
 ::: {.panel-tabset}
@@ -454,31 +317,5 @@ first value, which is worse. This message names the actual problem, one row
 per group against many values per group, and lists the words that resolve it.
 A refusal that names the fix means you do not have to remember the rule.
 
-A name from another tool is refused the same way, and the message names the
-grammar's word for it, with your column. `mean` is the one most readers bring:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-collect(sales |> summarize(m = mean(revenue), by = region))
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-import numpy as np
-
-try:
-    collect(sales >> summarize(m = np.mean(col.revenue), by = col.region))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
-In the same way, the refusal of `sum` names `total`, and the refusals of
-dplyr's `n()` and `n_distinct()` name `row_count()` and `unique_count()`.
+The next chapter, [The first of each group](the-first-of-each-group.qmd), uses `by`
+with a verb you already know.

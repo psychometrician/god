@@ -35,11 +35,8 @@ sales >> pick(col.product, col.revenue)
 
 *`sales then pick [product, revenue]`*
 
-All fifteen rows are still here. `keep` and `pick` are the two axes of the same
-act of narrowing. `keep` decides which rows survive and never touches the
-columns; `pick` decides which columns survive and never touches the rows.
-Between them you can cut any table down to exactly the piece your question is
-about, and the two read as what they are, one verb per axis.
+All fifteen rows are still here. `take` kept some of the rows and every column.
+`pick` keeps some of the columns and every row.
 
 ## Saying which ones to drop
 
@@ -72,10 +69,9 @@ sales >> pick(all_but(col.cost, col.region))
 :::
 
 It is the same verb, deliberately. Choosing columns is choosing columns
-whichever way you say which ones. There is no second verb called `drop` here,
-for the same reason there was no second verb for dropping rows in the last
-chapter. `all_but` is a marker on the list, not a new idea, and it is
-the same word in both languages and in the text form.
+whichever way you say which ones, so there is no second verb called `drop`.
+`all_but` is a marker on the list, not a new idea, and it is the same word in
+both languages and in the text form.
 
 ## Column order
 
@@ -115,37 +111,26 @@ sales >> pick(col.revenue, all_but(col.revenue)) >> take(3)
 *`sales then pick [revenue], all_but [revenue] then take 3`*
 
 Turn the two around, `all_but [revenue], [revenue]`, and `revenue` goes last.
-The parts of a `pick` are read from left to right, and a column named in one
-part cannot appear again in another.
+The parts of a `pick` are read from left to right, and each column comes back once.
+That is why `revenue` is named in the first part and left out of the second.
 
-A `pick` is a statement about the
-table it receives, so a column a previous step made is as pickable as one the
-table arrived with. And a column you picked away is gone for every later step.
-Each step sees only the table the last step handed it.
+A column you did not pick is gone for every later step. Each step sees only the
+table that the step before it made.
 
 ## When names are not enough
 
 Naming columns one at a time works until the table is wide, or until next
 month's file arrives with two more columns than this month's. There is a
 second form, `pick where`, that chooses columns by a question about them
-instead of by name. It reuses the condition language you met in the last
-chapter, and it has a part of its own near the end of the book. The questions
-there need more room than this page has: what is the name shaped like, and
-what kind of value does it hold? Until then, every table in this part is
-narrow enough to name.
+instead of by name. The part [Choosing columns without naming
+them](../parts/choosing-columns.qmd), near the end of the book, teaches it. Until
+then, every table is narrow enough to name.
 
 ## What travels with it
 
-- `all_but` inverts a list of columns in `pick`, and you will meet it again in
-  `lengthen`.
-- `where` works inside this verb too. A `pick where` joins and negates its
-  conditions the way `keep` does, asking about a column's name and kind rather
-  than its values, in the part [Choosing columns without naming
-  them](../parts/choosing-columns.qmd).
-- `where` and `all_but` can stand in one `pick` beside names, as in `pick
-  [respondent], where name starts "q"`.
-- The order of names is meaningful, which is the general rule about lists in
-  this grammar: nothing you write is decoration.
+- `all_but` names the columns to leave out, here and in every later verb that takes a
+  list of columns.
+- The order of the names in a `pick` is the order of the columns in the answer.
 
 ## What it refuses
 
@@ -178,33 +163,5 @@ has. The second most common cause of this error is not a typo at all: it is
 being wrong about which table you are holding. Both repairs are on the screen,
 and neither requires opening another window.
 
-A whole table where a column belongs is refused too, and the two languages
-refuse it differently. Python is handed the frame itself, so it says what it
-was given; R is handed the *name* `products` unevaluated, so the grammar looks
-for a column of that name and reports what the table actually has.
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-collect(sales |> pick(products))
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-try:
-    collect(sales >> pick(products))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
-In Python both are a `GodError`, the one exception god raises. In R both are
-ordinary errors, caught with `tryCatch(..., error = )`. Either way this
-mistake is caught like every other refusal, so there is nothing extra to
-remember.
+The next chapter, [Renaming columns](renaming-columns.qmd), gives a column a better
+name.

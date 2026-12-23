@@ -249,8 +249,8 @@ except GodError as refusal:
 
 :::
 
-Another verb in the vocabulary takes a table rather than columns, and the two
-words start alike. In the text form, a table's name here is refused with a
+`add_rows`, from the part before this one, takes a table rather than columns, and
+the two words start alike. In the text form, a table's name here is refused with a
 message that names `add_rows`:
 
 ```{r}
@@ -267,3 +267,7 @@ the grammar sees it, and the message says that a column is written `col.name`.
 on this table's own values and uses nothing outside it. Both make the table
 taller, which is why they share a first word, and only one of them needs a
 second table to do it.
+
+That ends the part on a table's shape. The next part, [Looking along the
+rows](../parts/along-the-rows.qmd), turns to values that read the other rows of the
+same table.

@@ -35,6 +35,7 @@ below. Each row links to the recipe, or to the chapter, that shows it:
 | Several measures for each group, side by side | [How do the groups compare on several measures?](../cookbook/comparing-groups.qmd#several-measures) |
 | The groups above a threshold, after a summarize | [Which groups pass a threshold?](../cookbook/comparing-groups.qmd#groups-above-a-bar) |
 | Each row against its own group's average | [How does each row compare with its group?](../cookbook/comparing-groups.qmd#against-its-group) |
+| The rows above their own group's average, or the rows of the larger groups | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | The groups in order, each with its place | [How do the groups rank?](../cookbook/comparing-groups.qmd#groups-ranked) |
 | How much each group changed between two periods | [How much did each group change?](../cookbook/comparing-groups.qmd#change-per-group) |
 | A total for each month or each year | [How much came in each month?](../cookbook/over-time.qmd#each-month) |

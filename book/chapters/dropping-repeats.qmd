@@ -1,0 +1,135 @@
+---
+title: "Dropping repeats"
+---
+
+{{< include ../_setup.qmd >}}
+
+```{r}
+#| include: false
+repeats <- god_table("repeats")
+```
+
+```{python}
+#| include: false
+repeats = god_table("repeats")
+```
+
+Why is this row in the table twice? A file that was loaded two times, or a form that
+was sent two times, leaves exact copies of a row. In `repeats`, the first two rows are the
+same:
+
+```{r}
+#| echo: false
+repeats
+```
+
+`drop_duplicates` keeps one of each:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('repeats then drop_duplicates')
+```
+
+### R
+
+```{r}
+repeats |> drop_duplicates()
+```
+
+### Python
+
+```{python}
+repeats >> drop_duplicates()
+```
+
+:::
+
+*`repeats then drop_duplicates`*
+
+Two rows are repeats only when they agree in every column. The answer comes back
+sorted by every column, from left to right, so it is the same on every run. This
+replaces the order of an earlier `sort`. If you want another order, sort after
+`drop_duplicates`.
+
+## Why `drop_duplicates` takes no columns
+
+Other tools let you write `distinct(g)` or `drop_duplicates(subset="g")`, and
+the argument means two different things in different tools. Sometimes it means "the distinct values of `g`", sometimes "whole rows, one
+per value of `g`". The second reading leaves a question that no tool can
+answer: *which* whole row, out of the several that share a `g`? Any answer is
+an arbitrary choice that looks like a function.
+
+So here the verb takes no columns, and each of the two things you might have
+meant has its own spelling. The distinct values of a column are a `pick`
+followed by the drop:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then pick [region, product]
+    then drop_duplicates
+')
+```
+
+### R
+
+```{r}
+sales |> pick(region, product) |> drop_duplicates()
+```
+
+### Python
+
+```{python}
+sales >> pick(col.region, col.product) >> drop_duplicates()
+```
+
+:::
+
+*`sales then pick [region, product] then drop_duplicates`*
+
+One whole row for each group is `sort` and then `take 1 by`, as the chapter [The
+first of each group](the-first-of-each-group.qmd) shows. The `sort` makes you say
+*which* row, such as the latest or the largest. Different values and whole rows are two
+questions, and each one has its own sentence.
+
+## What travels with it
+
+- `pick` then `drop_duplicates` lists the different values of the columns you pick.
+- `drop_duplicates` settles the order of its answer, so a `take` after it always
+  keeps the same rows.
+
+## What it refuses
+
+A column inside `drop_duplicates` is refused, and the message writes both of the
+sentences you might have meant:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> drop_duplicates(region))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> drop_duplicates(col.region))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The second sentence has `when` in it, because only you know which column holds the
+order. Write your own column there, such as `date`.

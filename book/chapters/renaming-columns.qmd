@@ -1,0 +1,123 @@
+---
+title: "Renaming columns"
+---
+
+{{< include ../_setup.qmd >}}
+
+Your report says *earned*, and the table says `revenue`. How do you change the
+name of a column? `rename` gives it a new one:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('sales then rename [earned] as [revenue] then take 3')
+```
+
+### R
+
+```{r}
+sales |> rename(earned = revenue) |> take(3)
+```
+
+### Python
+
+```{python}
+sales >> rename(earned = col.revenue) >> take(3)
+```
+
+:::
+
+*`sales then rename [earned] as [revenue] then take 3`*
+
+Only the name changed. The values are the same, and the column is still in the
+same place. `sales` itself still says `revenue`, because every verb makes a new
+table.
+
+The new name goes first, and the old name follows it. The text form puts `as`
+between the two, and R and Python put `=`. In Python the new name has no `col.`
+before it, because you are giving a name and not reading a column.
+
+If you know pandas, note the order. `rename(columns={"old": "new"})` puts the old
+name first.
+
+## Several names at once
+
+One `rename` can change as many names as you like:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then rename [earned] as [revenue], [spent] as [cost]
+    then pick [product, earned, spent]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  rename(earned = revenue, spent = cost) |>
+  pick(product, earned, spent)
+```
+
+### Python
+
+```{python}
+(sales
+  >> rename(earned = col.revenue, spent = col.cost)
+  >> pick(col.product, col.earned, col.spent))
+```
+
+:::
+
+*`sales then rename [earned] as [revenue], [spent] as [cost] then pick [product, earned, spent]`*
+
+The steps after a `rename` use the new names. The `pick` here asks for `earned`,
+and asking for `revenue` would be refused. At that step, the table has no column
+of that name.
+
+A wide table can have too many awkward names to write one by one. A rule can
+change them all, and the section [Renaming by a
+rule](shape-of-a-name.qmd#renaming-by-a-rule), in a later part, shows how.
+
+## What travels with it
+
+- The new name goes first in every verb that makes a column. `summarize` and `add`
+  use the same order, with the same `as`, or `=` in R and Python.
+- `rename` never removes a column. To choose which columns stay, use `pick`.
+
+## What it refuses
+
+Renaming a column onto a name the table already has would leave two columns
+with one name. Every later step would then have to guess which one you mean:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> rename(region = revenue))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> rename(region = col.revenue))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The message shows the call with `new` in the place of the new name. Put a name there
+that no column has. It also says that the new name goes first, because it is easy to
+write the two names the other way around.

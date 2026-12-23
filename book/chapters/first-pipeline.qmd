@@ -90,6 +90,59 @@ A new column has no `col.` in Python, because there you are naming a column and
 not reading one. The first example makes `margin` in its `add`, and a later step
 reads it as `col.margin`.
 
+## Who the `run` tab is for
+
+You need only one of the three tabs to use god. The `run` tab is for you in any
+of these cases:
+
+- **You are new to this kind of work.** The sentence is plain words, and the only
+  R or Python around it is one call, `run`.
+- **You use both R and Python.** The sentence is the same in both, so you learn
+  it once.
+- **You keep a sentence outside a script**, in a database cell or a settings
+  file, where there is no R or Python.
+
+The other two tabs are for readers who already write R or Python, and want each
+step to be code in that language.
+
+The sentence inside `run` never changes between the two languages, but the quotes
+around it can. On one line, single quotes work in both:
+
+```
+run('sales then sort [revenue] descending then take 2')
+```
+
+Over several lines, R still takes single quotes, and Python needs three on each
+side:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+run('
+  sales
+    then sort [revenue] descending
+    then take 2
+')
+```
+
+### Python
+
+```{python}
+run('''
+  sales
+    then sort [revenue] descending
+    then take 2
+''')
+```
+
+:::
+
+With only one quote on each side, Python stops with a `SyntaxError` before god is
+called. In this book, a `run` tab over several lines has R's quotes. To copy one
+into Python, write three quotes at the start and three at the end.
+
 ## The gloss, and why it runs
 
 The italic line under the example is the same sentence again, in the grammar's

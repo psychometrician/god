@@ -218,17 +218,17 @@ chapter, if it has two, or if its chapter never runs an example of it.
 # first *used* on is often not that chapter: `join` first ran on a page about
 # reshaping, and `rank` on one about names.
 teaches <- list(
-  "keeping-rows"            = "keep between",
+  "a-first-look"            = "take",
   "choosing-columns"        = "pick",
-  "adding-a-column"         = "add round_below round_above remainder",
-  "sorting-and-taking"      = "sort take take_last",
-  "summarizing-by-group"    = "summarize total average median percentile
-                               smallest largest standard_deviation first last
+  "renaming-columns"        = "rename",
+  "sorting-and-taking"      = "sort take_last",
+  "keeping-rows"            = "keep between",
+  "one-answer"              = "summarize total average median percentile
+                               smallest largest standard_deviation
                                unique_count row_count",
-  "renaming-and-repeats"    = "rename drop_duplicates",
-  "columns-into-rows"       = "lengthen",
-  "rows-into-columns"       = "widen",
-  "rows-that-are-not-there" = "add_combinations",
+  "summarizing-by-group"    = "first last",
+  "adding-a-column"         = "add round_below round_above remainder",
+  "dropping-repeats"        = "drop_duplicates",
   "tidying-text"            = "trim lower upper replace_text split_text
                                characters first_characters last_characters
                                characters_from digits_of join_text join_rows",
@@ -239,6 +239,9 @@ teaches <- list(
   "missing-values"          = "drop_missing fill_missing first_present latest",
   "another-table"           = "join",
   "adding-rows"             = "add_rows",
+  "columns-into-rows"       = "lengthen",
+  "rows-into-columns"       = "widen",
+  "rows-that-are-not-there" = "add_combinations",
   "each-row-a-place"        = "rank row_number",
   "the-total-so-far"        = "running_total previous following rolling"
 )
@@ -275,8 +278,10 @@ knitr::kable(data.frame(
 ```
 
 The grammar words are not in the table, because they belong to no single
-chapter. `in`, `is`, `not` and most of the others are part of a condition, and
-the [Keeping rows](../chapters/keeping-rows.qmd) chapter teaches conditions.
+chapter. `in`, `is`, `not` and most of the others are part of a condition. The
+[Keeping rows](../chapters/keeping-rows.qmd) chapter teaches one question, and
+the [Combining conditions](../chapters/combining-conditions.qmd) chapter joins
+several.
 
 ## Help pages for each verb
 

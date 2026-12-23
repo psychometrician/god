@@ -14,7 +14,7 @@ its numbers and names are written. Two verbs change the shape: `widen`, from the
 from the [Columns into rows](../chapters/columns-into-rows.qmd) chapter. The
 other three words come from the chapters [Numbers](../chapters/numbers.qmd)
 (`round_to`), [Choosing columns](../chapters/choosing-columns.qmd) (`pick`) and
-[Renaming and repeats](../chapters/renaming-and-repeats.qmd) (`rename`).
+[Renaming columns](../chapters/renaming-columns.qmd) (`rename`).
 
 ## How do you get one row per student? {#one-row-per-thing}
 

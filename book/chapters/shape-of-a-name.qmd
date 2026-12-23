@@ -4,6 +4,16 @@ title: "The shape of a name"
 
 {{< include ../_setup.qmd >}}
 
+```{r}
+#| include: false
+mixed <- god_table("mixed")
+```
+
+```{python}
+#| include: false
+mixed = god_table("mixed")
+```
+
 How do you pick eight score columns without writing eight names? Naming
 columns one by one is tedious in a wide table, and the written list is wrong
 as soon as a ninth score column arrives. `pick where` takes a question about a
@@ -163,6 +173,120 @@ except GodError as refusal:
 An empty choice is refused rather than returned, because a table with no
 columns answers nothing. The message lists what the table does have, and
 the spelling you meant is usually in that list.
+
+## The same question in `lengthen`
+
+`lengthen` takes a `where` in the same place as a list. This turns the eight score
+columns into rows, and names only the column that says who each row is about:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then pick [name], where (name ends "_score")
+    then lengthen where (name ends "_score") as name [question], value [score]
+    then take 3
+')
+```
+
+### R
+
+```{r}
+survey |>
+  pick(name, where(ends(name, "_score"))) |>
+  lengthen(where(ends(name, "_score")), name = question, value = score) |>
+  take(3)
+```
+
+### Python
+
+```{python}
+(survey
+  >> pick(col.name, where(ends(name, "_score")))
+  >> lengthen(where(ends(name, "_score")),
+              name = col.question, value = col.score)
+  >> take(3))
+```
+
+:::
+
+*`survey then pick [name], where (name ends "_score") then lengthen where (name ends "_score") as name [question], value [score] then take 3`*
+
+## Renaming by a rule
+
+A table from a spreadsheet often has names in mixed case. Writing each new
+name by hand is slow, so `rename` also takes a rule. In the rule, `name`
+stands for the name each column has now. `mixed` calls its columns
+`Q1_score`, `q2_score` and `Region`, and this makes all three lowercase:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  mixed
+    then rename as lower(name)
+')
+```
+
+### R
+
+```{r}
+mixed |> rename(lower(name))
+```
+
+### Python
+
+```{python}
+mixed >> rename(lower(name))
+```
+
+:::
+
+*`mixed then rename as lower(name)`*
+
+The rule can use any of the words for text, such as `replace_text(name, " ",
+"_")` for names with spaces in them. A `where` in front of it limits the rule
+to the columns it chooses:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then rename where (name ends "_score") as replace_text(name, "_score", "")
+    then take 2
+')
+```
+
+### R
+
+```{r}
+survey |>
+  rename(where(ends(name, "_score"), replace_text(name, "_score", ""))) |>
+  take(2)
+```
+
+### Python
+
+```{python}
+(survey
+  >> rename(where(ends(name, "_score"), replace_text(name, "_score", "")))
+  >> take(2))
+```
+
+:::
+
+*`survey then rename where (name ends "_score") as replace_text(name, "_score", "") then take 2`*
+
+A rule that would give two columns one name is refused, and the message says which
+name it is.
 
 The shape of a name is only the first question this part asks. The [What a
 column holds](what-a-column-holds.qmd) chapter asks the next.

@@ -7,11 +7,13 @@ title: "Each row a place"
 ```{r}
 #| include: false
 races <- god_table("races")
+patchy <- god_table("patchy")
 ```
 
 ```{python}
 #| include: false
 races = god_table("races")
+patchy = god_table("patchy")
 ```
 
 Who came first, and what happens to second place when there is a tie? `rank`
@@ -188,6 +190,88 @@ except GodError as refusal:
 
 That is the practical difference between the two. `rank` says what it goes by,
 so it never needs a `sort`. `row_number()` says nothing, so it needs one.
+
+It also needs the column that the `sort` used. After a `pick` that leaves that
+column out it is refused, and the message says to keep the column or to sort again.
+
+A row's number is a column like any other, so `keep` can ask about it. This keeps
+every third order of the year:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date]
+    then add [n] as row_number()
+    then keep where remainder([n], 3) is 0
+    then pick [n, product, revenue]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date) |>
+  add(n = row_number()) |>
+  keep(remainder(n, 3) == 0) |>
+  pick(n, product, revenue)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date)
+  >> add(n = row_number())
+  >> keep(remainder(col.n, 3) == 0)
+  >> pick(col.n, col.product, col.revenue))
+```
+
+:::
+
+## When a value is missing
+
+`patchy` has no revenue for Gadget. The two words treat that row differently:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  patchy
+    then sort [revenue]
+    then add [n] as row_number(), [place] as rank([revenue])
+')
+```
+
+### R
+
+```{r}
+patchy |>
+  sort(revenue) |>
+  add(n = row_number(), place = rank(revenue))
+```
+
+### Python
+
+```{python}
+(patchy
+  >> sort(col.revenue)
+  >> add(n = row_number(), place = rank(col.revenue)))
+```
+
+:::
+
+*`patchy then sort [revenue] then add [n] as row_number(), [place] as rank([revenue])`*
+
+`row_number()` counts every row where the `sort` put it, so Gadget is 3. With `sort
+[revenue] missing first` it would be 1. `rank` compares values, and Gadget has none to
+compare, so its place is missing. SQL would give that row a place.
 
 ## Where a place can stand
 

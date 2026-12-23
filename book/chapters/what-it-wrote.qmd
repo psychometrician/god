@@ -30,26 +30,27 @@ show_as(sales >> keep(col.region == "West") >> take(10), "dplyr")
 
 `show_as` also takes the sentence itself, with any tables passed by name, as
 `show_as('sales then take 3', "dplyr", sales = sales)`; the [phrasebook
-appendix](../appendices/c-phrasebook.qmd) is generated that way. And the two
-languages hand the result back differently, on purpose. R prints the code and
-returns it invisibly, the way R's print methods behave. Python returns it as a
-string, for `print` or for storing, because printing it as well would make a
-notebook show everything twice.
+appendix](../appendices/c-phrasebook.qmd) is generated that way.
+
+Both languages return the code as text. Saving it in a name shows nothing, and
+the name shows the code when you ask for it. Here is the query for a total:
 
 ::: {.panel-tabset}
 
 ### R
 
 ```{r}
-show_as(sales |>
+query <- show_as(sales |>
   summarize(revenue = total(revenue), by = product), "sql")
+query
 ```
 
 ### Python
 
 ```{python}
-show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
-        "sql")
+query = show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
+                "sql")
+query
 ```
 
 :::
@@ -349,7 +350,8 @@ one rule each:
   bracket, the same quotes hold a column's name exactly, for a name a bare
   bracket would cut at a comma or trim: `["price (USD, net)"]`.
 - **Around a sentence.** Single quotes, by convention: the double quotes
-  inside need no escape, in a shell, in R, or in Python.
+  inside need no escape, in a shell, in R, or in Python. When the sentence takes
+  several lines, Python needs three on each side, `run('''…''')`.
 
 Look at the first place, because the rule about double quotes is easy to
 over-apply. In the native spellings, your language's quotes are your

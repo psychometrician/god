@@ -4,11 +4,10 @@ title: "The words that repeat"
 
 {{< include ../_setup.qmd >}}
 
-Why did the ninth verb take minutes, when the first one took a chapter? You
-have met nine verbs now, and a handful of small words that traveled between
-them: `by`, `where`, `as`, `all_but`, `descending`. This chapter is about
-those small words. The answer to the question above is that the small words
-never changed.
+Why did each new verb take less time to learn than the one before it? You have met
+nine verbs now, and a handful of small words that traveled between them: `by`,
+`where`, `as`, `all_but`, `descending`. This chapter is about those small words. The
+answer to the question above is that the small words never changed.
 
 Each of them means one thing. Not one thing per verb, one thing. When you meet
 a verb you have never seen, the small words in it already make sense. That is
@@ -87,8 +86,9 @@ sales |>
 Read a product's rows and their shares sum to one: each row's revenue over its
 own group's total. In dplyr this pattern needs a grouped mutate and an
 ungroup, and in SQL it needs a window function. Here it is the `by` you
-already know, on a different verb. And on `take`, the word means the same
-thing a third time:
+already know, on a different verb. The chapter [Each row and its
+group](each-row-and-its-group.qmd) uses it to keep rows by what their group says.
+And on `take`, the word means the same thing a third time:
 
 ::: {.panel-tabset}
 
@@ -162,7 +162,7 @@ sales |>
 ## `all_but` names the columns to leave out
 
 Wrap the names you do *not* want. It is the same word in each verb that
-accepts it, which so far is `pick` and, in the next part, `lengthen`.
+accepts it, which so far is `pick`, and later `lengthen`.
 
 ::: {.panel-tabset}
 
@@ -191,10 +191,9 @@ sales >> pick(all_but(col.cost, col.region))
 
 ## `descending` reverses an ordering
 
-It is a modifier on a column, in a position where an ordering is being given.
-So it reads the same on `sort` and inside `rank`, which numbers rows in order
-and has its own chapter, [Each row a place](each-row-a-place.qmd). In R and
-Python the word is `desc`, and both `sort` and `rank` take it.
+It is a modifier on a column, in a place where an order is being given. `sort`
+puts the smallest value first, and `descending` after a column puts its largest
+value first. In R and Python the word is `desc`:
 
 ::: {.panel-tabset}
 
@@ -203,9 +202,8 @@ Python the word is `desc`, and both `sort` and `rank` take it.
 ```{r}
 run('
   sales
-    then add [place] as rank([revenue] descending)
-    then sort [place]
-    then pick [product, revenue, place]
+    then sort [region], [revenue] descending
+    then pick [region, product, revenue]
 ')
 ```
 
@@ -213,21 +211,23 @@ run('
 
 ```{r}
 sales |>
-  add(place = rank(revenue, desc = TRUE)) |>
-  sort(place) |>
-  pick(product, revenue, place)
+  sort(region, revenue, desc = revenue) |>
+  pick(region, product, revenue)
 ```
 
 ### Python
 
 ```{python}
 (sales
-  >> add(place = rank(col.revenue, desc = True))
-  >> sort(col.place)
-  >> pick(col.product, col.revenue, col.place))
+  >> sort(col.region, col.revenue, desc = col.revenue)
+  >> pick(col.region, col.product, col.revenue))
 ```
 
 :::
+
+Later you will meet it inside `rank`, which gives each row its place in an order.
+It means the same there. The chapter [Each row a place](each-row-a-place.qmd)
+teaches `rank`.
 
 ## `where` asks a question
 
@@ -302,8 +302,8 @@ everything. It is whether a word you learned in one place still means the same
 thing in the next place you meet it. Every part after this one is that test
 being run. You can now apply the preface's working test yourself. If you can
 say something two ways in this grammar, one of them is a bug, and the author
-wants to hear about it. That sentence is not rhetoric. It is the standard each
-of the last seven chapters answered to, from the missing `drop` to the missing
+wants to hear about it. That sentence is not rhetoric. It is the standard every
+chapter of this part answered to, from the missing `drop` to the missing
 `ascending`. Any reader can test it.
 
 The nine verbs and five small words you now have are the everyday core of the

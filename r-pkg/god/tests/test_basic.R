@@ -588,7 +588,7 @@ check("a table too wide for the command line still answers",
 cat("\nthe same pipeline, written as dplyr\n")
 
 check("show_as returns the translation",
-      show_as("sales then keep where [region] is \"West\" then take 10"),
+      as.character(show_as("sales then keep where [region] is \"West\" then take 10")),
       "sales |>\n  filter((region == \"West\")) |>\n  head(10)\n")
 
 # **The text ends in a newline, as Python's does.** R reads the engine a line
@@ -597,16 +597,38 @@ check("show_as returns the translation",
 check("show_as's text ends in a newline, as Python's does",
       endsWith(show_as("sales then take 1", "sql"), "\n"), TRUE)
 
-# **Printed once and returned invisibly**, which is the pair Python matches by
-# returning a value whose repr is the query and printing nothing. Pinned on both
-# sides so a change to either is caught rather than discovered in a rendered
-# page showing the same query twice.
-check("show_as prints the translation once",
-      length(capture.output(show_as("sales then take 1", "sql"))),
-      3L)
-check("show_as returns invisibly",
-      withVisible(show_as("sales then take 1", "sql"))$visible,
-      FALSE)
+# **Returned and not printed, as in Python** (2026-12-23). A line that ends in
+# it shows the code once, and saving it in a name shows nothing. R printed the
+# code on the way to the name until then. Pinned on both sides, so a page cannot
+# show the same query twice or show it where nobody asked.
+check("a line ending in show_as shows the code once",
+      capture.output(show_as("sales then take 1", "sql")),
+      c("WITH step0 AS (SELECT * FROM \"sales\"),",
+        "     step1 AS (SELECT * FROM step0 LIMIT 1)",
+        "SELECT * FROM step1"))
+check("saving show_as's code in a name shows nothing",
+      capture.output(saved <- show_as("sales then take 1", "sql")), character())
+check("and the same with a table called `a`, which is asked for a second time",
+      capture.output(saved_a <- show_as("a then take 1", "sql", a = sales)), character())
+check("the name shows the code", capture.output(saved),
+      capture.output(show_as("sales then take 1", "sql")))
+check("and so does print, once", capture.output(print(saved)), capture.output(saved))
+check("a code whose last newline was edited away still ends its line",
+      capture.output({ print(sub("\n$", "", saved)); cat("next\n") }),
+      c(capture.output(saved), "next"))
+check("show_as's code is still a text",
+      is.character(saved) && identical(paste0(saved, ""), as.character(saved)), TRUE)
+# **A database connection takes it as the text it is.** DBI chooses its method by
+# the class, and refused this one until the class was registered with S4.
+check("a connection runs show_as's query",
+      local({
+        con <- dbConnect(duckdb())
+        on.exit(dbDisconnect(con, shutdown = TRUE))
+        dbWriteTable(con, "sales", sales)
+        nrow(dbGetQuery(con, saved))
+      }), 1L)
+check("and run takes show_as's sentence",
+      run(show_as("sales then take 1", "god")), run("sales then take 1"))
 
 # **Every table a join names is described**, not only the head. The second is
 # found in scope the way the first is, because `show_as` resolves the same
@@ -618,7 +640,7 @@ products <- data.frame(
   stringsAsFactors = FALSE
 )
 check("show_as describes every table a join names",
-      show_as("sales then join products by [product] then sort [revenue] then take 3"),
+      as.character(show_as("sales then join products by [product] then sort [revenue] then take 3")),
       "sales |>\n  left_join(products, by = join_by(product), na_matches = \"never\") |>\n  arrange(revenue) |>\n  head(3)\n")
 
 cat("\nwhat a pipeline does to the table, drawn\n")
@@ -1239,17 +1261,23 @@ check("a refusal carries the class god_error",
       inherits(tryCatch(collect(wide |> keep(nope > 1)), error = identity), "god_error"), TRUE)
 check("and a verb's own refusal too",
       inherits(tryCatch(wide |> keep(revenue > !!limit), error = identity), "god_error"), TRUE)
-check("magrittr's pipe names the table it was handed",
-      format(magrittr::`%>%`(wide, keep(region == "W"))),
-      "wide\n  then keep where ([region] is \"W\")")
+# **The older pipe, `%>%`, taken from dplyr.** It is the same function magrittr
+# has, and dplyr is already a package these tests may use. The book writes `|>`
+# alone; these keep somebody's older code working.
+#
 # **The name on the left is the table only when it holds the table the verb
 # was handed** (2026-12-06). Anything else between them was lost: the sentence
 # said `sales` for a subset of it, and `add_rows(sales)` was refused as a
 # second table of the same name. Otherwise the sentence writes `table`, as `|>`
 # does for a call. `sales` rather than `wide`, whose one row a `head` or a
 # split hands back whole.
-local({
-  `%>%` <- magrittr::`%>%`
+if (!requireNamespace("dplyr", quietly = TRUE)) {
+  cat("  note: dplyr is not installed, so `%>%` is untested\n")
+} else local({
+  `%>%` <- dplyr::`%>%`
+  check("magrittr's pipe names the table it was handed",
+        format(`%>%`(wide, keep(region == "W"))),
+        "wide\n  then keep where ([region] is \"W\")")
   check("magrittr's pipe names the table, through its own operator",
         format(sales %>% keep(revenue > 100)),
         "sales\n  then keep where ([revenue] > 100)")
@@ -2455,16 +2483,20 @@ if (file.exists("book/check_agreement.R")) local({
   guard <- new.env(parent = globalenv())
   source("book/check_agreement.R", local = guard)
   if (!get("agreement_can_run", envir = guard)("book")) return(invisible(NULL))
-  page <- function(python_rows) {
+  page <- function(python_rows, run_tab = NULL) {
     book <- tempfile("agreement-book-")
     dir.create(book)
     file.symlink(normalizePath("book/.venv"), file.path(book, ".venv"))
     writeLines(c("```{python}",
                  sprintf("import sys; sys.path.insert(0, %s)",
                          shQuote(normalizePath("py-pkg/god"), type = "sh")),
-                 "import pandas as pd", "```"),
+                 "import pandas as pd", "from god import *",
+                 "two = pd.DataFrame({'x': [1, 2]})", "```", "",
+                 "```{r}", "two <- data.frame(x = c(1, 2))", "```"),
                file.path(book, "_setup.qmd"))
-    writeLines(c("::: {.panel-tabset}", "", "### R", "", "```{r}",
+    writeLines(c("::: {.panel-tabset}", "",
+                 if (length(run_tab)) c("### run", "", "```{r}", run_tab, "```", ""),
+                 "### R", "", "```{r}",
                  "data.frame(x = c(1, 2))", "```", "", "### Python", "",
                  "```{python}", sprintf("pd.DataFrame({'x': %s})", python_rows),
                  "```", "", ":::"),
@@ -2477,6 +2509,16 @@ if (file.exists("book/check_agreement.R")) local({
   check("the tab guard passes a page whose tabs agree", page("[1, 2]"), "it passed")
   check("and fails one whose tabs hold the same rows in another order",
         page("[2, 1]"), "check_agreement: 1 disagreement(s), 0 tab(s) that would not run")
+  # **A `run` tab is run from Python too** (2026-12-23). The book says the call
+  # works in both languages, so one only R can read fails, and so does a table
+  # loaded inside it with R's `<-`, which four tabs did.
+  check("a run tab on one line is read by Python as printed",
+        page("[1, 2]", "run('two then sort [x]')"), "it passed")
+  check("one over several lines is read with three quotes",
+        page("[1, 2]", c("run('", "  two", "    then sort [x]", "')")), "it passed")
+  check("one only R can read fails",
+        page("[1, 2]", c("pair <- two", "run('pair then sort [x]')")),
+        "check_agreement: 0 disagreement(s), 1 tab(s) that would not run")
 })
 book_guard("every verb chapter follows the template",
            "book/check_template.R", "check_template")

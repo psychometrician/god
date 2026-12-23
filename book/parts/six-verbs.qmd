@@ -12,17 +12,31 @@ table and giving a table back, so that the operations compose without limit
 different names: dplyr, pandas, polars, Spark. Two of the six verbs in this
 part, `keep` and `pick`, are Codd's own operations, and the query languages
 that followed added the rest. Here all six are spelled once. Nothing here is
-god's invention, and that is the point. You have already met every idea in
-this part, in at least one other spelling.
+god's invention, and that is the point.
 
 The part runs in one direction. The first chapter shows a whole pipeline, so
 you know what the pieces are for before you meet them one at a time. The page
 after it lays out every word the grammar has, so you know how small the whole
-of it is before you start. Five chapters then take the six verbs, with `sort`
-and `take` sharing one. Renaming and dropping repeats come next, and
-after them a chapter gathers the small words (`by`, `as`, `where`, `all_but`,
-`descending`) that travel between verbs. Two practice chapters close the part:
-one where you read pipelines, and one where you write them.
+of it is before you start.
+
+The chapters after those follow the questions you would ask of a new table:
+
+| What you want | The word |
+|---|---|
+| What is in this table? | `take` |
+| I need only a few of the columns | `pick` |
+| The columns have awkward names | `rename` |
+| Which rows come first? | `sort` |
+| I need only some of the rows | `keep` |
+| How many, and how much altogether? | `summarize` |
+| How much for each region? | `by` |
+| I need a number the table does not have | `add` |
+| Some rows are in the table twice | `drop_duplicates` |
+
+Each chapter teaches one new idea, and its examples use only words you have
+already met. After them, one chapter gathers the small words (`by`, `as`, `where`,
+`all_but`, `descending`) that travel between verbs. Two practice chapters close the
+part: one where you read pipelines, and one where you write them.
 
 One law holds the part together: **one word, one meaning**. `by` means the
 same thing after `summarize` as it does after `take`; `as` always names what
@@ -32,7 +46,8 @@ against that shape. It opens with a question about data, and the verb arrives
 as the answer. The first pipeline is followed by the same sentence in the
 grammar's own words, in italics; read that one aloud, and every later pipeline
 reads the same way. The middle of a chapter shows what the verb can vary and
-argues one design decision. Two sections close every verb chapter, always last
+argues one design decision. Two sections close every chapter that teaches a new verb,
+always last
 and always under the same names. *What travels with it* lists the small words
 the verb shares with the rest of the grammar. *What it refuses* shows the
 refusals live, in both languages. The sameness is deliberate. A book whose
@@ -40,4 +55,5 @@ chapters share one shape gets easier with each chapter.
 
 This part keeps the preface's promise: read a pipeline aloud on day one, write
 one on day two, and still have it after a year away. After the practice
-chapters you can do the first two. The sameness is for the third.
+chapters you can do the first two. The shared shape helps you remember it after a
+year.

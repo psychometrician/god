@@ -382,9 +382,8 @@ name is missing has nowhere to go. Dropping it would silently change the
 answer, so the grammar refuses it, the way it refuses a value that `giving`
 does not list. This refusal also arrives when the query runs.
 
-`join` adds another table's columns to each row, and the [Another
-table](another-table.qmd) chapter teaches it. `products` has no row for
-Sprocket, so after the join the Sprocket sales have no maker to go under:
+`products` has no row for Sprocket, so after a `join` the Sprocket sales have no
+maker to go under:
 
 ::: {.panel-tabset}
 

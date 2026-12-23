@@ -300,7 +300,7 @@ whether a sentence will answer or refuse. If any of the three fails, go back
 to the chapter that teaches it. Every chapter in this part is short.
 
 From here you can take one of two paths, and both work. Read on in order, and
-[the next part](../parts/shape.qmd) changes the shape of a table. Or jump to
+[the next part](../parts/values.qmd) is about what goes in a column. Or jump to
 [the cookbook](../parts/cookbook.qmd) near the end of the book. It answers
 questions with the book's small vocabulary, and you already know most of it.
 Return to the middle parts when a question needs them. From this page on, you

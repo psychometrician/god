@@ -42,6 +42,11 @@ export(god_table)
 S3method(print, god_steps)
 S3method(format, god_steps)
 
+# The code `show_as` writes is a text that prints as code. Its class is
+# registered with S4 as well, so a database connection takes it as the text it is.
+S3method(print, god_written)
+importFrom(methods, setOldClass)
+
 # A pipeline is deferred, so it needs to say what it is when printed, and to
 # become a table when something asks it to.
 S3method(print, god_pipeline)

@@ -60,8 +60,8 @@ shelf <- function(kind) {
 ```
 
 **The verbs**, each a step that takes a table and gives a table back. The next
-chapters of this part carry the six that do most of the work, then `rename`
-and `drop_duplicates`. The rest arrive in the parts that own them.
+chapters of this part teach the ones that do most of the work, one at a time. The
+rest arrive in the parts that own them.
 
 ```{r}
 #| echo: false

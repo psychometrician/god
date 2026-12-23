@@ -404,6 +404,44 @@ except GodError as refusal:
 `between` asks for the days from one date to another and includes both, as in
 `between([date], to_date("2026-08-01"), to_date("2026-08-31"))`.
 
+## Rows from one month
+
+Which orders were placed in December, in any year? The parts of a date can stand
+in a condition too. `to_date` turns each text into a date, and `month` reads the
+month out of it, as a number from 1 to 12:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where month(to_date([date])) is 12
+')
+```
+
+### R
+
+```{r}
+sales |> keep(month(to_date(date)) == 12)
+```
+
+### Python
+
+```{python}
+sales >> keep(month(to_date(col.date)) == 12)
+```
+
+:::
+
+*`sales then keep where month(to_date([date])) is 12`*
+
+The date in the answer is still text, because the condition read it as a date and
+changed nothing. `year`, `day` and `weekday` stand in a condition the same way. To
+ask for one December and not every December, join two questions with `and`: one
+about the month, and one about the year.
+
 ## Why `hour` will not read a plain date
 
 A column either carries a time or it does not, and the grammar knows which. Ask
@@ -465,6 +503,34 @@ collect(diary |> add(y = year(on_)))
 #| classes: refusal
 try:
     collect(diary >> add(y = year(col.on_)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+## A date is not a number
+
+A number holds no date, and a date holds no number. One library stores a date as days
+since 1970 and another uses a smaller unit, so the number would depend on the library.
+The conversion is refused before a row is read, and the message names the numbers a
+date does hold:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> add(day = to_date(date)) |> add(n = to_number(day)))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> add(day = to_date(col.date)) >> add(n = to_number(col.day)))
 except GodError as refusal:
     print(refusal)
 ```

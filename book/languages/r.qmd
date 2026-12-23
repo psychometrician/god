@@ -47,24 +47,19 @@ The pipe hands what is on its left to the call on its right. So
 `sales |> take(2) |> collect()` and `collect(sales |> take(2))` are the same
 call in R. This book writes the second, because Python writes it too.
 
-magrittr's `%>%`, which dplyr also provides, works too. The chunk below takes
-only the pipe from magrittr, for a reason [the section on
-names](#names-god-shares-with-other-packages) gives:
+A pipeline can be saved in a name, and `show_as` can then write it out:
 
 ```{r}
-`%>%` <- magrittr::`%>%`
-piped <- sales %>% keep(region == "West") %>% take(2)
+piped <- sales |> keep(region == "West") |> take(2)
 piped
 show_as(piped, "god")
 ```
 
-The rows are the ones `|>` gives. `show_as` with `"god"` shows the **text
-form**, the grammar's own spelling of the sentence, with `then` between steps
-and every column in square brackets. magrittr hands the first verb a placeholder, `.`,
-where `|>` hands it the name you wrote. god reads the name from the left of
-the pipe instead, so with either pipe the sentence names your table. When a
-step that is not god's comes first, such as `subset`, the rows are no longer
-your table's, and the sentence writes `table`, as `|>` does for a call.
+`show_as` with `"god"` shows the **text form**, the grammar's own spelling of
+the sentence, with `then` between steps and every column in square brackets.
+The pipe hands the first verb the name you wrote, so the sentence begins with
+`sales`. When a step that is not god's comes first, such as `subset`, the rows
+are no longer your table's, and the sentence begins with `table` instead.
 
 ## Columns as bare names
 
@@ -410,7 +405,7 @@ comes from R, which looks for your column in your session and does not find
 it, so it says nothing about god. magrittr's `add` is R's `+`, so when
 magrittr is attached after god, god says what happened at that moment, beside
 R's own note about the masked name. The repair is the same: write `god::keep`
-and `god::add`. That is why the pipe section took only `%>%` from magrittr.
+and `god::add`.
 
 gog, the sibling package for drawing plots, shares no name with god in R, so the
 two attach together in either order. The [With gog](../chapters/with-gog.qmd)
@@ -544,10 +539,10 @@ sentence <- show_as(answer, "god")
 run(sentence)
 ```
 
-In R, `show_as` prints the code and returns it invisibly, as R's own print
-methods do. So the first line above prints the sentence and also keeps it. The
-[What it wrote](../chapters/what-it-wrote.qmd) chapter shows every language god
-writes, and why Python returns the text instead.
+`show_as` returns the code as text, as it does in Python. A line that ends in
+`show_as(...)` shows the code. Saving it in a name, as the first line above
+does, shows nothing. Inside a function or a loop, `print` shows it. The [What it
+wrote](../chapters/what-it-wrote.qmd) chapter shows every language god writes.
 
 `show_as` checks the sentence first, so it stops at one the engine refuses. R's
 own `format` does not check. `cat(format(answer))` shows what the verbs wrote

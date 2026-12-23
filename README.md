@@ -337,9 +337,10 @@ error message is something you have already read before one finds you.
 cd book && quarto preview
 ```
 
-It opens with one pipeline read aloud, then takes the verbs a family at a time,
-then reshaping, then a cookbook organized by the question you are asking rather
-than by the verb that answers it.
+It opens with one pipeline read aloud, then teaches one small idea at a time, in
+the order somebody asks about a new table. Then come text, numbers and dates, a
+second table, reshaping, and a cookbook organized by the question you are asking
+rather than by the verb that answers it.
 
 Read it without building it at
 <https://psychometrician.github.io/god-book/>.

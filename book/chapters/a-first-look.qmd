@@ -1,0 +1,135 @@
+---
+title: "A first look"
+---
+
+{{< include ../_setup.qmd >}}
+
+What is in your table? Before you ask a new table anything else, look at a few
+of its rows. `take` keeps the first rows, and you say how many:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('sales then take 5')
+```
+
+### R
+
+```{r}
+sales |> take(5)
+```
+
+### Python
+
+```{python}
+sales >> take(5)
+```
+
+:::
+
+*`sales then take 5`*
+
+Five rows are enough to see what the table holds. Each row is one order. It has a
+date, a region, a product, the number of items, the money it brought in, and what
+it cost.
+
+The other ten orders were not deleted. `sales` still holds all fifteen, and the
+pipeline made a new, smaller table. Every verb in this grammar works that way, so
+no step can damage a table you still need.
+
+## Rows and columns
+
+You can read a table in two directions. A **row** goes across the page and holds
+one thing, here one order. A **column** goes down the page and holds one fact
+about every order, such as its region or its revenue.
+
+The values in one column are all of one kind. `region` and `product` hold text.
+`quantity`, `revenue` and `cost` hold numbers. The dates in `sales` are text too,
+written with the year first. The [Dates](dates.qmd) chapter turns such text into
+real dates.
+
+Most verbs work on one of the two directions. `take` keeps some of the rows, and
+every column. The verb in the next chapter, `pick`, keeps some of the columns, and
+every row.
+
+## Which rows come first
+
+`take` keeps the rows in the order the table already has. These five are the
+oldest orders, but only because `sales` was saved in the order of its dates.
+`take` did not read the dates.
+
+To ask for the largest orders, or the newest, you put the rows in order first. The
+[Sorting and taking](sorting-and-taking.qmd) chapter shows that.
+
+## A longer table
+
+The same step works on a table that is too long to read. `gapminder` has 1,704
+rows, with a country and a year in each one:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('gapminder then take 5')
+```
+
+### R
+
+```{r}
+gapminder |> take(5)
+```
+
+### Python
+
+```{python}
+gapminder >> take(5)
+```
+
+:::
+
+*`gapminder then take 5`*
+
+If you ask for more rows than there are, you get them all. `take(100)` gives back
+all fifteen rows of `sales`.
+
+## What travels with it
+
+- `take` can follow any other step, so you can look at a few rows of an answer as
+  easily as at a few rows of a table.
+- After a `sort`, the same word answers a question such as "which are the three
+  largest?".
+- `take` also accepts a `by`, which takes the first rows of each group. The
+  chapter [The first of each group](the-first-of-each-group.qmd) teaches it.
+
+## What it refuses
+
+`take` needs a whole number of rows. Anything else is refused before a row is
+read, and the message shows a call that works:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> take("five"))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> take("five"))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+`take(2.5)` is refused in the same way, because no table has half a row. The next
+chapter, [Choosing columns](choosing-columns.qmd), makes the table narrower
+instead of shorter.

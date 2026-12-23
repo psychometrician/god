@@ -115,7 +115,7 @@ In the table below, `p` is any pipeline.
 | A table from this book | `god_table("sales")` | `god_table("sales")` |
 | The answer | `collect(p)`, a data frame | `collect(p)`, a pandas DataFrame |
 | The sentence's text form | `show_as(p, "god")` | `show_as(p, "god")` |
-| Code in another language | `show_as(p, "sql")`, which prints it | `show_as(p, "sql")`, which returns it |
+| Code in another language | `show_as(p, "sql")` | `show_as(p, "sql")` |
 | A refusal | An R error, caught with `tryCatch` | A `GodError`, caught with `except GodError` |
 | Every verb in your session | `library(god)` | `from god import *` |
 | Installing | `install.packages("god", repos = …)` | `pip install grammar-of-data` |

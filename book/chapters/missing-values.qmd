@@ -260,6 +260,36 @@ except GodError as refusal:
 
 R has no `is`, so this refusal is Python's alone.
 
+A set with a missing value in it is refused in both languages. `[cost] in {40,
+missing}` looks like "40, or missing", but the tools underneath do not agree on
+what it means. SQL answers missing, not no, for every row the set does not hold,
+while dplyr, pandas and polars answer no. The refusal asks the two questions
+separately:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> keep(is_in(cost, 40, NA)))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> keep(is_in(col.cost, 40, None)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+Written as two questions, each part says what it asks, and every tool underneath
+answers them the same way.
+
 ## Taking the first column that has a value
 
 `fill_missing` puts one value in every gap. When the value you want is in another
@@ -399,9 +429,7 @@ hourly >> sort(col.taken_at) >> add(reading = latest(col.reading))
 
 *`hourly then sort [taken_at] then add [reading] as latest([reading])`*
 
-It fills a run of holes, not just one. That is the difference between this
-and reaching for `previous`, which looks back exactly one row and leaves the
-second hole of a pair still open.
+It fills every hole in a row of holes, not only the first one.
 
 Like every value that reads the rows in order, it needs a `sort` first,
 because "the last value" means nothing until something has said last in what
@@ -449,10 +477,8 @@ there if you want one.
 
 ## Where the holes go when you sort
 
-Holes arrive on their own once you join two tables. `join` is taught in [the
-next chapter](another-table.qmd); here it is only where the holes come from.
-`sales` sells a Sprocket and `products` does not list one, so joining
-them leaves rows whose `maker` nobody recorded:
+Sorting raises a question the sort itself does not answer. A row with no value has
+nothing to be ordered by, so where does it go? `patchy` has no revenue for Gadget:
 
 ::: {.panel-tabset}
 
@@ -460,41 +486,30 @@ them leaves rows whose `maker` nobody recorded:
 
 ```{r}
 run('
-  sales
-    then join products by [product]
-    then summarize [total] as total([revenue]) by [maker]
-    then sort [maker]
+  patchy
+    then sort [revenue]
 ')
 ```
 
 ### R
 
 ```{r}
-sales |>
-  join(products, by = product) |>
-  summarize(total = total(revenue), by = maker) |>
-  sort(maker)
+patchy |> sort(revenue)
 ```
 
 ### Python
 
 ```{python}
-(sales
-  >> join(products, by = col.product)
-  >> summarize(total = total(col.revenue), by = col.maker)
-  >> sort(col.maker))
+patchy >> sort(col.revenue)
 ```
 
 :::
 
-*`sales then join products by [product] then summarize [total] as total([revenue]) by [maker] then sort [maker]`*
+*`patchy then sort [revenue]`*
 
-Sorting raises a question the sort itself does not answer: the row with no maker
-has nothing to be ordered by, so where does it go? The grammar's answer is
-*last*, and you get it without asking. Reading it aloud is the reason: the
-values you have, then the ones you do not. It stays last when you reverse the
-sort, too. Reversing a sort reverses the values, and a row with no value has
-nothing to reverse.
+The grammar's answer is *last*, and you get it without asking: first the values you
+have, then the rows with none. The row stays last when you reverse the sort, too.
+Reversing a sort reverses the values, and a row with no value has nothing to reverse.
 
 When you want the holes first, say so. `missing first` goes after the keys,
 because it applies to the whole sort rather than to one of them:
@@ -505,175 +520,33 @@ because it applies to the whole sort rather than to one of them:
 
 ```{r}
 run('
-  sales
-    then join products by [product]
-    then summarize [total] as total([revenue]) by [maker]
-    then sort [maker] missing first
+  patchy
+    then sort [revenue] missing first
 ')
 ```
 
 ### R
 
 ```{r}
-sales |>
-  join(products, by = product) |>
-  summarize(total = total(revenue), by = maker) |>
-  sort(maker, missing = "first")
+patchy |> sort(revenue, missing = "first")
 ```
 
 ### Python
 
 ```{python}
-(sales
-  >> join(products, by = col.product)
-  >> summarize(total = total(col.revenue), by = col.maker)
-  >> sort(col.maker, missing = "first"))
+patchy >> sort(col.revenue, missing = "first")
 ```
 
 :::
 
-*`sales then join products by [product] then summarize [total] as total([revenue]) by [maker] then sort [maker] missing first`*
+*`patchy then sort [revenue] missing first`*
 
 This is a place where the tools underneath genuinely disagree, and the grammar
 picks one answer for all of them. By default, DuckDB, dplyr and pandas put the
-absent rows last; polars puts them first; Spark puts them first going up and
-last coming down. The same question, five tools, three answers. So the query
-god writes says where they go, for every tool. The sentence means the same
-thing wherever it runs, which is the whole of what this grammar is for.
+absent rows last. polars puts them first. Spark puts them first in a sort that goes
+up, and last in one that goes down. So the query god writes says where they go, for
+every tool, and the sentence means the same thing wherever it runs.
 
-## The same answer, wherever an order is read
-
-A sort settles more than the row order. Anything that reads the rows *in* that
-order reads them the way the sort left them. Such words are called windows, and
-the part [Looking along the rows](../parts/along-the-rows.qmd) teaches them. One
-of them, `row_number`, numbers the rows 1, 2, 3, and it counts the row with no
-maker where the sort put it, which is last:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then join products by [product]
-    then summarize [total] as total([revenue]) by [maker]
-    then sort [maker]
-    then add [place] as row_number()
-')
-```
-
-### R
-
-```{r}
-sales |>
-  join(products, by = product) |>
-  summarize(total = total(revenue), by = maker) |>
-  sort(maker) |>
-  add(place = row_number())
-```
-
-### Python
-
-```{python}
-(sales
-  >> join(products, by = col.product)
-  >> summarize(total = total(col.revenue), by = col.maker)
-  >> sort(col.maker)
-  >> add(place = row_number()))
-```
-
-:::
-
-*`sales then join products by [product] then summarize [total] as total([revenue]) by [maker] then sort [maker] then add [place] as row_number()`*
-
-Say `missing first` and the counting moves with it, because it is the same
-order being read:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then join products by [product]
-    then summarize [total] as total([revenue]) by [maker]
-    then sort [maker] missing first
-    then add [place] as row_number()
-')
-```
-
-### R
-
-```{r}
-sales |>
-  join(products, by = product) |>
-  summarize(total = total(revenue), by = maker) |>
-  sort(maker, missing = "first") |>
-  add(place = row_number())
-```
-
-### Python
-
-```{python}
-(sales
-  >> join(products, by = col.product)
-  >> summarize(total = total(col.revenue), by = col.maker)
-  >> sort(col.maker, missing = "first")
-  >> add(place = row_number()))
-```
-
-:::
-
-*`sales then join products by [product] then summarize [total] as total([revenue]) by [maker] then sort [maker] missing first then add [place] as row_number()`*
-
-`previous`, `running_total`, `latest` and a grouped `take` all read the rows
-in that same order, so all of them move with it. The rule is this: a window
-reads the rows in the order the sort above it left them, holes included.
-
-## When a window reads the hole
-
-A window can also read the value in the hole, and then the question is what it
-answers there. `running_total` and `rank` both answer missing on that row:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  patchy
-    then sort [product]
-    then add [so_far] as running_total([revenue]), [place] as rank([revenue] descending)
-')
-```
-
-### R
-
-```{r}
-patchy |>
-  sort(product) |>
-  add(so_far = running_total(revenue), place = rank(revenue, desc = TRUE))
-```
-
-### Python
-
-```{python}
-(patchy
-  >> sort(col.product)
-  >> add(so_far = running_total(col.revenue),
-         place = rank(col.revenue, desc = True)))
-```
-
-:::
-
-*`patchy then sort [product] then add [so_far] as running_total([revenue]), [place] as rank([revenue] descending)`*
-
-Gadget's revenue never arrived, so it has no place among the others, and no
-total so far either. Repeating Doohickey's 300 on its row would say that
-Gadget added nothing, which nobody knows. The hole changes no other row:
-Widget's total counts the two revenues that are there, and the two of them are
-ranked first and second. pandas and polars answer this way already. SQL would
-rank the hole last and repeat the total, and R's `cumsum` would carry the hole
-to every row below it, so the grammar says which it means.
+That ends the part on what goes in a column. The next part, [More than one
+table](../parts/more-tables.qmd), brings in a second table. Its first chapter shows
+where many missing values come from.

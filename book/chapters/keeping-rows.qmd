@@ -4,30 +4,17 @@ title: "Keeping rows"
 
 {{< include ../_setup.qmd >}}
 
-```{r}
-#| include: false
-patchy <- god_table("patchy")
-```
-
-```{python}
-#| include: false
-patchy = god_table("patchy")
-```
-
-Which of the year's orders happened in the West? Most questions about a table
-begin this way, by wanting fewer rows than you have. `keep` is the verb for
-that. It takes a **condition**, which is a question with a yes or no answer. It
-asks the question of every row, and keeps the rows where the answer is yes.
+Which of the year's orders happened in the West? Most questions about a table need
+only some of its rows. `keep` is the verb for that. It takes a **condition**, which
+is a question with a yes or no answer. It asks the question of every row, and keeps
+the rows where the answer is yes.
 
 ::: {.panel-tabset}
 
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where [region] is "West"
-')
+run('sales then keep where [region] is "West"')
 ```
 
 ### R
@@ -46,10 +33,8 @@ sales >> keep(col.region == "West")
 
 *`sales then keep where [region] is "West"`*
 
-Six orders come from the West, so six rows come back. The other nine were not
-deleted. `sales` still holds all fifteen, and the pipeline made a new, smaller
-table. Every verb in this grammar works that way, so no step can damage a table
-you still need.
+Six orders come from the West, so six rows come back. The other nine are still in
+`sales`.
 
 Each tab writes the column in its own way. The `run` tab puts it in square
 brackets, `[region]`. R writes only its name, `region`. Python puts `col.` before
@@ -58,13 +43,8 @@ three. The section [How to read the three
 tabs](first-pipeline.qmd#how-to-read-the-three-tabs), in the first chapter, says
 more.
 
-This page starts with one simple condition and adds one idea at a time. On a
-first reading you can stop after the section [Rows with a missing
-value](#rows-with-a-missing-value). The sections after it use words that have
-chapters of their own, and you can come back to them.
-
-Most examples below ask about `sales`. Here are its fifteen orders, so you can
-check each answer by eye:
+This chapter asks one question at a time. Every example below asks about `sales`.
+Here are its fifteen orders, so you can check each answer by eye:
 
 ```{r}
 #| echo: false
@@ -81,10 +61,7 @@ same, and `>` asks whether the first one is larger:
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where [revenue] > 150
-')
+run('sales then keep where [revenue] > 150')
 ```
 
 ### R
@@ -119,7 +96,8 @@ the one inside the `run` tab.
 | Is it more, or the same? | `>=` | `>=` |
 
 Two small things go wrong most often here. The comparison in R and Python is two
-equals signs, `==`, because one `=` gives a name to a value. And text goes in
+equals signs, `==`, because one `=` gives a name to something, as it does in
+`rename`. And text goes in
 quotes, `"West"`, because a word without them is read as a name and not as text.
 The section [What it refuses](#what-it-refuses) shows what happens when the
 second `=` is left out.
@@ -138,10 +116,7 @@ a comparison can be a calculation:
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where [revenue] > 2 * [cost]
-')
+run('sales then keep where [revenue] > 2 * [cost]')
 ```
 
 ### R
@@ -176,10 +151,7 @@ and the upper end:
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where between([revenue], 100, 150)
-')
+run('sales then keep where between([revenue], 100, 150)')
 ```
 
 ### R
@@ -210,10 +182,7 @@ dates. So this keeps the orders of the first three months of 2026:
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where between([date], "2026-01-01", "2026-03-31")
-')
+run('sales then keep where between([date], "2026-01-01", "2026-03-31")')
 ```
 
 ### R
@@ -246,10 +215,7 @@ braces, `{ }`:
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where [product] in {"Gadget", "Doohickey"}
-')
+run('sales then keep where [product] in {"Gadget", "Doohickey"}')
 ```
 
 ### R
@@ -270,298 +236,10 @@ sales >> keep(is_in(col.product, "Gadget", "Doohickey"))
 
 The order of the values inside the set makes no difference, and the rows come
 back in the order the table had them. R and Python write the question as a
-function, `is_in`, with the column first and then the values to look for. A list
-of values that already has a name works too, as in `is_in(region, wanted)`. R's
-own `%in%` is read the same way. Python's own `in` cannot ask a column one row
-at a time, so god refuses it, and the message shows `is_in`.
-
-## Combining conditions
-
-Which orders brought in at least 150 and cost less than 100? That is two
-questions, and both answers have to be yes. `and` joins them:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where [revenue] >= 150 and [cost] < 100
-')
-```
-
-### R
-
-```{r}
-sales |> keep(revenue >= 150 & cost < 100)
-```
-
-### Python
-
-```{python}
-sales >> keep((col.revenue >= 150) & (col.cost < 100))
-```
-
-:::
-
-*`sales then keep where [revenue] >= 150 and [cost] < 100`*
-
-R and Python both write `and` as `&`. Python needs parentheses around each
-question and R does not, because Python reads `&` before it reads `>=` and `<`.
-That is a rule of Python, not of the grammar.
-
-`or` keeps a row when at least one answer is yes. Both languages write it as
-`|`. These orders brought in at least 200, or were for six items or more:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where [revenue] >= 200 or [quantity] >= 6
-')
-```
-
-### R
-
-```{r}
-sales |> keep(revenue >= 200 | quantity >= 6)
-```
-
-### Python
-
-```{python}
-sales >> keep((col.revenue >= 200) | (col.quantity >= 6))
-```
-
-:::
-
-*`sales then keep where [revenue] >= 200 or [quantity] >= 6`*
-
-When one condition uses both `and` and `or`, parentheses say which part belongs
-together. Which orders from the West or the East brought in more than 150?
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where ([region] is "West" or [region] is "East") and [revenue] > 150
-')
-```
-
-### R
-
-```{r}
-sales |> keep((region == "West" | region == "East") & revenue > 150)
-```
-
-### Python
-
-```{python}
-(sales
-  >> keep(((col.region == "West") | (col.region == "East"))
-          & (col.revenue > 150)))
-```
-
-:::
-
-*`sales then keep where ([region] is "West" or [region] is "East") and [revenue] > 150`*
-
-Without the inner parentheses, `and` is read first, the way multiplication is
-read before addition. The question becomes *every order from the West, and the
-East's orders above 150*, and small orders from the West come back too. R,
-Python and SQL all read it that way.
-
-This condition asks about one column twice, so `in` is the shorter way to write
-it: `[region] in {"West", "East"} and [revenue] > 150`.
-
-## The rows you do not want
-
-How do you remove rows instead of keeping them? There is no separate verb for
-it. You ask `keep` the opposite question, so there is one word to learn and not
-two. To leave out one value, write `is not`:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where [product] is not "Widget"
-')
-```
-
-### R
-
-```{r}
-sales |> keep(product != "Widget")
-```
-
-### Python
-
-```{python}
-sales >> keep(col.product != "Widget")
-```
-
-:::
-
-*`sales then keep where [product] is not "Widget"`*
-
-To leave out several values, write `not in`. These are the orders from outside the West
-and the East:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where [region] not in {"West", "East"}
-')
-```
-
-### R
-
-```{r}
-sales |> keep(!is_in(region, "West", "East"))
-```
-
-### Python
-
-```{python}
-sales >> keep(~is_in(col.region, "West", "East"))
-```
-
-:::
-
-*`sales then keep where [region] not in {"West", "East"}`*
-
-For any other condition, put `not` in front of the whole question. R writes it
-`!`, and Python writes it `~`. These are the orders that brought in less than 100
-or more than 150:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where not between([revenue], 100, 150)
-')
-```
-
-### R
-
-```{r}
-sales |> keep(!between(revenue, 100, 150))
-```
-
-### Python
-
-```{python}
-sales >> keep(~between(col.revenue, 100, 150))
-```
-
-:::
-
-*`sales then keep where not between([revenue], 100, 150)`*
-
-The opposite question needs care when a value is missing, and the next section
-shows why.
-
-## Rows with a missing value
-
-What happens to a row whose value is not known? `patchy` has one. The table does
-not say what Gadget earned, so its revenue is **missing**. R prints a missing
-value as `NA`:
-
-```{r}
-#| echo: false
-patchy
-```
-
-Now ask which products did not earn exactly 100:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  patchy
-    then keep where [revenue] is not 100
-')
-```
-
-### R
-
-```{r}
-patchy |> keep(revenue != 100)
-```
-
-### Python
-
-```{python}
-patchy >> keep(col.revenue != 100)
-```
-
-:::
-
-*`patchy then keep where [revenue] is not 100`*
-
-Gadget is not in the answer. Nobody knows what it earned, so nobody can say
-whether that was 100. The answer to the question is neither yes nor no, and
-`keep` keeps only the rows where it is yes.
-
-This is true of every comparison, and it is easy to miss. `[revenue] > 200`
-leaves Gadget out, and so does `not ([revenue] > 200)`. A row can be absent from
-a question and from its opposite, so the two answers together can hold fewer
-rows than the table.
-
-If you want those rows, ask for them. `is missing` is a question whose answer is
-always yes or no:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  patchy
-    then keep where [revenue] is not 100 or [revenue] is missing
-')
-```
-
-### R
-
-```{r}
-patchy |> keep(revenue != 100 | is_missing(revenue))
-```
-
-### Python
-
-```{python}
-patchy >> keep((col.revenue != 100) | is_missing(col.revenue))
-```
-
-:::
-
-*`patchy then keep where [revenue] is not 100 or [revenue] is missing`*
-
-R and Python write the question `is_missing`, with the column inside. The
-opposite is `is not missing`, which is `!is_missing(revenue)` in R and
-`~is_missing(col.revenue)` in Python. R's own `is.na` is read the same way. The
-[Missing values](missing-values.qmd) chapter shows how to fill in missing
-values, and what they do in a total.
+function, `is_in`, with the column first and then the values to look for. If you
+saved the values under a name, such as `wanted`, write `is_in(region, wanted)`. R's
+own `%in%` is read the same way. Python's own `in` gives one answer for the whole
+column and not one for each row, so god refuses it, and the message shows `is_in`.
 
 ## Part of a text
 
@@ -574,10 +252,7 @@ a piece of a text. `starts` looks at its beginning, `ends` looks at its end, and
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where [product] starts "S"
-')
+run('sales then keep where [product] starts "S"')
 ```
 
 ### R
@@ -604,10 +279,7 @@ or a Gadget:
 ### run
 
 ```{r}
-run('
-  sales
-    then keep where [product] contains "dge"
-')
+run('sales then keep where [product] contains "dge"')
 ```
 
 ### R
@@ -629,396 +301,26 @@ sales >> keep(contains(col.product, "dge"))
 In R and Python the three are functions, like `is_in`. The column comes first,
 and the text to look for comes second.
 
-Capital letters count. `[product] is "gadget"` keeps no rows, because the table
+Capital and small letters are different. `[product] is "gadget"` keeps no rows, because the table
 writes `Gadget` with a capital G. No message appears, because an answer with no
-rows can be the right answer. When you do not know how a text was typed, make it
-lowercase first and then compare:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where lower([product]) is "gadget"
-')
-```
-
-### R
-
-```{r}
-sales |> keep(lower(product) == "gadget")
-```
-
-### Python
-
-```{python}
-sales >> keep(lower(col.product) == "gadget")
-```
-
-:::
-
-*`sales then keep where lower([product]) is "gadget"`*
-
-The [Tidying text](tidying-text.qmd) chapter has more words for text, such as
-`trim` for extra spaces.
-
-## Part of a date
-
-Which orders were placed in December, in any year? The dates in `sales` are
-text, so `to_date` turns each one into a date first. Then `month` reads the
-month out of it, as a number from 1 to 12:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where month(to_date([date])) is 12
-')
-```
-
-### R
-
-```{r}
-sales |> keep(month(to_date(date)) == 12)
-```
-
-### Python
-
-```{python}
-sales >> keep(month(to_date(col.date)) == 12)
-```
-
-:::
-
-*`sales then keep where month(to_date([date])) is 12`*
-
-Any function that gives one value for each row can stand in a condition this
-way. `year`, `day` and `weekday` read the other parts of a date, and the
-[Dates](dates.qmd) chapter teaches them.
-
-## Rows compared with their group
-
-Which orders were larger than usual for their region? This question has two
-parts. First you need each region's usual order, and then you can compare each
-row with it. `keep` looks at one row at a time, so it refuses to find the average
-of many rows:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-collect(sales |> keep(revenue > average(revenue)))
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-try:
-    collect(sales >> keep(col.revenue > average(col.revenue)))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
-The message shows the two steps. `add` with a `by` writes the region's average
-beside each of its rows, and after that both numbers are in the same row. The
-last two steps only tidy the answer: `pick` chooses the columns to show, and
-`sort` puts the rows in order.
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then add [usual] as average([revenue]) by [region]
-    then keep where [revenue] > [usual]
-    then pick [region, product, revenue, usual]
-    then sort [region], [product]
-')
-```
-
-### R
-
-```{r}
-sales |>
-  add(usual = average(revenue), by = region) |>
-  keep(revenue > usual) |>
-  pick(region, product, revenue, usual) |>
-  sort(region, product)
-```
-
-### Python
-
-```{python}
-(sales
-  >> add(usual = average(col.revenue), by = col.region)
-  >> keep(col.revenue > col.usual)
-  >> pick(col.region, col.product, col.revenue, col.usual)
-  >> sort(col.region, col.product))
-```
-
-:::
-
-*`sales then add [usual] as average([revenue]) by [region] then keep where [revenue] > [usual] then pick [region, product, revenue, usual] then sort [region], [product]`*
-
-The same two steps answer many questions about groups. Which regions had at
-least five orders, and what were those orders? This time the group's answer is a
-count of its rows:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then add [orders] as row_count() by [region]
-    then keep where [orders] >= 5
-    then sort [region], [date]
-')
-```
-
-### R
-
-```{r}
-sales |>
-  add(orders = row_count(), by = region) |>
-  keep(orders >= 5) |>
-  sort(region, date)
-```
-
-### Python
-
-```{python}
-(sales
-  >> add(orders = row_count(), by = col.region)
-  >> keep(col.orders >= 5)
-  >> sort(col.region, col.date))
-```
-
-:::
-
-*`sales then add [orders] as row_count() by [region] then keep where [orders] >= 5 then sort [region], [date]`*
-
-The North had four orders, so its rows are gone. The [Adding a
-column](adding-a-column.qmd) chapter teaches `add` with a `by`, and the [Summarizing by
-group](summarizing-by-group.qmd) chapter teaches the functions that answer for a
-group.
-
-## One question about many columns
-
-Which respondents gave a score of 3 or more on every question? `survey` has one
-row for each respondent and eight score columns, `q1_score` to `q8_score`:
-
-```{r}
-#| echo: false
-survey |> pick(respondent, where(ends(name, "_score")))
-```
-
-Writing eight comparisons joined by `and` is long, and it is easy to leave one
-out. `every` asks one question of all the columns you describe. R and Python
-write it `where_every`:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  survey
-    then keep where every name ends "_score" as value >= 3
-    then pick [respondent]
-')
-```
-
-### R
-
-```{r}
-survey |>
-  keep(where_every(ends(name, "_score"), value >= 3)) |>
-  pick(respondent)
-```
-
-### Python
-
-```{python}
-(survey
-  >> keep(where_every(ends(name, "_score"), value >= 3))
-  >> pick(col.respondent))
-```
-
-:::
-
-*`survey then keep where every name ends "_score" as value >= 3 then pick [respondent]`*
-
-The first part, `name ends "_score"`, chooses the columns. The second part is
-the question, and `value` stands for each of those columns in turn. To keep the
-rows where at least one column passes, write `any`, which is `where_any` in R and
-Python. The [One value per column](one-value-per-column.qmd) chapter has more
-examples of both.
-
-A question about many columns is always the whole condition. It cannot be joined
-to another with `and` or `or`, so a second question goes in a second `keep`.
-
-## Rows with a partner in another table
-
-Which orders are for a product that the `products` table does not list? The
-answer depends on a second table, and `matching` asks about it. Here is
-`products`:
-
-```{r}
-#| echo: false
-products
-```
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where not matching(products, by [product])
-')
-```
-
-### R
-
-```{r}
-sales |> keep(!matching(products, by = product))
-```
-
-### Python
-
-```{python}
-sales >> keep(~matching(products, by = col.product))
-```
-
-:::
-
-*`sales then keep where not matching(products, by [product])`*
-
-Two orders are for a Sprocket, and `products` has no Sprocket. Without the `not`,
-the same sentence keeps the other thirteen. `matching` only asks its question,
-so the answer has no columns from `products`. It is always the whole condition
-too. The [Has a partner](has-a-partner.qmd) chapter teaches it, and the [Another
-table](another-table.qmd) chapter shows how to bring the columns in.
-
-## Everything `keep` can ask
-
-This table collects the kinds of question `keep` can ask. The text form comes
-first, because the other two are translated into it:
-
-```{r}
-#| echo: false
-# Every row is a condition the engine reads, in all three spellings. Each R and
-# Python spelling is run, and must write the text form beside it, so a spelling
-# that stops working stops the build.
-asked <- data.frame(
-  keeps = c("Equal", "Not equal", "Larger", "In a range", "One of several",
-            "None of several", "Missing", "Not missing", "Text starts",
-            "Text ends", "Text contains", "Both", "At least one",
-            "The opposite", "Every column", "Any column", "Has a partner"),
-  table = c(rep("sales", 14), "survey", "survey", "sales"),
-  text = c("[region] is \"West\"", "[region] is not \"West\"", "[revenue] > 150",
-           "between([revenue], 100, 150)", "[region] in {\"West\", \"East\"}",
-           "[region] not in {\"West\", \"East\"}", "[cost] is missing", "[cost] is not missing",
-           "[product] starts \"S\"", "[product] ends \"et\"", "[product] contains \"dge\"",
-           "[revenue] > 150 and [cost] < 100", "[revenue] > 150 or [cost] < 100",
-           "not between([revenue], 100, 150)",
-           "every name starts \"q\" as value > 2",
-           "any name starts \"q\" as value > 2",
-           "matching(products, by [product])"),
-  r = c("region == \"West\"", "region != \"West\"", "revenue > 150",
-        "between(revenue, 100, 150)", "is_in(region, \"West\", \"East\")",
-        "!is_in(region, \"West\", \"East\")",
-        "is_missing(cost)", "!is_missing(cost)",
-        "starts(product, \"S\")", "ends(product, \"et\")",
-        "contains(product, \"dge\")",
-        "revenue > 150 & cost < 100", "revenue > 150 | cost < 100",
-        "!between(revenue, 100, 150)",
-        "where_every(starts(name, \"q\"), value > 2)",
-        "where_any(starts(name, \"q\"), value > 2)",
-        "matching(products, by = product)"),
-  python = c("col.region == \"West\"", "col.region != \"West\"", "col.revenue > 150",
-             "between(col.revenue, 100, 150)", "is_in(col.region, \"West\", \"East\")",
-             "~is_in(col.region, \"West\", \"East\")",
-             "is_missing(col.cost)", "~is_missing(col.cost)",
-             "starts(col.product, \"S\")", "ends(col.product, \"et\")",
-             "contains(col.product, \"dge\")",
-             "(col.revenue > 150) & (col.cost < 100)",
-             "(col.revenue > 150) | (col.cost < 100)",
-             "~between(col.revenue, 100, 150)",
-             "where_every(starts(name, \"q\"), value > 2)",
-             "where_any(starts(name, \"q\"), value > 2)",
-             "matching(products, by = col.product)"),
-  stringsAsFactors = FALSE
-)
-bare <- function(s) gsub("[()]", "", s)
-for (i in seq_len(nrow(asked))) {
-  p <- eval(parse(text = sprintf("%s |> keep(%s)", asked$table[i], asked$r[i])))
-  collect(p)
-  wrote <- sub(".*then keep where ", "", paste(format(p), collapse = " "))
-  if (bare(trimws(wrote)) != bare(asked$text[i])) {
-    stop("the R spelling of `", asked$text[i], "` writes ", wrote)
-  }
-}
-# HTML cells, because a markdown table reads the `|` of an `or` as a new cell.
-code <- function(x) {
-  for (s in list(c("&", "&amp;"), c("<", "&lt;"), c(">", "&gt;")))
-    x <- gsub(s[1], s[2], x, fixed = TRUE)
-  paste0("<code>", x, "</code>")
-}
-knitr::kable(
-  data.frame(Question = asked$keeps, `Text form` = code(asked$text),
-             R = code(asked$r), Python = code(asked$python), check.names = FALSE),
-  format = "html", escape = FALSE
-)
-```
-
-```{python}
-#| include: false
-# The same check for the Python column, read from the R data frame above.
-def bare(s):
-    return s.replace("(", "").replace(")", "")
-for row in r.asked.itertuples():
-    p = eval(f"{row.table} >> keep({row.python})")
-    collect(p)
-    wrote = p.written().split("then keep where ")[-1].strip()
-    if bare(wrote) != bare(row.text):
-        raise AssertionError(f"the Python spelling of {row.text} writes {wrote}")
-```
-
-The R and Python columns differ in `col.` before a column's name, in `~` for
-`!`, and in the parentheses Python needs around two comparisons. The meaning is the same in all
-three, and any value in a comparison can be a calculation, as `2 * [cost]` was.
+rows can be the right answer. The section [Upper and lower
+case](tidying-text.qmd#upper-and-lower-case), in the Tidying text chapter, shows
+how to find a word in any mix of the two.
 
 ## What travels with it
 
 - `where` is how the text form marks the condition. You never type it in R or
   Python, because the condition sits inside the verb.
-- The same conditions work in `when`, which chooses a value by a question. It
-  takes every kind in the table except the last three. The [One way or
-  another](one-way-or-another.qmd) chapter teaches it.
-- `and`, `or`, `not` and `is` mean the same thing when you ask about the names
-  of columns. The chapter [The shape of a name](shape-of-a-name.qmd) shows that.
+- The same conditions work in `when`, which chooses a value by a question. The
+  [One way or another](one-way-or-another.qmd) chapter teaches it.
+- `starts`, `ends` and `contains` also ask about the names of columns. The chapter [The shape of a
+  name](shape-of-a-name.qmd) shows that.
 
 ## What it refuses
 
 The most common mistake with `keep` is to write one `=` where the comparison
-needs two. In R and Python one `=` gives a value to an argument, so `keep` is
-handed an argument it does not have. The message writes the comparison:
+needs two. One `=` gives a name to something, and `keep` makes nothing to name. The
+message writes the comparison:
 
 ::: {.panel-tabset}
 
@@ -1041,8 +343,8 @@ except GodError as refusal:
 
 :::
 
-Comparing text with a number is also a mistake, because the two can never match.
-The grammar says so before anything runs:
+Comparing text with a number is also a mistake, because a text is neither more nor
+less than a number. The grammar says so before anything runs:
 
 ::: {.panel-tabset}
 
@@ -1066,69 +368,9 @@ except GodError as refusal:
 :::
 
 No row was read and no empty table came back. The whole pipeline was refused, and
-the message points at the wrong step. An empty table here would have looked like
-a fact about your data.
+the message shows the step that has the mistake. An empty table could make you
+believe that no order matched.
 
-A set with a missing value in it is refused as well. `[cost] in {40, missing}`
-looks like "40, or missing", but the tools underneath do not agree on what it
-means. SQL answers missing, not no, for every row the set does not hold, while
-dplyr, pandas and polars answer no. The refusal asks the two questions
-separately:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-collect(sales |> keep(is_in(cost, 40, NA)))
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-try:
-    collect(sales >> keep(is_in(col.cost, 40, None)))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
-Written as two questions, each part says what it asks, and every tool underneath
-answers them the same way.
-
-A set holds values written out, so a column inside one is refused too. In dplyr,
-`cost %in% c(revenue, 40)` asks whether a cost is among all the revenues in the
-table, or is 40. SQL asks each row against its own revenue instead. The two
-readings keep different rows, so the refusal writes out the one the grammar
-means, a row at a time:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-collect(sales |> keep(is_in(cost, revenue, 40)))
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-try:
-    collect(sales >> keep(is_in(col.cost, col.revenue, 40)))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
-Written with `is`, the comparison names the row's own revenue, and no tool
-underneath can read it as the whole column.
-
-`keep` chooses rows and never touches the columns. Choosing columns has a verb
-of its own, `pick`, and the next chapter, [Choosing
-columns](choosing-columns.qmd), teaches it.
+Each example here asked one question. The next chapter, [Combining
+conditions](combining-conditions.qmd), asks two at once, and asks for the rows
+you do not want.

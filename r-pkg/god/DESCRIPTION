@@ -19,7 +19,8 @@ Depends:
     R (>= 4.1)
 Imports:
     DBI,
-    duckdb
+    duckdb,
+    methods
 Suggests:
     bit64,
     dplyr,

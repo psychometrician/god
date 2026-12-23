@@ -188,32 +188,6 @@ notes >> add(n = digits_of(col.note))
 The [Tidying text](tidying-text.qmd) chapter shows what `digits_of` does with
 commas, dollar signs and decimal points.
 
-Some conversions have nothing to read at all, and those are refused before a
-row is read. A number holds no date, and a date holds no number. One library
-stores a date as days since 1970 and another in a smaller unit, so no number
-would mean one thing. The refusal names the numbers a date does hold:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-collect(sales |> add(day = to_date(date)) |> add(n = to_number(day)))
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-try:
-    collect(sales >> add(day = to_date(col.date)) >> add(n = to_number(col.day)))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
 Once a column has become a number, you can compare it, sort it and total it. The
 [Keeping rows](keeping-rows.qmd) chapter has every comparison, `between` among
 them.

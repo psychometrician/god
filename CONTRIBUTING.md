@@ -271,7 +271,8 @@ Rscript book/check_tabs.R                 # every tabset holds both languages
 python3 book/check_same.py                # and its R and Python tabs are one sentence,
                                           # but for the column and what a language forces
 Rscript book/check_agreement.R            # and every tab of an example answers with
-                                          # one table, in one order (needs book/.venv)
+                                          # one table, in one order, the `run` tab from
+                                          # both languages (needs book/.venv)
 Rscript book/check_template.R             # the verb-chapter shape, and every page ends on prose
 Rscript book/check_links.R                # every link into the book says what it leads to
 Rscript book/check_promises.R             # the five rules the preface states

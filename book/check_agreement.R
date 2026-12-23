@@ -25,6 +25,12 @@
 # double and Python's integer agree, and truth is `TRUE` or `FALSE`. What
 # remains after that is a difference in the answer.
 #
+# **A `run` tab is run from Python as well** (2026-12-23), because the book says
+# the call works in both languages, and it did not as printed: 215 of 217 were in
+# single quotes over several lines, which Python cannot read. One on a single
+# line is run exactly as it is printed. A longer one has its quotes tripled
+# first, which is what "Your first pipeline" tells a reader to do with it.
+#
 # A tab that refuses is the refusal guards' to check, and a tab whose answer is
 # not a table, a count or a printed query, is not compared here.
 #
@@ -144,6 +150,7 @@ check_agreement <- function(dirs = "book") {
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
 
   compared <- 0L
+  in_python <- 0L
   differ <- character()
   broke <- character()
 
@@ -173,6 +180,24 @@ check_agreement <- function(dirs = "book") {
       answers <<- list()
     }
 
+    # One tab's code run by Python, kept as an answer or as a tab that broke.
+    ask_python <- function(code, label) {
+      got <- tryCatch({
+        out <- NULL
+        reticulate::py_capture_output(out <- py$`_god_last`(code))
+        list(value = out)
+      }, error = function(e) conditionMessage(e))
+      if (is.character(got)) {
+        broke <<- c(broke, sprintf("%s raised: %s", label, trimws(strsplit(got, "\n")[[1]][1])))
+      } else {
+        answers[[label]] <<- tryCatch({
+          cells <- NULL
+          reticulate::py_capture_output(cells <- py_cells(got$value))
+          cells
+        }, error = function(e) NULL)
+      }
+    }
+
     open <- NA_integer_
     for (chunk in chunks) {
       if (!identical(chunk$tabset, open)) {
@@ -198,23 +223,15 @@ check_agreement <- function(dirs = "book") {
           } else {
             answers[[label]] <- tryCatch(suppressMessages(r_cells(value)), error = function(e) NULL)
           }
+          if (chunk$tab == "run") {
+            in_python <- in_python + 1L
+            ask_python(agreement_as_python(chunk$code),
+                       sprintf("%s (run tab, from Python)", where(chunk)))
+          }
         }
       } else {
         if (!is.na(chunk$tab) && !chunk$refuses) {
-          got <- tryCatch({
-            out <- NULL
-            reticulate::py_capture_output(out <- py$`_god_last`(chunk$code))
-            list(value = out)
-          }, error = function(e) conditionMessage(e))
-          if (is.character(got)) {
-            broke <- c(broke, sprintf("%s raised: %s", label, trimws(strsplit(got, "\n")[[1]][1])))
-          } else {
-            answers[[label]] <- tryCatch({
-              cells <- NULL
-              reticulate::py_capture_output(cells <- py_cells(got$value))
-              cells
-            }, error = function(e) NULL)
-          }
+          ask_python(chunk$code, label)
         } else {
           try(reticulate::py_capture_output(reticulate::py_run_string(chunk$code)), silent = TRUE)
         }
@@ -241,8 +258,17 @@ check_agreement <- function(dirs = "book") {
                  length(differ), length(broke)), call. = FALSE)
   }
   cat("PASS: every tab of an example answers with the same table (", compared,
-      "comparisons )\n")
+      "comparisons, with", in_python, "`run` tabs run from Python too )\n")
   invisible(TRUE)
+}
+
+# A `run` tab as a reader takes it into Python: as printed when its sentence is
+# on one line, and with three quotes for each one when it is on several.
+agreement_as_python <- function(code) {
+  parts <- strsplit(code, "'", fixed = TRUE)[[1]]
+  quoted <- parts[seq_along(parts) %% 2L == 0L]
+  if (!any(grepl("\n", quoted, fixed = TRUE))) return(code)
+  gsub("'", "'''", code, fixed = TRUE)
 }
 
 # Where two answers part, said in words: which tab, and the first cell.

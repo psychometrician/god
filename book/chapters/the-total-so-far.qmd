@@ -4,6 +4,16 @@ title: "The total so far"
 
 {{< include ../_setup.qmd >}}
 
+```{r}
+#| include: false
+patchy <- god_table("patchy")
+```
+
+```{python}
+#| include: false
+patchy = god_table("patchy")
+```
+
 How much had accumulated by each day? `running_total` adds a column up as it
 goes down the rows, so each row carries the total of everything to that
 point.
@@ -138,6 +148,46 @@ except GodError as refusal:
 ```
 
 :::
+
+## A missing value in the total
+
+`patchy` has no revenue for Gadget, so its row has no total so far either:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  patchy
+    then sort [product]
+    then add [so_far] as running_total([revenue])
+')
+```
+
+### R
+
+```{r}
+patchy |> sort(product) |> add(so_far = running_total(revenue))
+```
+
+### Python
+
+```{python}
+patchy >> sort(col.product) >> add(so_far = running_total(col.revenue))
+```
+
+:::
+
+*`patchy then sort [product] then add [so_far] as running_total([revenue])`*
+
+Repeating Doohickey's 300 on Gadget's row would say that Gadget added nothing, and
+nobody knows that. The hole changes no other row: Widget's total counts the two
+revenues that are there. pandas and polars give this answer too. SQL would repeat the
+total, and R's `cumsum` would make every row below the hole missing.
+
+`previous` looks back exactly one row, whatever is in it. To take the last value that
+is there, use `latest`, from the [Missing values](missing-values.qmd) chapter.
 
 ## `rolling`: an aggregate of the last few rows
 

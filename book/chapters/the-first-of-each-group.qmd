@@ -1,0 +1,177 @@
+---
+title: "The first of each group"
+---
+
+{{< include ../_setup.qmd >}}
+
+Which was the most recent order in each region? `sort` puts the newest orders
+first, and `take` keeps the first rows. With a `by`, `take` starts again for each
+region:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date] descending
+    then take 1 by [region]
+    then pick [region, date, product]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date, desc = TRUE) |>
+  take(1, by = region) |>
+  pick(region, date, product)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date, desc = True)
+  >> take(1, by = col.region)
+  >> pick(col.region, col.date, col.product))
+```
+
+:::
+
+*`sales then sort [date] descending then take 1 by [region] then pick [region, date, product]`*
+
+Three regions, three rows. `by` means what it meant in `summarize`: these rows
+belong together. In many tools this question has a name of its own to learn, such as
+`slice_max` or `nlargest`. Here it is two verbs and a word you already know.
+
+The dates in `sales` have the year first, so they sort correctly as text. The
+[Dates](dates.qmd) chapter has the words for dates written another way.
+
+Always write `by =` in front of the column. `take(1, region)` in R and
+`take(1, col.region)` in Python are refused, and the message shows the call with
+`by` in it. A reader can then see which argument is the group.
+
+## More than one from each group
+
+Which were the two largest orders in each region? Change the `sort` and the number:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [revenue] descending, [date]
+    then take 2 by [region]
+    then pick [region, date, product, revenue]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(revenue, date, desc = revenue) |>
+  take(2, by = region) |>
+  pick(region, date, product, revenue)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.revenue, col.date, desc = col.revenue)
+  >> take(2, by = col.region)
+  >> pick(col.region, col.date, col.product, col.revenue))
+```
+
+:::
+
+*`sales then sort [revenue] descending, [date] then take 2 by [region] then pick [region, date, product, revenue]`*
+
+The rows stay in the order of the `sort`, so the two rows of a region may be apart.
+Add `then sort [region]` at the end if you want them to be. A group with fewer rows
+than you ask for gives all the rows it has.
+
+`take_last` accepts a `by` as well, and keeps the rows at the end of each group:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [revenue], [date]
+    then take_last 1 by [region]
+    then pick [region, product, revenue]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(revenue, date) |>
+  take_last(1, by = region) |>
+  pick(region, product, revenue)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.revenue, col.date)
+  >> take_last(1, by = col.region)
+  >> pick(col.region, col.product, col.revenue))
+```
+
+:::
+
+*`sales then sort [revenue], [date] then take_last 1 by [region] then pick [region, product, revenue]`*
+
+East has two orders of 200. The `sort` names `[date]` as well, so the later of the two
+is the last one. Without a second key, the engine would choose between them.
+
+## The whole row, or one number
+
+`summarize` can find each region's largest order too, with `largest([revenue])`. It
+gives you the number and nothing else about the order. `take 1 by` keeps the whole
+row, so you also see which product it was and when. Use `summarize` when you want
+the number, and `take` when you want the row.
+
+## Why the `sort` is needed
+
+A group has a first row only when its rows are in an order. So `take ... by` without a
+`sort` in front is refused:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> take(1, by = region))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> take(1, by = col.region))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+A tool that answered this would be choosing your answer for you. The message shows the
+sentence with a `sort` in it, and you put in the column that holds your order.
+
+The next chapter, [Adding a column](adding-a-column.qmd), makes a number that the table
+does not have.

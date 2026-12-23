@@ -90,6 +90,6 @@ process reading one file is not the answer. The grammar's answer is to run the
 query where the data already is.
 
 Compiling to text has one more property: everything above is inspectable.
-`show_as` prints the exact query the engine will run, or the same pipeline in
+`show_as` shows the exact query the engine will run, or the same pipeline in
 any other target you ask for, so you can check everything on this page
 yourself.

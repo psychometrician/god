@@ -93,8 +93,8 @@ page.
 ## One sentence, three ways
 
 The main way to write a pipeline in god is to say it, in what this book calls
-the **text form**. `run` takes the sentence, gives back the table, and is
-spelled exactly the same in R and in Python.
+the **text form**. `run` takes the sentence and gives back the table. The
+sentence is exactly the same in R and in Python.
 
 ```{r}
 run('sales
@@ -143,10 +143,12 @@ spellings work by turning your code into the sentence above and handing that to
 the engine. Anything you can pipe, you can say.
 
 **Start with `run`.** If this kind of work is new to you, it is the shortest
-thing to learn. It is identical in both languages. And it is the one spelling
-that still means something where there is no R or Python at all. The pipe
-spellings are here for readers who already write dplyr or pandas and would
-rather keep writing that way.
+thing to learn. The sentence is identical in both languages, and only the quotes
+around a long one differ. And it is the one spelling that still means something
+where there is no R or Python at all. The pipe spellings are here for readers who
+already write dplyr or pandas and would rather keep writing that way. The section
+[Who the `run` tab is for](chapters/first-pipeline.qmd#who-the-run-tab-is-for)
+says more, and shows the quotes.
 
 ## What changes between R and Python
 
@@ -769,10 +771,11 @@ Python, and the two sit in tabs above the same explanation. Click the one you
 write.
 
 Many tabsets carry one more tab, `run`, placed first. It holds the same
-sentence a third way: the grammar's own text form, inside the one call that is
-spelled identically in both languages. The sentence in it is the pipeline
-beside it in the grammar's own words, and the chunk runs like any other, so
-all three tabs answer with the same table.
+sentence a third way: the grammar's own text form, inside `run`, a call that
+works in both languages. The sentence in it is the pipeline beside it in the
+grammar's own words, and the chunk runs like any other, so all three tabs answer
+with the same table. When the sentence takes several lines, Python needs three
+quotes around it where the tab has one.
 
 The tabs are not illustrations of each other. Every tab is executed when the
 book is built, so a tab showing a table is a tab whose code ran, and the

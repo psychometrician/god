@@ -120,6 +120,33 @@ except GodError as refusal:
 
 :::
 
+A column inside a set is refused for the same reason. In dplyr, `cost %in%
+c(revenue, 40)` asks whether a cost is among all the revenues in the table, or is
+40. SQL asks each row against its own revenue instead. The two readings keep
+different rows, so the refusal writes out the one the grammar means, a row at a
+time:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> keep(is_in(cost, revenue, 40)))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> keep(is_in(col.cost, col.revenue, 40)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
 In `matching`, `by` works exactly as it does on `join`, and leaving it out
 means the same thing: god matches on the column names both tables share.
 

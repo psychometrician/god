@@ -3,24 +3,25 @@
 Almost every value so far has been computed from one row, or from a whole group
 at once; `latest`, in the [Missing values](../chapters/missing-values.qmd)
 chapter, was the first to read other rows. This part is about values that need
-the other rows without collapsing them: a rank, a row number, a running total,
-the value one row back.
+the other rows without collapsing them: a group's average beside each of its
+rows, a rank, a row number, a running total, the value one row back.
 
 These are window functions, the one large addition to the table algebra since
 1970. SQL standardized them long after the rest, and they are where most tools
 get complicated. `OVER (PARTITION BY ... ORDER BY ...)` is a whole clause of
 machinery for the idea *within each group, in this order*. Here they are
-ordinary things to write inside `add`. The two chapters split them by what
-they do: first the words that give each row a place, then the words that carry
-a value along the rows.
+ordinary things to write inside `add`. The three chapters split them by what they
+do. The first gives each row its group's answer, and keeps rows by it. The second
+gives each row a place, and the third carries a value along the rows.
 
 One law holds the part together, and it is the rule that SQL clause exists to
 state: **nothing has an order until you sort**. A total *so far* and a
 *previous* value mean nothing until something has said in what order the rows
 are read. So the words that walk the rows require a `sort` in front, and the
 grammar refuses them without one rather than picking an order you never chose.
-`rank` alone names its own order, so it needs no `sort`. Both chapters show
-the refusal, because meeting it on a page is cheaper than meeting it in a
+A group's average or count is the same in any order, so the first chapter needs
+no `sort`. `rank` names its own order, so it needs none either. The last two
+chapters show the refusal, because meeting it on a page is cheaper than meeting it in a
 result that silently used whatever order the rows arrived in.
 
 The cast is built for this part too. `races` carries a tied score on purpose,

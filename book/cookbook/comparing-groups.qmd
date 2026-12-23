@@ -10,7 +10,7 @@ the answer. `summarize` gives one row per group. `add` keeps every row and
 gives each one its group's answer. `widen` gives one row per group and
 spreads a second grouping across the columns. The owning chapters are
 [Summarizing by group](../chapters/summarizing-by-group.qmd),
-[The words that repeat](../chapters/words-that-repeat.qmd) and
+[Each row and its group](../chapters/each-row-and-its-group.qmd) and
 [Rows into columns](../chapters/rows-into-columns.qmd).
 
 ## How do the groups compare on several measures? {#several-measures}

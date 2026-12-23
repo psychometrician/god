@@ -548,9 +548,13 @@ sentence = show_as(answer, "god")
 run(sentence)
 ```
 
-In Python, `show_as` returns the code rather than printing it, so a notebook
-does not show it twice. The string displays as code when it ends a cell, and
-`print` shows it anywhere else. The [What it
+You can write the sentence yourself too. On one line it goes in single quotes, as
+in `run('sales then take 2')`. Over several lines, Python needs three on each
+side, `run('''…''')`.
+
+`show_as` returns the code as text, as it does in R. A cell that ends in
+`show_as(...)` shows the code. Saving it in a name, as the first line above
+does, shows nothing. Anywhere else, `print` shows it. The [What it
 wrote](../chapters/what-it-wrote.qmd) chapter shows every language god writes.
 
 `show_as` checks the sentence first, so it stops at one the engine refuses. A

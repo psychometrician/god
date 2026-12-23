@@ -1843,7 +1843,7 @@ check("show_as's text ends in a newline, as R's does", _written.endswith("\n"), 
 _out = io.StringIO()
 with contextlib.redirect_stdout(_out):
     god.show_as('sales then take 1', "sql")
-check("show_as prints nothing of its own", _out.getvalue(), "")
+check("show_as prints nothing of its own, and neither does R's", _out.getvalue(), "")
 
 # **Every table a join names is described**, not only the head. The second is
 # found in scope the way the first is, because `show_as` resolves the same

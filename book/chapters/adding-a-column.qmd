@@ -52,9 +52,8 @@ sortable, and summable like anything the table arrived with.
 
 `as` is the word that names what was made, and the name comes first: new name,
 then the value. In R and Python you type `=`, and it does the job of `as`; the
-text form writes the word out. That is the order assignment reads in almost
-every language, and `rename` and `summarize` will use it too. There is one
-direction to remember across the whole grammar rather than one per verb.
+text form writes the word out. `rename` and `summarize` use the same order, so there
+is one direction to remember across the whole grammar.
 
 ## Columns made in one step
 
@@ -148,8 +147,8 @@ verb leaves its table.
 
 Everything so far was written with the four arithmetic signs. One operation
 needs a word of its own. `remainder` divides and hands back what did not
-divide evenly. It is how you say "every third row", or split rows into a fixed
-number of groups, or ask whether a number is even.
+divide evenly. It is how you ask whether a number is even. These are the orders for
+an even number of items:
 
 ::: {.panel-tabset}
 
@@ -158,36 +157,26 @@ number of groups, or ask whether a number is even.
 ```{r}
 run('
   sales
-    then sort [date]
-    then add [n] as row_number()
-    then keep where remainder([n], 3) is 0
-    then pick [n, product, revenue]
+    then keep where remainder([quantity], 2) is 0
+    then pick [product, quantity]
 ')
 ```
 
 ### R
 
 ```{r}
-sales |>
-  sort(date) |>
-  add(n = row_number()) |>
-  keep(remainder(n, 3) == 0) |>
-  pick(n, product, revenue)
+sales |> keep(remainder(quantity, 2) == 0) |> pick(product, quantity)
 ```
 
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date)
-  >> add(n = row_number())
-  >> keep(remainder(col.n, 3) == 0)
-  >> pick(col.n, col.product, col.revenue))
+sales >> keep(remainder(col.quantity, 2) == 0) >> pick(col.product, col.quantity)
 ```
 
 :::
 
-*`sales then sort [date] then add [n] as row_number() then keep where remainder([n], 3) is 0 then pick [n, product, revenue]`*
+*`sales then keep where remainder([quantity], 2) is 0 then pick [product, quantity]`*
 
 The answer takes the sign of what you divided by, so a negative number still
 gives a remainder between 0 and one less than the divisor. The table below
@@ -198,14 +187,15 @@ shows it, because this is the half of `remainder` people get wrong.
 ### run
 
 ```{r}
-steps <- god_table("steps")
-
-run('steps then add [left_over] as remainder([n], 3)', steps = steps)
+run('steps then add [left_over] as remainder([n], 3)',
+    steps = god_table("steps"))
 ```
 
 ### R
 
 ```{r}
+steps <- god_table("steps")
+
 steps |> add(left_over = remainder(n, 3))
 ```
 
@@ -314,17 +304,17 @@ difference like that until an invoice is wrong.
 ### run
 
 ```{r}
-edges <- god_table("edges")
-
 run('
   edges
     then add [below] as round_below([n]), [above] as round_above([n])
-', edges = edges)
+', edges = god_table("edges"))
 ```
 
 ### R
 
 ```{r}
+edges <- god_table("edges")
+
 edges |> add(below = round_below(n), above = round_above(n))
 ```
 
@@ -338,6 +328,9 @@ edges >> add(below = round_below(col.n), above = round_above(col.n))
 
 :::
 
+Both can stand around an aggregation too. In a `summarize`,
+`round_below(average([revenue]))` is the average without its decimal places.
+
 For the nearest whole number, or a number kept to a given number of decimal
 places, the word is `round_to`. It has a chapter of its own,
 [Numbers](numbers.qmd), in the part on values, beside the words for a number's
@@ -345,8 +338,8 @@ sign, its powers, its roots and its logarithms.
 
 ## What travels with it
 
-- `as` names what a step makes, name first, and it means exactly this again in
-  `summarize` and in `rename`.
+- `as` names what a step makes, name first, exactly as it does in `rename` and in
+  `summarize`.
 - The whole expression language works inside `add`: arithmetic here, and, in the
   part [What goes in a column](../parts/values.qmd), the text repairs,
   conversions, rounding and powers, dates, and conditionals, all written in this

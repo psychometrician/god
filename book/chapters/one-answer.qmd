@@ -1,0 +1,264 @@
+---
+title: "One answer from many rows"
+---
+
+{{< include ../_setup.qmd >}}
+
+How many orders were there, and how much money did they bring in altogether?
+`summarize` turns many rows into one answer:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [orders] as row_count(), [revenue] as total([revenue])
+')
+```
+
+### R
+
+```{r}
+sales |> summarize(orders = row_count(), revenue = total(revenue))
+```
+
+### Python
+
+```{python}
+sales >> summarize(orders = row_count(), revenue = total(col.revenue))
+```
+
+:::
+
+*`sales then summarize [orders] as row_count(), [revenue] as total([revenue])`*
+
+Fifteen rows went in, and one row came out. It has one column for each answer you
+asked for, and every other column is gone.
+
+The new name goes first, as it does in `rename`. `orders = row_count()` makes a
+column called `orders`. `row_count` counts the rows, so it needs no column inside
+its parentheses. `total` adds up the values of one column.
+
+## The answers you will use most
+
+`total` and `row_count` belong to a group of functions called **aggregations**.
+Each one reads many values and gives one. These seven answer most questions:
+
+| Question | Write |
+|---|---|
+| How many rows are there? | `row_count()` |
+| How much is it altogether? | `total([revenue])` |
+| How much is it on average? | `average([revenue])` |
+| What is the middle value? | `median([revenue])` |
+| What is the smallest? | `smallest([revenue])` |
+| What is the largest? | `largest([revenue])` |
+| How many different values are there? | `unique_count([product])` |
+
+One `summarize` can ask several of them:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [usual] as average([revenue]), [middle] as median([revenue]),
+         [low] as smallest([revenue]), [high] as largest([revenue]),
+         [products] as unique_count([product])
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(usual = average(revenue), middle = median(revenue),
+            low = smallest(revenue), high = largest(revenue),
+            products = unique_count(product))
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(usual = average(col.revenue), middle = median(col.revenue),
+               low = smallest(col.revenue), high = largest(col.revenue),
+               products = unique_count(col.product)))
+```
+
+:::
+
+*`sales then summarize [usual] as average([revenue]), [middle] as median([revenue]), [low] as smallest([revenue]), [high] as largest([revenue]), [products] as unique_count([product])`*
+
+An order brought in about 137 on average, and the middle order brought in 120.
+The average is higher because a few large orders raise it. The largest one brought
+in 300.
+
+All of these except `row_count` pass over a missing value. The [Missing
+values](missing-values.qmd) chapter says more.
+
+## Only some of the rows
+
+How much did the West bring in? Keep its rows first, and then ask:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [region] is "West"
+    then summarize [revenue] as total([revenue])
+')
+```
+
+### R
+
+```{r}
+sales |> keep(region == "West") |> summarize(revenue = total(revenue))
+```
+
+### Python
+
+```{python}
+sales >> keep(col.region == "West") >> summarize(revenue = total(col.revenue))
+```
+
+:::
+
+*`sales then keep where [region] is "West" then summarize [revenue] as total([revenue])`*
+
+`summarize` reads only the rows that reach it. To ask the same question of every
+region you could write this sentence three times. The next chapter does it in one.
+
+## Arithmetic with the answers
+
+What was left after the costs? An answer can be part of a calculation:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('sales then summarize [margin] as total([revenue]) - total([cost])')
+```
+
+### R
+
+```{r}
+sales |> summarize(margin = total(revenue) - total(cost))
+```
+
+### Python
+
+```{python}
+sales >> summarize(margin = total(col.revenue) - total(col.cost))
+```
+
+:::
+
+*`sales then summarize [margin] as total([revenue]) - total([cost])`*
+
+Each `total` gives one number, and the subtraction uses the two numbers.
+
+## Where most of the values lie
+
+`percentile` takes a second value, a number from 0 to 100. It is the percentage of
+the values that lie below the answer. So `percentile([revenue], 90)` is the revenue
+that about nine orders in ten stay under, and `percentile([revenue], 50)` is the
+median. `standard_deviation` says how far the values lie from their average:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [lower_quarter] as percentile([revenue], 25),
+         [upper_quarter] as percentile([revenue], 75),
+         [top_tenth] as percentile([revenue], 90),
+         [spread] as standard_deviation([revenue])
+')
+```
+
+### R
+
+```{r}
+sales |> summarize(
+  lower_quarter = percentile(revenue, 25),
+  upper_quarter = percentile(revenue, 75),
+  top_tenth     = percentile(revenue, 90),
+  spread        = standard_deviation(revenue)
+)
+```
+
+### Python
+
+```{python}
+sales >> summarize(
+  lower_quarter = percentile(col.revenue, 25),
+  upper_quarter = percentile(col.revenue, 75),
+  top_tenth     = percentile(col.revenue, 90),
+  spread        = standard_deviation(col.revenue)
+)
+```
+
+:::
+
+*`sales then summarize [lower_quarter] as percentile([revenue], 25), [upper_quarter] as percentile([revenue], 75), [top_tenth] as percentile([revenue], 90), [spread] as standard_deviation([revenue])`*
+
+The answer can lie between two values of the table. Here the lower quarter is 85, which
+is between an order of 80 and one of 90. R's `quantile`, pandas and polars' `"linear"` rule all count this way.
+They take a share between 0 and 1 where `percentile` takes a percentage, so their
+`0.9` is `90` here. The standard deviation is the sample one, as it is in R, pandas
+and polars.
+
+There are twelve aggregations altogether, and you have now met nine. `first` and
+`last` need the rows in an order, and the next chapter shows them. `join_rows` joins
+text values into one cell, and the [Tidying text](tidying-text.qmd) chapter teaches
+it.
+
+## What travels with it
+
+- `by` gives one answer for each group of rows. It is the next chapter.
+- The same functions work inside `add`, where every row keeps its place and gets the
+  answer beside it. The chapter [Each row and its
+  group](each-row-and-its-group.qmd) uses that.
+
+## What it refuses
+
+A name from another tool is refused, and the message gives god's word for it, with
+your column in it. `mean` is the one most readers bring:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> summarize(m = mean(revenue)))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+import numpy as np
+
+try:
+    collect(sales >> summarize(m = np.mean(col.revenue)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+In the same way, the refusal of `sum` names `total`, and the refusals of dplyr's
+`n()` and `n_distinct()` name `row_count()` and `unique_count()`. The next chapter,
+[Summarizing by group](summarizing-by-group.qmd), asks all these questions once for
+each group.

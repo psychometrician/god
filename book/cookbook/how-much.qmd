@@ -124,8 +124,8 @@ sales |> summarize(products = unique_count(product), orders = row_count())
 *`sales then summarize [products] as unique_count([product]), [orders] as row_count()`*
 
 **One verb away.** The values themselves rather than their count: `pick` then
-`drop_duplicates`, from the [Renaming and
-repeats](../chapters/renaming-and-repeats.qmd) chapter.
+`drop_duplicates`, from the [Dropping
+repeats](../chapters/dropping-repeats.qmd) chapter.
 
 ## How much is left after the cost? {#after-a-cost}
 

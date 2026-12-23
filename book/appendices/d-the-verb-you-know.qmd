@@ -23,11 +23,13 @@ map to a word plus a place to put it rather than to a verb alone.
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `arrange()`, `desc()` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by()` + `summarise()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `group_by()` + `mutate()`, `group_by()` + `filter()` | `add ... by`, and `keep` after it | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `slice_head(n)`, `slice_max()` | `take`, and `sort` then `take ... with ties` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `slice_max(by = )`, `slice_head(by = )` | `sort`, then `take ... by` | [The first of each group](../chapters/the-first-of-each-group.qmd) |
 | `slice_tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
-| `distinct()` | `pick` then `drop_duplicates` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
-| `rename(new = old)` | `rename`, same direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
-| `rename_with(tolower)` | `rename(lower(name))` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `distinct()` | `pick` then `drop_duplicates` | [Dropping repeats](../chapters/dropping-repeats.qmd) |
+| `rename(new = old)` | `rename`, same direction | [Renaming columns](../chapters/renaming-columns.qmd) |
+| `rename_with(tolower)` | `rename(lower(name))` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
 | `pivot_longer()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
 | `pivot_wider()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
 | `left_join()`, `inner_join()` | `join`, `unmatched` | [Another table](../chapters/another-table.qmd) |
@@ -47,10 +49,10 @@ map to a word plus a place to put it rather than to a verb alone.
 | `row_number()`, `min_rank()` | `row_number`, `rank` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cumsum()`, `lag()`, `lead()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `consecutive_id()`, `data.table::rleid()` | `when` with `previous`, then `running_total` | [How did it change over time?](../cookbook/over-time.qmd#streaks) |
-| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [One answer from many rows](../chapters/one-answer.qmd) |
 | `n()`, `n_distinct()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `sd()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `quantile(x, 0.9)` | `percentile(x, 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `sd()` | `standard_deviation` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `quantile(x, 0.9)` | `percentile(x, 90)` | [One answer from many rows](../chapters/one-answer.qmd) |
 | `as.numeric()`, `as.character()`, `as.Date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `ymd()`, `mdy()`, `dmy()` | `to_date`, with `"month first"` or `"day first"` for the last two | [Dates](../chapters/dates.qmd) |
 | `as.POSIXct()`, `ymd_hms()`, `mdy_hm()` | `to_datetime`, with the same order | [Dates](../chapters/dates.qmd) |
@@ -90,13 +92,15 @@ of it.
 | `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `groupby().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `groupby().transform()`, `groupby().filter()` | `add ... by`, and `keep` after it | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `agg(["mean", "max"])` | two rules, each with a `name` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `sum(axis=1)`, `mean(axis=1)` | `total`, `average` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
 | `head(n)`, `nlargest()` | `take`, `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `groupby().head(n)` | `sort`, then `take ... by` | [The first of each group](../chapters/the-first-of-each-group.qmd) |
 | `tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
-| `rename(columns={"old": "new"})` | `rename`, the other direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
-| `df.columns.str.lower()`, `add_prefix()`, `add_suffix()` | `rename` with a rule, as in `rename(lower(name))` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
-| `drop_duplicates()` | `drop_duplicates`, no subset | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `rename(columns={"old": "new"})` | `rename`, the other direction | [Renaming columns](../chapters/renaming-columns.qmd) |
+| `df.columns.str.lower()`, `add_prefix()`, `add_suffix()` | `rename` with a rule, as in `rename(lower(name))` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `drop_duplicates()` | `drop_duplicates`, no subset | [Dropping repeats](../chapters/dropping-repeats.qmd) |
 | `melt()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
 | `pivot_table()`, `pivot()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
 | `merge()` | `join` | [Another table](../chapters/another-table.qmd) |
@@ -109,10 +113,10 @@ of it.
 | `ffill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `cumsum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `(x != x.shift()).cumsum()` | `when` with `previous`, then `running_total` | [How did it change over time?](../cookbook/over-time.qmd#streaks) |
-| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [One answer from many rows](../chapters/one-answer.qmd) |
 | `size()`, `nunique()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `quantile(0.9)` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `std()` | `standard_deviation` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `quantile(0.9)` | `percentile(..., 90)` | [One answer from many rows](../chapters/one-answer.qmd) |
 | `pd.to_numeric()`, `astype(str)`, `pd.to_datetime()` of a date | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `pd.to_datetime()` of a date and a time | `to_datetime` | [Dates](../chapters/dates.qmd) |
 | `pd.to_datetime(format="%m/%d/%Y")`, `dayfirst=True` | `to_date` or `to_datetime`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
@@ -149,12 +153,13 @@ runs, so there is nothing for the method to read.
 | `.alias("x")` | the name in front of the value, as in every `add` and `summarize` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort(descending=True)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `over()` | `add ... by` | [Each row a place](../chapters/each-row-a-place.qmd) |
+| `over()` | `add ... by` | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `head(n)`, `limit(n)`, `top_k()` | `take`, `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `group_by().head(n)` | `sort`, then `take ... by` | [The first of each group](../chapters/the-first-of-each-group.qmd) |
 | `tail(n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
-| `rename({"old": "new"})` | `rename`, the other direction | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
-| `name.to_lowercase()`, `name.prefix()`, `name.suffix()` | `rename` with a rule; in an `add` or a `summarize`, `name = "{name}_mean"` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
-| `unique()` | `drop_duplicates`; for the distinct values of some columns, `pick` them first | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `rename({"old": "new"})` | `rename`, the other direction | [Renaming columns](../chapters/renaming-columns.qmd) |
+| `name.to_lowercase()`, `name.prefix()`, `name.suffix()` | `rename` with a rule; in an `add` or a `summarize`, `name = "{name}_mean"` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `unique()` | `drop_duplicates`; for the distinct values of some columns, `pick` them first | [Dropping repeats](../chapters/dropping-repeats.qmd) |
 | `unpivot()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
 | `pivot()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
 | `join(how="left")`, `how="inner"`, `how="full"` | `join`, `unmatched` | [Another table](../chapters/another-table.qmd) |
@@ -171,10 +176,10 @@ runs, so there is nothing for the method to read.
 | `cum_sum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `rolling_mean(7)` | `rolling(average(...), 7)` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `rle_id()` | `when` with `previous`, then `running_total` | [How did it change over time?](../cookbook/over-time.qmd#streaks) |
-| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `sum()`, `mean()`, `median()`, `min()`, `max()` | `total`, `average`, `median`, `smallest`, `largest` | [One answer from many rows](../chapters/one-answer.qmd) |
 | `pl.len()`, `n_unique()`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `std()` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `quantile(0.9)` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `std()` | `standard_deviation` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `quantile(0.9)` | `percentile(..., 90)` | [One answer from many rows](../chapters/one-answer.qmd) |
 | `cast(pl.Float64)`, `cast(pl.String)`, `str.to_date()` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `str.to_datetime()`, `str.strptime(pl.Date, "%m/%d/%Y")` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `is_between()` | `between`, both ends included | [Keeping rows](../chapters/keeping-rows.qmd) |
@@ -199,14 +204,17 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 |---|---|---|
 | `WHERE` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `IN (1, 2)` | `in` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `AND`, `OR`, `NOT` | `and`, `or`, `not` | [Combining conditions](../chapters/combining-conditions.qmd) |
 | `IS NULL` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
 | `LIKE 'W%'` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `SELECT a, b` | `pick` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | computed column in `SELECT` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `ORDER BY ... DESC`, `LIMIT` | `sort ... descending`, `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `GROUP BY` with aggregates | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `HAVING` | `keep`, after a `summarize` | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
+| `AVG() OVER (PARTITION BY)` | `add ... by` | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `GROUP BY ROLLUP`, `CUBE`, `GROUPING SETS` | none: a grand total goes in a column with `add`, or in a row of its own with `add_rows` | [What this grammar does not do](e-coverage.qmd) |
-| `SELECT DISTINCT` | `pick` then `drop_duplicates` | [Renaming and repeats](../chapters/renaming-and-repeats.qmd) |
+| `SELECT DISTINCT` | `pick` then `drop_duplicates` | [Dropping repeats](../chapters/dropping-repeats.qmd) |
 | `JOIN ... ON` | `join ... by` | [Another table](../chapters/another-table.qmd) |
 | `EXISTS`, `IN (SELECT ...)` | `matching` | [Has a partner](../chapters/has-a-partner.qmd) |
 | `UNION ALL` | `add_rows` | [Adding rows](../chapters/adding-rows.qmd) |
@@ -215,10 +223,10 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 | `COALESCE` | `first_present` | [Missing values](../chapters/missing-values.qmd) |
 | `RANK() OVER`, `ROW_NUMBER()` | `rank`, `row_number` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `SUM() OVER (ORDER BY)`, `LAG`, `LEAD` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
-| `SUM`, `AVG`, `MEDIAN`, `MIN`, `MAX` | `total`, `average`, `median`, `smallest`, `largest` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `COUNT(*)`, `COUNT(DISTINCT x)` | `row_count`, `unique_count` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `STDDEV` | `standard_deviation` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `PERCENTILE_CONT(0.9)`, `QUANTILE_CONT` | `percentile(..., 90)` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `SUM`, `AVG`, `MEDIAN`, `MIN`, `MAX` | `total`, `average`, `median`, `smallest`, `largest` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `COUNT(*)`, `COUNT(DISTINCT x)` | `row_count`, `unique_count` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `STDDEV` | `standard_deviation` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `PERCENTILE_CONT(0.9)`, `QUANTILE_CONT` | `percentile(..., 90)` | [One answer from many rows](../chapters/one-answer.qmd) |
 | `CAST(x AS ...)` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `CAST(x AS TIMESTAMP)`, `strptime(x, '%m/%d/%Y')` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `BETWEEN` | `between` | [Keeping rows](../chapters/keeping-rows.qmd) |

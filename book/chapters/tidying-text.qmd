@@ -254,9 +254,8 @@ Two products sold on the same day would come in the order the engine reached
 them. A second key in the `sort`, as in `sort [date], [product]`, puts them in
 an order too.
 
-The sort holds until a step makes rows of its own. A `summarize` is one such
-step, and `add_rows`, `drop_duplicates`, `widen` and `lengthen` are others.
-After one of them, the rows are no longer in the sort's order, so `join_rows`
+The sort holds until a step makes rows of its own. `summarize` and
+`drop_duplicates` are two such steps, and later parts have more. After one of them, the rows are no longer in the sort's order, so `join_rows`
 joins the values in their own order again. Here the first `summarize` makes
 one row for each product in each region, and the second joins those products
 in their own order, not by date:
@@ -344,6 +343,40 @@ messy |>
 
 :::
 
+Capital letters count in a comparison. `[product] is "gadget"` keeps no rows of
+`sales`, because the table writes `Gadget` with a capital G. When you do not know
+how a text was typed, make it lowercase first and then compare:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where lower([product]) is "gadget"
+')
+```
+
+### R
+
+```{r}
+sales |> keep(lower(product) == "gadget")
+```
+
+### Python
+
+```{python}
+sales >> keep(lower(col.product) == "gadget")
+```
+
+:::
+
+*`sales then keep where lower([product]) is "gadget"`*
+
+The table still writes `Gadget`, because the condition only reads the lowercase
+text and changes nothing.
+
 The same two words also work on a column's *name* rather than on its contents,
 which is how you match names whose capitalization you cannot rely on. That is
 shown in the [What a column holds](what-a-column-holds.qmd) chapter, and it
@@ -408,14 +441,14 @@ like `AB-12` is not a minus:
 ### run
 
 ```{r}
-labels <- god_table("labels")
-
-run('labels then add [n] as digits_of([label])', labels = labels)
+run('labels then add [n] as digits_of([label])', labels = god_table("labels"))
 ```
 
 ### R
 
 ```{r}
+labels <- god_table("labels")
+
 labels |> add(n = digits_of(label))
 ```
 

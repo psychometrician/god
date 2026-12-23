@@ -570,9 +570,9 @@ class _Written(str):
     """A rendering that shows itself the way it will be read.
 
     An ordinary `str` echoes at a prompt with its quotes and its `\\n` escapes
-    showing, which is the wrong picture of a query someone asked to look at. R's
-    `show_as` prints the text and returns it invisibly; Python has no invisible
-    return, so the same effect is a string that reprs as itself.
+    showing, which is the wrong picture of a query someone asked to look at. So
+    this is a string that reprs as itself. R's `show_as` returns a text that
+    prints as itself, so saving either in a name shows nothing.
 
     It is a `str`, so every string method still works on it.
     """

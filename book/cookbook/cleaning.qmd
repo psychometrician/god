@@ -22,8 +22,8 @@ repeated rows and unclear column names. Every recipe here repairs one of those,
 and every repair is one word: a function inside an `add`, or a verb. The words
 come from the chapters [Tidying text](../chapters/tidying-text.qmd), [Converting
 kinds](../chapters/converting-kinds.qmd), [Missing
-values](../chapters/missing-values.qmd) and [Renaming and
-repeats](../chapters/renaming-and-repeats.qmd). Two recipes borrow a small table
+values](../chapters/missing-values.qmd) and [Dropping
+repeats](../chapters/dropping-repeats.qmd). Two recipes borrow a small table
 from one of those chapters, and each shows its table before using it.
 
 ## Does the text have extra spaces? {#stray-spaces}
@@ -184,8 +184,8 @@ the last value above it: `latest`, after a `sort`. All three are in the
 
 ## Does a row appear twice? {#repeated-rows}
 
-`repeats` comes from the [Renaming and
-repeats](../chapters/renaming-and-repeats.qmd) chapter. Its first two rows are
+`repeats` comes from the [Dropping
+repeats](../chapters/dropping-repeats.qmd) chapter. Its first two rows are
 the same row twice:
 
 ```{r}

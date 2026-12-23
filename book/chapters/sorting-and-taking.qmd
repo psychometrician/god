@@ -4,9 +4,9 @@ title: "Sorting and taking"
 
 {{< include ../_setup.qmd >}}
 
-Which three orders were the largest of the year? Two verbs answer it
-together, and they nearly always travel as a pair: `sort` puts the rows in an
-order, and `take` keeps the first few of them.
+Which three orders were the largest of the year? `take` keeps the first rows, so
+the question is which rows come first. `sort` decides that, by putting the rows in
+order:
 
 ::: {.panel-tabset}
 
@@ -36,11 +36,9 @@ sales >> sort(col.revenue, desc = True) >> take(3)
 
 *`sales then sort [revenue] descending then take 3`*
 
-`take` on its own works, but it is rarely what you meant. It keeps the first
-rows *in whatever order the table happens to be in*, which is fine for peeking
-at a table and wrong for answering a question. The sort in front is what turns
-"some three rows" into "the three largest", and later in this chapter that
-difference matters again.
+Without the `sort`, `take 3` would keep the first three rows in the order the table
+was saved. That is fine for a first look, and wrong for answering a question. The
+`sort` in front turns "some three rows" into "the three largest".
 
 ## Why there is no ascending
 
@@ -57,8 +55,8 @@ easiest place to learn it.
 
 ## Several keys
 
-Sorting by several keys reads left to right: the first key decides, the
-second breaks its ties, and so on down.
+A **key** is a column you sort by. With two keys, the first one decides the order, and
+the second one orders the rows that are equal on the first:
 
 ::: {.panel-tabset}
 
@@ -92,61 +90,9 @@ or `desc = col.revenue`. To reverse two keys, give both in a list:
 `desc = c(product, revenue)` in R, and `desc = [col.product, col.revenue]` in
 Python.
 
-## The latest one of each
-
-Here is the pair doing its best work. Which was the most recent order in
-each region? In most tools this question has a name you have to learn: `slice_max`,
-`nlargest`, a window function with a filter. Here it is the two verbs you
-already have, plus `by`:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then sort [date] descending
-    then take 1 by [region]
-    then pick [region, date, product]
-')
-```
-
-### R
-
-```{r}
-sales |>
-  sort(date, desc = TRUE) |>
-  take(1, by = region) |>
-  pick(region, date, product)
-```
-
-### Python
-
-```{python}
-(sales
-  >> sort(col.date, desc = True)
-  >> take(1, by = col.region)
-  >> pick(col.region, col.date, col.product))
-```
-
-:::
-
-*`sales then sort [date] descending then take 1 by [region] then pick [region, date, product]`*
-
-Sort newest first, take the first row of each region. The dates in this book are
-written `2026-10-02` style, and text in that shape sorts correctly as text,
-which is why no date machinery was needed. The [Dates](dates.qmd) chapter
-introduces the real date words, for when text alone is not enough.
-
-Always write `by =` in front of the column. `take(1, region)` in R and
-`take(1, col.region)` in Python are refused, and the message shows the call with
-`by` in it. A reader can then see which argument is the group.
-
 ## `take_last`: the rows at the end
 
-`take` gives the rows a pipeline reaches first. `take_last` gives the rows at
-the far end.
+`take` keeps the rows at the start, and `take_last` keeps the rows at the end:
 
 ::: {.panel-tabset}
 
@@ -178,45 +124,14 @@ sales >> sort(col.revenue) >> take_last(3) >> pick(col.product, col.revenue)
 *`sales then sort [revenue] then take_last 3 then pick [product, revenue]`*
 
 The answer comes back in the order the `sort` asked for, smallest first, and
-the three rows are the three largest. Sorting the other way and taking the
-first three gets the same revenues in the opposite order. That is a different
-table, and usually not the one that was wanted.
-
-`by` works here as it does on `take`:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then sort [revenue]
-    then take_last 1 by [region]
-    then pick [region, product, revenue]
-')
-```
-
-### R
-
-```{r}
-sales |> sort(revenue) |> take_last(1, by = region) |> pick(region, product, revenue)
-```
-
-### Python
-
-```{python}
-sales >> sort(col.revenue) >> take_last(1, by = col.region) >> pick(col.region, col.product, col.revenue)
-```
-
-:::
-
-*`sales then sort [revenue] then take_last 1 by [region] then pick [region, product, revenue]`*
+the three rows are the three largest. The first example of this chapter has the same
+revenues, with the largest first. Use `take_last` when you want the small values
+above the large ones, as in a list that ends with the newest date.
 
 ## The order outlasts its column
 
-A `sort` keeps its order through the steps after it, even when one of them
-takes away the column you sorted by:
+The order a `sort` makes stays through a later `pick`, `rename` or `take`. It stays
+even when the `pick` leaves out the column you sorted by:
 
 ::: {.panel-tabset}
 
@@ -227,7 +142,6 @@ run('
   sales
     then sort [date] descending
     then pick [region, revenue]
-    then add [share] as [revenue] / total([revenue]) by [region]
     then take 3
 ')
 ```
@@ -238,7 +152,6 @@ run('
 sales |>
   sort(date, desc = TRUE) |>
   pick(region, revenue) |>
-  add(share = revenue / total(revenue), by = region) |>
   take(3)
 ```
 
@@ -248,50 +161,44 @@ sales |>
 (sales
   >> sort(col.date, desc = True)
   >> pick(col.region, col.revenue)
-  >> add(share = col.revenue / total(col.revenue), by = col.region)
   >> take(3))
 ```
 
 :::
 
-*`sales then sort [date] descending then pick [region, revenue] then add [share] as [revenue] / total([revenue]) by [region] then take 3`*
+*`sales then sort [date] descending then pick [region, revenue] then take 3`*
 
 These are the three newest orders, although no date is left in the table. The
-same is true when an `add` writes new values into the column or a `rename`
-gives it another name.
-
-A word that reads the order, such as `row_number()` or `previous`, still needs
-the column. After this `pick` it is refused, and the message says to keep
-`[date]` or to sort again.
+same is true when a `rename` gives the column another name.
 
 ## When the cut falls inside a tie
 
 The first example in this chapter has such a tie. Its third and fourth largest
 orders are both 200, and `take 3` kept one of them. Nothing in the table says
 which: the engine picked. That is fine when you wanted three rows and wrong
-when you wanted the top three *scores*. The two `take_last` examples cut
-through the same tie, from the other end.
+when you wanted every order with one of the three highest revenues. The `take_last`
+example has the same tie at its other end.
 
-`with ties` says the second thing: keep every row tied with the last one
-taken.
+`with ties` keeps every row that is equal to the last one taken. `scores` holds four
+people and their points, and two of them have 9 points:
 
 ::: {.panel-tabset}
 
 ### run
 
 ```{r}
-scores <- god_table("scores")
-
 run('
   scores
     then sort [points] descending
     then take 2 with ties
-', scores = scores)
+', scores = god_table("scores"))
 ```
 
 ### R
 
 ```{r}
+scores <- god_table("scores")
+
 scores |> sort(points, desc = TRUE) |> take(2, ties = TRUE)
 ```
 
@@ -307,14 +214,11 @@ scores >> sort(col.points, desc = True) >> take(2, ties=True)
 
 *`scores then sort [points] descending then take 2 with ties`*
 
-Three rows came back from `take 2`, and that is the point. Once you ask for ties you have stopped asking for a number of rows and started
-asking for a cut. The count is no longer something you can read off the
-sentence. That
-is why it has to be asked for and is never the default.
+Three rows came back from `take 2`. With ties, you can get more rows than the number
+you wrote, so you have to ask for them.
 
-It needs a `sort` in front of it even more than `take ... by` does: tied with
-the last row *on what*? With nothing sorted there is no answer, so the
-sentence is refused rather than guessed.
+It needs a `sort` in front of it, because "equal" has to mean equal on something.
+Without a `sort`, the sentence is refused:
 
 ::: {.panel-tabset}
 
@@ -341,53 +245,21 @@ except GodError as refusal:
 
 If you are arriving from dplyr, its default here is the opposite of this one.
 `slice_max(points, n = 2)` keeps ties unless you tell it not to, and `take 2`
-drops them unless you tell it to keep them. Neither is wrong. Writing it down
-is what stops the two from quietly disagreeing.
+drops them unless you tell it to keep them.
 
 ## What travels with it
 
-- `descending` belongs to one key. `sort` takes it, and so does `rank`. In R and
-  Python, both take `desc`.
-- `by` after `take` means what `by` means everywhere: do this per group. The
-  chapter [The words that repeat](words-that-repeat.qmd) returns to it.
-- `take` works with every step that sets an order. In the [Each row a
-  place](each-row-a-place.qmd) chapter, `row_number` needs a `sort` before it,
-  as `take ... by` does, and `rank` names its own order, so it needs no sort.
+- `descending`, which is `desc` in R and Python, works in every place that gives an
+  order.
+- A `sort` in front of `take` answers "which are the largest?" for the whole table.
+  The chapter [The first of each group](the-first-of-each-group.qmd) asks it for
+  each region.
 
 ## What it refuses
 
-The first row *of each group* means nothing until something has said first by
-what. `take ... by` without a sort in front is refused, not guessed at:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| error: true
-collect(sales |> take(1, by = region))
-```
-
-### Python
-
-```{python}
-#| classes: refusal
-try:
-    collect(sales >> take(1, by = col.region))
-except GodError as refusal:
-    print(refusal)
-```
-
-:::
-
-A bare `take` is allowed and a grouped one is not. Looking at a few rows of a
-table is a real thing to want. But "the first of each group, in no particular
-order" is not a question: the answer would be chosen at random. A tool that
-answered it would be choosing your answer for you.
-
-`take_last` asks for a sort even without `by`. The first rows are still a real
-answer: the rows the engine happened to read first. The last rows are not,
-because a table has no end until something gives it an order.
+`take` works on a table with no order, because looking at a few rows is a real thing
+to want. `take_last` does not. A table has no end until something gives it an
+order, so without a `sort` it is refused:
 
 ::: {.panel-tabset}
 

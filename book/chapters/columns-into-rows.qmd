@@ -125,40 +125,8 @@ answers |>
 
 :::
 
-A question about the names works too. `where (name starts "q")` chooses the
-columns whose names begin with `q`, and the chapter [The shape of a
-name](shape-of-a-name.qmd) teaches this form in full:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  answers
-    then lengthen where (name starts "q") as name [question], value [mark]
-    then take 2
-')
-```
-
-### R
-
-```{r}
-answers |>
-  lengthen(where(starts(name, "q")), name = question, value = mark) |>
-  take(2)
-```
-
-### Python
-
-```{python}
-(answers
-  >> lengthen(where(starts(name, "q")),
-              name = col.question, value = col.mark)
-  >> take(2))
-```
-
-:::
+A third way, for a wide table, asks a question about each column's name. The chapter
+[The shape of a name](shape-of-a-name.qmd) teaches it.
 
 The columns being stacked have to hold the same kind of thing, because the one
 column they become can only hold one kind. Stacking a text column onto a number

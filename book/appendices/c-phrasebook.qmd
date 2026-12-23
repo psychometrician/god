@@ -16,12 +16,9 @@ because it is generated from the pipeline it describes.
 
 ```{r}
 #| echo: false
-# Ask the engine for one sentence in one language. `show_as` prints as well as
-# returning, which is right at a prompt and not here, so the printing is caught
-# and thrown away.
+# Ask the engine for one sentence in one language.
 spoken <- function(pipeline, language) {
-  text <- NULL
-  invisible(capture.output(text <- show_as(pipeline, language, sales = sales)))
+  text <- show_as(pipeline, language, sales = sales)
   gsub("\n", " ", trimws(paste(text, collapse = " ")))
 }
 
@@ -109,7 +106,7 @@ abbreviation.
 one <- "sales then keep where [region] is \"West\" then summarize [total] as total([revenue]) by [product]"
 for (language in c("sql", "spark", "dplyr", "pandas", "polars", "pyspark")) {
   cat("### `", language, "`\n\n```\n", sep = "")
-  invisible(capture.output(text <- show_as(one, language, sales = sales)))
+  text <- show_as(one, language, sales = sales)
   cat(paste(text, collapse = "\n"), "\n```\n\n", sep = "")
 }
 ```
@@ -138,9 +135,7 @@ long <- paste(
 )
 for (language in c("god", "sql", "spark", "dplyr", "pandas", "polars", "pyspark")) {
   cat("### `", language, "`\n\n```\n", sep = "")
-  invisible(capture.output(
-    text <- show_as(long, language, sales = sales, products = products)
-  ))
+  text <- show_as(long, language, sales = sales, products = products)
   cat(paste(text, collapse = "\n"), "\n```\n\n", sep = "")
 }
 ```

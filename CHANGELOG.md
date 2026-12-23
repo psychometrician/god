@@ -6,6 +6,64 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The first part of the book teaches one small idea at a time
+
+- **The chapters follow the questions you ask of a new table**: what is in it, which
+  columns, what are they called, which rows come first, which rows, how much, how
+  much for each group, and then a number the table does not have. So `take` comes
+  first, then `pick`, `rename`, `sort`, `keep`, `summarize`, `by`, `add` and
+  `drop_duplicates`.
+- **A chapter's examples use only words you have already met.** "Keeping rows" used
+  eleven words from later chapters, and "Sorting and taking" used `by` before it was
+  taught.
+- **Seven new chapters, each short**: "A first look", "Renaming columns", "Combining
+  conditions", "One answer from many rows", "The first of each group" and "Dropping
+  repeats" in the first part, and "Each row and its group" in "Looking along the
+  rows". "Renaming and repeats" is gone, and its two halves are chapters.
+- What needed later words moved to the chapters that teach them: a month to
+  "Dates", lowercase text to "Tidying text", a set with a missing value to "Missing
+  values", a column inside a set to "Has a partner", a rule for renaming to "The shape
+  of a name", and every third row to "Each row a place".
+- The example of `take_last` with a `by` could answer with either of two orders of
+  200. Its `sort` names the date as well now, so there is one answer.
+- **The part on reshaping comes after the part on a second table**, because its
+  examples convert, fill and join before they reshape. Three later pages gave up an
+  example that needed a later word: a sort with a missing value in it is shown on a
+  small table in "Missing values", what `row_number`, `rank` and `running_total` do with
+  one is in the chapters that teach them, and choosing `lengthen`'s columns by their
+  names is in "The shape of a name".
+- "The verb you know" has rows for a grouped `mutate` and `filter`, for `transform`,
+  for the first rows of each group, and for SQL's `HAVING`, `PARTITION BY`, `AND`,
+  `OR` and `NOT`.
+
+### The `run` tab works in both languages, and the book says how
+
+- **"Your first pipeline" says who the `run` tab is for**, and that the call works
+  in R and in Python. A sentence over several lines needs three quotes on each
+  side in Python. The preface called the call identical in both languages; the
+  sentence is, and the quotes are not. "What it wrote" and "Writing it in Python"
+  say so too.
+- **In "Keeping rows", a sentence that fits on one line is written on one**, 18 of
+  22. Python reads those exactly as they are printed.
+- Four `run` tabs loaded their table with R's `<-`, so Python could not run them,
+  and the R tab beside each did not show where its table came from. Every tab
+  loads its own now.
+- `book/check_agreement.R` runs every `run` tab from Python as well as from R, and
+  compares the two tables.
+
+### Saving what `show_as` writes
+
+- **`x <- show_as(...)` shows nothing in R, as in Python.** R printed the code
+  while saving it. A line that ends in `show_as(...)` still shows the code, and so
+  does the name it was saved in. Inside a function or a loop, `print` shows it.
+- What `show_as` returns in R is still a text. A database connection, `parse` and
+  `writeLines` take it as before.
+- **The book writes `|>` and no other R pipe.** One example in "Writing it in R"
+  used the older `%>%`. god still accepts it, and its tests take it from dplyr,
+  which they already used, so they no longer need magrittr.
+- The pages on writing god in R and in Python, "What it wrote" and "The two
+  languages, side by side" say the same thing for both languages.
+
 ### The last three differences between the R and the Python spelling
 
 - **`by`, `ties` and `unmatched` need their names in R, as they do in Python.**

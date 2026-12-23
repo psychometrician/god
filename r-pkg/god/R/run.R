@@ -595,7 +595,9 @@ god_connection <- function(whole = FALSE) {
 #'   `"polars"`, `"pyspark"`, or `"god"` itself. An unknown name is refused and
 #'   the message lists the real ones, so this list going stale costs nothing.
 #' @param ... Tables, named, if the one at the head is not in scope.
-#' @return The text, invisibly, after printing it.
+#' @return The code, as one text. It is shown as code when a line ends in it,
+#'   and saving it in a name shows nothing. `print` shows it inside a function
+#'   or a loop.
 #' @examples
 #' sales <- data.frame(
 #'   region  = c("West", "East", "West"),
@@ -608,10 +610,14 @@ god_connection <- function(whole = FALSE) {
 #' #> WITH step0 AS (SELECT * FROM "sales"),
 #' #>      step1 AS (SELECT * FROM step0 WHERE ("region" = 'West'))
 #' #> SELECT * FROM step1
+#' sentence <- show_as(sales |> take(1), "god")
+#' sentence
+#' #> sales
+#' #>   then take 1
 #' @export
 show_as <- function(pipeline, as = "dplyr", ...) {
   again <- god_whole_names(sys.call(), c("pipeline", "as"), parent.frame())
-  if (!is.null(again)) return(invisible(again$value))
+  if (!is.null(again)) return(again$value)
   # **Only one name in quotes is a language.** Anything else reached R's own
   # words from inside the package, `NA` among them, and two names were handed
   # to the engine as two arguments, so it wrote the second as a pipeline.
@@ -628,8 +634,24 @@ show_as <- function(pipeline, as = "dplyr", ...) {
   # last newline Python's text keeps. Put back, the two languages return the
   # same text, and the prompt no longer comes back on the code's last line.
   if (!endsWith(text, "\n")) text <- paste0(text, "\n")
-  cat(text)
-  invisible(text)
+  structure(text, class = c("god_written", "character"))
+}
+
+# **Returned and not printed, as in Python**, where the text is a string that
+# shows itself as code. `x <- show_as(...)` printed the code while saving it
+# until 2026-12-23, and Python's assignment printed nothing.
+#
+# **S4 has to be told that this class is a text**, or `DBI::dbGetQuery(con,
+# show_as(p, "sql"))` finds no method for it. `methods` is imported for this
+# one line.
+setOldClass(c("god_written", "character"))
+
+#' @export
+print.god_written <- function(x, ...) {
+  cat(x)
+  # A text somebody edited can have lost its last newline.
+  if (!all(endsWith(x, "\n"))) cat("\n")
+  invisible(x)
 }
 
 #' What a pipeline does to the table, step by step

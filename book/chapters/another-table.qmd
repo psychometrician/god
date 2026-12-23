@@ -348,6 +348,31 @@ except GodError as refusal:
 
 :::
 
+A whole table goes in a `join`, and never where a column belongs. The two languages
+refuse that mistake in different words. Python says what it was given. R looks for a
+column called `products`, and lists the columns there are:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> pick(products))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> pick(products))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
 A join is the step where it is hardest to say what the table will hold
 afterwards, so look before running.
 

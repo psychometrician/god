@@ -16,7 +16,9 @@ the message lists the real ones, so this list going stale costs nothing.}
 \item{...}{Tables, named, if the one at the head is not in scope.}
 }
 \value{
-The text, invisibly, after printing it.
+The code, as one text. It is shown as code when a line ends in it,
+  and saving it in a name shows nothing. `print` shows it inside a function
+  or a loop.
 }
 \description{
 A small vocabulary covers most of what people do and never all of it, so the
@@ -34,4 +36,8 @@ show_as(sales |> keep(region == "West"), "sql")
 #> WITH step0 AS (SELECT * FROM "sales"),
 #>      step1 AS (SELECT * FROM step0 WHERE ("region" = 'West'))
 #> SELECT * FROM step1
+sentence <- show_as(sales |> take(1), "god")
+sentence
+#> sales
+#>   then take 1
 }

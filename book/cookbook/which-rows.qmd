@@ -153,7 +153,7 @@ sales >> pick(col.region, col.product) >> drop_duplicates()
 
 Every region-product pairing that occurred, once each. Narrow first, then drop:
 the columns you pick are the definition of what counts as a twin. The owning
-chapter is [Renaming and repeats](../chapters/renaming-and-repeats.qmd). The
+chapter is [Dropping repeats](../chapters/dropping-repeats.qmd). The
 pairings that never occurred are the opposite question, which the chapter [The
 rows that are not there](../chapters/rows-that-are-not-there.qmd) answers.
 

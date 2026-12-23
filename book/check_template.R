@@ -34,12 +34,15 @@ check_template <- function(book = "book") {
   REFUSES <- "## What it refuses"
 
   chapters <- file.path(book, "chapters", c(
-    "keeping-rows.qmd",
+    "a-first-look.qmd",
     "choosing-columns.qmd",
-    "adding-a-column.qmd",
+    "renaming-columns.qmd",
     "sorting-and-taking.qmd",
+    "keeping-rows.qmd",
+    "one-answer.qmd",
     "summarizing-by-group.qmd",
-    "renaming-and-repeats.qmd"
+    "adding-a-column.qmd",
+    "dropping-repeats.qmd"
   ))
   missing <- chapters[!file.exists(chapters)]
   if (length(missing))
