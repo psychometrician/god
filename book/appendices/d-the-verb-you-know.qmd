@@ -7,8 +7,8 @@ that direction. Find the name you know, read the god words beside it, and
 follow the link to the chapter that teaches the idea. The other appendices run
 the opposite way, from god's sentence outward.
 
-The god column shows words, not whole pipelines, because most of these names
-map to a word plus a place to put it rather than to a verb alone.
+The god column shows words, not whole sentences, because most of these names map
+to a word plus a place to put it rather than to a verb alone.
 
 ## From dplyr
 
@@ -132,10 +132,10 @@ of it.
 | `sort_values(na_position=)` | `sort ... missing first`, or the default last | [Missing values](../chapters/missing-values.qmd) |
 | `rolling(7).mean()` | `rolling(average(...), 7)` | [The total so far](../chapters/the-total-so-far.qmd) |
 
-A method written on a column inside a pipeline, such as `col.revenue.mean()`
-or `col.revenue.round(1)`, is refused with the word from this table and your
-call written in it. A column in a pipeline holds no values until the pipeline
-runs, so there is nothing for the method to read.
+A method written on a column inside a sentence, such as `col.revenue.mean()` or
+`col.revenue.round(1)`, is refused with the word from this table and your call
+written in it. A column in a sentence holds no values until the sentence runs,
+so there is nothing for the method to read.
 
 ## From polars
 

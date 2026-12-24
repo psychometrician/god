@@ -4,10 +4,10 @@ One table rarely holds everything you need. A second one holds the names your
 first table only has codes for, or the rows you collected last month.
 
 Combining tables is the oldest part of the algebra. The join is most of what
-Codd's 1970 paper is remembered for [@codd1970]. It is the operation that
-makes a collection of small tables more useful than one wide one. It is also
-where a pipeline can give a wrong answer with no error, which is why this part
-is three chapters rather than one.
+Codd's 1970 paper is remembered for [@codd1970]. It is the operation that makes
+a collection of small tables more useful than one wide one. It is also where a
+sentence can give a wrong answer with no error, which is why this part is three
+chapters rather than one.
 
 The three chapters answer three different questions. `join` brings columns in
 from another table. `matching` asks whether a row has a partner in the other
@@ -17,11 +17,11 @@ looking for, then `matching`, which asks a safer question, then `add_rows`,
 the simplest of the three.
 
 One fact holds the part together, and it is yours to watch rather than the
-grammar's to enforce: **a join can multiply your rows**. If the other table
-has three rows for a product, a join hands back three rows for each of yours,
-and nothing about the result says so. That is not a defect of joins; it is
-what a join is. god checks a pipeline against the column names and never reads
-the rows, so it cannot tell you whether rows multiplied. The reason `matching`
+grammar's to enforce: **a join can multiply your rows**. If the other table has
+three rows for a product, a join hands back three rows for each of yours, and
+nothing about the result says so. That is not a defect of joins; it is what a
+join is. god checks a sentence against the column names and never reads the
+rows, so it cannot tell you whether rows multiplied. The reason `matching`
 exists is that it cannot do this: a question about partnership returns each of
 your rows once or not at all, however many partners it found. That is why
 `matching` has a chapter of its own.

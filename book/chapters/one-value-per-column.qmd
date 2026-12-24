@@ -207,8 +207,8 @@ show_as(survey >> add(where(starts(name, "q"), value * 10)), "god")
 :::
 
 The grammar's own printing expands the condition into the columns it matched.
-What actually ran is on the page, so the next person who reads the pipeline
-does not have to guess.
+What actually ran is on the page, so the next person who reads the sentence does
+not have to guess.
 
 ## Several answers for each column
 

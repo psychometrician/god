@@ -307,6 +307,7 @@ chapter of this part answered to, from the missing `drop` to the missing
 `ascending`. Any reader can test it.
 
 The nine verbs and five small words you now have are the everyday core of the
-grammar. You have been reading pipelines since the first page. The next part, [From
-words to sentences](../parts/sentences.qmd), is about writing. It puts these words
-together, and its last chapter asks you to write the sentences yourself.
+grammar. You have been reading sentences of god since the first page. The next
+part, [From words to sentences](../parts/sentences.qmd), is about writing. It puts
+these words together, and its last chapter asks you to write the sentences
+yourself.

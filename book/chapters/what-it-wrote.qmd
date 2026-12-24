@@ -307,8 +307,7 @@ silently.
 ## When the table is what you want
 
 `god_sql` writes the query and stops. `run` writes it, executes it, and gives
-back the table, starting from a sentence instead of from a pipeline you built
-with verbs.
+back the table, starting from the text form instead of from verbs.
 
 ::: {.panel-tabset}
 
@@ -333,7 +332,7 @@ neither of those, so nothing is left to respell.
 
 The table at the head of the sentence is looked up where you are calling from,
 which is how `sales` was found here. Pass it by name when it is somewhere else,
-as `run(pipeline, sales = last_quarter)`.
+as `run(sentence, sales = last_quarter)`.
 
 ## One rule for quotes
 

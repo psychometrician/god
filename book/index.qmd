@@ -48,35 +48,44 @@ Say it once. Run it anywhere.
 god is one data-manipulation engine written in
 [Rust](https://www.rust-lang.org/), callable from
 [R](https://www.r-project.org/) and [Python](https://www.python.org/). You write
-your pipeline as a sentence, and the same sentence works in both. Its vocabulary
-is plain everyday English, and its shape comes from
-[dplyr](https://dplyr.tidyverse.org/) and [tidyr](https://tidyr.tidyverse.org/),
-which are the tools that got this right.
+what you want done to a table as a sentence, built from a small set of fixed
+words, and the same sentence works in both. Its vocabulary is plain everyday
+English, and its shape comes from [dplyr](https://dplyr.tidyverse.org/) and
+[tidyr](https://tidyr.tidyverse.org/), which are the tools that got this right.
 
 Behind both is one promise:
 
-> Anyone who works with data should be able to read a pipeline aloud on day one,
+> Anyone who works with data should be able to read a sentence of god aloud on day one,
 > write one themselves on day two, and still have it after a year away.
 
 That last clause is the hard one, and it is the reason this project exists.
 
-A pipeline in god is a sequence of plain English verbs. You keep some rows, add a
+A sentence in god is a sequence of plain English verbs. You keep some rows, add a
 column, group and summarize, sort the result, and take the first ten. Each step
-takes a table and returns a table, so you can read a pipeline from top to bottom
+takes a table and returns a table, so you can read a sentence from top to bottom
 and stop anywhere.
-
-god reads your sentence, checks it, and writes a query. A database runs that
-query. Unless you choose another, it is DuckDB, inside your own session.
 
 Most of what anyone does to a table is ordinary work of exactly that kind,
 plus a join and a reshape. god is for that work, every day, in whichever of
 the two languages you happen to be in. It is not for the exotic case, and the
 [What this grammar does not do](appendices/e-coverage.qmd) appendix says so.
 
+A sentence is also called a **pipeline**. The two words mean the same thing, and
+the second one comes from the way each step passes its table to the next. This
+book says *sentence* for what you write and read. It says *pipeline* when it
+explains how god holds a sentence and runs it, and god's own messages use both
+words.
+
+god works on the table you already have: a data frame or a tibble in R, a pandas
+table in Python. You do not need a database. god reads your sentence, checks it,
+and writes a query, and a small engine inside your session, DuckDB, runs that
+query on your table. The answer comes back as an ordinary data frame, and your
+own table is not changed.
+
 ## One sentence, three ways
 
-The main way to write a pipeline in god is to say it, in what this book calls
-the **text form**. `run` takes the sentence and gives back the table. The
+The main way to write a sentence in god is the **text form**: plain words, with
+`then` before each step. `run` takes the sentence and gives back the table. The
 sentence is exactly the same in R and in Python.
 
 ```{r}
@@ -89,7 +98,7 @@ run('sales
        then take 10')
 ```
 
-Read it aloud and it is a sentence. Keep the rows where the region is West.
+Read it aloud, and it says what it does. Keep the rows where the region is West.
 Add a margin column. For each product, total the margin and count the orders.
 Sort by margin, largest first. Take the top ten; there are only four products,
 so all four come back.
@@ -100,12 +109,13 @@ If you already write R, the same sentence has a pipe spelling.
 sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
-  summarize(margin = total(margin), orders = row_count(), by = product) |>
+  summarize(margin = total(margin), orders = row_count(),
+            by = product) |>
   sort(margin, desc = TRUE) |>
   take(10)
 ```
 
-And if you already write Python, so does it there.
+If you already write Python, it has a pipe spelling there too.
 
 ```{python}
 (sales
@@ -120,10 +130,10 @@ And if you already write Python, so does it there.
 None of the three is an illustration. All three ran when this page was built,
 and the table under each is the answer that came back.
 
-**A matter of taste.** Which one you write is exactly that, and there is
-nothing you can reach with a pipe that you cannot say in a sentence. Both pipe
-spellings work by turning your code into the sentence above and handing that to
-the engine. Anything you can pipe, you can say.
+**A matter of taste.** Write whichever of the three you like, because all three
+are the same sentence and can do the same things. Both pipe spellings work by
+turning your code into the text form and handing that to the engine. So anything
+you can write with a pipe, you can also write as text.
 
 **Start with `run`.** If this kind of work is new to you, it is the shortest
 thing to learn. The sentence is identical in both languages, and only the quotes
@@ -162,9 +172,11 @@ exactly as printed.
 
 ## The tables in the examples
 
-An example needs its table in your session, so load the tables before you copy
-one. Every table in this book is published beside it. `god_table` reads one by
-name in either language, so the rows in your session are the rows every page here
+For your own work there is nothing to load: write the name of your table where an
+example says `sales`. This section is only for running the book's examples. An
+example needs its table in your session, so load the tables before you copy one.
+Every table in this book is published beside it. `god_table` reads one by name in
+either language, so the rows in your session are the rows every page here
 computed from. If you have a `data/sales.csv` of your own, `god_table` reads that
 one first. Here are the three that carry most pages, and the first five rows of
 the first one:
@@ -197,9 +209,9 @@ sales >> take(5)
 
 Fifteen rows in `sales`, four in `products`, six in `survey`. The few tables that
 most pages use are called **the cast**. The rest of the cast reads the same way:
-`god_table("answers")`, `god_table("diary")`, one name at a time. The
-appendix [The book's tables](appendices/j-the-tables.qmd) lists them all, and
-shows how to read a table of your own the same way.
+`god_table("answers")`, `god_table("diary")`, one name at a time. The appendix
+[The book's tables](appendices/j-the-tables.qmd) lists them all, and shows how to
+read a CSV file of your own the same way.
 
 ## How to read the examples
 
@@ -207,12 +219,12 @@ Every example that manipulates data is written twice, once in R and once in
 Python, and the two sit in tabs above the same explanation. Click the one you
 write.
 
-Many tabsets carry one more tab, `run`, placed first. It holds the same
-sentence a third way: the grammar's own text form, inside `run`, a call that
-works in both languages. The sentence in it is the pipeline beside it in the
-grammar's own words, and the chunk runs like any other, so all three tabs answer
-with the same table. When the sentence takes several lines, Python needs three
-quotes around it where the tab has one.
+Many tabsets carry one more tab, `run`, placed first. It holds the same sentence
+a third way: the grammar's own text form, inside `run`, a call that works in
+both languages. It is the sentence of the tabs beside it, in the grammar's own
+words, and the chunk runs like any other, so all three tabs answer with the same
+table. When the sentence takes several lines, Python needs three quotes around
+it where the tab has one.
 
 The tabs are not illustrations of each other. Every tab is executed when the
 book is built, so a tab showing a table is a tab whose code ran, and the
@@ -238,13 +250,13 @@ including this preface.
 
 If you have used several of these tools already, you are the other reader this
 book is written for, and you will get more out of it by starting with the
-appendices. god can print any pipeline as dplyr, pandas, polars, PySpark or SQL
-code. [Appendix C](appendices/c-phrasebook.qmd) writes the same pipelines out
+appendices. god can print any sentence as dplyr, pandas, polars, PySpark or SQL
+code. [Appendix C](appendices/c-phrasebook.qmd) writes the same sentences out
 side by side in every dialect god prints, which is the fastest way to see what
 is being proposed. [Appendix B](appendices/b-every-word.qmd) is the entire
 vocabulary on one page. The part [How god works](parts/how-it-works.qmd) is
 where the claims in this preface are demonstrated rather than asserted, and
-where one pipeline runs unchanged on a cluster.
+where one sentence runs unchanged on a cluster.
 
 You do not need to know dplyr, and you do not need to know pandas. If you know
 one of them, some chapters will read as a vocabulary list, and that is fine. If
@@ -265,9 +277,9 @@ sentence.
 
 ## Where to go next
 
-Read the chapter [Your first pipeline](chapters/first-pipeline.qmd) next. It
+Read the chapter [Your first sentence](chapters/first-pipeline.qmd) next. It
 begins the six everyday verbs. Once god is installed and the tables are loaded,
-nothing else in this preface is needed to write a pipeline.
+nothing else in this preface is needed to write a sentence of your own.
 
 Some questions have a page of their own, and each page can wait until
 you have its question:

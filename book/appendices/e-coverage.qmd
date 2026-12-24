@@ -14,9 +14,9 @@ as the price of the small grammar the rest of this book sells.
 
 ## The gaps, and their exits
 
-Each row names the gap and the exit. The exit is always real. `show_as`
-renders your pipeline in the host tool, and you finish the last step there, in
-code you can read because you watched it being written.
+Each row names the gap and the exit. The exit is always real. `show_as` renders
+your sentence in the host tool, and you finish the last step there, in code you
+can read because you watched it being written.
 
 | the gap | what to do today |
 |---|---|
@@ -41,7 +41,7 @@ code you can read because you watched it being written.
 | Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average([x]), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
 | Joining every row to every row (a cross join) | no spelling; `add_combinations` crosses the values two columns already hold, and a cross join of two whole tables stays in the host |
 | Subtotals and a grand total as extra rows (`ROLLUP`, `CUBE`, `GROUPING SETS`, pandas' `margins=True`) | refused, for the reason below; after the `summarize`, `add [all_regions] as total([revenue])` puts the grand total beside every group; for a last row in a report, `add_rows` a second `summarize`, collected first |
-| Reading a file into a pipeline (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a pandas frame, or a polars one where pyarrow is installed, collected first (`.collect()`); for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
+| Reading a file inside a sentence (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a pandas frame, or a polars one where pyarrow is installed, collected first (`.collect()`); for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
 
 Some of these are refusals rather than absences, and the distinction matters,
 because a refusal will not arrive later. An arbitrary function in a cell is
@@ -66,12 +66,12 @@ so rather than quietly changing.
 An ordinary absence is a candidate like any other word. It waits, like every
 proposed word, to show that it is needed often enough to be added.
 
-## Your pipeline in another tool
+## Your sentence in another tool
 
-No small vocabulary covers everything, and this one does not try. When you
-reach its edge in R or in Python, `show_as` writes your pipeline in a tool you
-already use. At a command line you can ask `god-cli`, shortened to `god` below.
-The [What it wrote](../chapters/what-it-wrote.qmd) chapter says where to find it:
+No small vocabulary covers everything, and this one does not try. When you reach
+its edge in R or in Python, `show_as` writes your sentence in a tool you already
+use. At a command line you can ask `god-cli`, shortened to `god` below. The
+[What it wrote](../chapters/what-it-wrote.qmd) chapter says where to find it:
 
 ```
 $ god --columns 'region:text,revenue:number' --as dplyr 'sales then keep where [region] is "West" then take 10'
@@ -80,11 +80,11 @@ sales |>
   head(10)
 ```
 
-The pipeline is wrapped in single quotes because a text value inside it is
-written with double quotes, so the shell does not read the double quotes as
-its own. The `--columns` list is the table the pipeline is checked against:
-nothing is written out until the whole sentence has passed the same checks a
-running one would.
+The sentence is wrapped in single quotes because a text value inside it is
+written with double quotes, so the shell does not read the double quotes as its
+own. The `--columns` list is the table the sentence is checked against: nothing
+is written out until the whole sentence has passed the same checks a running one
+would.
 
 Learning this grammar is meant to make the tools you already have easier, not to
 replace them.
@@ -124,7 +124,7 @@ clearest statement of where this grammar's job ends.
 - **One vocabulary in two languages.** The same sentence, spelled the same,
   in R and in Python, with the differences confined to the pipe and the
   column. Nothing else on this list matters more.
-- **The whole pipeline checked before anything runs.** A six-step pipeline
+- **The whole sentence checked before anything runs.** A six-step sentence
   with a typo in step five costs nothing and names step five.
 - **Refusals written by one voice, carrying their repair.** Not the engine's
   stack trace, whichever engine it was.
@@ -135,7 +135,7 @@ clearest statement of where this grammar's job ends.
   pandas, polars and PySpark receive it as readable code; a warehouse runs
   it where the table lives.
 - **An exit that is part of the design.** Leaving god costs one `show_as` per
-  pipeline. That is the strongest promise a small tool can make, and the reason
+  sentence. That is the strongest promise a small tool can make, and the reason
   its smallness is safe to depend on.
 
 ## How this list is kept correct

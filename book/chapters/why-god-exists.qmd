@@ -158,10 +158,10 @@ chapter shows the size of it.
 
 ### The bar this sets
 
-Reading it on day one and writing it on day two is the promise the preface makes.
-There is a second half, and it is the harder one. You should still have it after a year
-away. Not remember that it exists. Be able to write a pipeline in it,
-after twelve months of not touching it, without opening this book.
+Reading it on day one and writing it on day two is the promise the preface makes. There
+is a second half, and it is the harder one. You should still have it after a year away.
+Not remember that it exists. Be able to write a sentence in it, after twelve months of
+not touching it, without opening this book.
 
 That is the standard a physical skill meets and a syntax usually does not. It is
 the reason the vocabulary is closed, the reason a word means one thing in every

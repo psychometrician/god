@@ -97,7 +97,7 @@ answers >> lengthen(col.q1, col.q2, col.q3) >> widen()
 A cell holds one value. If two rows both claim it, there is no answer, and
 choosing one of them silently is how a wrong number reaches a report.
 
-This refusal arrives when the query runs rather than when the pipeline is
+This refusal arrives when the query runs rather than when the sentence is
 checked. Whether two rows collide is a fact about the data, and the grammar
 reads column names rather than rows, so it cannot be known any earlier.
 

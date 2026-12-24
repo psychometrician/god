@@ -4,9 +4,9 @@ title: "Choosing columns"
 
 {{< include ../_setup.qmd >}}
 
-The table has six columns and your answer needs two of them. Which product,
-and how much revenue did it make? `pick` names the columns you want, and the
-rest do not travel any further down the pipeline.
+The table has six columns and your answer needs two of them. Which product, and
+how much revenue did it make? `pick` names the columns you want, and the rest do
+not travel any further.
 
 ::: {.panel-tabset}
 

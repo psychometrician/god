@@ -50,8 +50,8 @@ combine without exceptions.** So this is a deliberately small kernel where a rul
 you learn in one place holds in every other, answerable to stated laws, with one
 promise:
 
-> A beginner should be able to read any pipeline aloud on day one and write one
-> themselves on day two.
+> A beginner should be able to read any sentence of god aloud on day one and write
+> one themselves on day two.
 
 And its working form: **if you can say it two ways, one of them is a bug.**
 
@@ -77,6 +77,8 @@ sales |>
   >> take(10))
 ```
 
+A sentence is also called a **pipeline**. The two words mean the same thing.
+
 **The goal of god is one grammar of data that you can use in both R and Python
 without much change.** So one rule decides every spelling: the only difference
 between the two is how a column is written, apart from what each language forces.
@@ -96,7 +98,7 @@ Python.
 
 ### And where there is no language to bind into
 
-A Databricks SQL cell, a config file, a pipeline you stored or generated. The
+A Databricks SQL cell, a config file, a sentence you stored or generated. The
 same grammar, written as text:
 
 ```
@@ -108,7 +110,7 @@ sales
   then take 10
 ```
 
-Both spellings above produce exactly this, so a pipeline can move between a
+Both spellings above produce exactly this, so a sentence can move between a
 script, a notebook and a warehouse without being rewritten. A sentence in this
 form is data, so it can be stored and sent, and `run` executes one in either
 language. Whoever writes a question and whoever runs it do not have to be the

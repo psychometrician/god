@@ -143,7 +143,7 @@ except GodError as refusal:
 
 Python has a conditional of its own. Here is why god does not use it. Writing
 `"A" if col.score >= 90 else "B"` would decide the answer once, while the
-pipeline was being built, and never ask the question of a row. So a column
+sentence was being built, and never ask the question of a row. So a column
 expression refuses to become a plain yes or no. That line is an error before any
 row is read, and its message names `when`, with your question and your two
 values. The section [What Python decides before god sees

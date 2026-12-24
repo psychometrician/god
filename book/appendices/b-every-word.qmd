@@ -41,8 +41,8 @@ knitr::kable(
 
 ## The verbs
 
-A pipeline is a table followed by steps, and each step is `then` and one of
-these verbs.
+A sentence, also called a pipeline, is a table followed by steps, and each step
+is `then` and one of these verbs.
 
 ```{r}
 #| echo: false

@@ -169,14 +169,13 @@ sales >> sort(col.revenue, col.date, desc = col.revenue) >> summarize(
 
 ## Grouping as an argument
 
-In this grammar, grouping is a word inside the step it affects. It is not a
-mode you switch the table into. Nothing needs ungrouping afterwards. No verb
-behaves differently because of what an earlier verb declared. A pipeline read
-a year from now shows everything it does, at the step where it does it. dplyr
-readers will recognize the failure this avoids: a `group_by()` three steps up
-silently changing what `summarise()` and `mutate()` mean, and the `ungroup()`
-that many recipes add at the end. Here each step says its own grouping, so there is
-nothing to undo.
+In this grammar, grouping is a word inside the step it affects. It is not a mode
+you switch the table into. Nothing needs ungrouping afterwards. No verb behaves
+differently because of what an earlier verb declared. A sentence read a year from
+now shows everything it does, at the step where it does it. dplyr readers will
+recognize the failure this avoids: a `group_by()` three steps up silently changing
+what `summarise()` and `mutate()` mean, and the `ungroup()` that many recipes add
+at the end. Here each step says its own grouping, so there is nothing to undo.
 
 ## Group and total in five tools
 

@@ -1,7 +1,7 @@
 # Afterword {.unnumbered}
 
-The preface made one promise in three clauses: read a pipeline aloud on day one,
-write one on day two, and still have it after a year away. The
+The preface made one promise in three clauses: read a sentence of god aloud on day
+one, write one on day two, and still have it after a year away. The
 [Practice](chapters/practice.qmd) chapter let you check the first two. No book can
 check the third, and this page is about that one.
 

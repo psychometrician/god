@@ -59,8 +59,8 @@ is one direction to remember across the whole grammar.
 
 A column made in a step is not there yet for the rest of that same step. Every
 value in a step is computed from the table as it arrives, so a second value
-cannot read the first. When one column needs another, give it a step of its
-own, and the pipeline says what it does in the order it does it:
+cannot read the first. When one column needs another, give it a step of its own,
+and the sentence says what it does in the order it does it:
 
 ::: {.panel-tabset}
 
@@ -98,14 +98,14 @@ sales |>
 
 :::
 
-This matters most if you are arriving from dplyr or pandas, because `mutate`
-and `assign` both let the second column read the first. This grammar does not,
-for the same reason SQL does not: a step is one step, not a sequence hiding
-inside one. If two values in a step could depend on each other, their order
-would matter. A reader would then have to trace a hidden pipeline inside every
-line. Two short steps cost nothing: no step runs until the whole pipeline is
-asked for, so the two become one query (the [Nothing runs until you
-ask](nothing-runs-yet.qmd) chapter). And they read as what they are.
+This matters most if you are arriving from dplyr or pandas, because `mutate` and
+`assign` both let the second column read the first. This grammar does not, for
+the same reason SQL does not: a step is one step, not a sequence hiding inside
+one. If two values in a step could depend on each other, their order would
+matter. A reader would then have to trace hidden steps inside every line. Two
+short steps cost nothing: no step runs until the whole sentence is asked for, so
+the two become one query (the [Nothing runs until you ask](nothing-runs-yet.qmd)
+chapter). And they read as what they are.
 
 ## Replacing a column
 
@@ -138,9 +138,9 @@ sales >> add(revenue = col.revenue * 2) >> take(3)
 
 :::
 
-A replaced column keeps its place, so `revenue` is still the fifth column, and
-a new column goes after all of them. The doubled `revenue` exists only in the
-pipeline's answer. The `sales` your session holds is unchanged, the way every
+A replaced column keeps its place, so `revenue` is still the fifth column, and a
+new column goes after all of them. The doubled `revenue` exists only in the
+sentence's answer. The `sales` your session holds is unchanged, the way every
 verb leaves its table.
 
 ## `remainder`: what is left after dividing
@@ -412,5 +412,5 @@ except GodError as refusal:
 
 The message gives both fixes: a name of its own, or the existing name, written
 as the table writes it, to replace that column. A table that arrives already
-holding two such names is refused before any step runs. There the fix is
-outside the pipeline: rename one before you pass the table in.
+holding two such names is refused before any step runs. There the fix is outside
+the sentence: rename one before you pass the table in.

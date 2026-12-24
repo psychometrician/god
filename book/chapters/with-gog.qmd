@@ -197,12 +197,12 @@ So the rule is short. If you want to *look* at it, print it. If you want to
 
 ## The picture
 
-Now gog. The table goes in, a mark (`bar`) and some channels (`x`, `y`,
-`color`) say what to draw, and the sentence reads the way a god pipeline does.
-The table going in is `top`, the first twelve rows of the ranking you have
-already read. On the Python side every gog name arrives through the module, as
-`gog.bar` and `gog.col`. The section near the end of this chapter says why,
-and why R needs no prefix at all.
+Now gog. The table goes in, a mark (`bar`) and some channels (`x`, `y`, `color`)
+say what to draw, and the sentence reads the way a god sentence does. The table
+going in is `top`, the first twelve rows of the ranking you have already read.
+On the Python side every gog name arrives through the module, as `gog.bar` and
+`gog.col`. The section near the end of this chapter says why, and why R needs no
+prefix at all.
 
 ::: {.panel-tabset}
 

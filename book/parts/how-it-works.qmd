@@ -4,6 +4,10 @@ Everything so far has been the grammar. This part shows the machine under the
 grammar. You need it in three cases: when the vocabulary has no word for your
 task, when the table is somewhere else, and when something is wrong.
 
+From here the book often says **pipeline**. It is the same thing as a sentence.
+The word is useful in this part, because the part is about how god holds a
+sentence, checks it and runs it.
+
 The first chapter shows that nothing runs until you ask for it. The other
 chapters about the machine depend on that fact. Any pipeline will print itself
 back in a language you already use. Use that code when the vocabulary does not

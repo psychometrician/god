@@ -27,14 +27,15 @@ anything runs, and `quote` shows the call R builds:
 quote(sales |> keep(region == "West") |> take(2))
 ```
 
-So each verb receives what the step before it returned. The first verb
-receives your table. Every later one receives a **pipeline**, the plan a verb
-returns in place of a table. A pipeline runs only when you ask for its answer
-(the [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd) chapter).
+So each verb receives what the step before it returned. The first verb receives
+your table. Every later one receives a **pipeline**, which is another word for a
+sentence. It holds the steps written so far, as a plan and not as a table. A
+pipeline runs only when you ask for its answer (the [Nothing runs until you
+ask](../chapters/nothing-runs-yet.qmd) chapter).
 
-A pipeline over several lines ends each line with `|>`. R treats a line that is
-complete on its own as finished. A `|>` at the start of the next line is
-therefore a syntax error rather than a continuation.
+A pipeline over several lines ends every line but the last with `|>`. R treats a
+line that is complete on its own as finished. A `|>` at the start of the next
+line is therefore a syntax error rather than a continuation.
 
 ```{r}
 sales |>

@@ -5,9 +5,9 @@ title: "All of it at once"
 {{< include ../_setup.qmd >}}
 
 How much is there to learn? Here is the whole of it, on one page, before you
-meet any of it properly. The pipeline you just read used a handful of these
-words; every pipeline you will ever write uses words from this page and no
-others.
+meet any of it properly. The sentence you just read used a handful of these
+words; every sentence of god you will ever write uses words from this page and
+no others.
 
 ::: {.panel-tabset}
 

@@ -127,5 +127,5 @@ move, and a number on this page records one day rather than a rule. When you
 want today's number for your own engine, ask `show_as` for the exact query
 this grammar writes, and measure it where your data lives.
 
-Speed was never the goal here. The goal is that you can still write a pipeline a
+Speed was never the goal here. The goal is that you can still write a sentence a
 year after the last one.

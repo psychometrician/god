@@ -91,10 +91,10 @@ sales >> add_rows(sales) >> summarize(rows = row_count())
 Every row appears twice, and both copies stay: `add_rows` never removes
 anything. Dropping repeats has a verb of its own, `drop_duplicates`.
 
-Both tables need the same columns, and each column has to hold the same kind
-of thing on both sides. A column on one side only is refused rather than
-filled in with missing values. A column that is half missing hides the mistake
-until the end of the pipeline.
+Both tables need the same columns, and each column has to hold the same kind of
+thing on both sides. A column on one side only is refused rather than filled in
+with missing values. A column that is half missing hides the mistake until the
+end of the sentence.
 
 `late` has a `region` column and nothing else:
 

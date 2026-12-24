@@ -1,5 +1,5 @@
 ---
-title: "Your first pipeline"
+title: "Your first sentence"
 ---
 
 {{< include ../_setup.qmd >}}
@@ -8,9 +8,9 @@ You have a year of sales in front of you. Which product earned the most in
 the West, after costs? That is a real question, one of a hundred like it you
 will ask this year, and one sentence answers it.
 
-A pipeline is that sentence. It names a table, then says what happens to it,
-one step at a time, in the order the steps happen. Here is the whole answer.
-Read it aloud before you read anything about it.
+The sentence names a table, then says what happens to it, one step at a time, in
+the order the steps happen. Here is the whole answer. Read it aloud before you
+read anything about it.
 
 ::: {.panel-tabset}
 
@@ -57,10 +57,14 @@ orders. Sort by margin, largest first. That is the whole sentence. The table
 under it is what the engine returned when this page was built, and its top
 row is the answer to the question you started with.
 
+You will also see the word **pipeline**, in god's messages and later in this book.
+It means the same thing as *sentence*. If you have used another tool for tables, it
+may be the word you know.
+
 Notice what you did not have to know. No method names, no order of clauses to
-memorize. You read a sentence in plain English. If you can read this one, you
-can already read most of the pipelines in this book, including ones no page
-has shown you yet.
+memorize. You read a sentence made of plain English words. If you can read this
+one, you can already read most of the examples in this book, including ones no
+page has shown you yet.
 
 ## How to read the three tabs
 
@@ -152,10 +156,10 @@ that you will still know the grammar after a year away. A sentence you can say
 is a sentence you can still say after a year away.
 
 The gloss is not decoration, and it is not pseudocode. The text form is the
-grammar's main spelling, the one `run` takes, and the one this book points a
-new reader at first. It is also the only spelling that still means something
-where there is neither R nor Python: a database cell, a configuration file, a
-stored pipeline. The `run` tab puts parentheses around the comparison and the
+grammar's main spelling, the one `run` takes, and the one this book points a new
+reader at first. It is also the only spelling that still means something where
+there is neither R nor Python: a database cell, a configuration file, a stored
+sentence. The `run` tab puts parentheses around the comparison and the
 subtraction, the way the engine prints a sentence back. The gloss leaves them
 out, and both mean the same. And because the text form is real, this book's
 build hands every gloss on every page to the engine and refuses to publish if
@@ -219,17 +223,17 @@ differences between the two languages, and you do not need it yet.
 ## What a step is
 
 Each step in the sentence takes a table and gives a table back. That one fact
-has large consequences. It means you can stop the pipeline anywhere and look
-at what you have so far. It means the order you read is the order things
-happen, top to bottom. Nothing runs earlier than it reads. SQL is different:
-its `WHERE` runs before the `SELECT` written above it. And it means every
-chapter in this book can teach one verb at a time, because a verb never needs
-to know which verbs came before it.
+has large consequences. It means you can stop the sentence anywhere and look at
+what you have so far. It means the order you read is the order things happen,
+top to bottom. Nothing runs earlier than it reads. SQL is different: its `WHERE`
+runs before the `SELECT` written above it. And it means every chapter in this
+book can teach one verb at a time, because a verb never needs to know which
+verbs came before it.
 
 There is one more fact about the sentence you just read, and it can wait for its
-own chapter: nothing ran until the page asked to see the answer. A pipeline is a
-plan, not a command, and the [Nothing runs until you ask](nothing-runs-yet.qmd)
-chapter shows what that buys you.
+own chapter: in the R and Python tabs, nothing ran until the page asked to see
+the answer. The sentence is a plan, not a command, and the [Nothing runs until
+you ask](nothing-runs-yet.qmd) chapter shows what that buys you.
 
 ## The first refusal, met on purpose
 

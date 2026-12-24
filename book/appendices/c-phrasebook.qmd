@@ -9,10 +9,10 @@ appendix is the translation. Each row is one god sentence and what it becomes
 in each of them.
 
 Nothing here is written by hand. Every cell is produced by asking god to print
-the pipeline in that language when this page is built, which is the same
+the sentence in that language when this page is built, which is the same
 machinery the [What it wrote](../chapters/what-it-wrote.qmd) chapter describes.
 A translation table maintained by a person goes out of date; this one cannot,
-because it is generated from the pipeline it describes.
+because it is generated from the sentence it describes.
 
 ```{r}
 #| echo: false
@@ -111,15 +111,14 @@ for (language in c("sql", "spark", "dplyr", "pandas", "polars", "pyspark")) {
 }
 ```
 
-## A longer pipeline in all seven targets
+## A longer sentence in all seven targets
 
 The sentence above is two steps, chosen to stay readable. The translation does
-not lose detail as a pipeline grows, and a technical reader deciding whether
-to trust that should see it on a hard case. Six steps this time: a join, a
-computed column, a grouped total, a sort, a rank, and a cut. The seventh
-answer is the grammar's own text form, and it is printed first. It is what
-`show_as` gives when you ask for `"god"`, and it is the one spelling that runs
-anywhere.
+not lose detail as a sentence grows, and a technical reader deciding whether to
+trust that should see it on a hard case. Six steps this time: a join, a computed
+column, a grouped total, a sort, a rank, and a cut. The seventh answer is the
+grammar's own text form, and it is printed first. It is what `show_as` gives
+when you ask for `"god"`, and it is the one spelling that runs anywhere.
 
 ```{r}
 #| echo: false
@@ -156,5 +155,5 @@ before the `FROM` it reads.
 
 The other spellings are also where to go when god has no word for a step. A
 small vocabulary covers most of what people do and never all of it. When you
-reach the end of what god can say, ask it what your pipeline would have been
-in the tool you already use, and continue there.
+reach the end of what god can say, ask it what your sentence would have been in
+the tool you already use, and continue there.

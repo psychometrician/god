@@ -36,7 +36,7 @@ date, a region, a product, the number of items, the money it brought in, and wha
 it cost.
 
 The other ten orders were not deleted. `sales` still holds all fifteen, and the
-pipeline made a new, smaller table. Every verb in this grammar works that way, so
+sentence made a new, smaller table. Every verb in this grammar works that way, so
 no step can damage a table you still need.
 
 ## Rows and columns

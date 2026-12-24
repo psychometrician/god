@@ -367,7 +367,7 @@ except GodError as refusal:
 
 :::
 
-No row was read and no empty table came back. The whole pipeline was refused, and
+No row was read and no empty table came back. The whole sentence was refused, and
 the message shows the step that has the mistake. An empty table could make you
 believe that no order matched.
 

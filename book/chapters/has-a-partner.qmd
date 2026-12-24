@@ -344,10 +344,9 @@ sales |> keep(matching(products, by = product)) |> keep(revenue > 100)
 
 :::
 
-The two `keep` steps read as one sentence: first the rows with a partner,
-then the rows whose revenue is over 100. However long the pipeline grows,
-`matching` can only remove rows, which is the property the word exists to
-guarantee.
+The two `keep` steps read as one sentence: first the rows with a partner, then
+the rows whose revenue is over 100. However long the sentence grows, `matching`
+can only remove rows, which is the property the word exists to guarantee.
 
 That property is what separates it from a join, because the two sentences look
 alike and mean different things.

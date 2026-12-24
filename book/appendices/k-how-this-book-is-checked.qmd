@@ -17,20 +17,20 @@ check. A script checks every one of them each time the book is built.
 - **Questions first.** A teaching chapter opens with a question about data,
   never with a feature. The verb arrives as an answer.
 - **A small cast.** The same few tables carry the whole book, and three
-  quarters of its pipelines start from one of them.
-- **Read it aloud.** The first pipeline of every teaching chapter is followed
+  quarters of its examples start from one of them.
+- **Read it aloud.** The first example of every teaching chapter is followed
   by the same sentence in the grammar's own words, in italics. The gloss is
-  not decoration: it is a pipeline too, and the build parses every one.
+  not decoration: it is a sentence of god too, and the build parses every one.
 - **Refusals shown live.** What the grammar refuses is shown refusing, live, in
   both languages, so you have read each error message before you meet it in your own work.
 
 ## The state of this book
 
-The vocabulary is closed, and every word in it is demonstrated here by a
-chunk that runs. That claim is checked rather than remembered: when the book
-builds, a script asks the engine for its word list and fails the build if
-any word lacks a running example. A second check hands every pipeline the
-book shows outside a chunk to the engine to parse.
+The vocabulary is closed, and every word in it is demonstrated here by a chunk
+that runs. That claim is checked rather than remembered: when the book builds, a
+script asks the engine for its word list and fails the build if any word lacks a
+running example. A second check hands every sentence of god the book shows
+outside a chunk to the engine to parse.
 
 Prose can name a verb that was never built and still render cleanly, which
 is why those checks exist. What no script can catch is handled the way the

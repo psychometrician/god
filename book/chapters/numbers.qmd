@@ -385,9 +385,9 @@ give a different answer on the halves. The section [Below, above and
 nearest](#below-above-and-nearest) shows what `round_to` does with a half.
 
 The refusal of a pandas method names the same words. A pandas reader writes
-`col.revenue.mean()` or `col.revenue.round(1)`. A column in a pipeline holds
-no values for a method to read, so the refusal shows the call with the
-grammar's word:
+`col.revenue.mean()` or `col.revenue.round(1)`. A column in a sentence holds no
+values for a method to read, so the refusal shows the call with the grammar's
+word:
 
 ```{python}
 #| classes: refusal
@@ -406,5 +406,5 @@ this refusal is Python's alone.
 The number words stop here. There is no `exp`, no trigonometry and no rounding
 to a number of significant figures, and asking for one is refused with the list
 of words the grammar has. When a step needs one, the [What it
-wrote](what-it-wrote.qmd) chapter shows the exit: god writes your pipeline in
+wrote](what-it-wrote.qmd) chapter shows the exit: god writes your sentence in
 the host's own code, and you finish that one step there.

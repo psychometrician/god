@@ -6,6 +6,21 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### One word for what a reader writes: a sentence
+
+- **The book says *sentence* for what a reader writes and reads.** It used *pipeline*
+  for the same thing on the same pages. The preface and the first chapter now say
+  plainly that the two words mean one thing, and *pipeline* is kept for the pages about
+  how god holds a sentence, checks it and runs it, and for god's own messages.
+- **The preface says that god works on the table you already have**, a data frame, a
+  tibble or a pandas table, with no database to set up. `god_table` is only for the
+  book's own examples.
+- "Your first pipeline" is now called "Your first sentence", at the same address.
+- The promise reads "a sentence of god" in the preface, the README and the other pages
+  that repeat it.
+- `book/check_prose.R` fails when a page before "How god works" says *pipeline*, apart
+  from the two pages that explain the word.
+
 ### A preface a new reader can start from
 
 - **The preface is about a third of its old length**, and "Installing it" comes near

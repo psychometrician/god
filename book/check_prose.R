@@ -166,6 +166,22 @@ check_prose <- function(dirs = "book") {
   # beside a roman numeral is usually the pronoun ("the parts I read").
   numbered <- "\\b[Cc]hapters?\\s+[0-9]|\\bParts?\\s+[IVX]+\\b"
 
+  # **One thing, one word, until the reader needs the second.** A sentence and a
+  # pipeline are the same thing. The parts that teach the grammar say *sentence*,
+  # and "How god works" and what follows it may say *pipeline*. The preface and the
+  # first chapter say that the two are one, so they are the two pages let through.
+  bad_word <- character(0)
+  yml <- file.path(dirs[1], "_quarto.yml")
+  order <- if (file.exists(yml)) readLines(yml, warn = FALSE) else character(0)
+  order <- sub("^\\s*-\\s*(part:\\s*)?", "", grep("^\\s*-\\s.*[.]qmd\\s*$", order, value = TRUE))
+  turn <- match("parts/how-it-works.qmd", order)
+  if (is.na(turn)) {
+    stop("check_prose: ", yml, " does not list parts/how-it-works.qmd, so the pages ",
+         "that may not say `pipeline` are unknown", call. = FALSE)
+  }
+  early <- setdiff(order[seq_len(turn - 1L)],
+                   c("index.qmd", "chapters/first-pipeline.qmd"))
+
   for (f in qmds) {
     lines <- readLines(f, warn = FALSE)
     short <- sub("^.*book/", "", f)
@@ -207,6 +223,11 @@ check_prose <- function(dirs = "book") {
       if (grepl("^\\s*:::\\s*\\{?\\.callout", line)) {
         bad_call <- c(bad_call, where(i)); next
       }
+
+      # --- A second word for a sentence -------------------------------------
+      if (short %in% early &&
+          grepl("\\bpipelines?\\b", gsub("\\([^() ]*[.]qmd[^() ]*\\)", "", line), ignore.case = TRUE))
+        bad_word <- c(bad_word, where(i))
 
       # --- Headings ---------------------------------------------------------
       if (grepl("^#+\\s+\\S", line)) {
@@ -399,7 +420,7 @@ check_prose <- function(dirs = "book") {
 
   total <- length(bad_bold) + length(bad_dash) + length(bad_head) +
     length(bad_case) + length(bad_call) + length(bad_idiom) +
-    length(bad_number) + length(bad_hbold) + length(bad_dense)
+    length(bad_number) + length(bad_hbold) + length(bad_dense) + length(bad_word)
 
   report <- function(items, headline, advice) {
     if (!length(items)) return(invisible(NULL))
@@ -425,6 +446,8 @@ check_prose <- function(dirs = "book") {
            "Link it by title. Numbers shift when a chapter is inserted.")
     report(bad_hbold, "FAIL: bold inside a heading",
            "A heading is already prominent. Italic for contrastive stress; otherwise plain.")
+    report(bad_word, "FAIL: `pipeline` before the part that needs the word",
+           "Say *sentence*. The two are one thing, and the teaching parts use one word for it.")
     report(bad_dense, "FAIL: more than one run-in label in a section",
            "One per section. Label the paragraph whose claim is the surprising one, or make them a series with nothing unlabeled between.")
     stop("check_prose: ", total, " prose inconsistency(ies)")

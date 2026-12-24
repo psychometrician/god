@@ -29,7 +29,7 @@
 # the call works in both languages, and it did not as printed: 215 of 217 were in
 # single quotes over several lines, which Python cannot read. One on a single
 # line is run exactly as it is printed. A longer one has its quotes tripled
-# first, which is what "Your first pipeline" tells a reader to do with it.
+# first, which is what "Your first sentence" tells a reader to do with it.
 #
 # A tab that refuses is the refusal guards' to check, and a tab whose answer is
 # not a table, a count or a printed query, is not compared here.

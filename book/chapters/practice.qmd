@@ -543,8 +543,8 @@ chapter to read again for each question:
 | 7 | [Choose, then summarize](choose-then-summarize.qmd) |
 
 Come back to this page after a few days, and write the first six again. The preface
-promised that you would read a pipeline on day one, write one on day two, and still have
-it after a year. On this page you can check the reading and the writing.
+promised that you would read a sentence of god on day one, write one on day two, and
+still have it after a year. On this page you can check the reading and the writing.
 
 There are two ways to continue. You can read the next part, [What goes in a
 column](../parts/values.qmd), which teaches more functions, such as the one that reads

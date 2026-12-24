@@ -14,10 +14,10 @@ part, `keep` and `pick`, are Codd's own operations, and the query languages
 that followed added the rest. Here all six are spelled once. Nothing here is
 god's invention, and that is the point.
 
-The part runs in one direction. The first chapter shows a whole pipeline, so
-you know what the pieces are for before you meet them one at a time. The page
-after it lays out every word the grammar has, so you know how small the whole
-of it is before you start.
+The part runs in one direction. The first chapter shows a whole sentence, so you
+know what the pieces are for before you meet them one at a time. The page after
+it lays out every word the grammar has, so you know how small the whole of it is
+before you start.
 
 The chapters after those follow the questions you would ask of a new table:
 
@@ -37,23 +37,21 @@ Each chapter teaches one new idea, and its examples use only words you have
 already met. After them, one chapter gathers the small words (`by`, `as`, `where`,
 `all_but`, `descending`) that travel between verbs.
 
-One law holds the part together: **one word, one meaning**. `by` means the
-same thing after `summarize` as it does after `take`; `as` always names what
-was made; nothing is spelled two ways. The same law is applied to this book's
-own structure. Every verb chapter is built one way, and you can check each one
-against that shape. It opens with a question about data, and the verb arrives
-as the answer. The first pipeline is followed by the same sentence in the
-grammar's own words, in italics; read that one aloud, and every later pipeline
-reads the same way. The middle of a chapter shows what the verb can vary and
-argues one design decision. Two sections close every chapter that teaches a new verb,
-always last
-and always under the same names. *What travels with it* lists the small words
-the verb shares with the rest of the grammar. *What it refuses* shows the
-refusals live, in both languages. The sameness is deliberate. A book whose
-chapters share one shape gets easier with each chapter.
+One law holds the part together: **one word, one meaning**. `by` means the same thing
+after `summarize` as it does after `take`; `as` always names what was made; nothing
+is spelled two ways. The same law is applied to this book's own structure. Every verb
+chapter is built one way, and you can check each one against that shape. It opens
+with a question about data, and the verb arrives as the answer. The first example is
+followed by the same sentence in the grammar's own words, in italics; read that one
+aloud, and every later sentence reads the same way. The middle of a chapter shows
+what the verb can vary and argues one design decision. Two sections close every
+chapter that teaches a new verb, always last and always under the same names. *What
+travels with it* lists the small words the verb shares with the rest of the grammar.
+*What it refuses* shows the refusals live, in both languages. The sameness is
+deliberate. A book whose chapters share one shape gets easier with each chapter.
 
-The preface made a promise: read a pipeline aloud on day one, write one on day two,
-and still have it after a year away. In this part you read, and you learn the words.
-The next part, [From words to sentences](sentences.qmd), is about writing, and its last
-chapter lets you check the reading and the writing. The shared shape helps you
+The preface made a promise: read a sentence of god aloud on day one, write one on day
+two, and still have it after a year away. In this part you read, and you learn the
+words. The next part, [From words to sentences](sentences.qmd), is about writing, and
+its last chapter lets you check the reading and the writing. The shared shape helps you
 remember the words after a year.

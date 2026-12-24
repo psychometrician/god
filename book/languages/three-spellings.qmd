@@ -62,10 +62,10 @@ shows where they go.
 
 ## A sentence without R or Python
 
-The text form is data: words you can store, send and read back. That is the one
-reason to prefer it that is not about taste. Some places have no R or Python to run in: a database cell, a
-configuration file, a pipeline that was stored or generated rather than typed.
-All of them can hold one of these, and it is the same grammar sitting there.
+The text form is data: words you can store, send and read back. That is the one reason to
+prefer it that is not about taste. Some places have no R or Python to run in: a database
+cell, a configuration file, a sentence that was stored or generated rather than typed. All
+of them can hold one of these, and it is the same grammar sitting there.
 
 ```
 sales
@@ -78,8 +78,8 @@ sales
 ```
 
 The preface writes this sentence in R and in Python too. Both versions produce
-this same sentence, which is why a pipeline can move between a script, a notebook
-and a warehouse without being rewritten.
+this same sentence, which is why it can move between a script, a notebook and a
+warehouse without being rewritten.
 
 Where there is no R or Python, the sentence is still the sentence, but something
 has to run it for you. `god-cli` reads one and writes the query for your engine,
