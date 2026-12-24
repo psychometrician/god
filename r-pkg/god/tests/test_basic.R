@@ -2904,6 +2904,19 @@ local({
   check_error("a part god cannot write is refused",
               god_table("far.shop.order-lines"), "god cannot write one of the parts")
   check_error("a file's name is still not a table's", god_table("sales.csv"), "not a file name")
+  # **A time with a zone is read and shown in UTC there as it is here**, and the
+  # connection is given back in the zone it was in (2026-12-23).
+  # DuckDB's zones are an extension R's driver may have to download, so where it is
+  # not on this machine the check is left out.
+  zones <- tryCatch(DBI::dbExecute(con, "SET TimeZone = 'America/Chicago'"), error = function(e) NULL)
+  if (!is.null(zones)) {
+    DBI::dbExecute(con, "CREATE TABLE far.shop.visits AS SELECT TIMESTAMPTZ '2026-01-03 23:30:15-06' AS at")
+    visit <- collect(god_table("far.shop.visits") |> add(h = hour(at), d = day(at)))
+    check("a time with a zone is shown in UTC, and its hour is the one shown",
+          c(format(visit$at, "%Y-%m-%d %H:%M:%S"), visit$h, visit$d), c("2026-01-04 05:30:15", "5", "4"))
+    check("and the connection keeps its own zone",
+          DBI::dbGetQuery(con, "SELECT current_setting('TimeZone') AS zone")$zone, "America/Chicago")
+  }
   DBI::dbExecute(con, "CREATE TABLE sales AS SELECT 'there' AS place")
   check_error("a plain name the connection holds is not read as a file",
               god_table("sales"), "write its schema in front, as in god_table(\"schema.sales\")")

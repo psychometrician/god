@@ -3230,6 +3230,22 @@ else:
     passed += 1
     print("  ok    the check against a warehouse starts, and had none to ask")
 
+# **A tenth of the corpus on an attached PostgreSQL**, in both languages, where one is
+# installed. The whole of it is a minute, and a tenth proves the check still runs.
+_attached = subprocess.run(
+    [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "attached.py"), "--part", "1/10"],
+    capture_output=True, text=True,
+)
+if _attached.returncode != 0:
+    failed += 1
+    print("  FAIL  an attached PostgreSQL disagrees, or its check does not start\n"
+          + (_attached.stdout + _attached.stderr).rstrip()[-2000:])
+elif " agreed, " in _attached.stdout:
+    passed += 1
+    print("  ok    a tenth of the corpus returns the same tables from an attached PostgreSQL")
+else:
+    print("  note: " + _attached.stdout.strip())
+
 # The printing backends, run rather than read. **Nothing else executes them**,
 # which is why a rendering can read perfectly and mean something else: a bare
 # string is a column name to polars, so `then("big")` is not the word "big".
@@ -3479,6 +3495,29 @@ check_error("a table that is not there says what the connection said",
 check_error("a part god cannot write is refused",
             lambda: god.god_table("far.shop.order-lines"), "god cannot write one of the parts")
 check_error("a file's name is still not a table's", lambda: god.god_table("sales.csv"), "not a file name")
+# **A time with a zone is read and shown in UTC there as it is here**, and the
+# connection is given back in the zone it was in (2026-12-23).
+_con.execute("SET TimeZone = 'America/Chicago'")
+_con.execute("CREATE TABLE far.shop.visits AS SELECT TIMESTAMPTZ '2026-01-03 23:30:15-06' AS at")
+_visit = collect(god.god_table("far.shop.visits") >> god.add(h=god.hour(col.at), d=god.day(col.at)))
+check("a time with a zone is shown in UTC, and its hour is the one shown",
+      [str(_visit["at"][0]), _visit["h"][0], _visit["d"][0]], ["2026-01-04 05:30:15+00:00", 5, 4])
+check("and the connection keeps its own zone",
+      _con.execute("SELECT current_setting('TimeZone')").fetchone()[0], "America/Chicago")
+
+
+def _left(ask):
+    """What is left of a result nobody had fetched when `ask` came."""
+    _con.execute("SELECT 42")
+    try:
+        ask()
+    except Exception:  # noqa: BLE001
+        pass  # Since 2.0 DuckDB refuses a second query here, and says why.
+    return _con.fetchall()
+
+
+check("god does no more to a result not fetched yet than DuckDB does",
+      _left(lambda: collect(orders)), _left(lambda: _con.sql("SELECT 1 AS a").df()))
 check_error("a plain name the connection holds is not read as a file",
             lambda: god.god_table("clients"), 'write its schema in front, as in god_table("schema.clients")')
 check_error("and `text` is for a file",

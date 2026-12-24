@@ -22,21 +22,10 @@
 #     export DATABRICKS_TOKEN=...
 #     Rscript parity/warehouse.R
 
+if (!file.exists("parity/corpus.god")) stop("run this from the repository root")
+source("parity/compare.R")
+
 sessions <- 6L
-
-corpus <- function() {
-  lines <- readLines("parity/corpus.god", warn = FALSE)
-  lines <- lines[!startsWith(trimws(lines, "left"), "#")]
-  sentences <- trimws(strsplit(paste(lines, collapse = "\n"), "\n---\n", fixed = TRUE)[[1L]])
-  sentences[nzchar(sentences)]
-}
-
-fixture <- function(folder) {
-  read <- function(name) {
-    utils::read.csv(file.path(folder, paste0(name, ".csv")), stringsAsFactors = FALSE, na.strings = c("", "NA"))
-  }
-  list(sales = read("sales"), products = read("products"), regions = read("regions"))
-}
 
 # A table as a query that gives its rows, with every column's kind said.
 written <- function(table) {
@@ -54,17 +43,6 @@ written <- function(table) {
     paste0("(", rows, ")", collapse = ", "),
     paste0("`", names(table), "`", collapse = ", ")
   )
-}
-
-# A data frame as text, so that two are compared by their values. Twelve digits,
-# for the reason `spark.py` gives.
-as_text <- function(answer) {
-  lapply(answer, function(column) {
-    said <- if (is.numeric(column)) vapply(as.double(column), function(v) format(signif(v, 12), digits = 15), "")
-            else if (inherits(column, "POSIXct")) format(column, "%Y-%m-%d %H:%M:%S", tz = "UTC")
-            else as.character(column)
-    ifelse(is.na(column), "missing", said)
-  })
 }
 
 one_part <- function(this, of) {
@@ -86,35 +64,8 @@ one_part <- function(this, of) {
                               show_progress = FALSE)
   use_engine(methods::new(methods::getClass("god_rows_sent", where = here)), dialect = "spark")
 
-  agreed <- refused <- alike <- disagreed <- 0L
-  sentences <- corpus()
-  for (folder in c("parity", "parity/holes")) {
-    tables <- fixture(folder)
-    for (n in seq_along(sentences)[seq_along(sentences) %% of == this %% of]) {
-      sentence <- sentences[[n]]
-      said <- function(what) cat(sprintf("  %s %d. %s\n", what, n, substr(gsub("[[:space:]]+", " ", sentence), 1, 58)))
-      # A sentence that leans on an assumption says so, which is not the subject here.
-      ask <- function(...) tryCatch(suppressMessages(suppressWarnings(run(sentence, ...))), error = conditionMessage)
-      there <- ask()
-      ours <- do.call(ask, tables[god:::god_needs(sentence)])
-      if (is.character(there) && grepl("Spark has to be told which columns", there, fixed = TRUE)) {
-        refused <- refused + 1L
-      } else if (is.character(there) && is.character(ours) && folder != "parity") {
-        alike <- alike + 1L
-      } else if (is.data.frame(there) && is.data.frame(ours) &&
-                 identical(names(there), names(ours)) && identical(as_text(there), as_text(ours))) {
-        agreed <- agreed + 1L
-      } else {
-        disagreed <- disagreed + 1L
-        said(paste("DIFFER on", folder))
-        shown <- function(answer) if (is.character(answer)) substr(answer, 1, 300) else {
-          paste(names(answer), vapply(as_text(answer), function(v) paste(utils::head(v, 4), collapse = " "), ""), sep = ": ", collapse = " | ")
-        }
-        cat("        here :", shown(ours), "\n        there:", shown(there), "\n")
-      }
-    }
-  }
-  cat("counts", agreed, refused, alike, disagreed, "\n")
+  counts <- compare_corpus(function(held) tables <<- held, this, of)
+  cat("counts", counts, "\n")
 }
 
 main <- function() {
@@ -153,5 +104,4 @@ main <- function() {
   if (stopped || totals[[4L]] > 0L) 1L else 0L
 }
 
-if (!file.exists("parity/corpus.god")) stop("run this from the repository root")
 quit(status = main())

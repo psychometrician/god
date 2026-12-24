@@ -58,7 +58,7 @@ use_engine(warehouse)
 With your own database, you write only two things: the call that connects, and
 `use_engine`. The tables are there already. The next chapter, [Tables in
 Databricks](tables-in-databricks.qmd), shows both for Databricks. The section [Which
-database](#which-database) shows both for SQL Server.
+database](#which-database) shows both for PostgreSQL and SQL Server.
 
 ## Open a table in the database
 
@@ -299,12 +299,91 @@ those are the connections `use_engine` takes. A connection to Databricks also ne
 The [Tables in Databricks](tables-in-databricks.qmd) chapter goes through it step by step:
 the package, the address of a warehouse, a token, and the lines that connect.
 
+### PostgreSQL
+
+god does not write the SQL of PostgreSQL. DuckDB can **attach** a PostgreSQL database, which
+means that DuckDB queries its tables as if they were its own. god then writes for DuckDB.
+
+You need five things to connect: the address of the computer that holds the database, its
+port, the name of the database, your user name and your password. The person who looks after
+the database can tell you them. Keep them in a text file called `postgres.env` in your home
+folder, and not in your code:
+
+```bash
+PGHOST=db.example.com
+PGPORT=5432
+PGDATABASE=shop
+PGUSER=ada
+PGPASSWORD="your-password"
+```
+
+PostgreSQL chose these five names, so DuckDB looks for them by itself. Write the password
+between double quotes, because it may have a space or a `#` in it. The file cannot hold a
+password that has `"` or `${` in it, or that ends with `\`. The section [Keep them in a
+file](tables-in-databricks.qmd#keep-them-in-a-file) in the next chapter shows how to make
+such a file. In Python, install the package `python-dotenv` first, because it reads the file.
+
+These lines start a session:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+library(god)
+readRenviron("~/postgres.env")
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL postgres")
+DBI::dbExecute(database, "LOAD postgres")
+DBI::dbExecute(database, "ATTACH '' AS store (TYPE postgres, READ_ONLY)")
+use_engine(database)
+
+orders <- god_table("store.public.orders")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+import duckdb
+from dotenv import load_dotenv
+from god import *
+
+load_dotenv(os.path.expanduser("~/postgres.env"), override = True)
+
+database = duckdb.connect()
+database.execute("INSTALL postgres")
+database.execute("LOAD postgres")
+database.execute("ATTACH '' AS store (TYPE postgres, READ_ONLY)")
+use_engine(database)
+
+orders = god_table("store.public.orders")
+```
+
+:::
+
+`store` is a name for you to choose, and every table's name begins with it. The schema comes
+next. PostgreSQL calls it `public` when nobody has chosen another. `READ_ONLY` means that
+nothing you run through this connection can change the database.
+
+PostgreSQL does much of the work itself. It usually runs a whole sentence made of `keep`,
+`summarize` and `sort`, and then only the answer travels. A `join` is different. The rows of
+both tables come to your computer, and DuckDB joins them there. So `keep` the rows you need
+before you join a large table.
+
+A time with a time zone is read and shown in UTC, whichever zone your computer is in.
+
+Use DuckDB 2.0 or later here. With PostgreSQL, DuckDB 1.5 can answer with no rows when a
+sentence has `take_last`, or `missing first` before a `take`. `packageVersion("duckdb")` in R
+and `duckdb.__version__` in Python say which one you have.
+
 ### Another SQL database
 
-god does not write the SQL of SQL Server, PostgreSQL or MySQL. DuckDB can **attach** such a
-database, which means that DuckDB queries its tables as if they were its own. god then
-writes for DuckDB.
-These are the lines for SQL Server, with the words in capitals for you to fill in:
+DuckDB can attach SQL Server and MySQL too. These are the lines for SQL Server, with the
+words in capitals for you to fill in:
 
 ::: {.panel-tabset}
 
@@ -341,9 +420,9 @@ orders = god_table("sales_db.dbo.orders")
 :::
 
 The name after `AS` is yours to choose, and it is the first part of every table's name.
-DuckDB's manual has the lines for
-[PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres) and for
-[MySQL](https://duckdb.org/docs/stable/core_extensions/mysql), and the page of the
+DuckDB's manual has the lines for [MySQL](https://duckdb.org/docs/stable/core_extensions/mysql)
+and says more about [PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres).
+The page of the
 [SQL Server extension](https://duckdb.org/community_extensions/extensions/mssql.html) says
 more about its connection. That extension is written by other developers, and not by
 DuckDB's own.
@@ -353,9 +432,10 @@ to it before the answer is ready.
 
 ### What has been tested
 
-god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse,
-and the answers agreed. A Databricks notebook has not been tested yet. An attached SQL Server, PostgreSQL or MySQL database has not been tested yet either. Compare
-an answer or two with one you know before you rely on it.
+god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse and
+on an attached PostgreSQL database, and the answers agreed. Three have not been tested yet: a
+Databricks notebook, SQL Server and MySQL. There, compare an answer or two with one you know
+before you rely on it.
 
 ### A connection that does not fit
 

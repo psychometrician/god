@@ -12,6 +12,7 @@ interface, `DBI`, and Python's two kinds of connection answer in two ways.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import decimal
 import importlib.util
@@ -223,6 +224,40 @@ def _kind_of(code) -> str:
     return _god_type_named(str(code))
 
 
+@contextlib.contextmanager
+def _in_utc(connection):
+    """A DuckDB connection working in UTC for one query, and then as it was.
+
+    **A time with a zone is read and shown in UTC**, as it is over a table held
+    here. A connection the reader made works in the machine's zone, and a
+    PostgreSQL ``timestamptz`` is where it showed (2026-12-23): on a machine in
+    Chicago `hour` said 14 for a time R showed as 20:30, and Python showed as
+    14:30. One sentence has one answer, on every machine and in both languages.
+
+    A query that fails inside a transaction of the reader's own leaves the
+    connection in UTC, because DuckDB takes no setting until it is rolled back.
+
+    Everything goes through ``sql`` and nothing through ``execute``, which would
+    throw away a result the reader has asked for and not fetched yet. Since
+    DuckDB 2.0 ``sql`` says there is one; before, it threw it away too.
+    """
+    import duckdb
+
+    try:
+        zone = connection.sql("SELECT current_setting('TimeZone')").fetchall()[0][0]
+    except duckdb.Error:
+        zone = "UTC"  # Nothing to change, or the query is about to say why not.
+    if zone == "UTC":
+        yield
+        return
+    connection.sql("SET TimeZone = 'UTC'")
+    try:
+        yield
+    finally:
+        with contextlib.suppress(duckdb.Error):
+            connection.sql("SET TimeZone = '" + zone.replace("'", "''") + "'")
+
+
 def _fetch(there: _There, query: str):
     """The rows a query answers with, as a pandas frame.
 
@@ -232,7 +267,8 @@ def _fetch(there: _There, query: str):
     engine here, which makes the same frame of them.
     """
     if _database(there.connection) == "DuckDB":
-        return there.connection.sql(query).df()
+        with _in_utc(there.connection):
+            return there.connection.sql(query).df()
     cursor = there.connection.cursor()
     try:
         cursor.execute(query)

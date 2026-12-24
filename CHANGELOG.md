@@ -46,6 +46,14 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - The book connects to Databricks from R with `brickster`, which needs no driver. It
   named `odbc`, which needs Databricks' own, and with which R itself stopped when a query
   failed.
+- **The same sentences on an attached PostgreSQL**, from both languages, on both sets of
+  tables, and no answer differed. `parity/attached.py` is the check. It starts a PostgreSQL
+  of its own and removes it, and the Python suite runs a tenth of it each time.
+- **On a DuckDB connection of your own, a time with a zone is read and shown in UTC**, as it is
+  over a table you hold. `hour` read it in the computer's own zone, so in R it said 14 beside
+  a time shown as 20:30. The connection has its own zone again after each query.
+- "Somewhere else" has the lines for PostgreSQL, and says which work it does and which comes
+  to your computer.
 - `parity/warehouse.py` runs again. It had stopped at its first import since 2026-10-01, and
   nothing started it without a warehouse to ask. The Python suite starts it every time now.
   It covers both sets of tables, compares the data frame `run` gives as well as the rows, and

@@ -1,0 +1,297 @@
+"""The same corpus on a PostgreSQL database that DuckDB has attached.
+
+god writes no SQL for PostgreSQL. The book tells a reader to attach the database
+to DuckDB and to give `use_engine` the DuckDB connection, so this does that, and
+asks each sentence twice through `run`: once with the tables in PostgreSQL and
+once with them here. The two data frames are compared. `attached.R` does the same
+from R, at the same time.
+
+**The tables are called by their full names, and that is what makes it a check.**
+Since DuckDB 2.0 a query over `store.public.sales` may be handed to PostgreSQL
+whole, and then PostgreSQL adds, compares and sorts. The same query over a plain
+`sales`, reached by `USE`, never is: DuckDB reads the columns and does the work.
+The first version of this used plain names, agreed about everything, and had asked
+PostgreSQL to calculate nothing (2026-12-23).
+
+**PostgreSQL's own rules are not DuckDB's.** It orders text by a language, so
+`"Banana"` comes after `"apple"` in one and before it in the other. So the server
+is made in a language whenever this machine has one, and the corpus is not all
+that is asked.
+
+**It starts a server of its own and takes it away again.** The server lives in a
+temporary folder, listens on no network, and has nothing to do with a PostgreSQL
+already running here. It skips where PostgreSQL is not installed.
+
+    python3 parity/attached.py               # both languages, under a minute
+    python3 parity/attached.py --part 1/10   # a tenth, which the Python suite runs
+    python3 parity/attached.py --grid        # the sentences `grid.py` builds, every
+                                             # function in every place it can stand.
+                                             # Two minutes on eight cores
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import warnings
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
+
+from spark import CORPUS, FIXTURES, TABLES, as_rows, sentences  # noqa: E402
+
+# A column of every kind a reader is likely to meet, and text whose order depends
+# on whose rules it is put in. `Banana` and `apple` are the two that tell.
+OWN = """
+CREATE TABLE own (id int, big bigint, price numeric(10,2), word text, short varchar(9),
+                  day date, at timestamp, zoned timestamptz, ok boolean, tags int[]);
+INSERT INTO own VALUES
+  (1, 9007199254740991, 12.50, 'Banana', 'x', '2026-01-03', '2026-01-03 14:30:15', '2026-01-03 23:30:15-06', true, '{1,2}'),
+  (2, 3, 7, 'apple', '', '2026-02-28', '1999-12-31 00:00:00', '2026-07-01 00:00:00+00', false, '{}'),
+  (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+  (4, -1, 0.10, 'Éclair', 'café', '2024-02-29', '2024-02-29 23:59:59', '2024-02-29 00:00:00+09', true, '{3}'),
+  (5, 0, 99999999.99, '_x', '10', '1999-01-01', '2026-01-03 00:00:00', '2025-12-31 18:00:00-06', NULL, NULL);
+"""
+OWN_SENTENCES = [
+    "own",
+    *(f'own then keep where [word] {op} "{word}"' for op in ("<", ">", "<=", ">=", "is")
+      for word in ("B", "a", "banana", "_", "Éclair", "")),
+    'own then keep where [short] < "9"',
+    "own then sort [word]",
+    "own then sort [word] descending then take 1",
+    "own then summarize [n] as row_count() by [word] then sort [word]",
+    "own then summarize [first] as smallest([word]), [last] as largest([word])",
+    "own then add [h] as hour([zoned]), [d] as day([zoned]), [y] as year([zoned])",
+    "own then keep where hour([zoned]) < 6",
+    # pandas has no date, so the table held here has a time in `day`.
+    "own then add [h] as hour([at]), [later] as days_after(to_date([day]), 1)",
+    "own then summarize [t] as total([price]), [m] as average([price]), [n] as row_count() by [ok]",
+    "own then add [twice] as [big] * 2, [half] as [price] / 2",
+    "own then keep where [ok] then pick [id, ok]",
+    "own then pick [id, tags]",
+]
+
+# R takes longer to ask, so it is shared out. Each has a database of its own.
+R_AT_ONCE = 3
+
+
+def main() -> int:
+    if not (tool("initdb") and tool("pg_ctl")):
+        print("PostgreSQL is not installed, so an attached database is unchecked here.")
+        return 0
+    part, of = 1, 1
+    if "--part" in sys.argv:
+        part, of = map(int, sys.argv[sys.argv.index("--part") + 1].split("/"))
+    # A socket's path has to be short, and macOS's own temporary folder is not.
+    place = Path(tempfile.mkdtemp(prefix="god-pg-", dir="/tmp"))
+    from_r: list[subprocess.Popen] = []
+    try:
+        reached = start(place)
+        if "--grid" in sys.argv:
+            return ask_grid(place, reached)
+        if shutil.which("Rscript"):
+            from_r = [in_r(place, reached, part + of * n, of * R_AT_ONCE) for n in range(R_AT_ONCE)]
+        stopped = ask(database(place, reached, "python"), part, of)
+        agreed = alike = disagreed = 0
+        for r in from_r:
+            said, wrong = r.communicate()
+            *lines, last = said.rstrip().splitlines() or [""]
+            print("".join(line + "\n" for line in lines), end="")
+            if not last.startswith("counts "):
+                print("R stopped before the end:", last, wrong[-1500:], sep="\n")
+                return 1
+            one = [int(n) for n in last.split()[1:]]
+            agreed, alike, disagreed = agreed + one[0], alike + one[2], disagreed + one[1] + one[3]
+        if from_r:
+            print(f"from R     : {agreed} agreed, {alike} refused alike, {disagreed} disagreed")
+        # A sentence's first step is `step0` in the SQL god writes, so a query that
+        # holds one is god's own, and PostgreSQL did all of its work.
+        whole = (place / "log").read_text(encoding="utf-8", errors="replace").count('COPY (WITH "step0"')
+        print(f"PostgreSQL worked out {whole} of the queries itself" if whole else
+              "This DuckDB hands over no whole query, so PostgreSQL's own rules were not asked. A skip is not a pass.")
+        return 1 if stopped or disagreed else 0
+    finally:
+        for r in from_r:
+            r.kill()
+        subprocess.run([tool("pg_ctl"), "-D", str(place / "data"), "-m", "immediate", "stop"], capture_output=True)
+        shutil.rmtree(place, ignore_errors=True)
+
+
+def tool(name: str) -> str | None:
+    """One of PostgreSQL's programs. Debian keeps the server's off the path."""
+    kept = sorted(Path("/usr/lib/postgresql").glob(f"*/bin/{name}"))
+    return shutil.which(name) or (str(kept[-1]) if kept else None)
+
+
+def start(place: Path) -> str:
+    """A server in `place`, and the words that reach it."""
+    spoken = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+    language = next((l for l in ("en_US.UTF-8", "en_US.utf8") if l in spoken), "C")
+    made = subprocess.run(
+        [tool("initdb"), "-D", str(place / "data"), "-U", "god", "-E", "UTF8", f"--locale={language}"],
+        capture_output=True, text=True,
+    )
+    begun = subprocess.run(
+        [tool("pg_ctl"), "-D", str(place / "data"), "-l", str(place / "log"), "-w",
+         "-o", f"-k {place} -c listen_addresses= -c log_statement=all", "start"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env={**os.environ, "LC_ALL": language},
+    )
+    if made.returncode or begun.returncode:
+        raise SystemExit("PostgreSQL did not start:\n" + (made.stderr + begun.stderr)[-800:])
+    print(f"PostgreSQL started, ordering text as {language} does")
+    return f"host={place} user=god"
+
+
+def database(place: Path, reached: str, name: str) -> str:
+    """A database holding the table of every kind, made in PostgreSQL's own words."""
+    subprocess.run([tool("createdb"), "-h", str(place), "-U", "god", name], check=True)
+    subprocess.run([tool("psql"), "-q", "-v", "ON_ERROR_STOP=1", f"{reached} dbname={name}"],
+                   input=OWN, text=True, encoding="utf-8", check=True)
+    return f"{reached} dbname={name}"
+
+
+def in_r(place: Path, reached: str, part: int, of: int) -> subprocess.Popen:
+    """A share of the same from R, begun and left to run."""
+    asked = place / f"own{part}.god"
+    asked.write_text("\n---\n".join(OWN_SENTENCES[part % of::of]), encoding="utf-8")
+    return subprocess.Popen(
+        ["Rscript", str(ROOT / "parity" / "attached.R"), database(place, reached, f"r{part}"), str(asked), f"{part}/{of}"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT,
+    )
+
+
+def in_full(sentence: str) -> str:
+    """The sentence with each table called by its whole name in the attached
+    database. `attached.R` writes the same four places."""
+    tables = "|".join([*TABLES, "own"])
+    return re.sub(rf"(^\s*|\bjoin\s+|\badd_rows\s+|\bmatching\()({tables})\b", r"\1store.public.\2", sentence)
+
+
+def ask(reached: str, part: int, of: int) -> int:
+    import duckdb
+    import pandas as pd
+
+    from god import run, use_engine
+
+    # Every sentence is handed all three tables, and most read one. That, and what
+    # a sentence assumed, are not the subject here.
+    warnings.simplefilter("ignore")
+    connection = duckdb.connect()
+    connection.execute("INSTALL postgres")
+    connection.execute("LOAD postgres")
+    connection.execute(f"ATTACH '{reached}' AS store (TYPE postgres)")
+    # The clock of a reader far from UTC, which is where an hour goes wrong.
+    connection.execute("SET TimeZone = 'America/Chicago'")
+    use_engine(connection)
+
+    def rows(frame) -> list[list[str]]:
+        return as_rows(frame.astype(object).where(frame.notna(), None).itertuples(index=False))
+
+    def asked(sentence: str, **tables):
+        try:
+            return run(sentence, **tables)
+        except Exception as refusal:  # noqa: BLE001
+            return str(refusal)
+
+    counts = {"agreed": 0, "refused alike": 0, "disagreed": 0}
+    # DuckDB 1.5.5 loses every row of `ORDER BY x NULLS FIRST LIMIT n` over a table in
+    # PostgreSQL: it sends `WHERE x IS NULL`, a filter it had not finished. 2.0.1 does not.
+    # The book tells a reader to use 2.0, and here it is counted by itself.
+    old = int(duckdb.__version__.split(".")[0]) < 2
+    if old:
+        counts[f"lost by DuckDB {duckdb.__version__} itself"] = 0
+
+    def compare(sentence: str, tables: dict, holed: bool) -> None:
+        there, here = asked(in_full(sentence)), asked(sentence, **tables)
+        if isinstance(there, str) and isinstance(here, str) and holed:
+            counts["refused alike"] += 1
+        elif not isinstance(there, str) and not isinstance(here, str) and (
+            list(there.columns) == list(here.columns) and rows(there) == rows(here)
+        ):
+            counts["agreed"] += 1
+        elif old and not isinstance(there, str) and there.empty and re.search("take_last|missing first", sentence):
+            counts[f"lost by DuckDB {duckdb.__version__} itself"] += 1
+        else:
+            counts["disagreed"] += 1
+            print(f"  DIFFER {' '.join(sentence.split())[:90]}")
+            for where, got in (("here ", here), ("there", there)):
+                print(f"        {where}: {got[:200] if isinstance(got, str) else rows(got)[:3]}")
+
+    # Counted from one, as R counts them, so the two halves of a part are one part.
+    share = [s for n, s in enumerate(sentences(CORPUS), 1) if n % of == part % of]
+    for fixture in FIXTURES:
+        tables = {name: pd.read_csv(fixture / f"{name}.csv") for name in TABLES}
+        for name, frame in tables.items():
+            connection.register("incoming", frame)
+            connection.execute(f"DROP TABLE IF EXISTS store.public.{name}")
+            connection.execute(f"CREATE TABLE store.public.{name} AS FROM incoming")
+            connection.unregister("incoming")
+        for sentence in share:
+            compare(sentence, tables, fixture != FIXTURES[0])
+
+    whole = {"own": run("store.public.own")}
+    for sentence in OWN_SENTENCES[part % of::of]:
+        compare(sentence, whole, False)
+
+    use_engine()
+    connection.close()
+    print("\nfrom Python: " + ", ".join(f"{n} {what}" for what, n in counts.items()))
+    return 1 if counts["disagreed"] else 0
+
+
+def ask_grid(place: Path, reached: str) -> int:
+    """Every sentence `grid.py` builds, its query asked of DuckDB and of PostgreSQL."""
+    import grid
+
+    cores = max(1, (os.cpu_count() or 4) - 2)
+    bodies = [body for _, body in grid.sentences()]
+    work = [(database(place, reached, f"grid{n}"), bodies[n::cores]) for n in range(cores)]
+    count, found = 0, []
+    with ProcessPoolExecutor(cores) as pool:
+        for asked, wrong in pool.map(ask_built, work):
+            count, found = count + asked, found + wrong
+    for line in found[:40]:
+        print("  DIFFER", line)
+    print(f"{count} built queries, {len(found)} disagreed")
+    return 1 if found else 0
+
+
+def ask_built(work: tuple[str, list[str]]) -> tuple[int, list[str]]:
+    import duckdb
+
+    import grid
+    import printed
+
+    reached, bodies = work
+    warnings.simplefilter("ignore")
+    queries = {body: printed.render(body, "sql", [grid.COLUMNS]) for body in bodies}
+    count, found = 0, []
+    for holed in (False, True):
+        connection = duckdb.connect()
+        connection.execute("SET threads = 1; LOAD postgres; SET TimeZone = 'UTC'")
+        connection.execute(f"ATTACH '{reached}' AS store (TYPE postgres)")
+        connection.register("incoming", grid.table(holed))
+        connection.execute("CREATE TABLE sales AS FROM incoming")
+        connection.execute("DROP TABLE IF EXISTS store.public.sales")
+        connection.execute("CREATE TABLE store.public.sales AS FROM incoming")
+        for body, query in queries.items():
+            if not query:
+                continue  # The grammar refuses it, so there is nothing to ask.
+            count += 1
+            there = query.replace('FROM "sales"', 'FROM "store"."public"."sales"')
+            here, got = (grid.attempt(lambda q=q: connection.sql(q).df()) for q in (query, there))
+            if isinstance(here, Exception) and isinstance(got, Exception):
+                continue
+            how = ("stops here and not there", str(here)[:110]) if isinstance(here, Exception) else grid.differs(here, got)
+            if how:
+                found.append(f"{body[:150]}\n        {'with holes' if holed else 'whole'}: {': '.join(how)}")
+        connection.close()
+    return count, found
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

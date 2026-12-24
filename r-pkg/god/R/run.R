@@ -326,12 +326,14 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   # it already holds are not registered against it: a warehouse table is there
   # under its own name, and copying a frame up to a cluster is not something a
   # pipeline should do behind anyone's back.
-  there <- god_place(tables[intersect(names(tables), reads)], language)
+  asked <- tables[intersect(names(tables), reads)]
+  there <- god_place(asked, language)
   if (!is.null(there)) {
+    zoned <- any(vapply(asked, function(table) isTRUE(table$zoned), logical(1)))
     sql <- god_call(c(columns_args(tables, source), spoken, "--as", there$dialect), text)
-    return(god_sent(god_fetch(there$connection, sql, function(said) {
+    return(god_sent(god_in_utc(there$connection, zoned, god_fetch(there$connection, sql, function(said) {
       god_refusal_inside(said, "The connection", god_said(said, there$connection))
-    })))
+    }))))
   }
 
   sql <- god_call(c(columns_args(tables, source), spoken), text)

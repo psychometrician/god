@@ -147,13 +147,13 @@ god_in_engine <- function(source) {
   quoted <- paste0(mark, gsub(mark, paste0(mark, mark), parts, fixed = TRUE), mark, collapse = ".")
   unwrapped <- options(cli.condition_width = Inf)
   on.exit(options(unwrapped), add = TRUE)
-  tryCatch(
+  tryCatch({
+    columns <- DBI::dbGetQuery(.god$given, paste0("SELECT * FROM ", quoted, " WHERE 1 = 0"))
     structure(
-      list(name = source,
-           columns = DBI::dbGetQuery(.god$given, paste0("SELECT * FROM ", quoted, " WHERE 1 = 0")),
-           connection = .god$given, dialect = .god$dialect),
+      list(name = source, columns = columns, connection = .god$given, dialect = .god$dialect,
+           zoned = god_is_zoned(.god$given, columns, quoted)),
       class = "god_there"
-    ),
+    )},
     error = function(e) structure(god_said(conditionMessage(e), .god$given), class = "god_not_there")
   )
 }
@@ -288,4 +288,39 @@ god_sent <- function(answer) {
   answer <- god_fitting_doubles(as.data.frame(answer))
   for (j in which(vapply(answer, inherits, logical(1), "POSIXct"))) attr(answer[[j]], "tzone") <- "UTC"
   answer
+}
+
+# A query asked of a DuckDB connection working in UTC, which is then put back.
+#
+# **A time with a zone is read and shown in UTC**, as it is over a table held
+# here. A connection the reader made works in the machine's zone, and its driver
+# hands every time back in UTC, so a PostgreSQL `timestamptz` had `hour` say 14
+# beside a time shown as 20:30, on a machine in Chicago (2026-12-23).
+#
+# **Only for a table that has such a time.** DuckDB's zones are an extension that R's
+# driver loads, or downloads, when something first needs it. A query over such a
+# time needs it anyway, and no other should.
+#
+# A query that fails inside a transaction of the reader's own leaves the
+# connection in UTC, because DuckDB takes no setting until it is rolled back.
+god_in_utc <- function(connection, zoned, answer) {
+  if (!zoned) return(answer)
+  zone <- tryCatch(DBI::dbGetQuery(connection, "SELECT current_setting('TimeZone') AS zone")$zone,
+                   error = function(e) NULL)
+  if (is.null(zone) || identical(zone, "UTC")) return(answer)
+  DBI::dbExecute(connection, "SET TimeZone = 'UTC'")
+  on.exit(
+    try(DBI::dbExecute(connection, sprintf("SET TimeZone = '%s'", gsub("'", "''", zone, fixed = TRUE))), silent = TRUE),
+    add = TRUE
+  )
+  # Asked for here and not before: R works an argument out when it is first read.
+  answer
+}
+
+# Whether a table in DuckDB has a time with a zone. R holds one with a zone and one
+# without as the same `POSIXct`, so DuckDB is asked.
+god_is_zoned <- function(connection, columns, quoted) {
+  inherits(connection, "duckdb_connection") &&
+    any(vapply(columns, inherits, logical(1), "POSIXct")) &&
+    "TIMESTAMP WITH TIME ZONE" %in% DBI::dbGetQuery(connection, paste("DESCRIBE SELECT * FROM", quoted))$column_type
 }
