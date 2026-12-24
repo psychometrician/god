@@ -6,6 +6,19 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### SQLite, and the other tables a session holds
+
+- **Run on SQLite files**, from both languages, on the corpus, on text that differs by a capital
+  letter, and on sentences built from every function. Nothing in god had to change: DuckDB reads
+  the file and does all of the work. `parity/attached.py --sqlite` is the check. It needs no
+  server, so the Python suite runs a tenth of it.
+- **Asked of polars tables, of pandas tables with Arrow's columns, of data.tables and of tibbles**,
+  the whole corpus each. Every answer is the one a pandas table or a data frame gives, and comes
+  back as one. `parity/tables.py` is the check, and the Python suite runs a tenth of it.
+- "Somewhere else" has a section on SQLite: a truth there is 1 or 0, and a column can hold a value
+  of another kind. The preface names the kinds of table god reads, and "Nothing runs until you
+  ask" says which kind comes back.
+
 ### Whole numbers that do not fit
 
 - **A number too large for the kind its table keeps is answered.** R keeps a whole number in 32

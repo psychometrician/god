@@ -46,6 +46,11 @@ len(collect(answer))
 
 :::
 
+`collect` gives a plain data frame in R and a pandas table in Python, whichever kind of table
+you began with. A sentence reads a tibble or a data.table in R in the same way, and a polars table
+in Python. To go back to the kind you had, convert the answer: `tibble::as_tibble(...)`,
+`data.table::as.data.table(...)` or `pl.from_pandas(...)`.
+
 The plan buys you speed. Steps cost nothing until you ask, and then the whole
 sentence reaches the engine as one query. Six steps are not six passes over the
 table, because the engine sees the whole question first. The appendix [The

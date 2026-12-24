@@ -3232,6 +3232,16 @@ else:
 
 # **A tenth of the corpus on an attached PostgreSQL**, in both languages, where one is
 # installed. The whole of it is a minute, and a tenth proves the check still runs.
+# Two more tenths go beside it: SQLite, which needs no server, and the tables a session
+# can hold that are not pandas and not a data frame.
+_beside = {
+    what: subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / script), *said, "--part", "1/10"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    for what, script, *said in (("a SQLite file", "attached.py", "--sqlite"),
+                                ("polars, Arrow columns, data.table and tibble", "tables.py"))
+}
 _attached = subprocess.run(
     [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "attached.py"), "--part", "1/10"],
     capture_output=True, text=True,
@@ -3245,6 +3255,17 @@ elif " agreed, " in _attached.stdout:
     print("  ok    a tenth of the corpus returns the same tables from an attached PostgreSQL")
 else:
     print("  note: " + _attached.stdout.strip())
+for _what, _asked in _beside.items():
+    _said, _wrong = _asked.communicate()
+    if _asked.returncode != 0:
+        failed += 1
+        print(f"  FAIL  {_what}: an answer differs, or the check does not start\n" + (_said + _wrong).rstrip()[-2000:])
+        continue
+    passed += 1
+    print(f"  ok    a tenth of the corpus returns the same tables from {_what}")
+    for _line in _said.splitlines():
+        if "A skip is not a pass" in _line:
+            print("  note: " + _line)
 
 # The printing backends, run rather than read. **Nothing else executes them**,
 # which is why a rendering can read perfectly and mean something else: a bare

@@ -76,8 +76,8 @@ book says *sentence* for what you write and read. It says *pipeline* when it
 explains how god holds a sentence and runs it, and god's own messages use both
 words.
 
-god works on the table you already have: a data frame or a tibble in R, a pandas
-table in Python. god reads your sentence, checks it, and passes the work to
+god works on the table you already have: a data frame, a tibble or a data.table in R,
+a pandas or a polars table in Python. god reads your sentence, checks it, and passes the work to
 DuckDB, a free program that calculates answers from tables quickly. DuckDB is
 installed along with god and runs inside R or Python, on your own computer, so
 there is no database to set up. The answer comes back as an ordinary data frame,

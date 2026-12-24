@@ -2881,6 +2881,20 @@ local({
     there$tables[[1L]]$needs <- god:::god_needs_of[[kind]]
     structure(there, class = class(orders))
   }
+  # A SQLite file is read by DuckDB, which works everything out by the rules of this
+  # grammar. `parity/attached.py --sqlite` asks the whole corpus of one.
+  file <- tempfile(fileext = ".db")
+  if (inherits(try(DBI::dbExecute(con, "INSTALL sqlite"), silent = TRUE), "try-error")) {
+    cat("  skip  DuckDB's sqlite extension could not be fetched here\n")
+  } else {
+    DBI::dbExecute(con, "LOAD sqlite")
+    DBI::dbExecute(con, paste0("ATTACH '", file, "' AS kept (TYPE sqlite)"))
+    DBI::dbExecute(con, "CREATE TABLE kept.orders AS SELECT * FROM (VALUES ('West', 1), ('west', 2)) t(region, n)")
+    check("a table in a SQLite file answers, with a capital letter kept apart",
+          collect(god_table("kept.main.orders") |> keep(region == "west"))$n, 2)
+    DBI::dbExecute(con, "DETACH kept")
+  }
+  unlink(file)
   loose <- as_if_in("mssql")
   exact <- loose |> keep(region == "West") |> summarize(total = total(revenue))
   check("text in a loose database is read exactly",

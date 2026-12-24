@@ -292,7 +292,7 @@ those are the connections `use_engine` takes. A connection to Databricks also ne
 | Databricks, in a Python notebook | `god_table("catalog.schema.table")`, with no `use_engine` |
 | Databricks, in an R notebook | connect with the package `sparklyr`, then `use_engine` with `dialect = "spark"` |
 | DuckDB | `use_engine(connection)` |
-| PostgreSQL, MySQL or SQL Server | give the database to DuckDB, then `use_engine` with the DuckDB connection |
+| PostgreSQL, MySQL, SQL Server or SQLite | give the database to DuckDB, then `use_engine` with the DuckDB connection |
 
 ### Databricks
 
@@ -509,6 +509,59 @@ The line with `SET` is about time. MySQL has two kinds of column for a date with
 gives a `TIMESTAMP` in the time zone of its own server, and this line asks for UTC. It gives a
 `DATETIME` as it was stored, with or without the line.
 
+### SQLite
+
+A SQLite database is one file on your computer. It has no server, no user and no password, and many
+programs keep their data in one. These lines open a file called `shop.db` in the folder you are
+working in:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+library(god)
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL sqlite")
+DBI::dbExecute(database, "LOAD sqlite")
+DBI::dbExecute(database, "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+use_engine(database)
+
+orders <- god_table("store.main.orders")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import duckdb
+from god import *
+
+database = duckdb.connect()
+database.execute("INSTALL sqlite")
+database.execute("LOAD sqlite")
+database.execute("ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+use_engine(database)
+
+orders = god_table("store.main.orders")
+```
+
+:::
+
+When the file is in another folder, write its whole address, because `~` does not work here. The
+middle part of a table's name is `main`, which SQLite calls every database.
+
+SQLite does not keep true and false. It keeps 1 and 0, so a column of them is a column of numbers
+to god. Write `[paid] is 1` where you would write `[paid]`.
+
+SQLite also lets a column hold a value of another kind, such as the text `large` in a column
+of numbers. DuckDB stops at such a value, and the error names the column. To read the table
+anyway, run `SET sqlite_all_varchar = true` in the same way as the lines above, and open the
+table again. Every column is then text, and the [Converting kinds](converting-kinds.qmd) chapter
+shows how to make numbers and dates of it.
+
 ### Capital letters
 
 SQL Server and MySQL have a rule of their own about capital letters, and god does not follow
@@ -557,7 +610,7 @@ more about that connection.
 ### What has been tested
 
 god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse, and
-on attached PostgreSQL, SQL Server and MySQL databases, and the answers agreed. The SQL Server
+on attached PostgreSQL, SQL Server, MySQL and SQLite databases, and the answers agreed. The SQL Server
 database was in Azure, and the MySQL was version 8.4. A Databricks notebook has not been tested
 yet. There, compare an answer or two with one you know before you rely on it.
 

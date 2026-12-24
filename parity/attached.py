@@ -30,6 +30,8 @@ or a MySQL already running here. It skips where the one asked for is not install
                                              # that on MySQL. `--part 1/4` is a quarter
     python3 parity/attached.py --mysql       # all of the above on a MySQL instead, whose
                                              # `mysqld` and `mysql` are on the path
+    python3 parity/attached.py --sqlite      # all of the above on SQLite files, which need
+                                             # no server and nothing installed
     python3 parity/attached.py --sql-server  # the same corpus on a SQL Server or an
                                              # Azure SQL database, two minutes
 
@@ -44,9 +46,11 @@ MySQL call `West` and `west` one value, so they are asked more about text than
 PostgreSQL.
 """
 
+import contextlib
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -173,6 +177,37 @@ MYSQL_SENTENCES = [
     "own then sort [size] then take 3",
 ]
 
+# And for SQLite, which has five kinds and takes the rest at their word: it calls a
+# decimal a fraction and a truth a number. `loose` is a column it compares by a rule of
+# its own. The file is read by DuckDB, which has the rules of this grammar.
+OWN_SQLITE = """
+CREATE TABLE own (id INTEGER PRIMARY KEY, big BIGINT, price DECIMAL(10,2), amount REAL, word TEXT,
+                  short VARCHAR(9), fixed CHAR(6), loose TEXT COLLATE NOCASE, day DATE, at DATETIME,
+                  zoned TIMESTAMP, ok BOOLEAN, small SMALLINT);
+INSERT INTO own VALUES
+  (1, 9007199254740991, 12.50, 1.5, 'West', 'x', 'ab', 'West', '2026-01-03', '2026-01-03 14:30:15.25', '2026-01-03 23:30:15', 1, 5),
+  (2, 3, 7, 2, 'west', '', 'AB', 'west', '2026-02-28', '1999-12-31 00:00:00', '2026-07-01 00:00:00', 0, 6),
+  (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+  (4, -1, 0.10, 0.1, 'Éclair', 'café', 'a', 'Éclair', '2024-02-29', '2024-02-29 23:59:59', '2024-02-29 00:00:00', 1, -7),
+  (5, 0, 99999999.99, 1e300, '_x', '10', 'b', '_x', '1999-01-01', '2026-01-03', '2025-12-31 18:00:00', NULL, 30000),
+  (6, 5, 1, 1, 'WEST', 'X', 'c', 'WEST', '2026-01-05', '2026-01-05', '2026-01-05', 1, 1),
+  (7, 6, 1, 1, 'west ', 'a b', 'd', 'west ', '2026-01-05', '2026-01-05', '2026-01-05', 0, 1),
+  (8, 7, 1, 1, 'eclair', 'A', 'e', 'eclair', '2026-01-05', '2026-01-05', '2026-01-05', 0, 1),
+  (9, 8, 1, 1, '', 'b', 'f', '', '2026-01-05', '2026-01-05', '2026-01-05', 0, 1);
+"""
+SQLITE_SENTENCES = [
+    # A truth is a number there, so a question asked of one is refused.
+    *(s for s in THERE_SENTENCES if "keep where [ok] then" not in s),
+    "own then keep where [ok] is 1 then pick [id, ok]",
+    'own then keep where [loose] is "west"',
+    "own then summarize [n] as row_count() by [loose]",
+    "own then summarize [n] as unique_count([loose]), [a] as smallest([loose]), [b] as largest([loose])",
+    "own then pick [loose] then join own by [loose]",
+    "own then sort [loose] then take 3",
+    "own then add [x] as [small] * [small] * [small]",
+    "own then add [x] as [amount] * 2, [y] as [price] - 0.1",
+]
+
 # R takes longer to ask, so it is shared out. Each has a database of its own.
 R_AT_ONCE = 3
 
@@ -212,6 +247,7 @@ def main() -> int:
         return on_sql_server()
     name, programs, start = (
         ("MySQL", ("mysqld", "mysql"), start_mysql) if "--mysql" in sys.argv
+        else ("SQLite", (), start_sqlite) if "--sqlite" in sys.argv
         else ("PostgreSQL", ("initdb", "pg_ctl"), start_postgres)
     )
     if not all(map(tool, programs)):
@@ -232,6 +268,8 @@ def main() -> int:
             from_r = [in_r(place, server, part + of * n, of * R_AT_ONCE) for n in range(R_AT_ONCE)]
         stopped = ask(server.database("python"), part, of)
         disagreed = heard(from_r)
+        if name == "SQLite":
+            return 1 if stopped or disagreed else 0  # It works nothing out, so there is no log to read.
         # A sentence's first step is `step0` in the SQL god writes, so a query that
         # holds one is god's own, and the server did all of its work.
         whole = len(re.findall(r'(?:COPY \(|Execute\t)WITH ["`]step0', (place / "log").read_text(encoding="utf-8", errors="replace")))
@@ -382,6 +420,17 @@ def start_mysql(place: Path) -> Server:
     return Server("MySQL", database, stop)
 
 
+def start_sqlite(place: Path) -> Server:
+    """No server: each database is a file, which SQLite itself writes."""
+    def database(name: str) -> Place:
+        file = place / f"{name}.db"
+        with contextlib.closing(sqlite3.connect(file)) as made:
+            made.executescript(OWN_SQLITE)
+        return Place("sqlite", str(file), "main", SQLITE_SENTENCES)
+
+    return Server("SQLite", database, lambda: None)
+
+
 def in_r(place: Path, server: Server, part: int, of: int) -> subprocess.Popen:
     """A share of the same from R, begun and left to run."""
     there = server.database(f"r{part}")
@@ -497,17 +546,24 @@ def ask_built(work: tuple[Place, list[str]]) -> tuple[int, list[str]]:
     warnings.simplefilter("ignore")
     # What the bindings say of a query over a MySQL.
     exactly = ["--exact-text", "--exact-kinds"] * (place.kind == "mysql")
-    queries = {body: (printed.render(body, "sql", [grid.COLUMNS]), printed.render(body, "sql", [grid.COLUMNS], exactly))
+    # A truth in a SQLite file is a number, so it is one in the table here too.
+    columns = grid.COLUMNS.replace(":truth", ":number") if place.kind == "sqlite" else grid.COLUMNS
+    queries = {body: (printed.render(body, "sql", [columns]), printed.render(body, "sql", [columns], exactly))
                for body in bodies}
     count, found = 0, []
     for holed in (False, True):
         connection = duckdb.connect()
+        frame = grid.table(holed)
+        if place.kind == "sqlite":
+            in_sqlite(place.address, frame)
+            frame["ok"] = frame["ok"].astype("boolean").astype("Int64")
         place.attached_to(connection)
         connection.execute("SET threads = 1; SET TimeZone = 'UTC'")
-        connection.register("incoming", grid.table(holed))
+        connection.register("incoming", frame)
         connection.execute("CREATE TABLE sales AS FROM incoming")
-        connection.execute(f"DROP TABLE IF EXISTS store.{place.schema}.sales")
-        connection.execute(f"CREATE TABLE store.{place.schema}.sales AS FROM incoming")
+        if place.kind != "sqlite":
+            connection.execute(f"DROP TABLE IF EXISTS store.{place.schema}.sales")
+            connection.execute(f"CREATE TABLE store.{place.schema}.sales AS FROM incoming")
         for body, (query, there) in queries.items():
             if not query:
                 continue  # The grammar refuses it, so there is nothing to ask.
@@ -521,6 +577,20 @@ def ask_built(work: tuple[Place, list[str]]) -> tuple[int, list[str]]:
                 found.append(f"{body[:150]}\n        {'with holes' if holed else 'whole'}: {': '.join(how)}")
         connection.close()
     return count, found
+
+
+def in_sqlite(file: str, frame) -> None:
+    """The table as a program writes it there, each column declared as what it holds.
+    One that DuckDB makes in a SQLite file has its times in a column of text."""
+    kinds = {"int64": "BIGINT", "float64": "DOUBLE", "bool": "BOOLEAN"}
+    held = {c: "TIMESTAMP" if c == "at" else "BOOLEAN" if c == "ok" else kinds.get(str(frame[c].dtype), "TEXT") for c in frame}
+    rows = frame.assign(at=frame["at"].dt.strftime("%Y-%m-%d %H:%M:%S")).astype(object)
+    with contextlib.closing(sqlite3.connect(file)) as made:
+        made.execute("DROP TABLE IF EXISTS sales")
+        made.execute(f"CREATE TABLE sales ({', '.join(f'{c} {kind}' for c, kind in held.items())})")
+        made.executemany(f"INSERT INTO sales VALUES ({', '.join('?' * len(held))})",
+                         rows.where(frame.notna(), None).itertuples(index=False, name=None))
+        made.commit()
 
 
 if __name__ == "__main__":

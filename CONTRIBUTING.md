@@ -242,7 +242,12 @@ python3 parity/attached.py                # the corpus on a PostgreSQL attached 
                                           # the Python suite does. `--mysql` starts a MySQL,
                                           # where `mysqld` and `mysql` are on the path.
                                           # `--sql-server` asks a SQL Server, which
-                                          # `GOD_SQL_SERVER` reaches
+                                          # `GOD_SQL_SERVER` reaches, and `--sqlite` asks
+                                          # SQLite files, which need nothing installed
+python3 parity/tables.py                  # the corpus on polars tables, pandas tables with
+                                          # Arrow's columns, data.tables and tibbles, each
+                                          # answer held to the plain table's. About a
+                                          # minute; the Python suite runs a tenth
 python3 parity/wide.py                    # the corpus over tables whose whole numbers are in
                                           # 8, 16 or 32 bits, each answer held to the same
                                           # numbers in 64, from both languages. About a
