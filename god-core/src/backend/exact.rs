@@ -20,12 +20,23 @@
 //! written text, `[region] is "west"`, the server is asked the same thing first.
 //! Its answer holds every row that is exactly `west` and a few that are not, so
 //! only those rows travel.
+//!
+//! **MySQL has the same rule, and gives some values back as another kind
+//! besides.** DuckDB's extension marks every text a sentence writes as exact,
+//! which settles `is` and `in` there, and then takes a column marked so for one
+//! of bytes. So `add [size] as when([id] > 3, "big", otherwise "small")` answered
+//! `b'big'`, and so did a column the database itself stores as exact. And MySQL
+//! has no truths, so `add [large] as [id] > 3` answered 1 and 0 (2026-12-24).
+//! Both happen where MySQL is handed the whole query, and DuckDB hands it a whole
+//! query or none, so the last `SELECT` reads each such column of the answer in
+//! the same way ([`keeping_kinds`]). An answer of numbers is still worked out
+//! there, where the sentence asks for no more than [`theirs`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::type_of;
 use crate::check::{Schema, Tables, Type};
-use crate::plan::{Compare, Expr, JoinKey, Logic, Name, Plan, Step};
+use crate::plan::{Arith, Compare, Expr, JoinKey, Logic, Name, Plan, Step};
 
 thread_local! {
     /// The table at the head and every other, while [`comparing_exactly`] runs.
@@ -36,6 +47,90 @@ thread_local! {
     /// What each table is called in the query being written, once the query has
     /// read it exactly.
     static READ: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
+
+    /// Whether the database may give a value back as another kind, while
+    /// [`keeping_kinds`] runs.
+    static KINDS: Cell<bool> = const { Cell::new(false) };
+
+    /// The table the pipeline answers with, while its query is written.
+    static ANSWER: RefCell<Option<Schema>> = const { RefCell::new(None) };
+}
+
+/// Run `work` with the query it writes answering in the kinds the sentence has,
+/// text as text and a truth as a truth, whatever the database would give back.
+pub fn keeping_kinds<T>(work: impl FnOnce() -> T) -> T {
+    let was = KINDS.replace(true);
+    let done = work();
+    KINDS.set(was);
+    done
+}
+
+/// Run `work`, which writes the query, knowing the table it answers with.
+pub(crate) fn answering<T>(answer: &Schema, work: impl FnOnce() -> T) -> T {
+    let was = ANSWER.replace(Some(answer.clone()));
+    let done = work();
+    ANSWER.set(was);
+    done
+}
+
+/// The columns of the answer that could come back as another kind, which is none
+/// outside [`keeping_kinds`]. A `widen` that names its columns from the data is a pivot,
+/// which no database is handed.
+pub(crate) fn answered(plan: &Plan) -> Vec<String> {
+    if !KINDS.get() || matches!(plan.steps.last(), Some(Step::Widen { giving, .. }) if giving.is_empty()) {
+        return Vec::new();
+    }
+    ANSWER.with_borrow(|answer| {
+        let columns = || answer.iter().flat_map(|schema| &schema.columns);
+        let other: Vec<String> = columns()
+            .filter(|(_, kind)| *kind == Type::Truth || may_be_text(*kind))
+            .map(|(name, _)| name.clone())
+            .collect();
+        if !other.is_empty() || plan.steps.iter().all(theirs) {
+            return other;
+        }
+        // Numbers and dates, and not the database's to work out. One column read
+        // so is enough to keep the query here.
+        columns().take(1).map(|(name, _)| name.clone()).collect()
+    })
+}
+
+/// Whether a database that has kinds of its own may work a step out.
+///
+/// **What it may do is listed, and not what it may not.** MySQL turned `to_text`
+/// of a truth into `1`, and stopped at `100 - year([at])`, because a number it
+/// calls unsigned has nothing below nought (2026-12-24). A sentence left out of
+/// the list costs time. One left in by mistake costs an answer.
+fn theirs(step: &Step) -> bool {
+    let plain = |e: &Expr| {
+        let mut all = true;
+        e.walk(&mut |x| {
+            all &= match x {
+                Expr::Arithmetic { op, .. } => *op != Arith::Subtract,
+                Expr::Call { name, .. } => {
+                    matches!(name.as_str(), "total" | "average" | "row_count" | "unique_count" | "smallest" | "largest")
+                }
+                Expr::Column(_) | Expr::Whole { .. } | Expr::Decimal { .. } | Expr::Missing { .. } => true,
+                Expr::Compare { .. } | Expr::Logic { .. } | Expr::Not { .. } => true,
+                Expr::In { .. } | Expr::IsMissing { .. } => true,
+                _ => false,
+            }
+        });
+        all
+    };
+    match step {
+        Step::Keep { condition, .. } => plain(condition),
+        Step::Add { values, .. } | Step::Summarize { values, .. } | Step::FillMissing { values, .. } => {
+            values.iter().all(|v| plain(&v.value))
+        }
+        _ => true,
+    }
+}
+
+/// A kind the grammar has no opinion about counts as text here, because it may
+/// hold some, and the cost of being wrong is time rather than an answer.
+fn may_be_text(kind: Type) -> bool {
+    matches!(kind, Type::Text | Type::Unknown | Type::Empty(_))
 }
 
 /// Run `work` with the query it writes comparing text exactly, whatever the
@@ -102,11 +197,7 @@ pub(crate) fn text_columns(plan: &Plan, entering: &[Schema]) -> Option<Vec<(Stri
 }
 
 /// Whether a step asks if two texts are the same, or which comes first.
-///
-/// A kind the grammar has no opinion about counts as text here, because it may
-/// hold some, and the cost of being wrong is time rather than an answer.
 fn compares_text(step: &Step, schema: &Schema) -> bool {
-    let may_be_text = |kind: Type| matches!(kind, Type::Text | Type::Unknown | Type::Empty(_));
     let column = |name: &Name| schema.held(&name.text).is_none_or(may_be_text);
     let any = || schema.columns.iter().any(|(_, kind)| may_be_text(*kind));
     let keys = |by: &[JoinKey]| by.iter().any(|key| column(&key.this));

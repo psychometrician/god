@@ -239,8 +239,10 @@ Rscript parity/warehouse.R                # the same from R, through `brickster`
 python3 parity/attached.py                # the corpus on a PostgreSQL attached to DuckDB, from
                                           # both languages, on a server it starts and removes.
                                           # About a minute; `--part 1/10` runs a tenth, which
-                                          # the Python suite does. `--sql-server` asks a
-                                          # SQL Server, which `GOD_SQL_SERVER` reaches
+                                          # the Python suite does. `--mysql` starts a MySQL,
+                                          # where `mysqld` and `mysql` are on the path.
+                                          # `--sql-server` asks a SQL Server, which
+                                          # `GOD_SQL_SERVER` reaches
 python3 parity/printed.py                 # the printed code executed, tables compared,
                                           # in order wherever the query settles it
 python3 parity/spelled.py                 # every sentence spelled in R and in Python, run

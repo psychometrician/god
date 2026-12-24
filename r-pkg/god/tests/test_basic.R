@@ -2870,14 +2870,18 @@ local({
   check("its name in the sentence is its name there",
         format(orders |> take(1)), "far.shop.orders\n  then take 1")
 
-  # **SQL Server calls `West` and `west` one value** (2026-12-24), so DuckDB is told
-  # to compare a text itself. No server is here, so the table is said to be in one:
-  # the query changes and the answer does not. `parity/attached.py --sql-server` is
-  # the check against a real one.
-  check("no other attached database is called loose", unclass(orders)$tables[[1L]]$loose, FALSE)
-  loose <- unclass(orders)
-  loose$tables[[1L]]$loose <- TRUE
-  class(loose) <- class(orders)
+  # **SQL Server and MySQL call `West` and `west` one value** (2026-12-24), so DuckDB
+  # is told to compare a text itself. MySQL also gives a text back as bytes and a
+  # truth as 1 or 0, so DuckDB is told to make those too. No server is here, so the
+  # table is said to be in one: the query changes and the answer does not.
+  # `parity/attached.py`, with `--sql-server` and with `--mysql`, asks real ones.
+  check("no other attached database needs anything of a query", unclass(orders)$tables[[1L]]$needs, NULL)
+  as_if_in <- function(kind) {
+    there <- unclass(orders)
+    there$tables[[1L]]$needs <- god:::god_needs_of[[kind]]
+    structure(there, class = class(orders))
+  }
+  loose <- as_if_in("mssql")
   exact <- loose |> keep(region == "West") |> summarize(total = total(revenue))
   check("text in a loose database is read exactly",
         grepl("[\"region\"][1] AS \"region\") FROM \"far\".\"shop\".\"orders\" WHERE (\"region\" = 'West')",
@@ -2885,6 +2889,11 @@ local({
   check("with the same answer", collect(exact)$total, 350)
   check("a total there is still asked whole", show_as(loose |> summarize(total = total(revenue)), "sql"),
         show_as(orders |> summarize(total = total(revenue)), "sql"))
+  other_kinds <- as_if_in("mysql")
+  sized <- other_kinds |> add(large = revenue > 100) |> pick(revenue, large)
+  check("a truth from MySQL is made here",
+        grepl("SELECT * REPLACE ([\"large\"][1] AS \"large\") FROM", show_as(sized, "sql"), fixed = TRUE), TRUE)
+  check("with the same answer there too", collect(sized)$large, collect(orders |> add(large = revenue > 100))$large)
   check("and the sentence runs as the text form",
         run(format(orders |> sort(revenue) |> take(1)))$revenue, 100L)
   check("`join` takes a second table there",

@@ -20,13 +20,16 @@ that is asked.
 
 **It starts a server of its own and takes it away again.** The server lives in a
 temporary folder, listens on no network, and has nothing to do with a PostgreSQL
-already running here. It skips where PostgreSQL is not installed.
+or a MySQL already running here. It skips where the one asked for is not installed.
 
     python3 parity/attached.py               # both languages, under a minute
     python3 parity/attached.py --part 1/10   # a tenth, which the Python suite runs
     python3 parity/attached.py --grid        # the sentences `grid.py` builds, every
                                              # function in every place it can stand.
-                                             # Two minutes on eight cores
+                                             # Two minutes on eight cores, and twice
+                                             # that on MySQL. `--part 1/4` is a quarter
+    python3 parity/attached.py --mysql       # all of the above on a MySQL instead, whose
+                                             # `mysqld` and `mysql` are on the path
     python3 parity/attached.py --sql-server  # the same corpus on a SQL Server or an
                                              # Azure SQL database, two minutes
 
@@ -36,8 +39,9 @@ password is in a command:
 
     Server=...,1433;Database=...;User Id=...;Password=...;Encrypt=yes
 
-The tables are made in schemas called `god_...` and taken away after. SQL Server
-calls `West` and `west` one value, so it is asked more about text than PostgreSQL.
+The tables are made in schemas called `god_...` and taken away after. SQL Server and
+MySQL call `West` and `west` one value, so they are asked more about text than
+PostgreSQL.
 """
 
 import os
@@ -46,10 +50,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
@@ -106,6 +111,23 @@ INSERT INTO {schema}.own VALUES
   (8, 7, 1, 1, N'eclair', 'A', 'e', '2026-01-05', '2026-01-05', '2026-01-05', '2026-01-05 00:00:00 +00:00', 0, NULL),
   (9, 8, 1, 1, N'', 'b', 'f', '2026-01-05', '2026-01-05', '2026-01-05', '2026-01-05 00:00:00 +00:00', 0, NULL);
 """
+# And for MySQL. `kept` is stored under a rule that tells every letter from every other,
+# which DuckDB's extension gives back as bytes when it hands over a whole query.
+OWN_MYSQL = """
+CREATE TABLE own (id int, big bigint, price decimal(10,2), word varchar(20), short varchar(9), fixed char(6),
+                  kept varchar(20) COLLATE utf8mb4_bin, size enum('small', 'Large'), day date, at datetime(6),
+                  zoned timestamp NULL, ok boolean);
+INSERT INTO own VALUES
+  (1, 9007199254740991, 12.50, 'West', 'x', 'ab', 'West', 'small', '2026-01-03', '2026-01-03 14:30:15.25', '2026-01-03 23:30:15', true),
+  (2, 3, 7, 'west', '', 'AB', 'west', 'Large', '2026-02-28', '1999-12-31', '2026-07-01', false),
+  (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+  (4, -1, 0.10, 'Éclair', 'café', 'a', 'Éclair', 'small', '2024-02-29', '2024-02-29 23:59:59', '2024-02-29', true),
+  (5, 0, 99999999.99, '_x', '10', 'b', '_x', 'Large', '1999-01-01', '2026-01-03', '2025-12-31 18:00:00', NULL),
+  (6, 5, 1, 'WEST', 'X', 'c', 'WEST', 'small', '2026-01-05', '2026-01-05', '2026-01-05', true),
+  (7, 6, 1, 'west ', 'a b', 'd', 'west ', 'small', '2026-01-05', '2026-01-05', '2026-01-05', false),
+  (8, 7, 1, 'eclair', 'A', 'e', 'eclair', 'small', '2026-01-05', '2026-01-05', '2026-01-05', false),
+  (9, 8, 1, '', 'b', 'f', '', 'small', '2026-01-05', '2026-01-05', '2026-01-05', false);
+"""
 # Each is asked for its rows and then for a number, because a number is what the
 # server is handed whole to work out. The first six are the ones it answered wrong.
 ABOUT_TEXT = [
@@ -139,60 +161,88 @@ THERE_SENTENCES = [
     *(s for s in OWN_SENTENCES if "tags" not in s),
 ]
 
+MYSQL_SENTENCES = [
+    *THERE_SENTENCES,
+    "own then pick [id, kept]",
+    'own then keep where [kept] is "west"',
+    "own then keep where [id] > 6 then pick [kept, size]",
+    "own then summarize [n] as row_count() by [kept]",
+    "own then summarize [n] as unique_count([kept]), [a] as smallest([kept]), [b] as largest([size])",
+    "own then sort [id] descending then take 2",
+    'own then keep where [size] is "large"',
+    "own then sort [size] then take 3",
+]
+
 # R takes longer to ask, so it is shared out. Each has a database of its own.
 R_AT_ONCE = 3
 
 
 class Place(NamedTuple):
-    """An attached database: what DuckDB says to attach it, and where its tables go."""
+    """An attached database: which kind it is, what reaches it, where its tables go,
+    and what to ask of the table of every kind it has."""
 
-    attach: tuple[str, ...]
+    kind: str
+    address: str
     schema: str
     sentences: list[str]
 
+    def attached_to(self, connection) -> None:
+        """`attached.R` says the same three lines."""
+        connection.execute(f"INSTALL {self.kind}{' FROM community' * (self.kind == 'mssql')}")
+        connection.execute(f"LOAD {self.kind}")
+        connection.execute(f"ATTACH '{self.address}' AS store (TYPE {self.kind})")
 
-def postgres(reached: str) -> Place:
-    return Place(("INSTALL postgres", "LOAD postgres", f"ATTACH '{reached}' AS store (TYPE postgres)"),
-                 "public", OWN_SENTENCES)
+
+class Server(NamedTuple):
+    """A server this started: the words that reach it, how to make a database holding
+    the table of every kind, and how to stop it."""
+
+    name: str
+    database: Callable[[str], Place]
+    stop: Callable[[], object]
 
 
 def sql_server(name: str) -> Place:
     """A schema of its own on the server `GOD_SQL_SERVER` reaches."""
-    reached = os.environ["GOD_SQL_SERVER"].replace("'", "''")
-    return Place(("INSTALL mssql FROM community", "LOAD mssql", f"ATTACH '{reached}' AS store (TYPE mssql)"),
-                 f"god_{name}", THERE_SENTENCES)
+    return Place("mssql", os.environ["GOD_SQL_SERVER"].replace("'", "''"), f"god_{name}", THERE_SENTENCES)
 
 
 def main() -> int:
     if "--sql-server" in sys.argv:
         return on_sql_server()
-    if not (tool("initdb") and tool("pg_ctl")):
-        print("PostgreSQL is not installed, so an attached database is unchecked here.")
+    name, programs, start = (
+        ("MySQL", ("mysqld", "mysql"), start_mysql) if "--mysql" in sys.argv
+        else ("PostgreSQL", ("initdb", "pg_ctl"), start_postgres)
+    )
+    if not all(map(tool, programs)):
+        print(f"{name} is not installed, so an attached database is unchecked here.")
         return 0
     part, of = 1, 1
     if "--part" in sys.argv:
         part, of = map(int, sys.argv[sys.argv.index("--part") + 1].split("/"))
     # A socket's path has to be short, and macOS's own temporary folder is not.
-    place = Path(tempfile.mkdtemp(prefix="god-pg-", dir="/tmp"))
+    place = Path(tempfile.mkdtemp(prefix="god-db-", dir="/tmp"))
     from_r: list[subprocess.Popen] = []
+    server = None
     try:
-        reached = start(place)
+        server = start(place)
         if "--grid" in sys.argv:
-            return ask_grid(place, reached)
+            return ask_grid(server, part, of)
         if shutil.which("Rscript"):
-            from_r = [in_r(place, reached, part + of * n, of * R_AT_ONCE) for n in range(R_AT_ONCE)]
-        stopped = ask(postgres(database(place, reached, "python")), part, of)
+            from_r = [in_r(place, server, part + of * n, of * R_AT_ONCE) for n in range(R_AT_ONCE)]
+        stopped = ask(server.database("python"), part, of)
         disagreed = heard(from_r)
         # A sentence's first step is `step0` in the SQL god writes, so a query that
-        # holds one is god's own, and PostgreSQL did all of its work.
-        whole = (place / "log").read_text(encoding="utf-8", errors="replace").count('COPY (WITH "step0"')
-        print(f"PostgreSQL worked out {whole} of the queries itself" if whole else
-              "DuckDB handed over no whole query, so PostgreSQL's own rules were not asked. A skip is not a pass.")
+        # holds one is god's own, and the server did all of its work.
+        whole = len(re.findall(r'(?:COPY \(|Execute\t)WITH ["`]step0', (place / "log").read_text(encoding="utf-8", errors="replace")))
+        print(f"{name} worked out {whole} of the queries itself" if whole else
+              f"DuckDB handed over no whole query, so {name}'s own rules were not asked. A skip is not a pass.")
         return 1 if stopped or disagreed else 0
     finally:
         for r in from_r:
             r.kill()
-        subprocess.run([tool("pg_ctl"), "-D", str(place / "data"), "-m", "immediate", "stop"], capture_output=True)
+        if server:
+            server.stop()
         shutil.rmtree(place, ignore_errors=True)
 
 
@@ -225,8 +275,7 @@ def on_sql_server() -> int:
     folder = Path(tempfile.mkdtemp(prefix="god-there-"))
     from_r: list[subprocess.Popen] = []
     keeper = duckdb.connect()
-    for line in sql_server("").attach:
-        keeper.execute(line)
+    sql_server("").attached_to(keeper)
 
     def tell(words: str) -> None:
         keeper.execute("SELECT mssql_exec('store', ?)", [words]).fetchall()
@@ -246,7 +295,8 @@ def on_sql_server() -> int:
             for n, share in enumerate(shares):
                 asked = folder / f"own{n}.god"
                 asked.write_text("\n---\n".join(THERE_SENTENCES[n::R_AT_ONCE]), encoding="utf-8")
-                from_r.append(r_asks("GOD_SQL_SERVER", asked, share, f"god_r{n + 1}"))
+                # Its address holds a password, so R reads it for itself.
+                from_r.append(r_asks(sql_server(f"r{n + 1}")._replace(address="GOD_SQL_SERVER"), asked, share))
         with ProcessPoolExecutor(R_AT_ONCE) as pool:
             stopped = sum(pool.map(ask_there, range(1, R_AT_ONCE + 1)))
         return 1 if heard(from_r) or stopped else 0
@@ -263,13 +313,12 @@ def ask_there(part: int) -> int:
 
 
 def tool(name: str) -> str | None:
-    """One of PostgreSQL's programs. Debian keeps the server's off the path."""
+    """One of a server's programs. Debian keeps PostgreSQL's off the path."""
     kept = sorted(Path("/usr/lib/postgresql").glob(f"*/bin/{name}"))
     return shutil.which(name) or (str(kept[-1]) if kept else None)
 
 
-def start(place: Path) -> str:
-    """A server in `place`, and the words that reach it."""
+def start_postgres(place: Path) -> Server:
     spoken = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
     language = next((l for l in ("en_US.UTF-8", "en_US.utf8") if l in spoken), "C")
     made = subprocess.run(
@@ -281,30 +330,69 @@ def start(place: Path) -> str:
          "-o", f"-k {place} -c listen_addresses= -c log_statement=all", "start"],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env={**os.environ, "LC_ALL": language},
     )
+
+    def stop():
+        subprocess.run([tool("pg_ctl"), "-D", str(place / "data"), "-m", "immediate", "stop"], capture_output=True)
+
     if made.returncode or begun.returncode:
+        stop()
         raise SystemExit("PostgreSQL did not start:\n" + (made.stderr + begun.stderr)[-800:])
     print(f"PostgreSQL started, ordering text as {language} does")
-    return f"host={place} user=god"
+
+    def database(name: str) -> Place:
+        reached = f"host={place} user=god dbname={name}"
+        subprocess.run([tool("createdb"), "-h", str(place), "-U", "god", name], check=True)
+        subprocess.run([tool("psql"), "-q", "-v", "ON_ERROR_STOP=1", reached],
+                       input=OWN, text=True, encoding="utf-8", check=True)
+        return Place("postgres", reached, "public", OWN_SENTENCES)
+
+    return Server("PostgreSQL", database, stop)
 
 
-def database(place: Path, reached: str, name: str) -> str:
-    """A database holding the table of every kind, made in PostgreSQL's own words."""
-    subprocess.run([tool("createdb"), "-h", str(place), "-U", "god", name], check=True)
-    subprocess.run([tool("psql"), "-q", "-v", "ON_ERROR_STOP=1", f"{reached} dbname={name}"],
-                   input=OWN, text=True, encoding="utf-8", check=True)
-    return f"{reached} dbname={name}"
+def start_mysql(place: Path) -> Server:
+    """A MySQL with the rules it comes with, in a time zone far from this one."""
+    mysqld, socket = [tool("mysqld"), "--no-defaults", f"--datadir={place / 'data'}"], place / "s"
+    made = subprocess.run([*mysqld, "--initialize-insecure"], capture_output=True, text=True)
+    with open(place / "said", "w", encoding="utf-8") as said:
+        running = subprocess.Popen(
+            [*mysqld, f"--socket={socket}", f"--pid-file={place / 'pid'}", "--skip-networking", "--mysqlx=OFF",
+             "--default-time-zone=+09:00", "--general-log=1", f"--general-log-file={place / 'log'}"],
+            stdout=said, stderr=said,
+        )
+    asking = [tool("mysql"), "--no-defaults", "--user=root", f"--socket={socket}", "--default-character-set=utf8mb4"]
+    until = time.monotonic() + 60
+    while subprocess.run([*asking, "-e", "SELECT 1"], capture_output=True).returncode:
+        if running.poll() is not None or time.monotonic() > until:
+            running.kill()
+            raise SystemExit("MySQL did not start:\n" + made.stderr[-400:] + (place / "said").read_text()[-800:])
+        time.sleep(0.2)
+    print("MySQL started")
+
+    def database(name: str) -> Place:
+        # `python` and the like are plain words, but this is no place to find out.
+        name = f"god_{name}"
+        subprocess.run([*asking, "-e", f"CREATE DATABASE {name}"], check=True)
+        subprocess.run([*asking, name], input=OWN_MYSQL, text=True, encoding="utf-8", check=True)
+        return Place("mysql", f"host=localhost user=root socket={socket} database={name}", name, MYSQL_SENTENCES)
+
+    def stop():
+        running.kill()
+        running.wait()
+
+    return Server("MySQL", database, stop)
 
 
-def in_r(place: Path, reached: str, part: int, of: int) -> subprocess.Popen:
+def in_r(place: Path, server: Server, part: int, of: int) -> subprocess.Popen:
     """A share of the same from R, begun and left to run."""
+    there = server.database(f"r{part}")
     asked = place / f"own{part}.god"
-    asked.write_text("\n---\n".join(OWN_SENTENCES[part % of::of]), encoding="utf-8")
-    return r_asks(database(place, reached, f"r{part}"), asked, f"{part}/{of}", "public")
+    asked.write_text("\n---\n".join(there.sentences[part % of::of]), encoding="utf-8")
+    return r_asks(there, asked, f"{part}/{of}")
 
 
-def r_asks(reached: str, asked: Path, share: str, schema: str) -> subprocess.Popen:
+def r_asks(there: Place, asked: Path, share: str) -> subprocess.Popen:
     return subprocess.Popen(
-        ["Rscript", str(ROOT / "parity" / "attached.R"), reached, str(asked), share, schema],
+        ["Rscript", str(ROOT / "parity" / "attached.R"), there.kind, there.address, str(asked), share, there.schema],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT,
     )
 
@@ -326,8 +414,7 @@ def ask(there: Place, part: int, of: int) -> int:
     # a sentence assumed, are not the subject here.
     warnings.simplefilter("ignore")
     connection = duckdb.connect()
-    for line in there.attach:
-        connection.execute(line)
+    there.attached_to(connection)
     # The clock of a reader far from UTC, which is where an hour goes wrong.
     connection.execute("SET TimeZone = 'America/Chicago'")
     use_engine(connection)
@@ -379,13 +466,17 @@ def ask(there: Place, part: int, of: int) -> int:
     return 1 if counts["disagreed"] else 0
 
 
-def ask_grid(place: Path, reached: str) -> int:
-    """Every sentence `grid.py` builds, its query asked of DuckDB and of PostgreSQL."""
+def ask_grid(server: Server, part: int, of: int) -> int:
+    """Every sentence `grid.py` builds, its query asked of DuckDB and of the server."""
     import grid
 
     cores = max(1, (os.cpu_count() or 4) - 2)
     bodies = [body for _, body in grid.sentences()]
-    work = [(database(place, reached, f"grid{n}"), bodies[n::cores]) for n in range(cores)]
+    if server.name == "MySQL":
+        # It is handed a whole query only for an answer of numbers alone.
+        bodies += [f'{body} then pick where kind is "number"' for body in bodies]
+    bodies = bodies[part % of::of]
+    work = [(server.database(f"grid{n}"), bodies[n::cores]) for n in range(cores)]
     count, found = 0, []
     with ProcessPoolExecutor(cores) as pool:
         for asked, wrong in pool.map(ask_built, work):
@@ -396,29 +487,32 @@ def ask_grid(place: Path, reached: str) -> int:
     return 1 if found else 0
 
 
-def ask_built(work: tuple[str, list[str]]) -> tuple[int, list[str]]:
+def ask_built(work: tuple[Place, list[str]]) -> tuple[int, list[str]]:
     import duckdb
 
     import grid
     import printed
 
-    reached, bodies = work
+    place, bodies = work
     warnings.simplefilter("ignore")
-    queries = {body: printed.render(body, "sql", [grid.COLUMNS]) for body in bodies}
+    # What the bindings say of a query over a MySQL.
+    exactly = ["--exact-text", "--exact-kinds"] * (place.kind == "mysql")
+    queries = {body: (printed.render(body, "sql", [grid.COLUMNS]), printed.render(body, "sql", [grid.COLUMNS], exactly))
+               for body in bodies}
     count, found = 0, []
     for holed in (False, True):
         connection = duckdb.connect()
-        connection.execute("SET threads = 1; LOAD postgres; SET TimeZone = 'UTC'")
-        connection.execute(f"ATTACH '{reached}' AS store (TYPE postgres)")
+        place.attached_to(connection)
+        connection.execute("SET threads = 1; SET TimeZone = 'UTC'")
         connection.register("incoming", grid.table(holed))
         connection.execute("CREATE TABLE sales AS FROM incoming")
-        connection.execute("DROP TABLE IF EXISTS store.public.sales")
-        connection.execute("CREATE TABLE store.public.sales AS FROM incoming")
-        for body, query in queries.items():
+        connection.execute(f"DROP TABLE IF EXISTS store.{place.schema}.sales")
+        connection.execute(f"CREATE TABLE store.{place.schema}.sales AS FROM incoming")
+        for body, (query, there) in queries.items():
             if not query:
                 continue  # The grammar refuses it, so there is nothing to ask.
             count += 1
-            there = query.replace('FROM "sales"', 'FROM "store"."public"."sales"')
+            there = there.replace('FROM "sales"', f'FROM "store"."{place.schema}"."sales"')
             here, got = (grid.attempt(lambda q=q: connection.sql(q).df()) for q in (query, there))
             if isinstance(here, Exception) and isinstance(got, Exception):
                 continue

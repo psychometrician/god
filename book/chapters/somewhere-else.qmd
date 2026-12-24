@@ -440,9 +440,80 @@ Azure answers only the computers it has been told about. If the message says tha
 address is not allowed, open the database's page in Azure and choose "Set server
 firewall". Add your computer's address there, and save the page.
 
-SQL Server has a rule of its own about capital letters, and god does not follow it. Most SQL
-Server databases call `West` and `west` the same word. In god they are two words, wherever
-the table is, so that a sentence has one answer. When you want both, compare in small
+A free database in Azure goes to sleep when nobody uses it, and connecting to it wakes it. The
+first try can stop with a message that the database is not available yet. Wait a minute, and
+run the same lines again.
+
+### MySQL
+
+DuckDB can attach a MySQL database in the same way. MySQL has its own names for the address,
+the port, the database, the user and the password, and DuckDB looks for them by itself. Keep
+them in a text file called `mysql.env` in your home folder:
+
+```bash
+MYSQL_HOST=db.example.com
+MYSQL_TCP_PORT=3306
+MYSQL_DATABASE=shop
+MYSQL_USER=ada
+MYSQL_PWD="your-password"
+```
+
+Write the password between double quotes, as in the file for PostgreSQL. The same characters
+do not fit in it. These lines start a session:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+library(god)
+readRenviron("~/mysql.env")
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL mysql")
+DBI::dbExecute(database, "LOAD mysql")
+DBI::dbExecute(database, "SET mysql_session_time_zone = '+00:00'")
+DBI::dbExecute(database, "ATTACH '' AS store (TYPE mysql, READ_ONLY)")
+use_engine(database)
+
+orders <- god_table("store.shop.orders")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+import duckdb
+from dotenv import load_dotenv
+from god import *
+
+load_dotenv(os.path.expanduser("~/mysql.env"), override = True)
+
+database = duckdb.connect()
+database.execute("INSTALL mysql")
+database.execute("LOAD mysql")
+database.execute("SET mysql_session_time_zone = '+00:00'")
+database.execute("ATTACH '' AS store (TYPE mysql, READ_ONLY)")
+use_engine(database)
+
+orders = god_table("store.shop.orders")
+```
+
+:::
+
+MySQL has no schemas, so the middle part of a table's name is the name of the database.
+
+The line with `SET` is about time. MySQL has two kinds of column for a date with a time. It
+gives a `TIMESTAMP` in the time zone of its own server, and this line asks for UTC. It gives a
+`DATETIME` as it was stored, with or without the line.
+
+### Capital letters
+
+SQL Server and MySQL have a rule of their own about capital letters, and god does not follow
+it. Most of their databases call `West` and `west` the same word. In god they are two words,
+wherever the table is, so that a sentence has one answer. When you want both, compare in small
 letters:
 
 ::: {.panel-tabset}
@@ -463,28 +534,32 @@ orders >> keep(lower(col.region) == "west")
 
 :::
 
-This has a cost on a large table. When you keep the rows that are equal to a word, SQL Server
-finds them first, and few rows travel. Any other question about text brings the column to your
-computer, and DuckDB answers it there. Sorting by a column of text is such a question, and so
-is `unique_count`. The database itself usually answers a sentence that is only about numbers.
-
-### MySQL
-
-DuckDB can attach a MySQL database in the same way. DuckDB's manual has the lines for
-[MySQL](https://duckdb.org/docs/stable/core_extensions/mysql). It also says more about
-[PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres), and the page of the
-[SQL Server extension](https://duckdb.org/community_extensions/extensions/mssql.html) says
-more about that connection.
+### What travels to your computer
 
 DuckDB runs on your computer, so with an attached database some sentences bring many rows
 to it before the answer is ready.
 
+The rule about capital letters has a cost on a large table. When you keep the rows that are
+equal to a word, SQL Server or MySQL finds them first, and few rows travel. Any other question
+about text brings the column to your computer, and DuckDB answers it there. Sorting by a column
+of text is such a question, and so is `unique_count`. The database itself usually answers a
+sentence that is only about numbers.
+
+MySQL does less by itself than the other two. It finds the rows for a `keep` about numbers, and
+it can answer with a total, an average or a count. When the answer has text in it, or true and
+false, the rows come to your computer first.
+
+DuckDB's manual says more about [PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres)
+and about [MySQL](https://duckdb.org/docs/stable/core_extensions/mysql). The page of the
+[SQL Server extension](https://duckdb.org/community_extensions/extensions/mssql.html) says
+more about that connection.
+
 ### What has been tested
 
-god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse, on
-an attached PostgreSQL database and on an attached SQL Server database in Azure, and the
-answers agreed. Two have not been tested yet: a Databricks notebook and MySQL. There, compare
-an answer or two with one you know before you rely on it.
+god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse, and
+on attached PostgreSQL, SQL Server and MySQL databases, and the answers agreed. The SQL Server
+database was in Azure, and the MySQL was version 8.4. A Databricks notebook has not been tested
+yet. There, compare an answer or two with one you know before you rely on it.
 
 ### A connection that does not fit
 

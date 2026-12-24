@@ -467,7 +467,7 @@ impl Dialect {
             Some([(head, columns), others @ ..]) => {
                 let asked = super::exact::narrowed(plan, columns, |e| self.expr(e));
                 let narrowed = if asked.is_empty() { String::new() } else { format!(" WHERE {}", asked.join(" AND ")) };
-                parts.push(format!("{step}0 AS ({}{narrowed})", self.read_exactly(head, columns)));
+                parts.push(format!("{step}0 AS ({}{narrowed})", self.read_exactly(&self.table(head), columns)));
                 // The head again where a step reads it a second time, because
                 // that read is of the whole table and the first may not be.
                 let again = super::exact::reads_again(plan).then_some((head, columns));
@@ -476,7 +476,7 @@ impl Dialect {
                     .enumerate()
                     .map(|(k, (table, columns))| {
                         let name = format!("{step}0{}", k + 1);
-                        parts.push(format!("{name} AS ({})", self.read_exactly(table, columns)));
+                        parts.push(format!("{name} AS ({})", self.read_exactly(&self.table(table), columns)));
                         (table.clone(), name)
                     })
                     .collect();
@@ -1586,11 +1586,9 @@ impl Dialect {
         super::writing(plan, entering, None);
         super::exact::reading(None);
 
-        format!(
-            "WITH {}\nSELECT * FROM {step}{}",
-            parts.join(",\n     "),
-            plan.steps.len()
-        )
+        let answered = self.exactly.map_or_else(Vec::new, |_| super::exact::answered(plan));
+        let last = format!("{step}{}", plan.steps.len());
+        format!("WITH {}\n{}", parts.join(",\n     "), self.read_exactly(&last, &answered))
     }
 
     /// The order a step that moved its rows puts them back in, as the clause
@@ -1723,14 +1721,15 @@ impl Dialect {
     }
 
     /// A whole table, with every text in it read in a way that no database is
-    /// handed, so what a step asks about one is asked here.
+    /// handed, so what a step asks about one is asked here. `table` is as it
+    /// goes in the query.
     fn read_exactly(&self, table: &str, columns: &[String]) -> String {
         if columns.is_empty() {
-            return format!("SELECT * FROM {}", self.table(table));
+            return format!("SELECT * FROM {table}");
         }
         let read: Vec<String> =
             columns.iter().map(|c| format!("{} AS {}", self.exact_text(&self.name(c)), self.name(c))).collect();
-        format!("SELECT * REPLACE ({}) FROM {}", read.join(", "), self.table(table))
+        format!("SELECT * REPLACE ({}) FROM {table}", read.join(", "))
     }
 
     fn exact_text(&self, value: &str) -> String {

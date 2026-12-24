@@ -149,10 +149,18 @@ god_in_engine <- function(source) {
   unwrapped <- options(cli.condition_width = Inf)
   on.exit(options(unwrapped), add = TRUE)
   tryCatch({
-    columns <- DBI::dbGetQuery(.god$given, paste0("SELECT * FROM ", quoted, " WHERE 1 = 0"))
+    needs <- god_query_needs(.god$given)
+    # **MySQL gives some text back as bytes** when DuckDB hands it a whole query, so
+    # the kinds are asked for in a query it is not handed: `range` is DuckDB's own,
+    # and no row is read.
+    columns <- DBI::dbGetQuery(.god$given, if ("--exact-kinds" %in% needs) {
+      paste0("SELECT t.* FROM ", quoted, " t, range(0) LIMIT 0")
+    } else {
+      paste0("SELECT * FROM ", quoted, " WHERE 1 = 0")
+    })
     structure(
       list(name = source, columns = columns, connection = .god$given, dialect = .god$dialect,
-           zoned = god_is_zoned(.god$given, columns, quoted), loose = god_compares_loosely(.god$given)),
+           zoned = god_is_zoned(.god$given, columns, quoted), needs = needs),
       class = "god_there"
     )},
     error = function(e) structure(god_said(conditionMessage(e), .god$given), class = "god_not_there")
@@ -318,15 +326,21 @@ god_in_utc <- function(connection, zoned, answer) {
   answer
 }
 
-# Whether a database DuckDB has attached may call `West` and `west` one value. SQL
-# Server does, and DuckDB lets it, so the engine is told and writes a query that
-# compares text exactly (2026-12-24).
+# What the engine is told about a database DuckDB has attached (2026-12-24). SQL
+# Server and MySQL may call `West` and `west` one value, and DuckDB lets them.
+# MySQL may give text back as bytes, and a truth as 1 or 0.
+god_needs_of <- list(mssql = "--exact-text", mysql = c("--exact-text", "--exact-kinds"))
+
+# The engine's flags for a query over this connection.
 #
 # It is asked of the connection and not of the table, because a view held in
 # DuckDB can read a table that is there.
-god_compares_loosely <- function(connection) {
-  inherits(connection, "duckdb_connection") &&
-    nrow(DBI::dbGetQuery(connection, "SELECT 1 FROM duckdb_databases() WHERE type = 'mssql' LIMIT 1")) > 0L
+god_query_needs <- function(connection) {
+  if (!inherits(connection, "duckdb_connection")) {
+    return(NULL)
+  }
+  held <- DBI::dbGetQuery(connection, "SELECT DISTINCT type FROM duckdb_databases()")$type
+  unique(unlist(god_needs_of[held], use.names = FALSE))
 }
 
 # Whether a table in DuckDB has a time with a zone. R holds one with a zone and one

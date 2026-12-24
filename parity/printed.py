@@ -108,7 +108,7 @@ def sentences(path: Path) -> list[str]:
     return out
 
 
-def render(sentence: str, backend: str, columns: list[str]) -> str | None:
+def render(sentence: str, backend: str, columns: list[str], more: list[str] = []) -> str | None:
     """The printed text, or `None` where the grammar turned the sentence away.
 
     **Only a refusal is the grammar turning a sentence away.** The engine exits
@@ -121,7 +121,7 @@ def render(sentence: str, backend: str, columns: list[str]) -> str | None:
     args = [_binary()]
     for c in columns:
         args += ["--columns", c]
-    args += ["--as", backend]
+    args += ["--as", backend, *more]
     done = subprocess.run(args, input=sentence, capture_output=True, text=True)
     if done.returncode == 0:
         return done.stdout.strip()

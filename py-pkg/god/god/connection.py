@@ -159,15 +159,15 @@ class _There:
     """A table a connection holds: what it is called there, its columns, and the
     connection itself. This is what a pipeline keeps beside the frames it reads."""
 
-    __slots__ = ("name", "columns", "kinds", "connection", "dialect", "loose")
+    __slots__ = ("name", "columns", "kinds", "connection", "dialect", "needs")
 
-    def __init__(self, name, columns, kinds, connection, dialect, loose=False):
+    def __init__(self, name, columns, kinds, connection, dialect, needs=()):
         self.name = name
         self.columns = columns
         self.kinds = kinds
         self.connection = connection
         self.dialect = dialect
-        self.loose = loose
+        self.needs = needs
 
     def is_the_same_as(self, other) -> bool:
         """Two openings of one table are one table."""
@@ -196,24 +196,33 @@ def _in_connection(source: str):
     mark = "`" if dialect == "spark" else '"'
     quoted = ".".join(mark + part.replace(mark, mark * 2) + mark for part in source.split("."))
     try:
-        columns, kinds = _described(connection, f"SELECT * FROM {quoted} WHERE 1 = 0")
-        loose = _compares_loosely(connection)
+        needs = _query_needs(connection)
+        # **MySQL gives some text back as bytes** when DuckDB hands it a whole
+        # query, so the kinds are asked for in a query it is not handed: `range`
+        # is DuckDB's own, and no row is read.
+        empty = f"SELECT t.* FROM {quoted} t, range(0) LIMIT 0" if "--exact-kinds" in needs else f"SELECT * FROM {quoted} WHERE 1 = 0"
+        columns, kinds = _described(connection, empty)
     except Exception as e:
         return _NotThere(_said(str(e), connection))
-    return _There(source, columns, kinds, connection, dialect, loose)
+    return _There(source, columns, kinds, connection, dialect, needs)
 
 
-def _compares_loosely(connection) -> bool:
-    """Whether a database DuckDB has attached may call ``West`` and ``west`` one
-    value. SQL Server does, and DuckDB lets it, so the engine is told and
-    writes a query that compares text exactly (2026-12-24).
+# What the engine is told about a database DuckDB has attached (2026-12-24). SQL
+# Server and MySQL may call `West` and `west` one value, and DuckDB lets them.
+# MySQL may give text back as bytes, and a truth as 1 or 0.
+_NEEDS = {"mssql": ["--exact-text"], "mysql": ["--exact-text", "--exact-kinds"]}
+
+
+def _query_needs(connection) -> list[str]:
+    """The engine's flags for a query over this connection.
 
     It is asked of the connection and not of the table, because a view held in
     DuckDB can read a table that is there.
     """
     if _database(connection) != "DuckDB":
-        return False
-    return bool(connection.sql("SELECT 1 FROM duckdb_databases() WHERE type = 'mssql' LIMIT 1").fetchall())
+        return []
+    held = connection.sql("SELECT DISTINCT type FROM duckdb_databases()").fetchall()
+    return sorted({flag for (kind,) in held for flag in _NEEDS.get(kind, [])})
 
 
 def _described(connection, query: str) -> tuple[list[str], list[str]]:

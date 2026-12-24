@@ -3432,23 +3432,33 @@ check("a verb on it runs there",
 check("its name in the sentence is its name there",
       (orders >> take(1)).written(), "far.shop.orders\n  then take 1")
 
-# **SQL Server calls `West` and `west` one value** (2026-12-24), so DuckDB is told to
-# compare a text itself. No server is here, so the connection is said to hold one:
-# the query changes and the answer does not. `parity/attached.py --sql-server` is
-# the check against a real one.
+# **SQL Server and MySQL call `West` and `west` one value** (2026-12-24), so DuckDB is
+# told to compare a text itself. MySQL also gives a text back as bytes and a truth as
+# 1 or 0, so DuckDB is told to make those too. No server is here, so the connection
+# is said to hold one: the query changes and the answer does not.
+# `parity/attached.py`, with `--sql-server` and with `--mysql`, asks real ones.
 from god import connection as _connections  # noqa: E402
 from god.run import _god_type_named  # noqa: E402
 
-check("no other attached database is called loose", orders.table.loose, False)
-_asked, _connections._compares_loosely = _connections._compares_loosely, lambda connection: True
+check("no other attached database needs anything of a query", orders.table.needs, [])
+_asked = _connections._query_needs
+_connections._query_needs = lambda connection: _connections._NEEDS["mssql"]
 _loose = god.god_table("far.shop.orders")
-_connections._compares_loosely = _asked
+_connections._query_needs = lambda connection: _connections._NEEDS["mysql"]
+_other_kinds = god.god_table("far.shop.orders")
+_connections._query_needs = _asked
 _exact = _loose >> keep(col.region == "West") >> summarize(total = total(col.revenue))
 check("text in a loose database is read exactly",
       '["region"][1] AS "region") FROM "far"."shop"."orders" WHERE ("region" = \'West\')' in show_as(_exact, "sql"), True)
 check("with the same answer", list(collect(_exact)["total"]), [350])
 check("a total there is still asked whole", show_as(_loose >> summarize(total = total(col.revenue)), "sql"),
       show_as(orders >> summarize(total = total(col.revenue)), "sql"))
+check("a table in MySQL is described the same", (_other_kinds.table.columns, _other_kinds.table.kinds),
+      (orders.table.columns, orders.table.kinds))
+_sized = _other_kinds >> add(large = col.revenue > 100) >> pick(col.revenue, col.large)
+check("a truth from MySQL is made here", 'SELECT * REPLACE (["large"][1] AS "large") FROM' in show_as(_sized, "sql"), True)
+check("with the same answer there too", list(collect(_sized)["large"]),
+      list(collect(orders >> add(large = col.revenue > 100))["large"]))
 check("SQL Server's kinds of text are text",
       [_god_type_named(kind) for kind in ("MSSQL_NVARCHAR(20)", "MSSQL_VARCHAR(9)", "MSSQL_NCHAR(3)")], ["text"] * 3)
 check("and the sentence runs as the text form",

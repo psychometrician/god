@@ -6,6 +6,21 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### MySQL
+
+- **Run on a real MySQL, version 8.4**, from both languages, on the corpus and on sentences built
+  from every function. `parity/attached.py --mysql` is the check. It starts a server of its own
+  and removes it, and it skips where MySQL is not installed.
+- **Text there is compared exactly**, as on SQL Server. MySQL calls `West` and `west` one value, so
+  `unique_count` said 5 for a column of 8, and `by`, `sort` and `join` followed its rule too.
+- **Text is text and a truth is a truth.** `add [size] as when(..., "big", ...)` came back as bytes,
+  and `add [large] as [revenue] >= 250` came back as 1 and 0. DuckDB makes both itself now.
+- A subtraction with an answer below nought stopped with an error when the column was one that
+  MySQL calls unsigned, as the year of a date is there. DuckDB works out a subtraction now.
+- The engine has `--exact-kinds`, which writes such a query. The packages pass it by themselves.
+- "Somewhere else" has a section on MySQL, with the password kept in a file. The rule about capital
+  letters, and what travels to your computer, have sections of their own.
+
 ### SQL Server
 
 - **Run on a real SQL Server, a database in Azure**, from both languages: the 225 sentences of

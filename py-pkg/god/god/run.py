@@ -836,9 +836,10 @@ def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
         if name != source and not said:
             args += ["--columns", f"{name}={_columns_of(frame)}"]
     args[1] = _columns_of(tables[source])
-    if any(getattr(table, "loose", False) is True for table in tables.values()):
-        args.append("--exact-text")
-    return args
+    from .connection import _There
+
+    # What a database needs of its query, in the engine's own flags.
+    return args + sorted({flag for table in tables.values() if isinstance(table, _There) for flag in table.needs})
 
 
 def _refuse_index(name: str | None, frame) -> None:

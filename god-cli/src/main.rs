@@ -67,6 +67,10 @@ Options
                        `west` one value, as SQL Server does. The query is
                        written so that DuckDB compares the text, exactly. It
                        changes `--as sql` alone.
+    --exact-kinds      the tables are in a database that may give text back as
+                       bytes and a truth as 1 or 0, as MySQL does. The query is
+                       written so that DuckDB makes both itself. It changes
+                       `--as sql` alone.
     --as <backend>     what to write out. Default: sql
     --language <lang>  the language the pipeline was written in, `r` or
                        `python`, so a refusal's examples are written in it
@@ -227,6 +231,7 @@ fn run() -> Result<String, Failure> {
     let mut needs_only = false;
     let mut names_only = false;
     let mut exactly = false;
+    let mut kinds = false;
     let mut drawing: Option<String> = None;
     let mut reading: Option<String> = None;
     let mut text: Vec<String> = Vec::new();
@@ -253,6 +258,7 @@ fn run() -> Result<String, Failure> {
             "--needs" => needs_only = true,
             "--names" => names_only = true,
             "--exact-text" => exactly = true,
+            "--exact-kinds" => kinds = true,
             "--draw" => {
                 if drawing.is_some() {
                     return Err(Failure::Usage(
@@ -481,7 +487,8 @@ fn run() -> Result<String, Failure> {
     // so it is respelled as the query is written.
     let compiled = god_core::respell::speaking(language, || {
         let write = || god_core::compile_tables(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"));
-        if exactly { backend::exact::comparing_exactly(&schema, &others, write) } else { write() }
+        let write = || if exactly { backend::exact::comparing_exactly(&schema, &others, write) } else { write() };
+        if kinds { backend::exact::keeping_kinds(write) } else { write() }
     })
     .map_err(|d| Failure::Refused(said(d)))?;
 

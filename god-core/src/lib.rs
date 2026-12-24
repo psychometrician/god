@@ -112,7 +112,7 @@ pub fn compile_tables(
     }
 
     Ok(Compiled {
-        text: backend.render(&checked.plan, &checked.entering),
+        text: backend::exact::answering(&checked.schema, || backend.render(&checked.plan, &checked.entering)),
         schema: checked.schema,
         assumptions: checked.assumptions,
     })

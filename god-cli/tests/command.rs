@@ -362,3 +362,43 @@ fn text_is_compared_exactly_where_the_database_would_not() {
         assert_eq!(sql(kept, &["--exact-text", "--as", backend]), sql(kept, &["--as", backend]), "{backend}");
     }
 }
+
+/// A database that gives a text back as bytes, and a truth as 1 or 0, is handed
+/// no query whose answer holds one.
+#[test]
+fn an_answer_keeps_its_kinds_where_the_database_would_not() {
+    let sql = |pipeline: &str, extra: &[&str]| {
+        let mut args = vec!["--columns", "id:number,region:text,ok:truth,code:unknown,day:date"];
+        args.extend_from_slice(extra);
+        args.push(pipeline);
+        let o = god(&args);
+        assert_eq!(o.status.code(), Some(0), "{pipeline}: {}", err(&o));
+        out(&o)
+    };
+    let last = |pipeline: &str| sql(pipeline, &["--exact-kinds"]).trim_end().lines().last().unwrap_or_default().to_string();
+    for (pipeline, answered) in [
+        ("far.big then take 3", "[\"region\"][1] AS \"region\", [\"ok\"][1] AS \"ok\", [\"code\"][1] AS \"code\""),
+        ("far.big then add [size] as when([id] > 3, \"big\", otherwise \"small\") then pick [id, size]", "[\"size\"][1] AS \"size\""),
+        ("far.big then add [large] as [id] > 3 then pick [id, large]", "[\"large\"][1] AS \"large\""),
+        // Numbers, by way of something the database does its own way.
+        ("far.big then add [n] as characters(to_text([ok])) then pick [n]", "[\"n\"][1] AS \"n\""),
+        ("far.big then add [n] as [id] - 10 then pick [n]", "[\"n\"][1] AS \"n\""),
+    ] {
+        let from = format!("SELECT * REPLACE ({answered}) FROM step");
+        assert!(last(pipeline).starts_with(&from), "{pipeline}: {}", last(pipeline));
+    }
+
+    // An answer of numbers and dates is the database's to work out whole, and so
+    // is written as it was. A `widen` that finds its own columns is no database's.
+    for plain in [
+        "far.big then keep where [ok] and [id] > 3 then summarize [n] as total([id] * 2), [m] as average([id])",
+        "far.big then pick [id, day] then sort [day]",
+        "far.big then pick [region, id, day] then widen name [region], value [id]",
+    ] {
+        assert_eq!(sql(plain, &["--exact-kinds"]), sql(plain, &[]), "{plain}");
+    }
+    for backend in ["spark", "dplyr", "pandas", "polars", "pyspark", "god"] {
+        let kept = "far.big then keep where [region] is \"west\"";
+        assert_eq!(sql(kept, &["--exact-kinds", "--as", backend]), sql(kept, &["--as", backend]), "{backend}");
+    }
+}

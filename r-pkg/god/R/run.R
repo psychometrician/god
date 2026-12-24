@@ -804,8 +804,9 @@ columns_args <- function(tables, source) {
       args <- c(args, "--columns", sprintf("%s=%s", name, columns_of(tables[[name]])))
     }
   }
-  loose <- vapply(tables, function(table) god_is_there(table) && isTRUE(table$loose), logical(1))
-  if (any(loose)) c(args, "--exact-text") else args
+  # What a database needs of its query, in the engine's own flags.
+  needs <- lapply(tables, function(table) if (god_is_there(table)) table$needs)
+  c(args, unique(unlist(needs, use.names = FALSE)))
 }
 
 # The one place a process is started.
