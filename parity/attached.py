@@ -112,7 +112,7 @@ def main() -> int:
         # holds one is god's own, and PostgreSQL did all of its work.
         whole = (place / "log").read_text(encoding="utf-8", errors="replace").count('COPY (WITH "step0"')
         print(f"PostgreSQL worked out {whole} of the queries itself" if whole else
-              "This DuckDB hands over no whole query, so PostgreSQL's own rules were not asked. A skip is not a pass.")
+              "DuckDB handed over no whole query, so PostgreSQL's own rules were not asked. A skip is not a pass.")
         return 1 if stopped or disagreed else 0
     finally:
         for r in from_r:
@@ -198,12 +198,6 @@ def ask(reached: str, part: int, of: int) -> int:
             return str(refusal)
 
     counts = {"agreed": 0, "refused alike": 0, "disagreed": 0}
-    # DuckDB 1.5.5 loses every row of `ORDER BY x NULLS FIRST LIMIT n` over a table in
-    # PostgreSQL: it sends `WHERE x IS NULL`, a filter it had not finished. 2.0.1 does not.
-    # The book tells a reader to use 2.0, and here it is counted by itself.
-    old = int(duckdb.__version__.split(".")[0]) < 2
-    if old:
-        counts[f"lost by DuckDB {duckdb.__version__} itself"] = 0
 
     def compare(sentence: str, tables: dict, holed: bool) -> None:
         there, here = asked(in_full(sentence)), asked(sentence, **tables)
@@ -213,8 +207,6 @@ def ask(reached: str, part: int, of: int) -> int:
             list(there.columns) == list(here.columns) and rows(there) == rows(here)
         ):
             counts["agreed"] += 1
-        elif old and not isinstance(there, str) and there.empty and re.search("take_last|missing first", sentence):
-            counts[f"lost by DuckDB {duckdb.__version__} itself"] += 1
         else:
             counts["disagreed"] += 1
             print(f"  DIFFER {' '.join(sentence.split())[:90]}")

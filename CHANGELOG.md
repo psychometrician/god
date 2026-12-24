@@ -6,6 +6,14 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### god needs DuckDB 2.0
+
+- **DuckDB 2.0 or later, in R and in Python.** An older one is refused, with the line that
+  updates it. DuckDB 1.5.5 can answer a `take_last` over a PostgreSQL table with no rows and
+  no error, and gives an empty column back as another kind.
+- **Python 3.11 and R 4.2 are the new minimums**, because DuckDB 2.0 needs them. They were
+  3.10 and 4.1.
+
 ### A table in a database, in both languages
 
 - **`god_table("shop.orders")` opens a table in a database**, and every verb starts from it

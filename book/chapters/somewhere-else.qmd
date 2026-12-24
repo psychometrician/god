@@ -376,10 +376,6 @@ before you join a large table.
 
 A time with a time zone is read and shown in UTC, whichever zone your computer is in.
 
-Use DuckDB 2.0 or later here. With PostgreSQL, DuckDB 1.5 can answer with no rows when a
-sentence has `take_last`, or `missing first` before a `take`. `packageVersion("duckdb")` in R
-and `duckdb.__version__` in Python say which one you have.
-
 ### Another SQL database
 
 DuckDB can attach SQL Server and MySQL too. These are the lines for SQL Server, with the

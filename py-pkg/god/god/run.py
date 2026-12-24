@@ -1647,6 +1647,20 @@ def _held(column) -> str:
 _state: dict = {}
 
 
+def _check_duckdb(version: str) -> None:
+    """DuckDB before 2.0 is refused, in the words R's twin uses.
+
+    **An installer holds a new install to it, and nothing holds an old one.**
+    DuckDB 1.5.5 answered a `take_last` over a PostgreSQL table with no rows and
+    no error (2026-12-23), so an old one is told of and not run on.
+    """
+    if int(version.partition(".")[0]) < 2:
+        raise GodError(
+            f"god needs DuckDB 2.0 or later, and this Python has {version}. Run "
+            "`pip install --upgrade duckdb` in a terminal, and then start Python again"
+        )
+
+
 def _connection():
     """One connection, reused.
 
@@ -1658,6 +1672,7 @@ def _connection():
     import duckdb
 
     if "connection" not in _state:
+        _check_duckdb(duckdb.__version__)
         connection = duckdb.connect()
         # **A time comes back in UTC, whatever the machine is set to**, as it
         # does in R. The driver answers a zoned timestamp in the connection's

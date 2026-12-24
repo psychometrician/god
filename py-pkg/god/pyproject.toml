@@ -10,10 +10,11 @@ name = "grammar-of-data"
 version = "0.2.3"
 description = "One small vocabulary for manipulating tables, spelled the same way in Python, in R, and as plain text"
 readme = "README.md"
-requires-python = ">=3.10"
+# DuckDB 2.0 needs Python 3.11, so god does.
+requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{ name = "psychometrician" }]
-dependencies = ["duckdb>=1.0", "pandas>=2.0"]
+dependencies = ["duckdb>=2.0", "pandas>=2.0"]
 
 # **PyPI's page linked nowhere** until these were written: no repository, no
 # issue tracker, no manual, so the only way off the page was the README's last

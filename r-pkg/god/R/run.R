@@ -546,6 +546,20 @@ god_stopped <- function(line, who) {
 # each one — so there is nothing for a shared connection to leak.
 .god <- new.env(parent = emptyenv())
 
+# DuckDB before 2.0 is refused, in the words Python's twin uses.
+#
+# **R asks for the version when it installs god and not when it loads it**: a
+# package reached with `::` is never checked again. DuckDB 1.5.5 answered a
+# `take_last` over a PostgreSQL table with no rows and no error (2026-12-23), so an
+# old one is told of and not run on.
+god_check_duckdb <- function(version = getNamespaceVersion("duckdb")[[1L]]) {
+  if (numeric_version(version) < "2.0.0") {
+    god_stop(sprintf(paste0(
+      "god needs DuckDB 2.0 or later, and this R has %s. Run ",
+      "`install.packages(\"duckdb\")`, and then start R again"), version), call. = FALSE)
+  }
+}
+
 #
 # **A table holding bit64's whole numbers is read on a second connection**
 # (2026-12-09), one that hands DuckDB's 64-bit whole numbers back as
@@ -557,6 +571,7 @@ god_connection <- function(whole = FALSE) {
     # and Python's connection is set to answer the same way. Setting the zone
     # here too would need DuckDB's time-zone extension, which R's driver does
     # not carry: the `SET` tried to download it, and failed without a network.
+    god_check_duckdb()
     .god[[slot]] <- if (whole) DBI::dbConnect(duckdb::duckdb(), bigint = "integer64")
                     else DBI::dbConnect(duckdb::duckdb())
   }

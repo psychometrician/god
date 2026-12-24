@@ -18,7 +18,7 @@ import decimal
 import importlib.util
 
 from .columns import GodError, _door, handed
-from .run import _call, _connection, _god_type_named, _is_spark, _needs, _scannable, _state
+from .run import _call, _check_duckdb, _connection, _god_type_named, _is_spark, _needs, _scannable, _state
 from .verbs import Pipeline, _NotYetATable
 
 __all__ = ["use_engine"]
@@ -94,6 +94,10 @@ def _check_connection(connection, dialect: str) -> None:
     """A connection god cannot write for is refused as it is given, in the words
     R's twin uses."""
     database = _database(connection)
+    if database == "DuckDB":
+        import duckdb
+
+        _check_duckdb(duckdb.__version__)
     spark = any(word in database.lower() for word in ("spark", "databricks", "hive"))
     if dialect == "spark":
         if database == "DuckDB":
@@ -238,8 +242,8 @@ def _in_utc(connection):
     connection in UTC, because DuckDB takes no setting until it is rolled back.
 
     Everything goes through ``sql`` and nothing through ``execute``, which would
-    throw away a result the reader has asked for and not fetched yet. Since
-    DuckDB 2.0 ``sql`` says there is one; before, it threw it away too.
+    throw away a result the reader has asked for and not fetched yet. ``sql``
+    says there is one.
     """
     import duckdb
 

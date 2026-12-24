@@ -563,8 +563,10 @@ install.packages("god",
 On Windows, and on macOS with CRAN's build of R, this installs a binary with
 the engine inside, and nothing else is needed. An R that installs packages
 from source, as Homebrew's R and most Linux builds do, compiles the engine
-during the install. That needs [Rust](https://rustup.rs/). god needs R 4.1 or
-newer, the first R with `|>`.
+during the install. That needs [Rust](https://rustup.rs/).
+
+god needs R 4.2 or newer and DuckDB 2.0 or newer. R brings DuckDB with god. If yours is
+older, god says so, and `install.packages("duckdb")` brings the new one.
 
 `library(god)` attaches the verbs, and `packageVersion` says which god you
 have:

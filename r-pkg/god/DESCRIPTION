@@ -16,10 +16,10 @@ BugReports: https://github.com/psychometrician/god/issues
 SystemRequirements: Cargo (Rust's package manager), rustc
 Encoding: UTF-8
 Depends:
-    R (>= 4.1)
+    R (>= 4.2)
 Imports:
     DBI,
-    duckdb,
+    duckdb (>= 2.0.0),
     methods
 Suggests:
     bit64,

@@ -72,6 +72,7 @@ use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
 # languages say the same here.
 god_check_connection <- function(connection, dialect) {
   database <- god_database(connection)
+  if (identical(database, "DuckDB")) god_check_duckdb()
   spark <- grepl("spark|databricks|hive", database, ignore.case = TRUE)
   if (identical(dialect, "spark")) {
     if (identical(database, "DuckDB")) {

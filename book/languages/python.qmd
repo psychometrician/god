@@ -577,7 +577,10 @@ pip install grammar-of-data
 
 Each platform has its own **wheel**, a ready-built package with the engine
 inside, so nothing is compiled and no Rust is needed. The wheels cover macOS,
-Linux and 64-bit Windows, and god needs Python 3.10 or newer.
+Linux and 64-bit Windows.
+
+god needs Python 3.11 or newer and DuckDB 2.0 or newer. `pip` brings DuckDB with god. If
+yours is older, god says so, and `pip install --upgrade duckdb` brings the new one.
 
 The name you install and the name you import differ. `god` was taken on PyPI
 in 2016 by an unrelated package, so you install `grammar-of-data` and write

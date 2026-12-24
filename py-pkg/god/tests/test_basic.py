@@ -3504,20 +3504,19 @@ check("a time with a zone is shown in UTC, and its hour is the one shown",
       [str(_visit["at"][0]), _visit["h"][0], _visit["d"][0]], ["2026-01-04 05:30:15+00:00", 5, 4])
 check("and the connection keeps its own zone",
       _con.execute("SELECT current_setting('TimeZone')").fetchone()[0], "America/Chicago")
+_con.execute("SELECT 42")
+check_error("a result the reader has not fetched yet stops the next question, and says so",
+            lambda: collect(orders), "unfinished result")
+check("and it is still there to fetch", _con.fetchall(), [(42,)])
 
+# **DuckDB before 2.0 is refused** (2026-12-23), in the words R uses.
+from god.run import _check_duckdb  # noqa: E402
 
-def _left(ask):
-    """What is left of a result nobody had fetched when `ask` came."""
-    _con.execute("SELECT 42")
-    try:
-        ask()
-    except Exception:  # noqa: BLE001
-        pass  # Since 2.0 DuckDB refuses a second query here, and says why.
-    return _con.fetchall()
-
-
-check("god does no more to a result not fetched yet than DuckDB does",
-      _left(lambda: collect(orders)), _left(lambda: _con.sql("SELECT 1 AS a").df()))
+for _version in ("2.0.0", "2.1.0.dev3", "10.0.1"):
+    check(f"DuckDB {_version} is one god runs on", _check_duckdb(_version), None)
+check_error("DuckDB 1.5.5 is told of, with what to run",
+            lambda: _check_duckdb("1.5.5"),
+            "god needs DuckDB 2.0 or later, and this Python has 1.5.5. Run `pip install --upgrade duckdb`")
 check_error("a plain name the connection holds is not read as a file",
             lambda: god.god_table("clients"), 'write its schema in front, as in god_table("schema.clients")')
 check_error("and `text` is for a file",

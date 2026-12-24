@@ -2836,6 +2836,14 @@ if (file.exists("parity/warehouse.R")) {
   check("the check against a warehouse starts", is.null(attr(told, "status")), TRUE)
 }
 
+# **DuckDB before 2.0 is refused** (2026-12-23), in the words Python uses. R asks for the
+# version when it installs god, and not when it loads it.
+for (version in c("2.0.0", "2.1.0.9000", "10.0.1")) {
+  check(paste("DuckDB", version, "is one god runs on"), god:::god_check_duckdb(version), NULL)
+}
+check_error("DuckDB 1.5.5 is told of, with what to run", god:::god_check_duckdb("1.5.5"),
+            "god needs DuckDB 2.0 or later, and this R has 1.5.5. Run `install.packages(\"duckdb\")`")
+
 # **A table in the connection starts a sentence as a data frame does**
 # (2026-12-23). The Python suite asks the same of it.
 local({
