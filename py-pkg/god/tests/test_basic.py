@@ -3209,20 +3209,26 @@ else:
 # **A warehouse is a different engine behind the same dialect name**, and the
 # book tells a reader the same sentence runs there unchanged. Local pyspark
 # cannot answer that. This runs where credentials are in the environment and
-# says nothing where they are not, because most machines will never have them
-# and a missing warehouse is not a failing one.
-if all(os.environ.get(k) for k in
-       ("DATABRICKS_SERVER_HOSTNAME", "DATABRICKS_HTTP_PATH", "DATABRICKS_TOKEN")):
-    _warehouse = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "warehouse.py")],
-        capture_output=True, text=True,
-    )
-    if _warehouse.returncode == 0:
-        passed += 1
-        print("  ok    the corpus returns the same tables on DuckDB and on a warehouse")
-    else:
-        failed += 1
-        print("  FAIL  the warehouse disagrees\n" + _warehouse.stdout.rstrip()[-2000:])
+# says it was skipped where they are not, because most machines will never have
+# them and a missing warehouse is not a failing one.
+#
+# **The harness is started either way**, since 2026-12-23. It was run only with
+# credentials, so an import that broke on 2026-10-01 was found by the next person
+# to have some, twelve weeks later.
+_warehouse = subprocess.run(
+    [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "warehouse.py")],
+    capture_output=True, text=True,
+)
+if _warehouse.returncode != 0:
+    failed += 1
+    print("  FAIL  the warehouse disagrees, or its check does not start\n"
+          + (_warehouse.stdout + _warehouse.stderr).rstrip()[-2000:])
+elif " agreed, " in _warehouse.stdout:
+    passed += 1
+    print("  ok    the corpus returns the same tables on DuckDB and on a warehouse")
+else:
+    passed += 1
+    print("  ok    the check against a warehouse starts, and had none to ask")
 
 # The printing backends, run rather than read. **Nothing else executes them**,
 # which is why a rendering can read perfectly and mean something else: a bare

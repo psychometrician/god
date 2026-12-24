@@ -184,8 +184,24 @@ def run_fixture(spark, fixture: Path, holed: bool) -> tuple[int, int, int, int]:
     if holed:
         print(f"\nthe same sentences on {fixture.parent.name}/{fixture.name}\n")
 
+    def ask(query: str, sentence: str) -> list[list[str]]:
+        return as_rows([tuple(r) for r in spark.sql(query).collect()])
+
+    return compare(duck, ask, columns, holed)
+
+
+def compare(duck, ask, columns: list[str], holed: bool, engine: str = "spark",
+            part: tuple[int, int] = (1, 1)) -> tuple[int, int, int, int]:
+    """The corpus on DuckDB and on another engine, which `ask` puts a query to.
+
+    `warehouse.py` calls this too. It had a copy of its own until 2026-12-23,
+    and the copy stopped running the day this file learned a second fixture.
+    """
+    this, of = part
     agreed = disagreed = refused = alike = 0
     for n, sentence in enumerate(sentences(CORPUS), 1):
+        if n % of != this % of:
+            continue
         short = " ".join(sentence.split())[:58]
         ok_duck, duck_text = compile_to(sentence, "sql", columns)
         ok_spark, spark_text = compile_to(sentence, "spark", columns)
@@ -196,7 +212,7 @@ def run_fixture(spark, fixture: Path, holed: bool) -> tuple[int, int, int, int]:
                 print(f"  refused{n:4d}. {short}...  ({EXPECTED_REFUSALS[sentence]})")
             else:
                 disagreed += 1
-                print(f"  SPARK REFUSED {n}. {short}\n        {spark_text}")
+                print(f"  {engine.upper()} REFUSED {n}. {short}\n        {spark_text}")
             continue
         if not ok_duck:
             disagreed += 1
@@ -208,7 +224,7 @@ def run_fixture(spark, fixture: Path, holed: bool) -> tuple[int, int, int, int]:
         except Exception as e:  # noqa: BLE001
             want = e
         try:
-            got = as_rows([tuple(r) for r in spark.sql(spark_text).collect()])
+            got = ask(spark_text, sentence)
         except Exception as e:  # noqa: BLE001
             got = e
         if isinstance(want, Exception) and isinstance(got, Exception) and holed:
@@ -221,7 +237,7 @@ def run_fixture(spark, fixture: Path, holed: bool) -> tuple[int, int, int, int]:
             continue
         if isinstance(got, Exception):
             disagreed += 1
-            print(f"  SPARK FAILED {n}. {short}\n        {' '.join(str(got).split())[:150]}")
+            print(f"  {engine.upper()} FAILED {n}. {short}\n        {' '.join(str(got).split())[:150]}")
             continue
 
         if want == got:
@@ -231,7 +247,7 @@ def run_fixture(spark, fixture: Path, holed: bool) -> tuple[int, int, int, int]:
             disagreed += 1
             print(f"  DIFFER {n:4d}. {short}")
             print(f"        duckdb: {want[:3]}")
-            print(f"        spark : {got[:3]}")
+            print(f"        {engine}: {got[:3]}")
 
     return agreed, disagreed, refused, alike
 

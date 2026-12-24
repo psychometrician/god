@@ -329,6 +329,10 @@ orders = god_table("catalog.schema.orders")
 
 :::
 
+An answer shows its times in UTC. Databricks uses UTC too, unless your workspace has
+chosen another time zone. There, `hour` reads the workspace's clock, so it can differ
+from the hour that the answer shows.
+
 In a Python notebook, a Spark table is already connected to Spark, so god needs no
 connection for one. Start the sentence from the Spark table, and it runs on Spark. The
 answer is a Spark table too, still on the cluster, because a Spark table can hold more
@@ -387,11 +391,14 @@ to it before the answer is ready.
 
 ### What has been tested
 
-god's tests run on DuckDB and on Spark. The queries it writes for Spark were also run on a
-Databricks SQL warehouse, 69 sentences in August 2026, and every answer agreed with
-DuckDB's. The two connections above to Databricks have not been tested yet, and neither has
-an attached SQL Server, PostgreSQL or MySQL database. Compare an answer or two with one you
-know before you rely on them.
+god's tests run on DuckDB and on Spark. In December 2026 the same sentences ran on a
+Databricks SQL warehouse, from Python, with the connection shown above. Every answer agreed
+with DuckDB's. A few sentences were refused there, as they are on Spark: a `widen` has to
+name its new columns with `giving`.
+
+The connection to Databricks from R has not been tested yet. Neither has a Databricks
+notebook, or an attached SQL Server, PostgreSQL or MySQL database. Compare an answer or two
+with one you know before you rely on them.
 
 ### A connection that does not fit
 

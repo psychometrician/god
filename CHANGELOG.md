@@ -29,6 +29,14 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   as yes or no. It fits beside any kind again.
 - "Somewhere else" is written again for both languages, around opening a table in a
   database, and says what to do for each one.
+- **Run on a real Databricks SQL warehouse, from Python.** The 225 sentences of the corpus
+  went through `use_engine`, on the plain tables and on the ones with holes, and no answer
+  differed from DuckDB's. The verbs were compared with SQL written by hand on Databricks'
+  own sample tables.
+- `parity/warehouse.py` runs again. It had stopped at its first import since 2026-10-01, and
+  nothing started it without a warehouse to ask. The Python suite starts it every time now.
+  It covers both sets of tables, compares the data frame `run` gives as well as the rows, and
+  shares the work among four connections.
 
 ### The tables decide where a sentence runs
 
