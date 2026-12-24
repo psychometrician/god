@@ -13,7 +13,8 @@ chapters about the machine depend on that fact. Any pipeline will print itself
 back in a language you already use. Use that code when the vocabulary does not
 cover what you need. Because god always gives you that code, a small grammar is
 safe to adopt. A table that lives in a warehouse can be read where it sits, and
-the same sentence runs there unchanged. Any pipeline will also draw what it does
+the same sentence runs there unchanged. One chapter goes through this for
+Databricks, from the first step. Any pipeline will also draw what it does
 to the table, step by step, before it runs any of it. That is where you find out
 that the column you are missing was taken away four lines up. And when something
 is wrong, you learn it before anything runs. The whole pipeline is checked

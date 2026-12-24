@@ -2791,6 +2791,51 @@ local({
   check("by its name in Spark's quotes", asked[1L], "SELECT * FROM `main`.`sales`.`orders` WHERE 1 = 0")
 })
 
+# **What a connection says, and what it answers, as god gives them**
+# (2026-12-23). These are the words a Databricks warehouse sent through `odbc`
+# and through `brickster`, and R's packages wrap them to the console's width
+# unless they are asked not to.
+local({
+  spoken <- god:::god_said
+  check("the fault is what follows Java's names for it",
+        spoken(paste0("! ODBC failed with error 00000 from [Databricks][Hardy][TABLE_OR_VIEW_NOT_FOUND].\n",
+                      "\u2716 (80) Error message from server: org.apache.hive.service.cli.HiveSQLException: Error running query: ",
+                      "org.apache.spark.sql.catalyst.ExtendedAnalysisException: The table or view `a`.`b` cannot be found.\n",
+                      "\u2022 Search path: [`system`.`builtin`]."), NULL),
+        "The table or view `a`.`b` cannot be found.")
+  check("and the advice after it is left out",
+        spoken("[TABLE_OR_VIEW_NOT_FOUND] The table or view `a`.`b` cannot be found. Search path: [`x`]. SQLSTATE: 42P01; line 1", NULL),
+        "[TABLE_OR_VIEW_NOT_FOUND] The table or view `a`.`b` cannot be found.")
+
+  width <- NULL
+  setClass("DatabricksConnection", contains = getClass("DBIConnection", where = asNamespace("DBI")),
+           where = environment())
+  setMethod(getGeneric("dbGetQuery", package = "DBI"), signature("DatabricksConnection", "character"),
+            function(conn, statement, ...) {
+              width <<- c(width, getOption("cli.condition_width"))
+              at <- as.POSIXct("2026-01-03 14:30:15", tz = "Etc/UTC")
+              structure(list(at = at), class = c("tbl_df", "tbl", "data.frame"), row.names = 1L)
+            }, where = environment())
+  on.exit(use_engine(), add = TRUE)
+  con <- new(getClass("DatabricksConnection", where = environment()))
+  check_error("a connection made by `brickster` is known", use_engine(con), "this connection is to Databricks, so say which SQL")
+  use_engine(con, dialect = "spark")
+  before <- getOption("cli.condition_width")
+  answer <- run("shop.orders then take 1")
+  check("an answer is a plain data frame, whatever the connection makes", class(answer), "data.frame")
+  check("and its times are in UTC by that name", attr(answer$at, "tzone"), "UTC")
+  check("an error is asked for unwrapped, for the table and for the query", width, c(Inf, Inf))
+  check("and the reader's own width is put back", getOption("cli.condition_width"), before)
+})
+
+# The check against a warehouse, started without one to ask, so that it cannot
+# stop working unseen. `parity/warehouse.py` did for twelve weeks.
+if (file.exists("parity/warehouse.R")) {
+  told <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), "parity/warehouse.R",
+                                   stdout = TRUE, stderr = TRUE, env = "DATABRICKS_TOKEN="))
+  check("the check against a warehouse starts", is.null(attr(told, "status")), TRUE)
+}
+
 # **A table in the connection starts a sentence as a data frame does**
 # (2026-12-23). The Python suite asks the same of it.
 local({

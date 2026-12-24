@@ -13,8 +13,8 @@
 #'
 #' god runs on two kinds of connection: one to DuckDB, and one to Spark or
 #' Databricks, which needs `dialect = "spark"`. A Databricks connection comes from
-#' `odbc` or `sparklyr`. Any other database is refused here, because god does not
-#' write its SQL. DuckDB can attach a PostgreSQL, MySQL or SQL Server database,
+#' the package `brickster`, or from `odbc`. Any other database is refused here,
+#' because god does not write its SQL. DuckDB can attach a PostgreSQL, MySQL or SQL Server database,
 #' and god runs on the DuckDB connection.
 #'
 #' Open a table there with [god_table()], by its name in parts:
@@ -110,7 +110,7 @@ god_database <- function(connection) {
   }
   named <- c(PqConnection = "PostgreSQL", RedshiftConnection = "Redshift", PostgreSQLConnection = "PostgreSQL",
              MariaDBConnection = "MySQL", MySQLConnection = "MySQL", SQLiteConnection = "SQLite",
-             OraConnection = "Oracle", BigQueryConnection = "BigQuery")
+             OraConnection = "Oracle", BigQueryConnection = "BigQuery", DatabricksConnection = "Databricks")
   its <- named[vapply(names(named), function(class) inherits(connection, class), logical(1))]
   if (length(its)) its[[1L]] else ""
 }
@@ -145,6 +145,8 @@ god_in_engine <- function(source) {
   mark <- if (identical(.god$dialect, "spark")) "`" else "\""
   parts <- strsplit(source, ".", fixed = TRUE)[[1]]
   quoted <- paste0(mark, gsub(mark, paste0(mark, mark), parts, fixed = TRUE), mark, collapse = ".")
+  unwrapped <- options(cli.condition_width = Inf)
+  on.exit(options(unwrapped), add = TRUE)
   tryCatch(
     structure(
       list(name = source,
@@ -160,12 +162,23 @@ god_in_engine <- function(source) {
 #
 # DuckDB's first line names the fault, and so does Spark's, which begins with the
 # fault's name in brackets. The lines under it show the query the reader never
-# wrote, or advice for whoever wrote it. An `odbc` driver's first line names only
-# the driver, with the fault under it, so another connection's first two are kept.
+# wrote, or advice for whoever wrote it. Databricks' `odbc` driver puts Java's
+# names for the fault in front of it, on a line of their own under the driver's
+# (2026-12-23), so the fault is what follows the last of them. Another
+# connection's first two lines are kept, because the first can name only a driver.
+#
+# **The lines are the sender's only while nobody wraps them.** R's packages wrap
+# an error to the console's width, and its first line then ended in the middle of
+# the sentence. Whoever asks a connection sets `cli.condition_width` first.
 god_said <- function(said, connection) {
   first <- god_first_line(said)
-  if (inherits(connection, "duckdb_connection") || startsWith(first, "[")) return(first)
+  if (inherits(connection, "duckdb_connection")) return(first)
   lines <- strsplit(trimws(said), "\n", fixed = TRUE)[[1L]]
+  named <- grep("Exception: ", lines, fixed = TRUE)
+  if (length(named)) first <- sub("^.*Exception: ", "", lines[[named[[1L]]]])
+  if (length(named) || startsWith(first, "[")) {
+    return(sub("[[:space:]]+(Search path|SQLSTATE): .*$", "", first))
+  }
   line <- gsub("[[:space:]]+", " ", paste(utils::head(lines[nzchar(trimws(lines))], 2L), collapse = " "))
   if (nchar(line) > 400L) paste0(substr(line, 1L, 397L), "...") else line
 }
@@ -263,4 +276,16 @@ god_name_in_parts <- function(name, table) {
     "`%s` is the table `%s` in the connection, and a sentence calls it that. Write `%s` in place of `%s`",
     name, .subset2(table, "source"), .subset2(table, "source"), name
   ), call. = FALSE)
+}
+
+# An answer from a connection, in the kinds a table here has.
+#
+# **Each package has its own idea of a data frame** (2026-12-23). DuckDB's gives
+# a plain one. `brickster` gives a tibble, `odbc` gives counts as bit64's whole
+# numbers, and each writes UTC its own way, so one sentence had a different
+# answer by the way it was reached.
+god_sent <- function(answer) {
+  answer <- god_fitting_doubles(as.data.frame(answer))
+  for (j in which(vapply(answer, inherits, logical(1), "POSIXct"))) attr(answer[[j]], "tzone") <- "UTC"
+  answer
 }

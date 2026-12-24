@@ -280,7 +280,8 @@ orders |> summarize(total = total(revenue), by = region)
 ```
 
 The query runs in the database, and only the answer comes back. The calls are the same
-in Python, where a Spark table needs no connection at all.
+in Python, where a Spark table needs no connection at all. The book's chapter "Tables in
+Databricks" goes through it from the first step.
 
 Text is taken apart with `split_text` and put back together with `join_text`,
 which is the same word read the other way. `join_rows` is the one that reaches

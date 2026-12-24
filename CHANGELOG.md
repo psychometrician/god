@@ -33,6 +33,19 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   went through `use_engine`, on the plain tables and on the ones with holes, and no answer
   differed from DuckDB's. The verbs were compared with SQL written by hand on Databricks'
   own sample tables.
+- **And from R**, with the package `brickster`: the same 225 sentences, on both sets of
+  tables, and no answer differed. `parity/warehouse.R` is the check.
+- **In R, an error from Databricks was cut in the middle of a sentence.** R's packages wrap a
+  long error to the console's width, and god keeps the first line. The whole sentence is kept
+  now, without the names Java gives the fault and without the advice after it.
+- In R, an answer from a connection is a plain data frame, with its counts as ordinary numbers
+  and its times in UTC, as an answer from a table you hold is. `brickster` gave a tibble.
+- **A new chapter, "Tables in Databricks"**, for somebody who has never connected to it: the
+  package, the address of a warehouse, a token, a file that keeps them, and then sentences
+  over Databricks' own sample tables. It says what to do for each message a wrong step gives.
+- The book connects to Databricks from R with `brickster`, which needs no driver. It
+  named `odbc`, which needs Databricks' own, and with which R itself stopped when a query
+  failed.
 - `parity/warehouse.py` runs again. It had stopped at its first import since 2026-10-01, and
   nothing started it without a warehouse to ask. The Python suite starts it every time now.
   It covers both sets of tables, compares the data frame `run` gives as well as the rows, and

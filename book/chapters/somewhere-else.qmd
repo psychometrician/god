@@ -56,8 +56,9 @@ use_engine(warehouse)
 :::
 
 With your own database, you write only two things: the call that connects, and
-`use_engine`. The tables are there already. The section [Which
-database](#which-database) shows both for Databricks and for SQL Server.
+`use_engine`. The tables are there already. The next chapter, [Tables in
+Databricks](tables-in-databricks.qmd), shows both for Databricks. The section [Which
+database](#which-database) shows both for SQL Server.
 
 ## Open a table in the database
 
@@ -295,53 +296,14 @@ those are the connections `use_engine` takes. A connection to Databricks also ne
 
 ### Databricks
 
-A SQL warehouse has a page called "Connection details" in Databricks, with the host and
-the path to write here. R uses the packages `DBI` and `odbc`, and Databricks' ODBC driver.
-Python uses the package `databricks-sql-connector`. This page cannot run the code, because
-it needs a warehouse of your own:
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| eval: false
-# The host is read from the environment variable DATABRICKS_HOST.
-warehouse <- DBI::dbConnect(odbc::databricks(),
-                            httpPath = "/sql/1.0/warehouses/...")
-use_engine(warehouse, dialect = "spark")
-orders <- god_table("catalog.schema.orders")
-```
-
-### Python
-
-```{python}
-#| eval: false
-import os
-from databricks import sql
-
-warehouse = sql.connect(server_hostname = os.environ["DATABRICKS_HOST"],
-                        http_path = "/sql/1.0/warehouses/...",
-                        access_token = os.environ["DATABRICKS_TOKEN"])
-use_engine(warehouse, dialect = "spark")
-orders = god_table("catalog.schema.orders")
-```
-
-:::
-
-An answer shows its times in UTC. Databricks uses UTC too, unless your workspace has
-chosen another time zone. There, `hour` reads the workspace's clock, so it can differ
-from the hour that the answer shows.
-
-In a Python notebook, a Spark table is already connected to Spark, so god needs no
-connection for one. Start the sentence from the Spark table, and it runs on Spark. The
-answer is a Spark table too, still on the cluster, because a Spark table can hold more
-rows than one computer does. Call `.toPandas()` on the answer to bring it to pandas.
+The [Tables in Databricks](tables-in-databricks.qmd) chapter goes through it step by step:
+the package, the address of a warehouse, a token, and the lines that connect.
 
 ### Another SQL database
 
-god does not write the SQL of SQL Server, PostgreSQL or MySQL. DuckDB can **attach** such a database, which
-means that DuckDB queries its tables as if they were its own. god then writes for DuckDB.
+god does not write the SQL of SQL Server, PostgreSQL or MySQL. DuckDB can **attach** such a
+database, which means that DuckDB queries its tables as if they were its own. god then
+writes for DuckDB.
 These are the lines for SQL Server, with the words in capitals for you to fill in:
 
 ::: {.panel-tabset}
@@ -391,14 +353,9 @@ to it before the answer is ready.
 
 ### What has been tested
 
-god's tests run on DuckDB and on Spark. In December 2026 the same sentences ran on a
-Databricks SQL warehouse, from Python, with the connection shown above. Every answer agreed
-with DuckDB's. A few sentences were refused there, as they are on Spark: a `widen` has to
-name its new columns with `giving`.
-
-The connection to Databricks from R has not been tested yet. Neither has a Databricks
-notebook, or an attached SQL Server, PostgreSQL or MySQL database. Compare an answer or two
-with one you know before you rely on them.
+god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse,
+and the answers agreed. A Databricks notebook has not been tested yet. An attached SQL Server, PostgreSQL or MySQL database has not been tested yet either. Compare
+an answer or two with one you know before you rely on it.
 
 ### A connection that does not fit
 

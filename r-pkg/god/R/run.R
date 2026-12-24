@@ -329,9 +329,9 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   there <- god_place(tables[intersect(names(tables), reads)], language)
   if (!is.null(there)) {
     sql <- god_call(c(columns_args(tables, source), spoken, "--as", there$dialect), text)
-    return(god_fetch(there$connection, sql, function(said) {
+    return(god_sent(god_fetch(there$connection, sql, function(said) {
       god_refusal_inside(said, "The connection", god_said(said, there$connection))
-    }))
+    })))
   }
 
   sql <- god_call(c(columns_args(tables, source), spoken), text)
@@ -379,6 +379,9 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
 # The rows a query answers with. `told` writes the refusal, from what the driver
 # said.
 god_fetch <- function(con, sql, told) {
+  # See `god_said`: an error's first line is its own only while it is not wrapped.
+  unwrapped <- options(cli.condition_width = Inf)
+  on.exit(options(unwrapped), add = TRUE)
   tryCatch(
     withCallingHandlers(
       DBI::dbGetQuery(con, sql),

@@ -24,8 +24,8 @@ sentence over the tables there runs there, with nothing copied over.
 \details{
 god runs on two kinds of connection: one to DuckDB, and one to Spark or
 Databricks, which needs `dialect = "spark"`. A Databricks connection comes from
-`odbc` or `sparklyr`. Any other database is refused here, because god does not
-write its SQL. DuckDB can attach a PostgreSQL, MySQL or SQL Server database,
+the package `brickster`, or from `odbc`. Any other database is refused here,
+because god does not write its SQL. DuckDB can attach a PostgreSQL, MySQL or SQL Server database,
 and god runs on the DuckDB connection.
 
 Open a table there with [god_table()], by its name in parts:

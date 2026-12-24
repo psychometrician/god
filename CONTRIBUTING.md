@@ -235,6 +235,7 @@ python3 parity/same.py                    # every word in every place, spelled i
                                           # language forces. Two seconds
 python3 parity/spark.py                   # the corpus on DuckDB and Spark, tables compared
 python3 parity/warehouse.py               # the corpus on DuckDB and a SQL warehouse, tables compared
+Rscript parity/warehouse.R                # the same from R, through `brickster`
 python3 parity/printed.py                 # the printed code executed, tables compared,
                                           # in order wherever the query settles it
 python3 parity/spelled.py                 # every sentence spelled in R and in Python, run

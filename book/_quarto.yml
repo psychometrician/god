@@ -241,6 +241,7 @@ book:
         - chapters/nothing-runs-yet.qmd
         - chapters/what-it-wrote.qmd
         - chapters/somewhere-else.qmd
+        - chapters/tables-in-databricks.qmd
         # Third of the three ways to look at a pipeline that has not run, and
         # last because its refusal picture hands straight to the chapter after
         # it. The two before it show the sentence and the query; this one shows
