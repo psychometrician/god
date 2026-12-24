@@ -27,6 +27,17 @@ already running here. It skips where PostgreSQL is not installed.
     python3 parity/attached.py --grid        # the sentences `grid.py` builds, every
                                              # function in every place it can stand.
                                              # Two minutes on eight cores
+    python3 parity/attached.py --sql-server  # the same corpus on a SQL Server or an
+                                             # Azure SQL database, two minutes
+
+**A SQL Server cannot be started here, so one is given.** `GOD_SQL_SERVER` holds
+what reaches it, the way the book writes it, and it is read from there so that no
+password is in a command:
+
+    Server=...,1433;Database=...;User Id=...;Password=...;Encrypt=yes
+
+The tables are made in schemas called `god_...` and taken away after. SQL Server
+calls `West` and `west` one value, so it is asked more about text than PostgreSQL.
 """
 
 import os
@@ -38,6 +49,7 @@ import tempfile
 import warnings
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
@@ -75,11 +87,85 @@ OWN_SENTENCES = [
     "own then pick [id, tags]",
 ]
 
+# The same for SQL Server, in its own kinds: a `money`, a `char` that is filled with
+# spaces, a `uniqueidentifier`, and one word in every capital it could have.
+OWN_THERE = """
+CREATE TABLE {schema}.own (id int, big bigint, price decimal(10,2), cash money, word nvarchar(20),
+                           short varchar(9), fixed char(6), day date, at datetime2, old datetime,
+                           zoned datetimeoffset, ok bit, code uniqueidentifier);
+INSERT INTO {schema}.own VALUES
+  (1, 9007199254740991, 12.50, 3.10, N'West', 'x', 'ab', '2026-01-03', '2026-01-03 14:30:15', '2026-01-03 14:30:15',
+   '2026-01-03 23:30:15 -06:00', 1, '6F9619FF-8B86-D011-B42D-00C04FC964FF'),
+  (2, 3, 7, -1, N'west', '', 'AB', '2026-02-28', '1999-12-31', '1999-12-31', '2026-07-01 00:00:00 +00:00', 0, NULL),
+  (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+  (4, -1, 0.10, 0, N'\u00c9clair', 'cafe', 'a', '2024-02-29', '2024-02-29 23:59:59', '2024-02-29 23:59:59',
+   '2024-02-29 00:00:00 +09:00', 1, NULL),
+  (5, 0, 99999999.99, 1, N'_x', '10', 'b', '1999-01-01', '2026-01-03', '2026-01-03', '2025-12-31 18:00:00 -06:00', NULL, NULL),
+  (6, 5, 1, 1, N'WEST', 'X', 'c', '2026-01-05', '2026-01-05', '2026-01-05', '2026-01-05 00:00:00 +00:00', 1, NULL),
+  (7, 6, 1, 1, N'west ', 'a b', 'd', '2026-01-05', '2026-01-05', '2026-01-05', '2026-01-05 00:00:00 +00:00', 0, NULL),
+  (8, 7, 1, 1, N'eclair', 'A', 'e', '2026-01-05', '2026-01-05', '2026-01-05', '2026-01-05 00:00:00 +00:00', 0, NULL),
+  (9, 8, 1, 1, N'', 'b', 'f', '2026-01-05', '2026-01-05', '2026-01-05', '2026-01-05 00:00:00 +00:00', 0, NULL);
+"""
+# Each is asked for its rows and then for a number, because a number is what the
+# server is handed whole to work out. The first six are the ones it answered wrong.
+ABOUT_TEXT = [
+    'own then keep where [word] is "west"',
+    'own then keep where [word] is not "west"',
+    'own then keep where [word] in {"WEST", "eclair"}',
+    'own then keep where [word] < "a"',
+    'own then keep where [word] >= "a"',
+    'own then add [word] as when([id] > 3, "West", otherwise "west") then keep where [word] is "west"',
+    'own then add [word] as look_up([id], 1, "West", otherwise "west") then keep where [word] is "West"',
+    'own then keep where [word] is "west" or [word] is "West"',
+    'own then keep where [word] is "west" and [id] < 5',
+    'own then keep where [word] is "west" or [id] > 6',
+    'own then sort [id] then keep where [word] is "west" then pick [id, word] then join own by [id], [word]',
+    'own then keep where [fixed] is "ab" or [short] is "x"',
+    *(f'own then keep where [word] {op} "{word}"' for op in ("starts", "ends", "contains") for word in ("W", "ES", "t")),
+    "own then keep where matching(own, by [word] is [short])",
+    "own then pick [word] then join own by [word]",
+    "own then drop_missing [word]",
+    "own then sort [id] then take 1 by [word]",
+    "own then drop_duplicates",
+]
+THERE_SENTENCES = [
+    "own",
+    *(each + then for each in ABOUT_TEXT for then in ("", " then summarize [n] as row_count()")),
+    "own then summarize [n] as unique_count([word]), [a] as smallest([word]), [b] as largest([word])",
+    "own then summarize [n] as row_count() by [word]",
+    "own then sort [word] then take 3",
+    "own then sort [word] descending then take 3",
+    'own then pick where kind is "text"',
+    *(s for s in OWN_SENTENCES if "tags" not in s),
+]
+
 # R takes longer to ask, so it is shared out. Each has a database of its own.
 R_AT_ONCE = 3
 
 
+class Place(NamedTuple):
+    """An attached database: what DuckDB says to attach it, and where its tables go."""
+
+    attach: tuple[str, ...]
+    schema: str
+    sentences: list[str]
+
+
+def postgres(reached: str) -> Place:
+    return Place(("INSTALL postgres", "LOAD postgres", f"ATTACH '{reached}' AS store (TYPE postgres)"),
+                 "public", OWN_SENTENCES)
+
+
+def sql_server(name: str) -> Place:
+    """A schema of its own on the server `GOD_SQL_SERVER` reaches."""
+    reached = os.environ["GOD_SQL_SERVER"].replace("'", "''")
+    return Place(("INSTALL mssql FROM community", "LOAD mssql", f"ATTACH '{reached}' AS store (TYPE mssql)"),
+                 f"god_{name}", THERE_SENTENCES)
+
+
 def main() -> int:
+    if "--sql-server" in sys.argv:
+        return on_sql_server()
     if not (tool("initdb") and tool("pg_ctl")):
         print("PostgreSQL is not installed, so an attached database is unchecked here.")
         return 0
@@ -95,19 +181,8 @@ def main() -> int:
             return ask_grid(place, reached)
         if shutil.which("Rscript"):
             from_r = [in_r(place, reached, part + of * n, of * R_AT_ONCE) for n in range(R_AT_ONCE)]
-        stopped = ask(database(place, reached, "python"), part, of)
-        agreed = alike = disagreed = 0
-        for r in from_r:
-            said, wrong = r.communicate()
-            *lines, last = said.rstrip().splitlines() or [""]
-            print("".join(line + "\n" for line in lines), end="")
-            if not last.startswith("counts "):
-                print("R stopped before the end:", last, wrong[-1500:], sep="\n")
-                return 1
-            one = [int(n) for n in last.split()[1:]]
-            agreed, alike, disagreed = agreed + one[0], alike + one[2], disagreed + one[1] + one[3]
-        if from_r:
-            print(f"from R     : {agreed} agreed, {alike} refused alike, {disagreed} disagreed")
+        stopped = ask(postgres(database(place, reached, "python")), part, of)
+        disagreed = heard(from_r)
         # A sentence's first step is `step0` in the SQL god writes, so a query that
         # holds one is god's own, and PostgreSQL did all of its work.
         whole = (place / "log").read_text(encoding="utf-8", errors="replace").count('COPY (WITH "step0"')
@@ -119,6 +194,72 @@ def main() -> int:
             r.kill()
         subprocess.run([tool("pg_ctl"), "-D", str(place / "data"), "-m", "immediate", "stop"], capture_output=True)
         shutil.rmtree(place, ignore_errors=True)
+
+
+def heard(from_r: list[subprocess.Popen]) -> int:
+    """What R's shares counted, said as one line. How many disagreed, or stopped."""
+    agreed = alike = disagreed = 0
+    for r in from_r:
+        said, wrong = r.communicate()
+        *lines, last = said.rstrip().splitlines() or [""]
+        print("".join(line + "\n" for line in lines), end="")
+        if not last.startswith("counts "):
+            print("R stopped before the end:", last, wrong[-1500:], sep="\n")
+            return 1
+        one = [int(n) for n in last.split()[1:]]
+        agreed, alike, disagreed = agreed + one[0], alike + one[2], disagreed + one[1] + one[3]
+    if from_r:
+        print(f"from R     : {agreed} agreed, {alike} refused alike, {disagreed} disagreed")
+    return disagreed
+
+
+def on_sql_server() -> int:
+    """The corpus and more about text, in three shares from each language."""
+    import duckdb
+
+    if not os.environ.get("GOD_SQL_SERVER"):
+        print("GOD_SQL_SERVER is not set, so SQL Server is unchecked here. A skip is not a pass.")
+        return 0
+    shares = [f"{n + 1}/{R_AT_ONCE}" for n in range(R_AT_ONCE)]
+    names = [f"{who}{n + 1}" for who in ("python", "r") for n in range(R_AT_ONCE)]
+    folder = Path(tempfile.mkdtemp(prefix="god-there-"))
+    from_r: list[subprocess.Popen] = []
+    keeper = duckdb.connect()
+    for line in sql_server("").attach:
+        keeper.execute(line)
+
+    def tell(words: str) -> None:
+        keeper.execute("SELECT mssql_exec('store', ?)", [words]).fetchall()
+
+    def clear() -> None:
+        for name in names:
+            for table in [*TABLES, "own"]:
+                tell(f"DROP TABLE IF EXISTS god_{name}.{table}")
+            tell(f"DROP SCHEMA IF EXISTS god_{name}")
+
+    try:
+        clear()
+        for name in names:
+            tell(f"CREATE SCHEMA god_{name}")
+            tell(OWN_THERE.format(schema=f"god_{name}"))
+        if shutil.which("Rscript"):
+            for n, share in enumerate(shares):
+                asked = folder / f"own{n}.god"
+                asked.write_text("\n---\n".join(THERE_SENTENCES[n::R_AT_ONCE]), encoding="utf-8")
+                from_r.append(r_asks("GOD_SQL_SERVER", asked, share, f"god_r{n + 1}"))
+        with ProcessPoolExecutor(R_AT_ONCE) as pool:
+            stopped = sum(pool.map(ask_there, range(1, R_AT_ONCE + 1)))
+        return 1 if heard(from_r) or stopped else 0
+    finally:
+        for r in from_r:
+            r.kill()
+        clear()
+        keeper.close()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def ask_there(part: int) -> int:
+    return ask(sql_server(f"python{part}"), part, R_AT_ONCE)
 
 
 def tool(name: str) -> str | None:
@@ -158,20 +299,24 @@ def in_r(place: Path, reached: str, part: int, of: int) -> subprocess.Popen:
     """A share of the same from R, begun and left to run."""
     asked = place / f"own{part}.god"
     asked.write_text("\n---\n".join(OWN_SENTENCES[part % of::of]), encoding="utf-8")
+    return r_asks(database(place, reached, f"r{part}"), asked, f"{part}/{of}", "public")
+
+
+def r_asks(reached: str, asked: Path, share: str, schema: str) -> subprocess.Popen:
     return subprocess.Popen(
-        ["Rscript", str(ROOT / "parity" / "attached.R"), database(place, reached, f"r{part}"), str(asked), f"{part}/{of}"],
+        ["Rscript", str(ROOT / "parity" / "attached.R"), reached, str(asked), share, schema],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT,
     )
 
 
-def in_full(sentence: str) -> str:
+def in_full(sentence: str, schema: str) -> str:
     """The sentence with each table called by its whole name in the attached
     database. `attached.R` writes the same four places."""
     tables = "|".join([*TABLES, "own"])
-    return re.sub(rf"(^\s*|\bjoin\s+|\badd_rows\s+|\bmatching\()({tables})\b", r"\1store.public.\2", sentence)
+    return re.sub(rf"(^\s*|\bjoin\s+|\badd_rows\s+|\bmatching\()({tables})\b", rf"\1store.{schema}.\2", sentence)
 
 
-def ask(reached: str, part: int, of: int) -> int:
+def ask(there: Place, part: int, of: int) -> int:
     import duckdb
     import pandas as pd
 
@@ -181,9 +326,8 @@ def ask(reached: str, part: int, of: int) -> int:
     # a sentence assumed, are not the subject here.
     warnings.simplefilter("ignore")
     connection = duckdb.connect()
-    connection.execute("INSTALL postgres")
-    connection.execute("LOAD postgres")
-    connection.execute(f"ATTACH '{reached}' AS store (TYPE postgres)")
+    for line in there.attach:
+        connection.execute(line)
     # The clock of a reader far from UTC, which is where an hour goes wrong.
     connection.execute("SET TimeZone = 'America/Chicago'")
     use_engine(connection)
@@ -200,18 +344,18 @@ def ask(reached: str, part: int, of: int) -> int:
     counts = {"agreed": 0, "refused alike": 0, "disagreed": 0}
 
     def compare(sentence: str, tables: dict, holed: bool) -> None:
-        there, here = asked(in_full(sentence)), asked(sentence, **tables)
-        if isinstance(there, str) and isinstance(here, str) and holed:
+        got, here = asked(in_full(sentence, there.schema)), asked(sentence, **tables)
+        if isinstance(got, str) and isinstance(here, str) and holed:
             counts["refused alike"] += 1
-        elif not isinstance(there, str) and not isinstance(here, str) and (
-            list(there.columns) == list(here.columns) and rows(there) == rows(here)
+        elif not isinstance(got, str) and not isinstance(here, str) and (
+            list(got.columns) == list(here.columns) and rows(got) == rows(here)
         ):
             counts["agreed"] += 1
         else:
             counts["disagreed"] += 1
             print(f"  DIFFER {' '.join(sentence.split())[:90]}")
-            for where, got in (("here ", here), ("there", there)):
-                print(f"        {where}: {got[:200] if isinstance(got, str) else rows(got)[:3]}")
+            for where, said in (("here ", here), ("there", got)):
+                print(f"        {where}: {said[:200] if isinstance(said, str) else rows(said)[:3]}")
 
     # Counted from one, as R counts them, so the two halves of a part are one part.
     share = [s for n, s in enumerate(sentences(CORPUS), 1) if n % of == part % of]
@@ -219,14 +363,14 @@ def ask(reached: str, part: int, of: int) -> int:
         tables = {name: pd.read_csv(fixture / f"{name}.csv") for name in TABLES}
         for name, frame in tables.items():
             connection.register("incoming", frame)
-            connection.execute(f"DROP TABLE IF EXISTS store.public.{name}")
-            connection.execute(f"CREATE TABLE store.public.{name} AS FROM incoming")
+            connection.execute(f"DROP TABLE IF EXISTS store.{there.schema}.{name}")
+            connection.execute(f"CREATE TABLE store.{there.schema}.{name} AS FROM incoming")
             connection.unregister("incoming")
         for sentence in share:
             compare(sentence, tables, fixture != FIXTURES[0])
 
-    whole = {"own": run("store.public.own")}
-    for sentence in OWN_SENTENCES[part % of::of]:
+    whole = {"own": run(f"store.{there.schema}.own")}
+    for sentence in there.sentences[part % of::of]:
         compare(sentence, whole, False)
 
     use_engine()

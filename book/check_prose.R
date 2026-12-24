@@ -124,6 +124,8 @@ check_prose <- function(dirs = "book") {
               "R", "Python", "Rust", "SQL", "CSV", "JSON", "Parquet", "Arrow",
               "Quarto", "Quarto's", "Posit", "CRAN", "PyPI", "ISO", "UTF",
               "Jupyter", "RStudio", "Windows", "macOS", "Linux", "Databricks", "UTC",
+              # Half of a name: SQL Server is the product.
+              "Server",
               "Anthropic", "Wilkinson", "Codd", "Wickham",
               "Korean", "English", "American", "Law", "Part", "Nine", "Laws",
               "R's", "Python's", "god's",

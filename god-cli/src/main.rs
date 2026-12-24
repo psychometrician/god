@@ -63,6 +63,10 @@ Options
                        the same descriptions, read from a file, one per line.
                        A table wide enough to pass the command line's limit
                        arrives this way.
+    --exact-text       the tables are in a database that may call `West` and
+                       `west` one value, as SQL Server does. The query is
+                       written so that DuckDB compares the text, exactly. It
+                       changes `--as sql` alone.
     --as <backend>     what to write out. Default: sql
     --language <lang>  the language the pipeline was written in, `r` or
                        `python`, so a refusal's examples are written in it
@@ -222,6 +226,7 @@ fn run() -> Result<String, Failure> {
     let mut pipeline: Option<String> = None;
     let mut needs_only = false;
     let mut names_only = false;
+    let mut exactly = false;
     let mut drawing: Option<String> = None;
     let mut reading: Option<String> = None;
     let mut text: Vec<String> = Vec::new();
@@ -247,6 +252,7 @@ fn run() -> Result<String, Failure> {
             })?),
             "--needs" => needs_only = true,
             "--names" => names_only = true,
+            "--exact-text" => exactly = true,
             "--draw" => {
                 if drawing.is_some() {
                     return Err(Failure::Usage(
@@ -474,7 +480,8 @@ fn run() -> Result<String, Failure> {
     // A refusal the query raises while it runs is written into the query,
     // so it is respelled as the query is written.
     let compiled = god_core::respell::speaking(language, || {
-        god_core::compile_tables(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"))
+        let write = || god_core::compile_tables(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"));
+        if exactly { backend::exact::comparing_exactly(&schema, &others, write) } else { write() }
     })
     .map_err(|d| Failure::Refused(said(d)))?;
 

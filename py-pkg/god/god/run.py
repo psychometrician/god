@@ -836,6 +836,8 @@ def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
         if name != source and not said:
             args += ["--columns", f"{name}={_columns_of(frame)}"]
     args[1] = _columns_of(tables[source])
+    if any(getattr(table, "loose", False) is True for table in tables.values()):
+        args.append("--exact-text")
     return args
 
 
@@ -1586,7 +1588,9 @@ def _god_type_named(kind: str) -> str:
                                         "tinyint", "real", "numeric", "hugeint", "uint",
                                         "uhugeint", "ubigint", "usmallint", "utinyint")):
         return "number"
-    if kind.startswith(("string", "varchar", "char", "text", "enum", "uuid")):
+    # A table in SQL Server has its own names for text: `MSSQL_NVARCHAR(20)`.
+    kind = kind.removeprefix("mssql_")
+    if kind.startswith(("string", "varchar", "char", "text", "enum", "uuid", "nvarchar", "nchar")):
         return "text"
     return "unknown"
 

@@ -152,7 +152,7 @@ god_in_engine <- function(source) {
     columns <- DBI::dbGetQuery(.god$given, paste0("SELECT * FROM ", quoted, " WHERE 1 = 0"))
     structure(
       list(name = source, columns = columns, connection = .god$given, dialect = .god$dialect,
-           zoned = god_is_zoned(.god$given, columns, quoted)),
+           zoned = god_is_zoned(.god$given, columns, quoted), loose = god_compares_loosely(.god$given)),
       class = "god_there"
     )},
     error = function(e) structure(god_said(conditionMessage(e), .god$given), class = "god_not_there")
@@ -316,6 +316,17 @@ god_in_utc <- function(connection, zoned, answer) {
   )
   # Asked for here and not before: R works an argument out when it is first read.
   answer
+}
+
+# Whether a database DuckDB has attached may call `West` and `west` one value. SQL
+# Server does, and DuckDB lets it, so the engine is told and writes a query that
+# compares text exactly (2026-12-24).
+#
+# It is asked of the connection and not of the table, because a view held in
+# DuckDB can read a table that is there.
+god_compares_loosely <- function(connection) {
+  inherits(connection, "duckdb_connection") &&
+    nrow(DBI::dbGetQuery(connection, "SELECT 1 FROM duckdb_databases() WHERE type = 'mssql' LIMIT 1")) > 0L
 }
 
 # Whether a table in DuckDB has a time with a zone. R holds one with a zone and one

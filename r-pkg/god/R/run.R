@@ -804,7 +804,8 @@ columns_args <- function(tables, source) {
       args <- c(args, "--columns", sprintf("%s=%s", name, columns_of(tables[[name]])))
     }
   }
-  args
+  loose <- vapply(tables, function(table) god_is_there(table) && isTRUE(table$loose), logical(1))
+  if (any(loose)) c(args, "--exact-text") else args
 }
 
 # The one place a process is started.

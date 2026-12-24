@@ -306,3 +306,59 @@ fn the_command_line_assertions_can_fail() {
     let o = god(&["--columns", COLUMNS, "sales then take 1"]);
     assert_eq!(out(&o), "this is not what the binary prints");
 }
+
+/// Over a database that calls `West` and `west` one value, DuckDB compares the
+/// text and the database only narrows.
+#[test]
+fn text_is_compared_exactly_where_the_database_would_not() {
+    let sql = |pipeline: &str, extra: &[&str]| {
+        let mut args = vec!["--columns", "id:number,region:text", "--columns", "far.codes=region:text,boss:text"];
+        args.extend_from_slice(extra);
+        args.push(pipeline);
+        let o = god(&args);
+        assert_eq!(o.status.code(), Some(0), "{pipeline}: {}", err(&o));
+        out(&o)
+    };
+    let exact = |pipeline: &str| sql(pipeline, &["--exact-text"]);
+
+    // The server is asked first, and only for what holds every exact answer.
+    let first = |pipeline: &str| exact(pipeline).lines().next().unwrap_or_default().to_string();
+    let read = "WITH step0 AS (SELECT * REPLACE ([\"region\"][1] AS \"region\") FROM \"far\".\"big\"";
+    for (asked, narrowed) in [
+        ("[region] is \"west\"", " WHERE (\"region\" = 'west')"),
+        ("[region] in {\"west\", \"East\"}", " WHERE (\"region\" IN ('west', 'East'))"),
+        ("[region] is \"west\" and [id] > 3", " WHERE (\"region\" = 'west')"),
+        ("[region] is \"a\" or [region] is \"b\"", " WHERE ((\"region\" = 'a') OR (\"region\" = 'b'))"),
+        ("[region] is \"a\" or [id] > 3", ""),
+        ("[region] is not \"west\"", ""),
+        ("not ([region] is \"west\")", ""),
+        ("[region] not in {\"west\"}", ""),
+        ("[region] < \"west\"", ""),
+        ("[region] starts \"w\"", ""),
+    ] {
+        assert_eq!(first(&format!("far.big then keep where {asked}")), format!("{read}{narrowed}),"), "{asked}");
+    }
+    // A step that changes the column ends the narrowing.
+    let remade = "far.big then add [region] as upper([region]) then keep where [region] is \"WEST\"";
+    assert_eq!(first(remade), format!("{read}),"));
+
+    // Every table is read so, the head again where a step reads it whole.
+    let joined = exact("far.big then keep where [region] is \"west\" then pick [region] then join far.big by [region] then join far.codes by [region]");
+    assert!(joined.contains("step01 AS (SELECT * REPLACE ([\"region\"][1] AS \"region\") FROM \"far\".\"big\")"), "{joined}");
+    assert!(joined.contains("JOIN step01 AS partner") && joined.contains("JOIN step02 AS partner"), "{joined}");
+    assert!(joined.contains("[\"boss\"][1] AS \"boss\") FROM \"far\".\"codes\")"), "{joined}");
+
+    // Text the sentence makes is text too, with no column of it in sight.
+    let made = exact("far.big then add [size] as when([id] > 3, \"Big\", otherwise \"big\") then keep where [size] is \"big\"");
+    assert!(made.contains("[CASE WHEN (\"id\" > 3) THEN 'Big' ELSE 'big' END][1] AS \"size\""), "{made}");
+
+    // A sentence that compares no text is the server's to work out whole.
+    for plain in ["far.big then keep where [id] > 3 then summarize [n] as total([id])", "far.big then pick [region] then take 3"] {
+        assert_eq!(exact(plain), sql(plain, &[]));
+    }
+    // And the other languages are written as they were.
+    let kept = "far.big then keep where [region] is \"west\"";
+    for backend in ["spark", "dplyr", "pandas", "polars", "pyspark", "god"] {
+        assert_eq!(sql(kept, &["--exact-text", "--as", backend]), sql(kept, &["--as", backend]), "{backend}");
+    }
+}

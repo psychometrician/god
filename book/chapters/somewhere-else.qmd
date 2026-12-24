@@ -376,10 +376,21 @@ before you join a large table.
 
 A time with a time zone is read and shown in UTC, whichever zone your computer is in.
 
-### Another SQL database
+### SQL Server
 
-DuckDB can attach SQL Server and MySQL too. These are the lines for SQL Server, with the
-words in capitals for you to fill in:
+DuckDB can attach a SQL Server database too, and a database in Azure SQL is one. The part of
+DuckDB that does this is an extension called `mssql`. It is written by other developers, and
+not by DuckDB's own.
+
+The address, the names and the password go in one line this time. Keep the line in a text
+file called `sql-server.env` in your home folder, with your own words in the four places:
+
+```bash
+SQL_SERVER="Server=db.example.com,1433;Database=shop;User Id=ada;Password=your-password"
+```
+
+The line cannot hold a password that has `;`, `'`, `"` or `${` in it. These lines start a
+session:
 
 ::: {.panel-tabset}
 
@@ -387,51 +398,93 @@ words in capitals for you to fill in:
 
 ```{r}
 #| eval: false
-warehouse <- DBI::dbConnect(duckdb::duckdb())
-DBI::dbExecute(warehouse, "INSTALL mssql FROM community")
-DBI::dbExecute(warehouse, "LOAD mssql")
-DBI::dbExecute(warehouse, "
-  ATTACH 'Server=HOST,1433;Database=NAME;User Id=USER;Password=PASSWORD'
-  AS sales_db (TYPE mssql)")
-use_engine(warehouse)
-orders <- god_table("sales_db.dbo.orders")
+library(god)
+readRenviron("~/sql-server.env")
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL mssql FROM community")
+DBI::dbExecute(database, "LOAD mssql")
+DBI::dbExecute(database, paste0(
+  "ATTACH '", Sys.getenv("SQL_SERVER"), "' AS store (TYPE mssql, READ_ONLY)"))
+use_engine(database)
+
+orders <- god_table("store.dbo.orders")
 ```
 
 ### Python
 
 ```{python}
 #| eval: false
+import os
 import duckdb
+from dotenv import load_dotenv
+from god import *
 
-warehouse = duckdb.connect()
-warehouse.execute("INSTALL mssql FROM community")
-warehouse.execute("LOAD mssql")
-warehouse.execute("""
-  ATTACH 'Server=HOST,1433;Database=NAME;User Id=USER;Password=PASSWORD'
-  AS sales_db (TYPE mssql)""")
-use_engine(warehouse)
-orders = god_table("sales_db.dbo.orders")
+load_dotenv(os.path.expanduser("~/sql-server.env"), override = True)
+
+database = duckdb.connect()
+database.execute("INSTALL mssql FROM community")
+database.execute("LOAD mssql")
+database.execute(
+    "ATTACH '" + os.environ["SQL_SERVER"] + "' AS store (TYPE mssql, READ_ONLY)")
+use_engine(database)
+
+orders = god_table("store.dbo.orders")
 ```
 
 :::
 
-The name after `AS` is yours to choose, and it is the first part of every table's name.
-DuckDB's manual has the lines for [MySQL](https://duckdb.org/docs/stable/core_extensions/mysql)
-and says more about [PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres).
-The page of the
+SQL Server calls a schema `dbo` when nobody has chosen another.
+
+Azure answers only the computers it has been told about. If the message says that your IP
+address is not allowed, open the database's page in Azure and choose "Set server
+firewall". Add your computer's address there, and save the page.
+
+SQL Server has a rule of its own about capital letters, and god does not follow it. Most SQL
+Server databases call `West` and `west` the same word. In god they are two words, wherever
+the table is, so that a sentence has one answer. When you want both, compare in small
+letters:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+orders |> keep(lower(region) == "west")
+```
+
+### Python
+
+```{python}
+#| eval: false
+orders >> keep(lower(col.region) == "west")
+```
+
+:::
+
+This has a cost on a large table. When you keep the rows that are equal to a word, SQL Server
+finds them first, and few rows travel. Any other question about text brings the column to your
+computer, and DuckDB answers it there. Sorting by a column of text is such a question, and so
+is `unique_count`. The database itself usually answers a sentence that is only about numbers.
+
+### MySQL
+
+DuckDB can attach a MySQL database in the same way. DuckDB's manual has the lines for
+[MySQL](https://duckdb.org/docs/stable/core_extensions/mysql). It also says more about
+[PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres), and the page of the
 [SQL Server extension](https://duckdb.org/community_extensions/extensions/mssql.html) says
-more about its connection. That extension is written by other developers, and not by
-DuckDB's own.
+more about that connection.
 
 DuckDB runs on your computer, so with an attached database some sentences bring many rows
 to it before the answer is ready.
 
 ### What has been tested
 
-god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse and
-on an attached PostgreSQL database, and the answers agreed. Three have not been tested yet: a
-Databricks notebook, SQL Server and MySQL. There, compare an answer or two with one you know
-before you rely on it.
+god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse, on
+an attached PostgreSQL database and on an attached SQL Server database in Azure, and the
+answers agreed. Two have not been tested yet: a Databricks notebook and MySQL. There, compare
+an answer or two with one you know before you rely on it.
 
 ### A connection that does not fit
 

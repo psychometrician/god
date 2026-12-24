@@ -2869,6 +2869,22 @@ local({
         collect(orders |> keep(region == "West") |> summarize(total = total(revenue)))$total, 350)
   check("its name in the sentence is its name there",
         format(orders |> take(1)), "far.shop.orders\n  then take 1")
+
+  # **SQL Server calls `West` and `west` one value** (2026-12-24), so DuckDB is told
+  # to compare a text itself. No server is here, so the table is said to be in one:
+  # the query changes and the answer does not. `parity/attached.py --sql-server` is
+  # the check against a real one.
+  check("no other attached database is called loose", unclass(orders)$tables[[1L]]$loose, FALSE)
+  loose <- unclass(orders)
+  loose$tables[[1L]]$loose <- TRUE
+  class(loose) <- class(orders)
+  exact <- loose |> keep(region == "West") |> summarize(total = total(revenue))
+  check("text in a loose database is read exactly",
+        grepl("[\"region\"][1] AS \"region\") FROM \"far\".\"shop\".\"orders\" WHERE (\"region\" = 'West')",
+              show_as(exact, "sql"), fixed = TRUE), TRUE)
+  check("with the same answer", collect(exact)$total, 350)
+  check("a total there is still asked whole", show_as(loose |> summarize(total = total(revenue)), "sql"),
+        show_as(orders |> summarize(total = total(revenue)), "sql"))
   check("and the sentence runs as the text form",
         run(format(orders |> sort(revenue) |> take(1)))$revenue, 100L)
   check("`join` takes a second table there",

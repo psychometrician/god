@@ -6,6 +6,21 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### SQL Server
+
+- **Run on a real SQL Server, a database in Azure**, from both languages: the 225 sentences of
+  the corpus on both sets of tables, and 1,391 sentences built from every function. Every
+  answer about numbers and dates agreed. `parity/attached.py --sql-server` is the check.
+- **Text there is compared exactly, as it is everywhere else.** SQL Server calls `West` and
+  `west` one value, so `is "west"` kept 71,724 rows of a table where 31,856 hold it, and
+  `unique_count` said 3 beside a list of 5. The server still finds the rows for `is` and `in`
+  first, and then only the exact ones are kept. Any other question about text brings the
+  column here. A sentence that compares no text is asked as it was.
+- The engine has `--exact-text`, which writes such a query. The packages pass it by themselves.
+- In Python, a column of text in SQL Server was of no known kind, so `kind is "text"` passed
+  over it and a total of it was not refused. It is text now, as in R.
+- "Somewhere else" has a section on SQL Server, with the password kept in a file.
+
 ### god needs DuckDB 2.0
 
 - **DuckDB 2.0 or later, in R and in Python.** An older one is refused, with the line that

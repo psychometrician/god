@@ -159,14 +159,15 @@ class _There:
     """A table a connection holds: what it is called there, its columns, and the
     connection itself. This is what a pipeline keeps beside the frames it reads."""
 
-    __slots__ = ("name", "columns", "kinds", "connection", "dialect")
+    __slots__ = ("name", "columns", "kinds", "connection", "dialect", "loose")
 
-    def __init__(self, name, columns, kinds, connection, dialect):
+    def __init__(self, name, columns, kinds, connection, dialect, loose=False):
         self.name = name
         self.columns = columns
         self.kinds = kinds
         self.connection = connection
         self.dialect = dialect
+        self.loose = loose
 
     def is_the_same_as(self, other) -> bool:
         """Two openings of one table are one table."""
@@ -196,9 +197,23 @@ def _in_connection(source: str):
     quoted = ".".join(mark + part.replace(mark, mark * 2) + mark for part in source.split("."))
     try:
         columns, kinds = _described(connection, f"SELECT * FROM {quoted} WHERE 1 = 0")
+        loose = _compares_loosely(connection)
     except Exception as e:
         return _NotThere(_said(str(e), connection))
-    return _There(source, columns, kinds, connection, dialect)
+    return _There(source, columns, kinds, connection, dialect, loose)
+
+
+def _compares_loosely(connection) -> bool:
+    """Whether a database DuckDB has attached may call ``West`` and ``west`` one
+    value. SQL Server does, and DuckDB lets it, so the engine is told and
+    writes a query that compares text exactly (2026-12-24).
+
+    It is asked of the connection and not of the table, because a view held in
+    DuckDB can read a table that is there.
+    """
+    if _database(connection) != "DuckDB":
+        return False
+    return bool(connection.sql("SELECT 1 FROM duckdb_databases() WHERE type = 'mssql' LIMIT 1").fetchall())
 
 
 def _described(connection, query: str) -> tuple[list[str], list[str]]:

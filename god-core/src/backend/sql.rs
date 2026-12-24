@@ -289,6 +289,11 @@ pub struct Dialect {
     /// The date `{days}` whole days after `{date}`. Spark's `date_add` takes
     /// an integer and refuses a double, so the count is floored to one on both.
     days_after: &'static str,
+    /// The same value, read in a way that no attached database can be handed,
+    /// for [`super::exact`]: the first of a list of one. SQL Server has no
+    /// lists, and a list takes a value of any kind, where `decode(encode())`
+    /// refused a `uniqueidentifier`. Nothing is attached to Spark.
+    exactly: Option<&'static str>,
 }
 
 /// DuckDB, which is what `--as sql` has always meant.
@@ -314,6 +319,7 @@ const DUCKDB: Dialect = Dialect {
     distinct_over: "count(DISTINCT {value}){over}",
     days_between: "date_diff('day', {start}, {end})",
     days_after: "({date} + CAST(floor({days}) AS INTEGER))",
+    exactly: Some("[{}][1]"),
 };
 
 /// The query that reads a CSV file into a table, for `god_table` in both
@@ -392,6 +398,7 @@ const SPARK: Dialect = Dialect {
     distinct_over: "size(collect_set({value}){over})",
     days_between: "datediff({end}, {start})",
     days_after: "date_add({date}, CAST(floor({days}) AS INT))",
+    exactly: None,
 };
 
 pub struct Sql;
@@ -451,10 +458,32 @@ impl Dialect {
         let step = steps_named(plan);
         let numbered = super::Numbered::new(plan, entering);
         let mut parts = Vec::new();
-        parts.push(format!(
-            "{step}0 AS (SELECT * FROM {})",
-            self.table(&plan.source)
-        ));
+        // **Over a database that calls `West` and `west` one value**, every
+        // table is read once, exactly, and the steps read that ([`super::exact`]).
+        // The names after `step0` are `step01`, `step02` and on, which are no
+        // step's and, by `steps_named`, no table's.
+        let text = self.exactly.and_then(|_| super::exact::text_columns(plan, entering));
+        match text.as_deref() {
+            Some([(head, columns), others @ ..]) => {
+                let asked = super::exact::narrowed(plan, columns, |e| self.expr(e));
+                let narrowed = if asked.is_empty() { String::new() } else { format!(" WHERE {}", asked.join(" AND ")) };
+                parts.push(format!("{step}0 AS ({}{narrowed})", self.read_exactly(head, columns)));
+                // The head again where a step reads it a second time, because
+                // that read is of the whole table and the first may not be.
+                let again = super::exact::reads_again(plan).then_some((head, columns));
+                let read = again.into_iter().chain(others.iter().map(|(table, columns)| (table, columns)));
+                let named: Vec<(String, String)> = read
+                    .enumerate()
+                    .map(|(k, (table, columns))| {
+                        let name = format!("{step}0{}", k + 1);
+                        parts.push(format!("{name} AS ({})", self.read_exactly(table, columns)));
+                        (table.clone(), name)
+                    })
+                    .collect();
+                super::exact::reading(Some(named));
+            }
+            _ => parts.push(format!("{step}0 AS (SELECT * FROM {})", self.table(&plan.source))),
+        }
 
         for (i, step_) in plan.steps.iter().enumerate() {
             let from = format!("{step}{i}");
@@ -1555,6 +1584,7 @@ impl Dialect {
             parts.push(format!("{step}{} AS ({body})", i + 1));
         }
         super::writing(plan, entering, None);
+        super::exact::reading(None);
 
         format!(
             "WITH {}\nSELECT * FROM {step}{}",
@@ -1683,10 +1713,40 @@ impl Dialect {
     /// is a name exactly as written, so a column really can be called `a.b`, and
     /// splitting one would break it.
     fn table(&self, text: &str) -> String {
+        if let Some(name) = super::exact::read_as(text) {
+            return name;
+        }
         text.split('.')
             .map(|part| self.name(part))
             .collect::<Vec<_>>()
             .join(".")
+    }
+
+    /// A whole table, with every text in it read in a way that no database is
+    /// handed, so what a step asks about one is asked here.
+    fn read_exactly(&self, table: &str, columns: &[String]) -> String {
+        if columns.is_empty() {
+            return format!("SELECT * FROM {}", self.table(table));
+        }
+        let read: Vec<String> =
+            columns.iter().map(|c| format!("{} AS {}", self.exact_text(&self.name(c)), self.name(c))).collect();
+        format!("SELECT * REPLACE ({}) FROM {}", read.join(", "), self.table(table))
+    }
+
+    fn exact_text(&self, value: &str) -> String {
+        self.exactly.map_or_else(|| value.to_string(), |held| held.replace("{}", value))
+    }
+
+    /// A `CASE`, and where one of its answers is a written text over a database
+    /// that compares loosely, one that database is not handed. It takes a
+    /// `CASE` over a number, and then `when([x] > 3, "West", otherwise "west")
+    /// is "west"` is a question it answers with every row.
+    fn chosen<'a>(&self, case: String, mut answers: impl Iterator<Item = &'a Expr>) -> String {
+        if super::exact::is_reading() && answers.any(|a| matches!(a, Expr::Text { .. })) {
+            self.exact_text(&case)
+        } else {
+            case
+        }
     }
 
     fn expr(&self, e: &Expr) -> String {
@@ -1840,7 +1900,7 @@ impl Dialect {
                     out.push_str(&format!(" ELSE {}", self.expr_over(fallback, over)));
                 }
                 out.push_str(" END");
-                out
+                self.chosen(out, arms.iter().map(|(_, value)| value).chain(otherwise.as_deref()))
             }
             Expr::ColumnName { .. } => "NULL".to_string(),
             // Expanded by the checker before any backend runs; written out
@@ -1938,7 +1998,7 @@ impl Dialect {
                     ));
                 }
                 out.push_str(&format!(" ELSE {} END", self.expr_over(otherwise, over)));
-                out
+                self.chosen(out, pairs.iter().map(|(_, to)| to).chain([otherwise.as_ref()]))
             }
 
             // Both engines pass over a hole in `greatest` and `least`, and
