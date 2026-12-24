@@ -432,6 +432,10 @@ A table from the `arrow` package works too, such as one that `arrow::read_parque
 rows are not read yet. god refuses it, and the message names the function that reads it,
 `dplyr::collect`.
 
+Row names are not a column, so the answer does not have them. Where they say something that no
+column does, as the names of the cars in `mtcars` do, a note tells you so and shows the
+line that makes them a column.
+
 A factor is read as the text it holds. The grammar sorts text by its letters,
 on every engine, so a factor's levels do not decide the order, and the column
 comes back as text. Here the levels put West first, and the groups still come

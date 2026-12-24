@@ -240,7 +240,9 @@ god_other <- function(written, other) {
   if (inherits(other, "god_connected")) {
     return(list(name = .subset2(other, "source"), table = .subset2(other, "tables")[[1L]]))
   }
-  list(name = god_sentence_name(as.character(written)), table = other)
+  name <- god_sentence_name(as.character(written))
+  god_remember(name, as.name(as.character(written)))
+  list(name = name, table = other)
 }
 
 # Every table named by a `matching` anywhere inside an expression.
@@ -1430,6 +1432,7 @@ god_head <- function(data, expr, verb) {
   # pipe, the innermost one of a chain, when it still holds this table.
   if (identical(expr, quote(.))) expr <- god_piped_name(data)
   name <- if (is.symbol(expr)) god_sentence_name(as.character(expr)) else "table"
+  god_remember(name, expr)
   tables <- list(god_as_frame(data))
   names(tables) <- name
   structure(

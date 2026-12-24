@@ -139,15 +139,39 @@ god reads the columns of a table and nothing else. R can also keep a name for ea
 beside the columns, and pandas can keep one in its **index**. Some well-known tables do so, such as
 `mtcars` in R, where the names of the cars are row names.
 
-R's row names do not appear in the answer, and god does not warn you. pandas' index is
-refused when it has a name, and the message says what to do. In both, make a column of the names first:
+The answer does not have such names. god tells you so, and the message shows the line that
+keeps them:
 
 ::: {.panel-tabset}
 
 ### R
 
 ```{r}
+#| message: true
 heights <- data.frame(cm = c(165, 170), row.names = c("Ada", "Ben"))
+collect(heights |> take(2))
+```
+
+### Python
+
+```{python}
+#| warning: true
+heights = pd.DataFrame({"cm": [165, 170]}, index = ["Ada", "Ben"])
+collect(heights >> take(2))
+```
+
+:::
+
+*`heights then take 2`*
+
+Python writes the place a message came from in front of it, and the name of its kind,
+`GodNote`. With the line that god shows, the names are a column like any other, and the message is gone:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
 heights$name <- rownames(heights)
 heights |> pick(name, cm)
 ```
@@ -155,8 +179,7 @@ heights |> pick(name, cm)
 ### Python
 
 ```{python}
-heights = pd.DataFrame({"name": ["Ada", "Ben"], "cm": [165, 170]}).set_index("name")
-heights = heights.reset_index()
+heights = heights.reset_index(names = "name")
 heights >> pick(col.name, col.cm)
 ```
 
@@ -164,8 +187,13 @@ heights >> pick(col.name, col.cm)
 
 *`heights then pick [name, cm]`*
 
-pandas makes such an index itself when you use its `groupby`. So use `reset_index()` on
-every table that `groupby` gives you.
+If you do not need the names, remove them, and the message goes too. That is
+`rownames(heights) <- NULL` in R, and `heights = heights.reset_index(drop = True)` in Python.
+`summarize` makes new rows, so there god says nothing about the old names.
+
+pandas' own `groupby` puts the groups in the index, and gives the index a name. god refuses a
+table like that, because the groups would be lost. So use `reset_index()` on every table that
+`groupby` gives you.
 
 ## Tables whose rows are not read yet
 

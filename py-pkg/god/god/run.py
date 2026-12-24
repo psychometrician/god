@@ -546,6 +546,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
 
     args = _columns_args(tables, source, reads) + spoken
     sql = _call(args, pipeline)
+    _note_labels(pipeline, {n: t for n, t in tables.items() if reads is None or n in reads}, language)
 
     connection = _connection()
     registered = []
@@ -988,6 +989,54 @@ def _refuse_index(name: str | None, frame) -> None:
         f"{table} has {listed} in its index, and god reads only a table's columns, so {lost} "
         f"would be lost without a word. {fix}{made}"
     )
+
+
+def _note_labels(pipeline: str, tables: dict, language: str | None) -> None:
+    """Labels the answer will not have, said with the line that keeps them
+    (2026-12-24).
+
+    **An index with a name is refused, and one of labels with no name was passed
+    over in silence**: `pd.DataFrame({"cm": [165, 170]}, index=["Ada", "Ben"])`
+    answered without the people, and so did `.T` and `.describe()`. R's row names
+    are the same loss, and R says the same thing. It is a note, because the
+    answer is right without them. A sentence that summarizes is not told: its
+    rows are new ones, so no label of an old row could stand beside them.
+    """
+    if re.search(r"\bthen\s+summarize\b", pipeline):
+        return
+    for name, frame in tables.items():
+        lost = _label_lost(frame)
+        if lost is None:
+            continue
+        # A sentence of verbs holds the reader's own name for the table, or
+        # `table` where it had none. `run(..., p=heights)` holds `p`.
+        called = _held_as(frame) or (name if language and name != "table" else None)
+        fixed = called or "your_data"
+        free, more = "name", 1
+        while free in frame.columns:
+            free, more = f"name_{more}", more + 1
+        _note(
+            f"note: {f'`{called}`' if called else 'the table'} has labels in its index, such as `{lost}`. god "
+            "reads only a table's columns, so the answer does not have them. To keep them, make them a "
+            f'column: {fixed} = {fixed}.reset_index(names="{free}")'
+        )
+
+
+def _label_lost(frame):
+    """The first label of a pandas index with no name, where the labels say
+    something no column does, or None. Whole numbers are row positions, a fresh
+    table's or those a filter leaves."""
+    if not type(frame).__module__.startswith("pandas"):
+        return None
+    index = frame.index
+    if index.nlevels != 1 or index.name is not None or not len(index) or index.inferred_type in ("integer", "empty"):
+        return None
+    for j in range(len(frame.columns)):
+        column = frame.iloc[:, j]
+        # One value first, so a long table is not compared for nothing.
+        if str(column.iloc[0]) == str(index[0]) and index.astype(object).equals(type(index)(column).astype(object)):
+            return None
+    return index[0]
 
 
 def _level_is_column(frame, index, k: int) -> bool:

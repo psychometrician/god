@@ -575,6 +575,52 @@ local({
   check("and a second engine named partway through is said too",
         length(grep("which is god-cli 0.0.8, and this package is", said, fixed = TRUE)), 1L)
 })
+# 2026-12-24: `mtcars |> take(5)` answered without the names of the cars and said
+# nothing. Row names are not a column, so the note says what is lost and shows the
+# line that keeps them. Python says the same of a pandas index of labels.
+local({
+  noted <- function(answered) {
+    said <- character()
+    withCallingHandlers({ if (inherits(answered, "god_pipeline")) collect(answered) },
+                        message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") })
+    grep("^note: ", said, value = TRUE)
+  }
+  heights <- data.frame(cm = c(165, 170), row.names = c("Ada", "Ben"))
+  check("row names the answer will not have are said, with the line that keeps them",
+        noted(heights |> take(1)),
+        paste0("note: `heights` has row names, such as `Ada`. god reads only a table's columns, so the answer ",
+               "does not have them. To keep them, make them a column: heights$name <- rownames(heights)\n"))
+  check("a table is called what the reader calls it, and not what the sentence does",
+        { my.data <- heights; grepl("my.data$name <- rownames(my.data)", noted(my.data |> take(1)), fixed = TRUE) }, TRUE)
+  check("in the text form too, where it was passed under another name", {
+    said <- character()
+    withCallingHandlers(run("p then take 1", p = heights),
+                        message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") })
+    any(grepl("heights$name <- rownames(heights)", said, fixed = TRUE))
+  }, TRUE)
+  check("a table the reader gave no name is called the table",
+        grepl("^note: the table has row names.*: your_data\\$name", noted(heights[1:2, , drop = FALSE] |> take(1))), TRUE)
+  check("the table a `join` brings is asked too", {
+    sizes <- data.frame(cm = 165, size = "M", row.names = "a")
+    length(noted(data.frame(cm = 165) |> join(sizes, by = cm)))
+  }, 1L)
+  by_cyl <- data.frame(mpg = tapply(mtcars$mpg, mtcars$cyl, mean))
+  check("numbers that name the groups are said, as `tapply` leaves them", length(noted(by_cyl |> sort(mpg))), 1L)
+  taken <- transform(heights, name = c("x", "y"))
+  check("the column has a name no other column has",
+        grepl("taken$name_1 <- rownames(taken)", noted(taken |> take(1)), fixed = TRUE), TRUE)
+  check("a summary has rows of its own, and nothing is said", noted(heights |> summarize(tallest = largest(cm))), character())
+  heights$name <- rownames(heights)
+  check("nor once the names are a column", noted(heights |> take(1)), character())
+  # What R writes itself: the numbers left by a filter, the text it makes of a
+  # row taken twice, the NA of a missing answer, and what `rbind` puts after a
+  # group's name.
+  rows <- data.frame(region = c("West", "East", "West"), revenue = c(100, NA, 150))
+  made <- list(rows[rows$region == "West", ], rows[c(1, 1, 2), ], rows[rows$revenue > 100, ],
+               do.call(rbind, split(rows, rows$region)))
+  check("nor of the row names R makes itself",
+        unlist(lapply(made, function(table) noted(table |> take(1)))), character())
+})
 local({
   # An engine built before `--language` refuses the flag, and is asked again
   # without it (2026-12-08). The verbs answer, and a refusal still arrives in

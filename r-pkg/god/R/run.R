@@ -47,6 +47,8 @@ run <- function(pipeline, ...) {
   }
   tables <- list(...)
   resolved <- god_resolve(pipeline, tables, parent.frame(), "run")
+  wrote <- as.list(substitute(list(...)))[-1L]
+  for (name in resolved$sources) god_remember(name, if (name %in% names(wrote)) wrote[[name]] else as.name(name))
   god_query(pipeline, resolved$tables, resolved$sources[[1]], reads = resolved$sources)
 }
 
@@ -346,6 +348,7 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   sql <- god_call(args, text)
 
   read <- tables[intersect(names(tables), reads)]
+  god_note_row_names(text, read)
   whole <- god_whole_numbers(read)
   con <- god_connection(whole)
   # The tables are unregistered again so that a name in one pipeline cannot be
@@ -383,6 +386,65 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   }, function() god_call(c(args, "--wide"), text))
   if (whole) answer <- god_fitting_doubles(answer)
   god_logical_again(answer, unique(unlist(lapply(read, god_empty_columns))))
+}
+
+# Row names the answer will not have, said with the line that keeps them
+# (2026-12-24).
+#
+# **The engine reads a table's columns, and row names are not one**, so
+# `mtcars |> take(5)` answered without the names of the cars and said nothing.
+# It is a note and not a refusal, because the answer is right without them.
+#
+# **A sentence that summarizes is not told.** Its rows are new ones, so no name
+# of an old row could stand beside them.
+god_note_row_names <- function(text, tables) {
+  if (any(grepl("\\bthen\\s+summarize\\b", paste(text, collapse = "\n")))) return(invisible(NULL))
+  for (name in names(tables)) {
+    table <- tables[[name]]
+    lost <- god_row_names_lost(table)
+    if (is.null(lost)) next
+    called <- .god$own_name[[name]]
+    fixed <- god_r_name(if (is.null(called)) "your_data" else called)
+    free <- make.unique(c(names(table), "name"), sep = "_")[[length(table) + 1L]]
+    message(sprintf(paste0(
+      "note: %s has row names, such as `%s`. god reads only a table's columns, so the answer does ",
+      "not have them. To keep them, make them a column: %s$%s <- rownames(%s)"
+    ), if (is.null(called)) "the table" else paste0("`", called, "`"), lost, fixed, free, fixed))
+  }
+  invisible(NULL)
+}
+
+# The first of a table's row names, where they say something no column does, or
+# NULL.
+#
+# **R makes row names of its own, and those are passed over.** They are whole
+# numbers until rows are repeated or bound together, and then text: `1`, `1.1`.
+# `split` and `rbind` write `East.2` for a row whose `region` is East already.
+# But the names `tapply` gives, `4`, `6` and `8` for the cylinders, are numbers
+# too and are the only place the groups are written, so numbers alone are not
+# passed over.
+god_row_names_lost <- function(table) {
+  held <- .row_names_info(table, 0L)
+  if (!is.character(held) || !length(held)) return(NULL)
+  if (all(grepl("^(NA|[1-9][0-9]*)([.][0-9]+)?$", held))) {
+    repeated <- sub("[.]1$", "", held[endsWith(held, ".1")])
+    if (any(startsWith(held, "NA")) || any(repeated %in% held) || setequal(held, seq_along(held))) return(NULL)
+  }
+  for (names in list(held, sub("[.][^.]*$", "", held))) {
+    for (column in as.list(table)) {
+      # One value first, so a long table is not made text for nothing.
+      if (identical(as.character(column[1L]), names[[1L]]) && identical(as.character(column), names)) return(NULL)
+    }
+  }
+  held[[1L]]
+}
+
+# What the reader calls a table, kept for the note above. A sentence calls
+# `my.data` `my_data`, and `run(..., p = heights)` calls `heights` `p`. NULL is a
+# table the reader gave no name.
+god_remember <- function(name, written) {
+  known <- is.symbol(written) && !grepl("^[.][.]", as.character(written))
+  .god$own_name[[name]] <- if (known) as.character(written)
 }
 
 # The rows a query answers with. `told` writes the refusal, from what the driver
@@ -572,6 +634,7 @@ god_stopped <- function(line, who) {
 # state between pipelines — the tables are registered and unregistered around
 # each one — so there is nothing for a shared connection to leak.
 .god <- new.env(parent = emptyenv())
+.god$own_name <- list()
 
 # DuckDB before 2.0 is refused, in the words Python's twin uses.
 #

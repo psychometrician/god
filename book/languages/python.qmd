@@ -428,8 +428,10 @@ A verb takes a pandas DataFrame you hold. `pd.read_csv` makes one, and
 columns and not its index. An index with a name holds data, so a frame with
 one is refused, and the message names `reset_index()`, which makes the index a
 column. An index that is also a column, as `set_index("region", drop=False)`
-makes, loses nothing, so it is read. An index without a name only numbers the
-rows, and god leaves it behind.
+makes, loses nothing, so it is read. An index of labels without a name, as
+`describe()` makes, is read too, and a note says that the answer does not have
+the labels and shows how to keep them. An index that only numbers the rows is
+left behind.
 
 A polars DataFrame works as well, wherever pyarrow is installed, because DuckDB
 reads a polars table through pyarrow. `collect` gives back a pandas DataFrame

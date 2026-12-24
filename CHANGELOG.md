@@ -6,6 +6,15 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Names beside the columns
+
+- **Row names that an answer will not have are said, in R.** `mtcars |> take(5)` answered without the
+  names of the cars and said nothing. It answers the same, with a note that shows the line that
+  keeps them: `mtcars$name <- rownames(mtcars)`. Nothing is said of the row names R makes itself, of
+  names that a column holds already, or in a sentence that summarizes.
+- **Labels in a pandas index with no name are said, in Python**, such as the ones that `.T` and
+  `.describe()` make. An index with a name is refused, as before.
+
 ### Your own data, a new part of the book
 
 - **A part on reaching your own table**, straight after the first words. "A file on your computer"

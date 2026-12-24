@@ -16,6 +16,7 @@ import doctest
 import pathlib
 import inspect
 import sys
+import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -269,6 +270,41 @@ kept_rows.index = pd.MultiIndex.from_arrays([sales["region"], [4, 0, 2, 1, 3]], 
 check("row positions in any order beside a column's level are still passed over",
       len(god.collect(kept_rows >> god.take(10))), 5)
 
+# 2026-12-24: an index of labels with no name was passed over in silence, and so
+# the people were gone from the answer. It is a note, as R's row names are.
+print("\nlabels in an index with no name are said, with the line that keeps them")
+
+
+def _noted(ask) -> list[str]:
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        ask()
+    return [str(w.message) for w in said if w.category is god.GodNote]
+
+
+heights = pd.DataFrame({"cm": [165, 170]}, index=["Ada", "Ben"])
+check("labels the answer will not have are said, with the line that keeps them",
+      _noted(lambda: god.collect(heights >> god.take(1))),
+      ["note: `heights` has labels in its index, such as `Ada`. god reads only a table's columns, so the "
+       'answer does not have them. To keep them, make them a column: heights = heights.reset_index(names="name")'])
+check("in the text form too, where it was passed under another name",
+      ["heights = heights.reset_index" in note for note in _noted(lambda: god.run("p then take 1", p=heights))], [True])
+check("a table the reader gave no name is called the table",
+      [note.startswith("note: the table has labels") and "your_data = " in note
+       for note in _noted(lambda: god.collect(sales[["revenue"]].T >> god.take(1)))], [True])
+check("the table a `join` brings is asked too",
+      len(_noted(lambda: god.collect(pd.DataFrame({"cm": [165]}) >> god.join(heights, by=god.col.cm)))), 1)
+titled = heights.assign(name=["x", "y"])
+check("the column has a name no other column has",
+      ['titled.reset_index(names="name_1")' in note for note in _noted(lambda: god.collect(titled >> god.take(1)))], [True])
+check("a summary has rows of its own, and nothing is said",
+      _noted(lambda: god.collect(heights >> god.summarize(tallest=god.largest(god.col.cm)))), [])
+labelled_too = heights.assign(name=heights.index)
+check("nor once the labels are a column", _noted(lambda: god.collect(labelled_too >> god.take(1))), [])
+check("nor of row positions, as a filter leaves them or `concat` repeats them",
+      _noted(lambda: (god.collect(sales[sales["revenue"] > 100] >> god.take(1)),
+                      god.collect(pd.concat([sales, sales]) >> god.take(1)))), [])
+
 print("\npandas' own types reach the grammar")
 
 typed = pd.DataFrame(
@@ -377,7 +413,6 @@ print("\na refusal arrives in the grammar's words, whoever raised it")
 
 import datetime  # noqa: E402
 import tempfile  # noqa: E402
-import warnings  # noqa: E402
 
 from god import (  # noqa: E402
     add, col, collect, keep, name, starts, pick, previous, show_as, show_steps, sort,
