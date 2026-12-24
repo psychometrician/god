@@ -199,17 +199,22 @@ sales.style.hide(axis="index")
 
 ## The same sentence, twice
 
-The R and Python tabs of the first example are not translations of each
-other. They are the same sentence. They differ in two marks, and in the word for
-yes, which is `TRUE` in R and `True` in Python.
+The R and Python tabs of the first example are not translations of each other.
+They are the same sentence. They differ in two marks, in the word for yes, which
+is `TRUE` in R and `True` in Python, and in the parentheses around the Python
+one.
 
 The first mark is the pipe. R writes `|>`, which is R's own. Python writes `>>`,
 because Python cannot have `|>` at all, and of the operators a data frame
 leaves free that is the one available everywhere.
 
 The second is the `col.` before a column. R can look a name up in your data
-before it looks in your session, so a bare `revenue` is unambiguous there. Python
-cannot do that, so a column says that it is one: `col.revenue`.
+before it looks in your session, so a bare `revenue` is unambiguous there.
+Python cannot do that, so a column says that it is one: `col.revenue`.
+
+The parentheses are there because the sentence takes several lines. Python ends
+a statement at the end of a line unless a parenthesis is still open. A sentence
+on one line needs none.
 
 The verbs, the grammar words and the order of arguments do not change between
 the two languages. Someone who learned the grammar in one language has learned
@@ -261,8 +266,14 @@ except GodError as refusal:
 
 :::
 
-Nothing ran and nothing broke. The message says what stopped and what to
-write instead, and every refusal in this book is held to that standard.
+Nothing ran and nothing broke. The message says what stopped and what to write
+instead, and every refusal in this book is held to that standard. It shows your
+step in the text form, whichever language you wrote it in.
+
+The code has a few words you have not met. `collect` asks for the answer. In
+Python, the lines with `try` and `except` print god's message without the long
+error report Python puts around it. You will see them again in other Python tabs
+that show a refusal, and you do not need them in your own work.
 
 ## How to read the rest
 

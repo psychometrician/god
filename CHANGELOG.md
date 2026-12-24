@@ -15,6 +15,11 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **The preface says that god works on the table you already have**, a data frame, a
   tibble or a pandas table, with no database to set up. `god_table` is only for the
   book's own examples.
+- **Five things on the first pages that stopped a new reader.** The preface says how to
+  copy its first example into Python, and names the two sections a reader needs before
+  the first chapter. "Your first sentence" explains Python's parentheses, and the
+  `collect` and `try` in its first refusal. "The six verbs" says which three verbs its
+  chapters teach besides the six.
 - "Your first pipeline" is now called "Your first sentence", at the same address.
 - The promise reads "a sentence of god" in the preface, the README and the other pages
   that repeat it.

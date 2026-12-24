@@ -33,9 +33,15 @@ The chapters after those follow the questions you would ask of a new table:
 | I need a number the table does not have | `add` |
 | Some rows are in the table twice | `drop_duplicates` |
 
+The chapters also teach three verbs that are not among the six. `rename` and
+`drop_duplicates` are for a table that arrives with awkward names or repeated
+rows. `take_last`, in the [Sorting and
+taking](../chapters/sorting-and-taking.qmd) chapter, is `take` from the other
+end.
+
 Each chapter teaches one new idea, and its examples use only words you have
-already met. After them, one chapter gathers the small words (`by`, `as`, `where`,
-`all_but`, `descending`) that travel between verbs.
+already met. After them, one chapter gathers the small words (`by`, `as`,
+`where`, `all_but`, `descending`) that travel between verbs.
 
 One law holds the part together: **one word, one meaning**. `by` means the same thing
 after `summarize` as it does after `take`; `as` always names what was made; nothing

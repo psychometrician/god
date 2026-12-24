@@ -98,6 +98,10 @@ run('sales
        then take 10')
 ```
 
+To copy this into Python, write three single quotes in place of one, at the
+start of the sentence and at the end. That is how Python writes text of several
+lines, and nothing else changes.
+
 Read it aloud, and it says what it does. Keep the rows where the region is West.
 Add a margin column. For each product, total the margin and count the orders.
 Sort by margin, largest first. Take the top ten; there are only four products,
@@ -245,8 +249,9 @@ assumption.
 
 If you are near the start, read the book in order. The part [The six
 verbs](parts/six-verbs.qmd) opens it, one chapter at a time, and when you finish
-it you can answer real questions about a table. Nothing before it is required,
-including this preface.
+it you can answer real questions about a table. Before it, you need only two
+things from this preface: the section [Installing it](#installing-it) and the
+section [The tables in the examples](#the-tables-in-the-examples).
 
 If you have used several of these tools already, you are the other reader this
 book is written for, and you will get more out of it by starting with the
