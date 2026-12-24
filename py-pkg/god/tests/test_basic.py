@@ -3377,6 +3377,169 @@ check_error("a dot with nothing after it says so",
             "names a table in parts")
 
 
+# --- a table in a database ---------------------------------------------------
+#
+# **A table in the connection starts a sentence as a pandas table does**
+# (2026-12-23). The R suite asks the same of it, line for line.
+print("\na table in a database")
+
+import duckdb as _duckdb  # noqa: E402
+
+_con = _duckdb.connect()
+_con.execute("ATTACH ':memory:' AS far")
+_con.execute("CREATE SCHEMA far.shop")
+_con.execute("CREATE TABLE far.shop.orders AS SELECT * FROM "
+             "(VALUES ('West', 100, 1), ('West', 250, 2), ('East', 400, 1)) t(region, revenue, customer)")
+_con.execute("CREATE TABLE far.shop.customers AS SELECT 1 AS id, 'Ada' AS person")
+_con.execute("CREATE TABLE far.shop.broken AS SELECT 1e300::DOUBLE AS big, 'a' AS word")
+_con.execute("CREATE TABLE clients AS SELECT 'there' AS place, 1 AS customer")
+_con.execute("CREATE TABLE only_there AS SELECT 'there' AS place, 1 AS customer, true AS paid")
+
+check_error("a table in parts needs a connection",
+            lambda: god.god_table("far.shop.orders"), "no connection is in use. Give god the connection first")
+god.use_engine(_con)
+orders = god.god_table("far.shop.orders")
+customers = god.god_table("far.shop.customers")
+
+check("printing a table there shows its columns and no rows", repr(orders),
+      "far.shop.orders, a table in the connection\ncolumns: region, revenue, customer")
+check("and a notebook asks it for nothing else",
+      (hasattr(orders, "_repr_html_"), hasattr(orders, "_ipython_display_")), (False, False))
+check("a verb on it runs there",
+      list(collect(orders >> keep(col.region == "West") >> summarize(total = total(col.revenue)))["total"]), [350])
+check("its name in the sentence is its name there",
+      (orders >> take(1)).written(), "far.shop.orders\n  then take 1")
+check("and the sentence runs as the text form",
+      list(god.run((orders >> sort(col.revenue) >> take(1)).written())["revenue"]), [100])
+check("`join` takes a second table there",
+      list(collect(orders >> join(customers, by = col.customer == col.id) >> sort(col.revenue))["person"].fillna("-")),
+      ["Ada", "-", "Ada"])
+check("and `matching`",
+      list(collect(orders >> keep(~matching(customers, by = col.customer == col.id)))["revenue"]), [250])
+check("and `add_rows`", len(collect(orders >> god.add_rows(orders))), 6)
+check("two openings of one table are one table",
+      len(collect(orders >> god.add_rows(god.god_table("far.shop.orders")))), 6)
+check("`collect` alone brings the whole table", len(collect(orders)), 3)
+check("`show_as` writes it with no steps", str(god.show_as(orders, "god")), "far.shop.orders\n")
+check_error("a question only its rows answer says where they are",
+            lambda: orders.region, "none of its rows are here")
+check_error("and so does one about its shape", lambda: len(orders), "none of its rows are here")
+check_error("a column it lacks is refused by name",
+            lambda: collect(orders >> keep(col.regin == "West")), "Did you mean `region`?")
+
+check_error("a sentence calls it by its name there",
+            lambda: god.run("orders then take 1"), "Write `far.shop.orders` in place of `orders`")
+check_error("and so does a table handed over",
+            lambda: god.run("o then take 1", o=orders), "Write `far.shop.orders` in place of `o`")
+
+people = pd.DataFrame({"customer": [1], "who": ["Bo"]})
+clients = pd.DataFrame({"place": ["here"], "customer": [1]})
+check("a table here is answered from here, with a connection in use",
+      list(collect(clients >> take(1))["place"]), ["here"])
+check("and so is `run` when the table is handed over",
+      list(god.run("clients then take 1", clients=clients)["place"]), ["here"])
+check("a table only here is found, and runs here", list(god.run("people then take 1")["who"]), ["Bo"])
+check("a table only there is found, and runs there",
+      list(god.run("only_there then keep where [paid]")["place"]), ["there"])
+check_error("a bare name in both places is refused",
+            lambda: god.run("clients then take 1"), "is a table here and a table in the connection")
+check_error("a table in neither place says what the connection said",
+            lambda: god.run("nowhere then take 1"), "no such table here or in the connection, which said: Catalog Error")
+check_error("a table here and a table there are never read together",
+            lambda: god.run("only_there then join people by [customer]"), "Bring them to the same place first")
+check("writing the mixed sentence out reads no rows, so it is allowed",
+      "only_there" in god.show_as("only_there then join people by [customer]", "sql"), True)
+check_error("the verbs refuse a table here beside a table there",
+            lambda: collect(orders >> join(people, by = col.customer)),
+            'brought = collect(god_table("far.shop.orders") >> keep(...))')
+_con.execute("CREATE TABLE people_there AS FROM people")
+check("and one put there joins there",
+      list(god.run("only_there then join people_there by [customer]")["who"]), ["Bo"])
+
+_second = _duckdb.connect()
+_second.execute("CREATE SCHEMA shop")
+_second.execute("CREATE TABLE shop.returns AS SELECT 1 AS customer")
+god.use_engine(_second)
+returns = god.god_table("shop.returns")
+check_error("and tables in two connections",
+            lambda: collect(orders >> join(returns, by = col.customer)),
+            "in one connection and `shop.returns` in another")
+god.use_engine()
+check("a table keeps the connection it was opened from", len(collect(orders)), 3)
+god.use_engine(_con)
+
+check_error("a table that is not there says what the connection said",
+            lambda: god.god_table("far.shop.nowhere"), "could not read `far.shop.nowhere`. It said: Catalog Error")
+check_error("a part god cannot write is refused",
+            lambda: god.god_table("far.shop.order-lines"), "god cannot write one of the parts")
+check_error("a file's name is still not a table's", lambda: god.god_table("sales.csv"), "not a file name")
+check_error("a plain name the connection holds is not read as a file",
+            lambda: god.god_table("clients"), 'write its schema in front, as in god_table("schema.clients")')
+check_error("and `text` is for a file",
+            lambda: god.god_table("far.shop.orders", text="region"), "Leave `text` out")
+
+# An error that only the running query can meet, in god's words.
+_broken = god.god_table("far.shop.broken")
+check_error("a query the connection stops says so",
+            lambda: collect(_broken >> add(n = god.round_below(col.big))),
+            "The connection stopped the query as it ran: Conversion Error")
+check_error("and a refusal inside it is god's own",
+            lambda: collect(_broken >> add(n = god.to_number(col.word))),
+            'illegal: `to_number(col.word)` met the text "a"')
+
+# **A connection god cannot write for is refused as it is given**, and the one
+# in use stays.
+import sqlite3 as _sqlite3  # noqa: E402
+
+check_error("DuckDB is not Spark", lambda: god.use_engine(_con, dialect="spark"), "Leave `dialect` out")
+check_error("SQLite is refused, with the way there",
+            lambda: god.use_engine(_sqlite3.connect(":memory:")),
+            "this connection is to SQLite.\n  DuckDB can attach that database")
+check_error("a table is not a connection", lambda: god.use_engine(people), "takes a database connection")
+check_error("nor is a dialect god lacks", lambda: god.use_engine(_con, dialect="mssql"), 'takes "sql" or "spark"')
+check("a refused connection leaves the one in use", len(collect(god.god_table("far.shop.orders"))), 3)
+
+
+# **A Databricks connection answers through a cursor**, and quotes a name in its
+# own way. This one keeps what it was asked, and refuses what Spark would.
+class _Cursor:
+    asked = []
+
+    def execute(self, query):
+        self.asked.append(query)
+        if '"' in query:
+            raise RuntimeError("[PARSE_SYNTAX_ERROR] Syntax error at or near '\"'.\nmore of it")
+        if "nowhere" in query:
+            raise RuntimeError("[TABLE_OR_VIEW_NOT_FOUND] It cannot be found.\nTry another name.")
+        self.description = [("region", "string"), ("units", "bigint"), ("price", "decimal"), ("paid", "boolean")]
+
+    def fetchall(self):
+        import decimal
+        return [("West", 1, decimal.Decimal("1.50"), True), ("East", None, None, None)]
+
+    def close(self):
+        pass
+
+
+_Bricks = type("Connection", (), {"__module__": "databricks.sql.client", "cursor": lambda self: _Cursor()})
+check_error("Databricks needs its dialect named", lambda: god.use_engine(_Bricks()),
+            'this connection is to Databricks, so say which SQL to write for it: use_engine(connection, dialect="spark")')
+god.use_engine(_Bricks(), dialect="spark")
+_bricks = god.god_table("main.sales.orders")
+check("a table in Databricks is opened by its name in Spark's quotes",
+      _Cursor.asked[0], "SELECT * FROM `main`.`sales`.`orders` WHERE 1 = 0")
+check("and its columns arrive with their kinds", _bricks.table.kinds, ["text", "number", "number", "truth"])
+_rows = collect(_bricks >> take(2))
+check("its rows arrive in the kinds a table here has",
+      [str(kind) for kind in _rows.dtypes][1:], ["Int64", "float64", "boolean"])
+check("and hold what the cursor gave", (_rows["units"][0], _rows["price"][0]), (1, 1.5))
+check_error("a table that is not there is told in Spark's first line",
+            lambda: god.god_table("main.sales.nowhere"), "It said: [TABLE_OR_VIEW_NOT_FOUND] It cannot be found.")
+god.use_engine()
+_con.close()
+_second.close()
+
+
 # --- a refusal arrives as words, not as a bug report -------------------------
 #
 # **R shows `Error:` and the refusal. Python used to show three frames of this

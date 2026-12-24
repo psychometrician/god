@@ -23,10 +23,9 @@ export(widen)
 # Materializing. Nothing runs until the answer is wanted.
 export(collect)
 
-# Where the pipelines run. Not a word of the grammar: the sentences and the
-# vocabulary are the same wherever they are answered, and this only says which
-# engine answers them. Python needs no equivalent, because a Spark frame carries
-# its own session and the engine there follows the data.
+# Where the tables are. Not a word of the grammar: the sentences and the
+# vocabulary are the same wherever they are answered, and this only gives god the
+# connection to a database whose tables a sentence may name.
 export(use_engine)
 
 # The text form, for where there is no host language to bind into.
@@ -50,6 +49,7 @@ importFrom(methods, setOldClass)
 # A pipeline is deferred, so it needs to say what it is when printed, and to
 # become a table when something asks it to.
 S3method(print, god_pipeline)
+S3method(print, god_connected)
 S3method(format, god_pipeline)
 S3method(as.data.frame, god_pipeline)
 

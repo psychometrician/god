@@ -1,4 +1,5 @@
-# tables.R — the book's example tables, fetched by name.
+# tables.R — a table by its name: the book's, your own CSV files, and one in the
+# connection, which `connection.R` opens.
 #
 # Not a word of the grammar, and deliberately so: this is the same category as
 # `run` and `god_sql`, something the binding offers and the vocabulary does
@@ -136,16 +137,21 @@ god_read_csv <- function(name, path, text) {
   frame(query(text))
 }
 
-#' Read one of the book's example tables
+#' Open a table by its name
 #'
-#' Returns a table ready to pipe. A `data/<name>.csv` in the working directory
+#' A name with a dot, such as `"shop.orders"`, is a table in the connection
+#' [use_engine()] was given: a schema, then the table, or a catalog, a schema and
+#' the table. None of its rows are read. Printing it shows its columns, and a
+#' sentence that starts from it runs in the database.
+#'
+#' A name without a dot is a file. A `data/<name>.csv` in the working directory
 #' or any directory above it is read first; failing that, the copy published
-#' beside the manual is fetched. So it needs no connection once you have a
+#' beside the manual is fetched. So it needs no network once you have a
 #' `data/` folder, and **your own tables work the same way**: put
 #' `invoices.csv` in `data/` and `god_table("invoices")` reads it.
 #'
 #' Every table the book uses is published beside it, and its appendix "The
-#' book's tables" lists them. A name is letters,
+#' book's tables" lists them. A file's name is letters,
 #' digits, `_` and `-`; it is not a path, and a `/` or a `..` is refused rather
 #' than followed. The file's name has to match the name given, letter for
 #' letter, on every operating system.
@@ -165,12 +171,13 @@ god_read_csv <- function(name, path, text) {
 #' stays the text it was written as until `to_date` reads it, and a row with
 #' the wrong number of fields is refused rather than guessed at.
 #'
-#' @param name The table's name without the extension, such as `"sales"`.
+#' @param name The table's name: a file's without the extension, such as
+#'   `"sales"`, or a table's in the connection, such as `"shop.orders"`.
 #' @param text Columns that must stay text. A CSV records what a value is and
 #'   never what kind of thing it is, so a column of `01`, `02`, `03` can come
 #'   back as the numbers 1, 2, 3 unless it is named here. A name the file does
-#'   not have is refused.
-#' @return A data frame.
+#'   not have is refused. A table in the connection takes none.
+#' @return A data frame, or a table in the connection.
 #' @examples
 #' # Not run by the package check: with no `data/sales.csv` here or above,
 #' # this fetches the manual's copy, and a check must not need the network.
@@ -184,6 +191,16 @@ god_table <- function(name, text = character()) {
     god_stop("god: `god_table()` takes one table name, as in ",
          "`god_table(\"sales\")`. The book's appendix \"The book's tables\" ",
          "lists every one.", call. = FALSE)
+  }
+  # **A name in parts is a table in the connection** (2026-12-23), as it is in a
+  # sentence. A path and a file's name hold dots too, and are told so below.
+  if (grepl(".", name, fixed = TRUE) && !grepl("[/\\\\]|[.]{2}|[.]csv$", name, ignore.case = TRUE)) {
+    if (!missing(text)) {
+      god_stop("god: `god_table(text = )` keeps a column of a file as text, and `", name,
+           "` is a table in the connection, where every column has a kind already. Leave `text` out.",
+           call. = FALSE)
+    }
+    return(god_open_table(name))
   }
   # A name is a name, not a path. This mattered less when the only thing a name
   # could do was make a bad URL; now that it also names a file on disk, a `/`
@@ -200,6 +217,15 @@ god_table <- function(name, text = character()) {
     god_stop(sprintf(
       "god: `god_table(text = )` names the columns to keep as text, one name or several, as in `text = \"id\"`, and this is %s",
       god_handed(text)
+    ), call. = FALSE)
+  }
+  # **A plain name the connection holds could mean either** (2026-12-23), and
+  # reading the file said nothing: with a `sales` in the database and a
+  # connection in use, `god_table("sales")` gave the book's.
+  if (god_is_there(god_in_engine(name))) {
+    god_stop(sprintf(
+      "god: `%s` is a table in the connection, and a name without a dot is a file, so it could mean either.\n  For the one in the connection, write its schema in front, as in god_table(\"schema.%s\")\n  For the file, call use_engine() first",
+      name, name
     ), call. = FALSE)
   }
   path <- god_walk_up_data(getwd(), name)

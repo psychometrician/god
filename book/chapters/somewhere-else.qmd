@@ -4,136 +4,208 @@ title: "Somewhere else"
 
 {{< include ../_setup.qmd >}}
 
-Everything so far has read a table sitting in front of you. A warehouse names
-its tables in parts instead, as a catalog, then a schema, then the table, and a
-pipeline can say so. The dots are part of the name:
+Everything so far has read a table that you hold: a data frame, a pandas table,
+or a file on your computer. The table you need is often in a database instead,
+such as one in Databricks. It can be far too large to bring to your computer.
+
+You do not need to bring it. Give god the connection to the database, open the
+table by its name, and write the sentence you already know. The database reads the
+rows and does the work, and only the answer comes to your computer.
+
+## Connect once
+
+`use_engine` gives god the connection. It is the same call in both languages.
+
+This page has to run on any computer, so its database is a small one that DuckDB
+makes in memory. It stands in for a database somewhere else. The code below makes
+it, puts two tables in it, and gives its connection to god:
 
 ::: {.panel-tabset}
 
 ### R
 
 ```{r}
-show_as("shop.orders then sort [revenue] descending then take 5",
-        "spark",
-        `shop.orders` = data.frame(product = "Widget", revenue = 10))
+#| output: false
+warehouse <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(warehouse, "CREATE SCHEMA shop")
+DBI::dbExecute(warehouse, "
+  CREATE TABLE shop.orders (region VARCHAR, revenue INTEGER);
+  INSERT INTO shop.orders VALUES ('West', 100), ('West', 250), ('East', 400);
+  CREATE TABLE shop.managers (region VARCHAR, manager VARCHAR);
+  INSERT INTO shop.managers VALUES ('West', 'Ada'), ('East', 'Grace')")
+
+use_engine(warehouse)
 ```
 
 ### Python
 
 ```{python}
-show_as("shop.orders then sort [revenue] descending then take 5",
-        "spark", **{"shop.orders": pd.DataFrame({"product": ["Widget"],
-                                                 "revenue": [10]})})
+#| output: false
+import duckdb
+warehouse = duckdb.connect()
+warehouse.execute("CREATE SCHEMA shop")
+warehouse.execute("""
+  CREATE TABLE shop.orders (region VARCHAR, revenue INTEGER);
+  INSERT INTO shop.orders VALUES ('West', 100), ('West', 250), ('East', 400);
+  CREATE TABLE shop.managers (region VARCHAR, manager VARCHAR);
+  INSERT INTO shop.managers VALUES ('West', 'Ada'), ('East', 'Grace')""")
+
+use_engine(warehouse)
 ```
 
 :::
 
-Each part is quoted on its own, because each part is a name in its own right.
-Quoting the whole of `shop.orders` would ask for one table called `shop.orders`,
-which is not a table anybody has.
+With your own database, you write only two things: the call that connects, and
+`use_engine`. The tables are there already. The section [Which
+database](#which-database) shows both for Databricks and for SQL Server.
 
-A dot means this and nothing else. It joins the parts of a table's name, in
-the four places a table is named: at the head of a pipeline, and in `join`,
-`add_rows` and `matching`. Anywhere else it is refused.
+## Open a table in the database
 
-## Where the pipeline runs
+`god_table` opens a table by its name. A database names its tables in parts: a
+schema and then the table, or a catalog, a schema and then the table. The dots are
+part of the name. Always write the schema, because `god_table` takes a name without a
+dot for a file on your computer:
 
-The sentence does not change. What changes is which engine answers it, and each
-language says so in its own way, because the two reach a cluster differently.
+::: {.panel-tabset}
 
-In R, give `use_engine` a connection, and name the SQL to write for it with
-`dialect`. god writes `"sql"` for DuckDB, and `"spark"` for Spark and
-Databricks. Without `dialect`, it writes `"sql"`. The connection is a `DBI`
-connection, such as one from `sparklyr`, or one from `odbc` to a Databricks
-warehouse. It does not say which dialect it wants. Naming the wrong one fails
-with an error: Spark reads a double-quoted name as text, so the query stops on
-its first line. Tables the connection already holds are found by name, and
-nothing is copied up to it.
-
-god does not write the SQL of other databases, such as SQL Server, PostgreSQL or
-MySQL. `use_engine` takes a connection to one of those too, but a sentence can
-fail there, with the database's own error. Read the rows you need into a data
-frame first, and use god on the data frame.
-
-The connection below is a local database standing in for a remote one, so that
-this page runs what it describes:
+### R
 
 ```{r}
-warehouse <- DBI::dbConnect(duckdb::duckdb())
-DBI::dbExecute(warehouse, "CREATE SCHEMA shop")
-DBI::dbExecute(warehouse,
-  "CREATE TABLE shop.orders (region VARCHAR, revenue DOUBLE)")
-DBI::dbExecute(warehouse, "INSERT INTO shop.orders VALUES
-                             ('West', 100), ('West', 250), ('East', 400)")
-
-use_engine(warehouse)
-run("shop.orders then summarize [total] as total([revenue]) by [region]")
+orders <- god_table("shop.orders")
+orders
 ```
 
-The table was never in this session. It was described by asking the engine for
-its columns and no rows, and the totalling happened where the data already was.
+### Python
 
-The other table in a `join` can be named in parts too:
+```{python}
+orders = god_table("shop.orders")
+orders
+```
+
+:::
+
+No rows came. god asked the database for the names of the columns and for the kind
+of value each one holds, because that is all it needs to check a sentence. So
+printing a database table shows its columns, however large the table is.
+
+Now start a sentence from it, as you start one from any table:
+
+::: {.panel-tabset}
+
+### R
 
 ```{r}
-DBI::dbExecute(warehouse,
-  "CREATE TABLE shop.managers (region VARCHAR, manager VARCHAR)")
-DBI::dbExecute(warehouse,
-  "INSERT INTO shop.managers VALUES ('West', 'Ada'), ('East', 'Grace')")
+orders |>
+  summarize(total = total(revenue), by = region) |>
+  sort(region)
+```
 
+### Python
+
+```{python}
+(orders
+  >> summarize(total = total(col.revenue), by = col.region)
+  >> sort(col.region))
+```
+
+:::
+
+*`shop.orders then summarize [total] as total([revenue]) by [region] then sort [region]`*
+
+The database added up the revenue, and two rows came back. The answer is an
+ordinary data frame in R and an ordinary pandas table in Python, so what you do
+with it next does not change either.
+
+Printing a sentence brings its whole answer. So end with `take` while you are
+looking at a large table. This one brings two rows:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+orders |>
+  sort(revenue, desc = TRUE) |>
+  take(2)
+```
+
+### Python
+
+```{python}
+(orders
+  >> sort(col.revenue, desc=True)
+  >> take(2))
+```
+
+:::
+
+*`shop.orders then sort [revenue] descending then take 2`*
+
+`collect(orders)` brings the whole table. Keep the rows you need first when the
+table is large.
+
+## Join two tables in the database
+
+The other table in a `join` is opened the same way, and so is the one in
+`add_rows` and in `matching`. The database reads both:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+managers <- god_table("shop.managers")
+orders |>
+  join(managers, by = region) |>
+  sort(revenue)
+```
+
+### Python
+
+```{python}
+managers = god_table("shop.managers")
+(orders
+  >> join(managers, by = col.region)
+  >> sort(col.revenue))
+```
+
+:::
+
+*`shop.orders then join shop.managers by [region] then sort [revenue]`*
+
+The text form needs no `god_table`. It names the table in parts, wherever a
+sentence names a table, and `run` finds it in the connection:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
 run("shop.orders then join shop.managers by [region] then sort [revenue]")
 ```
 
-```{r}
-use_engine()   # the connection is no longer in use
+### Python
+
+```{python}
+run("shop.orders then join shop.managers by [region] then sort [revenue]")
 ```
 
-In Python there is nothing to say, because a Spark frame carries its session
-with it. Give the verbs Spark tables and the pipeline runs on Spark; give them
-pandas tables and it runs here. `orders >> summarize(total = total(col.revenue),
-by = col.region)` picks its engine from `orders`.
+:::
 
-The answer comes back in the same kind of frame as the question. Ask with
-pandas frames and you get a pandas frame. Ask with Spark frames and you get a
-Spark frame, still on the cluster. Bringing the answer of a pipeline over a
-warehouse table down to one machine is rarely what you meant.
+In a table's name, a dot separates the parts. A sentence names a table in four places:
+at its start, and in `join`, `add_rows` and `matching`. A name in parts works in all
+four.
 
-## Tables here and tables there
+## Your tables and the database's tables
 
-The tables decide where a sentence runs. In R, a table you hold still runs on this
-machine while a connection is in use, so you connect once. A name in parts, such as
-`shop.orders`, is the connection's. If a plain name is both a table you hold and a
-table in the connection, `run` refuses it, and asks you to say which one you mean.
+A sentence runs where its tables are. A sentence over a data frame of your own still
+runs on your computer while a connection is in use, so you connect once. If a plain
+name in the text form is both a table of yours and a table in the connection, `run`
+refuses it, and asks you to say which one you mean.
 
-A pipeline that mixes the two places is refused, in either language. One query
-cannot read a table on a cluster and a table in your session at the same time.
-Saying so is better than quietly moving one of them:
-
-```{r}
-#| error: true
-use_engine(warehouse)
-managers <- data.frame(region = "West", manager = "Ada")
-run("shop.orders then join managers by [region]")
-```
-
-Bring one of them to the other first. `run` brings a table here, and it is quicker
-to keep only the rows you need on the way. The answer is an ordinary data frame,
-so the next sentence runs on this machine:
-
-```{r}
-west <- run('shop.orders then keep where [region] is "West"')
-collect(west |> join(managers, by = region))
-```
-
-```{r}
-use_engine()
-```
-
-## When the table is nowhere
-
-So far every table was found. When a table is neither where you call from nor
-on the engine, the sentence is refused before it runs, and the message says
-how to hand the table over:
+One query cannot read a table in a database and a table on your computer at the same
+time. A pipeline that mixes the two is refused, because saying so is better than
+quietly moving one of them:
 
 ::: {.panel-tabset}
 
@@ -141,7 +213,198 @@ how to hand the table over:
 
 ```{r}
 #| error: true
-run('orders then take 1')
+regions <- data.frame(region = c("West", "East"), country = c("USA", "Canada"))
+collect(orders |> join(regions, by = region))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+regions = pd.DataFrame({"region": ["West", "East"], "country": ["USA", "Canada"]})
+try:
+    collect(orders >> join(regions, by = col.region))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+Bring one of them to the other first. `collect` brings a table to your computer. Keep
+only the rows you need before it, because fewer rows arrive sooner. The answer is an
+ordinary table, so the next sentence runs on your computer:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+west <- collect(orders |> keep(region == "West"))
+west |> join(regions, by = region) |> sort(revenue)
+```
+
+### Python
+
+```{python}
+west = collect(orders >> keep(col.region == "West"))
+west >> join(regions, by = col.region) >> sort(col.revenue)
+```
+
+:::
+
+The other way puts your table in the database. god never writes to a database, so
+that is a call of your own, and the refusal above shows the one for DuckDB. There, the
+new table is `god_table("main.regions")`, because `main` is the schema DuckDB uses when
+you name none.
+
+When you have finished with the connection, call `use_engine` with nothing in it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+use_engine()
+```
+
+### Python
+
+```{python}
+use_engine()
+```
+
+:::
+
+That makes god forget the connection, and it does not close it. A table you opened keeps
+its own connection, so `orders` still works after that. The text form does not, because
+`run("shop.orders then take 5")` has only the name to find the table by.
+
+## Which database
+
+god writes two kinds of SQL: one for DuckDB, and one for Spark and Databricks. So
+those are the connections `use_engine` takes. A connection to Databricks also needs
+`dialect = "spark"`, which names the SQL to write:
+
+| Your table is in | What to do |
+|---|---|
+| Databricks, from your computer | connect to a SQL warehouse, then `use_engine` with `dialect = "spark"` |
+| Databricks, in a Python notebook | `god_table("catalog.schema.table")`, with no `use_engine` |
+| Databricks, in an R notebook | connect with the package `sparklyr`, then `use_engine` with `dialect = "spark"` |
+| DuckDB | `use_engine(connection)` |
+| PostgreSQL, MySQL or SQL Server | give the database to DuckDB, then `use_engine` with the DuckDB connection |
+
+### Databricks
+
+A SQL warehouse has a page called "Connection details" in Databricks, with the host and
+the path to write here. R uses the packages `DBI` and `odbc`, and Databricks' ODBC driver.
+Python uses the package `databricks-sql-connector`. This page cannot run the code, because
+it needs a warehouse of your own:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+# The host is read from the environment variable DATABRICKS_HOST.
+warehouse <- DBI::dbConnect(odbc::databricks(),
+                            httpPath = "/sql/1.0/warehouses/...")
+use_engine(warehouse, dialect = "spark")
+orders <- god_table("catalog.schema.orders")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+from databricks import sql
+
+warehouse = sql.connect(server_hostname = os.environ["DATABRICKS_HOST"],
+                        http_path = "/sql/1.0/warehouses/...",
+                        access_token = os.environ["DATABRICKS_TOKEN"])
+use_engine(warehouse, dialect = "spark")
+orders = god_table("catalog.schema.orders")
+```
+
+:::
+
+In a Python notebook, a Spark table is already connected to Spark, so god needs no
+connection for one. Start the sentence from the Spark table, and it runs on Spark. The
+answer is a Spark table too, still on the cluster, because a Spark table can hold more
+rows than one computer does. Call `.toPandas()` on the answer to bring it to pandas.
+
+### Another SQL database
+
+god does not write the SQL of SQL Server, PostgreSQL or MySQL. DuckDB can **attach** such a database, which
+means that DuckDB queries its tables as if they were its own. god then writes for DuckDB.
+These are the lines for SQL Server, with the words in capitals for you to fill in:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+warehouse <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(warehouse, "INSTALL mssql FROM community")
+DBI::dbExecute(warehouse, "LOAD mssql")
+DBI::dbExecute(warehouse, "
+  ATTACH 'Server=HOST,1433;Database=NAME;User Id=USER;Password=PASSWORD'
+  AS sales_db (TYPE mssql)")
+use_engine(warehouse)
+orders <- god_table("sales_db.dbo.orders")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import duckdb
+
+warehouse = duckdb.connect()
+warehouse.execute("INSTALL mssql FROM community")
+warehouse.execute("LOAD mssql")
+warehouse.execute("""
+  ATTACH 'Server=HOST,1433;Database=NAME;User Id=USER;Password=PASSWORD'
+  AS sales_db (TYPE mssql)""")
+use_engine(warehouse)
+orders = god_table("sales_db.dbo.orders")
+```
+
+:::
+
+The name after `AS` is yours to choose, and it is the first part of every table's name.
+DuckDB's manual has the lines for
+[PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres) and for
+[MySQL](https://duckdb.org/docs/stable/core_extensions/mysql), and the page of the
+[SQL Server extension](https://duckdb.org/community_extensions/extensions/mssql.html) says
+more about its connection. That extension is written by other developers, and not by
+DuckDB's own.
+
+DuckDB runs on your computer, so with an attached database some sentences bring many rows
+to it before the answer is ready.
+
+### What has been tested
+
+god's tests run on DuckDB and on Spark. The queries it writes for Spark were also run on a
+Databricks SQL warehouse, 69 sentences in August 2026, and every answer agreed with
+DuckDB's. The two connections above to Databricks have not been tested yet, and neither has
+an attached SQL Server, PostgreSQL or MySQL database. Compare an answer or two with one you
+know before you rely on them.
+
+### A connection that does not fit
+
+A connection to any other database is refused when you give it, and so is a `dialect` that
+does not match the connection:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+use_engine(warehouse, dialect = "spark")
 ```
 
 ### Python
@@ -149,12 +412,67 @@ run('orders then take 1')
 ```{python}
 #| classes: refusal
 try:
-    run('orders then take 1')
+    use_engine(warehouse, dialect="spark")
 except GodError as refusal:
     print(refusal)
 ```
 
 :::
 
-Name a table only where a lookup can find it: the scope you are calling
-from, or the engine a connection points at.
+## A name in parts, in the query
+
+god quotes each part of a name on its own, because each part names a different thing.
+Quoting the whole of `shop.orders` would ask for one table called `shop.orders`, and no
+such table exists. `show_as` shows the query, written here for Spark:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+show_as(orders |> sort(revenue, desc = TRUE) |> take(2), "spark")
+```
+
+### Python
+
+```{python}
+show_as(orders >> sort(col.revenue, desc=True) >> take(2), "spark")
+```
+
+:::
+
+*`shop.orders then sort [revenue] descending then take 2`*
+
+Each part can hold letters, digits and `_`. It cannot begin with a digit, and it cannot be
+a word of the grammar such as `by`. If a table has another kind of name, such as
+`order-lines`, make a view of it in the database under a plainer name, and open the view:
+`CREATE VIEW shop.order_lines AS SELECT * FROM shop."order-lines"`.
+
+## When the table is nowhere
+
+So far every table was found. When a table is neither where you call from nor
+in the connection, the sentence is refused before it runs. The message says how to give
+the table to `run`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+run('invoices then take 1')
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    run('invoices then take 1')
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+If the table is in a database, connect first, and write its schema in front of its name.

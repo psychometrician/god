@@ -6,6 +6,30 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A table in a database, in both languages
+
+- **`god_table("shop.orders")` opens a table in a database**, and every verb starts from it
+  as from a table you hold. A name with a dot is the connection's, and a name without one
+  is a file, as before. No rows are read: printing the table shows its columns. Its name in
+  the text form is its name in the database.
+- **Python has `use_engine`**, the same call as in R. It takes a connection to DuckDB, or to
+  Databricks with `dialect="spark"`. A Spark table still needs no connection, and with a
+  Spark session running `god_table("catalog.schema.table")` opens one.
+- **A connection god cannot write for is refused when it is given.** It was taken, and the
+  first sentence failed in the database's words. For PostgreSQL, MySQL and SQL Server the
+  message says that DuckDB can attach the database.
+- A plain name that is also a table in the connection is refused by `god_table`, because
+  `god_table("sales")` means a file and the reader could mean either.
+- An error from a connection is told in god's words, without the query. A refusal the query
+  itself raises is shown as god's own.
+- `use_engine` in R gives nothing back. It gave the connection used before, without the
+  dialect that went with it.
+- A column of lengths of time in a Spark table is no longer read as numbers in Python.
+- In R, with a connection in use, a column of nothing but `NA` in a table you hold was read
+  as yes or no. It fits beside any kind again.
+- "Somewhere else" is written again for both languages, around opening a table in a
+  database, and says what to do for each one.
+
 ### The tables decide where a sentence runs
 
 - **A wrong answer with no error, in R, is fixed.** With `use_engine(connection)` in use

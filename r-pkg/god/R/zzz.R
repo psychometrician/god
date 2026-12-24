@@ -14,6 +14,8 @@ knit_print.god_pipeline <- function(x, ...) {
   # document already has an answer for how a table is printed, in `df-print`, and
   # a pipeline that picked its own would be the one table on the page that
   # ignored the setting.
+  # A table in the connection shows its columns, as it does at the console.
+  if (inherits(x, "god_connected")) return(knitr::normal_print(x))
   knitr::knit_print(collect(x), ...)
 }
 

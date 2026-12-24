@@ -398,8 +398,8 @@ sales >> god.keep(god.col.region == "West") >> god.take(2)
 ```
 
 `from god import *` adds the vocabulary as bare names, with `col`, `collect`,
-`run`, `show_as`, `show_steps`, `god_sql`, `god_table`, `GodError` and `Expr`
-beside it. This book uses it. When two packages are both imported with `*` and
+`run`, `show_as`, `show_steps`, `god_sql`, `god_table`, `use_engine`, `GodError`
+and `Expr` beside it. This book uses it. When two packages are both imported with `*` and
 share a name, the name belongs to the one imported second, and nothing warns
 you. So it is worth knowing which names god shares, and this was measured when
 the page was built:
@@ -465,9 +465,14 @@ where a pipeline ends a cell. Any other code gets the table with `collect`. The
 [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd) chapter explains
 the difference between a plan and a table.
 
-A pipeline over Spark DataFrames runs on Spark, and `collect` returns a Spark
-DataFrame. The [Somewhere else](../chapters/somewhere-else.qmd) chapter shows
-it, and why one pipeline cannot mix Spark tables with pandas ones.
+A table in a database is opened by its name, as in `god_table("shop.orders")`, once
+`use_engine` has been given a connection to DuckDB or Databricks. The answer is a
+pandas DataFrame, as it is for a table you hold.
+
+A pipeline over Spark DataFrames runs on Spark and needs no connection, and `collect`
+returns a Spark DataFrame. The [Somewhere else](../chapters/somewhere-else.qmd)
+chapter shows both, and why one pipeline cannot mix a table there with a table
+here.
 
 ## Refusals and notes
 

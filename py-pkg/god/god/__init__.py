@@ -25,6 +25,7 @@ configuration file, the same grammar is written as text and `run` executes it.
 """
 
 from .columns import Expr, col
+from .connection import use_engine
 from .run import GodError, GodNote, god_sql, run, show_as, show_steps
 from .tables import god_table
 from .verbs import (
@@ -178,8 +179,10 @@ __all__ = [
     "collect",
     # The text form, for where there is no host language to bind into.
     "run", "show_as", "show_steps", "god_sql",
-    # The book's tables, fetched by name from the published site.
+    # A table by its name: one of the book's, or one in the connection.
     "god_table",
+    # Where the tables are. It gives god the connection to a database.
+    "use_engine",
     "GodError", "Expr",
 ]
 # One grammar, one number. This is the declaration a *user* reads, and the

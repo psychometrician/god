@@ -1,4 +1,5 @@
-"""The book's example tables, fetched by name.
+"""A table by its name: the book's, your own CSV files, and one in the
+connection, which ``connection.py`` opens.
 
 Not a word of the grammar, and deliberately so: this is the same category as
 ``run`` and ``god_sql``, something the binding offers and the vocabulary does
@@ -48,6 +49,9 @@ _TIMEOUT = 60
 # so `"sales\n"` passed the check and failed later inside urllib, in its words
 # rather than god's.
 _NAME = re.compile(r"[A-Za-z0-9_-]+")
+
+# A path, or a file's name, which hold dots and name no table in a database.
+_FILE = re.compile(r"[/\\]|\.{2}|\.csv$", re.IGNORECASE)
 
 __all__ = ["god_table"]
 
@@ -166,16 +170,22 @@ def _read_csv(name: str, path: Path, columns: list):
 
 
 def god_table(name, text=()):
-    """Read one of the book's example tables.
+    """Open a table by its name.
 
-    Returns a table ready to pipe. A ``data/<name>.csv`` in the working
+    A name with a dot, such as ``"shop.orders"``, is a table in the connection
+    ``use_engine`` was given: a schema, then the table, or a catalog, a schema
+    and the table. None of its rows are read. Printing it shows its columns, and
+    a sentence that starts from it runs in the database. Where a Spark session is
+    running and no connection is in use, it is that session's table.
+
+    A name without a dot is a file. A ``data/<name>.csv`` in the working
     directory or any directory above it is read first; failing that, the copy
-    published beside the manual is fetched. So it needs no connection once you
+    published beside the manual is fetched. So it needs no network once you
     have a ``data/`` folder, and **your own tables work the same way**: put
     ``invoices.csv`` in ``data/`` and ``god_table("invoices")`` reads it.
 
     Every table the book uses is published beside it, and its appendix "The
-    book's tables" lists them. A name is letters,
+    book's tables" lists them. A file's name is letters,
     digits, ``_`` and ``-``; it is not a path, and a ``/`` or a ``..`` is
     refused rather than followed. The file's name has to match the name given,
     letter for letter, on every operating system.
@@ -197,15 +207,17 @@ def god_table(name, text=()):
     fields is refused rather than guessed at.
 
     Args:
-        name: The table's name without the extension, such as ``"sales"``.
+        name: The table's name: a file's without the extension, such as
+            ``"sales"``, or a table's in the connection, such as
+            ``"shop.orders"``.
         text: Columns that must stay text, one name or a list of them. A CSV
             records what a value is and never what kind of thing it is, so a
             column of ``01``, ``02``, ``03`` can come back as the numbers 1, 2,
             3 unless it is named here. A name the file does not have is
-            refused.
+            refused. A table in the connection takes none.
 
     Returns:
-        A pandas DataFrame.
+        A pandas DataFrame, or a table in the connection.
 
     Examples
     --------
@@ -229,6 +241,17 @@ def god_table(name, text=()):
             '`god_table("sales")`. The book\'s appendix "The book\'s tables" lists '
             "every one."
         )
+    # **A name in parts is a table in the connection** (2026-12-23), as it is in
+    # a sentence. A path and a file's name hold dots too, and are told so below.
+    if "." in name and not _FILE.search(name):
+        if not (isinstance(text, tuple) and not text):
+            raise GodError(
+                f"god: `god_table(text=)` keeps a column of a file as text, and `{name}` is a table in "
+                "the connection, where every column has a kind already. Leave `text` out."
+            )
+        from .connection import _open_table
+
+        return _open_table(name)
     # A name is a name, not a path. This mattered less when the only thing a
     # name could do was make a bad URL; now that it also names a file on disk, a
     # `/` or a `..` would reach outside `data/` entirely.
@@ -249,6 +272,17 @@ def god_table(name, text=()):
     ):
         raise GodError(f"`god_table(text=)` names the columns to keep as text, one name or a list of them, and this is {handed(text)}")
     columns = [text] if isinstance(text, str) else list(text)
+    # **A plain name the connection holds could mean either** (2026-12-23), and
+    # reading the file said nothing: with a `sales` in the database and a
+    # connection in use, `god_table("sales")` gave the book's.
+    from .connection import _in_connection, _There
+
+    if isinstance(_in_connection(name), _There):
+        raise GodError(
+            f"god: `{name}` is a table in the connection, and a name without a dot is a file, so it could mean either.\n"
+            f'  For the one in the connection, write its schema in front, as in god_table("schema.{name}")\n'
+            "  For the file, call use_engine() first"
+        )
     path = _walk_up_data(Path.cwd(), name)
     fetched = None
     if path is None:

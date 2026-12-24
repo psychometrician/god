@@ -2,31 +2,37 @@
 % Please edit documentation in R/tables.R
 \name{god_table}
 \alias{god_table}
-\title{Read one of the book's example tables}
+\title{Open a table by its name}
 \usage{
 god_table(name, text = character())
 }
 \arguments{
-\item{name}{The table's name without the extension, such as `"sales"`.}
+\item{name}{The table's name: a file's without the extension, such as
+`"sales"`, or a table's in the connection, such as `"shop.orders"`.}
 
 \item{text}{Columns that must stay text. A CSV records what a value is and
 never what kind of thing it is, so a column of `01`, `02`, `03` can come
 back as the numbers 1, 2, 3 unless it is named here. A name the file does
-not have is refused.}
+not have is refused. A table in the connection takes none.}
 }
 \value{
-A data frame.
+A data frame, or a table in the connection.
 }
 \description{
-Returns a table ready to pipe. A `data/<name>.csv` in the working directory
-or any directory above it is read first; failing that, the copy published
-beside the manual is fetched. So it needs no connection once you have a
-`data/` folder, and **your own tables work the same way**: put
-`invoices.csv` in `data/` and `god_table("invoices")` reads it.
+A name with a dot, such as `"shop.orders"`, is a table in the connection
+[use_engine()] was given: a schema, then the table, or a catalog, a schema and
+the table. None of its rows are read. Printing it shows its columns, and a
+sentence that starts from it runs in the database.
 }
 \details{
+A name without a dot is a file. A `data/<name>.csv` in the working directory
+or any directory above it is read first; failing that, the copy published
+beside the manual is fetched. So it needs no network once you have a
+`data/` folder, and **your own tables work the same way**: put
+`invoices.csv` in `data/` and `god_table("invoices")` reads it.
+
 Every table the book uses is published beside it, and its appendix "The
-book's tables" lists them. A name is letters,
+book's tables" lists them. A file's name is letters,
 digits, `_` and `-`; it is not a path, and a `/` or a `..` is refused rather
 than followed. The file's name has to match the name given, letter for
 letter, on every operating system.

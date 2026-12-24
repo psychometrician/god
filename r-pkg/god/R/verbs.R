@@ -56,19 +56,24 @@ keep <- function(.data, condition, ...) {
   # exactly as a verb's would be. Missing this is silent until the engine
   # reports a table it was never handed.
   here <- parent.frame()
+  called <- character()
   for (name in god_tables_named(condition)) {
     found <- god_look_up(name, here)
     if (is.null(found)) {
       god_stop(sprintf("`matching` names a table called `%s`, and there is no such table here", name), call. = FALSE)
     }
-    pipeline <- god_use_table(pipeline, god_sentence_name(name), found)
+    other <- god_other(name, found)
+    pipeline <- god_use_table(pipeline, other$name, other$table)
+    called[[name]] <- other$name
   }
 
   condition <- god_settle(condition, god_asked(pipeline, here, "keep"))
   # The asking scope, for a refusal that has to say whether a name held a
   # table: `is_in(region, stocked)` is told `matching` when it did.
+  # And what the sentence calls each table a `matching` names.
   .god$asking <- here
-  on.exit(.god$asking <- NULL, add = TRUE)
+  .god$called <- called
+  on.exit({ .god$asking <- NULL; .god$called <- NULL }, add = TRUE)
   god_step(pipeline, sprintf("keep where %s", god_keep_condition(condition)))
 }
 
@@ -206,7 +211,7 @@ god_no_dplyr_across <- function(given, verb) {
 # Shared by every place that reaches for one, so a table named in a condition
 # gets the same treatment as a table named by a verb.
 god_use_table <- function(pipeline, name, other) {
-  if (!is.data.frame(other)) {
+  if (!is.data.frame(other) && !god_is_there(other)) {
     god_stop(sprintf("`%s` is not a table", name), call. = FALSE)
   }
   tables <- .subset2(pipeline, "tables")
@@ -219,6 +224,21 @@ god_use_table <- function(pipeline, name, other) {
   tables[[name]] <- other
   pipeline[["tables"]] <- tables
   pipeline
+}
+
+# The names of the columns a pipeline's tables hold, together.
+god_held_columns <- function(pipeline) {
+  tables <- .subset2(pipeline, "tables")
+  unlist(lapply(tables, function(table) names(god_columns(table))), use.names = FALSE)
+}
+
+# The second table of a verb, and what the sentence calls it: the reader's own
+# name for a data frame, and the name in parts for a table in the connection.
+god_other <- function(written, other) {
+  if (inherits(other, "god_connected")) {
+    return(list(name = .subset2(other, "source"), table = .subset2(other, "tables")[[1L]]))
+  }
+  list(name = god_sentence_name(as.character(written)), table = other)
 }
 
 # Every table named by a `matching` anywhere inside an expression.
@@ -620,9 +640,10 @@ join <- function(.data, other, ..., by, unmatched = "this") {
       call. = FALSE
     )
   }
-  name <- god_sentence_name(as.character(name))
+  second <- god_other(name, other)
+  name <- second$name
 
-  pipeline <- god_use_table(pipeline, name, other)
+  pipeline <- god_use_table(pipeline, name, second$table)
 
   matched <- if (missing(by)) "" else god_join_keys(substitute(by), "by")
   # One text, or a table's first column was written into the sentence
@@ -681,8 +702,9 @@ add_rows <- function(.data, other, ...) {
   if (!is.symbol(name)) {
     god_stop(sprintf("`add_rows` needs the other table by name: add_rows(more_sales), and this is %s", god_handed(name)), call. = FALSE)
   }
-  name <- god_sentence_name(as.character(name))
-  pipeline <- god_use_table(pipeline, name, other)
+  second <- god_other(name, other)
+  name <- second$name
+  pipeline <- god_use_table(pipeline, name, second$table)
   god_step(pipeline, sprintf("add_rows %s", name))
 }
 
@@ -740,7 +762,7 @@ add_combinations <- function(.data, ..., by) {
   # because `datasets::women` is a data frame on the search path. A name in
   # brackets in a step already written is a column; the check only improves a
   # message, so passing a doubtful name on loses nothing.
-  held <- unlist(lapply(.subset2(pipeline, "tables"), names), use.names = FALSE)
+  held <- god_held_columns(pipeline)
   written <- .subset2(pipeline, "steps")
   for (n in chosen) {
     if (is.symbol(n) && !(as.character(n) %in% held) &&
@@ -1392,6 +1414,8 @@ god_head <- function(data, expr, verb) {
   force(data)
   god_note_held(as.list(sys.call(-1L))[-(1:2)], parent.frame(2L))
   if (inherits(data, "god_pipeline")) {
+    # A table in the connection is a table until its first step.
+    class(data) <- "god_pipeline"
     return(data)
   }
 
@@ -1586,8 +1610,8 @@ god_grouping <- function(names) {
 # because `$` and `[[` on a pipeline refuse: they are the reader's mistake
 # surface, and the package must not depend on the door it locked.
 god_written <- function(pipeline) {
-  paste(c(.subset2(pipeline, "source"),
-          paste0("  then ", .subset2(pipeline, "steps"))), collapse = "\n")
+  steps <- .subset2(pipeline, "steps")
+  paste(c(.subset2(pipeline, "source"), if (length(steps)) paste0("  then ", steps)), collapse = "\n")
 }
 
 # -- materializing -----------------------------------------------------------
@@ -1656,7 +1680,14 @@ format.god_pipeline <- function(x, ...) {
 # accord; in R only the object can say so, and these methods are it saying
 # so. The package reads its own fields with `.subset2`, which does not
 # dispatch here, so the door is locked from the outside only.
-god_not_yet_a_table <- function(asked, repair) {
+god_not_yet_a_table <- function(x, asked, repair) {
+  if (inherits(x, "god_connected")) {
+    name <- .subset2(x, "source")
+    god_stop(sprintf(
+      "`%s` is a table in the connection, and none of its rows are here. Bring the rows you need with `collect`: collect(god_table(\"%s\") |> take(5))",
+      name, name
+    ), call. = FALSE)
+  }
   god_stop(
     sprintf(
       "a pipeline is a plan for a table, and %s. Nothing has run yet: %s",
@@ -1669,6 +1700,7 @@ god_not_yet_a_table <- function(asked, repair) {
 #' @export
 `$.god_pipeline` <- function(x, name) {
   god_not_yet_a_table(
+    x,
     sprintf("`$%s` asks the plan for a column", name),
     sprintf("`collect(pipeline)$%s` asks the table it makes", name)
   )
@@ -1677,6 +1709,7 @@ god_not_yet_a_table <- function(asked, repair) {
 #' @export
 `[[.god_pipeline` <- function(x, ...) {
   god_not_yet_a_table(
+    x,
     "`[[` asks the plan for a column",
     "collect the pipeline first, then take the column from the table"
   )
@@ -1685,6 +1718,7 @@ god_not_yet_a_table <- function(asked, repair) {
 #' @export
 `[.god_pipeline` <- function(x, ...) {
   god_not_yet_a_table(
+    x,
     "`[` asks the plan for rows or columns",
     "collect the pipeline first, then subset the table"
   )
@@ -1693,6 +1727,7 @@ god_not_yet_a_table <- function(asked, repair) {
 #' @export
 dim.god_pipeline <- function(x) {
   god_not_yet_a_table(
+    x,
     "a plan has no rows or columns to count",
     "`nrow(collect(pipeline))` counts the table it makes"
   )
@@ -1701,6 +1736,7 @@ dim.god_pipeline <- function(x) {
 #' @export
 names.god_pipeline <- function(x) {
   god_not_yet_a_table(
+    x,
     "a plan does not hold its answer's column names",
     "`names(collect(pipeline))` names the table it makes"
   )

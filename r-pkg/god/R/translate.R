@@ -797,7 +797,7 @@ god_settle_name <- function(e, asked) {
   if (!nzchar(name) || name %in% c(asked$words, asked$made)) return(e)
   held <- god_held(name, asked$here)
   if (!is.atomic(held) || is.null(held)) return(e)
-  if (name %in% unlist(lapply(.subset2(asked$pipeline, "tables"), names))) {
+  if (name %in% god_held_columns(asked$pipeline)) {
     god_note(name, "was")
     return(e)
   }
@@ -819,7 +819,7 @@ god_settle_piece <- function(e, asked) {
   }
   if (!reads(e)) return(e)
   # A set taken from another table is that table's word, `matching`.
-  if (asked$set && is.symbol(e[[2L]]) && is.data.frame(god_held(as.character(e[[2L]]), asked$here))) return(e)
+  if (asked$set && is.symbol(e[[2L]]) && god_is_a_table(god_held(as.character(e[[2L]]), asked$here))) return(e)
   written <- paste(trimws(deparse(e)), collapse = " ")
   held <- tryCatch(eval(e, asked$here), error = function(error) {
     god_stop(sprintf("R could not read `%s`: %s", written, conditionMessage(error)), call. = FALSE)
@@ -839,7 +839,7 @@ god_note_call <- function(e, op, asked) {
   if (!grepl("^[[:alpha:].]", op)) return(invisible(NULL))
   read <- all.names(e, functions = FALSE)
   held <- vapply(read, function(name) !is.null(god_held(name, asked$here)), logical(1))
-  if (all(held) && !any(read %in% unlist(lapply(.subset2(asked$pipeline, "tables"), names)))) {
+  if (all(held) && !any(read %in% god_held_columns(asked$pipeline))) {
     .god$calls <- c(.god$calls[setdiff(names(.god$calls), op)],
                     stats::setNames(paste(trimws(deparse(e)), collapse = " "), op))
   }
@@ -979,7 +979,7 @@ god_negate <- function(inner) {
 # is the one verb that holds the scope it was asked from.
 # Whether a name holds a table, in `keep`'s asking scope.
 god_holds_table <- function(name) {
-  !is.null(.god$asking) && is.data.frame(god_held(as.character(name), .god$asking))
+  !is.null(.god$asking) && god_is_a_table(god_held(as.character(name), .god$asking))
 }
 
 god_set_advice <- function(left, right, negated = FALSE) {
@@ -1586,7 +1586,9 @@ god_matching <- function(args) {
 
   # The name the table goes by in the sentence, the one `keep` registered it
   # under: a dot in an R variable is not a catalog path.
-  other <- god_sentence_name(as.character(positional[[1L]]))
+  # A table in the connection goes by its name there, which `keep` has read.
+  written <- as.character(positional[[1L]])
+  other <- if (written %in% names(.god$called)) .god$called[[written]] else god_sentence_name(written)
   by <- args[named == "by"]
   if (!length(by)) {
     return(sprintf("matching(%s)", other))

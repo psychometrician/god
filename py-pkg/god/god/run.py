@@ -94,6 +94,8 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
     ``own`` names the caller's own arguments, which arrive among the tables when
     misspelled: ``show_as(p, ass="sql")`` passes a table called ``ass``.
     """
+    from .connection import _Connected, _in_connection, _name_in_parts, _NotThere, _There
+
     _check_pipeline(pipeline, called)
     sources = _needs(pipeline)
     _check_tables(tables, own)
@@ -101,6 +103,22 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
         if source in tables:
             continue
         found = _look_up(source, caller)
+        if isinstance(found, _Connected):
+            raise _name_in_parts(source, found)
+        # **The tables decide where a sentence runs**, so a table the connection
+        # holds comes back described, as `_in_connection` gives it. A name in
+        # parts is the connection's. A bare name in both places could mean
+        # either, and is refused rather than chosen.
+        held = _in_connection(source)
+        if isinstance(held, _There):
+            if found is not None and _is_table(found) and "." not in source:
+                raise GodError(
+                    f"`{source}` is a table here and a table in the connection, so it could mean either.\n"
+                    f"  For the one here, pass it by name: {called}(pipeline, {source}={source})\n"
+                    f"  For the one in the connection, write its schema in front, as in `schema.{source}`"
+                )
+            tables[source] = held
+            continue
         # **The nearest `sales` is the one read, table or not**, as Python
         # itself resolves a name: a function's argument called `sales` hides
         # the table among the globals. It is refused for what it is. Taken for
@@ -110,7 +128,7 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
                 f"the pipeline reads a table called `{source}`, and the `{source}` "
                 f"nearest it is not a table.\n  Pass the table by name: {called}(pipeline, {source}=your_data)"
             )
-        if found is None:
+        if found is None and held is None:
             found = _in_catalog(source)
         if found is not None:
             tables[source] = found
@@ -124,9 +142,12 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
                      + ", which it does not read.") if unread else ""
             near = "" if unread else _table_near(source, caller)
             near = f" Did you mean `{near}`?" if near else ""
+            # What the connection said is shown, because a password that ran out
+            # and a table that is not there look the same from here.
+            said = f" or in the connection, which said: {held.rstrip('.!')}" if isinstance(held, _NotThere) else ""
             raise GodError(
                 f"the pipeline reads a table called `{source}`, and there is no "
-                f"such table here.{given}{near}\n  Pass it by name: {called}(pipeline, {source}=your_data)"
+                f"such table here{said}.{given}{near}\n  Pass it by name: {called}(pipeline, {source}=your_data)"
             )
     # Said only when every table the pipeline reads was found. When one is
     # missing, the grammar's refusal already lists what was given, with the
@@ -145,7 +166,11 @@ def _check_tables(tables: dict, own: tuple) -> None:
     ``show_as(p, ass="sql")`` drew the pipeline as dplyr, the default, with
     the misspelled argument taken for a table and never read.
     """
+    from .connection import _Connected, _name_in_parts
+
     for name, frame in tables.items():
+        if isinstance(frame, _Connected):
+            raise _name_in_parts(name, frame)
         if not _is_table(frame):
             besides = (" Apart from " + ", ".join(f"`{o}`" for o in own)
                        + ", everything named here is a table the pipeline reads.") if own else ""
@@ -437,7 +462,22 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     examples the way Python writes them. A sentence a reader wrote in the text
     form is answered in the text form.
     """
+    from .connection import _fetch, _place, _said
+
     spoken = [] if language is None else ["--language", language]
+    # **The tables say where it runs, and a connection in use does not.** A
+    # sentence over tables held here runs here, so a reader connects once and
+    # never switches back and forth.
+    there = _place({n: t for n, t in tables.items() if reads is None or n in reads}, language)
+    if there is not None:
+        sql = _call(_columns_args(tables, source, reads) + spoken + ["--as", there.dialect], pipeline)
+        try:
+            return _fetch(there, sql)
+        except Exception as e:
+            raise GodError(
+                _refusal_inside(str(e), "The connection", _said(str(e), there.connection))
+            ) from None
+
     session = _spark_session(tables)
     if session is not None:
         return _on_spark(session, pipeline, tables, source, spoken)
@@ -1031,7 +1071,7 @@ def _surface(refusal: "GodError") -> "GodError":
     return refusal.with_traceback(None)
 
 
-def _refusal_inside(said: str) -> str:
+def _refusal_inside(said: str, who: str = "DuckDB", kept: str | None = None) -> str:
     """A refusal the query raised as it ran, in the grammar's words only.
 
     The engine begins every such refusal ``illegal: ``, and the driver puts
@@ -1039,12 +1079,16 @@ def _refusal_inside(said: str) -> str:
     R, and on Spark a code after it. The reader is shown the refusal from that
     word to the end of its line, which is what R shows too. An error with no
     such word is the driver's own, and is passed on whole.
+
+    ``who`` ran the query, and ``kept`` is as much of the driver's words as is
+    shown, its first line where nothing says otherwise.
     """
     import re
 
     at = said.find("illegal: ")
     if at < 0:
-        return _stopped(said)
+        lines = said.strip().splitlines()
+        return _stopped(kept if kept is not None else lines[0] if lines else said, who)
     # **To the first line break and no other**, as R reads it (2026-12-09):
     # `splitlines` also breaks at a form feed and at Unicode's separators, so
     # a value holding one cut the refusal here and not in R. The engine shows
@@ -1054,8 +1098,8 @@ def _refusal_inside(said: str) -> str:
     return "\n" + re.sub(r"\s*SQLSTATE: \w+\s*$", "", line).rstrip()
 
 
-def _stopped(said: str) -> str:
-    """A query DuckDB stopped as it ran, in its words and nothing else.
+def _stopped(line: str, who: str) -> str:
+    """A query stopped as it ran, in the words of what stopped it and nothing else.
 
     **What stops one is a value the checker could not see**, such as a number
     too large for ``round_below`` to make whole. DuckDB's words come with the query around them,
@@ -1065,12 +1109,10 @@ def _stopped(said: str) -> str:
     """
     import re
 
-    lines = said.strip().splitlines()
-    line = lines[0] if lines else said
     kind = re.compile(r"[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)* Error: ")
     while (m := kind.match(line)) and kind.match(line, m.end()):
         line = line[m.end():]
-    return "\nDuckDB stopped the query as it ran: " + line
+    return f"\n{who} stopped the query as it ran: {line}"
 
 
 # Past this many bytes of arguments the column lists go in a file instead:
@@ -1434,20 +1476,27 @@ def _in_catalog(name: str):
     looking in the caller's scope for `main.sales.orders` was always going to
     fail. Where a session is up, it is asked. Where none is, this returns
     nothing and the caller reports the missing table as it always did.
+    """
+    session = _spark_running() if "." in name else None
+    if session is None:
+        return None
+    try:
+        return session.table(name)
+    except Exception:
+        return None
+
+
+def _spark_running():
+    """The Spark session that is up, or None.
 
     Nothing is imported to find out. `getActiveSession` on a pyspark that was
     never started would build one, and the cost of that is a JVM.
     """
-    if "." not in name:
-        return None
     pyspark = sys.modules.get("pyspark.sql")
     if pyspark is None:
         return None
     try:
-        session = pyspark.SparkSession.getActiveSession()
-        if session is None:
-            return None
-        return session.table(name)
+        return pyspark.SparkSession.getActiveSession()
     except Exception:
         return None
 
@@ -1504,6 +1553,11 @@ def _kinds(frame) -> list[str]:
     # so turns off the type checking rather than failing.
     if _is_spark(frame):
         return [_god_type_named(kind) for _, kind in frame.dtypes]
+    from .connection import _There
+
+    # The database's own kinds, asked as the table was opened.
+    if isinstance(frame, _There):
+        return frame.kinds
     kinds = []
     for column in frame.columns:
         kind = _god_type(frame[column])
@@ -1516,6 +1570,9 @@ def _kinds(frame) -> list[str]:
 def _god_type_named(kind: str) -> str:
     """A type the host names in a word, in the grammar's words."""
     kind = kind.lower()
+    # A list of numbers is not a number, and neither is a length of time.
+    if kind.endswith("]") or kind.startswith("interval"):
+        return "unknown"
     # A timestamp carries a time and a date does not; `hour` is the one word
     # that depends on the difference. Both still answer to `kind is "date"`.
     if kind.startswith("timestamp") or kind.startswith("datetime"):
@@ -1526,9 +1583,10 @@ def _god_type_named(kind: str) -> str:
         return "truth"
     if any(kind.startswith(k) for k in ("int", "long", "short", "byte", "float",
                                         "double", "decimal", "bigint", "smallint",
-                                        "tinyint")):
+                                        "tinyint", "real", "numeric", "hugeint", "uint",
+                                        "uhugeint", "ubigint", "usmallint", "utinyint")):
         return "number"
-    if kind.startswith("string") or kind.startswith("varchar") or kind.startswith("char"):
+    if kind.startswith(("string", "varchar", "char", "text", "enum", "uuid")):
         return "text"
     return "unknown"
 

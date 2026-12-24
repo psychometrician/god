@@ -14,7 +14,7 @@ sentence: god compiles, and an engine executes.
 A pipeline here is compiled into a single query, a few milliseconds of work, and
 the [Where the speed lives](g-where-the-speed-lives.qmd) appendix clocks it
 live. The query is then executed by software built for executing queries: DuckDB
-on this machine, or Spark SQL or a warehouse, as the [Somewhere
+on this machine, or the database that holds the table, as the [Somewhere
 else](../chapters/somewhere-else.qmd) chapter shows. god never touches a row. It
 owns the sentence, the checking, and the writing out, while the scanning,
 joining and grouping are the engine's. That is why the appendix on speed credits
@@ -90,8 +90,8 @@ no word for reading a file into a pipeline, and [the coverage
 appendix](e-coverage.qmd) records that gap beside the others, with what to do
 today.
 
-A table bigger than the machine is the second answer, and it is the warehouse
-and the cluster named at the top of this page. The table stays where it is,
+A table bigger than the machine is the second answer, and it is the database
+named at the top of this page. The table stays where it is,
 the sentence goes there as text, and no data moves at all. At that size, one
 process reading one file is not the answer. The grammar's answer is to run the
 query where the data already is.

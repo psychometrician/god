@@ -46,7 +46,8 @@ PYTHON_ONLY = {
     "show_as": "the text form",
     "show_steps": "what a pipeline does to the table, drawn; a launcher word rather than a verb",
     "god_sql": "the text form",
-    "god_table": "the book's tables, fetched by name from the published site",
+    "god_table": "a table by its name: one of the book's, or one in the connection",
+    "use_engine": "gives god the connection to a database; the vocabulary is the same there",
 }
 
 # A grammar word both bindings spell differently, and identically to each other.
@@ -84,12 +85,8 @@ QUESTIONS = {"starts", "ends", "contains", "is_in", "is_missing"}
 
 # The launcher names R exports beside its verbs, for the same reason.
 #
-# **`use_engine` is R's and Python has no equivalent, which is idiom rather than
-# vocabulary.** The two languages reach a cluster differently: a Spark frame in
-# Python carries its own session, so the engine there follows the data and needs
-# nothing said; R has no such object, and a warehouse connection is a `DBI`
-# handle somebody has to hand over. The sentences and every word in them are
-# identical either way, which is what may not differ.
+# **Each one has to be in both languages.** `use_engine` was R's alone until
+# 2026-12-23, and this file called that idiom.
 R_EXTRA = {"collect", "run", "show_as", "show_steps", "god_sql", "god_table", "use_engine"}
 
 
@@ -227,6 +224,10 @@ def main() -> int:
             f"R exports `{extra}`, which is not a verb. R reads expressions out "
             "of the syntax tree and should bind none of them"
         )
+    for extra in sorted(R_EXTRA - r):
+        problems.append(f"R does not export `{extra}`")
+    for extra in sorted(R_EXTRA - py):
+        problems.append(f"Python does not export `{extra}`, which R does")
 
     # Everything Python exports is a verb, a function, a grammar word, or on the
     # short list above with its reason.

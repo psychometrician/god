@@ -2791,6 +2791,112 @@ local({
   check("by its name in Spark's quotes", asked[1L], "SELECT * FROM `main`.`sales`.`orders` WHERE 1 = 0")
 })
 
+# **A table in the connection starts a sentence as a data frame does**
+# (2026-12-23). The Python suite asks the same of it.
+local({
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit({ use_engine(); DBI::dbDisconnect(con, shutdown = TRUE) }, add = TRUE)
+  DBI::dbExecute(con, "ATTACH ':memory:' AS far")
+  DBI::dbExecute(con, "CREATE SCHEMA far.shop")
+  DBI::dbExecute(con, "CREATE TABLE far.shop.orders AS SELECT * FROM
+                         (VALUES ('West', 100, 1), ('West', 250, 2), ('East', 400, 1)) t(region, revenue, customer)")
+  DBI::dbExecute(con, "CREATE TABLE far.shop.customers AS SELECT 1 AS id, 'Ada' AS person")
+  DBI::dbExecute(con, "CREATE TABLE far.shop.broken AS SELECT 1e300::DOUBLE AS big, 'a' AS word")
+
+  check_error("a table in parts needs a connection",
+              god_table("far.shop.orders"), "no connection is in use. Give god the connection first")
+  use_engine(con)
+  orders <- god_table("far.shop.orders")
+  customers <- god_table("far.shop.customers")
+
+  check("printing a table there shows its columns and no rows",
+        capture.output(print(orders)),
+        c("far.shop.orders, a table in the connection", "columns: region, revenue, customer"))
+  check("a verb on it runs there",
+        collect(orders |> keep(region == "West") |> summarize(total = total(revenue)))$total, 350)
+  check("its name in the sentence is its name there",
+        format(orders |> take(1)), "far.shop.orders\n  then take 1")
+  check("and the sentence runs as the text form",
+        run(format(orders |> sort(revenue) |> take(1)))$revenue, 100L)
+  check("`join` takes a second table there",
+        collect(orders |> join(customers, by = customer == id) |> sort(revenue))$person, c("Ada", NA, "Ada"))
+  check("and `matching`",
+        collect(orders |> keep(!matching(customers, by = customer == id)))$revenue, 250L)
+  check("and `add_rows`", nrow(collect(orders |> add_rows(orders))), 6L)
+  check("two openings of one table are one table",
+        { again <- god_table("far.shop.orders"); nrow(collect(orders |> add_rows(again))) }, 6L)
+  check("`collect` alone brings the whole table", nrow(collect(orders)), 3L)
+  check("`show_as` writes it with no steps",
+        as.character(show_as(orders, "god")), "far.shop.orders\n")
+  check_error("a question only its rows answer says where they are", orders$region, "none of its rows are here")
+  check_error("and so does one about its shape", nrow(orders), "none of its rows are here")
+  check_error("a column it lacks is refused by name", collect(orders |> keep(regin == "West")),
+              "Did you mean `region`?")
+
+  check_error("a sentence calls it by its name there",
+              run("orders then take 1"), "Write `far.shop.orders` in place of `orders`")
+  check_error("and so does a table handed over",
+              run("o then take 1", o = orders), "Write `far.shop.orders` in place of `o`")
+
+  people <- data.frame(customer = 1, who = "Bo")
+  check_error("the verbs refuse a table here beside a table there",
+              collect(orders |> join(people, by = customer)),
+              "brought <- collect(god_table(\"far.shop.orders\") |> keep(...))")
+  second <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(second, shutdown = TRUE), add = TRUE)
+  DBI::dbExecute(second, "CREATE SCHEMA shop")
+  DBI::dbExecute(second, "CREATE TABLE shop.returns AS SELECT 1 AS customer")
+  use_engine(second)
+  returns <- god_table("shop.returns")
+  check_error("and tables in two connections",
+              collect(orders |> join(returns, by = customer)), "in one connection and `shop.returns` in another")
+  use_engine()
+  check("a table keeps the connection it was opened from", nrow(collect(orders)), 3L)
+  use_engine(con)
+
+  check_error("a table that is not there says what the connection said",
+              god_table("far.shop.nowhere"), "could not read `far.shop.nowhere`. It said: Catalog Error")
+  check_error("a part god cannot write is refused",
+              god_table("far.shop.order-lines"), "god cannot write one of the parts")
+  check_error("a file's name is still not a table's", god_table("sales.csv"), "not a file name")
+  DBI::dbExecute(con, "CREATE TABLE sales AS SELECT 'there' AS place")
+  check_error("a plain name the connection holds is not read as a file",
+              god_table("sales"), "write its schema in front, as in god_table(\"schema.sales\")")
+  check_error("and `text` is for a file",
+              god_table("far.shop.orders", text = "region"), "Leave `text` out")
+
+  # An error that only the running query can meet, in god's words.
+  broken <- god_table("far.shop.broken")
+  check_error("a query the connection stops says so",
+              collect(broken |> add(n = round_below(big))), "The connection stopped the query as it ran: Conversion Error")
+  check_error("and a refusal inside it is god's own",
+              collect(broken |> add(n = to_number(word))), "illegal: `to_number(word)` met the text \"a\"")
+
+  # **A connection god cannot write for is refused as it is given**, and the
+  # one in use stays.
+  check_error("DuckDB is not Spark", use_engine(con, dialect = "spark"), "Leave `dialect` out")
+  setClass("PqConnection", contains = getClass("DBIConnection", where = asNamespace("DBI")), where = environment())
+  setClass("OdbcConnection", contains = getClass("DBIConnection", where = asNamespace("DBI")), where = environment())
+  # An `odbc` connection names the database it is to, and this is the name.
+  named <- "Microsoft SQL Server"
+  setMethod(getGeneric("dbGetInfo", package = "DBI"), "OdbcConnection",
+            function(dbObj, ...) list(dbms.name = named), where = environment())
+  made <- function(class) new(getClass(class, where = environment(made)))
+  check_error("PostgreSQL is refused, with the way there",
+              use_engine(made("PqConnection")), "this connection is to PostgreSQL.\n  DuckDB can attach that database")
+  check_error("and SQL Server, whichever dialect is named",
+              use_engine(made("OdbcConnection"), dialect = "spark"),
+              "this connection is to Microsoft SQL Server.\n  DuckDB can attach")
+  named <- "Spark SQL"
+  check_error("Databricks needs its dialect named",
+              use_engine(made("OdbcConnection")), "use_engine(connection, dialect = \"spark\")")
+  check("and is taken with it",
+        is.null(use_engine(made("OdbcConnection"), dialect = "spark")), TRUE)
+  use_engine(con)
+  check_error("a refused connection leaves the one in use",
+              { try(use_engine(made("PqConnection")), silent = TRUE); god_table("far.shop.nowhere") }, "Catalog Error")
+})
+
 # The parts of a name are quoted one at a time. Quoting the whole of `sch.orders`
 # names a table nobody has, so the query parses and then finds nothing.
 local({

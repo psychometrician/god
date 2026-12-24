@@ -113,6 +113,8 @@ In the table below, `p` is any pipeline.
 | What you want | R | Python |
 |---|---|---|
 | A table from this book | `god_table("sales")` | `god_table("sales")` |
+| A connection to a database | `use_engine(con)`, a `DBI` connection | `use_engine(con)`, a DuckDB or Databricks connection |
+| A table in that database | `god_table("shop.orders")` | `god_table("shop.orders")` |
 | The answer | `collect(p)`, a data frame | `collect(p)`, a pandas DataFrame |
 | The sentence's text form | `show_as(p, "god")` | `show_as(p, "god")` |
 | Code in another language | `show_as(p, "sql")` | `show_as(p, "sql")` |

@@ -84,8 +84,8 @@ there is no database to set up. The answer comes back as an ordinary data frame,
 and your own table is not changed. The appendix [The machine
 underneath](appendices/h-the-machine-underneath.qmd) says why god uses it.
 
-If your table is in Databricks or Spark, the same sentence can run there
-instead. The [Somewhere else](chapters/somewhere-else.qmd) chapter shows how.
+If your table is in a database instead, such as one in Databricks, the same
+sentence can run there. The [Somewhere else](chapters/somewhere-else.qmd) chapter shows how.
 
 ## One sentence, three ways
 

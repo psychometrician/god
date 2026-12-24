@@ -244,8 +244,8 @@ gapminder |>
 Five rows came out, one for each continent. The count beside each average says how many
 countries went into it. The `summarize` step is written the same way for fifteen rows
 and for 1,704. The
-[Somewhere else](somewhere-else.qmd) chapter shows the same sentence running on
-a warehouse.
+[Somewhere else](somewhere-else.qmd) chapter shows a sentence like it running in a
+database.
 
 ## Where the other columns went
 

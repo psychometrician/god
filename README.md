@@ -267,9 +267,20 @@ the same wrap passes unchanged to `run` in R and in Python.
 them.** The edge of the vocabulary is a doorway rather than a wall.
 
 The same translation is callable from inside each language: `show_as` prints a
-pipeline in any of the seven targets, `god_sql` hands back the query for a
-table you describe, and R's `use_engine` points execution at a DuckDB, Spark or
-Databricks connection, the way a Python pipeline follows its frames to Spark.
+pipeline in any of the seven targets, and `god_sql` hands back the query for a
+table you describe.
+
+**A table in a database is used where it is.** Give `use_engine` a connection to
+DuckDB, Spark or Databricks, and open a table by its name:
+
+```r
+use_engine(connection)
+orders <- god_table("shop.orders")
+orders |> summarize(total = total(revenue), by = region)
+```
+
+The query runs in the database, and only the answer comes back. The calls are the same
+in Python, where a Spark table needs no connection at all.
 
 Text is taken apart with `split_text` and put back together with `join_text`,
 which is the same word read the other way. `join_rows` is the one that reaches

@@ -71,6 +71,8 @@ Inside the R package, which is the one with files a reader has to tell apart:
 | `R/verbs.R` | The sixteen verbs. Each builds a sentence and decides nothing |
 | `R/translate.R` | R's expressions into the grammar's |
 | `R/run.R` | The text form, finding the engine, and running the query |
+| `R/connection.R` | The connection to a database, and a table it holds |
+| `R/tables.R` | `god_table`: the book's tables and your own CSV files |
 | `R/zzz.R` | How a pipeline prints inside a rendered document |
 | `NAMESPACE` | Hand maintained, not roxygen generated |
 | `man/` | roxygen's output. Regenerate it; see below |

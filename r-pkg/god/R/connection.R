@@ -1,0 +1,266 @@
+# Databases: the connection in use, and the tables it holds.
+#
+# **A table in a database is described and never fetched.** The columns and their
+# kinds are all the grammar needs to check a sentence, so the connection is asked
+# for those and for no rows. The query then runs where the table is, and only the
+# answer comes here.
+
+#' Use a database
+#'
+#' **The sentences do not change and neither does the vocabulary.** What changes
+#' is which engine answers them. Give god a connection to a database, and a
+#' sentence over the tables there runs there, with nothing copied over.
+#'
+#' god runs on two kinds of connection: one to DuckDB, and one to Spark or
+#' Databricks, which needs `dialect = "spark"`. A Databricks connection comes from
+#' `odbc` or `sparklyr`. Any other database is refused here, because god does not
+#' write its SQL. DuckDB can attach a PostgreSQL, MySQL or SQL Server database,
+#' and god runs on the DuckDB connection.
+#'
+#' Open a table there with [god_table()], by its name in parts:
+#' `orders <- god_table("shop.orders")`.
+#'
+#' **The tables decide where a sentence runs.** One over data frames you hold runs
+#' here while a connection is in use, so you connect once. One query cannot read a
+#' table here and a table there, so a sentence that names both is refused.
+#'
+#' Call it with no arguments to stop using the connection.
+#'
+#' @param connection A `DBI` connection to DuckDB, Spark or Databricks, or `NULL`
+#'   to use no connection.
+#' @param dialect Which SQL to write. `"sql"` for DuckDB, `"spark"` for Spark
+#'   and Databricks.
+#' @return Nothing, invisibly.
+#' @examples
+#' # A database with one table in it, standing in for a remote one:
+#' con <- DBI::dbConnect(duckdb::duckdb())
+#' invisible(DBI::dbExecute(con, "CREATE SCHEMA shop"))
+#' invisible(DBI::dbExecute(con, "CREATE TABLE shop.orders AS SELECT 'West' AS region, 100 AS revenue"))
+#'
+#' use_engine(con)
+#' orders <- god_table("shop.orders")
+#' orders |> keep(region == "West")
+#' #>   region revenue
+#' #> 1   West     100
+#'
+#' # And back to no connection:
+#' use_engine(NULL)
+#' DBI::dbDisconnect(con, shutdown = TRUE)
+#' @export
+use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
+  # A connection, or nothing (round 14): a table was taken without a word,
+  # and the next pipeline failed in DBI's words.
+  if (!is.null(connection) && !inherits(connection, "DBIConnection")) {
+    god_stop(sprintf("`use_engine` takes a DBI connection, or NULL for no connection, and this is %s",
+                 god_handed(connection)), call. = FALSE)
+  }
+  if (!is.character(dialect) || !length(dialect) || !all(dialect %in% c("sql", "spark"))) {
+    god_stop(sprintf("`use_engine(dialect = )` takes \"sql\" or \"spark\", and this is %s", god_handed(dialect)),
+         call. = FALSE)
+  }
+  dialect <- match.arg(dialect)
+  if (!is.null(connection)) god_check_connection(connection, dialect)
+  .god$given <- connection
+  .god$dialect <- if (is.null(connection)) "sql" else dialect
+  invisible(NULL)
+}
+
+# A connection god cannot write for is refused as it is given.
+#
+# **It was taken until 2026-12-23**, whatever it was to, and the first sentence
+# failed in the database's own words about SQL the reader never wrote. The two
+# languages say the same here.
+god_check_connection <- function(connection, dialect) {
+  database <- god_database(connection)
+  spark <- grepl("spark|databricks|hive", database, ignore.case = TRUE)
+  if (identical(dialect, "spark")) {
+    if (identical(database, "DuckDB")) {
+      god_stop("this connection is to DuckDB, and `dialect = \"spark\"` is for Spark and Databricks. Leave `dialect` out: use_engine(connection)",
+           call. = FALSE)
+    }
+    # A connection that does not say what it is to is taken at the reader's word.
+    if (spark || !nzchar(database)) return(invisible(NULL))
+  } else if (identical(database, "DuckDB")) {
+    return(invisible(NULL))
+  } else if (spark) {
+    god_stop(sprintf("this connection is to %s, so say which SQL to write for it: use_engine(connection, dialect = \"spark\")", database),
+         call. = FALSE)
+  }
+  god_stop(sprintf(
+    "god runs on DuckDB, Spark and Databricks, and this connection is to %s.%s",
+    if (nzchar(database)) database else "something else",
+    if (grepl("SQL Server|PostgreSQL|MySQL|MariaDB|SQLite", database)) {
+      "\n  DuckDB can attach that database: attach it to a DuckDB connection, and give `use_engine` that connection"
+    } else if (nzchar(database)) {
+      "\n  Read the rows you need into a data frame, and use god on that"
+    } else {
+      "\n  If it is to Spark or Databricks, say so: use_engine(connection, dialect = \"spark\")"
+    }
+  ), call. = FALSE)
+}
+
+# The database a connection is to, in the name people call it, or "" where the
+# connection does not say. Nothing is sent: the name is the connection's own.
+god_database <- function(connection) {
+  if (inherits(connection, "duckdb_connection")) return("DuckDB")
+  if (inherits(connection, "spark_connection")) return("Spark")
+  if (inherits(connection, "OdbcConnection")) {
+    said <- tryCatch(DBI::dbGetInfo(connection)$dbms.name, error = function(e) NULL)
+    return(if (is.character(said) && length(said) == 1L && !is.na(said)) said else "")
+  }
+  named <- c(PqConnection = "PostgreSQL", RedshiftConnection = "Redshift", PostgreSQLConnection = "PostgreSQL",
+             MariaDBConnection = "MySQL", MySQLConnection = "MySQL", SQLiteConnection = "SQLite",
+             OraConnection = "Oracle", BigQueryConnection = "BigQuery")
+  its <- named[vapply(names(named), function(class) inherits(connection, class), logical(1))]
+  if (length(its)) its[[1L]] else ""
+}
+
+# A table a connection holds: what it is called there, its columns as a data
+# frame of no rows, and the connection itself. This is what a pipeline keeps
+# beside the data frames it reads.
+god_is_there <- function(table) inherits(table, "god_there")
+
+# A name that holds a table, here or in a connection.
+god_is_a_table <- function(held) is.data.frame(held) || inherits(held, "god_connected")
+
+# The columns of either, as a data frame.
+god_columns <- function(table) if (god_is_there(table)) table$columns else table
+
+# A table the connection in use holds, described rather than fetched.
+#
+# **A warehouse table is not a local variable and never will be**, so looking in
+# the caller's scope for `catalog.schema.orders` was always going to fail. Where
+# a connection has been given, it is asked instead, and asked for no rows.
+#
+# **The name is quoted the way the connection's dialect quotes one.** It was
+# double quotes for both until 2026-12-23, which Spark reads as text and refuses,
+# so no table in Spark or Databricks was ever found from R.
+#
+# Gives back the described table, what the connection said in place of one, or
+# nothing when no connection is in use.
+god_in_engine <- function(source) {
+  if (is.null(.god$given)) {
+    return(NULL)
+  }
+  mark <- if (identical(.god$dialect, "spark")) "`" else "\""
+  parts <- strsplit(source, ".", fixed = TRUE)[[1]]
+  quoted <- paste0(mark, gsub(mark, paste0(mark, mark), parts, fixed = TRUE), mark, collapse = ".")
+  tryCatch(
+    structure(
+      list(name = source,
+           columns = DBI::dbGetQuery(.god$given, paste0("SELECT * FROM ", quoted, " WHERE 1 = 0")),
+           connection = .god$given, dialect = .god$dialect),
+      class = "god_there"
+    ),
+    error = function(e) structure(god_said(conditionMessage(e), .god$given), class = "god_not_there")
+  )
+}
+
+# What a connection said, with no more of it than a reader can use.
+#
+# DuckDB's first line names the fault, and so does Spark's, which begins with the
+# fault's name in brackets. The lines under it show the query the reader never
+# wrote, or advice for whoever wrote it. An `odbc` driver's first line names only
+# the driver, with the fault under it, so another connection's first two are kept.
+god_said <- function(said, connection) {
+  first <- god_first_line(said)
+  if (inherits(connection, "duckdb_connection") || startsWith(first, "[")) return(first)
+  lines <- strsplit(trimws(said), "\n", fixed = TRUE)[[1L]]
+  line <- gsub("[[:space:]]+", " ", paste(utils::head(lines[nzchar(trimws(lines))], 2L), collapse = " "))
+  if (nchar(line) > 400L) paste0(substr(line, 1L, 397L), "...") else line
+}
+
+# The first line of what a driver said, which is the part that names the fault.
+god_first_line <- function(said) strsplit(trimws(said), "\n", fixed = TRUE)[[1L]][[1L]]
+
+# Where the tables a sentence reads are: nothing for here, or the one the
+# connection to run on is taken from.
+#
+# **A table here and a table in a connection are never read together**, ruled by
+# the author on 2026-12-23: whoever asks brings one to the other first. It is
+# asked as the query runs, because writing a sentence out reads no rows.
+god_place <- function(tables, language) {
+  there <- vapply(tables, god_is_there, logical(1))
+  if (!any(there)) return(NULL)
+  # What to write to bring a table here, in the form the sentence came in.
+  bring <- function(name) {
+    if (is.null(language)) sprintf("brought <- run(\"%s then ...\")", name)
+    else sprintf("brought <- collect(god_table(\"%s\") |> keep(...))", name)
+  }
+  first <- names(tables)[there][[1L]]
+  if (!all(there)) {
+    mine <- names(tables)[!there][[1L]]
+    # The call can fail through Databricks' ODBC driver, as `odbc`'s own page
+    # says, so it is shown only where it is known to work.
+    put <- if (inherits(tables[[first]]$connection, "duckdb_connection")) {
+      sprintf(": DBI::dbWriteTable(connection, \"%s\", %s)", mine, mine)
+    } else ", make a table of it there"
+    god_stop(sprintf(
+      "the pipeline reads `%s` here and `%s` in the connection, and one query cannot read both.\n  Bring them to the same place first.\n  To bring `%s` here, keep the rows you need and save them: %s\n  To put `%s` in the connection%s",
+      mine, first, first, bring(first), mine, put
+    ), call. = FALSE)
+  }
+  same <- vapply(tables, function(t) identical(t$connection, tables[[1L]]$connection), logical(1))
+  if (!all(same)) {
+    god_stop(sprintf(
+      "the pipeline reads `%s` in one connection and `%s` in another, and one query cannot read both.\n  Bring them to the same place first: keep the rows you need from each, and save each with `collect`",
+      first, names(tables)[!same][[1L]]
+    ), call. = FALSE)
+  }
+  tables[[1L]]
+}
+
+# -- a table there, as the verbs take it --------------------------------------
+
+# **A pipeline with no steps yet**, which is what a table that has not been read
+# is. Every verb, `collect`, `show_as` and `show_steps` take it as they take any
+# pipeline, and its name in the sentence is its name in the connection, so the
+# text form of a pipeline built from it runs as it is written.
+#
+# Two things differ. Printing it shows its columns and runs nothing, because a
+# pipeline prints its answer and this one's answer is the whole table. And a
+# question a data frame answers is told where the rows are.
+god_connected <- function(there) {
+  tables <- list(there)
+  names(tables) <- there$name
+  structure(list(source = there$name, tables = tables, steps = character()),
+            class = c("god_connected", "god_pipeline"))
+}
+
+# `god_table("shop.orders")`: the table of that name in the connection in use.
+god_open_table <- function(name) {
+  # The engine says what a name can be, so no second copy of the rule is here.
+  writes <- tryCatch(identical(god_needs(name), name), error = function(e) FALSE)
+  if (!writes) {
+    god_stop("god: `", name, "` names a table in parts, and god cannot write one of the parts. ",
+         "A part is letters, digits and `_`, begins with no digit, and is not a word of the ",
+         "grammar such as `by`. In the database, make a view of the table under such a name, and open that.",
+         call. = FALSE)
+  }
+  held <- god_in_engine(name)
+  if (is.null(held)) {
+    god_stop("god: `", name, "` is the name of a table in a database, and no connection is in use. ",
+         "Give god the connection first: use_engine(connection)", call. = FALSE)
+  }
+  if (inherits(held, "god_not_there")) {
+    god_stop("god: the connection could not read `", name, "`. It said: ", held, call. = FALSE)
+  }
+  god_connected(held)
+}
+
+#' @export
+print.god_connected <- function(x, ...) {
+  name <- .subset2(x, "source")
+  cat(name, ", a table in the connection\n", sep = "")
+  cat(strwrap(paste0("columns: ", paste(names(.subset2(x, "tables")[[1L]]$columns), collapse = ", ")),
+              exdent = 9L), sep = "\n")
+  invisible(x)
+}
+
+# A sentence names a table there in parts, and never by the name it is saved in.
+god_name_in_parts <- function(name, table) {
+  god_stop(sprintf(
+    "`%s` is the table `%s` in the connection, and a sentence calls it that. Write `%s` in place of `%s`",
+    name, .subset2(table, "source"), .subset2(table, "source"), name
+  ), call. = FALSE)
+}

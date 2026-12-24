@@ -93,25 +93,30 @@ class Pipeline:
     def __getattr__(self, name):
         if name.startswith("_") or name in Pipeline.__slots__:
             raise AttributeError(name)
-        raise _NotYetATable(
+        raise self._not_yet(
             f"`.{name}` asks the plan for what the table has",
             f"`collect(pipeline).{name}` asks the table it makes",
         )
 
+    def _not_yet(self, asked: str, repair: str) -> "_NotYetATable":
+        return _NotYetATable(
+            f"a pipeline is a plan for a table, and {asked}. Nothing has run yet: {repair}"
+        )
+
     def __getitem__(self, key):
-        raise _NotYetATable(
+        raise self._not_yet(
             "`[...]` asks the plan for rows or columns",
             "collect the pipeline first, then take them from the table",
         )
 
     def __len__(self):
-        raise _NotYetATable(
+        raise self._not_yet(
             "a plan has no rows to count",
             "`len(collect(pipeline))` counts the table it makes",
         )
 
     def __iter__(self):
-        raise _NotYetATable(
+        raise self._not_yet(
             "a plan has no rows to go through",
             "iterate over `collect(pipeline)`, the table it makes",
         )
@@ -200,10 +205,6 @@ class _NotYetATable(GodError, AttributeError):
     __module__ = "god"
     __qualname__ = "GodError"
 
-    def __init__(self, asked: str, repair: str):
-        super().__init__(
-            f"a pipeline is a plan for a table, and {asked}. Nothing has run yet: {repair}"
-        )
 
 
 class _NotAVerb(GodError, TypeError):
@@ -239,7 +240,7 @@ class _Verb:
 
             _refuse_index(name, frame)
             existing = out.origins.get(name)
-            if existing is not None and existing is not frame:
+            if existing is not None and not _one_table(existing, frame):
                 raise GodError(
                     f"this pipeline already reads a different table called `{name}`"
                 )
@@ -261,6 +262,26 @@ class _Verb:
 
     def __repr__(self) -> str:
         return f"god verb: {self._name}"
+
+
+def _one_table(this, that) -> bool:
+    """Whether two tables under one name are the same one. A table in the
+    connection is the same however many times it was opened."""
+    from .connection import _There
+
+    return this is that or (isinstance(this, _There) and this.is_the_same_as(that))
+
+
+def _other(other, verb: str):
+    """The second table of a verb, and what the sentence calls it: the reader's
+    own name for a frame, and the name in parts for a table in the connection."""
+    from .connection import _Connected
+
+    if isinstance(other, _Connected):
+        return other.source, other.table
+    if not _is_frame(other):
+        raise GodError(f"`{verb}` needs another table, and this is {handed(other)}")
+    return _name_in_caller(other), other
 
 
 def _open(table, verb: str) -> Pipeline:
@@ -699,11 +720,7 @@ def join(other, *, by=None, unmatched="this"):
     2     Widget      100    Acme
     3     Widget      150    Acme
     """
-    if not _is_frame(other):
-        raise GodError(
-            f"`join` needs another table, and this is {handed(other)}"
-        )
-    name = _name_in_caller(other)
+    name, other = _other(other, "join")
     keys = _join_keys(by)
     # Text, or the engine is handed a table written into the sentence, or
     # pandas is asked for the truth of `==` (round 14).
@@ -804,11 +821,7 @@ def matching(other, *, by=None):
     0  Widget      100
     1  Widget      150
     """
-    if not _is_frame(other):
-        raise GodError(
-            f"`matching` needs another table, and this is {handed(other)}"
-        )
-    name = _name_in_caller(other)
+    name, other = _other(other, "matching")
     keys = _join_keys(by)
     written = f", by {keys}" if keys else ""
     return Expr(f"matching({name}{written})", brings=(name, other))
@@ -835,11 +848,7 @@ def add_rows(other):
     2   West      150
     3  North       80
     """
-    if not _is_frame(other):
-        raise GodError(
-            f"`add_rows` needs another table, and this is {handed(other)}"
-        )
-    name = _name_in_caller(other)
+    name, other = _other(other, "add_rows")
     return _Verb("add_rows", lambda: f"add_rows {name}", brings=(name, other))
 
 
@@ -1929,7 +1938,11 @@ def is_in(column, *values):
         # `matching` takes a table, which a pipeline is not until it runs.
         if _is_frame(value) or is_lazy_frame(value) or isinstance(value, Pipeline):
             key, dots = column._spelled("the key column") if isinstance(column, Expr) else ("...", ", with the key column where the dots are")
-            other, what = ("collect(other)", "a pipeline") if isinstance(value, Pipeline) else ("other", "a whole table")
+            from .connection import _Connected
+
+            other, what = (("collect(other)", "a pipeline")
+                           if isinstance(value, Pipeline) and not isinstance(value, _Connected)
+                           else ("other", "a whole table"))
             raise GodError(
                 f"god cannot read {what} as a set of values. To keep the rows that have a "
                 "partner in another table, write "
