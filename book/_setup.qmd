@@ -79,7 +79,7 @@ invisible(capture.output(
 # holds an integer, and the grammar's one `number` kind is why that changes no
 # answer.
 #
-# **The cast is declared in the preface, and its shapes are load-bearing for
+# **The cast is declared in Appendix J, and its shapes are load-bearing for
 # chapters, so change a CSV here only with the blast radius in mind: every
 # rendered table in the book is computed from these rows.** sales is built so
 # grouped answers are checkable by eye: each product's unit price and unit

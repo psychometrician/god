@@ -248,9 +248,17 @@ book:
         - chapters/what-it-does.qmd
         - chapters/every-refusal.qmd
         - chapters/design-laws.qmd
+        # The reasons, after the machine: why another tool, and what the cover
+        # claims. They were in the preface until 2026-12-23, where a reader
+        # who wanted to start had to pass them first.
+        - chapters/why-god-exists.qmd
+        - chapters/what-the-cover-says.qmd
 
     - part: parts/languages.qmd
       chapters:
+        # First, because the two after it take one language each and this one
+        # puts the three spellings side by side.
+        - languages/three-spellings.qmd
         - languages/r.qmd
         - languages/python.qmd
 
@@ -278,6 +286,7 @@ book:
     # and it is the only one that runs another library's code and compares.
     - appendices/i-the-same-task.qmd
     - appendices/j-the-tables.qmd
+    - appendices/k-how-this-book-is-checked.qmd
 
 # The provenance layer: the grammar's ideas are old, and the book says whose
 # they are. APA because the sibling book uses it, and one style across the two
@@ -312,8 +321,8 @@ format:
     # that has no `##` above it is numbered `19.0.1` on the page, because there
     # is no section 19.1 for it to sit under. Thirteen of them shipped that way
     # in eight chapters before anyone looked at a rendered heading. Level three
-    # is left for a page that has real `##` parents and no tabsets, which is the
-    # preface and the dialect blocks in Appendix C.
+    # is left for a page that has real `##` parents and no tabsets, which is "Why
+    # god exists" and the dialect blocks in Appendix C.
     toc-depth: 2
     number-sections: true
     code-link: false

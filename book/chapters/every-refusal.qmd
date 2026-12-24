@@ -31,8 +31,21 @@ except GodError as refusal:
 
 :::
 
-The whole pipeline is read before any of it runs. So a mistake at step two is
-reported at step two, before step one has run.
+The whole pipeline is read and checked before any of it runs. So a mistake at
+step two is reported at step two, before step one has run. The message shows the
+step in the grammar's own words, and underlines the word that is wrong. When you
+write the sentence as text, the step in the message is what you typed:
+
+```
+illegal: there is no column called `reveune`. Did you mean `revenue`? The table has: date, region, product, quantity, revenue, cost
+  |
+2 |   then keep where [reveune] > 100
+  |                   ^^^^^^^^^
+```
+
+A refusal names what would have happened, and nearly always what to write
+instead. And nothing is ever quietly ignored: a pipeline that runs and returns
+a number after silently dropping one of your lines is a tool you cannot trust.
 
 Because the reading happens before anything runs, a sentence that will not run
 can still be drawn, as far as the reading got.

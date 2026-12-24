@@ -4,12 +4,15 @@ title: "Where the speed lives"
 
 {{< include ../_setup.qmd >}}
 
+How fast is god? The question has two answers, and they are kept apart here.
+
 A benchmark of god against another tool is really a benchmark of god's engine
 against that tool, because god's own work ends when the query is written. So
 this page refuses to blur the two. The half that belongs to god is measured
 live, while this page is built. The half that belongs to the engines is a
-dated record, run once on real data with the date printed beside it. A speed
-table without its date cannot be checked.
+dated record, run once on real data with the date printed beside it, so each
+engine is credited with its own result. A speed table without its date cannot be
+checked.
 
 ## What the grammar costs, timed live
 
@@ -38,7 +41,14 @@ cat(sprintf("%.1f milliseconds per pipeline, on the machine that built this page
 
 A hundred rows and a hundred million compile in the same time, because the
 compiler reads the sentence and the column names, never the data.
-Everything after that belongs to the engine.
+
+Everything after that belongs to the engine you pointed god at. god hands DuckDB
+or Spark a query and does nothing else. So a comparison of god against polars is
+really DuckDB against polars, and reporting it as god's number would take
+credit, or blame, for somebody else's engine.
+
+The claim this book makes is therefore narrow: the grammar costs almost nothing
+to put in front of an engine, and your query reaches that engine unchanged.
 
 ## The engines, measured once
 
@@ -116,3 +126,6 @@ The record ages, and it says so: the date sits in the caption, the libraries
 move, and a number on this page records one day rather than a rule. When you
 want today's number for your own engine, ask `show_as` for the exact query
 this grammar writes, and measure it where your data lives.
+
+Speed was never the goal here. The goal is that you can still write a pipeline a
+year after the last one.

@@ -1,0 +1,193 @@
+---
+title: "Why god exists"
+---
+
+You have probably met at least one tool for working with tables already. Here is one operation,
+grouping and totaling, written five ways:
+
+```
+dplyr       df |> group_by(g) |> summarise(total = sum(x))
+pandas      df.groupby('g')['x'].sum().reset_index()
+polars      df.group_by('g').agg(pl.col('x').sum().alias('total'))
+data.table  df[, .(total = sum(x)), by = g]
+SQL         SELECT g, SUM(x) AS total FROM df GROUP BY g
+```
+
+Every one of those is a fine tool and none of them is the problem. The problem
+is that there are five, and that each has collected rules that have to be
+memorized one by one. pandas has three ways to filter a row, and an index that
+changes what square brackets mean. SQL's clauses are not executed in the order
+you write them. dplyr has two ways to group.
+
+None of that is difficult in the sense that the *ideas* are difficult. The ideas
+are small: about fifteen operations, and you already know most of them.
+
+The ideas are also old, which matters when you ask whether they need a sixth
+spelling, god's. Choosing rows, choosing columns and joining were set out as an
+algebra by E. F. Codd in 1970 [@codd1970], and the ambition to write that
+algebra as English sentences is nearly as old: SEQUEL, the query language that
+became SQL, stated it in its title in 1974 [@chamberlin1974]. Grouping and
+totals came with the query languages, and little has been added since except
+window functions and the two directions of reshaping, and the pattern behind
+`summarize ... by` had a name, split-apply-combine, before this project existed
+[@wickham2011]. What changes every few years is the syntax, not the operations.
+pandas [@mckinney2010] and dplyr [@wickham2023dplyr; @wickham2019tidyverse] are
+the two tools this vocabulary is written for, and the shape its tables arrive in
+has a name and a paper of its own [@wickham2014tidy].
+
+## Five engines, one vocabulary
+
+There is evidence that a grammar outlives the engine underneath it, and it comes
+from the tool god borrows from. dplyr's own documentation names five other
+backends it runs on: `arrow`, `dbplyr`, `dtplyr`, `duckplyr` and `sparklyr`. The
+same verbs reach Arrow, a SQL database, data.table, DuckDB and Spark.
+
+Read that list again, because it is the argument of this book made by somebody
+else. Five engines, one vocabulary, and the sentence you write does not change
+when the thing underneath it does. Nobody had to invent new words to reach
+DuckDB, and nobody will have to invent new words to reach whatever replaces it.
+
+What that list does not cross is a language. Every one of those backends is
+reached from R, so a person who opens a Python notebook starts again from the
+beginning. That gap is the whole of what this project is aimed at, and it is the
+reason a sixth spelling is worth learning.
+
+## Where this one came from
+
+The rest of this book is written in one voice about a system. This section is
+not, because the honest answer to "why build another one of these" is personal.
+
+dplyr and tidyr are what I use for my own work, most days. Nothing here is a
+complaint about them and nothing here is meant to replace them. If R is the only
+place you work, they are better than this is and they will stay better. They have
+years of care in them and a large community around them.
+
+The difficulty starts when I leave R. Some work has to happen in Python, and some
+has to happen in Databricks.
+
+I have tried to learn pandas more than once, and PySpark more than once. Each
+time I learned it, and each time, about a week later, most of the syntax was gone
+again. Not the ideas. The ideas are the same in every tool.
+What I lost was which method, in which order, taking which argument.
+
+That is twenty years of pattern, not one bad month. pandas, data.table, polars,
+and every other package I have worked in have gone the same way. dplyr and tidyr
+are the exception, and they are the only exception.
+
+That is not a claim about pandas, which is a serious tool that a great deal of
+the world runs on. It is a claim about what I can remember. A tool you have to
+relearn every time you pick it up is a tool you put off using, and the work goes
+back to the language you already know, which is not always the right place for
+it.
+
+### The data.table case
+
+You could reasonably stop here and say this is just someone who likes R. The
+piece of evidence that says otherwise is data.table, which is in R.
+
+data.table is fast, concise, and admired by people who work with large tables
+every day. I tried to learn it and lost it the same way, on the same schedule as
+pandas.
+
+That is the useful part. The tools I could not retain do not sort by language.
+They sort by shape: `df[i, j, by]` and `df.groupby('g')['x'].sum()` are
+punctuation and brackets, and the two tools I did retain read from left to right
+as a sentence.
+
+So this is a preference, and it is worth naming as one rather than presenting it
+as a finding. It is a preference about shape, and data.table is how I know it is
+not about the language.
+
+### The polars question
+
+polars deserves its own paragraph, because it is what a reader should ask about
+first. It has an R port and a Python port, so one API in two languages already
+exists. It is fast, lazy, and carefully designed. It did not solve this for me
+either.
+
+What did not survive the week was the words. polars is written as method chains
+over column objects, `pl.col('x').sum().alias('total')`, and its vocabulary comes
+from the dataframe tradition rather than from English. That is a defensible
+design and it suits people who work in it every day. It was not the thing I could
+still read six months later.
+
+dbplyr is the other answer worth naming, and it comes closest. It translates
+dplyr into SQL, so one grammar already reaches a database. It is R only. It does
+not help in a Python notebook and it does not help in a Databricks Python job.
+
+[Ibis](https://ibis-project.org/) is the same idea approached from the other
+side, and it is the nearest thing to this in Python. One API reaches more than
+twenty engines, it compiles a query rather than running one itself, and it is a
+serious piece of work by people who have thought about this longer than I have.
+It is Python only. Its sentences are method chains over an expression object,
+which is the shape I have already said I cannot hold.
+
+So the two best answers to this each solve one half of the problem. One grammar
+over many engines has been built twice, once in each language, and neither one
+crosses to the other. Standing in both languages at once is the part nobody had
+done, and it is a smaller ambition than either of them: not twenty engines, but
+two languages saying the same sentence.
+
+### What was actually wanted
+
+All three attempts have one thing in common, and it is the connector. pandas and
+polars chain with `.`, polars in R chains with `$`, and data.table nests inside
+brackets.
+
+A dot is how English ends a sentence. Using it to join the steps of one works
+against what the mark already means, and what I had left after a week was a row
+of dots with no memory of which order they went in.
+
+`|>` does not read that way. It points at the next step, and what it says is
+*then*.
+
+So the ask was narrow. dplyr and tidyr's sentence, in Python and in a SQL job,
+with as little changed as the languages allow.
+
+That turned out to be two things: `>>` where R writes `|>`, and `col.revenue`
+where R writes `revenue`. Every verb, every keyword and every argument position
+is the same in both. `>>` was picked to point the same way `|>` points, which is
+the whole of its job here. Python cannot have `|>` itself, and the [Writing it in
+Python](../languages/python.qmd) chapter says why.
+
+So this is not a better dplyr, and it is not trying to be. It is dplyr's reading
+experience in the places dplyr cannot go, and the price of carrying it there is
+a much smaller vocabulary than dplyr has. Whether that trade is worth making is
+yours to judge, and the [All of it at once](all-of-it-at-once.qmd)
+chapter shows the size of it.
+
+### The bar this sets
+
+Reading it on day one and writing it on day two is the promise the preface makes.
+There is a second half, and it is the harder one. You should still have it after a year
+away. Not remember that it exists. Be able to write a pipeline in it,
+after twelve months of not touching it, without opening this book.
+
+That is the standard a physical skill meets and a syntax usually does not. It is
+the reason the vocabulary is closed, the reason a word means one thing in every
+sentence, and the reason several useful things are deliberately missing.
+
+It also sets what counts as success, and that is not what a feature list would
+suggest. No vocabulary this small covers everything anyone does with data, and
+this one is not trying to. Covering enough of it, in a form that stays
+learned, is what this one is for. The [What this grammar does not
+do](../appendices/e-coverage.qmd) appendix says what happens when you reach the
+edge.
+
+## What this grammar borrows, and from where
+
+Its vocabulary and its working shape come from **dplyr** and **tidyr**, which
+solved this for R and are the reason the author still writes R. Its verbs, its
+grouping and its two reshaping directions are all recognizable from there, and
+where god differs it is usually because it had to say the same thing in two
+languages at once.
+
+One further idea comes from **Hangeul**, the Korean alphabet designed in 1443,
+by way of this project's sibling. It is one idea rather than a theme: parts that
+combine the same way every time are easy to read and easy to write. That is the
+whole of the borrowing, and nothing else about the alphabet is claimed here.
+
+Applied, it means a small set of verbs, functions and delimiters where a rule
+you learn in one place works the same in every other. The promise at the top
+of the preface is what that regularity is *for*. And one working test checks
+it: if you can say something two ways, one of them is a bug. Report it.

@@ -118,8 +118,8 @@ check_prose <- function(dirs = "book") {
   #
   # `I` is here and is not a proper noun. English capitalizes the pronoun
   # everywhere it appears, so it can never be evidence of Title Case, and left
-  # out it reports any heading containing it. One section of the preface is
-  # written in the first person on purpose.
+  # out it reports any heading containing it. One section of "Why god
+  # exists" is written in the first person on purpose.
   proper <- c("I",
               "R", "Python", "Rust", "SQL", "CSV", "JSON", "Parquet", "Arrow",
               "Quarto", "Quarto's", "Posit", "CRAN", "PyPI", "ISO", "UTF",

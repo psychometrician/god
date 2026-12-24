@@ -2,14 +2,15 @@
 title: "What this grammar does not do"
 ---
 
-A tool's marketing lists what it has. A manual you can trust also lists what
-it lacks, so here are both directions. The first list was checked in December
-2026 against the guides that dplyr, tidyr, pandas and polars publish for their
-own users. Of the 323 tasks in those guides that work on a table, god answers
-262 with the same table, most of them in one to three steps, and the rows
-below hold most of what the other 61 needed. The list will shrink as the
-vocabulary grows under its laws. The fair way to read it today is as the price
-of the small grammar the rest of this book sells.
+A tool's marketing lists what it has. A manual you can trust also lists what it
+lacks, so here are both directions. The gaps come first, then the work god
+leaves to other tools, and last what god does that they do not. The first list
+was checked in December 2026 against the guides that dplyr, tidyr, pandas and
+polars publish for their own users. Of the 323 tasks in those guides that work
+on a table, god answers 262 with the same table, most of them in one to three
+steps, and the rows below hold most of what the other 61 needed. The list will
+shrink as the vocabulary grows under its laws. The fair way to read it today is
+as the price of the small grammar the rest of this book sells.
 
 ## The gaps, and their exits
 
@@ -65,7 +66,60 @@ so rather than quietly changing.
 An ordinary absence is a candidate like any other word. It waits, like every
 proposed word, to show that it is needed often enough to be added.
 
-## What god does that they do not
+## Your pipeline in another tool
+
+No small vocabulary covers everything, and this one does not try. When you
+reach its edge in R or in Python, `show_as` writes your pipeline in a tool you
+already use. At a command line you can ask `god-cli`, shortened to `god` below.
+The [What it wrote](../chapters/what-it-wrote.qmd) chapter says where to find it:
+
+```
+$ god --columns 'region:text,revenue:number' --as dplyr 'sales then keep where [region] is "West" then take 10'
+sales |>
+  filter((region == "West")) |>
+  head(10)
+```
+
+The pipeline is wrapped in single quotes because a text value inside it is
+written with double quotes, so the shell does not read the double quotes as
+its own. The `--columns` list is the table the pipeline is checked against:
+nothing is written out until the whole sentence has passed the same checks a
+running one would.
+
+Learning this grammar is meant to make the tools you already have easier, not to
+replace them.
+
+## What is not god's job
+
+god does not run your query. The work of joining, grouping, sorting and
+handling missing values is done underneath by a database, such as DuckDB or
+Spark. god owns the words, the checking and the error messages.
+
+god also does not own your data. A table arrives from your language and leaves as
+one. There is no god table type to convert to, and no session to open.
+
+Anything that does not return a table belongs to your language rather than to
+god. Fitting a model, running a test, drawing a plot, writing a file: R and
+Python already do those well. A grammar that tried to absorb them would stop
+being small enough to read.
+
+## Where god stops, and gog begins
+
+god manipulates tables. It does not draw them, and it never will, because
+drawing is a different grammar with a different vocabulary.
+
+That grammar exists, and it is this project's sibling.
+[gog](https://psychometrician.github.io/gog-book/) is a grammar of graphics
+built on the same discipline, by the same author, with the same promise about
+day one and day two. The two are designed to sit next to each other. A question
+usually starts as a table you have to reshape and ends as a picture, so you
+start in god and finish in gog.
+
+[The closing chapter](../chapters/with-gog.qmd) shows one question answered end
+to end that way. Read it even if you never draw a plot, because it is the
+clearest statement of where this grammar's job ends.
+
+## What god does that other tools do not
 
 - **One vocabulary in two languages.** The same sentence, spelled the same,
   in R and in Python, with the differences confined to the pipe and the

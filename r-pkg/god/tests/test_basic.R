@@ -2465,7 +2465,7 @@ if (file.exists("book/check_refusals.R")) local({
 book_guard("every tabset holds one sentence in both languages",
            "book/check_tabs.R", "check_tabs")
 # **And every tab of one example answers with one table, in one order.** The
-# preface promises it; until this guard nothing kept the promise, and the
+# book promises it; until this guard nothing kept the promise, and the
 # published page on joins showed different rows in its R and Python tabs. It
 # runs the Python tabs, so it needs the book's virtualenv and skips without one.
 book_guard("every tab of an example answers with the same table",
@@ -2524,7 +2524,7 @@ book_guard("every verb chapter follows the template",
            "book/check_template.R", "check_template")
 book_guard("every link into the book says what it leads to",
            "book/check_links.R", "check_links")
-book_guard("the book keeps the rules its preface states",
+book_guard("the book keeps the rules it states",
            "book/check_promises.R", "check_promises")
 # **The only guard that reads the render rather than the source.** Every other
 # one reads `.qmd`, so the defects pandoc and Quarto introduce on the way out

@@ -2,7 +2,7 @@
 #
 # Run from the repository root; sourced by the R test suite.
 #
-# **The preface promises it, and nothing kept the promise.** "All three tabs
+# **The book promises it, and nothing kept the promise.** "All three tabs
 # answer with the same table" is written on the first page, and a disagreeing
 # pair is called "a build the book refuses to ship". `check_tabs.R` proves the
 # tabs exist and pair up; the parity harness compares its own corpus, never the

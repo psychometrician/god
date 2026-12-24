@@ -6,14 +6,13 @@ title: "The book's tables"
 
 Which tables does this book read, and what is in each one? This appendix lists
 every table the book reads from a file: the cast that most pages use, and the
-smaller tables that only a few pages need. [The
-preface](../index.qmd#the-cast) says why each table in the cast exists. This
-page says what each one holds.
+smaller tables that only a few pages need. It says why each table in the cast
+exists, and what every table holds.
 
-The two tables below are not typed by hand. The page reads the book's own data
-files when it is built, so a column that is added or renamed appears here the
-next time the book is built. Each column is followed by its kind, in the
-grammar's words: `text` or `number`.
+The two tables on this page that list columns are not typed by hand. The page
+reads the book's own data files when it is built, so a column that is added or
+renamed appears here the next time the book is built. Each column is followed by
+its kind, in the grammar's words: `text` or `number`.
 
 ```{r}
 #| include: false
@@ -67,8 +66,24 @@ read_on <- function(name) {
 
 ## The cast
 
-The book loads these tables in a hidden step at the top of every chapter, so
-an example uses them without a `god_table` call.
+Most examples in this book run on the same few tables, declared here once.
+
+- `sales`: fifteen rows of orders. Three regions, four products, a year of
+  dates, a quantity and the money. Small enough to check a total by eye,
+  large enough that no group is a single row.
+- `products`: the lookup table beside it. One product nobody sold, and one product sold that nobody lists; the mismatch is kept on purpose, for the
+  chapters on joining.
+- `survey`: the wide one. Six respondents, eight score columns, and four
+  columns of everything else, which is what choosing columns by the shape of
+  a name is for.
+- `answers` and `marks`: one wide table and one long one, for the chapters on reshaping.
+- `messy` and `diary`: text that needs repair, and dates that need reading.
+- `gapminder`: 1,704 rows of countries and years [@bryan2025gapminder], the
+  one table you cannot check by eye, for the moments a verb has to prove it works on many rows.
+
+The cast is closed, because a new table costs you attention. The book loads these
+tables in a hidden step at the top of every chapter, so an example uses them
+without a `god_table` call. This is what each one holds:
 
 ```{r}
 #| echo: false
@@ -83,10 +98,10 @@ another without converting anything.
 
 ## The smaller tables
 
-When a chapter needs a table of a particular shape, such as one with a single
-column, it uses the smallest table that has it. Its next example uses the cast
-again. Each of these tables is loaded by the pages that use it, and the last
-column links those pages.
+When a chapter needs a special shape, such as two rows that collide or a table
+with one column, it uses the smallest table that shows it. After it, the
+chapter's examples return to the cast. Each of these tables is loaded by the
+pages that use it, and the last column links those pages.
 
 ```{r}
 #| echo: false
@@ -98,10 +113,11 @@ knitr::kable(rows, row.names = FALSE)
 
 ## Reading a table yourself
 
-`god_table` reads any of these by name, in either language. Without a `data/`
-folder of your own, it reads the copy published with this book, so the rows in
-your session are the rows this book computed from. A `data/` folder in your
-working directory, or in any directory above it, is read first.
+`god_table` reads any of these by name, in either language. It looks for a
+`data/<name>.csv` in your working directory or any directory above it before it
+reaches for the copy published with this book. So a folder of your own is read
+first, with no network connection needed. If you have no such folder, the rows
+in your session are the rows this book computed from.
 
 ::: {.panel-tabset}
 
@@ -128,3 +144,24 @@ Each file is also published on its own, at
 name and `.csv`. Any program that reads a CSV file can read it. The files hold
 the same rows this page counts, because the book and the files are published
 together.
+
+## Your own tables
+
+Your own tables work the same way. `god_table` looks for a `data/` folder before
+it looks at the network. So put `invoices.csv` in one and
+`god_table("invoices")` reads it, offline, and you do not pass a path. A name is
+a name rather than a path: letters, digits, `_` and `-`, and a `/` or a `..` is
+refused instead of followed. A CSV cannot say what kind of value a column holds.
+So a column of `01`, `02`, `03` arrives as the numbers 1, 2 and 3, unless you
+write `god_table("zips", text = "zip")`.
+
+## Why the tables are files
+
+Nearly every example table is read rather than typed, in every chapter, and that
+is deliberate rather than tidy. A few small tables are exceptions. One is a
+stand-in warehouse, which the [Somewhere else](../chapters/somewhere-else.qmd)
+chapter builds to show god running somewhere else. A table written twice is a
+table written differently twice, and the copies for R and for Python had
+drifted: `revenue` was a whole number on one side and a decimal on the other, so
+a sentence that turned it into text answered `"100"` in one language and
+`"100.0"` in the other. Read from one file, the values are written once.

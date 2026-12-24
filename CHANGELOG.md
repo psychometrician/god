@@ -6,6 +6,20 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A preface a new reader can start from
+
+- **The preface is about a third of its old length**, and "Installing it" comes near
+  the start. It keeps what a new reader needs: the promise, one sentence written three
+  ways, how to install god and read the book's tables, how to read the examples, and
+  who the book is for. It ends with a table of questions, each with its page.
+- **Nothing was removed.** What a reader can meet later is on other pages: "Why god
+  exists" and "What the cover says" close the part "How god works", "One sentence,
+  three spellings" opens the part "The two languages", and the appendix "How this book
+  is checked" holds the five rules the book keeps. The rest joined the pages on
+  refusals, speed, the book's tables, and what the grammar does not do.
+- `god_table()` called without a table's name now sends the reader to the appendix that
+  lists the tables, in R and in Python.
+
 ### A part that teaches sentences, and practice with hidden answers
 
 - **A new part, "From words to sentences", comes after "The six verbs"**, with four

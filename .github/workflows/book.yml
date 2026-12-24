@@ -169,7 +169,7 @@ jobs:
       # refusal that stopped refusing in either language, a tabset that lost a
       # tab, the tabs of one example answering with different tables, a
       # chapter that broke the template its part page promises, a rule the
-      # preface states and the pages no longer keep.
+      # book states and the pages no longer keep.
       #
       # They also run inside the two suites, which is where a developer meets
       # them. Repeated here because a publish is the last place to find out.

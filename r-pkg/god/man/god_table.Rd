@@ -25,8 +25,8 @@ beside the manual is fetched. So it needs no connection once you have a
 `invoices.csv` in `data/` and `god_table("invoices")` reads it.
 }
 \details{
-Every table the book uses is published beside it, the cast the preface
-declares and the smaller ones a single chapter needs. A name is letters,
+Every table the book uses is published beside it, and its appendix "The
+book's tables" lists them. A name is letters,
 digits, `_` and `-`; it is not a path, and a `/` or a `..` is refused rather
 than followed. The file's name has to match the name given, letter for
 letter, on every operating system.

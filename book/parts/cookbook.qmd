@@ -7,13 +7,13 @@ How did it change over time? What does the other table know? Is the table
 clean enough to use? How do you shape a table for a report? You start work
 with a question, not with a verb.
 
-Each recipe is one question, answered in one sentence. The `run` tab shows
-the sentence in the grammar's own words, and the R and Python tabs show the
-same sentence in each language. The recipes use the cast from the preface
-wherever they can. A few questions need another table, such as one whose key
-has a different name, and the page shows that table before using it. Each
-page links to the chapters that teach its words, for when you want the
-reasons and not only the answer.
+Each recipe is one question, answered in one sentence. The `run` tab shows the
+sentence in the grammar's own words, and the R and Python tabs show the same
+sentence in each language. The recipes use the book's usual tables wherever they
+can. A few questions need another table, such as one whose key has a different
+name, and the page shows that table before using it. Each page links to the
+chapters that teach its words, for when you want the reasons and not only the
+answer.
 
 Every recipe ends with a paragraph called **one verb away**. It lists nearby
 questions, each usually one word different. With a grammar, you do not

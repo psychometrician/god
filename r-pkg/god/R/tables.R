@@ -144,8 +144,8 @@ god_read_csv <- function(name, path, text) {
 #' `data/` folder, and **your own tables work the same way**: put
 #' `invoices.csv` in `data/` and `god_table("invoices")` reads it.
 #'
-#' Every table the book uses is published beside it, the cast the preface
-#' declares and the smaller ones a single chapter needs. A name is letters,
+#' Every table the book uses is published beside it, and its appendix "The
+#' book's tables" lists them. A name is letters,
 #' digits, `_` and `-`; it is not a path, and a `/` or a `..` is refused rather
 #' than followed. The file's name has to match the name given, letter for
 #' letter, on every operating system.
@@ -182,8 +182,8 @@ god_read_csv <- function(name, path, text) {
 god_table <- function(name, text = character()) {
   if (!is.character(name) || length(name) != 1L || is.na(name)) {
     god_stop("god: `god_table()` takes one table name, as in ",
-         "`god_table(\"sales\")`. The cast is declared in the book's ",
-         "preface.", call. = FALSE)
+         "`god_table(\"sales\")`. The book's appendix \"The book's tables\" ",
+         "lists every one.", call. = FALSE)
   }
   # A name is a name, not a path. This mattered less when the only thing a name
   # could do was make a bad URL; now that it also names a file on disk, a `/`

@@ -1,6 +1,7 @@
-# check_promises.R — does the book keep the rules its preface states?
+# check_promises.R — does the book keep the rules it states?
 #
-# The preface says the book is governed by rules a reader can hold it to. The
+# The appendix "How this book is checked" says the book is governed by rules a
+# reader can hold it to. The
 # sibling book made the same claim, a reader held it to them on 2026-07-28, and
 # three of its five were false; the only rule that had held was the one with a
 # script behind it. A promise a script cannot check is a promise that drifts,
@@ -145,7 +146,7 @@ check_promises <- function(book = "book") {
     share <- mean(heads %in% cast)
     if (share < 0.75)
       problems <- c(problems, sprintf(
-        "the cast carries %.0f%% of pipelines; the preface claims three in four",
+        "the cast carries %.0f%% of pipelines; the book claims three in four",
         share * 100))
   } else {
     share <- NA_real_
@@ -153,7 +154,7 @@ check_promises <- function(book = "book") {
 
   if (length(problems)) {
     for (p in problems) message("  ", p)
-    fail(sprintf("FAIL: the book breaks %d rule(s) its preface states (listed above)",
+    fail(sprintf("FAIL: the book breaks %d rule(s) it states (listed above)",
                  length(problems)))
   }
   message(sprintf(

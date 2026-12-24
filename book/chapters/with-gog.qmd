@@ -51,7 +51,7 @@ file ships beside the book, so rendering this page needs no network.
 
 Like every table in this book, it is read from a file, because a file is how
 your own table will arrive. One line in either language, and the
-panel the preface's cast declared is an ordinary data frame:
+panel is an ordinary data frame:
 
 ::: {.panel-tabset}
 

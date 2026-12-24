@@ -167,8 +167,8 @@ each with its exit. What this page claims is narrower and more useful. The
 ordinary operations of most working days can all be said in one small
 vocabulary, and it reads the same in two languages.
 
-The tables are the book's usual cast, described in
-[the preface](../index.qmd). `sales` is fifteen rows of orders.
+The tables are the book's usual cast, described in the appendix [The book's
+tables](j-the-tables.qmd). `sales` is fifteen rows of orders.
 
 ## Keep the rows above a value
 

@@ -166,10 +166,11 @@ one stops parsing. So a gloss the engine cannot read stops the build.
 Every example in this book runs on a table called `sales`, unless a chapter
 says otherwise. It is fifteen rows: three regions, four products, a year of
 dates, and for each order a quantity, the revenue, and the cost. That is
-small enough to check any total by hand, and you should. The whole cast of
-tables this book uses is declared in the preface, along with how to put the
-same rows in your session. None of them changes shape from one chapter to
-the next.
+small enough to check any total by hand, and you should. The section [The tables
+in the examples](../index.qmd#the-tables-in-the-examples) of the preface shows
+how to put the same rows in your session, and the appendix [The book's
+tables](../appendices/j-the-tables.qmd) lists every table. None of them changes
+shape from one chapter to the next.
 
 ::: {.panel-tabset}
 
