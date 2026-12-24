@@ -244,8 +244,9 @@ python3 parity/attached.py                # the corpus on a PostgreSQL attached 
                                           # `--sql-server` asks a SQL Server, which
                                           # `GOD_SQL_SERVER` reaches, and `--sqlite` asks
                                           # SQLite files, which need nothing installed
-python3 parity/tables.py                  # the corpus on polars tables, pandas tables with
-                                          # Arrow's columns, data.tables and tibbles, each
+python3 parity/tables.py                  # the corpus on polars tables, Arrow tables, pandas
+                                          # tables with Arrow's columns, data.tables, tibbles
+                                          # and R's Arrow tables, each
                                           # answer held to the plain table's. About a
                                           # minute; the Python suite runs a tenth
 python3 parity/wide.py                    # the corpus over tables whose whole numbers are in

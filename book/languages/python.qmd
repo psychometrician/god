@@ -441,9 +441,18 @@ fast = pl.from_pandas(sales)
 type(fast), type(collect(fast >> take(2)))
 ```
 
-A polars LazyFrame and a pyarrow Table are refused, and each refusal names the
-method that converts it: `.collect()` for the first, `.to_pandas()` for the
-second.
+An Arrow table works too, such as one that `pyarrow.parquet.read_table` makes from a
+Parquet file:
+
+```{python}
+import pyarrow as pa
+arrowed = pa.table({"region": ["West", "East", "West"], "revenue": [100, 120, 150]})
+arrowed >> summarize(total = total(col.revenue), by = col.region)
+```
+
+Some objects describe a table whose rows are not read yet. A polars LazyFrame is one, and
+a pyarrow Dataset is another. god refuses each, and the message names the method that
+reads it: `.collect()` for the first, `.to_table()` for the second.
 
 A categorical column, in pandas or in polars, is read as the values it holds.
 The grammar sorts text by its letters, on every engine, so the categories do

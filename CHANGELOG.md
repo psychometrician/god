@@ -6,6 +6,23 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Arrow tables
+
+- **An Arrow table is read, in both languages**: pyarrow's `Table` and `RecordBatch`, and the
+  `arrow` package's in R. Python refused one and named the conversion, and R said it was not a
+  table. The answer is a pandas table or a data frame, as it is for every other kind of table.
+- **A table whose rows are not read yet is refused with the call that reads it**: a pyarrow Dataset,
+  Scanner or RecordBatchReader, and in R a Dataset, a query or a RecordBatchReader. A polars
+  LazyFrame already was.
+- A column of 16-bit fractions, or of 256-bit decimals, is read as fractions. DuckDB has neither kind,
+  and Python stopped at the whole table for one that the sentence did not use.
+- **A column is described by what it holds, and not by the words around it.** Text in Arrow's
+  categories, `dictionary<values=string, indices=int32>`, was called a number for the `int` in its
+  name, so `[word] is "a"` was refused. So were lists of whole numbers, in Arrow and in polars.
+- `parity/tables.py` asks the whole corpus of an Arrow table in each language, and GitHub's tests
+  install `arrow` and `data.table` for it.
+- The chapters on Python and R say which tables god reads, and what to do with one not read yet.
+
 ### SQLite, and the other tables a session holds
 
 - **Run on SQLite files**, from both languages, on the corpus, on text that differs by a capital

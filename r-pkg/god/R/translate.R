@@ -286,7 +286,7 @@ god_as_membership <- function(e) {
   }
   # One value written out, or read from the session, is a set of one or more.
   only <- god_ungroup(values[[1L]])
-  held <- if (is.symbol(only) || is.data.frame(only) || (is.call(only) && god_is_set(only))) only
+  held <- if (is.symbol(only) || god_is_frame(only) || (is.call(only) && god_is_set(only))) only
           else as.call(list(as.name("c"), only))
   as.call(list(as.name("%in%"), args[[1L]], held))
 }
@@ -1004,7 +1004,7 @@ god_set_advice <- function(left, right, negated = FALSE) {
     # A name is read in `keep`'s asking scope only to say this, never to write
     # its values into the sentence.
     other <- as.character(right)
-  } else if (!is.data.frame(right)) {
+  } else if (!god_is_frame(right)) {
     return(". Write them out, is_in(region, \"West\", \"East\"), or name a vector your session holds")
   }
   sprintf(". To keep the rows that have %s partner in another table, write keep(%smatching(%s, by = %s))%s",
@@ -1027,7 +1027,7 @@ god_membership <- function(left, right, negated, subject = god_expr(left)) {
       ),
       call. = FALSE
     )
-  } else if (is.data.frame(right)) {
+  } else if (god_is_frame(right)) {
     # **A table built into the condition is named, as its name is** (round
     # 16): `bquote(region %in% .(sales))` hands the table itself, whose
     # columns were read as the set, and the first was told "god expected one
@@ -1294,7 +1294,7 @@ god_refuse_node <- function(e) {
 # values themselves. A table is named as one, with a column of its own as the
 # fix; a vector by its length; anything else as written, cut at 60.
 god_handed <- function(e) {
-  if (is.data.frame(e)) return("a whole table")
+  if (god_is_frame(e)) return("a whole table")
   if (is.atomic(e) && length(e) > 1L) return(sprintf("a vector of %d values", length(e)))
   if (is.list(e) && !is.call(e)) return(sprintf("a list of %d", length(e)))
   # Each of `deparse`'s lines trimmed, so a long expression it broke is the
@@ -1306,7 +1306,7 @@ god_handed <- function(e) {
 
 # The fix for a whole table where a value goes: one of its columns, named bare.
 god_handed_fix <- function(e) {
-  if (!is.data.frame(e) || !length(names(e))) return("")
+  if (!god_is_frame(e) || !length(names(e))) return("")
   sprintf(". A column of it is named bare, as `%s`", names(e)[[1L]])
 }
 

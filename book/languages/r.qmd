@@ -427,6 +427,11 @@ class(collect(held |> take(2)))
 `as.data.frame` gives the same table as `collect`, for code that already calls
 it.
 
+A table from the `arrow` package works too, such as one that `arrow::read_parquet` makes with
+`as_data_frame = FALSE`. A Dataset, which `arrow::open_dataset` makes, describes a table whose
+rows are not read yet. god refuses it, and the message names the function that reads it,
+`dplyr::collect`.
+
 A factor is read as the text it holds. The grammar sorts text by its letters,
 on every engine, so a factor's levels do not decide the order, and the column
 comes back as text. Here the levels put West first, and the groups still come

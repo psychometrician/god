@@ -389,6 +389,26 @@ check("add over an existing column leaves it where it stood",
       names(run("sales then add [revenue] as [revenue] * 2 then add [n] as 1")),
       c("region", "product", "revenue", "cost", "n"))
 
+# **An Arrow table answers as a data frame does** (2026-12-24), and the Python suite asks
+# the same of pyarrow's. `arrow` is a large package, so a stand-in with its class and
+# its one method is asked here, and `parity/tables.py` asks the real one the corpus.
+cat("\nan Arrow table is a table\n")
+local({
+  registerS3method("as.data.frame", "ArrowTabular", function(x, ...) x$held, envir = asNamespace("base"))
+  arrowed <- structure(list2env(list(held = sales)), class = c("Table", "ArrowTabular", "ArrowObject", "R6"))
+  check("it answers, by its own name", format(arrowed |> take(1)), "arrowed\n  then take 1")
+  check("with a data frame, the one a data frame gives", collect(arrowed |> take(2)), collect(sales |> take(2)))
+  check("in the text form, found or passed",
+        list(run("arrowed then take 1"), run("t then take 1", t = arrowed)), list(run("sales then take 1"), run("sales then take 1")))
+  check("as the second table of a verb", nrow(collect(sales |> add_rows(arrowed))), 2L * nrow(sales))
+  check("and in `matching`", nrow(collect(sales |> keep(matching(arrowed, by = region)))), nrow(sales))
+  unread <- structure(list(), class = c("FileSystemDataset", "Dataset", "ArrowObject", "R6"))
+  said <- "is an Arrow Dataset, which has not read its rows yet. Hand it over read: `dplyr::collect("
+  check_error("a dataset is told to be read", unread |> take(1), paste0("`unread` ", said, "unread)`"))
+  check_error("in the text form too", run("t then take 1", t = unread), paste0("`t` ", said, "t)`"))
+  check_error("and as a second table", sales |> add_rows(unread), paste0("`unread` ", said, "unread)`"))
+})
+
 cat("\nwhat is passed by name is a table, and is read\n")
 check_error("a name that is not a table is refused, by name",
             run("sales then take 1", sales = 3),

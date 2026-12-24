@@ -1884,7 +1884,8 @@ def _host_column(table, name) -> bool:
     if not _of_host(table) or is_lazy_frame(table) or not is_frame(table):
         return False
     try:
-        return name in list(table.columns)
+        # An Arrow table's `columns` are its values, and its names are elsewhere.
+        return name in list(getattr(table, "column_names", table.columns))
     except Exception:
         return False
 
@@ -2887,10 +2888,26 @@ def _pipeline(value) -> bool:
     return kind.__module__ == "god.verbs" and kind.__name__ == "Pipeline"
 
 
+# Tables whose rows are not read yet, and each one's own method that reads them.
+_NOT_READ = {
+    "polars": {"LazyFrame": "collect"},
+    "pyarrow": {"Dataset": "to_table", "Scanner": "to_table", "RecordBatchReader": "read_all"},
+}
+
+
+def not_read(table) -> tuple[str, str, str] | None:
+    """A table whose rows are not read yet: its library, its kind, and the method
+    that reads it. Asked of its class alone. An Arrow reader gives its rows once,
+    so a sentence asked twice would find none the second time."""
+    library = type(table).__module__.partition(".")[0]
+    for kind in type(table).__mro__:
+        if method := _NOT_READ.get(library, {}).get(kind.__name__):
+            return library, kind.__name__, method
+    return None
+
+
 def is_lazy_frame(table) -> bool:
-    """Whether this is a polars lazy frame, asked of its class alone."""
-    kind = type(table)
-    return kind.__name__ == "LazyFrame" and kind.__module__.split(".")[0] == "polars"
+    return not_read(table) is not None
 
 
 def is_frame(table) -> bool:

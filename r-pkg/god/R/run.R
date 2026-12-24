@@ -107,7 +107,7 @@ god_check_pipeline <- function(pipeline, called, tables) {
     god_stop("`run` takes the pipeline as text, and a pipeline built from the verbs runs with `collect`.",
          call. = FALSE)
   }
-  table <- is.data.frame(pipeline)
+  table <- god_is_frame(pipeline)
   unnamed <- if (is.null(names(tables))) rep(TRUE, length(tables)) else !nzchar(names(tables))
   if (table && any(unnamed & vapply(tables, is.character, NA))) {
     god_stop(sprintf(
@@ -172,7 +172,7 @@ god_table_near <- function(name, here) {
     if (!length(others)) next
     others <- others[utils::adist(name, others)[1L, ] <= 2L]
     for (other in others) {
-      if (is.data.frame(get(other, envir = scope, inherits = FALSE))) return(other)
+      if (god_is_frame(get(other, envir = scope, inherits = FALSE))) return(other)
     }
   }
   character()
@@ -203,10 +203,11 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
   god_check_pipeline(pipeline, called, tables)
   sources <- god_needs(pipeline)
   god_check_tables(tables, own)
+  tables <- lapply(tables, god_as_frame)
   for (position in seq_along(sources)) {
     source <- sources[[position]]
     if (source %in% names(tables)) next
-    found <- god_look_up(source, here)
+    found <- god_as_frame(god_look_up(source, here))
     if (inherits(found, "god_connected")) god_name_in_parts(source, found)
     held <- god_in_engine(source)
     if (god_is_there(held)) {
@@ -227,6 +228,7 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
     # at the prompt. It is refused for what it is. Taken for a table, a vector
     # was called "the table `sales`" with "no columns".
     if (!is.null(found) && !is.data.frame(found)) {
+      if (!is.null(said <- god_not_read(found, paste0("`", source, "`")))) god_stop(said, call. = FALSE)
       god_stop(
         sprintf(
           "the pipeline reads a table called `%s`, and the `%s` nearest it is not a table.\n  Pass the table by name: %s(pipeline, %s = your_data)",
@@ -278,7 +280,8 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
 god_check_tables <- function(tables, own = character()) {
   for (name in names(tables)) {
     if (inherits(tables[[name]], "god_connected")) god_name_in_parts(name, tables[[name]])
-    if (!is.data.frame(tables[[name]])) {
+    if (!god_is_frame(tables[[name]])) {
+      if (!is.null(said <- god_not_read(tables[[name]], paste0("`", name, "`")))) god_stop(said, call. = FALSE)
       besides <- if (length(own)) {
         sprintf(" Apart from %s, everything named here is a table the pipeline reads.",
                 paste0("`", own, "`", collapse = ", "))
@@ -639,7 +642,7 @@ show_as <- function(pipeline, as = "dplyr", ...) {
   # words from inside the package, `NA` among them, and two names were handed
   # to the engine as two arguments, so it wrote the second as a pipeline.
   if (!(is.character(as) && length(as) == 1L && !is.na(as))) {
-    god_stop(if (is.data.frame(as)) {
+    god_stop(if (god_is_frame(as)) {
       "`show_as` takes the language to write second, and was given a table there. A table is passed by name, under any name but `as`, which is the language's own."
     } else {
       "`show_as` takes the language to write second, as one name in quotes such as `\"sql\"`, and what came second is not one."

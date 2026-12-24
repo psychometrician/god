@@ -1,17 +1,18 @@
-"""The same corpus on the other tables a session holds: polars, Arrow columns,
-data.table and tibble.
+"""The same corpus on the other tables a session holds: polars, Arrow, data.table
+and tibble.
 
 A reader hands god the table they have, and the corpus elsewhere is asked of pandas
-and of a data frame. Here each sentence is asked of a polars table and of a pandas
-table whose columns are Arrow's, and `tables.R` asks it of a data.table and of a
-tibble. Every answer is compared with the one the plain table gives, and has to come
-back as the same kind of table, which is pandas in Python and a data frame in R.
+and of a data frame. Here each sentence is asked of a polars table, of an Arrow table
+and of a pandas table whose columns are Arrow's, and `tables.R` asks it of a
+data.table, of a tibble and of R's Arrow table. Every answer is compared with the one
+the plain table gives, and has to come back as the same kind of table, which is pandas
+in Python and a data frame in R.
 
     python3 parity/tables.py               # both languages, under a minute
     python3 parity/tables.py --part 1/10   # a tenth, which the Python suite runs
 
-A kind whose package is not installed is skipped and named. An Arrow table and a
-polars lazy frame are not here, because god refuses both and says what to write.
+A kind whose package is not installed is skipped and named. A table whose rows are not
+read yet, as a polars lazy frame, is not here: god refuses it and says what to write.
 """
 
 import shutil
@@ -30,8 +31,8 @@ from spark import CORPUS, FIXTURES, TABLES, as_rows, sentences  # noqa: E402
 
 OUTCOMES = ("agreed", "refused alike", "disagreed")
 # Each kind of table, and what has to be installed for it to be asked.
-KINDS = {"pandas-with-Arrow-columns": "pyarrow", "polars": "polars or pyarrow", "data.table": "data.table or R",
-         "tibble": "tibble or R"}
+KINDS = {"pandas-with-Arrow-columns": "pyarrow", "pyarrow": "pyarrow", "polars": "polars or pyarrow",
+         "data.table": "data.table or R", "tibble": "tibble or R", "arrow": "arrow or R"}
 
 
 def main() -> int:
@@ -76,6 +77,9 @@ def in_python(share: tuple[int, int]) -> dict[str, Counter]:
     part, of = share
     kinds = {}
     if find_spec("pyarrow"):
+        import pyarrow
+
+        kinds["pyarrow"] = lambda file: pyarrow.Table.from_pandas(pd.read_csv(file), preserve_index=False)
         kinds["pandas-with-Arrow-columns"] = lambda file: pd.read_csv(file, dtype_backend="pyarrow")
         if find_spec("polars"):
             import polars as pl

@@ -211,7 +211,9 @@ god_no_dplyr_across <- function(given, verb) {
 # Shared by every place that reaches for one, so a table named in a condition
 # gets the same treatment as a table named by a verb.
 god_use_table <- function(pipeline, name, other) {
+  other <- god_as_frame(other)
   if (!is.data.frame(other) && !god_is_there(other)) {
+    if (!is.null(said <- god_not_read(other, paste0("`", name, "`")))) god_stop(said, call. = FALSE)
     god_stop(sprintf("`%s` is not a table", name), call. = FALSE)
   }
   tables <- .subset2(pipeline, "tables")
@@ -767,7 +769,7 @@ add_combinations <- function(.data, ..., by) {
   for (n in chosen) {
     if (is.symbol(n) && !(as.character(n) %in% held) &&
         !any(grepl(paste0("[", as.character(n), "]"), written, fixed = TRUE)) &&
-        is.data.frame(get0(as.character(n), envir = parent.frame()))) {
+        god_is_frame(get0(as.character(n), envir = parent.frame()))) {
       god_stop(paste0(
         "`add_combinations` works on this table's own values, so it takes columns rather than ",
         "a table: add_combinations(region, product). To put the rows of another table ",
@@ -1419,7 +1421,7 @@ god_head <- function(data, expr, verb) {
     return(data)
   }
 
-  if (!is.data.frame(data)) {
+  if (!god_is_frame(data)) {
     god_not_a_table(data, expr, verb)
   }
 
@@ -1428,7 +1430,7 @@ god_head <- function(data, expr, verb) {
   # pipe, the innermost one of a chain, when it still holds this table.
   if (identical(expr, quote(.))) expr <- god_piped_name(data)
   name <- if (is.symbol(expr)) god_sentence_name(as.character(expr)) else "table"
-  tables <- list(data)
+  tables <- list(god_as_frame(data))
   names(tables) <- name
   structure(
     # `tables` rather than one table, because `join` names a second one and the
@@ -1456,6 +1458,7 @@ god_not_a_table <- function(data, expr, verb) {
   # written whole, with `deparse`'s indents inside it.
   language <- is.language(expr)
   written <- god_handed(expr)
+  if (!is.null(said <- god_not_read(data, written))) god_stop(said, call. = FALSE)
   # **Asked of the names first** (round 14): `[[` of a verb the list lacks
   # stops with R's `subscript out of bounds`, so every verb but `sort` told a
   # reader that, and the words below were never reached.

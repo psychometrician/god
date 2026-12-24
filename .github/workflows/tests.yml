@@ -74,17 +74,21 @@ jobs:
       # sentences, so a missing one fails only those. Without them the harness
       # skips dplyr and says so — and a skip is not a pass, which is the same
       # reason pyarrow is named below.
+      #
+      # The last two are for `parity/tables.py`, which asks the corpus of a
+      # data.table and of an Arrow table; the tibble comes with dplyr.
       - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
         with:
           working-directory: r-pkg/god
           # **Comma-separated, and the commas are load-bearing.** `>-` folds
           # these lines into one string, so without them the action is handed a
-          # single package spec with spaces in it rather than seven specs, and
+          # single package spec with spaces in it rather than several, and
           # sits trying to resolve it until the job times out. Written without
           # commas on 2026-08-19 and watched to hang for forty minutes.
           extra-packages: >-
             any::pkgload, any::dplyr, any::tidyr, any::stringr,
-            any::lubridate, any::slider, any::vctrs
+            any::lubridate, any::slider, any::vctrs,
+            any::data.table, any::arrow
 
       # polars is here for parity/printed.py, which executes the polars
       # rendering of every corpus sentence — the check that caught `to_date`

@@ -2670,9 +2670,38 @@ try:
 except ImportError:
     _pa = None
 if _pa is not None:
-    check_error("an Arrow table is told to be pandas, in god's words",
-                lambda: god.run("t then take 1", t=_pa.Table.from_pandas(priced, preserve_index=False)),
-                "`t` is a pyarrow Table, and god reads pandas and polars tables. Hand it over as pandas: `t.to_pandas()`")
+    # **An Arrow table answers as a pandas one does** (2026-12-24), and the R suite asks
+    # the same of `arrow`'s. `parity/tables.py` asks the whole corpus.
+    arrowed = _pa.Table.from_pandas(priced, preserve_index=False)
+    check("an Arrow table answers, by its own name",
+          (arrowed >> god.take(1)).written(), "arrowed\n  then take 1")
+    check("with a pandas table, the one a pandas table gives",
+          (type(god.collect(arrowed >> god.take(2))).__name__,
+           god.collect(arrowed >> god.take(2)).to_dict("list")),
+          ("DataFrame", god.collect(priced >> god.take(2)).to_dict("list")))
+    check("and so does a record batch, as the second table of a verb",
+          len(god.collect(arrowed >> god.add_rows(arrowed.to_batches()[0]))), 2 * len(priced))
+    _kinds_held = _pa.table({
+        "word": _pa.array(["z", "a", None]).dictionary_encode(), "size": _pa.array([5, 3, 1]).dictionary_encode(),
+        "many": [[1], [2], [3]], "nothing": _pa.nulls(3), "n": _pa.array([1, 2, 3], _pa.int8()),
+    })
+    check("each column is described as what it holds",
+          god.run.__globals__["_columns_of"](god.run.__globals__["_arrow_as_pandas"]({"t": _kinds_held})["t"]),
+          "word:text,size:number,many:unknown,nothing:empty-text,n:narrow-number")
+    check("and text in Arrow's categories is ordered by its letters",
+          list(god.collect(_kinds_held >> god.sort(god.col.word)).word)[:2], ["a", "z"])
+    from decimal import Decimal as _Decimal
+
+    _odd = _pa.table({"n": [1], "half": _pa.array([1.5], _pa.float16()),
+                      "long": _pa.array([_Decimal("2.5")], _pa.decimal256(50, 2))})
+    check("a fraction in a kind DuckDB lacks is a fraction",
+          god.collect(_odd >> god.add(both=god.col.half + god.col.long)).both[0], 4.0)
+    _by = _pa.Table.from_pandas(__import__("pandas").DataFrame({"g": ["W", "E"], "n": [1, 2]}).set_index("g"))
+    check("a column that was once a pandas index is a column",
+          list(god.collect(_by >> god.keep(god.col.g == "E")).n), [2])
+    check_error("a reader whose rows are not read yet is told to be read",
+                lambda: god.run("t then take 1", t=arrowed.to_reader()),
+                "`t` is a pyarrow RecordBatchReader, which has not read its rows yet. Hand it over read: `t.read_all()`")
 else:
     print("  skip  an Arrow table (pyarrow is not installed here)")
 
@@ -3240,7 +3269,7 @@ _beside = {
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     for what, script, *said in (("a SQLite file", "attached.py", "--sqlite"),
-                                ("polars, Arrow columns, data.table and tibble", "tables.py"))
+                                ("polars, Arrow, data.table and tibble", "tables.py"))
 }
 _attached = subprocess.run(
     [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "attached.py"), "--part", "1/10"],

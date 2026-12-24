@@ -289,6 +289,24 @@ def _is_table(frame) -> bool:
     return is_frame(frame) and not isinstance(frame, (str, bytes, type(sys)))
 
 
+def _arrow_as_pandas(tables: dict) -> dict:
+    """Each Arrow table as a pandas table over the same columns (2026-12-24).
+
+    Its columns stay Arrow's, so nothing is copied, and a pandas table of Arrow's
+    columns is one that god already reads. **What pandas wrote beside the columns
+    is left alone**: a table that came from pandas says which column was its
+    index, and pandas would take that column away again.
+    """
+    held = {name: frame for name, frame in tables.items()
+            if type(frame).__module__.startswith("pyarrow.") and type(frame).__name__ in ("Table", "RecordBatch")}
+    if not held:
+        return tables
+    import pandas
+
+    return tables | {name: frame.to_pandas(types_mapper=pandas.ArrowDtype, ignore_metadata=True)
+                     for name, frame in held.items()}
+
+
 def _scannable(frame):
     """The frame, in the form the engine scans fastest.
 
@@ -324,10 +342,23 @@ def _scannable(frame):
         if isinstance(frame, pandas.DataFrame) and any(
             isinstance(kind, (pandas.StringDtype, pandas.ArrowDtype)) for kind in frame.dtypes
         ):
-            return pyarrow.Table.from_pandas(frame, preserve_index=False)
+            return _in_kinds_duckdb_has(pyarrow.Table.from_pandas(frame, preserve_index=False))
     except Exception:
         pass
     return frame
+
+
+def _in_kinds_duckdb_has(table):
+    """An Arrow table, with a fraction of 16 bits and a decimal of 256 made ordinary
+    fractions (2026-12-24). DuckDB has no kind for either, and refused the whole table
+    for one column that the sentence never read. R's `arrow` makes the same of both.
+    """
+    import pyarrow
+
+    for place, field in enumerate(table.schema):
+        if pyarrow.types.is_float16(field.type) or pyarrow.types.is_decimal256(field.type):
+            table = table.set_column(place, field.name, table.column(place).cast(pyarrow.float64()))
+    return table
 
 
 def _is_empty(column) -> bool:
@@ -342,6 +373,8 @@ def _is_empty(column) -> bool:
     kind = str(getattr(column, "dtype", ""))
     if type(column).__module__.startswith("polars"):
         return kind == "Null" or (kind in ("String", "Utf8") and column.null_count() == len(column))
+    if kind == "null[pyarrow]":
+        return True
     if kind not in ("object", "float64"):
         return False
     # The first value first, so that a full column is not read to its end.
@@ -490,6 +523,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     """
     from .connection import _fetch, _place, _said
 
+    tables = _arrow_as_pandas(tables)
     spoken = [] if language is None else ["--language", language]
     # **The tables say where it runs, and a connection in use does not.** A
     # sentence over tables held here runs here, so a reader connects once and
@@ -854,6 +888,7 @@ def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
     every other is described, read or not, so a misspelled table is offered
     the one a letter away.
     """
+    tables = _arrow_as_pandas(tables)
     args = ["--columns", None]
     for name, frame in tables.items():
         said = _foreign(name, frame)
@@ -1049,17 +1084,15 @@ def _foreign(name: str, frame) -> str | None:
     """**A table god cannot read, told in god's words, with the fix**
     (ruled by the author 2026-11-12, round 15).
 
-    The binding reads pandas tables, and polars tables where pyarrow is
-    installed, which is how DuckDB reads them. An Arrow table was refused in
-    pyarrow's `TypeError: Index must either be string or integer`, because its
-    `columns` are its arrays; a lazy frame in polars' "not subscriptable", after
-    polars' warnings; and a polars table where pyarrow is absent in DuckDB's
-    "No module named 'pyarrow'". Each names the conversion that answers.
+    The binding reads pandas and Arrow tables, and polars tables where pyarrow is
+    installed, which is how DuckDB reads them. A lazy frame was refused in
+    polars' "not subscriptable", after polars' warnings; and a polars table
+    where pyarrow is absent in DuckDB's "No module named 'pyarrow'". Each names
+    the conversion that answers.
     """
-    from .columns import is_lazy_frame
+    from .columns import not_read
 
-    kind = type(frame)
-    library = kind.__module__.split(".")[0]
+    library = type(frame).__module__.split(".")[0]
     # **A table with no name of its own is shown the method, not a variable**
     # (round 16): the head of a pipe written as an expression is called
     # `table` in the sentence, and `table.to_pandas()` named a variable the
@@ -1067,15 +1100,11 @@ def _foreign(name: str, frame) -> str | None:
     unnamed = name == "table"
     who = "the table" if unnamed else f"`{name}`"
     fix = (lambda method: f"`.{method}()`") if unnamed else (lambda method: f"`{name}.{method}()`")
-    if library == "pyarrow" and kind.__name__ in ("Table", "RecordBatch"):
+    if found := not_read(frame):
+        _, kind, method = found
         return (
-            f"{who} is a pyarrow {kind.__name__}, and god reads pandas and polars tables. "
-            f"Hand it over as pandas: {fix('to_pandas')}"
-        )
-    if is_lazy_frame(frame):
-        return (
-            f"{who} is a polars LazyFrame, which has not read its rows yet. "
-            f"Hand it over read: {fix('collect')}"
+            f"{who} is a {library} {kind}, which has not read its rows yet. "
+            f"Hand it over read: {fix(method)}"
         )
     if library == "polars" and importlib.util.find_spec("pyarrow") is None:
         return (
@@ -1648,6 +1677,14 @@ def _god_type(column) -> str:
         return _god_type(column.dtype.categories)
     if kind.startswith(("categorical", "enum")):
         return "text"
+    # **Arrow names what is inside a column too** (2026-12-24), as polars does. Its
+    # categories are `dictionary<values=string, indices=int32>`, and a list is
+    # `list<item: int64>`: both were called numbers, for the `int` in them.
+    if kind.startswith("dictionary<values="):
+        return _god_type_named(kind.removeprefix("dictionary<values=").partition(", indices=")[0])
+    if kind.startswith(("list", "large_list", "fixed_size_list", "array", "struct", "map", "month_day",
+                        "run_end")):
+        return "unknown"
     # pandas spells a timestamp column `datetime64[...]`.
     if "datetime" in kind or "timestamp" in kind:
         return "timestamp"

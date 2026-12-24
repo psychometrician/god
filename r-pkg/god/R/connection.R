@@ -122,7 +122,27 @@ god_database <- function(connection) {
 god_is_there <- function(table) inherits(table, "god_there")
 
 # A name that holds a table, here or in a connection.
-god_is_a_table <- function(held) is.data.frame(held) || inherits(held, "god_connected")
+god_is_a_table <- function(held) god_is_frame(held) || inherits(held, "god_connected")
+
+# A table held here: a data frame, or the `arrow` package's table of values.
+god_is_frame <- function(held) is.data.frame(held) || inherits(held, "ArrowTabular")
+
+# **An Arrow table is read as the data frame it holds** (2026-12-24), by `arrow`'s
+# own conversion, and Python reads one as a pandas table. It is made where a
+# pipeline first takes a table in, so nothing after that has a second kind of
+# table to know about.
+god_as_frame <- function(held) if (inherits(held, "ArrowTabular")) as.data.frame(held) else held
+
+# An Arrow object whose rows are not read yet, told in god's words with the fix, or
+# NULL for anything else. `who` is what the reader calls it, as a message shows it.
+god_not_read <- function(held, who) {
+  kinds <- c(Dataset = "Dataset", arrow_dplyr_query = "query", RecordBatchReader = "RecordBatchReader")
+  kind <- kinds[names(kinds) %in% class(held)]
+  if (!length(kind)) return(NULL)
+  named <- grepl("^`.*`$", who) && !endsWith(who, "...`")
+  sprintf("%s is an Arrow %s, which has not read its rows yet. Hand it over read: `dplyr::collect(%s)`",
+          who, kind[[1L]], if (named) substr(who, 2L, nchar(who) - 1L) else "...")
+}
 
 # The columns of either, as a data frame.
 god_columns <- function(table) if (god_is_there(table)) table$columns else table
