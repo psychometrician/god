@@ -1,0 +1,304 @@
+---
+title: "Choose, then summarize"
+---
+
+{{< include ../_setup.qmd >}}
+
+Which region brought in the most money in 2026? The question has three parts. Only
+the orders of 2026 belong in the answer, each region needs one total, and the largest
+total comes first. There is a verb for each part:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [date] >= "2026-01-01"
+    then summarize [revenue] as total([revenue]) by [region]
+    then sort [revenue] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(date >= "2026-01-01") |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.date >= "2026-01-01")
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+```
+
+:::
+
+*`sales then keep where [date] >= "2026-01-01" then summarize [revenue] as total([revenue]) by [region] then sort [revenue] descending`*
+
+The East brought in the most. `keep` chose the rows, `summarize` gave one answer for
+each region, and `sort` put the answers in order.
+
+The last order in `sales` is from 2026, so one comparison is enough. For a table with
+later years, use `between`, as the [Keeping rows](keeping-rows.qmd) chapter does.
+
+## One step at a time
+
+To follow a sentence, stop it after each step and look at the table. This is the
+table after the `keep`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('sales then keep where [date] >= "2026-01-01"')
+```
+
+### R
+
+```{r}
+sales |> keep(date >= "2026-01-01")
+```
+
+### Python
+
+```{python}
+sales >> keep(col.date >= "2026-01-01")
+```
+
+:::
+
+One row still stands for one order. Four of the fifteen orders are gone, and every
+column is still there. Now add the `summarize`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [date] >= "2026-01-01"
+    then summarize [revenue] as total([revenue]) by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(date >= "2026-01-01") |>
+  summarize(revenue = total(revenue), by = region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.date >= "2026-01-01")
+  >> summarize(revenue = total(col.revenue), by = col.region))
+```
+
+:::
+
+One row now stands for one region. Only the column after `by` and the new answer are
+left. The date is gone, and so is the product, because one region has many of each. The
+last step, `sort`, only moves these three rows.
+
+## What the `keep` decides
+
+Leave the `keep` out, and the same question is about the whole table:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [revenue] as total([revenue]) by [region]
+    then sort [revenue] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+```
+
+:::
+
+*`sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue] descending`*
+
+Now the West is first. Both answers are right, and they answer different questions.
+So decide which rows to use before you add them up, and write that decision as the
+`keep`.
+
+## A group with no rows left
+
+How many orders of more than 150 did each product have?
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [revenue] > 150
+    then summarize [orders] as row_count() by [product]
+    then sort [orders] descending, [product]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(revenue > 150) |>
+  summarize(orders = row_count(), by = product) |>
+  sort(orders, product, desc = orders)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.revenue > 150)
+  >> summarize(orders = row_count(), by = col.product)
+  >> sort(col.orders, col.product, desc = col.orders))
+```
+
+:::
+
+*`sales then keep where [revenue] > 150 then summarize [orders] as row_count() by [product] then sort [orders] descending, [product]`*
+
+The table has four products, and the answer has three. No order for a Sprocket was
+more than 150, so no Sprocket row reached the `summarize`. A group with no rows is
+not in the answer, not even with a 0. So when a product you expected is not there, it
+had no such order.
+
+Two of the products have one order each. Counts are often equal, so this `sort` has a
+second key, `[product]`, to put equal counts in a fixed order.
+
+## The `sort` goes last
+
+`summarize` gives its groups back in the order of the `by` column. The order of the
+rows it reads does not change that, so a `sort` in front of it does not put the
+answers in order:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [revenue] descending
+    then summarize [revenue] as total([revenue]) by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(revenue, desc = TRUE) |>
+  summarize(revenue = total(revenue), by = region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.revenue, desc = True)
+  >> summarize(revenue = total(col.revenue), by = col.region))
+```
+
+:::
+
+The regions come back from A to Z, and not by their totals. This `sort` moved the rows
+of `sales`, before any total existed. Directly before a `summarize`, a `sort` is useful
+only for functions that read their group in order, such as `first` and `last`.
+
+## The first few answers
+
+Which three countries in Europe had the highest life expectancy, on average over the
+years? After the `sort`, a `take` keeps the first answers:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  gapminder
+    then keep where [continent] is "Europe"
+    then summarize [life] as average([life]) by [country]
+    then sort [life] descending
+    then take 3
+')
+```
+
+### R
+
+```{r}
+gapminder |>
+  keep(continent == "Europe") |>
+  summarize(life = average(life), by = country) |>
+  sort(life, desc = TRUE) |>
+  take(3)
+```
+
+### Python
+
+```{python}
+(gapminder
+  >> keep(col.continent == "Europe")
+  >> summarize(life = average(col.life), by = col.country)
+  >> sort(col.life, desc = True)
+  >> take(3))
+```
+
+:::
+
+*`gapminder then keep where [continent] is "Europe" then summarize [life] as average([life]) by [country] then sort [life] descending then take 3`*
+
+In `gapminder`, one row stands for one country in one year. The `keep` left 360 of
+them. After the `summarize`, one row stands for one country, and there are 30. The
+`take` left the first three.
+
+## Change one step
+
+Each of these four questions differs from the first one in this chapter by one step:
+
+| Question | Step to change | Write |
+|---|---|---|
+| And in 2025? | `keep` | `[date] < "2026-01-01"` |
+| And for each product? | `summarize` | `by [product]` |
+| How much on an average order? | `summarize` | `average([revenue])` |
+| Which region brought in the least? | `sort` | leave out `descending`, or `desc` in R and Python |
+
+The steps you do not change keep their meaning, so you never have to write the whole
+sentence again. The next chapter, [Calculate, then
+summarize](calculate-then-summarize.qmd), begins with a number that is not in the
+table.

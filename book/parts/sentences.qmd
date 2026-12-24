@@ -1,0 +1,29 @@
+# From words to sentences
+
+You know nine verbs now, and most of the chapters behind you used one or two of
+them at a time. A question from your own work often needs three or four. This part
+teaches the sentences that put them together. It has no new words.
+
+One fact holds the part together: a step reads the table that the step before it made.
+A `summarize` after a `keep` reads only the rows that were kept. A `keep` after a
+`summarize` reads the answers, and not the orders they came from. So the order of the
+steps is part of the question, and moving one step can change the answer.
+
+There is one thing to ask after every step: what does one row stand for now? In
+`sales`, a row stands for one order. After a `summarize` by region, a row stands for
+one region. When you can answer that for each step, you can follow a sentence of any
+length.
+
+| Your question | The chapter |
+|---|---|
+| It is about only some of the rows | [Choose, then summarize](../chapters/choose-then-summarize.qmd) |
+| It needs a number the table does not have | [Calculate, then summarize](../chapters/calculate-then-summarize.qmd) |
+| It asks about the totals, such as which are above 300 | [Summarize, then ask again](../chapters/summarize-then-ask-again.qmd) |
+| It is in plain English, and you do not know the first step | [From a question to a sentence](../chapters/from-a-question-to-a-sentence.qmd) |
+
+The part ends with the [Practice](../chapters/practice.qmd) chapter. It has nine
+questions, and each answer is hidden until you click on it.
+
+Most of the recipes in the part [Recipes, by the question](cookbook.qmd) take more than
+one step too. Some of their words are taught later, but their steps work together in the
+way this part shows.

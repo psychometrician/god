@@ -221,6 +221,21 @@ footer.footer .nav-footer {
   }
 }
 
+/* The hidden answers in the practice chapter ----------------------------------
+ *
+ * Quarto prints a `summary` in the muted grey it uses for folded code, which
+ * reads as a caption. This one is the thing to click, so it takes the color of a
+ * link. The margins keep an open answer off its own label, and off the question
+ * after it. The variable is each theme's own, so the rule is the same in both. */
+details.answer {
+  margin-bottom: 1.6rem;
+}
+
+details.answer > summary {
+  color: $link-color;
+  margin-bottom: 0.6rem;
+}
+
 /* Telling a diagnostic apart from the prose around it -------------------------
  *
  * A refusal arrived as unshaded monospace, which put the one thing on the page

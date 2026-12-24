@@ -61,6 +61,8 @@ below. Each row links to the recipe, or to the chapter, that shows it:
 | A rank or a place within each group | [Each row a place](../chapters/each-row-a-place.qmd) |
 | A value that depends on a condition | [One way or another](../chapters/one-way-or-another.qmd) |
 
-If your question is not here, you can still answer it yourself. Write the
-shortest sentence that names the table. Then add one verb at a time, as the
-[Writing practice](../chapters/writing-practice.qmd) chapter shows.
+If your question is not here, you can still answer it yourself. The [From a
+question to a sentence](../chapters/from-a-question-to-a-sentence.qmd) chapter
+shows how to find the steps in the question's own words. Then write the shortest
+sentence that names the table, add one verb at a time, and look at the table after each
+one.

@@ -1,0 +1,314 @@
+---
+title: "Summarize, then ask again"
+---
+
+{{< include ../_setup.qmd >}}
+
+Which products were not sold in every region? First count the regions of each product.
+There are three regions, so then keep the products that have fewer than three:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [regions] as unique_count([region]) by [product]
+    then keep where [regions] < 3
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(regions = unique_count(region), by = product) |>
+  keep(regions < 3)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(regions = unique_count(col.region), by = col.product)
+  >> keep(col.regions < 3))
+```
+
+:::
+
+*`sales then summarize [regions] as unique_count([region]) by [product] then keep where [regions] < 3`*
+
+Only the Sprocket has a region where nobody bought it.
+
+`summarize` gives back a table, with one row for each product. It is a table like any
+other, so you can ask it a question too. The `keep` here did not look at any order. It
+looked at four products and their counts.
+
+## Two places for a `keep`
+
+Which products brought in more than 300 in 2026? This question has two conditions, and
+they are about different things. The year belongs to an order. "More than 300" belongs
+to the total of a product:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [date] >= "2026-01-01"
+    then summarize [total] as total([revenue]) by [product]
+    then keep where [total] > 300
+    then sort [total] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(date >= "2026-01-01") |>
+  summarize(total = total(revenue), by = product) |>
+  keep(total > 300) |>
+  sort(total, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.date >= "2026-01-01")
+  >> summarize(total = total(col.revenue), by = col.product)
+  >> keep(col.total > 300)
+  >> sort(col.total, desc = True))
+```
+
+:::
+
+*`sales then keep where [date] >= "2026-01-01" then summarize [total] as total([revenue]) by [product] then keep where [total] > 300 then sort [total] descending`*
+
+Only the Gadget and the Widget did. To place a `keep`, ask what its condition is
+about. A condition about one order goes before the `summarize`. A condition about the
+answer goes after it, because the answer does not exist before. SQL has two words for
+these two places, `WHERE` and `HAVING`. god has one word for both, and its place in
+the sentence says which rows it reads.
+
+## A new name for a new number
+
+The answer above is called `total` and not `revenue`, and that name protects you. With
+the `keep` in the wrong place, the sentence is refused:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |>
+  keep(total > 300) |>
+  summarize(total = total(revenue), by = product))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales
+      >> keep(col.total > 300)
+      >> summarize(total = total(col.revenue), by = col.product))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+Suppose you had called the answer `revenue`. Then the table would have a `revenue`
+before the `summarize` and another one after it. A `keep` in the wrong place would not
+be refused. It would look for single orders of more than 300, and there are none. You
+would get an empty table and no message. So when you plan to ask about an answer, give
+it a name that the table does not have yet.
+
+## Calculating with the answers
+
+What share of each region's revenue is left after costs? The share needs two totals, so
+the `add` comes after the `summarize`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [total_revenue] as total([revenue]),
+         [total_cost] as total([cost]) by [region]
+    then add [share] as 1 - [total_cost] / [total_revenue]
+    then sort [share] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(total_revenue = total(revenue), total_cost = total(cost),
+            by = region) |>
+  add(share = 1 - total_cost / total_revenue) |>
+  sort(share, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(total_revenue = total(col.revenue),
+               total_cost = total(col.cost), by = col.region)
+  >> add(share = 1 - col.total_cost / col.total_revenue)
+  >> sort(col.share, desc = True))
+```
+
+:::
+
+*`sales then summarize [total_revenue] as total([revenue]), [total_cost] as total([cost]) by [region] then add [share] as 1 - [total_cost] / [total_revenue] then sort [share] descending`*
+
+The costs divided by the revenue are the share that was spent, and 1 minus that is the
+share that is left. A share of 0.45 means that 45 of every 100 dollars of revenue are
+left. The last chapter calculated before the `summarize`. Try it that way here: a share
+for each order first, and then the average of the shares:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [share] as 1 - [cost] / [revenue]
+    then summarize [average_share] as average([share]) by [region]
+    then sort [average_share] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(share = 1 - cost / revenue) |>
+  summarize(average_share = average(share), by = region) |>
+  sort(average_share, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(share = 1 - col.cost / col.revenue)
+  >> summarize(average_share = average(col.share), by = col.region)
+  >> sort(col.average_share, desc = True))
+```
+
+:::
+
+The numbers are different, and neither is a mistake. The first sentence adds up the
+money, so a large order changes the answer more than a small one. The second sentence
+treats every order the same. The West shows the difference. Its largest order had only a
+third of its revenue left. That order is 300 of the region's 785, but it is only one of
+its six orders.
+
+The first sentence answers "What share of the region's revenue is left?" The second one
+answers "What share is left on an average order?" The place of the `add` is part of the
+question.
+
+## The best in each group
+
+Which product sells the most items in each region? You need a total for each product in
+each region, and then the largest one of each region:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [sold] as total([quantity]) by [region, product]
+    then sort [sold] descending
+    then take 1 by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(sold = total(quantity), by = c(region, product)) |>
+  sort(sold, desc = TRUE) |>
+  take(1, by = region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(sold = total(col.quantity),
+               by = [col.region, col.product])
+  >> sort(col.sold, desc = True)
+  >> take(1, by = col.region))
+```
+
+:::
+
+*`sales then summarize [sold] as total([quantity]) by [region, product] then sort [sold] descending then take 1 by [region]`*
+
+The Widget sells the most in the West and in the North. In the East it is the Sprocket.
+If two products could have the same total, give the `sort` a second key.
+
+`by` is there twice, and the two groups are different. In the `summarize`, one group is
+one product in one region. In the `take`, one group is a whole region, with all its
+products.
+
+## An answer from the answers
+
+How much does a product usually bring in? A second `summarize` can read the first one:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [total] as total([revenue]) by [product]
+    then summarize [usual] as average([total])
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(total = total(revenue), by = product) |>
+  summarize(usual = average(total))
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(total = total(col.revenue), by = col.product)
+  >> summarize(usual = average(col.total)))
+```
+
+:::
+
+*`sales then summarize [total] as total([revenue]) by [product] then summarize [usual] as average([total])`*
+
+Each product's total adds up several orders. So this average is much larger than the
+average order, which was about 137. An average is always over the rows that reach it.
+When you know what one row stands for, you know what was averaged.
+
+The next chapter, [From a question to a sentence](from-a-question-to-a-sentence.qmd),
+starts from the question and finds all of these steps.

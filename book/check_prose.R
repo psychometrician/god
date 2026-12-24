@@ -338,7 +338,9 @@ check_prose <- function(dirs = "book") {
   # labels the five kinds of word, and the preface labels two decisions. A
   # code chunk between two labels does not break a series — the vocabulary
   # chapter prints each shelf after naming it — so only an unlabeled
-  # *paragraph* does.
+  # *paragraph* does. Nor does a **hidden answer**, a `<details>` block: the
+  # practice chapter labels its questions, and a reader who has not opened an
+  # answer sees one question after another.
   #
   # Measured 2026-08-12 before the rule was written: 20 labels, 9 files, two
   # sections holding more than one, and both of those are series.
@@ -348,6 +350,7 @@ check_prose <- function(dirs = "book") {
     fence <- FALSE
     section <- "(top)"; section_at <- 0L
     labeled <- integer(0); plain <- integer(0)
+    hidden <- FALSE
 
     flush <- function() {
       if (length(labeled) < 2L) return(invisible(NULL))
@@ -364,6 +367,9 @@ check_prose <- function(dirs = "book") {
       line <- lines[[i]]
       if (grepl("^\\s*```", line)) { fence <- !fence; at_para <- TRUE; next }
       if (fence) next
+      if (grepl("^<details", line)) { hidden <- TRUE; next }
+      if (grepl("^</details>", line)) { hidden <- FALSE; at_para <- TRUE; next }
+      if (hidden) next
       if (!nzchar(trimws(line))) { at_para <- TRUE; next }
       if (grepl("^## ", line)) {
         flush()

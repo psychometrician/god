@@ -1,0 +1,277 @@
+---
+title: "From a question to a sentence"
+---
+
+{{< include ../_setup.qmd >}}
+
+Which two products earned the most after costs in 2026, and how many items of each were
+sold? This is close to the question that opened the book. This time you build the
+sentence yourself, and this chapter shows how to find its steps.
+
+## Start from the answer
+
+Before you write anything, think of the answer as a table, and ask four things about
+it. Here they are for this question:
+
+1. **What does one row stand for?** One product.
+2. **Which numbers are in the row?** The money left after costs, and the items sold.
+3. **Which rows of `sales` does it use?** The orders of 2026.
+4. **Which answers come first, and how many?** The two with the most money left.
+
+The words of a question tell you which steps it needs. These are common ones:
+
+| Words in the question | The step |
+|---|---|
+| in 2026, in the West, more than ten items | `keep` |
+| after costs, for one item | `add` |
+| how many, how much, on average | `summarize` |
+| which products, for each region | the `by` of the `summarize` |
+| the most, the least, the newest | `sort` |
+| the two, the first five | `take`, after the `sort` |
+
+## The order of the steps
+
+A question does not say its parts in the order that a sentence needs them. This one
+says "the most" near its start and "in 2026" later. The sentence begins with the table
+and with the rows that the question is about. The money left after costs is not in the
+table, so an `add` makes it. Look at a few rows before you go on:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [date] >= "2026-01-01"
+    then add [margin] as [revenue] - [cost]
+    then take 3
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(date >= "2026-01-01") |>
+  add(margin = revenue - cost) |>
+  take(3)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.date >= "2026-01-01")
+  >> add(margin = col.revenue - col.cost)
+  >> take(3))
+```
+
+:::
+
+*`sales then keep where [date] >= "2026-01-01" then add [margin] as [revenue] - [cost] then take 3`*
+
+The dates are right, and the margins are easy to check by hand. The `take` was only for
+looking, so remove it. One row of the answer stands for one product, so the
+next step is a `summarize` by product, with the two numbers from the list:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [date] >= "2026-01-01"
+    then add [margin] as [revenue] - [cost]
+    then summarize [earned] as total([margin]),
+         [sold] as total([quantity]) by [product]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(date >= "2026-01-01") |>
+  add(margin = revenue - cost) |>
+  summarize(earned = total(margin), sold = total(quantity),
+            by = product)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.date >= "2026-01-01")
+  >> add(margin = col.revenue - col.cost)
+  >> summarize(earned = total(col.margin), sold = total(col.quantity),
+               by = col.product))
+```
+
+:::
+
+Every number the question asks for is here. Two steps are missing: a `sort` to put the
+most money first, and a `take` to keep two rows:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [date] >= "2026-01-01"
+    then add [margin] as [revenue] - [cost]
+    then summarize [earned] as total([margin]),
+         [sold] as total([quantity]) by [product]
+    then sort [earned] descending
+    then take 2
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(date >= "2026-01-01") |>
+  add(margin = revenue - cost) |>
+  summarize(earned = total(margin), sold = total(quantity),
+            by = product) |>
+  sort(earned, desc = TRUE) |>
+  take(2)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.date >= "2026-01-01")
+  >> add(margin = col.revenue - col.cost)
+  >> summarize(earned = total(col.margin), sold = total(col.quantity),
+               by = col.product)
+  >> sort(col.earned, desc = True)
+  >> take(2))
+```
+
+:::
+
+*`sales then keep where [date] >= "2026-01-01" then add [margin] as [revenue] - [cost] then summarize [earned] as total([margin]), [sold] as total([quantity]) by [product] then sort [earned] descending then take 2`*
+
+The answer is the Widget and then the Gadget, with the items sold beside each. Now read
+the sentence aloud, and compare it with the question. If a part of the question has no
+step, the sentence is not finished. If a step has no part in the question, ask why it is
+there. A `sort` that makes the answer easier to read is fine. A `keep` that the question
+did not ask for changes the answer.
+
+## Conditions about different things
+
+Which continents had more than ten countries with a life expectancy of 70 or more in
+2007? One row of the answer stands for one continent, and its number is a count of
+countries. There are three conditions, so ask what each one is about:
+
+- "In 2007" and "70 or more" are about one row of `gapminder`, which is a country in a
+  year. They go before the `summarize`.
+- "More than ten countries" is about a continent. It goes after.
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  gapminder
+    then keep where [year] is 2007 and [life] >= 70
+    then summarize [countries] as row_count() by [continent]
+    then keep where [countries] > 10
+    then sort [countries] descending, [continent]
+')
+```
+
+### R
+
+```{r}
+gapminder |>
+  keep(year == 2007 & life >= 70) |>
+  summarize(countries = row_count(), by = continent) |>
+  keep(countries > 10) |>
+  sort(countries, continent, desc = countries)
+```
+
+### Python
+
+```{python}
+(gapminder
+  >> keep((col.year == 2007) & (col.life >= 70))
+  >> summarize(countries = row_count(), by = col.continent)
+  >> keep(col.countries > 10)
+  >> sort(col.countries, col.continent, desc = col.countries))
+```
+
+:::
+
+*`gapminder then keep where [year] is 2007 and [life] >= 70 then summarize [countries] as row_count() by [continent] then keep where [countries] > 10 then sort [countries] descending, [continent]`*
+
+Europe, the Americas and Asia are in the answer. Without the condition on the year, a
+country would be counted once for each year in which people lived that long. The
+question did not ask for an order, so this `sort` is only for the person who reads the
+answer. The Americas and Asia have the same count, and the second key puts them in
+order.
+
+## A word with several meanings
+
+Which product is the best? You cannot write this sentence yet, because no column is
+called best. It could mean the most items, the most revenue, or the most money left
+after costs, so ask for all three:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [margin] as [revenue] - [cost]
+    then summarize [sold] as total([quantity]),
+         [total_revenue] as total([revenue]),
+         [earned] as total([margin]) by [product]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(margin = revenue - cost) |>
+  summarize(sold = total(quantity), total_revenue = total(revenue),
+            earned = total(margin), by = product)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(margin = col.revenue - col.cost)
+  >> summarize(sold = total(col.quantity),
+               total_revenue = total(col.revenue),
+               earned = total(col.margin), by = col.product))
+```
+
+:::
+
+*`sales then add [margin] as [revenue] - [cost] then summarize [sold] as total([quantity]), [total_revenue] as total([revenue]), [earned] as total([margin]) by [product]`*
+
+The Widget sold the most items, and it had the most money left after costs. The Gadget
+brought in the most revenue. Both can be called the best product. Words such as *best*,
+*top* and *important* have several meanings in the same way. A sentence in god has to
+name a column, so you choose the meaning while you write.
+
+## Your own question
+
+Take a question from your own work, and answer the four questions from the start of this
+chapter. Then write the first step, look at the table, and add the next one. If you
+want to see a question like yours already answered, the part [Recipes, by the
+question](../parts/cookbook.qmd) lists many of them.
+
+If you have no question of your own today, the next chapter, [Practice](practice.qmd),
+has nine.

@@ -6,6 +6,27 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A part that teaches sentences, and practice with hidden answers
+
+- **A new part, "From words to sentences", comes after "The six verbs"**, with four
+  short chapters: "Choose, then summarize", "Calculate, then summarize",
+  "Summarize, then ask again" and "From a question to a sentence". They teach no new
+  word. Each one shows how the steps a reader already knows work together: where a
+  `keep` goes, when a calculation belongs before a `summarize` and when after it, and
+  how to find the steps in a question's own words.
+- **"Practice" closes that part**: six questions to answer with a sentence, and three
+  sentences to read. Each answer is hidden until the reader clicks on it, and most say
+  what a different answer probably means.
+- "Reading practice" and "Writing practice" are gone. Both showed every answer under its
+  question, so there was nothing to try. Two of their refusals moved: `except`, for
+  `all_but`, to "Choosing columns", and a column that a `summarize` took away to
+  "Summarizing by group".
+- `book/check_prose.R` reads a hidden answer as part of its question, so a page of
+  labeled questions is one series.
+- In "The verb you know", SQL's `HAVING` leads to "Summarize, then ask again". The
+  cookbook's opening page sends a question that is not in its list to "From a
+  question to a sentence".
+
 ### The first part of the book teaches one small idea at a time
 
 - **The chapters follow the questions you ask of a new table**: what is in it, which

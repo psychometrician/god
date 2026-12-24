@@ -269,5 +269,5 @@ little there is to meet. The teaching chapters after it take the verbs one
 or two at a time. They share one shape, declared on the part page you just
 passed: a question, the verb that answers it, what the verb can vary, then
 what travels with it and what it refuses. They are short. By the end of
-them you can answer real questions about a table, and the part's practice
-chapters will ask you to prove it.
+them you can answer real questions about a table. The [Practice](practice.qmd)
+chapter, at the end of the part after this one, asks you to prove it.

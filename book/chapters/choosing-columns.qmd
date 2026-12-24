@@ -159,9 +159,34 @@ except GodError as refusal:
 :::
 
 The message names the nearest real column and then lists everything the table
-has. The second most common cause of this error is not a typo at all: it is
-being wrong about which table you are holding. Both repairs are on the screen,
-and neither requires opening another window.
+has. If no name in the list is the one you meant, this may not be the table you
+thought it was.
+
+Another word for `all_but` is refused too, and the message gives god's word. This
+sentence is in the text form, so the call is the same in both tabs:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+run('sales then pick except [cost]')
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    run('sales then pick except [cost]')
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+`exclude`, `drop`, `omit` and `without` get the same answer.
 
 The next chapter, [Renaming columns](renaming-columns.qmd), gives a column a better
 name.

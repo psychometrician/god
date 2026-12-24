@@ -35,8 +35,7 @@ The chapters after those follow the questions you would ask of a new table:
 
 Each chapter teaches one new idea, and its examples use only words you have
 already met. After them, one chapter gathers the small words (`by`, `as`, `where`,
-`all_but`, `descending`) that travel between verbs. Two practice chapters close the
-part: one where you read pipelines, and one where you write them.
+`all_but`, `descending`) that travel between verbs.
 
 One law holds the part together: **one word, one meaning**. `by` means the
 same thing after `summarize` as it does after `take`; `as` always names what
@@ -53,7 +52,8 @@ the verb shares with the rest of the grammar. *What it refuses* shows the
 refusals live, in both languages. The sameness is deliberate. A book whose
 chapters share one shape gets easier with each chapter.
 
-This part keeps the preface's promise: read a pipeline aloud on day one, write
-one on day two, and still have it after a year away. After the practice
-chapters you can do the first two. The shared shape helps you remember it after a
-year.
+The preface made a promise: read a pipeline aloud on day one, write one on day two,
+and still have it after a year away. In this part you read, and you learn the words.
+The next part, [From words to sentences](sentences.qmd), is about writing, and its last
+chapter lets you check the reading and the writing. The shared shape helps you
+remember the words after a year.

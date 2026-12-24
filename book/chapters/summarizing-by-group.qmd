@@ -272,9 +272,38 @@ show_steps(sales >> summarize(total = total(col.revenue), by = col.region))
 :::
 
 A `+` marks a column the step makes, and a `-` marks a column it takes away. This step
-makes `total`, and takes away `date`, `product`, `quantity`, `revenue` and `cost`. When a later step asks for a column that is not
-there, this is usually where it went. The [What it does to the
-table](what-it-does.qmd) chapter reads the drawing in full.
+makes `total`, and takes away `date`, `product`, `quantity`, `revenue` and `cost`. The
+[What it does to the table](what-it-does.qmd) chapter reads the drawing in full.
+
+A later step cannot read a column that was taken away:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |>
+  summarize(total = total(revenue), by = region) |>
+  keep(cost > 100))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales
+      >> summarize(total = total(col.revenue), by = col.region)
+      >> keep(col.cost > 100))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The message lists the columns the table has at that step: two, and not six. When a
+column you expected is not there, an earlier `summarize` is usually the reason.
 
 ## What travels with it
 

@@ -1,0 +1,553 @@
+---
+title: "Practice"
+---
+
+{{< include ../_setup.qmd >}}
+
+Can you write the sentence before you see it? This chapter has nine questions, and each
+answer is hidden until you click on it. The first six ask you to write a sentence. The
+last three show you a sentence and ask what it returns. You have met every word they
+need.
+
+## Before you start
+
+Load three tables, so that you can run what you write:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+sales <- god_table("sales")
+survey <- god_table("survey")
+gapminder <- god_table("gapminder")
+
+sales |> take(3)
+```
+
+### Python
+
+```{python}
+sales = god_table("sales")
+survey = god_table("survey")
+gapminder = god_table("gapminder")
+
+sales >> take(3)
+```
+
+:::
+
+*`sales then take 3`*
+
+These columns are enough for the questions. `survey` and `gapminder` have more:
+
+| Table | One row stands for | Columns |
+|---|---|---|
+| `sales` | one order | `date`, `region`, `product`, `quantity`, `revenue`, `cost` |
+| `survey` | one person | `name`, `region`, `q1_score` |
+| `gapminder` | one country in one year | `country`, `continent`, `year`, `population` |
+
+Write your sentence and run it before you open the answer. Then compare the two tables,
+and not the two sentences. Your steps and your column names may be different from the
+ones here. Your rows may be in another order, unless the question asks for one. If the
+rows hold the same values, your sentence is right.
+
+## Write the sentence
+
+**Question 1.** Which orders were for fewer than three items?
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('sales then keep where [quantity] < 3')
+```
+
+### R
+
+```{r}
+sales |> keep(quantity < 3)
+```
+
+### Python
+
+```{python}
+sales >> keep(col.quantity < 3)
+```
+
+:::
+
+If you got six orders, you wrote `<=`. That includes the orders for exactly three items.
+
+</details>
+
+**Question 2.** Which products bring in more than 150 on an average order?
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [usual] as average([revenue]) by [product]
+    then keep where [usual] > 150
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(usual = average(revenue), by = product) |>
+  keep(usual > 150)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(usual = average(col.revenue), by = col.product)
+  >> keep(col.usual > 150))
+```
+
+:::
+
+"More than 150" is about the average of a product, so the `keep` goes after the
+`summarize`. If you got three products, your `keep` came first. It removed the small
+orders, and then you averaged only the large ones.
+
+</details>
+
+**Question 3.** How many people lived on each continent in 2007, in millions? Put the
+largest number first.
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  gapminder
+    then keep where [year] is 2007
+    then summarize [millions] as
+         round_below(total([population]) / 1000000) by [continent]
+    then sort [millions] descending
+')
+```
+
+### R
+
+```{r}
+gapminder |>
+  keep(year == 2007) |>
+  summarize(millions = round_below(total(population) / 1000000),
+            by = continent) |>
+  sort(millions, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(gapminder
+  >> keep(col.year == 2007)
+  >> summarize(millions = round_below(total(col.population) / 1000000),
+               by = col.continent)
+  >> sort(col.millions, desc = True))
+```
+
+:::
+
+`round_below` only leaves out the decimal places, so your answer is right without it. If
+your numbers have six digits more, the division is missing. If they are about ten times
+larger, look at your `keep`. Without the year, the same country is added once for each of
+its twelve years.
+
+</details>
+
+**Question 4.** When was the newest order of each product, and which region was it from?
+Show only the product, the date and the region.
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date] descending
+    then take 1 by [product]
+    then pick [product, date, region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date, desc = TRUE) |>
+  take(1, by = product) |>
+  pick(product, date, region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date, desc = True)
+  >> take(1, by = col.product)
+  >> pick(col.product, col.date, col.region))
+```
+
+:::
+
+The date and the region must come from the same row, so `take` keeps the whole row. If
+god refused your sentence, the `sort` was probably missing. `take` with a `by` needs it,
+to know which row of each product is first.
+
+</details>
+
+**Question 5.** Which three people in `survey` have the highest `q1_score`? Show their
+names and their scores.
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  survey
+    then sort [q1_score] descending, [name]
+    then take 3
+    then pick [name, q1_score]
+')
+```
+
+### R
+
+```{r}
+survey |>
+  sort(q1_score, name, desc = q1_score) |>
+  take(3) |>
+  pick(name, q1_score)
+```
+
+### Python
+
+```{python}
+(survey
+  >> sort(col.q1_score, col.name, desc = col.q1_score)
+  >> take(3)
+  >> pick(col.name, col.q1_score))
+```
+
+:::
+
+This question has a problem in it. Two people, ana and dee, both have a score of 4, and
+only one of them fits in three rows. The second key, `[name]`, decides between them, and
+everyone who reads the sentence can see how. Without it, the engine chooses. If you got
+dee, you read the question correctly, but your sentence does not say why it is dee and
+not ana.
+
+A `sort` by the score alone and then `take 3 with ties` is another good answer. It
+returns four people, because it keeps both of them.
+
+</details>
+
+**Question 6.** In 2026, which product earned the most after costs in each region?
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [date] >= "2026-01-01"
+    then add [margin] as [revenue] - [cost]
+    then summarize [earned] as total([margin]) by [region, product]
+    then sort [earned] descending
+    then take 1 by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(date >= "2026-01-01") |>
+  add(margin = revenue - cost) |>
+  summarize(earned = total(margin), by = c(region, product)) |>
+  sort(earned, desc = TRUE) |>
+  take(1, by = region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.date >= "2026-01-01")
+  >> add(margin = col.revenue - col.cost)
+  >> summarize(earned = total(col.margin),
+               by = [col.region, col.product])
+  >> sort(col.earned, desc = True)
+  >> take(1, by = col.region))
+```
+
+:::
+
+Ask what one row stands for after each step. It is an order after the `keep` and after
+the `add`. It is one product in one region after the `summarize`. After the `take`, only
+the product that earned the most in each region is left.
+
+If your number for the West is 165, the `keep` is missing. If your product for the West
+is the Gadget, you took the largest single order, and not the largest total. If you
+calculated the margin inside the `summarize`, you needed no `add`, and your sentence is
+right too.
+
+</details>
+
+## Read the sentence
+
+Do not run these three yet. Read each one aloud, say what comes back, and then open the
+answer. All three read `sales`, so here are its fifteen orders:
+
+```{r}
+#| echo: false
+sales
+```
+
+**Question 7.** How many rows does this return, and which columns?
+
+```
+sales
+  then keep where [region] is "North"
+  then summarize [orders] as row_count() by [product]
+```
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [region] is "North"
+    then summarize [orders] as row_count() by [product]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(region == "North") |>
+  summarize(orders = row_count(), by = product)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.region == "North")
+  >> summarize(orders = row_count(), by = col.product))
+```
+
+:::
+
+It returns the column after `by` and the new answer, and nothing else. `region` is gone.
+There are three rows and not four, because the North never sold a Sprocket.
+
+</details>
+
+**Question 8.** These two sentences have the same steps in a different order. Do they
+return the same rows?
+
+```
+sales then take 2 then sort [revenue] descending
+```
+
+```
+sales then sort [revenue] descending then take 2
+```
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+They do not. This is the first one:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('sales then take 2 then sort [revenue] descending')
+```
+
+### R
+
+```{r}
+sales |> take(2) |> sort(revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+sales >> take(2) >> sort(col.revenue, desc = True)
+```
+
+:::
+
+And this is the second one:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('sales then sort [revenue] descending then take 2')
+```
+
+### R
+
+```{r}
+sales |> sort(revenue, desc = TRUE) |> take(2)
+```
+
+### Python
+
+```{python}
+sales >> sort(col.revenue, desc = True) >> take(2)
+```
+
+:::
+
+The first sentence keeps the first two rows of the table and then puts those two in
+order. The second one puts all fifteen rows in order, so it keeps the two largest orders.
+
+</details>
+
+**Question 9.** Somebody wants the products that sold more than 10 items altogether, and
+writes this sentence. What does it return?
+
+```
+sales
+  then keep where [quantity] > 10
+  then summarize [quantity] as total([quantity]) by [product]
+```
+
+<details class="answer">
+<summary>Show the answer</summary>
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [quantity] > 10
+    then summarize [quantity] as total([quantity]) by [product]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(quantity > 10) |>
+  summarize(quantity = total(quantity), by = product)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.quantity > 10)
+  >> summarize(quantity = total(col.quantity), by = col.product))
+```
+
+:::
+
+It returns two column names and no rows. The `keep` asks about single orders, and no
+order was for more than 10 items. god does not refuse this sentence, because every step is
+possible. It answers a different question. "Altogether" is about a total, so the `keep`
+goes after the `summarize`:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [sold] as total([quantity]) by [product]
+    then keep where [sold] > 10
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(sold = total(quantity), by = product) |>
+  keep(sold > 10)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(sold = total(col.quantity), by = col.product)
+  >> keep(col.sold > 10))
+```
+
+:::
+
+</details>
+
+## If an answer was different
+
+One different answer does not mean that you have to start again. This table shows which
+chapter to read again for each question:
+
+| Question | The chapter |
+|---|---|
+| 1 | [Keeping rows](keeping-rows.qmd) |
+| 2, 6 and 9 | [Summarize, then ask again](summarize-then-ask-again.qmd) |
+| 3 | [Calculate, then summarize](calculate-then-summarize.qmd) |
+| 4 | [The first of each group](the-first-of-each-group.qmd) |
+| 5 and 8 | [Sorting and taking](sorting-and-taking.qmd) |
+| 7 | [Choose, then summarize](choose-then-summarize.qmd) |
+
+Come back to this page after a few days, and write the first six again. The preface
+promised that you would read a pipeline on day one, write one on day two, and still have
+it after a year. On this page you can check the reading and the writing.
+
+There are two ways to continue. You can read the next part, [What goes in a
+column](../parts/values.qmd), which teaches more functions, such as the one that reads
+the month from a date. Or you can go to the part [Recipes, by the
+question](../parts/cookbook.qmd), and read the parts before it when a question needs
+them.

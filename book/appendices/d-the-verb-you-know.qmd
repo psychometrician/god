@@ -211,7 +211,7 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 | computed column in `SELECT` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `ORDER BY ... DESC`, `LIMIT` | `sort ... descending`, `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `GROUP BY` with aggregates | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
-| `HAVING` | `keep`, after a `summarize` | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
+| `HAVING` | `keep`, after a `summarize` | [Summarize, then ask again](../chapters/summarize-then-ask-again.qmd) |
 | `AVG() OVER (PARTITION BY)` | `add ... by` | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `GROUP BY ROLLUP`, `CUBE`, `GROUPING SETS` | none: a grand total goes in a column with `add`, or in a row of its own with `add_rows` | [What this grammar does not do](e-coverage.qmd) |
 | `SELECT DISTINCT` | `pick` then `drop_duplicates` | [Dropping repeats](../chapters/dropping-repeats.qmd) |

@@ -126,10 +126,11 @@ book:
 
   # **Parts group the work, chapters are one topic each.** The order is a
   # teaching order: the six verbs first, because a reader who stops after Part I
-  # can already answer real questions, then reshaping, then everything that goes
-  # *inside* a verb, then the parts that need more than one table or more than
-  # one row. A reader arriving from another tool can start at the last part or
-  # at the appendices and work backwards.
+  # can already answer real questions, then the sentences those verbs make
+  # together, then everything that goes *inside* a verb, then the parts that need
+  # more than one table, another shape, or more than one row. A reader arriving
+  # from another tool can start at the last part or at the appendices and work
+  # backwards.
   #
   # A chapter arrives **with** the verbs it documents rather than before them.
   # Prose can name anything at all and still build clean, which is the one defect
@@ -167,8 +168,20 @@ book:
         - chapters/adding-a-column.qmd
         - chapters/dropping-repeats.qmd
         - chapters/words-that-repeat.qmd
-        - chapters/reading-practice.qmd
-        - chapters/writing-practice.qmd
+
+    # Sentences, after the words. These chapters teach no word of their own: they
+    # are the arrangements of the ones above that most questions need. The order is
+    # by where the new step goes, before the `summarize` and then after it, and then
+    # a chapter that starts from the question instead of from the steps. Practice is
+    # last, and its answers are hidden, because a question with its answer under it
+    # is one more example.
+    - part: parts/sentences.qmd
+      chapters:
+        - chapters/choose-then-summarize.qmd
+        - chapters/calculate-then-summarize.qmd
+        - chapters/summarize-then-ask-again.qmd
+        - chapters/from-a-question-to-a-sentence.qmd
+        - chapters/practice.qmd
 
     - part: parts/values.qmd
       chapters:
