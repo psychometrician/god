@@ -268,8 +268,8 @@ them.** The edge of the vocabulary is a doorway rather than a wall.
 
 The same translation is callable from inside each language: `show_as` prints a
 pipeline in any of the seven targets, `god_sql` hands back the query for a
-table you describe, and R's `use_engine` points execution at any DBI
-connection, the way a Python pipeline follows its frames to Spark.
+table you describe, and R's `use_engine` points execution at a DuckDB, Spark or
+Databricks connection, the way a Python pipeline follows its frames to Spark.
 
 Text is taken apart with `split_text` and put back together with `join_text`,
 which is the same word read the other way. `join_rows` is the one that reaches

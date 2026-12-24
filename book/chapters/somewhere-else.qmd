@@ -42,13 +42,20 @@ The sentence does not change. What changes is which engine answers it, and each
 language says so in its own way, because the two reach a cluster differently.
 
 In R, give `use_engine` a connection, and name the SQL to write for it with
-`dialect`: `"sql"` for DuckDB, or `"spark"` for Spark and Databricks. Without
-`dialect`, it writes `"sql"`. Any `DBI` connection works, including `sparklyr`
-and an `odbc` connection to a warehouse. None of them says which dialect it
-wants. Naming the wrong one fails with an error: Spark reads a double-quoted
-name as text, so the query stops on its first line. Tables the connection
-already holds are found by name, and nothing is copied up to it. The
-connection below is a local database standing in for a remote one, so that
+`dialect`. god writes `"sql"` for DuckDB, and `"spark"` for Spark and
+Databricks. Without `dialect`, it writes `"sql"`. The connection is a `DBI`
+connection, such as one from `sparklyr`, or one from `odbc` to a Databricks
+warehouse. It does not say which dialect it wants. Naming the wrong one fails
+with an error: Spark reads a double-quoted name as text, so the query stops on
+its first line. Tables the connection already holds are found by name, and
+nothing is copied up to it.
+
+god does not write the SQL of other databases, such as SQL Server, PostgreSQL or
+MySQL. `use_engine` takes a connection to one of those too, but a sentence can
+fail there, with the database's own error. Read the rows you need into a data
+frame first, and use god on the data frame.
+
+The connection below is a local database standing in for a remote one, so that
 this page runs what it describes:
 
 ```{r}
@@ -80,6 +87,9 @@ run("shop.orders then join shop.managers by [region] then sort [revenue]")
 ```{r}
 use_engine()   # back to the engine on this machine
 ```
+
+While a connection is in use, god looks for every table there, even one you hold
+in R. So call `use_engine()` before you go back to your own tables.
 
 In Python there is nothing to say, because a Spark frame carries its session
 with it. Give the verbs Spark tables and the pipeline runs on Spark; give them

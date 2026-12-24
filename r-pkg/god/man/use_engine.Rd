@@ -7,7 +7,8 @@
 use_engine(connection = NULL, dialect = c("sql", "spark"))
 }
 \arguments{
-\item{connection}{A `DBI` connection, or `NULL` to use the engine here.}
+\item{connection}{A `DBI` connection to DuckDB, Spark or Databricks, or `NULL`
+to use the engine here. god does not write the SQL of other databases.}
 
 \item{dialect}{Which SQL to write. `"sql"` for DuckDB, `"spark"` for Spark
 and Databricks.}

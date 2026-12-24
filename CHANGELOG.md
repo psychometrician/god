@@ -6,6 +6,15 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What DuckDB is, and which databases god can run on
+
+- The preface says what DuckDB is, that it arrives with god, and that the same sentence
+  can run in Databricks or Spark. "The machine underneath" says why god uses it.
+- **"Somewhere else" said that any `DBI` connection works, and it does not.** god writes
+  SQL for DuckDB, and for Spark and Databricks. The page says so, says what to do with a
+  table in SQL Server, PostgreSQL or MySQL, and says to call `use_engine()` before going
+  back to a table held in R. The README and the help page of `use_engine` agree.
+
 ### One word for what a reader writes: a sentence
 
 - **The book says *sentence* for what a reader writes and reads.** It used *pipeline*

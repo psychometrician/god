@@ -293,7 +293,8 @@ god_warn_unread <- function(given, sources) {
 #'
 #' Call it with no arguments to go back to the engine on this machine.
 #'
-#' @param connection A `DBI` connection, or `NULL` to use the engine here.
+#' @param connection A `DBI` connection to DuckDB, Spark or Databricks, or `NULL`
+#'   to use the engine here. god does not write the SQL of other databases.
 #' @param dialect Which SQL to write. `"sql"` for DuckDB, `"spark"` for Spark
 #'   and Databricks.
 #' @return The connection that was in use before, invisibly.

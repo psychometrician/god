@@ -472,8 +472,8 @@ show_as(my.data |> take(3), "god")
 show_as(subset(sales, quantity > 2) |> take(3), "god")
 ```
 
-A table in a database is reached through a DBI connection, with `use_engine`.
-The sentence does not change, and the [Somewhere
+A table in DuckDB, Spark or Databricks is reached through a DBI connection, with
+`use_engine`. The sentence does not change, and the [Somewhere
 else](../chapters/somewhere-else.qmd) chapter shows one run on a warehouse.
 
 ## Refusals and notes
