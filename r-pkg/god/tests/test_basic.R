@@ -2729,6 +2729,68 @@ local({
         nrow(run("sales_here then take 1")), 1L)
 })
 
+# **The tables decide where a sentence runs, and a connection in use does not.**
+# Every sentence went to the connection until 2026-12-23. A local `orders` was
+# answered with the rows of the database's own `orders`, and nothing said so.
+local({
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit({ use_engine(); DBI::dbDisconnect(con, shutdown = TRUE) }, add = TRUE)
+  DBI::dbExecute(con, "CREATE TABLE orders AS SELECT 'there' AS place, 1 AS id")
+  DBI::dbExecute(con, "CREATE TABLE only_there AS SELECT 'there' AS place, 1 AS id, true AS paid")
+  orders <- data.frame(place = "here", id = 1)
+  people <- data.frame(id = 1, person = "Ada")
+  use_engine(con)
+
+  check("a verb on a table here is answered from here, with a connection in use",
+        collect(orders |> take(1))$place, "here")
+  check("and so is `run` when the table is handed over",
+        run("orders then take 1", orders = orders)$place, "here")
+  check("a table only here is found, and runs here", run("people then take 1")$person, "Ada")
+  check("a table only there is found, and runs there", run("only_there then take 1")$place, "there")
+  check("a name in parts is the connection's", run("main.orders then take 1")$place, "there")
+  check_error("a bare name in both places is refused",
+              run("orders then take 1"), "is a table here and a table in the connection")
+  check("a yes or no column there is described as one",
+        nrow(run("only_there then keep where [paid]")), 1L)
+
+  check_error("a table here and a table there are never read together",
+              run("only_there then join people by [id]"), "Bring them to the same place first")
+  check_error("in either order",
+              run("people then join only_there by [id]"), "Bring them to the same place first")
+  check("writing the mixed sentence out reads no rows, so it is allowed",
+        inherits(try(show_as("only_there then join people by [id]", "sql"), silent = TRUE), "try-error"), FALSE)
+
+  brought <- run("only_there then keep where [paid]")
+  check("one brought here joins here, with nothing switched",
+        collect(brought |> join(people, by = id))$person, "Ada")
+  DBI::dbWriteTable(con, "people_there", people)
+  check("and one put there joins there",
+        run("only_there then join people_there by [id]")$person, "Ada")
+
+  check_error("a table in neither place says what the connection said",
+              run("nowhere then take 1"), "no such table here or in the connection, which said: Catalog Error")
+})
+
+# **A name is quoted the way its connection quotes one.** Spark reads double
+# quotes as text and refuses the query, so R found no table there at all. The
+# connection here keeps what it was asked and refuses what Spark would.
+local({
+  asked <- character()
+  setClass("god_test_spark", contains = getClass("DBIConnection", where = asNamespace("DBI")),
+           where = environment())
+  setMethod(getGeneric("dbGetQuery", package = "DBI"), signature("god_test_spark", "character"),
+            function(conn, statement, ...) {
+              asked <<- c(asked, statement)
+              if (grepl("\"", statement, fixed = TRUE)) stop("[PARSE_SYNTAX_ERROR]")
+              data.frame(region = "West", revenue = 10)
+            }, where = environment())
+  on.exit(use_engine(), add = TRUE)
+  use_engine(new(getClass("god_test_spark", where = environment())), dialect = "spark")
+  answer <- tryCatch(run("main.sales.orders then take 1"), error = function(e) conditionMessage(e))
+  check("a table in Spark is found from R", if (is.data.frame(answer)) answer$region else answer, "West")
+  check("by its name in Spark's quotes", asked[1L], "SELECT * FROM `main`.`sales`.`orders` WHERE 1 = 0")
+})
+
 # The parts of a name are quoted one at a time. Quoting the whole of `sch.orders`
 # names a table nobody has, so the query parses and then finds nothing.
 local({

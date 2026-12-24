@@ -6,6 +6,20 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The tables decide where a sentence runs
+
+- **A wrong answer with no error, in R, is fixed.** With `use_engine(connection)` in use
+  and a table of the same name in the database, a verb on a data frame you hold answered
+  with the database's rows, and so did `run(..., orders = orders)`. A sentence over tables
+  you hold now runs here, so you connect once and never switch back and forth.
+- **R finds a table in Spark or Databricks.** It asked for one with DuckDB's quotes, which
+  Spark refuses, so every table there was reported as missing.
+- A sentence that names a table here and a table in the connection is refused, and the
+  message says how to bring either one to the other. A plain name found in both places is
+  refused too.
+- When no table is found, the message shows what the connection said, because a password
+  that ran out looks the same as a table that is not there.
+
 ### What DuckDB is, and which databases god can run on
 
 - The preface says what DuckDB is, that it arrives with god, and that the same sentence

@@ -85,11 +85,8 @@ run("shop.orders then join shop.managers by [region] then sort [revenue]")
 ```
 
 ```{r}
-use_engine()   # back to the engine on this machine
+use_engine()   # the connection is no longer in use
 ```
-
-While a connection is in use, god looks for every table there, even one you hold
-in R. So call `use_engine()` before you go back to your own tables.
 
 In Python there is nothing to say, because a Spark frame carries its session
 with it. Give the verbs Spark tables and the pipeline runs on Spark; give them
@@ -101,9 +98,36 @@ pandas frames and you get a pandas frame. Ask with Spark frames and you get a
 Spark frame, still on the cluster. Bringing the answer of a pipeline over a
 warehouse table down to one machine is rarely what you meant.
 
-A pipeline that mixes the two is refused. One query cannot read a table on a
-cluster and a table in your session at the same time. Saying so is better than
-quietly moving one of them.
+## Tables here and tables there
+
+The tables decide where a sentence runs. In R, a table you hold still runs on this
+machine while a connection is in use, so you connect once. A name in parts, such as
+`shop.orders`, is the connection's. If a plain name is both a table you hold and a
+table in the connection, `run` refuses it, and asks you to say which one you mean.
+
+A pipeline that mixes the two places is refused, in either language. One query
+cannot read a table on a cluster and a table in your session at the same time.
+Saying so is better than quietly moving one of them:
+
+```{r}
+#| error: true
+use_engine(warehouse)
+managers <- data.frame(region = "West", manager = "Ada")
+run("shop.orders then join managers by [region]")
+```
+
+Bring one of them to the other first. `run` brings a table here, and it is quicker
+to keep only the rows you need on the way. The answer is an ordinary data frame,
+so the next sentence runs on this machine:
+
+```{r}
+west <- run('shop.orders then keep where [region] is "West"')
+collect(west |> join(managers, by = region))
+```
+
+```{r}
+use_engine()
+```
 
 ## When the table is nowhere
 

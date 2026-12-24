@@ -47,7 +47,8 @@ run <- function(pipeline, ...) {
   }
   tables <- list(...)
   resolved <- god_resolve(pipeline, tables, parent.frame(), "run")
-  god_query(pipeline, resolved$tables, resolved$sources[[1]], reads = resolved$sources)
+  god_query(pipeline, resolved$tables, resolved$sources[[1]], reads = resolved$sources,
+            there = length(resolved$there) > 0L)
 }
 
 # **R matches an argument by the start of its name, and Python does not.**
@@ -191,14 +192,38 @@ god_table_near <- function(name, here) {
 #
 # `own` names the caller's own arguments, which arrive among the tables when
 # misspelled: `show_as(p, ass = "sql")` passes a table called `ass`.
+#
+# **Which of them are in the connection is said in `there`**, because the tables
+# decide where a sentence runs. A table the caller hands over is that table,
+# whatever the database holds under the same name: until 2026-12-23 every
+# sentence went to a connection in use, so `run("orders then take 1", orders =
+# mine)` answered from the database's own `orders` and said nothing. A name in
+# parts is the connection's. A bare name in both places could mean either, and
+# is refused rather than chosen.
 god_resolve <- function(pipeline, tables, here, called, own = character()) {
   god_check_pipeline(pipeline, called, tables)
   sources <- god_needs(pipeline)
   god_check_tables(tables, own)
+  there <- character()
   for (position in seq_along(sources)) {
     source <- sources[[position]]
     if (source %in% names(tables)) next
     found <- god_look_up(source, here)
+    held <- god_in_engine(source)
+    if (is.data.frame(held)) {
+      if (is.data.frame(found) && !grepl(".", source, fixed = TRUE)) {
+        god_stop(
+          sprintf(
+            "`%s` is a table here and a table in the connection, so it could mean either.\n  For the one here, pass it by name: %s(pipeline, %s = %s)\n  For the one in the connection, write its schema in front, as in `schema.%s`",
+            source, called, source, source, source
+          ),
+          call. = FALSE
+        )
+      }
+      tables[[source]] <- held
+      there <- c(there, source)
+      next
+    }
     # **The nearest `sales` is the one read, table or not**, as R itself
     # resolves a name: a function's argument called `sales` hides the table
     # at the prompt. It is refused for what it is. Taken for a table, a vector
@@ -212,9 +237,6 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
         call. = FALSE
       )
     }
-    if (is.null(found)) {
-      found <- god_in_engine(source)
-    }
     if (!is.null(found)) {
       tables[[source]] <- found
     } else if (position == 1L) {
@@ -225,8 +247,12 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
       unread <- setdiff(names(tables), sources)
       god_stop(
         sprintf(
-          "the pipeline reads a table called `%s`, and there is no such table here.%s%s\n  Pass it by name: %s(pipeline, %s = your_data)",
+          "the pipeline reads a table called `%s`, and there is no such table here%s.%s%s\n  Pass it by name: %s(pipeline, %s = your_data)",
           source,
+          # What the connection said is shown, because a password that ran out
+          # and a table that is not there look the same from here.
+          if (inherits(held, "condition")) sprintf(" or in the connection, which said: %s",
+                                                   sub("[.!]+$", "", god_first_line(conditionMessage(held)))) else "",
           if (length(unread)) sprintf(" It was given %s, which it does not read.",
                                       paste0("`", unread, "`", collapse = ", ")) else "",
           if (!length(unread) && length(near <- god_table_near(source, here)))
@@ -241,8 +267,24 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
   # missing, the grammar's refusal already lists what was given, with the
   # nearest name, and a warning beside it would say the same thing twice.
   if (all(sources %in% names(tables))) god_warn_unread(names(tables), sources)
-  list(tables = tables, sources = sources)
+  # **A table here and a table in the connection are never read together**, ruled
+  # by the author on 2026-12-23: whoever asks brings one to the other first. Only
+  # `run` is held to it, because writing a sentence out reads no rows.
+  mine <- setdiff(intersect(sources, names(tables)), there)
+  if (called == "run" && length(there) && length(mine)) {
+    god_stop(
+      sprintf(
+        "the pipeline reads `%s` here and `%s` in the connection, and one query cannot read both.\n  Bring them to the same place first.\n  To bring `%s` here, keep the rows you need and save them: brought <- run(\"%s then ...\")\n  To put `%s` in the connection: DBI::dbWriteTable(connection, \"%s\", %s)",
+        mine[[1L]], there[[1L]], there[[1L]], there[[1L]], mine[[1L]], mine[[1L]], mine[[1L]]
+      ),
+      call. = FALSE
+    )
+  }
+  list(tables = tables, sources = sources, there = there)
 }
+
+# The first line of what a driver said, which is the part that names the fault.
+god_first_line <- function(said) strsplit(trimws(said), "\n", fixed = TRUE)[[1L]][[1L]]
 
 # Everything passed by name is a table, and a table passed is read.
 #
@@ -291,7 +333,11 @@ god_warn_unread <- function(given, sources) {
 #' is for. Both are `DBI` connections, so god needs to know only two things: the
 #' connection, and which dialect of SQL to write for it.
 #'
-#' Call it with no arguments to go back to the engine on this machine.
+#' **The tables decide where a sentence runs.** One over data frames you hold runs
+#' here while a connection is in use, so you connect once. One query cannot read a
+#' table here and a table there, so a sentence that names both is refused.
+#'
+#' Call it with no arguments to stop using the connection.
 #'
 #' @param connection A `DBI` connection to DuckDB, Spark or Databricks, or `NULL`
 #'   to use the engine here. god does not write the SQL of other databases.
@@ -336,13 +382,17 @@ use_engine <- function(connection = NULL, dialect = c("sql", "spark")) {
 # **A sentence the verbs built is answered in R** (2026-12-08): `language` is
 # "r" there, and the engine writes a refusal's examples the way R writes them.
 # A sentence a reader wrote in the text form is answered in the text form.
-god_query <- function(text, tables, source, reads = names(tables), language = NULL) {
+#
+# **`there` says the tables are the connection's, and a connection in use does
+# not.** A sentence over tables held in R runs here, so a reader connects once
+# and never switches back and forth.
+god_query <- function(text, tables, source, reads = names(tables), language = NULL, there = FALSE) {
   spoken <- if (is.null(language)) character() else c("--language", language)
   # A connection the caller supplied answers in its own dialect, and the tables
   # it already holds are not registered against it: a warehouse table is there
   # under its own name, and copying a frame up to a cluster is not something a
   # pipeline should do behind anyone's back.
-  if (!is.null(.god$given)) {
+  if (there) {
     sql <- god_call(c(columns_args(tables, source), spoken, "--as", .god$dialect), text)
     return(DBI::dbGetQuery(.god$given, sql))
   }
@@ -548,17 +598,24 @@ god_stopped <- function(said) {
 # columns and their types are all the grammar needs to check a sentence, and
 # fetching a warehouse table in order to describe it would be the one thing this
 # design exists to avoid.
+#
+# **The name is quoted the way the connection's dialect quotes one.** It was
+# double quotes for both until 2026-12-23, which Spark reads as text and refuses,
+# so no table in Spark or Databricks was ever found from R.
+#
+# Gives back the described table, what the connection said in place of one, or
+# nothing when no connection is in use.
 god_in_engine <- function(source) {
   if (is.null(.god$given)) {
     return(NULL)
   }
+  mark <- if (identical(.god$dialect, "spark")) "`" else "\""
   parts <- strsplit(source, ".", fixed = TRUE)[[1]]
-  quoted <- paste0("\"", gsub("\"", "\"\"", parts), "\"", collapse = ".")
-  out <- try(
+  quoted <- paste0(mark, gsub(mark, paste0(mark, mark), parts, fixed = TRUE), mark, collapse = ".")
+  tryCatch(
     DBI::dbGetQuery(.god$given, paste0("SELECT * FROM ", quoted, " WHERE 1 = 0")),
-    silent = TRUE
+    error = function(e) e
   )
-  if (inherits(out, "try-error")) NULL else out
 }
 
 # One connection, reused.

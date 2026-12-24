@@ -26,7 +26,11 @@ A connection from `sparklyr`, or from `odbc` against a warehouse, is what this
 is for. Both are `DBI` connections, so god needs to know only two things: the
 connection, and which dialect of SQL to write for it.
 
-Call it with no arguments to go back to the engine on this machine.
+**The tables decide where a sentence runs.** One over data frames you hold runs
+here while a connection is in use, so you connect once. One query cannot read a
+table here and a table there, so a sentence that names both is refused.
+
+Call it with no arguments to stop using the connection.
 }
 \examples{
 # By default a pipeline runs on DuckDB, in this session.
