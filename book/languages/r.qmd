@@ -479,8 +479,9 @@ show_as(subset(sales, quantity > 2) |> take(3), "god")
 
 A table in a database is opened by its name, as in `god_table("shop.orders")`, once
 `use_engine` has been given a `DBI` connection to DuckDB, Spark or Databricks. The
-sentence does not change, and the [Somewhere
-else](../chapters/somewhere-else.qmd) chapter shows one running in a database.
+sentence does not change. The part [Your own data](../parts/your-own-data.qmd) shows how to connect
+to each kind of database, and the [Somewhere else](../chapters/somewhere-else.qmd) chapter shows what
+happens there.
 
 ## Refusals and notes
 

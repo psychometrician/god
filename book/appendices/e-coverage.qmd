@@ -41,7 +41,7 @@ can read because you watched it being written.
 | Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average([x]), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
 | Joining every row to every row (a cross join) | no spelling; `add_combinations` crosses the values two columns already hold, and a cross join of two whole tables stays in the host |
 | Subtotals and a grand total as extra rows (`ROLLUP`, `CUBE`, `GROUPING SETS`, pandas' `margins=True`) | refused, for the reason below; after the `summarize`, `add [all_regions] as total([revenue])` puts the grand total beside every group; for a last row in a report, `add_rows` a second `summarize`, collected first |
-| Reading a file inside a sentence (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a data frame in R, a pandas or a polars table in Python, or an Arrow table in either, with its rows read first; for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
+| Reading a file inside a sentence (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a data frame in R, a pandas or a polars table in Python, or an Arrow table in either, with its rows read first, as [a file on your computer](../chapters/a-file-on-your-computer.qmd) shows; the same page opens a file too large for memory; for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
 
 Some of these are refusals rather than absences, and the distinction matters,
 because a refusal will not arrive later. An arbitrary function in a cell is

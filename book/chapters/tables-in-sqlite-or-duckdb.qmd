@@ -1,0 +1,280 @@
+---
+title: "Tables in SQLite or DuckDB"
+---
+
+{{< include ../_setup.qmd >}}
+
+```{r}
+#| include: false
+# The two databases this page opens are made here, in a folder that goes when the
+# session does, and named by one word as a reader's would be. knitr puts the
+# working folder back after each chunk, so it is told once. The guards run the
+# chunks themselves, so there the session is moved.
+folder <- tempfile("shop")
+dir.create(folder)
+if (isTRUE(getOption("knitr.in.progress"))) knitr::opts_knit$set(root.dir = folder) else setwd(folder)
+```
+
+```{python}
+#| include: false
+# SQLite's own library writes its file, so the page reads what a program would leave.
+import sqlite3
+import duckdb
+_made = sqlite3.connect("shop.db")
+sales.to_sql("sales", _made, index=False)
+_made.close()
+_made = duckdb.connect("shop.duckdb")
+_made.execute("CREATE TABLE sales AS SELECT * FROM sales")
+_made.close()
+```
+
+Do you have a file that ends in `.db`, `.sqlite` or `.duckdb`? It is probably a whole
+database, with many tables in one file. Programs on phones and computers keep their data in
+SQLite files, and people who analyze data share DuckDB files. Neither has a server, a user
+name or a password, so you need only the file. A file that ends in `.db` is usually
+SQLite's, so try the first section below.
+
+The examples on this page run. The files are small ones made for it, `shop.db` and
+`shop.duckdb`, and both hold this book's table `sales`.
+
+## Open a SQLite file
+
+DuckDB, the program that god uses to calculate, can **attach** a SQLite file, which means
+that it reads the tables in it as if they were its own. DuckDB is installed with god, and
+these lines add the part that reads SQLite:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| output: false
+library(god)
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL sqlite")
+DBI::dbExecute(database, "LOAD sqlite")
+DBI::dbExecute(database, "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+use_engine(database)
+```
+
+### Python
+
+```{python}
+#| output: false
+import duckdb
+from god import *
+
+database = duckdb.connect()
+database.execute("INSTALL sqlite")
+database.execute("LOAD sqlite")
+database.execute("ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+use_engine(database)
+```
+
+:::
+
+The line with `INSTALL` downloads that part, the first time only. R prints `[1] 0` after
+some of the lines, and that is not an error. `READ_ONLY` means that nothing here can change
+the file. `store` is a name for you to choose.
+
+The path `shop.db` is a file in the folder you are working in. When the file is in another
+folder, write its whole path, such as `/Users/you/Downloads/shop.db`, or
+`C:/Users/you/Downloads/shop.db` on Windows. The sign `~` does not work here.
+
+## Find the names of the tables
+
+The full name of a table is `store.main.table`, because SQLite calls every database `main`.
+DuckDB keeps a list of the tables you can see, and the list is a table too. This sentence
+reads the names of those in your file:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+god_table("information_schema.tables") |>
+  keep(table_catalog == "store") |>
+  pick(table_schema, table_name)
+```
+
+### Python
+
+```{python}
+(god_table("information_schema.tables")
+  >> keep(col.table_catalog == "store")
+  >> pick(col.table_schema, col.table_name))
+```
+
+:::
+
+*`information_schema.tables then keep where [table_catalog] is "store" then pick
+[table_schema, table_name]`*
+
+If the path is wrong, this sentence stops with `Unable to open database`. The line with
+`ATTACH` gives no error, so the message comes later than the mistake.
+
+## Ask a question
+
+Open the table by its full name, and start a sentence with it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+sales <- god_table("store.main.sales")
+
+sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+sales = god_table("store.main.sales")
+
+(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+```
+
+:::
+
+*`store.main.sales then summarize [revenue] as total([revenue]) by [region] then sort
+[revenue] descending`*
+
+The answer is an ordinary data frame in R and an ordinary pandas table in Python. Use
+`collect` to keep it, as with any other sentence.
+
+## The kinds SQLite does not keep
+
+SQLite has few kinds of value, so a table from it can surprise you in three ways:
+
+- **Yes and no** are kept as 1 and 0. A column of them is a column of numbers to god, so
+  write `paid == 1` in R, or `col.paid == 1` in Python, to keep the rows with yes.
+- **Dates** are often text. Written with the year first, they can be compared as they are.
+  The [Dates](dates.qmd) chapter shows how to change them into real dates.
+- **A value of another kind** can stand in any column, such as the text `large` in a column
+  of numbers. DuckDB stops at such a value, and the error names the column.
+
+To read a table with such a value anyway, run
+`DBI::dbExecute(database, "SET sqlite_all_varchar = true")` in R, or
+`database.execute("SET sqlite_all_varchar = true")` in Python. Then open the table again.
+Every column is text after that, and the [Converting kinds](converting-kinds.qmd) chapter
+shows how to change text into numbers and dates.
+
+## Close it
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| output: false
+use_engine()
+DBI::dbDisconnect(database)
+```
+
+### Python
+
+```{python}
+#| output: false
+use_engine()
+database.close()
+```
+
+:::
+
+`use_engine()` makes god forget the connection, and the second line closes it. Do this before
+you open another file.
+
+## Open a DuckDB file
+
+A DuckDB file needs no `ATTACH`, because it is DuckDB's own. Give its path to the call that
+connects, and the names of its tables have two parts:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+database <- DBI::dbConnect(duckdb::duckdb(), "shop.duckdb", read_only = TRUE)
+use_engine(database)
+
+sales <- god_table("main.sales")
+sales |> take(3)
+```
+
+### Python
+
+```{python}
+database = duckdb.connect("shop.duckdb", read_only = True)
+use_engine(database)
+
+sales = god_table("main.sales")
+sales >> take(3)
+```
+
+:::
+
+*`main.sales then take 3`*
+
+`main` is the name DuckDB gives to a group of tables, a **schema**, when nobody has chosen
+another. The same sentence as above lists the tables, without its `keep`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+god_table("information_schema.tables") |> pick(table_schema, table_name)
+```
+
+### Python
+
+```{python}
+god_table("information_schema.tables") >> pick(col.table_schema, col.table_name)
+```
+
+:::
+
+*`information_schema.tables then pick [table_schema, table_name]`*
+
+Close it in the same way when you have finished:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| output: false
+use_engine()
+DBI::dbDisconnect(database)
+```
+
+### Python
+
+```{python}
+#| output: false
+use_engine()
+database.close()
+```
+
+:::
+
+## When something goes wrong
+
+| What the message says | What to do |
+|---|---|
+| `Unable to open database` | The path of the SQLite file is wrong. Write the whole path, without `~`. |
+| `file is not a database` | The file is of another kind. If DuckDB made it, use the section [Open a DuckDB file](#open-a-duckdb-file). |
+| `database does not exist` | The path of the DuckDB file is wrong. |
+| `Could not set lock on file` | Another program, or another session of yours, has the DuckDB file open. Close it there first. |
+| `Table with name … does not exist` | Look for the name in the list of tables again. |
+
+These sentences were tested too. In December 2026 the sentences of god's own tests ran on SQLite
+files, from R and from Python, and the answers agreed with DuckDB's own. DuckDB itself is
+where every example in this book runs. DuckDB's manual says more about [SQLite
+files](https://duckdb.org/docs/stable/core_extensions/sqlite).

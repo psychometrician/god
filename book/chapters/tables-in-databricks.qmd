@@ -31,7 +31,8 @@ install.packages(c("DBI", "brickster"))
 ```
 
 In Python, `databricks-sql-connector` is Databricks' own package too. `python-dotenv` reads
-the file that you make below. Run this in a terminal:
+the file that you make below. Run this in a **terminal**, which is a window for typing
+commands: Terminal on a Mac, and PowerShell on Windows.
 
 ```bash
 pip install "databricks-sql-connector[pyarrow]" python-dotenv
@@ -39,13 +40,19 @@ pip install "databricks-sql-connector[pyarrow]" python-dotenv
 
 ## Find the address of a warehouse
 
-A **SQL warehouse** is the machine in Databricks that answers queries. Your computer sends
-the query there, and the warehouse reads the tables. You need its address, in two parts:
+A **query** is a question written in SQL, the language that most databases read, and god
+writes it for you. A **SQL warehouse** is the machine in Databricks that answers queries.
+Your computer sends the query there, and the warehouse reads the tables. You need its
+address, in two parts:
 
 1. Open Databricks in your browser, and choose "SQL Warehouses" in the sidebar.
 2. Choose a warehouse from the list. The Free Edition has one already, called "Serverless
    Starter Warehouse".
 3. Choose "Connection details". Copy the "Server hostname" and the "HTTP path".
+
+If the page shows no "HTTP path", you can write it yourself. It is `/sql/1.0/warehouses/`
+and then the ID of the warehouse. The ID is the long group of letters and digits beside its
+name, or in the page's own address in your browser.
 
 Look under "SQL Warehouses" and not under "Compute". The machines under "Compute" are for
 notebooks and jobs, and their pages may not show an HTTP path.
@@ -112,14 +119,14 @@ os.path.exists(os.path.expanduser("~/databricks.env"))
 :::
 
 If the answer is no, look at the file's name. Some editors add `.txt` to the end of it. On
-Windows, R and Python can take `~` for two different folders. So write the whole path there,
-with `/` and not `\`: `"C:/Users/you/databricks.env"`.
+Windows, `~` can mean one folder in R and another in Python. So write the whole path here
+and in the next step, with `/` and not `\`: `"C:/Users/you/databricks.env"`.
 
 ## Connect
 
-These lines start every session. They load god, read the file, and connect to the
-warehouse. Then `use_engine` gives the connection to god. Databricks needs
-`dialect = "spark"`, which names the SQL that god writes for it:
+These lines start every session. They load god, read the file, and connect to the warehouse.
+Then `use_engine` gives the connection to god. Databricks runs on a system called Spark, so
+its SQL is Spark's. That is why it needs `dialect = "spark"`, which names the SQL to write:
 
 ::: {.panel-tabset}
 
@@ -222,8 +229,8 @@ Each row is one trip, with the times it began and ended, its distance and its fa
 
 ## Ask a question
 
-At which hour do people take the most taxis, and what do they pay? The table has the time
-each trip began, and `hour` reads the hour out of it:
+Where in the city do people take the most taxis, and what do they pay? The table has the zip
+code in which each trip began. So count the trips for each one, and take the average fare:
 
 ::: {.panel-tabset}
 
@@ -231,41 +238,39 @@ each trip began, and `hour` reads the hour out of it:
 
 ```{r}
 #| eval: false
-by_hour <- collect(trips |>
-  add(pickup_hour = hour(tpep_pickup_datetime)) |>
+by_zip <- collect(trips |>
   summarize(rides = row_count(), fare = average(fare_amount),
-            by = pickup_hour) |>
+            by = pickup_zip) |>
   sort(rides, desc = TRUE))
-by_hour
+by_zip
 ```
 
 ### Python
 
 ```{python}
 #| eval: false
-by_hour = collect(trips
-  >> add(pickup_hour = hour(col.tpep_pickup_datetime))
+by_zip = collect(trips
   >> summarize(rides = row_count(), fare = average(col.fare_amount),
-               by = col.pickup_hour)
+               by = col.pickup_zip)
   >> sort(col.rides, desc = True))
-by_hour
+by_zip
 ```
 
 :::
 
-*`samples.nyctaxi.trips then add [pickup_hour] as hour([tpep_pickup_datetime]) then
-summarize [rides] as row_count(), [fare] as average([fare_amount]) by [pickup_hour] then
-sort [rides] descending`*
+*`samples.nyctaxi.trips then summarize [rides] as row_count(), [fare] as
+average([fare_amount]) by [pickup_zip] then sort [rides] descending`*
 
-The warehouse read almost 22,000 trips, and 24 rows came to your computer, one for each
-hour. Six in the evening is the busiest hour. The highest average fares are at four and
-five in the morning, when few people travel.
+The warehouse read almost 22,000 trips, and 128 rows came to your computer, one for each zip
+code. The first is 10001, in the middle of Manhattan, where the average fare is between ten
+and eleven dollars.
 
 ## Go on with the answer
 
-`collect` brings the answer to your computer and gives it to you to keep. So `by_hour` is an
+`collect` brings the answer to your computer and gives it to you to keep. So `by_zip` is an
 ordinary data frame in R, and an ordinary pandas table in Python. You can draw it, save it,
-or start another sentence from it:
+or start another sentence from it. Which zip codes have at least ten rides, and an average
+fare above 40 dollars?
 
 ::: {.panel-tabset}
 
@@ -273,65 +278,24 @@ or start another sentence from it:
 
 ```{r}
 #| eval: false
-by_hour |> keep(fare > 13) |> sort(pickup_hour)
+by_zip |> keep(fare > 40 & rides >= 10)
 ```
 
 ### Python
 
 ```{python}
 #| eval: false
-by_hour >> keep(col.fare > 13) >> sort(col.pickup_hour)
+by_zip >> keep((col.fare > 40) & (col.rides >= 10))
 ```
 
 :::
 
-*`by_hour then keep where [fare] > 13 then sort [pickup_hour]`*
+*`by_zip then keep where [fare] > 40 and [rides] >= 10`*
 
-This sentence ran on your computer, because its table is there now. Databricks was not
-asked again. The [Somewhere else](somewhere-else.qmd) chapter says more about which table is
-where.
-
-## Join two tables
-
-Open the second table the same way. The catalog `samples` has a shop with 7.5 million
-orders, and a table of its customers. In which kind of business are the customers who spend
-the most?
-
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| eval: false
-orders <- god_table("samples.tpch.orders")
-customers <- god_table("samples.tpch.customer")
-
-orders |>
-  join(customers, by = o_custkey == c_custkey) |>
-  summarize(spent = total(o_totalprice), by = c_mktsegment) |>
-  sort(spent, desc = TRUE)
-```
-
-### Python
-
-```{python}
-#| eval: false
-orders = god_table("samples.tpch.orders")
-customers = god_table("samples.tpch.customer")
-
-(orders
-  >> join(customers, by = col.o_custkey == col.c_custkey)
-  >> summarize(spent = total(col.o_totalprice), by = col.c_mktsegment)
-  >> sort(col.spent, desc=True))
-```
-
-:::
-
-*`samples.tpch.orders then join samples.tpch.customer by [o_custkey] is [c_custkey] then
-summarize [spent] as total([o_totalprice]) by [c_mktsegment] then sort [spent] descending`*
-
-Five rows came back, with furniture first. The warehouse did the join, so none of the 7.5
-million orders came to your computer.
+Two rows came back, and both places are next to an airport. This sentence ran on your
+computer, because its table is there now. Databricks was not asked again. The [Somewhere
+else](somewhere-else.qmd) chapter says more about which table is where. It also asks two larger
+questions of the same warehouse, one with `hour` and one with `join`.
 
 ## Finish
 
@@ -365,7 +329,7 @@ begin again at the section [Connect](#connect), and open your tables again with 
 | What the message says | What to do |
 |---|---|
 | `Invalid access token` | Part of the token is missing, or the number of days you chose has passed. Make a new one, write it in the file, and connect again. |
-| `cannot open file`, or `KeyError: 'DATABRICKS_HOST'` | The file `databricks.env` was not found. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
+| `cannot be opened for reading` in R, or `KeyError: 'DATABRICKS_HOST'` in Python | The file `databricks.env` was not found. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
 | `Not Found`, or `SQL warehouse … does not exist` | The HTTP path is wrong. Copy it again from "Connection details". |
 | `TABLE_OR_VIEW_NOT_FOUND` | Check the three parts of the name in "Catalog". If they are right, ask the owner of the table to let you read it. |
 | `this connection is to Databricks, so say which SQL to write for it` | Add `dialect = "spark"` to `use_engine`. |
@@ -389,14 +353,17 @@ a query that failed through `odbc` closed R, and all the work in the session was
 ## Times are in UTC
 
 UTC is the world's standard time, and an answer shows its times in it. Databricks works in
-UTC too, unless your company has chosen another time zone for it. Then `hour` uses that zone,
-so its hour can differ from the one that the answer shows.
+UTC too, unless your company has chosen another time zone for it. The word `hour`, which the
+[Dates](dates.qmd) chapter teaches, gives the hour of a time. If your company has chosen
+another zone, `hour` uses that zone, so it can differ from the time you see.
 
 ## In a Databricks notebook
 
-A notebook in Databricks is close to the tables already. In a Python notebook, open one with
-`god_table("catalog.schema.table")`, and you need no `use_engine`. A Spark table is already
-connected to Spark, so you can also start the sentence from a Spark table you hold.
+A notebook in Databricks is close to the tables already. In a Python notebook, run
+`%pip install grammar-of-data` in one cell, and `from god import *` in the next. Then open a
+table with `god_table("catalog.schema.table")`, and you need no `use_engine`. A Spark table
+is already connected to Spark, so you can also start the sentence from a Spark table you
+hold.
 
 There, the answer is a Spark table too, and `collect` gives one as well. It stays in
 Databricks, because a Spark table can hold more rows than one computer does. Call
@@ -409,8 +376,8 @@ In an R notebook, connect with the package `sparklyr`, and give that connection 
 
 In December 2026 the sentences of god's own tests ran on a Databricks SQL warehouse, from R
 and from Python, with the connections shown above. Every answer agreed with DuckDB's. A few
-sentences were refused there, as they are on Spark: a `widen` has to name its new columns
-with `giving`.
+sentences were refused there, as they are on Spark: a `widen`, which the [Rows into
+columns](rows-into-columns.qmd) chapter teaches, has to name its new columns with `giving`.
 
 A Databricks notebook has not been tested yet. Compare an answer or two with one you know
 before you rely on it.

@@ -99,7 +99,9 @@ check_promises <- function(book = "book") {
       for (k in seq(1, length(fences) - 1, by = 2)) {
         opener <- ln[fences[k]]
         body <- ln[fences[k]:fences[k + 1]]
-        if (grepl("^\\s*```\\{r\\}", opener) &&
+        # An example holds a sentence. A page about a database first asks whether
+        # a file is there, and connects, and neither is one.
+        if (grepl("^\\s*```\\{r\\}", opener) && any(grepl("\\|>|\\brun\\(", body)) &&
             !any(grepl("error:\\s*true|include:\\s*false", body))) {
           first_example <- fences[k + 1]
           break
@@ -117,7 +119,8 @@ check_promises <- function(book = "book") {
     closes <- which(grepl("^\\s*:::\\s*$", after))
     anchor <- if (length(closes)) first_example + closes[1] - 1 else first_example
     window <- ln[anchor:min(length(ln), anchor + 10)]
-    if (!any(grepl("\\*`[^`]+`\\*", window)))
+    # Read as one line, because a long sentence is wrapped over two.
+    if (!grepl("\\*`[^`]+`\\*", paste(window, collapse = " ")))
       problems <- c(problems, sprintf(
         "%s:%d first example has no read-aloud gloss within 10 lines of its tabset",
         f, first_example))

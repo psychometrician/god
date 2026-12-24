@@ -58,6 +58,7 @@ deliberate. A book whose chapters share one shape gets easier with each chapter.
 
 The preface made a promise: read a sentence of god aloud on day one, write one on day
 two, and still have it after a year away. In this part you read, and you learn the
-words. The next part, [From words to sentences](sentences.qmd), is about writing, and
-its last chapter lets you check the reading and the writing. The shared shape helps you
-remember the words after a year.
+words. The next part, [Your own data](your-own-data.qmd), lets you use them on a table of
+your own. After it, the part [From words to sentences](sentences.qmd) is about writing,
+and its last chapter lets you check the reading and the writing. The shared shape helps
+you remember the words after a year.

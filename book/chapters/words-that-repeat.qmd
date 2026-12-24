@@ -308,6 +308,7 @@ chapter of this part answered to, from the missing `drop` to the missing
 
 The nine verbs and five small words you now have are the everyday core of the
 grammar. You have been reading sentences of god since the first page. The next
-part, [From words to sentences](../parts/sentences.qmd), is about writing. It puts
-these words together, and its last chapter asks you to write the sentences
-yourself.
+part, [Your own data](../parts/your-own-data.qmd), shows how to ask the same
+questions of a table of your own. After it, the part [From words to
+sentences](../parts/sentences.qmd) is about writing. It puts these words together,
+and its last chapter asks you to write the sentences yourself.

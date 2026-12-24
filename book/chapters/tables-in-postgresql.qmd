@@ -1,0 +1,329 @@
+---
+title: "Tables in PostgreSQL"
+---
+
+{{< include ../_setup.qmd >}}
+
+Your tables are in a PostgreSQL database. How do you ask them a question from R or Python?
+You prepare two things once: the packages, and a file that keeps the address and your
+password. After that, a session starts with a few lines, and you write the sentences you
+already know.
+
+This page cannot run its lines, because they need a server. They ran as they are printed
+here on a PostgreSQL made for the test, which held this book's table `sales`. The text says
+what came back.
+
+## How god reaches it
+
+A **query** is a question written in SQL, the language that most databases read. god writes
+the query for you, but it does not write the SQL of PostgreSQL. DuckDB, the program that god
+uses to calculate, can **attach** a PostgreSQL database, which means that DuckDB queries its
+tables as if they were its own. god then writes for DuckDB. So the lines below connect
+DuckDB to your database, and then give god the connection to DuckDB.
+
+## Install the packages
+
+Install god first, if you have not. The section [Installing it](../index.qmd#installing-it)
+in the preface shows how. DuckDB is installed with it, and R needs nothing more.
+
+In Python, `python-dotenv` reads the file that you make below. Run this in a **terminal**,
+which is a window for typing commands: Terminal on a Mac, and PowerShell on Windows.
+
+```bash
+pip install python-dotenv
+```
+
+## Ask for the address
+
+You need five things to connect: the address of the computer that holds the database, its
+port, the name of the database, your user name and your password. A **port** is a number that
+says which program on that computer to talk to, and PostgreSQL usually has 5432. The person
+who looks after the database can tell you all five.
+
+Many companies let you reach a database only from inside their own network. Ask that person
+too whether you have to connect to the network first.
+
+## Keep them in a file
+
+Do not write the password in your code, because people share code. Keep it in a text file
+called `postgres.env` in your home folder. That is the folder with your name, which holds
+"Documents" and "Downloads". Any editor for code can make the file, such as RStudio or VS
+Code. Write these five lines in it, with your own values:
+
+```ini
+PGHOST=db.example.com
+PGPORT=5432
+PGDATABASE=shop
+PGUSER=ada
+PGPASSWORD="your-password"
+```
+
+PostgreSQL chose these five names, so DuckDB looks for them by itself. Write the password
+between double quotes, because it may have a space or a `#` in it. The file cannot hold a
+password that has `"` or `${` in it, or that ends with `\`. If yours does, ask for another
+password.
+
+R and Python read the same file. Keep it out of any folder that you share or send to
+GitHub. This line says whether it is where the next step looks for it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+file.exists("~/postgres.env")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+os.path.exists(os.path.expanduser("~/postgres.env"))
+```
+
+:::
+
+If the answer is no, look at the file's name, because some editors add `.txt` to the end of
+it. On Windows, write the whole path here and in the next step, such as
+`"C:/Users/you/postgres.env"`.
+
+## Connect
+
+These lines start every session. They read the file, attach the database to DuckDB, and
+give the connection to god:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+library(god)
+readRenviron("~/postgres.env")
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL postgres")
+DBI::dbExecute(database, "LOAD postgres")
+DBI::dbExecute(database, "ATTACH '' AS store (TYPE postgres, READ_ONLY)")
+use_engine(database)
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+import duckdb
+from dotenv import load_dotenv
+from god import *
+
+load_dotenv(os.path.expanduser("~/postgres.env"), override = True)
+
+database = duckdb.connect()
+database.execute("INSTALL postgres")
+database.execute("LOAD postgres")
+database.execute("ATTACH '' AS store (TYPE postgres, READ_ONLY)")
+use_engine(database)
+```
+
+:::
+
+If no error appears, you are connected. R prints `[1] 0` after some of the lines, and that
+is not an error. The quotes after `ATTACH` stay empty, because DuckDB takes the address from
+your file.
+
+The line with `INSTALL` downloads the part of DuckDB that reads PostgreSQL, the first time
+only. `store` is a name for you to choose, and every table's name begins with it.
+`READ_ONLY` means that nothing you run through this connection can change the database.
+
+## Find the name of your table
+
+A **schema** is a group of tables, and PostgreSQL calls it `public` when nobody has chosen
+another name. The full name of a table has three parts, with dots between them:
+`store.schema.table`. DuckDB keeps a list of the tables you can see, and the list is a table
+too. So a sentence can read it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+god_table("information_schema.tables") |>
+  keep(table_catalog == "store" & table_schema == "public") |>
+  pick(table_name)
+```
+
+### Python
+
+```{python}
+#| eval: false
+(god_table("information_schema.tables")
+  >> keep((col.table_catalog == "store") & (col.table_schema == "public"))
+  >> pick(col.table_name))
+```
+
+:::
+
+*`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
+"public" then pick [table_name]`*
+
+The answer names every table in `public`. To see the names of the schemas, leave out the
+second condition and `pick` the column `table_schema` as well. PostgreSQL's own tables are
+in that list too, and there are many of them.
+
+Now open one by its full name, and print it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales <- god_table("store.public.sales")
+sales
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales = god_table("store.public.sales")
+sales
+```
+
+:::
+
+It prints the name of the table and its columns. No rows came, because god asks only for
+the columns until you write a sentence.
+
+## Look at a few rows
+
+Printing a sentence brings its whole answer. So end with `take` while you are looking:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales |> take(5)
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales >> take(5)
+```
+
+:::
+
+*`store.public.sales then take 5`*
+
+A column of dates holds real dates here, and not text. To compare one with a day, you need
+`to_date`, which the [Dates](dates.qmd) chapter teaches.
+
+## Ask a question
+
+The sentence is the one you know from a table on your own computer:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+by_region <- collect(sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE))
+by_region
+```
+
+### Python
+
+```{python}
+#| eval: false
+by_region = collect(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+by_region
+```
+
+:::
+
+*`store.public.sales then summarize [revenue] as total([revenue]) by [region] then sort
+[revenue] descending`*
+
+Three rows came back, with West first. `collect` gave them to you to keep, so `by_region` is
+an ordinary data frame in R and an ordinary pandas table in Python. You can draw it, save
+it, or start another sentence from it.
+
+## What travels to your computer
+
+PostgreSQL does much of the work itself. It usually runs a whole sentence made of `keep`,
+`summarize` and `sort`, and then only the answer travels. A `join`, which puts two tables
+together, is different. The rows of both tables come to your computer, and DuckDB joins them
+there. So `keep` the rows you need before you join a large table.
+
+A time with a time zone is read and shown in UTC, the world's standard time, whichever zone
+your computer is in.
+
+## Finish
+
+When you are done, make god forget the connection, and then close it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+use_engine()
+DBI::dbDisconnect(database)
+```
+
+### Python
+
+```{python}
+#| eval: false
+use_engine()
+database.close()
+```
+
+:::
+
+In your next session, begin again at the section [Connect](#connect), and open your tables
+again with `god_table`.
+
+## When something goes wrong
+
+| What the message says | What to do |
+|---|---|
+| `connection to server on socket` | The file was not read, so DuckDB looked for a database on your own computer. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
+| `password authentication failed` | The user name or the password is wrong. Correct the file, and run the lines of [Connect](#connect) again. |
+| `could not translate host name` | The address is wrong, or you are not in your company's network. |
+| `Connection refused` | The port is wrong, or the server does not take connections from your computer. |
+| `database "shopp" does not exist` | The name after `PGDATABASE=` is wrong. |
+| `schema "public" does not exist` | The name of the table does not begin with `store`. |
+| `Table with name … does not exist` | Look for the name in the list of tables again. |
+| `permission denied for table` | Ask the owner of the table to let you read it. |
+| `god cannot write one of the parts` | The next paragraph says what to do. |
+
+god can write a part of a name that has only letters, digits and `_`. It cannot begin with a
+digit, and it cannot be a word of the grammar such as `by`. A table called `order-lines`
+needs a **view**, which is a saved query that you open like a table. Your connection only
+reads, so ask the person who looks after the database to run a line such as
+`CREATE VIEW order_lines AS SELECT * FROM "order-lines"`.
+
+## What has been tested
+
+In December 2026 the sentences of god's own tests ran on a PostgreSQL 15 attached to DuckDB, from
+R and from Python, and every answer agreed with DuckDB's own. The server was on the same
+computer. A server in the cloud has not been tested, and neither has signing in through a
+company's own page in place of a password.
+
+DuckDB's manual says more about [its connection to
+PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres).

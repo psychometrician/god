@@ -1,0 +1,451 @@
+---
+title: "A file on your computer"
+---
+
+{{< include ../_setup.qmd >}}
+
+```{r}
+#| include: false
+# This page reads `data/sales.csv` as a reader would, from the folder that holds
+# `data/`. knitr puts the folder back after each chunk, so it is told once here,
+# and the guards, which run the chunks themselves, are moved there.
+root <- dirname(find_up("data"))
+if (isTRUE(getOption("knitr.in.progress"))) knitr::opts_knit$set(root.dir = root) else setwd(root)
+```
+
+```{python}
+#| include: false
+import os
+# The refusal guard runs this page's Python without its R.
+if not os.path.exists("data/sales.csv"):
+    os.chdir("..")
+```
+
+You have a file with a table in it. How do you ask it a question? You open the file with
+R or Python, give the table a name, and start a sentence with that name.
+
+## Open a CSV file
+
+A **CSV file** is a table kept as plain text, with one row on each line and commas
+between the values. Excel can save one, and so can most programs that hold data. R opens
+it with `read.csv`. Python opens it with `read_csv`, from pandas:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+library(god)
+sales <- read.csv("data/sales.csv")
+
+sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+import pandas as pd
+from god import *
+sales = pd.read_csv("data/sales.csv")
+
+(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+```
+
+:::
+
+*`sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
+descending`*
+
+The lines above the sentence load god and open the file. You need to load god once in a
+session. The sentence then starts with the name you gave the table. With a file of your own,
+change the text between the quotes, and choose a name that says what the table holds.
+
+To run these lines yourself, download
+[sales.csv](https://psychometrician.github.io/god-book/data/sales.csv). Make a folder
+called `data` in the folder you are working in, and put the file there.
+
+## Say where the file is
+
+The text between the quotes is the file's **path**, which is its address on your computer.
+`data/sales.csv` means the file `sales.csv` in the folder `data`. R and Python look for
+that folder in the one you are working in. `getwd()` prints its name in R, and
+`os.getcwd()` prints it in Python, after `import os`.
+
+When the file is somewhere else, write the path from your home folder, which `~` stands
+for: `"~/Downloads/sales.csv"`. On Windows, write the whole path, with `/` and not `\`:
+`"C:/Users/you/Downloads/sales.csv"`.
+
+If R says `cannot open file`, or Python says `No such file or directory`, the path is
+wrong. This line answers whether a file is there, so change the path until it says yes:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+file.exists("data/sales.csv")
+```
+
+### Python
+
+```{python}
+import os
+os.path.exists(os.path.expanduser("data/sales.csv"))
+```
+
+:::
+
+## One line for both languages
+
+god can open a CSV file too, and its line is the same in R and in Python. Keep your files
+in a folder called `data`, and give `god_table` the name of one without `.csv`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+sales <- god_table("sales")
+sales |> take(3)
+```
+
+### Python
+
+```{python}
+sales = god_table("sales")
+sales >> take(3)
+```
+
+:::
+
+*`sales then take 3`*
+
+`god_table` looks for `data/sales.csv` where you are working, and then in each folder above
+it. It takes a name and not a path. For a file in another place, use `read.csv` or
+`read_csv`.
+
+If `god_table` finds no such file, it downloads the table of that name from this book, when
+the book has one. So check that the rows are yours.
+
+## See what arrived
+
+A CSV file holds only text. R and Python read the values and decide what kind each
+column is. Check their decision before you ask a question. `members.csv` is a small file
+that shows why, and you can
+[download it](https://psychometrician.github.io/god-book/data/members.csv) too:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+members <- read.csv("data/members.csv")
+str(members)
+```
+
+### Python
+
+```{python}
+members = pd.read_csv("data/members.csv")
+members.dtypes
+```
+
+:::
+
+In R, `chr` means text, and `int` and `num` mean numbers. In Python, `str` or `object`
+means text, and `int64` and `float64` mean numbers. Two columns here are of the wrong kind:
+`zip` is a number, and `fee` is text.
+
+## A code that lost its zeros
+
+A zip code is a code and not a number. The file says `02139`, and the table now says
+`2139`. Tell the call that opens the file which columns are text:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+members <- read.csv("data/members.csv", colClasses = c(zip = "character"))
+members |> pick(name, zip)
+```
+
+### Python
+
+```{python}
+members = pd.read_csv("data/members.csv", dtype = {"zip": "str"})
+members >> pick(col.name, col.zip)
+```
+
+:::
+
+*`members then pick [name, zip]`*
+
+`god_table` does the same with `god_table("members", text = "zip")`, in both languages.
+
+## A number that arrived as text
+
+The file writes a fee as `$1,200`. The `$` and the comma make it text, so it cannot be
+added up. god says so before anything runs:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(members |> summarize(fees = total(fee)))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(members >> summarize(fees = total(col.fee)))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The [Converting kinds](converting-kinds.qmd) chapter shows how to change such a column into
+numbers, inside the sentence.
+
+## A date that arrived as a date
+
+`read.csv` and `read_csv` leave a date as text. Written with the year first, it can be
+compared as it is, so `keep(date >= "2026-01-01")` works. An Excel file and a database
+usually give real dates. So does the R package `readr`, which has a `read_csv` of its own. A
+real date is not text, and god refuses to compare the two. Here each language is told to
+read the column as dates:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+sales <- read.csv("data/sales.csv", colClasses = c(date = "Date"))
+collect(sales |> keep(date >= "2026-01-01"))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+sales = pd.read_csv("data/sales.csv", parse_dates = ["date"])
+try:
+    collect(sales >> keep(col.date >= "2026-01-01"))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The message holds the line to write. `to_date` changes the text into a date, and the
+[Dates](dates.qmd) chapter teaches it.
+
+## Open an Excel file
+
+R and pandas each need one more package to read a file from Excel. Install it once. In R, it
+is `readxl`:
+
+```r
+install.packages("readxl")
+```
+
+In Python, it is `openpyxl`. Install it in a **terminal**, which is a window for typing commands:
+Terminal on a Mac, and PowerShell on Windows.
+
+```bash
+pip install openpyxl
+```
+
+Then the file opens like the others. This page does not run these lines, because it has no
+Excel file to read. They were run on one that held the `sales` table:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales <- readxl::read_excel("data/sales.xlsx")
+sales |> take(3)
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales = pd.read_excel("data/sales.xlsx")
+sales >> take(3)
+```
+
+:::
+
+An Excel file can hold several sheets, and both calls read the first one. To read another,
+add `sheet = "orders"` in R, or `sheet_name = "orders"` in Python, with the sheet's own
+name. When a title stands above the table, skip its lines: `skip = 2` in R, and
+`skiprows = 2` in Python.
+
+## Open a Parquet file
+
+A **Parquet file** holds a table with the kind of each column written in it, so nothing has
+to be decided when it opens. Databricks and other large systems save their tables in this
+form. R needs the package `nanoparquet`, and pandas needs `pyarrow`. Install yours once:
+
+```r
+install.packages("nanoparquet")
+```
+
+```bash
+pip install pyarrow
+```
+
+Then open the file:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales <- nanoparquet::read_parquet("data/sales.parquet")
+sales |> take(3)
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales = pd.read_parquet("data/sales.parquet")
+sales >> take(3)
+```
+
+:::
+
+These lines were run on a file of that kind too, and they gave the first three orders.
+
+## Save the answer
+
+`collect` gives you the answer to keep, as a data frame in R and a pandas table in Python.
+Each language has a call that writes one to a CSV file, which Excel opens:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+by_region <- collect(sales |> summarize(revenue = total(revenue), by = region))
+write.csv(by_region, "by-region.csv", row.names = FALSE)
+```
+
+### Python
+
+```{python}
+#| eval: false
+by_region = collect(sales >> summarize(revenue = total(col.revenue), by = col.region))
+by_region.to_csv("by-region.csv", index = False)
+```
+
+:::
+
+The new file is in the folder you are working in. The last argument leaves out the numbers
+that R and pandas give to the rows. Your first file did not change, because opening a file
+only reads it.
+
+## A file too large to open
+
+The lines above bring the whole file into memory. A file of many gigabytes can be too large
+for that. DuckDB, the program that god uses to calculate, can read the file where it is,
+and then only the answer comes into memory.
+
+Connect to DuckDB, and make a **view** there. A view is a saved question about the file, and
+you open it like a table. No rows are read yet. `use_engine` gives the connection to god:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| output: false
+files <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(files, "CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
+use_engine(files)
+```
+
+### Python
+
+```{python}
+#| output: false
+import duckdb
+files = duckdb.connect()
+files.execute("CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
+use_engine(files)
+```
+
+:::
+
+Then open the view by its name. The name begins with `main`, which is what DuckDB calls the
+place where it keeps your views:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+sales <- god_table("main.sales")
+
+sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+sales = god_table("main.sales")
+
+(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+```
+
+:::
+
+*`main.sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
+descending`*
+
+The line with `CREATE VIEW` reads a Parquet file in the same way, with
+`'data/sales.parquet'` between the single quotes. A star stands for any name, so
+`'data/*.parquet'` reads every such file in the folder as one table.
+
+When you have finished, make god forget the connection, and close it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+use_engine()
+DBI::dbDisconnect(files)
+```
+
+### Python
+
+```{python}
+use_engine()
+files.close()
+```
+
+:::
+
+The next chapter, [The table you already have](the-table-you-already-have.qmd), is about a
+table that is in your session before you begin.

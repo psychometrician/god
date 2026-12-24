@@ -1,0 +1,318 @@
+---
+title: "Tables in MySQL"
+---
+
+{{< include ../_setup.qmd >}}
+
+Your tables are in a MySQL database. How do you ask them a question from R or Python? The
+work is mostly done once: find the address, and write it in a file with your password. Each
+session after that begins with the same few lines, and your sentences follow.
+
+The lines of this page need a server, so the book does not run them. They were run, exactly
+as they are here, on a MySQL that was made for the test and held this book's table `sales`.
+What came back is told in words.
+
+## How god reaches it
+
+A **query** is a question written in SQL, the language that most databases read. god writes
+the query for you, in the SQL of DuckDB, the program that it uses to calculate. DuckDB can
+**attach** a MySQL database. The tables stay where they are, and DuckDB queries them as if
+they were its own. So god does not have to write MySQL's own SQL.
+
+## Install the packages
+
+You need god, which the section [Installing it](../index.qmd#installing-it) in the preface
+installs, together with DuckDB. That is all for R. For Python, add a package that reads the
+file below, in a **terminal**. That is a window for typing commands: Terminal on a Mac, and
+PowerShell on Windows.
+
+```bash
+pip install python-dotenv
+```
+
+## Ask for the address
+
+Ask the person who looks after the database for five things: its address, its port, the name
+of the database, a user name and a password. The **port** is a number that says which program
+on the server to talk to. MySQL usually has 3306. If the database belongs to a company, ask also
+whether you can reach it from outside the company's network.
+
+## Keep them in a file
+
+A password does not belong in code that other people may read. Keep it in a text file called
+`mysql.env`, together with the other four things. The file goes in your home folder, the one
+with your name, which holds "Documents" and "Downloads". Any editor for code can make it,
+such as RStudio or VS Code. Write these five lines in it, with your own values. DuckDB looks
+for the five names by itself:
+
+```ini
+MYSQL_HOST=db.example.com
+MYSQL_TCP_PORT=3306
+MYSQL_DATABASE=shop
+MYSQL_USER=ada
+MYSQL_PWD="your-password"
+```
+
+Write the password between double quotes, because it may have a space or a `#` in it. It
+cannot have `"` or `${` in it, and it cannot end with `\`. If yours does, ask for another
+password. Never send this file to GitHub or to another person. This line should say that it
+is there:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+file.exists("~/mysql.env")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+os.path.exists(os.path.expanduser("~/mysql.env"))
+```
+
+:::
+
+If it does not, the file may be called `mysql.env.txt`, because some editors add an ending.
+On Windows, give the whole path, such as `"C:/Users/you/mysql.env"`, here and below.
+
+## Connect
+
+A session starts with these lines:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+library(god)
+readRenviron("~/mysql.env")
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL mysql")
+DBI::dbExecute(database, "LOAD mysql")
+DBI::dbExecute(database, "SET mysql_session_time_zone = '+00:00'")
+DBI::dbExecute(database, "ATTACH '' AS store (TYPE mysql, READ_ONLY)")
+use_engine(database)
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+import duckdb
+from dotenv import load_dotenv
+from god import *
+
+load_dotenv(os.path.expanduser("~/mysql.env"), override = True)
+
+database = duckdb.connect()
+database.execute("INSTALL mysql")
+database.execute("LOAD mysql")
+database.execute("SET mysql_session_time_zone = '+00:00'")
+database.execute("ATTACH '' AS store (TYPE mysql, READ_ONLY)")
+use_engine(database)
+```
+
+:::
+
+When no error appears, god is using your database. R prints `[1] 0` after some of the lines,
+and that is not an error. The quotes after `ATTACH` stay empty, because the address comes
+from your file.
+
+`store` is only a name, and the names of the tables begin with it. `READ_ONLY` keeps the
+database safe: nothing sent through this connection can change it.
+
+The line with `SET` is about time. MySQL has two kinds of column for a date with a time. It
+gives a `TIMESTAMP` in the time zone of its own server, and this line asks for UTC, the
+world's standard time. It gives a `DATETIME` as it was stored, with or without the line.
+
+## Find the name of your table
+
+MySQL has no schemas, which other databases use to group their tables. So the middle part of
+a table's name is the name of the database: `store.shop.sales`. Write your own database in
+place of `shop`, here and in the next lines. DuckDB keeps a list of the tables you can see,
+and the list is a table too. This sentence reads the names of those in `shop`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+god_table("information_schema.tables") |>
+  keep(table_catalog == "store" & table_schema == "shop") |>
+  pick(table_name)
+```
+
+### Python
+
+```{python}
+#| eval: false
+(god_table("information_schema.tables")
+  >> keep((col.table_catalog == "store") & (col.table_schema == "shop"))
+  >> pick(col.table_name))
+```
+
+:::
+
+*`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
+"shop" then pick [table_name]`*
+
+Choose a table from the answer, and open it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales <- god_table("store.shop.sales")
+sales
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales = god_table("store.shop.sales")
+sales
+```
+
+:::
+
+You see the names of its columns. The rows stay in MySQL until a sentence asks for them.
+
+## Look at a few rows
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales |> take(5)
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales >> take(5)
+```
+
+:::
+
+*`store.shop.sales then take 5`*
+
+`take` matters more here than with a table of your own, because a sentence without it brings
+its whole answer over the network. If a column holds dates, the [Dates](dates.qmd) chapter
+shows how to compare them with a day.
+
+## Ask a question
+
+Which region brought in the most? You have written this sentence before:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+by_region <- collect(sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE))
+by_region
+```
+
+### Python
+
+```{python}
+#| eval: false
+by_region = collect(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+by_region
+```
+
+:::
+
+*`store.shop.sales then summarize [revenue] as total([revenue]) by [region] then sort
+[revenue] descending`*
+
+West did, and two more rows came after it. `by_region` is yours to keep: a data frame in R,
+and a pandas table in Python.
+
+## Capital letters
+
+Most MySQL databases call `West` and `west` the same word. god calls them two words, whichever
+database the table is in, because a sentence should not change its answer when a table moves.
+So write a word exactly as the table has it: `keep(region == "west")` finds nothing, and
+`keep(region == "West")` finds six orders.
+
+A later chapter, [Tidying text](tidying-text.qmd), teaches `lower`, which writes a column in
+small letters, so that one question finds both.
+
+## What travels to your computer
+
+MySQL does less of the work than other databases do, and DuckDB does the rest on your
+computer. MySQL finds the rows for a `keep` about numbers, and for a `keep` that asks
+whether text is equal to a word. It can answer with a total, an average or a count. When the
+answer has text in it, or true and false, the rows come to your computer first. They also
+come first when you sort by a column of text, or use `unique_count` on it.
+
+With a large table, begin the sentence with a `keep` for the rows you need.
+
+## Finish
+
+Two lines end the session. One makes god forget the connection, and the other closes it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+use_engine()
+DBI::dbDisconnect(database)
+```
+
+### Python
+
+```{python}
+#| eval: false
+use_engine()
+database.close()
+```
+
+:::
+
+## When something goes wrong
+
+The last row speaks of a **view**, which is a saved query that you open like a table.
+
+| What the message says | What to do |
+|---|---|
+| `Access denied for user … (using password: YES)` | The user name or the password is wrong. Correct the file, and run the lines of [Connect](#connect) again. |
+| `Access denied for user … to database` | The name after `MYSQL_DATABASE=` is wrong, or you are not allowed to open that database. |
+| `Unknown server host` | The address is wrong, or you are not in your company's network. |
+| `Can't connect to server` | The port is wrong, or the server does not take connections from your computer. |
+| `First attempted host: nullptr` | The file was not read, so DuckDB looked for a database on your own computer. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
+| `schema "shop" does not exist` | The name of the table does not begin with `store`. |
+| `Table with name … does not exist` | Look for the name in the list of tables again. |
+| `god cannot write one of the parts` | Part of the name has a character other than a letter, a digit or `_`. Your connection only reads, so ask the person who looks after the database to make a view, with a line such as ``CREATE VIEW order_lines AS SELECT * FROM `order-lines` ``. |
+
+## What has been tested
+
+In December 2026 the sentences of god's own tests ran on a MySQL 8.4 attached to DuckDB, from R
+and from Python, and the answers agreed with DuckDB's own. The server was on the same
+computer. A server in the cloud has not been tested.
+
+DuckDB's manual has a page about [its connection to
+MySQL](https://duckdb.org/docs/stable/core_extensions/mysql).

@@ -169,6 +169,20 @@ book:
         - chapters/dropping-repeats.qmd
         - chapters/words-that-repeat.qmd
 
+    # Straight after the first words, because a reader who has them wants to use
+    # them on a table of their own. The databases came from "How god works" on
+    # 2026-12-24, where a reader met them last. Every example keeps to the words of
+    # the part before it.
+    - part: parts/your-own-data.qmd
+      chapters:
+        - chapters/a-file-on-your-computer.qmd
+        - chapters/the-table-you-already-have.qmd
+        - chapters/tables-in-databricks.qmd
+        - chapters/tables-in-postgresql.qmd
+        - chapters/tables-in-sql-server.qmd
+        - chapters/tables-in-mysql.qmd
+        - chapters/tables-in-sqlite-or-duckdb.qmd
+
     # Sentences, after the words. These chapters teach no word of their own: they
     # are the arrangements of the ones above that most questions need. The order is
     # by where the new step goes, before the `summarize` and then after it, and then
@@ -241,7 +255,6 @@ book:
         - chapters/nothing-runs-yet.qmd
         - chapters/what-it-wrote.qmd
         - chapters/somewhere-else.qmd
-        - chapters/tables-in-databricks.qmd
         # Third of the three ways to look at a pipeline that has not run, and
         # last because its refusal picture hands straight to the chapter after
         # it. The two before it show the sentence and the query; this one shows

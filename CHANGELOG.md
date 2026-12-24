@@ -6,6 +6,23 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Your own data, a new part of the book
+
+- **A part on reaching your own table**, straight after the first words. "A file on your computer"
+  is new: a CSV, Excel or Parquet file, a zip code that lost its zeros, a fee that arrived as text,
+  a date that arrived as a date, and a file too large to open. "The table you already have" is
+  new too, and says what comes back and what to do about row names and an index.
+- **Each database has a chapter of its own**: Databricks, PostgreSQL, SQL Server, MySQL, and
+  SQLite with DuckDB. Each goes from the installation to the first answer, and ends with what the
+  common errors mean. The setup lines came from "Somewhere else", which keeps what happens
+  to a sentence once it runs in a database.
+- A sentence lists the tables you can reach, `information_schema.tables then keep where
+  [table_catalog] is "store"`, and it is the same for every database that DuckDB attaches.
+- "Tables in Databricks" asks a question in words a reader has met by then. Its question with `hour`
+  and its `join` are in "Somewhere else".
+- `book/data/members.csv` is a new small table, and `check_promises.R` takes a page's first
+  sentence as its first example, rather than its first line of code.
+
 ### Arrow tables
 
 - **An Arrow table is read, in both languages**: pyarrow's `Table` and `RecordBatch`, and the

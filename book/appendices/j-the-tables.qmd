@@ -151,9 +151,10 @@ Your own tables work the same way. `god_table` looks for a `data/` folder before
 it looks at the network. So put `invoices.csv` in one and
 `god_table("invoices")` reads it, offline, and you do not pass a path. A name is
 a name rather than a path: letters, digits, `_` and `-`, and a `/` or a `..` is
-refused instead of followed. A name with a dot, such as `shop.orders`, is a table in
-a database, and the [Somewhere else](../chapters/somewhere-else.qmd) chapter opens
-one. A CSV cannot say what kind of value a column holds.
+refused instead of followed. For a file in another place, or a file from Excel, the
+chapter [A file on your computer](../chapters/a-file-on-your-computer.qmd) has the lines. A
+name with a dot, such as `shop.orders`, is a table in a database, and the part [Your own
+data](../parts/your-own-data.qmd) opens one. A CSV cannot say what kind of value a column holds.
 So a column of `01`, `02`, `03` arrives as the numbers 1, 2 and 3, unless you
 write `god_table("zips", text = "zip")`.
 

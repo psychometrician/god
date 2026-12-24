@@ -1,0 +1,327 @@
+---
+title: "Tables in SQL Server"
+---
+
+{{< include ../_setup.qmd >}}
+
+Your tables are in SQL Server, or in a database in Azure SQL. How do you ask them a question
+from R or Python? You install one or two packages, and you keep the address and the password
+in a file. Then a few lines connect, and your sentences run on those tables.
+
+Nothing on this page runs when the book is built, because it needs a server. Every line ran
+as printed on a free database in Azure SQL, with this book's table `sales` in it. The text
+says what the answers were.
+
+## How god reaches it
+
+A **query** is a question written in SQL, the language that most databases read. god writes
+the query for you, in the SQL of DuckDB, the program it uses to calculate. DuckDB can
+**attach** a SQL Server database, and then it queries the tables there as if they were its
+own. The part of DuckDB that does this is an extension called `mssql`. It is written by
+other developers, and not by DuckDB's own.
+
+## Install the packages
+
+If god is not installed yet, begin at the section [Installing
+it](../index.qmd#installing-it) in the preface. DuckDB comes with it. R needs no other
+package. Python needs one that reads the file you make below, so run this in a **terminal**,
+which is a window for typing commands: Terminal on a Mac, and PowerShell on Windows.
+
+```bash
+pip install python-dotenv
+```
+
+## Find the address
+
+You need the address of the server, the name of the database, a user name and a password.
+
+- **For a server in your company**, ask the person who looks after the database.
+- **For a database in Azure**, open its page in the Azure portal. The page shows the "Server
+  name", which ends in `database.windows.net`, and the name of the database. The user name and the
+  password are the ones chosen when the server was made.
+
+Azure answers only the computers it has been told about. On the same page, choose "Set
+server firewall". Under the firewall rules is a line that adds your client IPv4 address,
+which is the address of your own computer. Choose it, and save the page.
+
+## Keep it in a file
+
+Your code should not hold the password, because code is often shared. Keep the address, the
+names and the password in a text file called `sql-server.env`, in your home folder. That is
+the folder with your name, which holds "Documents" and "Downloads". Any editor for code can
+make the file, such as RStudio or VS Code. Everything goes in one line. Write your own
+values after the four words that end in `=` inside the quotes:
+
+```ini
+SQL_SERVER="Server=db.example.com,1433;Database=shop;User Id=ada;Password=your-password"
+```
+
+`1433` is the **port**, a number that says which program on the server to talk to. It is SQL
+Server's usual one. The line cannot hold a password that has `;`, `'`, `"` or `${` in it. If
+yours does, ask for another password.
+
+Do not put the file in a folder that you share or send to GitHub. Check that R or Python can
+find it:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+file.exists("~/sql-server.env")
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+os.path.exists(os.path.expanduser("~/sql-server.env"))
+```
+
+:::
+
+If the answer is no, an editor may have added `.txt` to the end of the name. On Windows, use
+the whole path there and in the next step, such as `"C:/Users/you/sql-server.env"`.
+
+## Connect
+
+Run these lines at the start of every session:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+library(god)
+readRenviron("~/sql-server.env")
+
+database <- DBI::dbConnect(duckdb::duckdb())
+DBI::dbExecute(database, "INSTALL mssql FROM community")
+DBI::dbExecute(database, "LOAD mssql")
+DBI::dbExecute(database, paste0(
+  "ATTACH '", Sys.getenv("SQL_SERVER"), "' AS store (TYPE mssql, READ_ONLY)"))
+use_engine(database)
+```
+
+### Python
+
+```{python}
+#| eval: false
+import os
+import duckdb
+from dotenv import load_dotenv
+from god import *
+
+load_dotenv(os.path.expanduser("~/sql-server.env"), override = True)
+
+database = duckdb.connect()
+database.execute("INSTALL mssql FROM community")
+database.execute("LOAD mssql")
+database.execute(
+    "ATTACH '" + os.environ["SQL_SERVER"] + "' AS store (TYPE mssql, READ_ONLY)")
+use_engine(database)
+```
+
+:::
+
+If no error appears, you are connected. R prints `[1] 0` after some of the lines, and that
+is not an error.
+
+You can choose another name than `store`, and each table's name begins with it. With
+`READ_ONLY`, nothing that you run through this connection can change the database.
+
+A free database in Azure goes to sleep when nobody uses it, and connecting to it wakes it.
+The first try can stop with a message that the database is not available yet. Wait a minute,
+and run the same lines again.
+
+## Find the name of your table
+
+SQL Server keeps its tables in groups called **schemas**. The usual one is `dbo`. So the
+full name of a table is `store.dbo.table`. DuckDB keeps a list of the tables you can see,
+and the list is a table too. This sentence reads the names of those in `dbo`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+god_table("information_schema.tables") |>
+  keep(table_catalog == "store" & table_schema == "dbo") |>
+  pick(table_name)
+```
+
+### Python
+
+```{python}
+#| eval: false
+(god_table("information_schema.tables")
+  >> keep((col.table_catalog == "store") & (col.table_schema == "dbo"))
+  >> pick(col.table_name))
+```
+
+:::
+
+*`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
+"dbo" then pick [table_name]`*
+
+If your table is not in the answer, it may be in another schema. Leave out the second
+condition, and `pick` the column `table_schema` too.
+
+`god_table` opens the table by its full name, and printing it shows the columns:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales <- god_table("store.dbo.sales")
+sales
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales = god_table("store.dbo.sales")
+sales
+```
+
+:::
+
+This reads no rows, however large the table is.
+
+## Look at a few rows
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+sales |> take(5)
+```
+
+### Python
+
+```{python}
+#| eval: false
+sales >> take(5)
+```
+
+:::
+
+*`store.dbo.sales then take 5`*
+
+Without `take`, printing `sales |> sort(date)` would bring every row to your computer. A column of
+dates holds real dates, and the [Dates](dates.qmd) chapter shows how to compare one with a
+day.
+
+## Ask a question
+
+How much did each region bring in? Nothing in the sentence says where the table is:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+by_region <- collect(sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE))
+by_region
+```
+
+### Python
+
+```{python}
+#| eval: false
+by_region = collect(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+by_region
+```
+
+:::
+
+*`store.dbo.sales then summarize [revenue] as total([revenue]) by [region] then sort
+[revenue] descending`*
+
+The answer has three rows, and West is the first. It is an ordinary data frame in R and an
+ordinary pandas table in Python, and it is on your computer now.
+
+## Capital letters
+
+SQL Server has a rule of its own about capital letters, and god does not follow it. Most
+databases there call `West` and `west` the same word. In god they are two words, wherever
+the table is, so that a sentence has one answer. So `keep(region == "west")` finds no rows,
+although another program would find some.
+
+When you want both, write the column in small letters before you compare it. The word for
+that is `lower`, which the [Tidying text](tidying-text.qmd) chapter teaches.
+
+## What travels to your computer
+
+DuckDB runs on your computer, so some sentences bring many rows to it before the answer is
+ready. Because of capital letters, some questions are slow on a large table. When you keep
+the rows where a column equals a word, SQL Server finds them first, and few rows travel. Any
+other question about text brings the column to your computer, and DuckDB answers it there.
+Sorting by a column of text is such a question, and so is `unique_count`. SQL Server itself
+usually answers a sentence that is only about numbers.
+
+## Finish
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+use_engine()
+DBI::dbDisconnect(database)
+```
+
+### Python
+
+```{python}
+#| eval: false
+use_engine()
+database.close()
+```
+
+:::
+
+The first line makes god forget the connection, and the second closes it. A free database in Azure
+then goes back to sleep by itself.
+
+## When something goes wrong
+
+The last row speaks of a **view**, which is a saved query that you open like a table.
+
+| What the message says | What to do |
+|---|---|
+| `Login failed for user` | The user name or the password is wrong. Correct the file, and run the lines of [Connect](#connect) again. |
+| `Cannot resolve hostname` | The address after `Server=` is wrong, or you are not in your company's network. |
+| `Cannot access database` | The name after `Database=` is wrong, or you are not allowed to open that database. |
+| `is not allowed to access the server` | Azure does not know your computer. Add its address under "Set server firewall". Your address can change when you work from another place. |
+| `is not currently available` | The database was asleep. Wait a minute, and connect again. |
+| `KeyError: 'SQL_SERVER'` in Python, or `Either SECRET or connection string is required` in R | The file was not found. The section [Keep it in a file](#keep-it-in-a-file) shows how to check it. |
+| `schema "dbo" does not exist` | The name of the table does not begin with `store`. |
+| `Table with name … does not exist` | Look for the name in the list of tables again. |
+| `god cannot write one of the parts` | Part of the name has a character other than a letter, a digit or `_`. Your connection only reads, so ask the person who looks after the database to make a view, with a line such as `CREATE VIEW dbo.order_lines AS SELECT * FROM dbo.[order-lines]`. |
+
+## What has been tested
+
+In December 2026 the sentences of god's own tests ran on a database in Azure SQL, attached to
+DuckDB, from R and from Python. Every answer agreed with DuckDB's own. A SQL Server that a
+company runs itself has not been tested, and neither has signing in with a Windows or a
+Microsoft account in place of a password.
+
+The page of the [SQL Server
+extension](https://duckdb.org/community_extensions/extensions/mssql.html) says more about the
+connection.

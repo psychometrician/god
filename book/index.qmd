@@ -85,10 +85,9 @@ there is no database to set up. The answer comes back as an ordinary data frame,
 and your own table is not changed. The appendix [The machine
 underneath](appendices/h-the-machine-underneath.qmd) says why god uses it.
 
-If your table is in a database instead, the same sentence can run there. For
-Databricks, the [Tables in Databricks](chapters/tables-in-databricks.qmd) chapter
-shows every step. The [Somewhere else](chapters/somewhere-else.qmd) chapter shows how
-for other databases.
+If your table is in a file or in a database instead, the same sentence can read it there. The
+part [Your own data](parts/your-own-data.qmd) shows every step, for a CSV or an Excel file, and
+for Databricks, PostgreSQL, SQL Server, MySQL, SQLite and DuckDB.
 
 ## One sentence, three ways
 
@@ -299,6 +298,7 @@ you have its question:
 
 | The question | The page |
 |---|---|
+| How do I use god on my own file or database? | [Your own data](parts/your-own-data.qmd) |
 | Why build another tool for this? | [Why god exists](chapters/why-god-exists.qmd) |
 | Why is it *a* grammar, and what is the face on the cover? | [What the cover says](chapters/what-the-cover-says.qmd) |
 | What changes between R and Python? | [One sentence, three spellings](languages/three-spellings.qmd) |

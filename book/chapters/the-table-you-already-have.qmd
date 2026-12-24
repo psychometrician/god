@@ -1,0 +1,179 @@
+---
+title: "The table you already have"
+---
+
+{{< include ../_setup.qmd >}}
+
+Is your table in R or Python already? Then there is nothing to prepare. Start the sentence with the
+name of the table, whether you typed the table, opened it from a file, or got it from
+another package:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+visits <- data.frame(day = c("Monday", "Tuesday", "Wednesday"),
+                     people = c(12, 30, 21))
+visits |> sort(people, desc = TRUE)
+```
+
+### Python
+
+```{python}
+import pandas as pd
+visits = pd.DataFrame({"day": ["Monday", "Tuesday", "Wednesday"],
+                       "people": [12, 30, 21]})
+visits >> sort(col.people, desc = True)
+```
+
+:::
+
+*`visits then sort [people] descending`*
+
+The table was not copied into god, and nothing was registered or set up. god looks at the
+names and the kinds of the columns, checks the sentence, and reads the rows when you ask
+for the answer.
+
+## The kinds of table god reads
+
+The packages of R and Python have made several kinds of table. god reads the common ones,
+and the sentence is the same for each:
+
+| In R | In Python |
+|---|---|
+| a data frame | a pandas DataFrame |
+| a tibble, from the tidyverse | a polars DataFrame |
+| a data.table | |
+| an Arrow table | an Arrow table |
+
+In Python, polars and Arrow tables need the package `pyarrow`, which `pip install pyarrow`
+installs. Here is `sales` as a tibble in R, and as a polars table in Python:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+sales <- tibble::as_tibble(sales)
+
+sales |>
+  summarize(revenue = total(revenue), by = region) |>
+  sort(revenue, desc = TRUE)
+```
+
+### Python
+
+```{python}
+import polars as pl
+sales = pl.from_pandas(sales)
+
+(sales
+  >> summarize(revenue = total(col.revenue), by = col.region)
+  >> sort(col.revenue, desc = True))
+```
+
+:::
+
+*`sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
+descending`*
+
+## What comes back
+
+The answer is a plain data frame in R and a pandas table in Python, whichever kind you started
+with. `collect` gives it to you to keep:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+by_region <- collect(sales |> summarize(revenue = total(revenue), by = region))
+class(by_region)
+```
+
+### Python
+
+```{python}
+by_region = collect(sales >> summarize(revenue = total(col.revenue), by = col.region))
+type(by_region)
+```
+
+:::
+
+Use `collect` whenever other code needs the table: to draw it, to save it, or to take one
+column out of it. Without `collect`, you hold the sentence and not its answer. If you write
+`$revenue` or `.revenue` after a sentence, god refuses and shows the same line with
+`collect` in it.
+
+If the rest of your work uses another kind of table, change the answer back:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+tibble::as_tibble(by_region)
+```
+
+### Python
+
+```{python}
+pl.from_pandas(by_region)
+```
+
+:::
+
+`data.table::as.data.table(by_region)` gives you a data.table in R, and
+`pyarrow.Table.from_pandas(by_region)` gives you an Arrow table in Python.
+
+## Your own table does not change
+
+No sentence changes the table it starts from. After all the sentences above, `sales` still
+holds its fifteen orders. To keep an answer in place of the old table, give it the old
+name yourself: `sales <- collect(...)` in R, and `sales = collect(...)` in Python.
+
+## Names that are not in a column
+
+god reads the columns of a table and nothing else. R can also keep a name for each row
+beside the columns, and pandas can keep one in its **index**. Some well-known tables do so, such as
+`mtcars` in R, where the names of the cars are row names.
+
+R's row names do not appear in the answer, and god does not warn you. pandas' index is
+refused when it has a name, and the message says what to do. In both, make a column of the names first:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+heights <- data.frame(cm = c(165, 170), row.names = c("Ada", "Ben"))
+heights$name <- rownames(heights)
+heights |> pick(name, cm)
+```
+
+### Python
+
+```{python}
+heights = pd.DataFrame({"name": ["Ada", "Ben"], "cm": [165, 170]}).set_index("name")
+heights = heights.reset_index()
+heights >> pick(col.name, col.cm)
+```
+
+:::
+
+*`heights then pick [name, cm]`*
+
+pandas makes such an index itself when you use its `groupby`. So use `reset_index()` on
+every table that `groupby` gives you.
+
+## Tables whose rows are not read yet
+
+Some objects only describe a table, and their rows are not read yet. A polars LazyFrame and
+an Arrow Dataset are of this kind. god refuses each of them, and the message names the
+call that reads the rows.
+
+A matrix, a list or a dictionary is not a table either. `as.data.frame(...)` changes one
+into a table in R, and `pd.DataFrame(...)` does the same in Python. The chapters [Writing it
+in R](../languages/r.qmd) and [Writing it in Python](../languages/python.qmd) say more about
+what each language's tables hold, such as factors and categories.
