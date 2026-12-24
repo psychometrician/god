@@ -191,7 +191,7 @@ def run_fixture(spark, fixture: Path, holed: bool) -> tuple[int, int, int, int]:
 
 
 def compare(duck, ask, columns: list[str], holed: bool, engine: str = "spark",
-            part: tuple[int, int] = (1, 1)) -> tuple[int, int, int, int]:
+            part: tuple[int, int] = (1, 1), corpus: Path = CORPUS) -> tuple[int, int, int, int]:
     """The corpus on DuckDB and on another engine, which `ask` puts a query to.
 
     `warehouse.py` calls this too. It had a copy of its own until 2026-12-23,
@@ -199,7 +199,7 @@ def compare(duck, ask, columns: list[str], holed: bool, engine: str = "spark",
     """
     this, of = part
     agreed = disagreed = refused = alike = 0
-    for n, sentence in enumerate(sentences(CORPUS), 1):
+    for n, sentence in enumerate(sentences(corpus), 1):
         if n % of != this % of:
             continue
         short = " ".join(sentence.split())[:58]

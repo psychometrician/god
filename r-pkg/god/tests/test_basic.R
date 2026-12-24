@@ -2894,6 +2894,30 @@ local({
   check("a truth from MySQL is made here",
         grepl("SELECT * REPLACE ([\"large\"][1] AS \"large\") FROM", show_as(sized, "sql"), fixed = TRUE), TRUE)
   check("with the same answer there too", collect(sized)$large, collect(orders |> add(large = revenue > 100))$large)
+
+  # **A table's own kind of whole number is no part of the answer** (2026-12-24).
+  # DuckDB works one out in the 8, 16 or 32 bits it is kept in and stops where the
+  # result does not fit, so the query is asked again in 64. `parity/wide.py` asks
+  # the whole corpus.
+  DBI::dbExecute(con, "CREATE TABLE far.shop.stock AS SELECT 50000::INTEGER AS price, 5::UBIGINT AS held, 7::BIGINT AS id, 1.5 AS cost")
+  stock <- god_table("far.shop.stock")
+  check("a whole number of fewer than 64 bits is described as one",
+        god:::columns_of(unclass(stock)$tables[[1L]]), "price:narrow-number,held:narrow-number,id:number,cost:number")
+  grown <- stock |> add(squared = price * price, short = held - 10, thrice = cost * 3)
+  check("a number that does not fit the column is answered there",
+        unlist(collect(grown), use.names = FALSE), c(50000, 5, 7, 1.5, 2.5e9, -5, 4.5))
+  check("a column the sentence does not use keeps its kind",
+        class(collect(stock |> add(short = held - 10))$price), "integer")
+  check("and the query shown is the plain one", grepl("CAST", show_as(grown, "sql")), FALSE)
+  here <- data.frame(price = 50000L, quantity = 50000L)
+  check("and here, where R's own product is missing",
+        collect(here |> add(sales = price * quantity))$sales, 2.5e9)
+  check("numbers the sentence wrote are answered too",
+        collect(here |> add(ms = 1000 * 60 * 60 * 24 * 30))$ms, 2592000000)
+  DBI::dbExecute(con, "BEGIN")
+  check_error("inside a transaction the first error is the one told", collect(grown), "Overflow in")
+  DBI::dbExecute(con, "ROLLBACK")
+
   check("and the sentence runs as the text form",
         run(format(orders |> sort(revenue) |> take(1)))$revenue, 100L)
   check("`join` takes a second table there",

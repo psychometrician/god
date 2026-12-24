@@ -48,6 +48,9 @@ thread_local! {
     /// read it exactly.
     static READ: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
 
+    /// Whether that reading was for its text.
+    static EXACT: Cell<bool> = const { Cell::new(false) };
+
     /// Whether the database may give a value back as another kind, while
     /// [`keeping_kinds`] runs.
     static KINDS: Cell<bool> = const { Cell::new(false) };
@@ -86,11 +89,11 @@ pub(crate) fn answered(plan: &Plan) -> Vec<String> {
             .filter(|(_, kind)| *kind == Type::Truth || may_be_text(*kind))
             .map(|(name, _)| name.clone())
             .collect();
-        if !other.is_empty() || plan.steps.iter().all(theirs) {
+        if !other.is_empty() || (plan.steps.iter().all(theirs) && !super::wide::is_writing()) {
             return other;
         }
-        // Numbers and dates, and not the database's to work out. One column read
-        // so is enough to keep the query here.
+        // Numbers and dates, and not the database's to work out, as no wide query
+        // is ([`super::wide`]). One column read so is enough to keep the query here.
         columns().take(1).map(|(name, _)| name.clone()).collect()
     })
 }
@@ -144,12 +147,16 @@ pub fn comparing_exactly<T>(head: &Schema, others: &Tables, work: impl FnOnce() 
 
 /// Say what the tables are called in the query being written, or `None` when it
 /// is done.
-pub(crate) fn reading(tables: Option<Vec<(String, String)>>) {
+///
+/// `exactly` is whether they were read so that text is compared here. A wide
+/// query reads them under other names too ([`super::wide`]), and leaves the text.
+pub(crate) fn reading(tables: Option<Vec<(String, String)>>, exactly: bool) {
     READ.set(tables);
+    EXACT.set(exactly);
 }
 
 pub(crate) fn is_reading() -> bool {
-    READ.with_borrow(Option::is_some)
+    EXACT.get()
 }
 
 pub(crate) fn read_as(table: &str) -> Option<String> {

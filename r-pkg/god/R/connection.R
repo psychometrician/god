@@ -158,9 +158,11 @@ god_in_engine <- function(source) {
     } else {
       paste0("SELECT * FROM ", quoted, " WHERE 1 = 0")
     })
+    kinds <- god_kinds_there(.god$given, quoted)
     structure(
       list(name = source, columns = columns, connection = .god$given, dialect = .god$dialect,
-           zoned = god_is_zoned(.god$given, columns, quoted), needs = needs),
+           zoned = "TIMESTAMP WITH TIME ZONE" %in% kinds, needs = needs,
+           narrow = names(columns)[kinds %in% god_narrow_kinds]),
       class = "god_there"
     )},
     error = function(e) structure(god_said(conditionMessage(e), .god$given), class = "god_not_there")
@@ -343,10 +345,13 @@ god_query_needs <- function(connection) {
   unique(unlist(god_needs_of[held], use.names = FALSE))
 }
 
-# Whether a table in DuckDB has a time with a zone. R holds one with a zone and one
-# without as the same `POSIXct`, so DuckDB is asked.
-god_is_zoned <- function(connection, columns, quoted) {
-  inherits(connection, "duckdb_connection") &&
-    any(vapply(columns, inherits, logical(1), "POSIXct")) &&
-    "TIMESTAMP WITH TIME ZONE" %in% DBI::dbGetQuery(connection, paste("DESCRIBE SELECT * FROM", quoted))$column_type
+# What DuckDB calls the kind of each column of a table it holds, and nothing for
+# another connection's. R holds a time with a zone and one without as the same
+# `POSIXct`, and a number with nothing below 0 as a double, so DuckDB is asked.
+god_kinds_there <- function(connection, quoted) {
+  if (!inherits(connection, "duckdb_connection")) return(character())
+  DBI::dbGetQuery(connection, paste("DESCRIBE SELECT * FROM", quoted))$column_type
 }
+
+# A whole number held in fewer than 64 bits, and one of 64 that has nothing below 0.
+god_narrow_kinds <- c("TINYINT", "SMALLINT", "INTEGER", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT")

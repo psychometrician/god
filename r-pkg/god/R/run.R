@@ -330,13 +330,17 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   there <- god_place(asked, language)
   if (!is.null(there)) {
     zoned <- any(vapply(asked, function(table) isTRUE(table$zoned), logical(1)))
-    sql <- god_call(c(columns_args(tables, source), spoken, "--as", there$dialect), text)
-    return(god_sent(god_in_utc(there$connection, zoned, god_fetch(there$connection, sql, function(said) {
-      god_refusal_inside(said, "The connection", god_said(said, there$connection))
-    }))))
+    args <- c(columns_args(tables, source), spoken, "--as", there$dialect)
+    sql <- god_call(args, text)
+    return(god_sent(god_in_utc(there$connection, zoned, god_fetch(
+      there$connection, sql, function(said) {
+        god_refusal_inside(said, "The connection", god_said(said, there$connection))
+      }, function() god_call(c(args, "--wide"), text)
+    ))))
   }
 
-  sql <- god_call(c(columns_args(tables, source), spoken), text)
+  args <- c(columns_args(tables, source), spoken)
+  sql <- god_call(args, text)
 
   read <- tables[intersect(names(tables), reads)]
   whole <- god_whole_numbers(read)
@@ -373,24 +377,44 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   answer <- god_fetch(con, sql, function(said) {
     matrix <- god_matrix_read(read, said)
     if (is.null(matrix)) god_refusal_inside(said) else matrix
-  })
+  }, function() god_call(c(args, "--wide"), text))
   if (whole) answer <- god_fitting_doubles(answer)
   god_logical_again(answer, unique(unlist(lapply(read, god_empty_columns))))
 }
 
 # The rows a query answers with. `told` writes the refusal, from what the driver
-# said.
-god_fetch <- function(con, sql, told) {
+# said. `wider` writes the query again in 64 bits.
+god_fetch <- function(con, sql, told, wider) {
   # See `god_said`: an error's first line is its own only while it is not wrapped.
   unwrapped <- options(cli.condition_width = Inf)
   on.exit(options(unwrapped), add = TRUE)
   tryCatch(
     withCallingHandlers(
-      DBI::dbGetQuery(con, sql),
+      god_wide_where_it_stops(sql, function(query) DBI::dbGetQuery(con, query), wider),
       warning = function(w) if (god_rows_miscounted(w)) invokeRestart("muffleWarning")
     ),
     error = function(e) god_stop(told(conditionMessage(e)), call. = FALSE)
   )
+}
+
+# The answer to a query, asked again in 64 bits where a number did not fit.
+#
+# **A table's own kind decided whether a sentence answered** (2026-12-24). R keeps
+# a whole number in 32 bits, so `price * quantity` over 50,000 and 50,000 stopped
+# here and answered in Python, whose tables keep one in 64. DuckDB stops rather
+# than answer wrongly, so the plain query goes first, and every query that worked
+# is the query it always was. The wide one is one more run for the sentences that
+# need it.
+god_wide_where_it_stops <- function(sql, ask, wider) {
+  tryCatch(ask(sql), error = function(first) {
+    if (!grepl("overflow", conditionMessage(first), ignore.case = TRUE)) stop(first)
+    wide <- wider()
+    if (identical(wide, sql)) stop(first)
+    tryCatch(ask(wide), error = function(again) {
+      # Nothing runs after an error in a transaction of the reader's own.
+      stop(if (grepl("transaction is aborted", conditionMessage(again), fixed = TRUE)) first else again)
+    })
+  })
 }
 
 # **A column with nothing in it goes to the engine as one with no kind**
@@ -1085,7 +1109,11 @@ columns_of <- function(table) {
   kinds <- vapply(held, god_type, character(1))
   # A table asked of a connection arrives with no rows, and its kinds are the
   # database's own.
-  if (!god_is_there(table)) kinds[vapply(held, god_is_empty, logical(1))] <- "empty-truth"
+  if (god_is_there(table)) {
+    kinds[names(held) %in% table$narrow] <- "narrow-number"
+  } else {
+    kinds[vapply(held, god_is_empty, logical(1))] <- "empty-truth"
+  }
   paste(sprintf("%s:%s", god_column_name(names(held)), kinds), collapse = ",")
 }
 
@@ -1112,7 +1140,10 @@ god_type <- function(column) {
   if (inherits(column, c("POSIXct", "POSIXt"))) return("timestamp")
   if (inherits(column, "Date")) return("date")
   if (is.logical(column)) return("truth")  # nothing but `NA` is `columns_of`'s
-  if (is.numeric(column)) return("number")
+  # R keeps a whole number in 32 bits, and one that is not whole in 64. The engine
+  # works with both alike, and needs to know which it is for the query it writes
+  # when a number does not fit: see `god_wide_where_it_stops`.
+  if (is.numeric(column)) return(if (is.integer(column)) "narrow-number" else "number")
   if (is.character(column)) return("text")
   # A factor is text with a fixed set of values, and the grammar has no opinion
   # about the fixed set. `god_unfactored` hands it to the engine as that text.

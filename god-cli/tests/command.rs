@@ -402,3 +402,72 @@ fn an_answer_keeps_its_kinds_where_the_database_would_not() {
         assert_eq!(sql(kept, &["--exact-kinds", "--as", backend]), sql(kept, &["--as", backend]), "{backend}");
     }
 }
+
+/// A whole number held in fewer than 64 bits is worked out in 64 where a wide
+/// query is asked for, and on Spark wherever a number could pass 32.
+#[test]
+fn a_whole_number_is_worked_out_in_64_bits_where_32_would_not_hold_it() {
+    let sql = |pipeline: &str, extra: &[&str]| {
+        let columns = "id:number,price:narrow-number,stock:narrow-number,region:text,day:date";
+        let mut args = vec!["--columns", columns, "--columns", "far.more=region:text,held:narrow-number"];
+        args.extend_from_slice(extra);
+        args.push(pipeline);
+        let o = god(&args);
+        assert_eq!(o.status.code(), Some(0), "{pipeline}: {}", err(&o));
+        out(&o)
+    };
+    let sales = "sales then add [x] as [price] * [stock]";
+
+    // DuckDB stops where a number does not fit, so the plain query is written
+    // until the wide one is asked for: R's narrow table and Python's wide one
+    // have one query.
+    let plain = sql(sales, &[]);
+    assert!(!plain.contains("CAST"), "{plain}");
+    let wide = sql(sales, &["--wide"]);
+    let read = "SELECT * REPLACE (CAST(\"price\" AS BIGINT) AS \"price\", CAST(\"stock\" AS BIGINT) AS \"stock\") FROM \"sales\"";
+    assert!(wide.contains(read), "{wide}");
+    // A column the sentence only hands on keeps the kind it came in.
+    let one = sql("sales then add [x] as [price] * 2", &["--wide"]);
+    assert!(one.contains("AS \"price\") FROM") && !one.contains("CAST(\"stock\""), "{one}");
+    // Unless a step gives it another name, where a later step may use it.
+    let renamed = sql("sales then rename [held] as [stock] then add [x] as [held] * 2", &["--wide"]);
+    assert!(renamed.contains("CAST(\"stock\" AS BIGINT)"), "{renamed}");
+    // The second table is read so too, and text is still compared as it was.
+    let joined = sql("sales then join far.more by [region] then add [x] as [held] - 10", &["--wide"]);
+    assert!(joined.contains("step01 AS (SELECT * REPLACE (CAST(\"held\" AS BIGINT) AS \"held\") FROM \"far\".\"more\")"), "{joined}");
+    let sized = sql("sales then add [size] as when([price] > 3, \"big\", otherwise \"small\")", &["--wide"]);
+    assert!(sized.contains("CASE WHEN (\"price\" > 3) THEN 'big' ELSE 'small' END AS \"size\""), "{sized}");
+
+    // What the sentence wrote is known before anything runs, on either engine. On
+    // DuckDB it is no reason to cast a column, which would part R from Python.
+    let both = sql("sales then add [x] as [price] / (1000 * 60 * 60 * 24 * 30)", &[]);
+    assert!(both.contains("CAST(1000 AS BIGINT)") && !both.contains("CAST(\"price\""), "{both}");
+    for backend in ["sql", "spark"] {
+        let month = sql("sales then add [ms] as 1000 * 60 * 60 * 24 * 30", &["--as", backend]);
+        assert!(month.contains("((((CAST(1000 AS BIGINT) * 60) * 60) * 24) * 30)"), "{month}");
+        let day = sql("sales then add [ms] as 1000 * 60 * 60 * 24", &["--as", backend]);
+        assert!(!day.contains("CAST"), "{day}");
+    }
+
+    // Spark may answer wrongly rather than stop, so a narrow column is enough.
+    // It has no `REPLACE`, so every column is named, in its place.
+    let spark = |pipeline: &str| sql(pipeline, &["--as", "spark"]);
+    let read = "SELECT `id`, CAST(`price` AS BIGINT) AS `price`, CAST(`stock` AS BIGINT) AS `stock`, `region`, `day` FROM `sales`";
+    assert!(spark(sales).contains(read), "{}", spark(sales));
+    // Its own counts are 32 bits, and each is as large as it can be.
+    assert!(spark("sales then add [n] as year([day]) then add [x] as [n] * 3000000").contains("CAST(year(`day`) AS BIGINT) AS `n`"));
+    for small in [
+        "sales then add [x] as year([day]) * 100 + month([day])",
+        "sales then add [x] as [id] * 3 then keep where [price] > 3",
+        "sales then summarize [x] as total([price]) by [region]",
+        "sales then add [x] as [price] / [stock]",
+    ] {
+        assert!(!spark(small).contains("CAST"), "{}", spark(small));
+    }
+
+    // What the grammar assumed was said the first time.
+    let assumed = "sales then join far.more";
+    let columns = ["--columns", "id:number,region:text", "--columns", "far.more=region:text,held:narrow-number"];
+    let said = |extra: &[&str]| err(&god(&[&columns[..], extra, &[assumed]].concat()));
+    assert!(!said(&[]).is_empty() && said(&["--wide"]).is_empty(), "{}", said(&["--wide"]));
+}

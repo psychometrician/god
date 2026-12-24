@@ -51,6 +51,8 @@ Options
                        `empty-number`, `empty-text` and `empty-truth` describe a
                        column in which every value is missing: it fits wherever
                        any kind does, and `kind` reports the kind after the dash.
+                       `narrow-number` is a whole number held in fewer than 64
+                       bits, and is a number in every way: see `--wide`.
                        A name holding `,` `=` `:` `%` or a space writes it as
                        %XX (`%2C`, `%3D`, `%3A`, `%25`, `%20`), which is how
                        the bindings send any name whole.
@@ -71,6 +73,12 @@ Options
                        bytes and a truth as 1 or 0, as MySQL does. The query is
                        written so that DuckDB makes both itself. It changes
                        `--as sql` alone.
+    --wide             write the query so that every whole number is worked out
+                       in 64 bits. A column described as `narrow-number` is
+                       read as one. The bindings ask for this when DuckDB stops
+                       at a number that did not fit, and the notes said the
+                       first time are not said again. Spark's query is written
+                       so by itself wherever a number could pass 32 bits.
     --as <backend>     what to write out. Default: sql
     --language <lang>  the language the pipeline was written in, `r` or
                        `python`, so a refusal's examples are written in it
@@ -232,6 +240,7 @@ fn run() -> Result<String, Failure> {
     let mut names_only = false;
     let mut exactly = false;
     let mut kinds = false;
+    let mut wide = false;
     let mut drawing: Option<String> = None;
     let mut reading: Option<String> = None;
     let mut text: Vec<String> = Vec::new();
@@ -259,6 +268,7 @@ fn run() -> Result<String, Failure> {
             "--names" => names_only = true,
             "--exact-text" => exactly = true,
             "--exact-kinds" => kinds = true,
+            "--wide" => wide = true,
             "--draw" => {
                 if drawing.is_some() {
                     return Err(Failure::Usage(
@@ -429,18 +439,22 @@ fn run() -> Result<String, Failure> {
             .cloned()
             .unwrap_or_default())
     };
-    let schema = read_schema(&columns, head)?;
+    let (schema, narrow) = read_schema(&columns, head)?;
     if schema.names().is_empty() {
         return Err(no_columns(&head()?));
     }
+    // Which columns are narrower than 64 bits, the head's first. Its name is the
+    // pipeline's own, and a pipeline that does not parse is refused below.
+    let mut held = vec![(head().unwrap_or_default(), narrow)];
 
     let mut others = Vec::new();
     for (table, list) in &named {
-        let described = read_schema(list, || Ok(table.clone()))?;
+        let (described, narrow) = read_schema(list, || Ok(table.clone()))?;
         if described.names().is_empty() {
             return Err(no_columns(table));
         }
         others.push((table.clone(), described));
+        held.push((table.clone(), narrow));
     }
     let others = god_core::check::Tables::new(others);
     // **A refusal is answered in the language it was asked in.** The binding
@@ -488,7 +502,8 @@ fn run() -> Result<String, Failure> {
     let compiled = god_core::respell::speaking(language, || {
         let write = || god_core::compile_tables(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"));
         let write = || if exactly { backend::exact::comparing_exactly(&schema, &others, write) } else { write() };
-        if kinds { backend::exact::keeping_kinds(write) } else { write() }
+        let write = || if kinds { backend::exact::keeping_kinds(write) } else { write() };
+        backend::wide::knowing(held, wide, write)
     })
     .map_err(|d| Failure::Refused(said(d)))?;
 
@@ -496,7 +511,9 @@ fn run() -> Result<String, Failure> {
     // silent: the grammar chose something the caller did not say, and saying so
     // is the difference between a tool that is trusted and one that is worked
     // around.
-    for note in &compiled.assumptions {
+    //
+    // `--wide` asks a second time about a sentence whose notes were said the first.
+    for note in compiled.assumptions.iter().filter(|_| !wide) {
         eprintln!("{}", said(note.clone()));
     }
 
@@ -552,8 +569,13 @@ fn split_named(value: &str) -> Option<(String, String)> {
 /// rather than refused. The host knows its own type system and this list does
 /// not, so refusing an unfamiliar word would refuse working pipelines over
 /// columns the grammar has simply never met.
-fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Result<Schema, Failure> {
+///
+/// Beside the schema, each column with whether it is a whole number of fewer than
+/// 64 bits. **The grammar has one kind of number, so that is no part of the
+/// schema**: only the query needs it.
+fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Result<(Schema, Vec<(String, bool)>), Failure> {
     let mut columns: Vec<(String, Type)> = Vec::new();
+    let mut narrow: Vec<(String, bool)> = Vec::new();
     // Asked of a set, not of the list: each column was compared with every one
     // before it, which is the square of the width, 2.7 s at sixty thousand
     // columns and 13 s at twice that, measured 2026-10-28.
@@ -596,9 +618,10 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
                 table()?
             )));
         }
+        narrow.push((name.clone(), kind.eq_ignore_ascii_case("narrow-number")));
         let kind = match kind.to_ascii_lowercase().as_str() {
             "text" | "string" | "character" | "varchar" => Type::Text,
-            "number" | "numeric" | "double" | "integer" | "int" | "float" => Type::Number,
+            "number" | "narrow-number" | "numeric" | "double" | "integer" | "int" | "float" => Type::Number,
             "truth" | "boolean" | "bool" | "logical" => Type::Truth,
             "date" => Type::Date,
             // **Told apart from a plain date for one word's sake, `hour`.**
@@ -612,7 +635,7 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
         };
         columns.push((name.to_string(), kind));
     }
-    Ok(Schema::new(columns))
+    Ok((Schema::new(columns), narrow))
 }
 
 /// One table's description, from `--columns` or a line of `--columns-from`.
@@ -670,7 +693,7 @@ mod tests {
     /// and refuses an empty name and a name given twice.
     #[test]
     fn a_column_list_keeps_names_and_refuses_the_two_it_cannot_use() {
-        let schema = read_schema("id:number, %20revenue:number ,a%2Cb:text", || Ok("t".into())).ok().expect("a schema");
+        let schema = read_schema("id:number, %20revenue:number ,a%2Cb:text", || Ok("t".into())).ok().expect("a schema").0;
         assert_eq!(schema.names(), ["id", " revenue", "a,b"]);
         assert!(matches!(read_schema("x:number,x:text", || Ok("t".into())), Err(Failure::Refused(m)) if m.contains("the table `t` has two columns called `x`")));
         assert!(matches!(read_schema("id:number,:text", || Ok("t".into())), Err(Failure::Refused(m)) if m.contains("the table `t` has a column with no name")));

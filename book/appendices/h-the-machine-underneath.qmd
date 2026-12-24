@@ -100,3 +100,8 @@ Compiling to text has one more property: everything above is inspectable.
 `show_as` shows the exact query the engine will run, or the same pipeline in
 any other target you ask for, so you can check everything on this page
 yourself.
+
+In one case a second query follows it. When a whole number does not fit in the
+size its table keeps, god asks again with larger numbers, as the section [Large
+whole numbers](../chapters/numbers.qmd#large-whole-numbers) describes. `show_as`
+shows the first query.

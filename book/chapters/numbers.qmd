@@ -401,6 +401,55 @@ R has no method to write here. Its `mean(revenue)` is a function, and its
 refusal names `average`, as the refusal of `round` named `round_to` above. So
 this refusal is Python's alone.
 
+## Large whole numbers
+
+Most tables keep a whole number in one of two sizes. The small size, 32 bits, holds nothing
+above 2,147,483,647. R keeps whole numbers this way, and so do many databases. The large size,
+64 bits, holds more than nine million million million, and pandas uses it.
+
+You do not need to know which size a table has. When an answer does not fit in the small
+size, god calculates it in the large one. Here each revenue is multiplied by twenty million, and
+three of the four answers are too large for the small size:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [large] as [revenue] * 20000000
+    then pick [product, revenue, large]
+    then take 4
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(large = revenue * 20000000) |>
+  pick(product, revenue, large) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(large = col.revenue * 20000000)
+  >> pick(col.product, col.revenue, col.large)
+  >> take(4))
+```
+
+:::
+
+The same sentence gives the same numbers in both languages. R shows a large number in its own short
+way, where `3.0e+09` is 3,000,000,000.
+
+Without god, R answers with a missing value and a warning when a whole number does not fit. An answer
+too large for 64 bits is rare. It stops the sentence with an error, and no wrong number takes its place.
+
 ## What stays in the host
 
 The number words stop here. There is no `exp`, no trigonometry and no rounding

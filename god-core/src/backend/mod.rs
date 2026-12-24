@@ -998,6 +998,7 @@ pub mod pandas;
 pub mod polars;
 pub mod pyspark;
 pub mod sql;
+pub mod wide;
 
 pub trait Backend {
     /// The word a caller writes to ask for this one.

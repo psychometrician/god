@@ -243,6 +243,13 @@ python3 parity/attached.py                # the corpus on a PostgreSQL attached 
                                           # where `mysqld` and `mysql` are on the path.
                                           # `--sql-server` asks a SQL Server, which
                                           # `GOD_SQL_SERVER` reaches
+python3 parity/wide.py                    # the corpus over tables whose whole numbers are in
+                                          # 8, 16 or 32 bits, each answer held to the same
+                                          # numbers in 64, from both languages. About a
+                                          # minute. `--grid` is every function in every
+                                          # seat, and `--spark` is Spark, where a number
+                                          # that does not fit comes back wrong: run both
+                                          # after a change to how arithmetic is written
 python3 parity/printed.py                 # the printed code executed, tables compared,
                                           # in order wherever the query settles it
 python3 parity/spelled.py                 # every sentence spelled in R and in Python, run

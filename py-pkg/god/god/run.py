@@ -21,6 +21,7 @@ from __future__ import annotations
 import importlib.util
 import inspect
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -446,6 +447,31 @@ def _whole_numbers_as_64_bit(frame):
     return frame
 
 
+def _wide_where_it_stops(sql: str, ask, wider):
+    """The answer to a query, asked again in 64 bits where a number did not fit.
+
+    **A table's own kind decided whether a sentence answered** (2026-12-24). A
+    whole number a table keeps in 8, 16 or 32 bits is worked out in as many, so
+    ``col.price * col.quantity`` stopped in R, whose whole numbers are 32 bits,
+    and answered here. DuckDB stops rather than answer wrongly, so the plain query
+    goes first, and every query that worked is the query it always was. ``wider``
+    writes the wide one, and it is one more run for the sentences that need it.
+    """
+    try:
+        return ask(sql)
+    except Exception as first:
+        if "overflow" not in str(first).lower():
+            raise
+        wide = wider()
+        if wide == sql:
+            raise
+        try:
+            return ask(wide)
+        except Exception as again:
+            # Nothing runs after an error in a transaction of the reader's own.
+            raise (first if "transaction is aborted" in str(again) else again) from None
+
+
 def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     """Turn a pipeline into a query, run it, and hand back the rows.
 
@@ -470,9 +496,11 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     # never switches back and forth.
     there = _place({n: t for n, t in tables.items() if reads is None or n in reads}, language)
     if there is not None:
-        sql = _call(_columns_args(tables, source, reads) + spoken + ["--as", there.dialect], pipeline)
+        args = _columns_args(tables, source, reads) + spoken + ["--as", there.dialect]
+        sql = _call(args, pipeline)
         try:
-            return _fetch(there, sql)
+            return _wide_where_it_stops(sql, lambda query: _fetch(there, query),
+                                        lambda: _call(args + ["--wide"], pipeline))
         except Exception as e:
             raise GodError(
                 _refusal_inside(str(e), "The connection", _said(str(e), there.connection))
@@ -482,7 +510,8 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     if session is not None:
         return _on_spark(session, pipeline, tables, source, spoken)
 
-    sql = _call(_columns_args(tables, source, reads) + spoken, pipeline)
+    args = _columns_args(tables, source, reads) + spoken
+    sql = _call(args, pipeline)
 
     connection = _connection()
     registered = []
@@ -511,7 +540,9 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
                     raise GodError(_unregistrable(name, frame, said)) from None
             registered.append(name)
         try:
-            return _as_it_came(connection.sql(sql).df(), [tables[name] for name in registered])
+            answer = _wide_where_it_stops(sql, lambda query: connection.sql(query).df(),
+                                          lambda: _call(args + ["--wide"], pipeline))
+            return _as_it_came(answer, [tables[name] for name in registered])
         except Exception as e:
             # One refusal fires from inside the query rather than before it —
             # `widen` on a name that appears twice — so it arrives as the
@@ -1086,8 +1117,6 @@ def _refusal_inside(said: str, who: str = "DuckDB", kept: str | None = None) -> 
     ``who`` ran the query, and ``kept`` is as much of the driver's words as is
     shown, its first line where nothing says otherwise.
     """
-    import re
-
     at = said.find("illegal: ")
     if at < 0:
         lines = said.strip().splitlines()
@@ -1110,8 +1139,6 @@ def _stopped(line: str, who: str) -> str:
     error of the driver's own in front: ``Invalid Error: Conversion Error: …``.
     Both languages show the first line, from its last kind of error on.
     """
-    import re
-
     kind = re.compile(r"[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)* Error: ")
     while (m := kind.match(line)) and kind.match(line, m.end()):
         line = line[m.end():]
@@ -1565,9 +1592,22 @@ def _kinds(frame) -> list[str]:
     for column in frame.columns:
         kind = _god_type(frame[column])
         if _is_empty(frame[column]):
-            kind = {"number": "empty-number"}.get(kind, "empty-text")
+            kind = "empty-number" if kind.endswith("number") else "empty-text"
         kinds.append(kind)
     return kinds
+
+
+# A whole number held in fewer than 64 bits, and one of 64 that has nothing below
+# 0, in the words pandas, polars, DuckDB and Spark have for them. The engine works
+# with one as with any number, and needs to know which they are for the query it
+# writes when a number does not fit (`_wide_where_it_stops`).
+_NARROW = re.compile(
+    r"(u?int(8|16|32)|uint64|byte|short|int|integer|tinyint|smallint"
+    r"|utinyint|usmallint|uinteger|ubigint)\b", re.IGNORECASE)
+
+
+def _number(kind: str) -> str:
+    return "narrow-number" if _NARROW.match(kind) else "number"
 
 
 def _god_type_named(kind: str) -> str:
@@ -1588,7 +1628,7 @@ def _god_type_named(kind: str) -> str:
                                         "double", "decimal", "bigint", "smallint",
                                         "tinyint", "real", "numeric", "hugeint", "uint",
                                         "uhugeint", "ubigint", "usmallint", "utinyint")):
-        return "number"
+        return _number(kind)
     # A table in SQL Server has its own names for text: `MSSQL_NVARCHAR(20)`.
     kind = kind.removeprefix("mssql_")
     if kind.startswith(("string", "varchar", "char", "text", "enum", "uuid", "nvarchar", "nchar")):
@@ -1616,7 +1656,7 @@ def _god_type(column) -> str:
     if "bool" in kind:
         return "truth"
     if any(k in kind for k in ("int", "float", "decimal", "double")):
-        return "number"
+        return _number(kind)
     if any(k in kind for k in ("str", "object", "category", "utf8")):
         return "text"
     return "unknown"

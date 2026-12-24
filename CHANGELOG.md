@@ -6,6 +6,24 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Whole numbers that do not fit
+
+- **A number too large for the kind its table keeps is answered.** R keeps a whole number in 32
+  bits and pandas in 64, so `price * quantity` over 50,000 and 50,000 stopped in R with an
+  overflow error and answered in Python. It is 2,500,000,000 in both now. So are a product
+  over a small column of a database, `stock - 10` over a column that holds nothing below 0,
+  and `1000 * 60 * 60 * 24 * 30`, which had stopped everywhere.
+- **On Spark such a number could come back wrong**, because Spark without its ANSI setting does not
+  stop: 50,000 times 50,000 was -1,794,967,296. The query for Spark works in 64 bits wherever a
+  number could pass 32.
+- A query that worked is the query it was. DuckDB stops where a number does not fit, and only
+  then is the sentence asked again. A column the sentence does not work with keeps its kind.
+- The engine has `--wide`, and a column can be described to it as `narrow-number`. The packages do
+  both by themselves.
+- `parity/wide.py` asks the whole corpus over tables in four small kinds, from both languages and
+  on Spark, and holds each answer to the same numbers in 64 bits.
+- "Numbers" has a section on large whole numbers.
+
 ### MySQL
 
 - **Run on a real MySQL, version 8.4**, from both languages, on the corpus and on sentences built

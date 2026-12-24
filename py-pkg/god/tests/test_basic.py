@@ -3461,6 +3461,32 @@ check("with the same answer there too", list(collect(_sized)["large"]),
       list(collect(orders >> add(large = col.revenue > 100))["large"]))
 check("SQL Server's kinds of text are text",
       [_god_type_named(kind) for kind in ("MSSQL_NVARCHAR(20)", "MSSQL_VARCHAR(9)", "MSSQL_NCHAR(3)")], ["text"] * 3)
+
+# **A table's own kind of whole number is no part of the answer** (2026-12-24). DuckDB
+# works one out in the 8, 16 or 32 bits it is kept in and stops where the result does
+# not fit, so the query is asked again in 64. `parity/wide.py` asks the whole corpus.
+_con.execute("CREATE TABLE far.shop.stock AS SELECT 50000::INTEGER AS price, 5::UTINYINT AS held, 7::BIGINT AS id, 1.5 AS cost")
+_stock = god.god_table("far.shop.stock")
+check("a whole number of fewer than 64 bits is described as one", _stock.table.kinds,
+      ["narrow-number", "narrow-number", "number", "number"])
+_grown = _stock >> add(squared = col.price * col.price, short = col.held - 10, thrice = col.cost * 3)
+check("a number that does not fit the column is answered there",
+      collect(_grown).iloc[0].tolist(), [50000, 5, 7, 1.5, 2_500_000_000, -5, 4.5])
+_kept = collect(_stock >> add(short = col.held - 10))
+check("a column the sentence does not use keeps its kind", (str(_kept["price"].dtype), str(_kept["held"].dtype)), ("int32", "int64"))
+check("and the query shown is the plain one", "CAST" in show_as(_grown, "sql"), False)
+for _kind in ("int8", "uint8", "Int16", "uint32", "UInt64"):
+    _here = pd.DataFrame({"held": pd.Series([5, 3], dtype=_kind)})
+    check(f"and here, from {_kind}", list(collect(_here >> add(short = col.held - 10))["short"]), [-5, -7])
+check("numbers the sentence wrote are answered too",
+      list(god.run("t then add [ms] as 1000 * 60 * 60 * 24 * 30", t=pd.DataFrame({"n": [1]}))["ms"]), [2_592_000_000])
+check_error("one past 64 bits stops, in DuckDB's words",
+            lambda: collect(pd.DataFrame({"n": [2**62]}) >> add(more = col.n * 4)), "Overflow in multiplication of INT64")
+_con.execute("BEGIN")
+check_error("and inside a transaction the first error is the one told",
+            lambda: collect(_grown), "Overflow in")
+_con.execute("ROLLBACK")
+
 check("and the sentence runs as the text form",
       list(god.run((orders >> sort(col.revenue) >> take(1)).written())["revenue"]), [100])
 check("`join` takes a second table there",

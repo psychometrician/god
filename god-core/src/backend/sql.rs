@@ -294,6 +294,10 @@ pub struct Dialect {
     /// lists, and a list takes a value of any kind, where `decode(encode())`
     /// refused a `uniqueidentifier`. Nothing is attached to Spark.
     exactly: Option<&'static str>,
+    /// Whether its own counts are 32 bits, a year or the length of a text, and
+    /// whether a number that does not fit may come back wrong rather than stop
+    /// the query. Both are Spark's: [`super::wide`].
+    counts_in_32: bool,
 }
 
 /// DuckDB, which is what `--as sql` has always meant.
@@ -320,6 +324,7 @@ const DUCKDB: Dialect = Dialect {
     days_between: "date_diff('day', {start}, {end})",
     days_after: "({date} + CAST(floor({days}) AS INTEGER))",
     exactly: Some("[{}][1]"),
+    counts_in_32: false,
 };
 
 /// The query that reads a CSV file into a table, for `god_table` in both
@@ -399,6 +404,7 @@ const SPARK: Dialect = Dialect {
     days_between: "datediff({end}, {start})",
     days_after: "date_add({date}, CAST(floor({days}) AS INT))",
     exactly: None,
+    counts_in_32: true,
 };
 
 pub struct Sql;
@@ -462,12 +468,20 @@ impl Dialect {
         // table is read once, exactly, and the steps read that ([`super::exact`]).
         // The names after `step0` are `step01`, `step02` and on, which are no
         // step's and, by `steps_named`, no table's.
+        // A wide query reads its narrow columns there too ([`super::wide`]).
         let text = self.exactly.and_then(|_| super::exact::text_columns(plan, entering));
-        match text.as_deref() {
+        let wide = super::wide::needed(plan, entering, self.counts_in_32);
+        let held = if wide { super::wide::tables(plan, self.counts_in_32) } else { Vec::new() };
+        let cast = |table: &str| held.iter().find(|(name, _)| name == table).map(|(_, columns)| columns.as_slice());
+        // A wide query that compares no text reads the same tables, with no text
+        // column among them.
+        let read = text.clone().or_else(|| wide.then(|| plan.tables().into_iter().map(|t| (t, Vec::new())).collect()));
+        match read.as_deref() {
             Some([(head, columns), others @ ..]) => {
                 let asked = super::exact::narrowed(plan, columns, |e| self.expr(e));
                 let narrowed = if asked.is_empty() { String::new() } else { format!(" WHERE {}", asked.join(" AND ")) };
-                parts.push(format!("{step}0 AS ({}{narrowed})", self.read_exactly(&self.table(head), columns)));
+                let wider = cast(head).unwrap_or_default();
+                parts.push(format!("{step}0 AS ({}{narrowed})", self.read_exactly(&self.table(head), columns, wider)));
                 // The head again where a step reads it a second time, because
                 // that read is of the whole table and the first may not be.
                 let again = super::exact::reads_again(plan).then_some((head, columns));
@@ -476,14 +490,17 @@ impl Dialect {
                     .enumerate()
                     .map(|(k, (table, columns))| {
                         let name = format!("{step}0{}", k + 1);
-                        parts.push(format!("{name} AS ({})", self.read_exactly(&self.table(table), columns)));
+                        let wider = cast(table).unwrap_or_default();
+                        parts.push(format!("{name} AS ({})", self.read_exactly(&self.table(table), columns, wider)));
                         (table.clone(), name)
                     })
                     .collect();
-                super::exact::reading(Some(named));
+                super::exact::reading(Some(named), text.is_some());
             }
             _ => parts.push(format!("{step}0 AS (SELECT * FROM {})", self.table(&plan.source))),
         }
+
+        super::wide::writing(wide);
 
         for (i, step_) in plan.steps.iter().enumerate() {
             let from = format!("{step}{i}");
@@ -562,7 +579,7 @@ impl Dialect {
                             // inside it; an aggregate has its `OVER`
                             // attached where the aggregate is, which is not
                             // always the outside of the value.
-                            let value = self.expr_over(&v.value, over);
+                            let value = self.first_of(&[&v.value], over);
                             format!("{value} AS {}", self.name(&v.name.text))
                         })
                         .collect();
@@ -1584,11 +1601,12 @@ impl Dialect {
             parts.push(format!("{step}{} AS ({body})", i + 1));
         }
         super::writing(plan, entering, None);
-        super::exact::reading(None);
+        super::exact::reading(None, false);
 
         let answered = self.exactly.map_or_else(Vec::new, |_| super::exact::answered(plan));
+        super::wide::writing(false);
         let last = format!("{step}{}", plan.steps.len());
-        format!("WITH {}\n{}", parts.join(",\n     "), self.read_exactly(&last, &answered))
+        format!("WITH {}\n{}", parts.join(",\n     "), self.read_exactly(&last, &answered, &[]))
     }
 
     /// The order a step that moved its rows puts them back in, as the clause
@@ -1722,13 +1740,22 @@ impl Dialect {
 
     /// A whole table, with every text in it read in a way that no database is
     /// handed, so what a step asks about one is asked here. `table` is as it
-    /// goes in the query.
-    fn read_exactly(&self, table: &str, columns: &[String]) -> String {
-        if columns.is_empty() {
-            return format!("SELECT * FROM {table}");
+    /// goes in the query. `wider` is every column it has, each with whether it is
+    /// read as a 64-bit number ([`super::wide`]).
+    fn read_exactly(&self, table: &str, columns: &[String], wider: &[(String, bool)]) -> String {
+        let text = |c: &String| format!("{} AS {}", self.exact_text(&self.name(c)), self.name(c));
+        let wide = |c: &String| format!("CAST({} AS BIGINT) AS {}", self.name(c), self.name(c));
+        let casts = wider.iter().any(|(_, cast)| *cast);
+        if casts && self.counts_in_32 {
+            // Spark has no `REPLACE`, so every column is named, in its place.
+            let read: Vec<String> = wider.iter().map(|(c, cast)| if *cast { wide(c) } else { self.name(c) }).collect();
+            return format!("SELECT {} FROM {table}", read.join(", "));
         }
         let read: Vec<String> =
-            columns.iter().map(|c| format!("{} AS {}", self.exact_text(&self.name(c)), self.name(c))).collect();
+            columns.iter().map(text).chain(wider.iter().filter(|(_, cast)| *cast).map(|(c, _)| wide(c))).collect();
+        if read.is_empty() {
+            return format!("SELECT * FROM {table}");
+        }
         format!("SELECT * REPLACE ({}) FROM {table}", read.join(", "))
     }
 
@@ -1753,6 +1780,27 @@ impl Dialect {
     }
 
     fn expr_over(&self, e: &Expr, over: Over) -> String {
+        let written = self.written(e, over);
+        if self.counts_in_32 && super::wide::is_writing() && super::wide::is_a_count(e) {
+            format!("CAST({written} AS BIGINT)")
+        } else {
+            written
+        }
+    }
+
+    /// The first of the values an answer is made of. **A number the sentence
+    /// wrote is 32 bits to an engine**, so in a wide query, where every one of
+    /// `all` is such a number, one is cast and the rest follow it. Beside a
+    /// column it takes the column's kind and is left alone: a cast there would
+    /// cost Spark a decimal's last places.
+    fn first_of(&self, all: &[&Expr], over: Over) -> String {
+        let written = self.expr_over(all[0], over);
+        let whole = |e: &&Expr| matches!(e, Expr::Whole { .. });
+        let numbers = all.iter().any(whole) && all.iter().all(|e| whole(e) || matches!(e, Expr::Missing { .. }));
+        if numbers && super::wide::is_writing() { format!("CAST({written} AS BIGINT)") } else { written }
+    }
+
+    fn written(&self, e: &Expr, over: Over) -> String {
         match e {
             Expr::Column(n) => self.name(&n.text),
             Expr::Text { value, .. } => self.text(value),
@@ -1764,11 +1812,12 @@ impl Dialect {
             Expr::Arithmetic {
                 op, left, right, ..
             } => {
+                let first = self.first_of(&[left, right], over);
                 let right = match op {
                     Arith::Divide => divided_by(right, self.expr_over(right, over)),
                     _ => self.expr_over(right, over),
                 };
-                format!("({} {} {})", self.expr_over(left, over), op, right)
+                format!("({first} {op} {right})")
             }
             Expr::Compare {
                 op, left, right, ..
@@ -1888,11 +1937,12 @@ impl Dialect {
                 arms, otherwise, ..
             } => {
                 let mut out = String::from("CASE");
-                for (test, value) in arms {
+                let answers: Vec<&Expr> = arms.iter().map(|(_, value)| value).chain(otherwise.as_deref()).collect();
+                for (k, (test, value)) in arms.iter().enumerate() {
                     out.push_str(&format!(
                         " WHEN {} THEN {}",
                         self.expr_over(test, over),
-                        self.expr_over(value, over)
+                        if k == 0 { self.first_of(&answers, over) } else { self.expr_over(value, over) }
                     ));
                 }
                 if let Some(fallback) = otherwise {
@@ -1989,11 +2039,12 @@ impl Dialect {
             Expr::Lookup { subject, pairs, otherwise, .. } => {
                 let subj = self.expr_over(subject, over);
                 let mut out = String::from("CASE");
-                for (from, to) in pairs {
+                let answers: Vec<&Expr> = pairs.iter().map(|(_, to)| to).chain([&**otherwise]).collect();
+                for (k, (from, to)) in pairs.iter().enumerate() {
                     out.push_str(&format!(
                         " WHEN {subj} = {} THEN {}",
                         self.expr_over(from, over),
-                        self.expr_over(to, over)
+                        if k == 0 { self.first_of(&answers, over) } else { self.expr_over(to, over) }
                     ));
                 }
                 out.push_str(&format!(" ELSE {} END", self.expr_over(otherwise, over)));
