@@ -117,7 +117,7 @@ pub enum Step {
     /// `keep where <condition>`
     Keep { condition: Expr, span: Span },
 
-    /// `pick [a, b]`, `pick all_but [c]`, or `pick where name starts "q"`.
+    /// `pick [a, b]`, `pick all_but [c]`, or `pick where name starts with "q"`.
     Pick {
         names: Vec<Name>,
         /// `all_but` inverts the list rather than adding a second verb. One word,
@@ -151,7 +151,7 @@ pub enum Step {
     Add {
         values: Vec<Named>,
         by: Vec<Name>,
-        /// `add where name starts "q" as value * 2`: one value, applied to every
+        /// `add where name starts with "q" as value * 2`: one value, applied to every
         /// column whose name matches.
         ///
         /// **The checker expands this into ordinary values and clears it**, one
@@ -174,7 +174,7 @@ pub enum Step {
     Summarize {
         values: Vec<Named>,
         by: Vec<Name>,
-        /// `summarize where name starts "q" as average(value)`. Same expansion
+        /// `summarize where name starts with "q" as average(value)`. Same expansion
         /// as `add`'s. Several may stand in one step, beside named values, which
         /// is how one `summarize` gives an average and a largest of each column.
         across: Vec<Across>,
@@ -269,7 +269,7 @@ pub enum Step {
     /// `add_rows` and not like a reshaping verb: nothing is rearranged, and the
     /// only thing that changes is how many rows there are.
     ///
-    /// Three rulings are built into it rather than configurable.
+    /// Three rules are built into it rather than configurable.
     ///
     /// **The values come from the table and nowhere else.** The combinations are
     /// the distinct values each named column already holds, crossed. A month
@@ -279,7 +279,7 @@ pub enum Step {
     ///
     /// **A missing value is not a category, so it makes no combinations.** The
     /// grid is built from the values that are there. No row is lost by that
-    /// ruling, because no original row is touched at all.
+    /// rule, because no original row is touched at all.
     ///
     /// **Every other column of a new row is missing, and there is no clause to
     /// say otherwise.** `fill_missing` already says it, in a second step, and
@@ -308,7 +308,7 @@ pub enum Step {
     /// separating this from `add`. It reuses `as` and the same shape, so the
     /// grammar gains a verb and no syntax.
     ///
-    /// `rename where name starts "q" as join_text("old_", name)` is one rule for
+    /// `rename where name starts with "q" as join_text("old_", name)` is one rule for
     /// many columns, and `rename as lower(name)` is one for all of them. The
     /// checker works each new name out from the old and clears the rule.
     Rename { values: Vec<Named>, rule: Option<Renaming>, span: Span },
@@ -675,11 +675,11 @@ pub enum Choice {
     Named(Vec<Name>),
     /// `all_but [cost]`
     AllBut(Vec<Name>),
-    /// `where name starts "q"`
+    /// `where name starts with "q"`
     Where(Expr),
 }
 
-/// `rename where name starts "q" as join_text("old_", name)`.
+/// `rename where name starts with "q" as join_text("old_", name)`.
 ///
 /// `name` in the value is the column's name, as it is in the question, and the
 /// value is worked out when the sentence is checked, because a column's name is
@@ -900,7 +900,7 @@ pub struct LengthenRow {
     pub sources: Vec<String>,
 }
 
-/// The three text tests that sit between their operands, as `is` and `in` do.
+/// The three text tests that sit between their operands, as `is` does.
 ///
 /// They are word operators rather than functions because they read aloud, and
 /// because it keeps the three names clear of dplyr's column selectors, which
@@ -913,10 +913,20 @@ pub enum TextOp {
 }
 
 impl TextOp {
-    pub fn word(self) -> &'static str {
+    /// The test in the text form, between its two sides.
+    pub fn words(self) -> &'static str {
         match self {
-            TextOp::Starts => "starts",
-            TextOp::Ends => "ends",
+            TextOp::Starts => "starts with",
+            TextOp::Ends => "ends with",
+            TextOp::Contains => "contains",
+        }
+    }
+
+    /// The test as a function in R and in Python, with the column first.
+    pub fn function(self) -> &'static str {
+        match self {
+            TextOp::Starts => "starts_with",
+            TextOp::Ends => "ends_with",
             TextOp::Contains => "contains",
         }
     }
@@ -983,7 +993,7 @@ pub enum Expr {
     },
     /// `not <a>`
     Not { inner: Box<Expr>, span: Span },
-    /// `[region] in {"West", "East"}`
+    /// `[region] is in {"West", "East"}`
     In {
         left: Box<Expr>,
         set: Vec<Expr>,
@@ -1010,7 +1020,7 @@ pub enum Expr {
         span: Span,
     },
 
-    /// `[product] starts "W"`, and the two like it.
+    /// `[product] starts with "W"`, and the two like it.
     TextTest {
         op: TextOp,
         left: Box<Expr>,
@@ -1018,7 +1028,7 @@ pub enum Expr {
         span: Span,
     },
 
-    /// `any name starts "q" as value > 3` — one condition asked of every
+    /// `any name starts with "q" as value > 3` — one condition asked of every
     /// column whose name matches, and joined.
     ///
     /// **This is `across` for a question rather than for a value**, and it
@@ -1048,7 +1058,7 @@ pub enum Expr {
     /// The other thing you can ask about a column without looking at a row.
     /// `pick where kind is number` is the selection dplyr spells
     /// `where(is.numeric)` and pandas spells `select_dtypes`, and it joins with
-    /// a name test for free: `pick where kind is number and name starts "q"`.
+    /// a name test for free: `pick where kind is number and name starts with "q"`.
     ColumnKind { span: Span },
 
     /// `value`, meaning the contents of the column being worked on.
@@ -1060,8 +1070,8 @@ pub enum Expr {
     /// `name`, meaning the name of the column being considered.
     ///
     /// **The one place a column's own name is a value.** It exists so that
-    /// `pick where name starts "q"` can say what it is testing, rather than
-    /// leaving `starts` to mean a value in one place and a name in another with
+    /// `pick where name starts with "q"` can say what it is testing, rather than
+    /// leaving `starts with` to mean a value in one place and a name in another with
     /// nothing written to say which. That would be a context rule, which is what
     /// the grammar removed at M0 by splitting `first(10)` from `first(revenue)`.
     ///
@@ -1166,7 +1176,7 @@ pub enum Expr {
         /// refusals can name what to write instead.
         agg: String,
         agg_span: Span,
-        /// What the aggregate reads. A plain column, by the same ruling an
+        /// What the aggregate reads. A plain column, by the same rule an
         /// ordering position has: the computed value is one `add` away.
         args: Vec<Expr>,
         /// How many rows the window holds, the row itself included. A plain
@@ -1175,7 +1185,7 @@ pub enum Expr {
         span: Span,
     },
 
-    /// `total(where name starts "q")` — one answer for each row, from many
+    /// `total(where name starts with "q")` — one answer for each row, from many
     /// of its columns (2026-12-22).
     ///
     /// **The words are the ones that reduce a column**, and what stands inside

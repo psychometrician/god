@@ -239,7 +239,7 @@ fn a_summarized_value_that_does_not_span_the_group_is_refused_with_the_fix() {
 fn keeping_on_something_that_is_not_a_question_says_what_to_do() {
     assert_refused(
         r#"sales then keep where [revenue]"#,
-        "`keep where` needs a question that is either yes or no, and this is a number. Compare it to something: `is`, `>`, `<`, or `in {...}`",
+        "`keep where` needs a question that is either yes or no, and this is a number. Compare it to something: `is`, `>`, `<`, or `is in {...}`",
     );
 }
 
@@ -494,15 +494,44 @@ fn a_pipeline_has_to_start_with_a_table() {
 #[test]
 fn an_empty_set_can_never_match() {
     assert_refused(
-        r#"sales then keep where [region] in {}"#,
-        "this set has no values in it, so nothing could ever match it. Write the values between the braces: `in {\"West\", \"East\"}`",
+        r#"sales then keep where [region] is in {}"#,
+        "this set has no values in it, so nothing could ever match it. Write the values between the braces: `is in {\"West\", \"East\"}`",
     );
+}
+
+/// `is in` and `starts with` read aloud as English, and their short forms do
+/// not. Each refusal holds the reader's own values.
+#[test]
+fn a_question_without_its_second_word_is_told_the_whole_of_it() {
+    for (asked, told) in [
+        (r#"[region] in {"West", "East"}"#, r#"`is in {"West", "East"}`"#),
+        (r#"[region] not in {"West"}"#, r#"`is not in {"West"}`"#),
+        (r#"[region] not in ("West")"#, r#"`is not in {"West"}`"#),
+        (r#"[product] starts "W""#, r#"`starts with "W"`"#),
+        (r#"[product] ends lower([region])"#, "`ends with lower([region])`"),
+    ] {
+        let said = refusal(&format!("sales then keep where {asked}"));
+        assert!(said.ends_with(told), "{asked}\n{said}");
+    }
+    assert_refused(r#"sales then pick where name starts "q""#, r#"`starts` is followed by `with`: `starts with "q"`"#);
+}
+
+/// English says "rename revenue as earned", and the grammar puts the new name
+/// first in every verb. The two names the other way round are told so.
+#[test]
+fn a_rename_the_other_way_round_is_told_its_order() {
+    assert_refused(
+        "sales then rename [revenue] as [earned]",
+        "there is no column called `earned`. `rename` takes the new name first and then the old one: `[earned] as [revenue]`",
+    );
+    // Neither name is a column, so there is no order to tell.
+    assert_refused("sales then rename [x] as [y]", "there is no column called `y`. The table has: region, product, revenue, cost, ordered_on");
 }
 
 #[test]
 fn a_set_holding_the_wrong_kind_of_value_is_refused() {
     assert_refused(
-        r#"sales then keep where [region] in {1, 2}"#,
+        r#"sales then keep where [region] is in {1, 2}"#,
         "this set holds a number while the column is text, so nothing in it could ever match. Write the values as text instead",
     );
 }
@@ -663,14 +692,14 @@ fn the_old_word_for_all_but_names_the_new_one() {
 fn name_is_only_a_word_where_a_name_is_being_asked_about() {
     // Everywhere else a column is `[name]`, brackets and all, which is what lets
     // a table have a column actually called `name`.
-    let message = refusal(r#"sales then keep where name starts "q""#);
+    let message = refusal(r#"sales then keep where name starts with "q""#);
     assert!(message.contains("`pick where` is the one place"), "{message}");
     assert!(message.contains("[name]"), "it names the bracket form: {message}");
 }
 
 #[test]
 fn a_pattern_that_matches_nothing_is_refused_rather_than_emptying_the_table() {
-    let message = refusal(r#"sales then pick where name starts "zzz""#);
+    let message = refusal(r#"sales then pick where name starts with "zzz""#);
     assert!(message.contains("no column's name matches"), "{message}");
     // And it lists what there was, so the reader can see the near miss.
     assert!(message.contains("region"), "{message}");
@@ -679,16 +708,16 @@ fn a_pattern_that_matches_nothing_is_refused_rather_than_emptying_the_table() {
 #[test]
 fn pick_where_asks_about_a_name_and_says_so_when_given_a_value() {
     // A column's values tested is a question about each row, which is
-    // `keep`'s. Shown `name starts "W"`, the reader was handed a question
+    // `keep`'s. Shown `name starts with "W"`, the reader was handed a question
     // about names they had not asked.
-    let message = refusal(r#"sales then pick where [region] starts "W""#);
+    let message = refusal(r#"sales then pick where [region] starts with "W""#);
     assert!(message.contains("asks about each column's `name` or `kind`"), "{message}");
-    assert!(message.contains(r#"`then keep where [region] starts "W"`"#), "{message}");
+    assert!(message.contains(r#"`then keep where [region] starts with "W"`"#), "{message}");
 }
 
 #[test]
 fn a_text_test_needs_text_on_both_sides() {
-    let message = refusal(r#"sales then keep where [revenue] starts "1""#);
+    let message = refusal(r#"sales then keep where [revenue] starts with "1""#);
     assert!(message.contains("compares text with text"), "{message}");
     assert!(message.contains("to_text"), "it names the conversion: {message}");
 }
@@ -704,7 +733,7 @@ fn value_is_only_a_word_where_a_column_is_being_worked_on() {
 
 #[test]
 fn an_across_that_matches_nothing_is_refused() {
-    let message = refusal(r#"sales then add where name starts "zzz" as value * 2"#);
+    let message = refusal(r#"sales then add where name starts with "zzz" as value * 2"#);
     assert!(message.contains("no column's name matches"), "{message}");
 }
 
@@ -716,7 +745,7 @@ fn the_expansion_is_checked_by_the_rules_that_check_a_written_out_value() {
     // `revenue` is the only number whose name ends in `nue`, so the pattern
     // picks out one column and the refusal below is the summarize rule rather
     // than a type rule tripping first.
-    let message = refusal(r#"sales then summarize where name ends "nue" as value * 2"#);
+    let message = refusal(r#"sales then summarize where name ends with "nue" as value * 2"#);
     assert!(message.contains("[revenue]"), "it names the column: {message}");
     assert!(message.contains("spans the group"), "{message}");
 
@@ -727,7 +756,7 @@ fn the_expansion_is_checked_by_the_rules_that_check_a_written_out_value() {
 
 #[test]
 fn across_says_what_to_make_of_each_column() {
-    let message = refusal(r#"sales then add where name starts "re""#);
+    let message = refusal(r#"sales then add where name starts with "re""#);
     assert!(message.contains("write `as`"), "{message}");
     assert!(message.contains("`value` standing for the column"), "{message}");
 }
@@ -866,7 +895,7 @@ fn rolling_judges_its_width_by_shape() {
         .contains("cannot be computed per row"));
 }
 
-/// The computed value is an `add` away, which is the ruling an ordering
+/// The computed value is an `add` away, which is the rule an ordering
 /// position already has, applied to the column a window reads.
 #[test]
 fn rolling_reads_a_column_and_the_computed_value_is_an_add_away() {
@@ -1328,12 +1357,12 @@ fn messages_found_pointing_the_wrong_way_point_at_the_fix() {
 fn a_question_written_as_a_function_is_shown_where_its_word_goes() {
     for (asked, shown) in [
         ("contains([product], \"dge\")", "[product] contains \"dge\""),
-        ("starts([product], \"S\")", "[product] starts \"S\""),
-        ("starts_with([product], \"S\")", "[product] starts \"S\""),
-        ("endswith([product], \"et\")", "[product] ends \"et\""),
-        ("is_in([region], \"West\", \"East\")", "[region] in {\"West\", \"East\"}"),
-        ("isin([revenue], 1, 2)", "[revenue] in {1, 2}"),
-        ("is_in([region], c(\"West\", \"East\"))", "[region] in {\"West\", \"East\"}"),
+        ("starts_with([product], \"S\")", "[product] starts with \"S\""),
+        ("starts_with([product], \"S\")", "[product] starts with \"S\""),
+        ("endswith([product], \"et\")", "[product] ends with \"et\""),
+        ("is_in([region], \"West\", \"East\")", "[region] is in {\"West\", \"East\"}"),
+        ("isin([revenue], 1, 2)", "[revenue] is in {1, 2}"),
+        ("is_in([region], c(\"West\", \"East\"))", "[region] is in {\"West\", \"East\"}"),
         ("is_missing([revenue])", "[revenue] is missing"),
     ] {
         let told = refusal(&format!("sales then keep where {asked}"));
@@ -1344,8 +1373,8 @@ fn a_question_written_as_a_function_is_shown_where_its_word_goes() {
     }
     // What is not a written value leaves a gap, and so does a pattern, since
     // these words read text as itself.
-    for asked in ["ends([product])", "ends([product], [region])", "str_ends([product], \"t$\")"] {
-        assert!(refusal(&format!("sales then keep where {asked}")).contains("`[product] ends \"...\"`"), "{asked}");
+    for asked in ["ends_with([product])", "ends_with([product], [region])", "str_ends([product], \"t$\")"] {
+        assert!(refusal(&format!("sales then keep where {asked}")).contains("`[product] ends with \"...\"`"), "{asked}");
     }
 }
 
@@ -1357,8 +1386,8 @@ fn text_with_no_quotes_is_shown_them() {
     for (asked, shown) in [
         ("[region] is [West]", "[region] is \"West\""),
         ("[West] is not [region]", "\"West\" is not [region]"),
-        ("[region] in {[West], [East]}", "[region] in {\"West\", \"East\"}"),
-        ("[region] not in {[West], \"East\"}", "[region] not in {\"West\", \"East\"}"),
+        ("[region] is in {[West], [East]}", "[region] is in {\"West\", \"East\"}"),
+        ("[region] is not in {[West], \"East\"}", "[region] is not in {\"West\", \"East\"}"),
     ] {
         let told = refusal(&format!("sales then keep where {asked}"));
         assert!(told.starts_with("there is no column called `West`. If it is text"), "{asked}\n  {told}");
@@ -1369,7 +1398,7 @@ fn text_with_no_quotes_is_shown_them() {
     // A name near a column's is that column misspelled, and a number compared
     // with a name is not text.
     assert!(refusal("sales then keep where [region] is [regoin]").contains("Did you mean `region`?"));
-    for asked in ["[region] is [regoin]", "[revenue] is [West]", "[region] in {[product], \"East\"}"] {
+    for asked in ["[region] is [regoin]", "[revenue] is [West]", "[region] is in {[product], \"East\"}"] {
         let told = refusal(&format!("sales then keep where {asked}"));
         assert!(!told.contains("in quotes"), "{asked}\n  {told}");
     }
@@ -1384,26 +1413,26 @@ fn text_with_no_quotes_is_shown_them() {
 fn a_pattern_is_told_the_test_it_means_or_that_there_is_none() {
     let told = |sentence: &str| refusal(sentence);
     assert!(told("sales then keep where grepl(\"^W\", [product], no, no, no)")
-        .starts_with("`grepl` reads a pattern, and the grammar reads none, so the text is read as itself: `[product] starts \"W\"`"));
-    assert!(told("sales then keep where grepl(\"et$\", [product])").contains("`[product] ends \"et\"`"));
+        .starts_with("`grepl` reads a pattern, and the grammar reads none, so the text is read as itself: `[product] starts with \"W\"`"));
+    assert!(told("sales then keep where grepl(\"et$\", [product])").contains("`[product] ends with \"et\"`"));
     assert!(told("sales then keep where grepl(\"^Widget$\", [product])").contains("`[product] is \"Widget\"`"));
     // Text with a space in it is one piece of text.
     assert!(told("sales then keep where grepl(\"a b$\", [product])")
-        .starts_with("`grepl` reads a pattern, and the grammar reads none, so the text is read as itself: `[product] ends \"a b\"`"));
+        .starts_with("`grepl` reads a pattern, and the grammar reads none, so the text is read as itself: `[product] ends with \"a b\"`"));
     assert!(told("sales then keep where grepl(\"^W|^G\", [product])")
-        .contains("`([product] starts \"W\") or ([product] starts \"G\")`"));
+        .contains("`([product] starts with \"W\") or ([product] starts with \"G\")`"));
     // A character a pattern reads specially, written with its backslash, is itself.
     assert!(told("sales then keep where grepl(\"\\.\", [product])").contains("`[product] contains \".\"`"));
     // `ignore.case` lowers the column and the text.
     assert!(told("sales then keep where grepl(\"W\", [product], yes, no, no)").contains("`lower([product]) contains \"w\"`"));
     // stringr's order is the other way round, and `negate` is a `not`.
-    assert!(told("sales then keep where str_detect([product], \"^G\", yes)").contains("`not ([product] starts \"G\")`"));
+    assert!(told("sales then keep where str_detect([product], \"^G\", yes)").contains("`not ([product] starts with \"G\")`"));
     // A pattern that needs more than text and its two ends has no test.
     let more = told("sales then keep where grepl(\"W.d\", [product])");
     assert!(more.contains("reads a pattern, and the grammar reads none") && more.contains("made in R or Python"), "{more}");
     // Every example offered is a sentence the grammar accepts.
     for (sentence, test) in [
-        ("sales then keep where grepl(\"^W|^G\", [product])", "([product] starts \"W\") or ([product] starts \"G\")"),
+        ("sales then keep where grepl(\"^W|^G\", [product])", "([product] starts with \"W\") or ([product] starts with \"G\")"),
         ("sales then keep where grepl(\"W\", [product], yes, no, no)", "lower([product]) contains \"w\""),
     ] {
         assert!(told(sentence).contains(test));
@@ -1599,8 +1628,8 @@ fn the_review_edges_are_told_what_they_are() {
     assert!(compile(&format!("marks then {fixed}"), &marks, "sql").is_ok());
     // The engine's own printer writes an argument without a pair of its own,
     // as both bindings do.
-    let printed = compile("sales then add [k] as when([product] starts \"W\", round_below([revenue] / 7), otherwise 0)", &sales(), "god").unwrap().text;
-    assert!(printed.contains("when([product] starts \"W\", round_below([revenue] / 7), otherwise 0)"), "{printed}");
+    let printed = compile("sales then add [k] as when([product] starts with \"W\", round_below([revenue] / 7), otherwise 0)", &sales(), "god").unwrap().text;
+    assert!(printed.contains("when([product] starts with \"W\", round_below([revenue] / 7), otherwise 0)"), "{printed}");
 }
 
 /// Paste `example` where the refusal of `sentence` puts its caret, compile
@@ -1625,14 +1654,14 @@ fn an_order_nobody_set_is_refused_wherever_it_hides() {
         "sales then sort [ordered_on] then widen name [product], value first([revenue])",
         // The values an `add where` or a `summarize where` makes are read by
         // every rule about order, as values written out are.
-        "sales then sort [region] then summarize where name starts \"rev\" as first(value) by [region]",
-        "sales then add where name starts \"rev\" as running_total(value) by [region]",
-        "sales then add where name starts \"rev\" as previous(value)",
-        "sales then add where name starts \"rev\" as rolling(average(value), 3)",
+        "sales then sort [region] then summarize where name starts with \"rev\" as first(value) by [region]",
+        "sales then add where name starts with \"rev\" as running_total(value) by [region]",
+        "sales then add where name starts with \"rev\" as previous(value)",
+        "sales then add where name starts with \"rev\" as rolling(average(value), 3)",
         // A step that writes over the sort's column loses its order.
         "sales then sort [revenue] descending then add [revenue] as [revenue] * -1 then take 1 by [region]",
         "sales then sort [revenue] then fill_missing [revenue] as 0 then summarize [f] as first([product]) by [region]",
-        "sales then sort [revenue] then add where name starts \"rev\" as value * 2 then take 1 by [region]",
+        "sales then sort [revenue] then add where name starts with \"rev\" as value * 2 then take 1 by [region]",
         // `add_combinations` puts its new rows among the old in an order of its own.
         "sales then sort [ordered_on] then add_combinations [region, product] then take 1 by [region]",
         // An order asked for and lost is refused wherever the rows are read
@@ -1658,8 +1687,8 @@ fn an_order_nobody_set_is_refused_wherever_it_hides() {
     assert!(refusal("sales then sort [cost] then pick [region, product] then summarize [j] as join_rows([product], \",\") by [region]")
         .starts_with("`join_rows` after a `sort` joins the values in the order the rows are in"));
     // The `add where` is handed back as it was written.
-    assert!(refusal("sales then add where name starts \"rev\" as running_total(value) by [region]")
-        .ends_with("`then sort [ordered_on] then add where name starts \"rev\" as running_total(value) by [region]`"));
+    assert!(refusal("sales then add where name starts with \"rev\" as running_total(value) by [region]")
+        .ends_with("`then sort [ordered_on] then add where name starts with \"rev\" as running_total(value) by [region]`"));
 
     // Still accepted: with no sort anywhere, an ungrouped `first` reads the
     // first row the pipeline reached, and `join_rows` joins the values in
@@ -1696,7 +1725,7 @@ fn the_second_review_of_order_is_told_where_to_mend_it() {
     assert!(m.starts_with("`take_last ... by` reads each group's rows"), "{m}");
     pasted_at_caret("sales then sort [region] then summarize [f] as first([product]) by [region]", "sort [region], [ordered_on]");
     pasted_at_caret("sales then sort [region] then add [n] as row_number() by [region]", "sort [region], [ordered_on]");
-    pasted_at_caret("sales then sort [region] then summarize where name starts \"rev\" as first(value) by [region]", "sort [region], [ordered_on]");
+    pasted_at_caret("sales then sort [region] then summarize where name starts with \"rev\" as first(value) by [region]", "sort [region], [ordered_on]");
     // A sort column that is itself a group column is not offered.
     assert!(refusal("sales then sort [ordered_on] then take 1 by [ordered_on]")
         .ends_with("by the column that holds the order: `sort [ordered_on], [when]`"));
@@ -1741,13 +1770,13 @@ fn the_second_review_of_order_is_told_where_to_mend_it() {
     }
 
     // `value` in a `summarize where` is told in its own words, under itself.
-    let m = pasted_at_caret("sales then summarize where name starts \"rev\" as value by [region]", "row_count()");
+    let m = pasted_at_caret("sales then summarize where name starts with \"rev\" as value by [region]", "row_count()");
     assert!(m.contains("Wrap it: `total(value)`, `average(value)`, `largest(value)`"), "{m}");
-    let sentence = "sales then summarize where name starts \"rev\" as value by [region]";
+    let sentence = "sales then summarize where name starts with \"rev\" as value by [region]";
     let at = compile(sentence, &sales(), "sql").err().and_then(|d| d.span).expect("a caret");
     assert_eq!(&sentence[at.start..at.start + at.len], "value");
-    assert!(compile("sales then summarize where name starts \"rev\" as total(value) by [region]", &sales(), "sql").is_ok());
-    pasted_at_caret("sales then summarize where name starts \"rev\" as total(value) + value by [region]", "largest(value)");
+    assert!(compile("sales then summarize where name starts with \"rev\" as total(value) by [region]", &sales(), "sql").is_ok());
+    pasted_at_caret("sales then summarize where name starts with \"rev\" as total(value) + value by [region]", "largest(value)");
 
     // `widen`'s number refusal is under the step its example replaces, and a
     // date is refused the same way, in words where no example can be known.

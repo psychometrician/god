@@ -35,7 +35,7 @@ check_grammar <- function(dirs = "book", files = c("README.md", "CONTRIBUTING.md
   qmds <- unlist(lapply(dirs, function(d)
     list.files(d, pattern = "[.]qmd$", recursive = TRUE, full.names = TRUE)))
   # The same rule the other guards apply: `_book/` is output, and a
-  # `_`-prefixed file is one the author has deliberately withheld.
+  # `_`-prefixed file is one deliberately withheld.
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
   # **Nothing found is a broken scan, not a clean book** (2026-12-04). Run
   # from `book/`, where there is no `book/` below, this listed no chapters and

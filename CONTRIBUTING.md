@@ -158,15 +158,15 @@ steps, `where` asks a question, `as` names what a step makes, `by` groups,
 inverts a column list, `unmatched` says whose rows survive a `join`, `with ties`
 keeps the rows level with the last one a `take` took, and `giving` declares the
 columns a `widen` makes. Choosing columns by rule uses `name`, `value` and `kind`, and `any` or
-`every` asks one question of all of them at once; `total(where name starts "q")`
+`every` asks one question of all of them at once; `total(where name starts with "q")`
 adds up a row across the columns it chooses, and `name "{name}_total"` names
-what a rule makes; text is tested with `starts`,
-`ends` and `contains`; and `matching` is the join that cannot multiply rows,
+what a rule makes; text is tested with `starts with`,
+`ends with` and `contains`; and `matching` is the join that cannot multiply rows,
 asking "has a partner?" without bringing any columns in.
 
 **Words where the hosts disagree**, replaced by one that means the same
 everywhere: `is` for equality, `yes` and `no` for truth, `missing` for the absent
-value, `in { … }` for membership, `and` · `or` · `not`.
+value, `is in { … }` for membership, `and` · `or` · `not`.
 
 The engine prints the same list itself, with `god-cli --vocabulary` (the binary
 behind the `god` transcripts on this page), and the project's checks compare

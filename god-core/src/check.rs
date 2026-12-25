@@ -765,7 +765,7 @@ fn case_twins_made(step: &Step, first: &str, second: &str, before: &Schema) -> D
     Diagnostic::illegal(message, step.span())
 }
 
-/// Turn `add where name starts "q" as value * 2` into one value per column.
+/// Turn `add where name starts with "q" as value * 2` into one value per column.
 ///
 /// The matched columns keep their names, because `add` already means make or
 /// replace, and a `name "{name}_share"` gives each answer another. `summarize`
@@ -847,7 +847,7 @@ fn expand_across(step: &mut Step, schema: &Schema) -> Result<Vec<Option<Expr>>, 
     Ok(made)
 }
 
-/// Give every `total(where name starts "q")` in a step the columns it reads.
+/// Give every `total(where name starts with "q")` in a step the columns it reads.
 ///
 /// The columns in `by` are passed over, as they are by a rule that makes many
 /// values, and for the same reason.
@@ -1029,7 +1029,7 @@ fn across_kind(agg: &str, selector: &Expr, parts: &[Expr], schema: &Schema) -> R
     ))
 }
 
-/// Turn `rename where name starts "q" as join_text("old_", name)` into one new
+/// Turn `rename where name starts with "q" as join_text("old_", name)` into one new
 /// name for each column.
 ///
 /// **The new name is worked out here**, where every column's name is known and
@@ -1249,7 +1249,7 @@ fn chosen_in_parts(parts: &[Choice], schema: &Schema) -> Result<Vec<Name>, Diagn
     Ok(chosen)
 }
 
-/// Turn `keep where any name starts "q" as value > 3` into one ordinary
+/// Turn `keep where any name starts with "q" as value > 3` into one ordinary
 /// condition per matched column, joined by `or` — or by `and` for `every`.
 ///
 /// **The same move `across` makes, for a question instead of a value.** Once
@@ -1525,7 +1525,7 @@ fn ask_each(every: bool, chosen: Vec<String>, test: &Expr, span: Span) -> Expr {
 ///
 /// **A refusal's example replaces the span its caret is under**, and that
 /// span is often one side of the reader's `and` (round 17). Written bare,
-/// `[revenue] in {100} or [revenue] is [cost]` pasted beside `and [region] is
+/// `[revenue] is in {100} or [revenue] is [cost]` pasted beside `and [region] is
 /// "East"` takes the `and` into its second half, since `and` binds first, and
 /// answers rows the reader did not ask for, without a word.
 fn written_as_part(e: &Expr) -> String {
@@ -1718,8 +1718,8 @@ fn substitute_value(value: &Expr, column: &Name) -> Expr {
 /// the folding it asked for.
 ///
 /// **This is how the name tests answer case without a flag.** `name` is text and
-/// text has a case, so `lower(name) starts "q"` is two words the vocabulary
-/// already had, rather than a second spelling of `starts`.
+/// text has a case, so `lower(name) starts with "q"` is two words the vocabulary
+/// already had, rather than a second spelling of `starts with`.
 fn unfold(e: &Expr) -> (&Expr, fn(&str) -> String) {
     if let Expr::Call { name, args, .. } = e {
         if args.len() == 1 {
@@ -1769,7 +1769,7 @@ fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Di
             Ok(false) => {}
             Err(refusal) => {
                 // **The example is asked before it is shown.** `pick where name
-                // starts 3` was shown `name starts "3"`, which pasted was
+                // starts with 3` was shown `name starts with "3"`, which pasted was
                 // refused for matching no column's name: a cause the checker
                 // could have found before writing the example (round 13). So
                 // the reader's words, read as the text the example would make
@@ -1795,7 +1795,7 @@ fn columns_matching(condition: &Expr, schema: &Schema) -> Result<Vec<String>, Di
 }
 
 /// A name test with the reader's unquoted value read as the text the
-/// refusal's example makes of it: `name starts 3` is `name starts "3"`, and
+/// refusal's example makes of it: `name starts with 3` is `name starts with "3"`, and
 /// `name is [region]` is `name is "region"`. `None` where nothing written
 /// changes, so asking the reading cannot come back here.
 fn read_as_text(condition: &Expr) -> Option<Expr> {
@@ -2314,7 +2314,7 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
     // **`grepl` is named as a pattern, never as a function nobody has**
     // (2026-12-08): R has `grepl`. Each test is shown whole, so each is
     // respelled whole.
-    let three = format!("`{subject} contains \"...\"`, `{subject} starts \"...\"` or `{subject} ends \"...\"`");
+    let three = format!("`{subject} contains \"...\"`, `{subject} starts with \"...\"` or `{subject} ends with \"...\"`");
     let Expr::Text { value, .. } = pattern else {
         return Some(format!(
             "`{name}` reads a pattern, and the grammar reads none. Its tests read text as itself, written in double quotes: {three}"
@@ -2348,8 +2348,8 @@ fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
         }
         let word = match (starts, ends) {
             (true, true) => "is",
-            (true, false) => "starts",
-            (false, true) => "ends",
+            (true, false) => "starts with",
+            (false, true) => "ends with",
             (false, false) => "contains",
         };
         Some((word, format!("{subject} {word} \"{text}\"")))
@@ -2405,7 +2405,7 @@ fn across_the_row(name: &str, args: &[Expr]) -> Option<String> {
     let sum = || args.iter().map(part).collect::<Vec<_>>().join(" + ");
     // Columns alone are asked for by name, and the word reads across them.
     let named: Vec<String> = args.iter().filter_map(|a| if let Expr::Column(c) = a { Some(format!("\"{}\"", c.text)) } else { None }).collect();
-    let across = |word: &str| (named.len() == args.len()).then(|| format!("`{word}(where name in {{{}}})`", named.join(", ")));
+    let across = |word: &str| (named.len() == args.len()).then(|| format!("`{word}(where name is in {{{}}})`", named.join(", ")));
     let choice = |sign: &str| {
         // The other's hole is asked about too, so a row with one value answers
         // it, whichever side holds it.
@@ -2472,8 +2472,8 @@ fn question_between(name: &str, args: &[Expr]) -> Option<String> {
     };
     match name {
         "contains" | "str_contains" => text("contains"),
-        "starts" | "starts_with" | "startswith" | "startsWith" | "str_starts" => text("starts"),
-        "ends" | "ends_with" | "endswith" | "endsWith" | "str_ends" => text("ends"),
+        "starts" | "starts_with" | "startswith" | "startsWith" | "str_starts" => text("starts with"),
+        "ends" | "ends_with" | "endswith" | "endsWith" | "str_ends" => text("ends with"),
         "in" | "is_in" | "isin" => {
             // R's `is_in(region, c("West", "East"))` hands one list.
             let set = match args {
@@ -2482,7 +2482,7 @@ fn question_between(name: &str, args: &[Expr]) -> Option<String> {
             };
             let listed = !set.is_empty() && set.iter().all(|e| matches!(e, Expr::Text { .. }) || e.written_number().is_some());
             let set = if listed { set.iter().map(written).collect::<Vec<_>>().join(", ") } else { "\"...\"".to_string() };
-            Some(format!("this question about a set of values is written `{subject} in {{{set}}}`"))
+            Some(format!("this question about a set of values is written `{subject} is in {{{set}}}`"))
         }
         "is_missing" => Some(format!("this question about a missing value is written `{subject} is missing`")),
         _ => None,
@@ -2903,7 +2903,7 @@ fn typed_step(step: &Step, schema: &Schema) -> Step {
 }
 
 /// **An operator handed a written `missing` is refused, as a function handed
-/// one is** (ruled by the author 2026-11-12, round 15's question 23).
+/// one is** (2026-11-12).
 /// `[revenue] + missing` answered missing on every row, and pandas could not
 /// run sixteen of the seventeen operators, printed as `d["revenue"] + None`.
 /// The example is the reader's own, the hole given the other side's kind,
@@ -3146,9 +3146,9 @@ fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnosti
                 ));
             };
             let Expr::Text { value: text, .. } = value.as_ref() else {
-                // The reader's own value, in quotes: `name starts 3` was told
+                // The reader's own value, in quotes: `name starts with 3` was told
                 // `"q"`, where `name is 3` was told its own `"3"`, and so was
-                // `name starts [region]`, where `name is [region]` was told
+                // `name starts with [region]`, where `name is [region]` was told
                 // `"region"`. A value worked out from the rows has no text to
                 // quote, so the rule is said in words: `"q"` picked every
                 // `q…` column of a table that had them.
@@ -3233,13 +3233,13 @@ fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnosti
                 Compare::IsNot => subject != *value,
                 _ => {
                     return Err(Diagnostic::illegal(
-                        "this is text, so it can be `is`, `is not`, `starts`, `ends` or `contains`, and not put in order",
+                        "this is text, so it can be `is`, `is not`, `starts with`, `ends with` or `contains`, and not put in order",
                         *span,
                     ))
                 }
             })
         }
-        // `name in {"q1", "q2"}`, the columns named one by one.
+        // `name is in {"q1", "q2"}`, the columns named one by one.
         Expr::In { left, set, negated, .. } if matches!(unfold(left.as_ref()).0, Expr::ColumnName { .. } | Expr::ColumnKind { .. }) => {
             let mut found = false;
             for member in set {
@@ -3261,7 +3261,7 @@ fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnosti
         }
         // **A column alone is the reader's name for one**, quoted under a caret
         // on its brackets. Anything else is the rule in words: `pick where
-        // name starts "q"` was shown for `name`, `kind`, `missing` and `-3`
+        // name starts with "q"` was shown for `name`, `kind`, `missing` and `-3`
         // alike, and picked the manual's `q…` columns where a table had them.
         Expr::Column(c) => Err(Diagnostic::illegal(
             format!(
@@ -3311,7 +3311,7 @@ fn computed_rolling(step: &Step) -> Option<(Span, Expr)> {
 }
 
 /// **The value an `add where` makes of each column is read too** (2026-12-06):
-/// `add where name starts "rev" as running_total(value) by [region]` was
+/// `add where name starts with "rev" as running_total(value) by [region]` was
 /// handed to the engine with no sort, and `previous(value)` became a `lag`
 /// over no order at all.
 fn window_needing_order(step: &Step) -> Option<(&'static str, Span)> {
@@ -3739,7 +3739,7 @@ fn check_step(
             if !kind.agrees_with(Type::Truth) {
                 return Err(Diagnostic::illegal(
                     format!(
-                        "`keep where` needs a question that is either yes or no, and this is {}. Compare it to something: `is`, `>`, `<`, or `in {{...}}`",
+                        "`keep where` needs a question that is either yes or no, and this is {}. Compare it to something: `is`, `>`, `<`, or `is in {{...}}`",
                         kind.name()
                     ),
                     condition.span(),
@@ -3899,7 +3899,7 @@ fn check_step(
                 // value beside it wants `add`, written from their own values.
                 // **Not a value `where` made**, whose column and name share
                 // the step's span too (2026-12-06): `summarize where name
-                // starts "rev" as value` was told to write `[revenue] as
+                // starts with "rev" as value` was told to write `[revenue] as
                 // total([revenue])`. It is told below, in its own words.
                 if let (Expr::Column(column), None) = (value, across) {
                     if column.span == name.span {
@@ -4218,6 +4218,21 @@ fn check_step(
                         value.span(),
                     ));
                 };
+                // **The two names the other way round**, which is the order
+                // English puts them in: `rename [revenue] as [earned]`. The
+                // column that is missing is then the new name, so a guess at
+                // which column was meant would be about the wrong one.
+                if schema.get(&from.text).is_none() && schema.get(&name.text).is_some() {
+                    return Err(Diagnostic::illegal(
+                        format!(
+                            "there is no column called `{}`. `rename` takes the new name first and then the old one: `[{}] as [{}]`",
+                            from.text,
+                            crate::parse::piece(&from.text),
+                            crate::parse::piece(&name.text)
+                        ),
+                        caret_of(&Expr::Column(name.clone())).to(caret_of(value)),
+                    ));
+                }
                 known(from, schema)?;
                 let kind = schema.held(&from.text).expect("the column was just checked");
                 if schema.get(&name.text).is_some() {
@@ -4559,7 +4574,7 @@ fn check_lengthen(
 
     let mut columns: Vec<(String, Type)> =
         keep.iter().map(|n| (n.clone(), schema.held(n).unwrap_or(Type::Unknown))).collect();
-    // A column's name is text, which is what makes `lower(name) starts "q"` work
+    // A column's name is text, which is what makes `lower(name) starts with "q"` work
     // on it in the next step as readily as on any other text column.
     columns.extend(name_columns.iter().map(|n| (n.clone(), Type::Text)));
     columns.extend(value_columns.iter().map(|n| (n.clone(), holds)));
@@ -5615,7 +5630,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 if !kind.agrees_with(Type::Truth) {
                     return Err(Diagnostic::illegal(
                         format!(
-                            "each thing `when` tests has to be a question that is either yes or no, and this is {}. Compare it to something: `is`, `>`, `<`, or `in {{...}}`",
+                            "each thing `when` tests has to be a question that is either yes or no, and this is {}. Compare it to something: `is`, `>`, `<`, or `is in {{...}}`",
                             kind.name()
                         ),
                         test.span(),
@@ -5812,8 +5827,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         }
 
         Expr::In { left, set, span, negated } => {
-            // **A set holds values, and a hole is none of them** (ruled by
-            // the author 2026-11-12, round 15). `[revenue] in {1, missing}`
+            // **A set holds values, and a hole is none of them**
+            // (2026-11-12). `[revenue] is in {1, missing}`
             // is missing, not no, on every row the set does not hold, as SQL
             // reads it, and dplyr, pandas and polars answered no there,
             // wrong without a word. A reader who writes it means a value or
@@ -5851,8 +5866,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 ));
             }
             // **A set holds values written out, and a column is none of them**
-            // (ruled by the author 2026-11-13, round 16). The query asks
-            // `[revenue] in {[cost], 100}` of each row against its own cost,
+            // (2026-11-13). The query asks
+            // `[revenue] is in {[cost], 100}` of each row against its own cost,
             // while R's `%in%`, pandas' `isin` and polars' `is_in` read a
             // column in a set as every value it holds, and dplyr answered so
             // without a word. R's `revenue %in% c(cost, 100)` is this
@@ -5910,7 +5925,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             }
             let mut sides: Vec<&Expr> = vec![left];
             sides.extend(set.iter());
-            operator_handed_missing("in", expr, &sides, None, schema)?;
+            operator_handed_missing("is in", expr, &sides, None, schema)?;
             let l = check_expr(left, schema)?;
             for value in set {
                 let kind = check_expr(value, schema)?;
@@ -5948,14 +5963,14 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
         // Both sides are text, because asking whether a number begins with
         // something is asking about how it happens to be printed.
         Expr::TextTest { op, left, value, span } => {
-            operator_handed_missing(op.word(), expr, &[left, value], Some(Type::Text), schema)?;
+            operator_handed_missing(op.words(), expr, &[left, value], Some(Type::Text), schema)?;
             for (side, what) in [(left.as_ref(), "this"), (value.as_ref(), "the value")] {
                 let kind = check_expr(side, schema)?;
                 if !kind.agrees_with(Type::Text) {
                     return Err(Diagnostic::illegal(
                         format!(
                             "`{}` compares text with text, and {what} is {}. Convert it first: `{}`",
-                            op.word(),
+                            op.words(),
                             kind.name(),
                             converted(side, "to_text")
                         ),
@@ -6311,7 +6326,7 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                 ));
             }
 
-            // **A plain column, the ruling an ordering position already has**:
+            // **A plain column, the rule an ordering position already has**:
             // the computed value is one `add` away, and a second spelling of
             // that `add` is what this refusal declines to be.
             let Some(Expr::Column(column)) = args.first() else {
@@ -6483,8 +6498,8 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
             }
 
             // **A function handed a written `missing` is refused, as a lone
-            // `missing` is** (ruled by the author 2026-11-12, round 14's
-            // question 24). Its answer is missing on every row, and the hole
+            // `missing` is** (2026-11-12).
+            // Its answer is missing on every row, and the hole
             // it was handed has no kind: `year(missing)` passed the checker
             // and DuckDB's binder refused it as it ran, `first(missing)` came
             // back a number in R and text in Python, and the printers could

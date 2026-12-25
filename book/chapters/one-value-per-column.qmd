@@ -17,25 +17,25 @@ worked on.
 ```{r}
 run('
   survey
-    then add where (name starts "q") as (value * 10)
+    then add where (name starts with "q") as (value * 10)
 ')
 ```
 
 ### R
 
 ```{r}
-survey |> add(where(starts(name, "q"), value * 10))
+survey |> add(where(starts_with(name, "q"), value * 10))
 ```
 
 ### Python
 
 ```{python}
-survey >> add(where(starts(name, "q"), value * 10))
+survey >> add(where(starts_with(name, "q"), value * 10))
 ```
 
 :::
 
-*`survey then add where (name starts "q") as (value * 10)`*
+*`survey then add where (name starts with "q") as (value * 10)`*
 
 The matched columns keep their names and their places. `add where` did not
 need a new rule for this. `add` already makes a column or replaces one, so
@@ -54,7 +54,7 @@ instead.
 ```{r}
 run('
   survey
-    then summarize where (name ends "_score") as average(value) by [region]
+    then summarize where (name ends with "_score") as average(value) by [region]
 ')
 ```
 
@@ -62,14 +62,14 @@ run('
 
 ```{r}
 survey |>
-  summarize(where(ends(name, "_score"), average(value)), by = region)
+  summarize(where(ends_with(name, "_score"), average(value)), by = region)
 ```
 
 ### Python
 
 ```{python}
 (survey
-  >> summarize(where(ends(name, "_score"), average(value)), by = col.region))
+  >> summarize(where(ends_with(name, "_score"), average(value)), by = col.region))
 ```
 
 :::
@@ -119,7 +119,7 @@ the column it refused rather than the condition.
 
 ```{r}
 #| error: true
-collect(survey |> summarize(where(starts(name, "q"), value * 2)))
+collect(survey |> summarize(where(starts_with(name, "q"), value * 2)))
 ```
 
 ### Python
@@ -127,7 +127,7 @@ collect(survey |> summarize(where(starts(name, "q"), value * 2)))
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> summarize(where(starts(name, "q"), value * 2)))
+    collect(survey >> summarize(where(starts_with(name, "q"), value * 2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -195,13 +195,13 @@ The first few times, look at what the condition expanded to. `show_as` with
 
 ```{r}
 show_as(survey |>
-  add(where(starts(name, "q"), value * 10)), "god")
+  add(where(starts_with(name, "q"), value * 10)), "god")
 ```
 
 ### Python
 
 ```{python}
-show_as(survey >> add(where(starts(name, "q"), value * 10)), "god")
+show_as(survey >> add(where(starts_with(name, "q"), value * 10)), "god")
 ```
 
 :::
@@ -268,7 +268,7 @@ and with one it keeps them and puts new columns after them:
 ```{r}
 run('
   sales
-    then add where (name in {"revenue", "cost"}) as (value / 1000) name "{name}_thousands"
+    then add where (name is in {"revenue", "cost"}) as (value / 1000) name "{name}_thousands"
     then pick where (name contains "revenue" or name contains "cost")
     then take 3
 ')
@@ -312,8 +312,8 @@ with no `value`, and it reads across the columns the question chooses:
 ```{r}
 run('
   survey
-    then add [score] as total(where name starts "q"),
-             [best] as largest(where name starts "q")
+    then add [score] as total(where name starts with "q"),
+             [best] as largest(where name starts with "q")
     then pick [name, score, best]
 ')
 ```
@@ -322,8 +322,8 @@ run('
 
 ```{r}
 survey |>
-  add(score = total(where(starts(name, "q"))),
-      best = largest(where(starts(name, "q")))) |>
+  add(score = total(where(starts_with(name, "q"))),
+      best = largest(where(starts_with(name, "q")))) |>
   pick(name, score, best)
 ```
 
@@ -331,14 +331,14 @@ survey |>
 
 ```{python}
 (survey
-  >> add(score = total(where(starts(name, "q"))),
-         best = largest(where(starts(name, "q"))))
+  >> add(score = total(where(starts_with(name, "q"))),
+         best = largest(where(starts_with(name, "q"))))
   >> pick(col.name, col.score, col.best))
 ```
 
 :::
 
-*`survey then add [score] as total(where name starts "q"), [best] as largest(where name starts "q") then pick [name, score, best]`*
+*`survey then add [score] as total(where name starts with "q"), [best] as largest(where name starts with "q") then pick [name, score, best]`*
 
 Four words read a row this way: `total`, `average`, `smallest` and `largest`.
 They pass over a missing value, as they do down a column, so a respondent who
@@ -393,7 +393,7 @@ same condition, with `any` in front of it.
 ```{r}
 run('
   survey
-    then keep where any name starts "q" as value < 3
+    then keep where any name starts with "q" as value < 3
     then pick [respondent, q1_score, q2_score]
 ')
 ```
@@ -402,7 +402,7 @@ run('
 
 ```{r}
 survey |>
-    keep(where_any(starts(name, "q"), value < 3)) |>
+    keep(where_any(starts_with(name, "q"), value < 3)) |>
   pick(respondent, q1_score, q2_score)
 ```
 
@@ -410,13 +410,13 @@ survey |>
 
 ```{python}
 (survey
-    >> keep(where_any(starts(name, "q"), value < 3))
+    >> keep(where_any(starts_with(name, "q"), value < 3))
   >> pick(col.respondent, col.q1_score, col.q2_score))
 ```
 
 :::
 
-*`survey then keep where any name starts "q" as value < 3 then pick [respondent, q1_score, q2_score]`*
+*`survey then keep where any name starts with "q" as value < 3 then pick [respondent, q1_score, q2_score]`*
 
 `every` is the other half, and it asks the harder question: which respondents
 scored above 2 on all eight?
@@ -428,7 +428,7 @@ scored above 2 on all eight?
 ```{r}
 run('
   survey
-    then keep where every name starts "q" as value > 2
+    then keep where every name starts with "q" as value > 2
     then pick [respondent]
 ')
 ```
@@ -436,13 +436,13 @@ run('
 ### R
 
 ```{r}
-survey |> keep(where_every(starts(name, "q"), value > 2)) |> pick(respondent)
+survey |> keep(where_every(starts_with(name, "q"), value > 2)) |> pick(respondent)
 ```
 
 ### Python
 
 ```{python}
-survey >> keep(where_every(starts(name, "q"), value > 2)) >> pick(col.respondent)
+survey >> keep(where_every(starts_with(name, "q"), value > 2)) >> pick(col.respondent)
 ```
 
 :::
@@ -464,7 +464,7 @@ otherwise silently empty your table or leave it whole.
 
 ```{r}
 #| error: true
-collect(survey |> keep(where_any(starts(name, "z"), value > 2)))
+collect(survey |> keep(where_any(starts_with(name, "z"), value > 2)))
 ```
 
 ### Python
@@ -472,7 +472,7 @@ collect(survey |> keep(where_any(starts(name, "z"), value > 2)))
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> keep(where_any(starts(name, "z"), value > 2)))
+    collect(survey >> keep(where_any(starts_with(name, "z"), value > 2)))
 except GodError as refusal:
     print(refusal)
 ```

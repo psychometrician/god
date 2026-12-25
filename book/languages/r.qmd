@@ -221,7 +221,7 @@ knitr::kable(
 around each comparison, so the sentence groups the way R grouped. `%in%` and
 `is.na` are read as `is_in` and `is_missing`, the words the rest of this book
 writes, because those two are the same in Python. A `!` in front of either
-becomes the grammar's own `is not missing` or `not in`,
+becomes the grammar's own `is not missing` or `is not in`,
 which is what a person would write by hand. `%%` and `%/%` give R's own answers,
 signs included, as the [Adding a column](../chapters/adding-a-column.qmd)
 chapter shows.

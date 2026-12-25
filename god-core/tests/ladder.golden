@@ -55,9 +55,9 @@ sales                                   region:text  product:text  revenue:numbe
 └ keep where (([revenue] > 150) and ([cost] < 100))
                                         region  product  revenue  cost  ordered_on
 ---
-sales then keep where [region] in {"West", "East"} then summarize [n] as row_count() by [region]
+sales then keep where [region] is in {"West", "East"} then summarize [n] as row_count() by [region]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ keep where ([region] in {"West", "East"})
+├ keep where ([region] is in {"West", "East"})
 │                                       region  product  revenue  cost  ordered_on
 └ summarize [n] as row_count() by [region]
                                         region  +n:number
@@ -227,24 +227,25 @@ sales                                   region:text  product:text  revenue:numbe
                                         -product  -revenue  -cost  -ordered_on  -either
     one row per group
 ---
-sales then pick where name starts "re" then take 2
+sales then pick where name starts with "re" then take 2
 sales                     region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ pick [region, revenue]  region  revenue
 │                         -product  -cost  -ordered_on
 └ take 2                  region  revenue
     at most 2 rows
 ---
-sales then keep where [region] starts "W" then summarize [n] as row_count() by [product]
+sales then keep where [region] starts with "W" then summarize [n] as row_count() by [product]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ keep where ([region] starts "W")      region  product  revenue  cost  ordered_on
+├ keep where ([region] starts with "W")
+│                                       region  product  revenue  cost  ordered_on
 └ summarize [n] as row_count() by [product]
                                         product  +n:number
                                         -region  -revenue  -cost  -ordered_on
     one row per group
 ---
-sales then keep where [product] contains "adge" or [region] ends "st" then take 3
+sales then keep where [product] contains "adge" or [region] ends with "st" then take 3
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ keep where (([product] contains "adge") or ([region] ends "st"))
+├ keep where (([product] contains "adge") or ([region] ends with "st"))
 │                                       region  product  revenue  cost  ordered_on
 └ take 3                                region  product  revenue  cost  ordered_on
     at most 3 rows
@@ -263,7 +264,7 @@ sales                                   region:text  product:text  revenue:numbe
 └ take 2                                region  product  revenue  cost  ordered_on
     at most 2 rows
 ---
-sales then summarize where name ends "ost" as average(value) by [region]
+sales then summarize where name ends with "ost" as average(value) by [region]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 └ summarize [cost] as average([cost]) by [region]
                                         region  cost
@@ -298,7 +299,7 @@ sales                                 region:text  product:text  revenue:number 
 └ take 2                              region  product  ordered_on
     at most 2 rows
 ---
-sales then pick where lower(name) starts "re" then take 2
+sales then pick where lower(name) starts with "re" then take 2
 sales                     region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ pick [region, revenue]  region  revenue
 │                         -product  -cost  -ordered_on
@@ -344,7 +345,7 @@ sales                                   region:text  product:text  revenue:numbe
 │   more rows — one per column stacked
 └ keep where ([measure] is "cost")      region  product  ordered_on  measure  amount
 ---
-sales then lengthen where name starts "c" as name [measure], value [amount] then sort [ordered_on] then take 3
+sales then lengthen where name starts with "c" as name [measure], value [amount] then sort [ordered_on] then take 3
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ lengthen [cost] as name [measure], value [amount]
 │                                       region  product  revenue  ordered_on  +measure:text  +amount:number
@@ -786,9 +787,9 @@ sales                                   region:text  product:text  revenue:numbe
 # **The sentences for the fixture with holes**, added 2026-10-01 with
 # `parity/holes/`. Each is a place a printing backend, or Spark, answered
 # differently from the query; on the plain fixture they still have to agree.
-sales then keep where [product] not in {"Widget"} then pick [product, revenue]
+sales then keep where [product] is not in {"Widget"} then pick [product, revenue]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ keep where ([product] not in {"Widget"})
+├ keep where ([product] is not in {"Widget"})
 │                                       region  product  revenue  cost  ordered_on
 └ pick [product, revenue]               product  revenue
                                         -region  -cost  -ordered_on
@@ -1084,10 +1085,10 @@ sales                                   region:text  product:text  revenue:numbe
 └ pick [revenue, big, said, counted]    revenue  big  said  counted
                                         -region  -product  -cost  -ordered_on
 ---
-sales then add [d] as to_date([ordered_on]) then summarize [hit] as round_below(average([revenue])) in {150, 383}, [first_day] as smallest([d]) in {to_date("2026-01-02")} by [region]
+sales then add [d] as to_date([ordered_on]) then summarize [hit] as round_below(average([revenue])) is in {150, 383}, [first_day] as smallest([d]) is in {to_date("2026-01-02")} by [region]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ add [d] as to_date([ordered_on])      region  product  revenue  cost  ordered_on  +d:date
-└ summarize [hit] as (round_below(average([revenue])) in {150, 383}), [first_day] as (smallest([d]) in {to_date("2026-01-02")}) by [region]
+└ summarize [hit] as (round_below(average([revenue])) is in {150, 383}), [first_day] as (smallest([d]) is in {to_date("2026-01-02")}) by [region]
                                         region  +hit:truth  +first_day:truth
                                         -product  -revenue  -cost  -ordered_on  -d
     one row per group
@@ -1204,9 +1205,9 @@ sales                                   region:text  product:text  revenue:numbe
 └ pick [product, r]                     product  r
                                         -region  -revenue  -cost  -ordered_on
 ---
-sales then add [s] as [product] starts [region] then pick [region, product, s]
+sales then add [s] as [product] starts with [region] then pick [region, product, s]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ add [s] as ([product] starts [region])
+├ add [s] as ([product] starts with [region])
 │                                       region  product  revenue  cost  ordered_on  +s:truth
 └ pick [region, product, s]             region  product  s
                                         -revenue  -cost  -ordered_on
@@ -1241,26 +1242,27 @@ sales                                   region:text  product:text  revenue:numbe
 └ take 2                                region  j
     at most 2 rows
 ---
-sales then add [p] as replace_text([product], "get", "") then add [s] as [product] starts [p] then pick [product, p, s]
+sales then add [p] as replace_text([product], "get", "") then add [s] as [product] starts with [p] then pick [product, p, s]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ add [p] as replace_text([product], "get", "")
 │                                       region  product  revenue  cost  ordered_on  +p:text
-├ add [s] as ([product] starts [p])     region  product  revenue  cost  ordered_on  p  +s:truth
+├ add [s] as ([product] starts with [p])
+│                                       region  product  revenue  cost  ordered_on  p  +s:truth
 └ pick [product, p, s]                  product  p  s
                                         -region  -revenue  -cost  -ordered_on
 ---
-sales then add [m] as replace_text([product], "W", "_") then add [c] as [product] contains [m], [e] as [product] ends [m] then pick [product, m, c, e]
+sales then add [m] as replace_text([product], "W", "_") then add [c] as [product] contains [m], [e] as [product] ends with [m] then pick [product, m, c, e]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ add [m] as replace_text([product], "W", "_")
 │                                       region  product  revenue  cost  ordered_on  +m:text
-├ add [c] as ([product] contains [m]), [e] as ([product] ends [m])
+├ add [c] as ([product] contains [m]), [e] as ([product] ends with [m])
 │                                       region  product  revenue  cost  ordered_on  m  +c:truth  +e:truth
 └ pick [product, m, c, e]               product  m  c  e
                                         -region  -revenue  -cost  -ordered_on
 ---
-sales then summarize [s] as largest([region]) starts smallest([region]) by [product]
+sales then summarize [s] as largest([region]) starts with smallest([region]) by [product]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-└ summarize [s] as (largest([region]) starts smallest([region])) by [product]
+└ summarize [s] as (largest([region]) starts with smallest([region])) by [product]
                                         product  +s:truth
                                         -region  -revenue  -cost  -ordered_on
     one row per group
@@ -1287,9 +1289,9 @@ sales                                   region:text  product:text  revenue:numbe
 └ pick [cost, n, s]                     cost  n  s
                                         -region  -product  -revenue  -ordered_on
 ---
-sales then keep where [revenue] in {to_number("100"), 500} then pick [region, revenue]
+sales then keep where [revenue] is in {to_number("100"), 500} then pick [region, revenue]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ keep where ([revenue] in {to_number("100"), 500})
+├ keep where ([revenue] is in {to_number("100"), 500})
 │                                       region  product  revenue  cost  ordered_on
 └ pick [region, revenue]                region  revenue
                                         -product  -cost  -ordered_on
@@ -1603,12 +1605,12 @@ sales                                   region:text  product:text  revenue:numbe
                                         -product  -ordered_on
     one row per group
 ---
-sales then keep where [revenue] >= 150 and [region] in {"West", "North"}
+sales then keep where [revenue] >= 150 and [region] is in {"West", "North"}
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-└ keep where (([revenue] >= 150) and ([region] in {"West", "North"}))
+└ keep where (([revenue] >= 150) and ([region] is in {"West", "North"}))
                                         region  product  revenue  cost  ordered_on
 ---
-sales then pick [ordered_on], all_but [ordered_on, cost], where name starts "c"
+sales then pick [ordered_on], all_but [ordered_on, cost], where name starts with "c"
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 └ pick [ordered_on, region, product, revenue, cost]
                                         ordered_on  region  product  revenue  cost
@@ -1636,9 +1638,9 @@ sales                                   region:text  product:text  revenue:numbe
                                         +REGION:text  +PRODUCT:text  +OLD_REVENUE:number  +OLD_COST:number  +ORDERED_ON:date
                                         -region  -product  -old_revenue  -old_cost  -ordered_on
 ---
-sales then add [both] as total(where kind is "number"), [middle] as average(where name in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
+sales then add [both] as total(where kind is "number"), [middle] as average(where name is in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-└ add [both] as total(where kind is "number"), [middle] as average(where name in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
+└ add [both] as total(where kind is "number"), [middle] as average(where name is in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
                                         region  product  revenue  cost  ordered_on  +both:number  +middle:number  +top:number
                                         +low:number
 ---
@@ -1649,7 +1651,7 @@ sales                                   region:text  product:text  revenue:numbe
                                         -product  -revenue  -cost  -ordered_on
     one row per group
 ---
-sales then add where kind is "number" as value / total(where kind is "number") name "{name}_share" then pick where name not in {"revenue", "cost"}
+sales then add where kind is "number" as value / total(where kind is "number") name "{name}_share" then pick where name is not in {"revenue", "cost"}
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ add [revenue_share] as ([revenue] / total(where kind is "number")), [cost_share] as ([cost] / total(where kind is "number"))
 │                                       region  product  revenue  cost  ordered_on  +revenue_share:number  +cost_share:number
@@ -1840,9 +1842,9 @@ sales                                   region:text  product:text  revenue:numbe
 └ add [r] as rank([t])                  region  t  +r:number
 ---
 # The five questions, which R's half writes with R's own words, still read.
-sales then keep where ((([region] in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts "W") or ([product] ends "o")) or ([product] contains "adge"))) then pick [region, product, cost]
+sales then keep where ((([region] is in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts with "W") or ([product] ends with "o")) or ([product] contains "adge"))) then pick [region, product, cost]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ keep where ((([region] in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts "W") or ([product] ends "o")) or ([product] contains "adge")))
+├ keep where ((([region] is in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts with "W") or ([product] ends with "o")) or ([product] contains "adge")))
 │                                       region  product  revenue  cost  ordered_on
 └ pick [region, product, cost]          region  product  cost
                                         -revenue  -ordered_on

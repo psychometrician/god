@@ -300,7 +300,7 @@ pub(crate) fn expr(e: &Expr) -> String {
         }
         Expr::Not { inner, .. } => format!("(not {})", expr(inner)),
         Expr::In { left, set, negated, .. } => format!(
-            "({} {}in {{{}}})",
+            "({} is {}in {{{}}})",
             expr(left),
             if *negated { "not " } else { "" },
             set.iter().map(expr).collect::<Vec<_>>().join(", ")
@@ -311,7 +311,7 @@ pub(crate) fn expr(e: &Expr) -> String {
             if *negated { "not " } else { "" }
         ),
         Expr::TextTest { op, left, value, .. } => {
-            format!("({} {} {})", expr(left), op.word(), expr(value))
+            format!("({} {} {})", expr(left), op.words(), expr(value))
         }
         Expr::When { arms, otherwise, .. } => {
             let mut parts: Vec<String> = arms

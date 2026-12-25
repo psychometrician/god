@@ -268,7 +268,7 @@ takes as many pairs as you need. If you know pandas, note the order:
 
 **One verb away.** Only the renamed columns: a `pick` after the `rename`.
 Columns to choose when the case of their names varies, such as `Q1_score` beside
-`q2_score`: `pick where lower(name) starts "q"`, which the [What a column
+`q2_score`: `pick where lower(name) starts with "q"`, which the [What a column
 holds](../chapters/what-a-column-holds.qmd) chapter shows.
 
 ## What this section refuses

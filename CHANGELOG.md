@@ -30,6 +30,17 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   a step is an adverb, as in English.
 - `check_promises.R` counts a Python sentence written over several lines. It had missed 159 of them.
 
+### Questions that read as English
+
+- **A set is asked about with `is in`**: `[region] is in {"West", "East"}`, and `is not in` for the rest. It
+  was `in` alone. R and Python write `is_in`, as before.
+- **`starts with` and `ends with`** ask about the two ends of a text: `[product] starts with "W"`. They were
+  `starts` and `ends`. In R and Python they are `starts_with` and `ends_with`.
+- The short forms are refused, and the message shows the line to write, with your own values in it.
+- **A `rename` with its two names the other way round says so.** `rename [revenue] as [earned]` said only
+  that there is no column called `earned`. Now it also says that the new name goes first, and shows
+  `[earned] as [revenue]`.
+
 ### Loading god, and names that two things share
 
 - `from god import *` is taught as Python's match for `library(god)`, on the front page and in the book.
@@ -1235,7 +1246,7 @@ whatever order the engine met the rows in:
   shows how `--columns` describes a second table, with an example of a
   `join`.
 
-### Seven rulings on the book's words
+### Seven decisions on the book's words
 
 - A refused spelling is no longer said to be "told" the grammar's word: the
   refusal *names* it.
@@ -1392,7 +1403,7 @@ whatever order the engine met the rows in:
   `square_root`, `power([x], 2)` and `log([x])` or `log([x], 10)` join it; a
   square root of a negative, and a logarithm of nought or less, are missing.
   R reads its own `abs`, `sqrt`, `^` and `log(x, base = )` as these words, and
-  Python its `abs()` and `**`. Ruled by the author, reversing the August
+  Python its `abs()` and `**`. This reverses the August
   refusals of `round`, a power and a logarithm for ease of use.
 - **Dates:** `days_between([start], [end])` counts whole days, end minus
   start, and `days_after([date], 30)` moves a date on, or back with a negative
@@ -1670,11 +1681,11 @@ whatever order the engine met the rows in:
   included, as a value written in the sentence always was.
 - **A set holding a column is refused.** `[revenue] in {[cost], 100}` asked
   each row against its own cost, while R's `%in%` reads a column in a set as
-  every value it holds, and dplyr answered so without a word. Ruled by the
-  author. The refusal asks each row apart: `([revenue] in {100} or [revenue]
+  every value it holds, and dplyr answered so without a word.
+  The refusal asks each row apart: `([revenue] in {100} or [revenue]
   is [cost])`.
 - **An aggregate of a value that reads no row is worked out over the rows in
-  every printer**, as the query works it out. Ruled by the author. `total(2)
+  every printer**, as the query works it out. `total(2)
   by [region]` was 2 a group in dplyr and polars, where the query adds 2 for
   every row, and `standard_deviation(2)` was missing where it is 0. PySpark
   puts a written value in `F.lit` in a `widen` cell and a window. `summarize
@@ -1724,12 +1735,12 @@ whatever order the engine met the rows in:
 
 - **An operator handed a written `missing` is refused, as a function handed
   one is.** `[revenue] + missing` answered missing on every row, and pandas
-  could not run sixteen of the seventeen operators. Ruled by the author. The
+  could not run sixteen of the seventeen operators. The
   example gives the hole the other side's kind, `[revenue] +
   to_number(missing)`; `and`, `or` and `not` are told to ask a question.
 - **A set with a hole in it is refused.** `[revenue] in {1, missing}`
   answered missing, not no, for every row the set did not hold, and dplyr,
-  pandas and polars answered no, wrong without a word. Ruled by the author.
+  pandas and polars answered no, wrong without a word.
   The refusal asks the two questions apart: `[revenue] in {1} or [revenue] is
   missing`.
 - **A function handed a written `missing` is shown its own call with the hole
@@ -1739,7 +1750,7 @@ whatever order the engine met the rows in:
 - **Python names a table it cannot read, and the fix**: an Arrow table is told
   `.to_pandas()`, a polars lazy frame `.collect()`, and a polars table where
   pyarrow is not installed `pip install pyarrow`, where each was refused in
-  pyarrow's, polars' or DuckDB's own words. Ruled by the author.
+  pyarrow's, polars' or DuckDB's own words.
 - **A refusal's example holds the reader's words in four more places.**
   Arithmetic on a date inside one of its parts goes on the part, `year([d]) -
   1`. A table in parentheses with no `then` keeps the reader's `by`.
@@ -1786,7 +1797,7 @@ whatever order the engine met the rows in:
 - **A function handed a written `missing` is told to write the hole with its
   kind**, as a lone `missing` is: `year(missing)` passed the checker and
   DuckDB refused it as it ran, and `first(missing)` came back a number in R
-  and text in Python. Ruled by the author. The three conversions and
+  and text in Python. The three conversions and
   `first_present` take it as before.
 - **Where a date meets a number, the refusal names the date's parts**, `year`,
   `month` and `day`, where it said "Convert it first" and no conversion runs
@@ -2592,10 +2603,10 @@ that runs the printed code had counted the failure as a refusal, so it said
 nothing; it now counts only a refusal as one, and a test writes every
 aggregate in an `add` with `by` through every printer.
 
-### Two rulings on missing values are confirmed
+### Two rules for missing values are confirmed
 
 `rank` and `running_total` answering missing on a row whose own value is
-missing, and `widen` refusing a row whose name is missing, were both ruled on
+missing, and `widen` refusing a row whose name is missing, were both decided on
 2026-10-01 and are now confirmed. Both are entries below.
 
 ### An R package tarball never carries an engine left over from an install

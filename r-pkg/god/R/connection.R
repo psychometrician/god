@@ -220,8 +220,8 @@ god_first_line <- function(said) strsplit(trimws(said), "\n", fixed = TRUE)[[1L]
 # Where the tables a sentence reads are: nothing for here, or the one the
 # connection to run on is taken from.
 #
-# **A table here and a table in a connection are never read together**, ruled by
-# the author on 2026-12-23: whoever asks brings one to the other first. It is
+# **A table here and a table in a connection are never read together**
+# (2026-12-23): whoever asks brings one to the other first. It is
 # asked as the query runs, because writing a sentence out reads no rows.
 god_place <- function(tables, language) {
   there <- vapply(tables, god_is_there, logical(1))

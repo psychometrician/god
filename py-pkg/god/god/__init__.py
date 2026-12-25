@@ -41,7 +41,7 @@ from .verbs import (
     descending,
     drop_duplicates,
     drop_missing,
-    ends,
+    ends_with,
     fill_missing,
     first,
     first_present,
@@ -90,7 +90,7 @@ from .verbs import (
     standard_deviation,
     split_text,
     sort,
-    starts,
+    starts_with,
     summarize,
     take,
     take_last,
@@ -156,7 +156,7 @@ __all__ = [
     "join_text",
     # The questions, each with the column first. R writes the same call with
     # the column's bare name.
-    "between", "is_in", "is_missing", "starts", "ends", "contains",
+    "between", "is_in", "is_missing", "starts_with", "ends_with", "contains",
     # The parts of a date. `weekday` counts Monday as 1 wherever it runs, which
     # the engines left to themselves do not agree on.
     "year", "month", "day", "weekday", "hour",

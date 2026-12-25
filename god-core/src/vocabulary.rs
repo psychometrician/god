@@ -199,7 +199,7 @@ pub const FUNCTIONS: &[Function] = &[
     // both of which are about many rows at once.
     //
     // **A missing value is skipped rather than propagated, which is the
-    // opposite of `join_text`'s ruling and deliberate.** An aggregate reduces
+    // opposite of `join_text`'s rule and deliberate.** An aggregate reduces
     // the rows it is given and every other one here ignores the absent ones —
     // `total` does not answer missing because one row is empty. A scalar builds
     // one value out of parts the writer named, so dropping one silently would
@@ -268,9 +268,9 @@ pub const FUNCTIONS: &[Function] = &[
     Function { name: "join_text", kind: Kind::Scalar, arity: Arity::AtLeast(2) },
 
     // **Case, which is the answer to a question the name tests could not
-    // answer.** `pick where name starts "q"` is case-sensitive and misses
+    // answer.** `pick where name starts with "q"` is case-sensitive and misses
     // `Q1_score`, and the fix is not a flag on the test: it is that a name is
-    // text, and text has a case. `pick where lower(name) starts "q"` composes
+    // text, and text has a case. `pick where lower(name) starts with "q"` composes
     // out of words §4.7 had already settled, and the same two work on a value.
     //
     // Folding case always would have been wrong, because two columns may differ
@@ -368,7 +368,7 @@ pub const FUNCTIONS: &[Function] = &[
     // dialect is given `((a % b) + b) % b`, which produces it on both.
     Function { name: "remainder", kind: Kind::Scalar, arity: Arity::Exactly(2) },
 
-    // **The everyday arithmetic shelf, ruled by the author 2026-11-14**, which
+    // **The everyday arithmetic shelf** (2026-11-14), which
     // reverses the refusals of 2026-08-16 for these five. The grammar's goal
     // is to be easy for most everyday table work in both languages, and the
     // compositions those refusals pointed at, `round_below([x] * 100 + 0.5) /
@@ -396,8 +396,8 @@ pub const FUNCTIONS: &[Function] = &[
     // `base` is R's own name for the second argument.
     Function { name: "log", kind: Kind::Scalar, arity: Arity::Between(1, 2) },
 
-    // **Days between two dates, and a date some days on**, ruled by the author
-    // 2026-11-14. A date holds no number, so `[shipped] - [ordered]` is refused
+    // **Days between two dates, and a date some days on**
+    // (2026-11-14). A date holds no number, so `[shipped] - [ordered]` is refused
     // and nothing could say how long an order took. Counted in whole days, end
     // minus start, so a later end is a positive count; a negative count of
     // days goes back. Both take a date; a date and time is made one with
@@ -405,8 +405,8 @@ pub const FUNCTIONS: &[Function] = &[
     Function { name: "days_between", kind: Kind::Scalar, arity: Arity::Exactly(2) },
     Function { name: "days_after", kind: Kind::Scalar, arity: Arity::Exactly(2) },
 
-    // **Parts of text by position, in plain words and not a pattern**, ruled
-    // by the author 2026-11-14: a regular expression stays refused (§14.1),
+    // **Parts of text by position, in plain words and not a pattern**
+    // (2026-11-14): a regular expression stays refused (§14.1),
     // and these are the jobs readers reach for one to do. Counting starts at
     // 1, as `split_text`'s pieces do, and every count is written out.
     Function { name: "first_characters", kind: Kind::Scalar, arity: Arity::Exactly(2) },
@@ -493,7 +493,7 @@ pub const FUNCTIONS: &[Function] = &[
     // that is deliberate.** §14 refused a window in the filler's seat because a
     // value walking the rows needs their order declared and a filler has no
     // place to ask for a `sort`. `add` already demands one for every window, so
-    // this reaches the same answer without reopening the ruling.
+    // this reaches the same answer without reopening the decision.
     //
     // **It also replaces a workaround that was quietly wrong.** The refusal
     // above told people to write `first_present([x], previous([x]))`, which
@@ -576,7 +576,7 @@ pub const GRAMMAR_WORDS: &[&str] = &[
     // `name([column])` for each, which is not a sentence `matching` has.
     "matching",
     // **The two quantifiers, for a condition asked of many columns at once.**
-    // `keep where any name starts "q" as value > 3`. dplyr spells these
+    // `keep where any name starts with "q" as value > 3`. dplyr spells these
     // `when_any` and `when_all`, having renamed them from `if_any`/`if_all`;
     // pandas and polars both spell them `.any(axis=1)` and `.all(axis=1)`.
     //

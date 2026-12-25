@@ -326,15 +326,15 @@ fn text_is_compared_exactly_where_the_database_would_not() {
     let read = "WITH step0 AS (SELECT * REPLACE ([\"region\"][1] AS \"region\") FROM \"far\".\"big\"";
     for (asked, narrowed) in [
         ("[region] is \"west\"", " WHERE (\"region\" = 'west')"),
-        ("[region] in {\"west\", \"East\"}", " WHERE (\"region\" IN ('west', 'East'))"),
+        ("[region] is in {\"west\", \"East\"}", " WHERE (\"region\" IN ('west', 'East'))"),
         ("[region] is \"west\" and [id] > 3", " WHERE (\"region\" = 'west')"),
         ("[region] is \"a\" or [region] is \"b\"", " WHERE ((\"region\" = 'a') OR (\"region\" = 'b'))"),
         ("[region] is \"a\" or [id] > 3", ""),
         ("[region] is not \"west\"", ""),
         ("not ([region] is \"west\")", ""),
-        ("[region] not in {\"west\"}", ""),
+        ("[region] is not in {\"west\"}", ""),
         ("[region] < \"west\"", ""),
-        ("[region] starts \"w\"", ""),
+        ("[region] starts with \"w\"", ""),
     ] {
         assert_eq!(first(&format!("far.big then keep where {asked}")), format!("{read}{narrowed}),"), "{asked}");
     }

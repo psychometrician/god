@@ -76,8 +76,8 @@ check_render <- function(book = "book") {
   # 0 when a chapter's code fails, and leaves the pages after it unwritten, so
   # this guard graded the 44 pages that were left and called the book clean.
   # Found on 2026-10-01, when one Python display error stopped the render at the
-  # capstone. Every page source has to have its page, and a source the author
-  # withholds is the `_` one, which the other guards already skip.
+  # capstone. Every page source has to have its page, and a source that is
+  # withheld is the `_` one, which the other guards already skip.
   wanted <- list.files(book, pattern = "[.]qmd$", recursive = TRUE)
   wanted <- wanted[!grepl("(^|/)_", wanted)]
   unwritten <- wanted[!file.exists(file.path(out, sub("[.]qmd$", ".html", wanted)))]

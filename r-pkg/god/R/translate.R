@@ -114,7 +114,7 @@ god_no_row_words <- function(op, args) {
 god_read_across <- function(rule, op) {
   parts <- god_match_arguments("where", as.list(rule)[-1L])
   if (!length(parts) %in% 1:2) {
-    god_stop(sprintf("`%s(where(...))` takes a question about the columns, and what to read from each where that is not the column itself: %s(where(starts(name, \"q\"), value * 2))", op, op), call. = FALSE)
+    god_stop(sprintf("`%s(where(...))` takes a question about the columns, and what to read from each where that is not the column itself: %s(where(starts_with(name, \"q\"), value * 2))", op, op), call. = FALSE)
   }
   read <- if (length(parts) == 2L) paste(" as", god_expr(god_mark_value(parts[[2L]]))) else ""
   sprintf("where %s%s", god_pick_condition(parts[[1L]]), read)
@@ -156,7 +156,7 @@ god_mark <- function(e, word, mark) {
 # is short on purpose: the three text tests, `==` and `!=`, and `&`, `|`, `!` to
 # join them.
 god_pick_condition <- function(e) {
-  shape <- "`where` asks about a column's name or what it holds: pick(where(starts(name, \"q\"))), or pick(where(kind == \"number\"))"
+  shape <- "`where` asks about a column's name or what it holds: pick(where(starts_with(name, \"q\"))), or pick(where(kind == \"number\"))"
 
   if (!is.call(e)) {
     god_stop(shape, call. = FALSE)
@@ -203,7 +203,7 @@ god_pick_condition <- function(e) {
   }
 
   if (identical(op, "!") && length(args) == 1L) {
-    # `!is_in(name, wanted)` is `name not in`, as it is of a value.
+    # `!is_in(name, wanted)` is `name is not in`, as it is of a value.
     inner <- god_as_membership(god_ungroup(args[[1L]]))
     if (is.call(inner) && identical(inner[[1L]], as.name("%in%")) && length(inner) == 3L && !is.null(subject(inner[[2L]]))) {
       return(god_membership(inner[[2L]], inner[[3L]], negated = TRUE, subject = subject(inner[[2L]])))
@@ -243,8 +243,8 @@ god_pick_condition <- function(e) {
 # fixed = TRUE)` in one and `col.product.contains("dge")` in the other. R's own
 # `startsWith`, `endsWith`, `grepl`, `%in%` and `is.na` are read as before.
 god_text_tests <- c(
-  starts = "starts", ends = "ends", contains = "contains",
-  startsWith = "starts", endsWith = "ends"
+  starts_with = "starts with", ends_with = "ends with", contains = "contains",
+  startsWith = "starts with", endsWith = "ends with"
 )
 
 # The column and the text of one of these, in that order. Base R calls its two
@@ -538,7 +538,7 @@ god_call_expr <- function(e) {
   # engine's word on it is that it means nothing in the grammar.
   if (grepl("^[[:alpha:]._][[:alnum:]._]*$", op)) god_no_empty_place(args, op)
   god_no_row_words(op, args)
-  # `total(where(starts(name, "q")))` reads across each row (2026-12-22).
+  # `total(where(starts_with(name, "q")))` reads across each row (2026-12-22).
   if (length(args) == 1L && is.call(args[[1L]]) && identical(args[[1L]][[1L]], as.name("where"))) {
     return(sprintf("%s(%s)", op, god_read_across(args[[1L]], op)))
   }
@@ -563,8 +563,8 @@ god_arguments <- c(
     split_text   = c("column", "cut_on", "piece"),
     join_rows    = c("column", "separator"),
     between      = c("column", "low", "high"),
-    starts       = c("column", "text"),
-    ends         = c("column", "text"),
+    starts_with  = c("column", "text"),
+    ends_with    = c("column", "text"),
     contains     = c("column", "text"),
     # and then any number of values, which `god_as_membership` reads
     is_in        = "column",
@@ -919,7 +919,7 @@ god_columns_now <- function(asked) {
 # `!` is the one operator where the grammar has a better word than a wrapper.
 #
 # `!is_missing(x)` and `!is_in(x, y)` have their own spellings — `is not missing`
-# and `not in` — and reaching them here rather than emitting `not (… is missing)`
+# and `is not in` — and reaching them here rather than emitting `not (… is missing)`
 # matters because it is what a person would have written by hand.
 god_negate <- function(inner) {
   # **`!!` is rlang's, and was read as two `not`s** (2026-12-05), so
@@ -1046,7 +1046,7 @@ god_membership <- function(left, right, negated, subject = god_expr(left)) {
   set <- unlist(lapply(set, function(x) if (is.atomic(x)) as.list(x) else list(x)), recursive = FALSE)
 
   sprintf(
-    "(%s %sin {%s})",
+    "(%s is %sin {%s})",
     subject,
     if (negated) "not " else "",
     paste(vapply(set, god_expr, character(1)), collapse = ", ")
@@ -1062,8 +1062,8 @@ god_membership <- function(left, right, negated, subject = god_expr(left)) {
 #
 # **Any outer pair that holds the whole of it, as Python's `_bare` takes off**
 # (2026-12-06). Only a listed set of operators lost theirs, so the text tests
-# kept a pair Python's half drops: `when(starts(product, "W"), 1, ...)`
-# wrote `when(([product] starts "W"), ...)` in R and `when([product] starts
+# kept a pair Python's half drops: `when(starts_with(product, "W"), 1, ...)`
+# wrote `when(([product] starts with "W"), ...)` in R and `when([product] starts
 # "W", ...)` in Python, and so did `endsWith`, `grepl(fixed = TRUE)` and a
 # quantifier.
 god_argument <- function(e) {
@@ -1384,7 +1384,7 @@ god_choosing <- function(e, where) {
     })
   }
   if (identical(op, "matches")) {
-    return(sprintf(". The grammar reads no patterns. A column's name is asked how it starts, how it ends or what it contains: %s(where(starts(name, \"q\")))", verb))
+    return(sprintf(". The grammar reads no patterns. A column's name is asked how it starts, how it ends or what it contains: %s(where(starts_with(name, \"q\")))", verb))
   }
   if (op %in% c("all_of", "any_of") && length(args) == 1L) {
     # `all_of(vars)` holds the names in a value of the reader's, and `where`
@@ -1410,8 +1410,8 @@ god_name_question <- function(e) {
   text <- paste(deparse(e[[2L]]), collapse = " ")
   switch(
     as.character(e[[1L]]),
-    starts_with = sprintf("starts(name, %s)", text),
-    ends_with = sprintf("ends(name, %s)", text),
+    starts_with = sprintf("starts_with(name, %s)", text),
+    ends_with = sprintf("ends_with(name, %s)", text),
     contains = sprintf("contains(name, %s)", text),
     ""
   )

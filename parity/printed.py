@@ -177,8 +177,8 @@ def as_rows(frame, ordered: bool = False) -> tuple[list[tuple[str, ...]], list[s
 
     **The columns' order is part of every answer.** This sorted them until
     2026-10-28, so it agreed with every printed program while three moved a
-    remade column or ignored `giving`'s order; the test bed, which compared
-    columns as they came, found all of them.
+    remade column or ignored `giving`'s order; a check of the installed
+    packages, which compared columns as they came, found all of them.
     """
     frame = frame.copy()
     frame.columns = [str(c) for c in frame.columns]

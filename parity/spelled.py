@@ -25,7 +25,7 @@ does not reach:
 
 **A few sentences are known to come back as another plan with the same
 meaning**, and the engine's printer says so. One example is `not ([a] in
-{1})`, which both bindings write as `[a] not in {1}`. Those are listed below
+{1})`, which both bindings write as `[a] is not in {1}`. Those are listed below
 with the answer each language gives, so the check fails if the claim stops
 being true in either direction.
 """
@@ -65,25 +65,25 @@ EXTRA = [
     ("sales then add [x] as [a] - ([b] - [c]), [y] as -([a] + [b]) * 2, [z] as [c] - -1", "same", "same"),
     ("sales then keep where (not [b]) is yes", "same", "same"),
     ("sales then keep where not (not [b])", "same", "same"),
-    ("sales then keep where ([a] + 1) in {2, 3} and [c] is not missing", "same", "same"),
+    ("sales then keep where ([a] + 1) is in {2, 3} and [c] is not missing", "same", "same"),
     ("sales then keep where ([a] and [b]) is yes", "same", "same"),
-    ("sales then keep where -[a] in {1} or [b] * -2 > 3", "same", "same"),
+    ("sales then keep where -[a] is in {1} or [b] * -2 > 3", "same", "same"),
     ('sales then keep where [region] is "a\\b\tc" or [region] is "x"', "same", "same"),
     (
         'sales then lengthen all_but [id] as name "{q}_{year}", value [answer] then widen name "{q}_{year}", value [answer]',
         "same",
         "same",
     ),
-    ('sales then lengthen where lower(name) starts "q" and kind is not "number"', "same", "same"),
+    ('sales then lengthen where lower(name) starts with "q" and kind is not "number"', "same", "same"),
     ("sales then widen name [q], value total([x]) missing 0", "same", "same"),
-    ('sales then keep where any upper(name) starts "Q" as value > 3', "same", "same"),
-    ('sales then summarize where name ends "x" as total(value) by [region]', "same", "same"),
+    ('sales then keep where any upper(name) starts with "Q" as value > 3', "same", "same"),
+    ('sales then summarize where name ends with "x" as total(value) by [region]', "same", "same"),
     ("sales then add [r] as rank([a] descending), [n] as row_number() by [g]", "same", "same"),
     ("sales then keep where not matching(regions, by [region] is [area], [x])", "same", "same"),
     ('sales then join products by [a, b], [c] is [d] unmatched "both"', "same", "same"),
     ("sales then add [x] as 1 - [a], [y] as 2 * [a]", "same", "same"),
     # The roads the printer documents as another plan with the same meaning.
-    ("sales then keep where not ([a] in {1})", "another", "another"),
+    ("sales then keep where not ([a] is in {1})", "another", "another"),
     ("sales then keep where not ([a] is missing)", "another", "another"),
     ("sales then add [x] as 2.0", "another", "same"),
     ("sales then keep where 5 < [a]", "same", "another"),

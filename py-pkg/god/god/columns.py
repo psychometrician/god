@@ -1352,12 +1352,12 @@ def _in_python_read(text: str):
         if word in (None, ")", ",", "}"):
             return left
         take()
-        if word in ("is", "not") and peek() in ("not", "in"):
+        while f"{word} {peek()}" in ("is not", "is in", "is not in", "starts with", "ends with"):
             word = f"{word} {take()}"
         if word in ("is", "is not") and peek() == "missing":
             take()
             return (f"is_missing({left[0]})", _WHOLE) if word == "is" else (f"~is_missing({left[0]})", _SIGN)
-        if word in ("in", "not in"):
+        if word in ("is in", "is not in"):
             take("{")
             values = [whole()[0]]
             while peek() == ",":
@@ -1365,9 +1365,9 @@ def _in_python_read(text: str):
                 values.append(whole()[0])
             take("}")
             asked = f"is_in({left[0]}, {', '.join(values)})"
-            return (asked, _WHOLE) if word == "in" else (f"~{asked}", _SIGN)
-        if word in ("starts", "ends", "contains"):
-            return f"{word}({left[0]}, {operand()[0]})", _WHOLE
+            return (asked, _WHOLE) if word == "is in" else (f"~{asked}", _SIGN)
+        if word in ("starts with", "ends with", "contains"):
+            return f"{word.replace(' ', '_')}({left[0]}, {operand()[0]})", _WHOLE
         if word not in _PYTHON_OPERATORS:
             raise ValueError(text)
         python, holds = _PYTHON_OPERATORS[word]
@@ -2258,17 +2258,17 @@ _OTHER_METHODS = {
     "upper": ("Python's", _told("upper", "upper({s})")),
     "lower": ("Python's", _told("lower", "lower({s})")),
     "strip": ("Python's", _told("trim", "trim({s})")),
-    "startswith": ("Python's", _told("starts", "starts({s}, {0})")),
-    "starts_with": ("polars'", _told("starts", "starts({s}, {0})")),
-    "endswith": ("Python's", _told("ends", "ends({s}, {0})")),
-    "ends_with": ("polars'", _told("ends", "ends({s}, {0})")),
+    "startswith": ("Python's", _told("starts_with", "starts_with({s}, {0})")),
+    "starts_with": ("polars'", _told("starts_with", "starts_with({s}, {0})")),
+    "endswith": ("Python's", _told("ends_with", "ends_with({s}, {0})")),
+    "ends_with": ("polars'", _told("ends_with", "ends_with({s}, {0})")),
 }
 
 # The questions the text form writes with a word between two things, or after
 # one: `[product] contains "dge"`, `[cost] is missing`.
 _QUESTIONS = {
-    "starts": _told("starts", "starts({s}, {0})"),
-    "ends": _told("ends", "ends({s}, {0})"),
+    "starts": _told("starts_with", "starts_with({s}, {0})"),
+    "ends": _told("ends_with", "ends_with({s}, {0})"),
     "contains": _told("contains", "contains({s}, {0})"),
     "is_in": _told_is_in,
     "is_missing": _told("is_missing", "is_missing({s})"),
@@ -2283,7 +2283,7 @@ _PANDAS_ACCESSORS = {
     "str": (
         "accessor for text",
         "`lower({s})`, `trim({s})`, `characters({s})` or `replace_text({s}, ...)`, "
-        'and its tests are `starts({s}, "...")`, `ends({s}, "...")` and `contains({s}, "...")`. '
+        'and its tests are `starts_with({s}, "...")`, `ends_with({s}, "...")` and `contains({s}, "...")`. '
         "A date in text is read by `to_date({s})`, and one with a time by `to_datetime({s})`",
     ),
     "dt": ("accessor for dates", "`year({s})`, `month({s})`, `day({s})`, `weekday({s})` or `hour({s})`"),

@@ -204,8 +204,10 @@ fn operator(text: &str, language: Language) -> Option<&'static str> {
         (_, "or") => "|",
         (Language::R, "not") => "!",
         (Language::Python, "not") => "~",
-        (_, "in") => "is_in",
-        (_, "in {...}") => "is_in(...)",
+        (_, "is in") => "is_in",
+        (_, "is in {...}") => "is_in(...)",
+        (_, "starts with") => "starts_with",
+        (_, "ends with") => "ends_with",
         (_, "is missing") => "is_missing",
         _ => return None,
     })
@@ -336,14 +338,14 @@ mod tests {
 
     #[test]
     fn an_operator_named_alone_is_named_as_the_reader_writes_it() {
-        let said = "join them with `or`, or turn it with `not`, or test it with `is`, `starts` or `in {...}`";
+        let said = "join them with `or`, or turn it with `not`, or test it with `is`, `starts with` or `is in {...}`";
         assert_eq!(
             message(said, Language::R),
-            "join them with `|`, or turn it with `!`, or test it with `==`, `starts` or `is_in(...)`"
+            "join them with `|`, or turn it with `!`, or test it with `==`, `starts_with` or `is_in(...)`"
         );
         assert_eq!(
             message(said, Language::Python),
-            "join them with `|`, or turn it with `~`, or test it with `==`, `starts` or `is_in(...)`"
+            "join them with `|`, or turn it with `~`, or test it with `==`, `starts_with` or `is_in(...)`"
         );
     }
 
@@ -379,10 +381,10 @@ mod tests {
 
     #[test]
     fn a_question_about_a_columns_name_is_respelled_as_rs_where_reads_it() {
-        let said = "no column's name matches `name starts \"q\" and not (kind is \"text\")`";
+        let said = "no column's name matches `name starts with \"q\" and not (kind is \"text\")`";
         assert_eq!(
             message(said, Language::R),
-            "no column's name matches `starts(name, \"q\") & !(kind == \"text\")`"
+            "no column's name matches `starts_with(name, \"q\") & !(kind == \"text\")`"
         );
     }
 

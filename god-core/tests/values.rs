@@ -889,7 +889,7 @@ fn standard_deviation_broadcasts_over_the_group_in_add() {
 }
 
 /// **The sign is the grammar's rather than the engine's**, which is the second
-/// time a function has needed that ruling: R, Python, pandas and polars all
+/// time a function has needed that rule: R, Python, pandas and polars all
 /// answer 1 for `-7 % 2`, and DuckDB and Spark both answer -1 with nothing
 /// raised. `weekday` was the first.
 #[test]

@@ -32,28 +32,28 @@ survey |> take(2)
 ```{r}
 run('
   survey
-    then pick where (name starts "q")
+    then pick where (name starts with "q")
 ')
 ```
 
 ### R
 
 ```{r}
-survey |> pick(where(starts(name, "q")))
+survey |> pick(where(starts_with(name, "q")))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where(starts(name, "q")))
+survey >> pick(where(starts_with(name, "q")))
 ```
 
 :::
 
-*`survey then pick where (name starts "q")`*
+*`survey then pick where (name starts with "q")`*
 
 `name` is the word for whichever column is being considered. There are three
-tests of its shape, `starts`, `ends` and `contains`, and they combine with
+tests of its shape, `starts with`, `ends with` and `contains`, and they combine with
 `and`, `or` and `not` like any other condition. In R and Python each is a
 function, with `name` first. `is` still means an exact match, so a
 column named in full can be part of the same question:
@@ -65,20 +65,20 @@ column named in full can be part of the same question:
 ```{r}
 run('
   survey
-    then pick where ((name ends "_score") or (name is "respondent"))
+    then pick where ((name ends with "_score") or (name is "respondent"))
 ')
 ```
 
 ### R
 
 ```{r}
-survey |> pick(where(ends(name, "_score") | name == "respondent"))
+survey |> pick(where(ends_with(name, "_score") | name == "respondent"))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where(ends(name, "_score") | (name == "respondent")))
+survey >> pick(where(ends_with(name, "_score") | (name == "respondent")))
 ```
 
 :::
@@ -112,7 +112,7 @@ survey >> pick(where(contains(name, "q")))
 
 :::
 
-When you know the names themselves, `in` asks whether the name is on a list.
+When you know the names themselves, `is in` asks whether the name is on a list.
 Names and a `where` can stand in one `pick`, so the column that says who each
 row is about can come first:
 
@@ -123,7 +123,7 @@ row is about can come first:
 ```{r}
 run('
   survey
-    then pick [name], where (name in {"q1_score", "q8_score"})
+    then pick [name], where (name is in {"q1_score", "q8_score"})
 ')
 ```
 
@@ -141,7 +141,7 @@ survey >> pick(col.name, where(is_in(name, "q1_score", "q8_score")))
 
 :::
 
-*`survey then pick [name], where (name in {"q1_score", "q8_score"})`*
+*`survey then pick [name], where (name is in {"q1_score", "q8_score"})`*
 
 The list can also be a value from your own session. When `wanted` holds the two
 names, `where(is_in(name, wanted))` chooses the same columns in both languages. A name on the
@@ -155,7 +155,7 @@ If no column's name matches, the `pick` is refused before anything runs:
 
 ```{r}
 #| error: true
-collect(survey |> pick(where(starts(name, "zzz"))))
+collect(survey |> pick(where(starts_with(name, "zzz"))))
 ```
 
 ### Python
@@ -163,7 +163,7 @@ collect(survey |> pick(where(starts(name, "zzz"))))
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> pick(where(starts(name, "zzz"))))
+    collect(survey >> pick(where(starts_with(name, "zzz"))))
 except GodError as refusal:
     print(refusal)
 ```
@@ -186,8 +186,8 @@ columns into rows, and names only the column that says who each row is about:
 ```{r}
 run('
   survey
-    then pick [name], where (name ends "_score")
-    then lengthen where (name ends "_score") as name [question], value [score]
+    then pick [name], where (name ends with "_score")
+    then lengthen where (name ends with "_score") as name [question], value [score]
     then take 3
 ')
 ```
@@ -196,8 +196,8 @@ run('
 
 ```{r}
 survey |>
-  pick(name, where(ends(name, "_score"))) |>
-  lengthen(where(ends(name, "_score")), name = question, value = score) |>
+  pick(name, where(ends_with(name, "_score"))) |>
+  lengthen(where(ends_with(name, "_score")), name = question, value = score) |>
   take(3)
 ```
 
@@ -205,15 +205,15 @@ survey |>
 
 ```{python}
 (survey
-  >> pick(col.name, where(ends(name, "_score")))
-  >> lengthen(where(ends(name, "_score")),
+  >> pick(col.name, where(ends_with(name, "_score")))
+  >> lengthen(where(ends_with(name, "_score")),
               name = col.question, value = col.score)
   >> take(3))
 ```
 
 :::
 
-*`survey then pick [name], where (name ends "_score") then lengthen where (name ends "_score") as name [question], value [score] then take 3`*
+*`survey then pick [name], where (name ends with "_score") then lengthen where (name ends with "_score") as name [question], value [score] then take 3`*
 
 ## Renaming by a rule
 
@@ -260,7 +260,7 @@ to the columns it chooses:
 ```{r}
 run('
   survey
-    then rename where (name ends "_score") as replace_text(name, "_score", "")
+    then rename where (name ends with "_score") as replace_text(name, "_score", "")
     then take 2
 ')
 ```
@@ -269,7 +269,7 @@ run('
 
 ```{r}
 survey |>
-  rename(where(ends(name, "_score"), replace_text(name, "_score", ""))) |>
+  rename(where(ends_with(name, "_score"), replace_text(name, "_score", ""))) |>
   take(2)
 ```
 
@@ -277,13 +277,13 @@ survey |>
 
 ```{python}
 (survey
-  >> rename(where(ends(name, "_score"), replace_text(name, "_score", "")))
+  >> rename(where(ends_with(name, "_score"), replace_text(name, "_score", "")))
   >> take(2))
 ```
 
 :::
 
-*`survey then rename where (name ends "_score") as replace_text(name, "_score", "") then take 2`*
+*`survey then rename where (name ends with "_score") as replace_text(name, "_score", "") then take 2`*
 
 A rule that would give two columns one name is refused, and the message says which
 name it is.

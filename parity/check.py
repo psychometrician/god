@@ -56,8 +56,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # simply disagreed — 57 of 75 in the run that found this, and 52 of 75 in the
 # one it was racing — which reads exactly like a regression and is not one.
 #
-# More than one agent works in this tree at a time, and the suites are the first
-# thing each of them runs, so this was a live way to lose an afternoon chasing a
+# Two runs at once are ordinary, in two terminals or from two suites, so this was
+# a live way to lose an afternoon chasing a
 # break that did not exist.
 #
 # It also cannot leave a stray behind in the repository, which is what the fixed
@@ -355,7 +355,7 @@ def witness(i: int, pipeline: str, native: str, native_py: str, holed: bool) -> 
         # **The whole refusal, word for word.** This compared the first sixty
         # characters, found anywhere in R's report, and so counted the `widen`
         # guard alike while R wrapped it in three of its driver's lines and
-        # Python in one. The test bed saw it on 2026-10-27; this could not.
+        # Python in one. The installed packages showed it on 2026-10-27; this could not.
         if holed and all(said) and said[0] == said[1]:
             print(f"  refused alike {i:2}. {label}")
             return 0, 0, 1

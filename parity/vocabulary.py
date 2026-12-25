@@ -66,8 +66,8 @@ PYTHON_ONLY = {
 # `take_last` and `first_present` are already compounded.
 #
 # **`is_in` and `is_missing` are the same case** (2026-12-22): `in` is a keyword
-# of both languages, and `is missing` is two words. `starts`, `ends` and
-# `contains` need no line here, being the same word in all three.
+# of both languages, and `is missing` is two words. So are `starts with` and
+# `ends with`. `contains` needs no line here, being the same word in all three.
 #
 # Each entry maps the binding's spelling to the grammar word it carries, so this
 # file cannot drift into a place to hide a name nobody checked.
@@ -75,12 +75,14 @@ BINDING_SPELLING = {
     "where_any": "any",
     "where_every": "every",
     "is_in": "in",
+    "starts_with": "starts",
+    "ends_with": "ends",
     "is_missing": "missing",
 }
 
 # The five questions, which are words between two values in the text form and
 # functions with the column first in both bindings.
-QUESTIONS = {"starts", "ends", "contains", "is_in", "is_missing"}
+QUESTIONS = {"starts_with", "ends_with", "contains", "is_in", "is_missing"}
 
 
 # The launcher names R exports beside its verbs, for the same reason.

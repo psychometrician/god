@@ -1102,7 +1102,7 @@ fn one_value(e: &Expr) -> bool {
 }
 fn call(fname: &str, args: &[Expr]) -> String {
     // **An aggregate of a value that reads no row is worked out over the
-    // rows** (ruled by the author 2026-11-13, round 16). The query's `sum(2)`
+    // rows** (2026-11-13). The query's `sum(2)`
     // adds 2 for every row of the group, and R's `sum(2)` is 2, so `total(2)`
     // was 2 a group where god answered 6 and 8, and `standard_deviation(2)`
     // missing where it answered 0, without a word. The value is made one per
@@ -1146,7 +1146,7 @@ fn call(fname: &str, args: &[Expr]) -> String {
             args.iter().map(expr).collect::<Vec<_>>().join(", ")
         ),
         // **`str_c` rather than `paste0`, and the difference is the whole
-        // ruling.** `paste0("a", NA)` is the four characters `aNA`, because
+        // rule.** `paste0("a", NA)` is the four characters `aNA`, because
         // base R stringifies the missing value; `str_c` returns NA. The grammar
         // says missing anywhere makes the answer missing, so the spelling that
         // says so is the one printed.

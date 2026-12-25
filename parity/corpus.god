@@ -18,7 +18,7 @@ sales then summarize [biggest] as largest([revenue]), [smallest] as smallest([co
 ---
 sales then keep where [revenue] > 150 and [cost] < 100
 ---
-sales then keep where [region] in {"West", "East"} then summarize [n] as row_count() by [region]
+sales then keep where [region] is in {"West", "East"} then summarize [n] as row_count() by [region]
 ---
 sales then keep where not ([region] is "West") then take 1
 ---
@@ -58,17 +58,17 @@ sales then add [best] as first_present([cost], [revenue]) then pick [product, be
 ---
 sales then fill_missing [cost] as 0 then add [either] as first_present([cost], [revenue]) then summarize [t] as total([either]) by [region]
 ---
-sales then pick where name starts "re" then take 2
+sales then pick where name starts with "re" then take 2
 ---
-sales then keep where [region] starts "W" then summarize [n] as row_count() by [product]
+sales then keep where [region] starts with "W" then summarize [n] as row_count() by [product]
 ---
-sales then keep where [product] contains "adge" or [region] ends "st" then take 3
+sales then keep where [product] contains "adge" or [region] ends with "st" then take 3
 ---
 sales then pick where name is "product" or name contains "ven" then take 2
 ---
 sales then add where name is "revenue" or name is "cost" as value * 2 then take 2
 ---
-sales then summarize where name ends "ost" as average(value) by [region]
+sales then summarize where name ends with "ost" as average(value) by [region]
 ---
 sales then summarize where name is "revenue" as total(value)
 ---
@@ -78,7 +78,7 @@ sales then summarize where kind is "number" as average(value) by [region]
 ---
 sales then pick where kind is not "number" then take 2
 ---
-sales then pick where lower(name) starts "re" then take 2
+sales then pick where lower(name) starts with "re" then take 2
 ---
 sales then keep where lower([region]) is "west" then take 2
 ---
@@ -90,7 +90,7 @@ sales then lengthen [revenue, cost] as name [measure], value [amount] then sort 
 ---
 sales then lengthen all_but [region, product, ordered_on] as name [measure], value [amount] then keep where [measure] is "cost"
 ---
-sales then lengthen where name starts "c" as name [measure], value [amount] then sort [ordered_on] then take 3
+sales then lengthen where name starts with "c" as name [measure], value [amount] then sort [ordered_on] then take 3
 ---
 sales then summarize [revenue] as total([revenue]) by [region, product] then widen name [product], value [revenue] by [region] giving [Widget, Gadget, Gizmo]
 ---
@@ -191,7 +191,7 @@ sales then keep where [revenue] * 0.000000000001 > 0.0000000001234 then pick [pr
 # **The sentences for the fixture with holes**, added 2026-10-01 with
 # `parity/holes/`. Each is a place a printing backend, or Spark, answered
 # differently from the query; on the plain fixture they still have to agree.
-sales then keep where [product] not in {"Widget"} then pick [product, revenue]
+sales then keep where [product] is not in {"Widget"} then pick [product, revenue]
 ---
 sales then keep where not ([revenue] > 100 and [cost] > 50) then pick [product, revenue, cost]
 ---
@@ -265,7 +265,7 @@ sales then summarize [big] as total([revenue]) > 300, [n] as row_count() by [reg
 ---
 sales then add [big] as [revenue] > 250 then add [said] as to_text([big]), [counted] as to_number([big]) then pick [revenue, big, said, counted]
 ---
-sales then add [d] as to_date([ordered_on]) then summarize [hit] as round_below(average([revenue])) in {150, 383}, [first_day] as smallest([d]) in {to_date("2026-01-02")} by [region]
+sales then add [d] as to_date([ordered_on]) then summarize [hit] as round_below(average([revenue])) is in {150, 383}, [first_day] as smallest([d]) is in {to_date("2026-01-02")} by [region]
 ---
 sales then add [d] as to_date([ordered_on]) then add [e] as to_date([d]), [t] as to_date("2026-01-06 10:30:00") then keep where between([ordered_on], "2026-01-03", "2026-01-06") then sort [ordered_on] then pick [ordered_on, e, t]
 ---
@@ -295,7 +295,7 @@ sales then add [d] as to_date(missing) then pick [region, d] then take 2
 ---
 sales then add [r] as replace_text([product], "-", to_text(missing)) then pick [product, r]
 ---
-sales then add [s] as [product] starts [region] then pick [region, product, s]
+sales then add [s] as [product] starts with [region] then pick [region, product, s]
 ---
 sales then add [s] as [product] contains to_text(missing) then pick [product, s]
 ---
@@ -305,11 +305,11 @@ sales then keep where when([revenue] > 200, [cost], otherwise 0) > 50 then pick 
 ---
 sales then add [j] as join_text(to_text(missing), "-") then pick [region, j] then take 2
 ---
-sales then add [p] as replace_text([product], "get", "") then add [s] as [product] starts [p] then pick [product, p, s]
+sales then add [p] as replace_text([product], "get", "") then add [s] as [product] starts with [p] then pick [product, p, s]
 ---
-sales then add [m] as replace_text([product], "W", "_") then add [c] as [product] contains [m], [e] as [product] ends [m] then pick [product, m, c, e]
+sales then add [m] as replace_text([product], "W", "_") then add [c] as [product] contains [m], [e] as [product] ends with [m] then pick [product, m, c, e]
 ---
-sales then summarize [s] as largest([region]) starts smallest([region]) by [product]
+sales then summarize [s] as largest([region]) starts with smallest([region]) by [product]
 ---
 sales then add [b] as [revenue] > 150 then keep where not [b] then pick [region, revenue, b]
 ---
@@ -317,7 +317,7 @@ sales then summarize [t] as total(2), [s] as standard_deviation(2), [n] as row_c
 ---
 sales then add [n] as round_below([cost] / 50) then add [s] as split_text("West-Widget-Gizmo", "-", [n]) then pick [cost, n, s]
 ---
-sales then keep where [revenue] in {to_number("100"), 500} then pick [region, revenue]
+sales then keep where [revenue] is in {to_number("100"), 500} then pick [region, revenue]
 ---
 sales then drop_missing [product] then widen name [product], value total(2) by [region] giving [Widget, Gadget, Gizmo]
 ---
@@ -393,9 +393,9 @@ sales then add [paid] as when([region] is "West", 0, otherwise [cost]) then summ
 ---
 sales then summarize where kind is "number" as total(when(value is missing, 1, otherwise 0)) by [region]
 ---
-sales then keep where [revenue] >= 150 and [region] in {"West", "North"}
+sales then keep where [revenue] >= 150 and [region] is in {"West", "North"}
 ---
-sales then pick [ordered_on], all_but [ordered_on, cost], where name starts "c"
+sales then pick [ordered_on], all_but [ordered_on, cost], where name starts with "c"
 ---
 sales then summarize where kind is "number" as average(value) name "{name}_average", where kind is "number" as largest(value) name "{name}_largest", [rows] as row_count() by [region]
 ---
@@ -403,11 +403,11 @@ sales then summarize where kind is "text" as unique_count(value) by [region]
 ---
 sales then rename where kind is "number" as join_text("old_", name) then rename as upper(name)
 ---
-sales then add [both] as total(where kind is "number"), [middle] as average(where name in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
+sales then add [both] as total(where kind is "number"), [middle] as average(where name is in {"revenue", "cost"}), [top] as largest(where kind is "number" as value / 2), [low] as smallest(where kind is "number")
 ---
 sales then summarize [typical] as average(total(where kind is "number")) by [region]
 ---
-sales then add where kind is "number" as value / total(where kind is "number") name "{name}_share" then pick where name not in {"revenue", "cost"}
+sales then add where kind is "number" as value / total(where kind is "number") name "{name}_share" then pick where name is not in {"revenue", "cost"}
 ---
 sales then keep where total(where kind is "number" as when(value is missing, 1, otherwise 0)) is 0
 ---
@@ -452,4 +452,4 @@ sales then summarize [t] as total([revenue]) by [region, product] then pick [pro
 sales then sort [region] descending then summarize [t] as total([revenue]) by [region] then add [r] as rank([t])
 ---
 # The five questions, which R's half writes with R's own words, still read.
-sales then keep where ((([region] in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts "W") or ([product] ends "o")) or ([product] contains "adge"))) then pick [region, product, cost]
+sales then keep where ((([region] is in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts with "W") or ([product] ends with "o")) or ([product] contains "adge"))) then pick [region, product, cost]

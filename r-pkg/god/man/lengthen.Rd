@@ -10,7 +10,7 @@ lengthen(.data, ..., name, value)
 \item{.data}{A table, or a pipeline.}
 
 \item{...}{The columns that become rows. `all_but(id)` names the ones to
-leave where they are, and `where(starts(name, "q"))` chooses them by
+leave where they are, and `where(starts_with(name, "q"))` chooses them by
 the shape of their name — the same three ways `pick` chooses columns.}
 
 \item{name}{What the new column of names is called. A bare name, or the shape

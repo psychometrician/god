@@ -129,7 +129,7 @@ god_register_with_knitr <- function(...) {
   # always done this way. knitr was asked for with `requireNamespace` until
   # 2026-10-28, on the reasoning that a document printing a pipeline has loaded
   # it already, and that cost every session with knitr installed 55 of the 58
-  # ms `library(god)` took, measured by the test bed. A document loads knitr
+  # ms `library(god)` took. A document loads knitr
   # before it runs a chunk, so the hook is always in time.
   god_register_with_knitr()
   setHook(packageEvent("knitr", "onLoad"), god_register_with_knitr)

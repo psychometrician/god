@@ -917,7 +917,7 @@ fn expr(e: &Expr) -> String {
             let written_date = |v: &Expr| written_as(v, "to_date") || written_as(v, "to_datetime");
             // **The set is a Series of the left side's own kind** (round 13):
             // `is_in` refused Float64 values in a list of whole numbers, which
-            // is what `average(...) in {100, 500}` asks, and a list of written
+            // is what `average(...) is in {100, 500}` asks, and a list of written
             // dates was a list of expressions, "nested object types".
             // Held as one list literal, so a group's answer asked of it is one
             // truth rather than a list of them.
@@ -1082,7 +1082,7 @@ fn expr(e: &Expr) -> String {
 /// reason this reads as a chain throughout.
 fn call(fname: &str, args: &[Expr]) -> String {
     // **An aggregate of a value that reads no row is worked out over the
-    // rows** (ruled by the author 2026-11-13, round 16): `pl.lit(2).sum()` is
+    // rows** (2026-11-13): `pl.lit(2).sum()` is
     // 2, where the query adds 2 for every row of the group, and its `std()`
     // of one value is missing where the query's is 0. `pl.repeat` makes the
     // value one per row of the frame or the group, in every seat.

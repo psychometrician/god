@@ -122,8 +122,8 @@ read before addition. The question becomes *every order from the West, and the
 East's orders above 150*, and small orders from the West come back too. R,
 Python and SQL all read it that way.
 
-This condition asks about one column twice, so `in` is the shorter way to write
-it: `[region] in {"West", "East"} and [revenue] > 150`.
+This condition asks about one column twice, so `is in` is the shorter way to write
+it: `[region] is in {"West", "East"} and [revenue] > 150`.
 
 ## The rows you do not want
 
@@ -155,7 +155,7 @@ sales >> keep(col.product != "Widget")
 
 *`sales then keep where [product] is not "Widget"`*
 
-To leave out several values, write `not in`. The text form writes the word `not`,
+To leave out several values, write `is not in`. The text form writes the word `not`,
 R writes `!`, and Python writes `~`. These are the orders from outside the West and
 the East:
 
@@ -164,7 +164,7 @@ the East:
 ### run
 
 ```{r}
-run('sales then keep where [region] not in {"West", "East"}')
+run('sales then keep where [region] is not in {"West", "East"}')
 ```
 
 ### R
@@ -181,7 +181,7 @@ sales >> keep(~is_in(col.region, "West", "East"))
 
 :::
 
-*`sales then keep where [region] not in {"West", "East"}`*
+*`sales then keep where [region] is not in {"West", "East"}`*
 
 For any other condition, put `not` in front of the whole question. These are the
 orders that brought in less than 100 or more than 150:
@@ -308,16 +308,16 @@ asked <- data.frame(
             "Text ends", "Text contains", "Both", "At least one",
             "The opposite"),
   text = c("[region] is \"West\"", "[region] is not \"West\"", "[revenue] > 150",
-           "between([revenue], 100, 150)", "[region] in {\"West\", \"East\"}",
-           "[region] not in {\"West\", \"East\"}", "[cost] is missing", "[cost] is not missing",
-           "[product] starts \"S\"", "[product] ends \"et\"", "[product] contains \"dge\"",
+           "between([revenue], 100, 150)", "[region] is in {\"West\", \"East\"}",
+           "[region] is not in {\"West\", \"East\"}", "[cost] is missing", "[cost] is not missing",
+           "[product] starts with \"S\"", "[product] ends with \"et\"", "[product] contains \"dge\"",
            "[revenue] > 150 and [cost] < 100", "[revenue] > 150 or [cost] < 100",
            "not between([revenue], 100, 150)"),
   r = c("region == \"West\"", "region != \"West\"", "revenue > 150",
         "between(revenue, 100, 150)", "is_in(region, \"West\", \"East\")",
         "!is_in(region, \"West\", \"East\")",
         "is_missing(cost)", "!is_missing(cost)",
-        "starts(product, \"S\")", "ends(product, \"et\")",
+        "starts_with(product, \"S\")", "ends_with(product, \"et\")",
         "contains(product, \"dge\")",
         "revenue > 150 & cost < 100", "revenue > 150 | cost < 100",
         "!between(revenue, 100, 150)"),
@@ -325,7 +325,7 @@ asked <- data.frame(
              "between(col.revenue, 100, 150)", "is_in(col.region, \"West\", \"East\")",
              "~is_in(col.region, \"West\", \"East\")",
              "is_missing(col.cost)", "~is_missing(col.cost)",
-             "starts(col.product, \"S\")", "ends(col.product, \"et\")",
+             "starts_with(col.product, \"S\")", "ends_with(col.product, \"et\")",
              "contains(col.product, \"dge\")",
              "(col.revenue > 150) & (col.cost < 100)",
              "(col.revenue > 150) | (col.cost < 100)",

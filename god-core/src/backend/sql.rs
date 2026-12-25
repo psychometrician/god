@@ -177,7 +177,7 @@ pub struct Dialect {
     /// same way as the first: by running the corpus and reading the rows.
     /// DuckDB reads `'a\\b'` as three characters. Spark reads it as `a` and a
     /// backspace, and reads `'\\'` as an unterminated string, which is what
-    /// `starts` emits for its `ESCAPE` clause. So a backslash is doubled going
+    /// `starts with` emits for its `ESCAPE` clause. So a backslash is doubled going
     /// in, or the same sentence means two things on two engines.
     escapes_backslash: bool,
     /// How this engine is asked which day of the week a date is, **numbered so
@@ -854,7 +854,7 @@ impl Dialect {
 
                     // Every column, in the order the table holds them: the ones
                     // the grid knows come from the grid, and the rest are
-                    // missing, which is the ruling this verb was built on.
+                    // missing, which is the rule this verb was built on.
                     let listed: Vec<String> = entering[i]
                         .columns
                         .iter()
@@ -1892,7 +1892,7 @@ impl Dialect {
                     // checker takes text of any kind after the word, so a
                     // column, a function and a hole with its kind all arrive.
                     // This arm said "not reachable" and wrote the value as
-                    // the pattern itself, with no `%`: `[a] starts [b]` asked
+                    // the pattern itself, with no `%`: `[a] starts with [b]` asked
                     // whether `a` matched `b` as a pattern, the same for all
                     // three words, so `Widget` did not start `Wid` and
                     // `W_dget` matched it. Every printer asked the test

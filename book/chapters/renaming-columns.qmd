@@ -121,3 +121,31 @@ except GodError as refusal:
 The message shows the call with `new` in the place of the new name. Put a name there
 that no column has. It also says that the new name goes first, because it is easy to
 write the two names the other way around.
+
+English puts the old name first: "rename revenue as earned". god puts the new name first in
+every verb. So a `rename` in the English order asks god for a column called `earned`, and the
+table does not have one yet:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(sales |> rename(revenue = earned))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(sales >> rename(revenue = col.earned))
+except GodError as refusal:
+    print(refusal)
+```
+
+:::
+
+The message has the two names in the right order, so you can copy that part into your
+sentence.

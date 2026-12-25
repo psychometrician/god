@@ -204,7 +204,7 @@ const fn rail_x() -> u32 {
 /// A step's words, broken into lines no wider than the label column.
 ///
 /// **The width driver turned out to be the words, not the columns.** `add where
-/// name starts "q"` is written back out as one assignment per matching column,
+/// name starts with "q"` is written back out as one assignment per matching column,
 /// so on a twelve-column table it is 262 characters and a picture 2,358 pixels
 /// wide. Breaking it is the same answer wrapping gave the chips: show all of it,
 /// and stop the page growing.

@@ -15,9 +15,9 @@ to a word plus a place to put it rather than to a verb alone.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `%in%` | `in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `%in%` | `is in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `is.na()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
-| `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -39,7 +39,7 @@ to a word plus a place to put it rather than to a verb alone.
 | `case_when()`, `if_else()`, `ifelse()` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `replace_values()`, `recode_values()` | `look_up`, ending with `otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `coalesce()` | `first_present` | [Missing values](../chapters/missing-values.qmd) |
-| `select(starts_with())`, `select(ends_with())` | `pick where`, `name`, `starts`, `ends` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `select(starts_with())`, `select(ends_with())` | `pick where`, `name`, `starts with`, `ends with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
 | `select(all_of(vars))` | `pick where`, `name in` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
 | `select(where(is.numeric))` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `across(starts_with())` | `where`, `name`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
@@ -83,9 +83,9 @@ of it.
 | you know | god says | the chapter |
 |---|---|---|
 | `query()`, boolean mask | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `isin([...])` of values | `in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `isin([...])` of values | `is in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `isna()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
-| `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `insert()`, `df[["x"] + rest]` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
@@ -142,12 +142,12 @@ so there is nothing for the method to read.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is_in([...])` of values | `in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is_in([...])` of values | `is in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `is_null()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
-| `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `drop()` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `select("x", pl.exclude("x"))` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `cs.starts_with()`, `cs.ends_with()` | `pick where`, `name`, `starts`, `ends` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `cs.starts_with()`, `cs.ends_with()` | `pick where`, `name`, `starts with`, `ends with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
 | `cs.numeric()`, `cs.string()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `with_columns()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `.alias("x")` | the name in front of the value, as in every `add` and `summarize` | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -203,10 +203,10 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 | you know | god says | the chapter |
 |---|---|---|
 | `WHERE` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `IN (1, 2)` | `in` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `IN (1, 2)` | `is in` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `AND`, `OR`, `NOT` | `and`, `or`, `not` | [Combining conditions](../chapters/combining-conditions.qmd) |
 | `IS NULL` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
-| `LIKE 'W%'` | `starts`, `ends`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `LIKE 'W%'` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `SELECT a, b` | `pick` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | computed column in `SELECT` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `ORDER BY ... DESC`, `LIMIT` | `sort ... descending`, `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |

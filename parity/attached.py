@@ -137,7 +137,7 @@ INSERT INTO own VALUES
 ABOUT_TEXT = [
     'own then keep where [word] is "west"',
     'own then keep where [word] is not "west"',
-    'own then keep where [word] in {"WEST", "eclair"}',
+    'own then keep where [word] is in {"WEST", "eclair"}',
     'own then keep where [word] < "a"',
     'own then keep where [word] >= "a"',
     'own then add [word] as when([id] > 3, "West", otherwise "west") then keep where [word] is "west"',
@@ -147,7 +147,7 @@ ABOUT_TEXT = [
     'own then keep where [word] is "west" or [id] > 6',
     'own then sort [id] then keep where [word] is "west" then pick [id, word] then join own by [id], [word]',
     'own then keep where [fixed] is "ab" or [short] is "x"',
-    *(f'own then keep where [word] {op} "{word}"' for op in ("starts", "ends", "contains") for word in ("W", "ES", "t")),
+    *(f'own then keep where [word] {op} "{word}"' for op in ("starts with", "ends with", "contains") for word in ("W", "ES", "t")),
     "own then keep where matching(own, by [word] is [short])",
     "own then pick [word] then join own by [word]",
     "own then drop_missing [word]",

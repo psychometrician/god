@@ -1746,13 +1746,13 @@ impl<'a> Parser<'a> {
                 // The same `[name] as <value>` shape `add` uses, which is the
                 // whole reason these two verbs need no syntax of their own.
                 //
-                // **`rename where name starts "q" as ...` is one rule for many
+                // **`rename where name starts with "q" as ...` is one rule for many
                 // columns** (2026-12-22), and `rename as ...` is one for all.
                 if word == "rename" && (self.at_word("where") || self.at_word("as")) {
                     let selector = if self.eat_word("where") { Some(self.expression()?) } else { None };
                     self.expect_word(
                         "as",
-                        "`rename where ...` has to say what each column is called now: write `as` and then the new name, with `name` standing for the old one, as in `rename where name starts \"q\" as join_text(\"old_\", name)`",
+                        "`rename where ...` has to say what each column is called now: write `as` and then the new name, with `name` standing for the old one, as in `rename where name starts with \"q\" as join_text(\"old_\", name)`",
                     )?;
                     let value = self.expression()?;
                     let span = start.to(value.span());
@@ -1922,7 +1922,7 @@ impl<'a> Parser<'a> {
             }
 
             "add" | "summarize" => {
-                // `add where name starts "q" as value * 2`: one value for every
+                // `add where name starts with "q" as value * 2`: one value for every
                 // column whose name matches, instead of a list written out. A
                 // step may hold several, beside the values it names.
                 let mut across: Vec<Across> = Vec::new();
@@ -2703,10 +2703,16 @@ impl<'a> Parser<'a> {
         let first = self.peek_span();
         let left = self.additive()?;
 
-        // `is`, and everything that can follow it: a value, `not`, or `missing`.
+        // `is`, and everything that can follow it: a value, `not`, `missing`, or
+        // `in` and a set.
         if self.at_word("is") {
+            let is = self.peek_span();
             self.at += 1;
             let negated = self.eat_word("not");
+            if self.eat_word("in") {
+                let (set, end) = self.value_set(is, negated)?;
+                return Ok(Expr::In { left: Box::new(left), set, negated, span: first.to(end) });
+            }
             if self.at_word("missing") {
                 let end = self.peek_span();
                 self.at += 1;
@@ -2719,30 +2725,45 @@ impl<'a> Parser<'a> {
             return Ok(Expr::Compare { op, left: Box::new(left), right: Box::new(right), span });
         }
 
-        // `in { … }`, and `not in { … }`.
-        let negated_in = if self.at_word("not") && self.tokens.get(self.at + 1).map(|t| &t.tok)
-            == Some(&Tok::Word("in".into()))
-        {
+        // **`in { … }` and `not in { … }` need their `is`**, as `is missing` has
+        // it: `[region] is in {"West"}` reads aloud as English, and the two
+        // questions are asked the same way. The refusal holds the set as it was
+        // written, so the example goes where the carets are.
+        let bare = self.peek_span();
+        let negated = self.at_word("not")
+            && self.tokens.get(self.at + 1).map(|t| &t.tok) == Some(&Tok::Word("in".into()));
+        if negated {
             self.at += 1;
-            true
-        } else {
-            false
-        };
-        if self.at_word("in") {
-            self.at += 1;
-            let (set, end) = self.value_set()?;
-            let span = first.to(end);
-            return Ok(Expr::In { left: Box::new(left), set, negated: negated_in, span });
+        }
+        if self.eat_word("in") {
+            let open = self.peek_span();
+            let (_, end) = self.value_set(bare, negated)?;
+            let asked = if negated { "is not in" } else { "is in" };
+            return Err(Diagnostic::illegal(
+                format!("a set of values is asked about with `is`: `{asked} {}`", &self.source[open.start..end.start + end.len]),
+                bare.to(end),
+            ));
         }
 
-        // `starts`, `ends` and `contains`, which sit between their operands the
-        // way `is` and `in` do.
+        // `starts with`, `ends with` and `contains`, which sit between their
+        // operands the way `is` does.
         for (word, op) in
             [("starts", TextOp::Starts), ("ends", TextOp::Ends), ("contains", TextOp::Contains)]
         {
             if self.at_word(word) {
+                let asked = self.peek_span();
                 self.at += 1;
+                let whole = op == TextOp::Contains || self.eat_word("with");
+                let from = self.at;
                 let value = self.additive()?;
+                if !whole {
+                    let start = self.tokens[from].span.start;
+                    let end = self.tokens[self.at - 1].span;
+                    return Err(Diagnostic::illegal(
+                        format!("`{word}` is followed by `with`: `{word} with {}`", &self.source[start..end.start + end.len]),
+                        asked.to(end),
+                    ));
+                }
                 let span = first.to(self.tokens[self.at - 1].span);
                 return Ok(Expr::TextTest {
                     op,
@@ -2766,19 +2787,21 @@ impl<'a> Parser<'a> {
         Ok(Expr::Compare { op, left: Box::new(left), right: Box::new(right), span })
     }
 
-    fn value_set(&mut self) -> Result<(Vec<Expr>, Span), Diagnostic> {
+    /// The values in braces after `is in`. `marker` is where that began.
+    fn value_set(&mut self, marker: Span, negated: bool) -> Result<(Vec<Expr>, Span), Diagnostic> {
         let open = self.peek_span();
-        // **The examples are the whole `in` clause, so the carets start at
-        // `in`**: under the token after it, one put where it pointed read `in
-        // in {...}`. Values the reader put in parentheses are theirs, in braces.
-        let marker = self.tokens[self.at - 1].span;
+        // **The examples are the whole `is in` clause, so the carets start at
+        // its first word**: under the token after it, one put where it pointed
+        // read `is in is in {...}`. Values the reader put in parentheses are
+        // theirs, in braces.
+        let asked = if negated { "is not in" } else { "is in" };
         if !matches!(self.peek(), Some(Tok::OpenBrace)) {
             if matches!(self.peek(), Some(Tok::OpenParen)) && self.closes_later(self.at) {
                 let open_at = self.at;
                 let whole = self.call_through(marker, open_at);
                 let inside = &self.source[open.start + open.len..whole.start + whole.len - 1];
                 return Err(Diagnostic::illegal(
-                    format!("`in` needs a set of values in braces, and parentheses group the parts of a value: `in {{{}}}`", inside.trim()),
+                    format!("`{asked}` needs a set of values in braces, and parentheses group the parts of a value: `{asked} {{{}}}`", inside.trim()),
                     whole,
                 ));
             }
@@ -2801,7 +2824,7 @@ impl<'a> Parser<'a> {
                 }
             };
             let mut values = Vec::new();
-            let mut last = marker;
+            let mut last = self.tokens[self.at - 1].span;
             let mut i = self.at;
             while let Some(v) = value_of(self.tokens.get(i)) {
                 if matches!(self.tokens.get(i + 1).map(|t| &t.tok), Some(Tok::OpenParen)) {
@@ -2818,17 +2841,17 @@ impl<'a> Parser<'a> {
             }
             if !values.is_empty() {
                 return Err(Diagnostic::illegal(
-                    format!("`in` needs a set of values in braces: `in {{{}}}`", values.join(", ")),
+                    format!("`{asked}` needs a set of values in braces: `{asked} {{{}}}`", values.join(", ")),
                     marker.to(last),
                 ));
             }
             let reach = match self.peek() {
-                Some(Tok::Word(w)) if w == FLOW_WORD => marker,
+                Some(Tok::Word(w)) if w == FLOW_WORD => marker.to(last),
                 Some(_) => marker.to(open),
-                None => marker,
+                None => marker.to(last),
             };
             return Err(Diagnostic::illegal(
-                "`in` needs a set of values in braces: `in {\"West\", \"East\"}`",
+                format!("`{asked}` needs a set of values in braces: `{asked} {{\"West\", \"East\"}}`"),
                 reach,
             ));
         }
@@ -2855,7 +2878,7 @@ impl<'a> Parser<'a> {
         self.at += 1;
         if set.is_empty() {
             return Err(Diagnostic::illegal(
-                "this set has no values in it, so nothing could ever match it. Write the values between the braces: `in {\"West\", \"East\"}`",
+                format!("this set has no values in it, so nothing could ever match it. Write the values between the braces: `{asked} {{\"West\", \"East\"}}`"),
                 marker.to(close),
             ));
         }
@@ -2911,7 +2934,7 @@ impl<'a> Parser<'a> {
                 }
                 _ => self.step_mended("as value > 3"),
             }
-            .unwrap_or_else(|| "keep where any name starts \"q\" as value > 3".to_string());
+            .unwrap_or_else(|| "keep where any name starts with \"q\" as value > 3".to_string());
             return Err(Diagnostic::illegal(
                 format!("a question asked of many columns needs the question after `as`: `{example}`"),
                 self.peek_span(),
@@ -3130,7 +3153,7 @@ impl<'a> Parser<'a> {
         let open = self.at;
         self.at += 1;
 
-        // `total(where name starts "q")`: the columns are chosen by a question,
+        // `total(where name starts with "q")`: the columns are chosen by a question,
         // as `pick` chooses them, and are read across each row (2026-12-22).
         if self.at_word("where") {
             return self.across_row(word, span, open);
@@ -3174,7 +3197,7 @@ impl<'a> Parser<'a> {
         Ok(Expr::Call { name: word, args, span: span.to(close) })
     }
 
-    /// `where name starts "q"`, and `as value * 2` after it where there is one,
+    /// `where name starts with "q"`, and `as value * 2` after it where there is one,
     /// with `self.at` on the `where` inside a function's parentheses.
     fn across_row(&mut self, agg: String, span: Span, open: usize) -> Result<Expr, Diagnostic> {
         self.at += 1;
@@ -3559,7 +3582,7 @@ impl<'a> Parser<'a> {
                     7
                 };
                 let call = self.call_through(span, open);
-                // **A computed value is a column first**, the ruling the
+                // **A computed value is a column first**, the rule the
                 // checker holds `rolling` to: `rolling(average([cost] * 2), 3)`
                 // was shown here, and followed it was refused for that.
                 if !matches!(other, Expr::Column(_)) {

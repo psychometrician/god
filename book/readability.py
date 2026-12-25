@@ -68,8 +68,8 @@ def sentences(text):
 def chapters():
     for path in sorted(glob(os.path.join(BOOK, "**", "*.qmd"), recursive=True)):
         # One rule for every build directory rather than a list of them: `_book/`
-        # and `_freeze/` are output, and a `_`-prefixed file is one the author
-        # has deliberately withheld.
+        # and `_freeze/` are output, and a `_`-prefixed file is one
+        # deliberately withheld.
         if os.sep + "_" in path:
             continue
         yield path

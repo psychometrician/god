@@ -245,7 +245,7 @@ fn a_set_of_choices_matches_any_of_them() {
     let (_, rows) = run(
         &conn,
         r#"sales
-             then keep where [product] in {"Gadget"}
+             then keep where [product] is in {"Gadget"}
              then summarize [n] as row_count() by [region]"#,
     );
     assert_eq!(rows, vec![vec!["West".to_string(), "2".to_string()]]);
@@ -935,7 +935,7 @@ fn an_example_names_the_readers_own_columns() {
 /// dropped the reader's `otherwise` and other pairs, renamed their new
 /// column, put `...` where their step was known, and fixed patterns in the
 /// manual's columns that answered on its tables. Each case here is followed
-/// as the test bed follows it: a `then` example in place of the whole step
+/// as a reader would follow it: a `then` example in place of the whole step
 /// its caret is in, with `[when]` and `[g]` filled by a column, and it must
 /// answer; anything else must hold the reader's own text.
 #[test]
@@ -990,7 +990,7 @@ fn an_example_keeps_what_the_refusal_knew() {
         ("sales then lengthen [revenue, cost] as name [region], value [amount]", "`lengthen [revenue, cost] as name [question], value [amount]`"),
         (r#"sales then pick where value is "x""#, r#"`name is "x"`"#),
         ("sales then pick where 3", r#"`name is "3"`"#),
-        ("sales then pick where name starts 3", r#"`name starts "3"`"#),
+        ("sales then pick where name starts with 3", r#"`name starts with "3"`"#),
         ("sales then keep where rank([cost] descending) <= 2", "`then sort [cost] descending then take 2 by [g]`"),
         (r#"sales then add [x] as look_up([region], "West", [product], otherwise "o")"#, r#"`when([region] is "West", [product], otherwise "o")`"#),
         (r#"sales then add [x] as look_up([region], "W", "x", upper([product]), "y", otherwise [region])"#, r#"`when([region] is "W", "x", [region] is upper([product]), "y", otherwise [region])`"#),
@@ -1043,7 +1043,7 @@ fn an_example_led_by_a_verb_is_followed_as_a_step() {
         "sales then pick except [cost]",
         "sales then pick [region], [product]",
         "sales then pick",
-        r#"sales then keep where any name starts "rev" value > 1"#,
+        r#"sales then keep where any name starts with "rev" value > 1"#,
         "sales then drop_duplicates [region]",
         "sales then join [product]",
         "sales then lengthen [revenue, cost] as name [a], value 3",
@@ -1141,7 +1141,7 @@ fn a_selector_matching_nothing_is_refused_rather_than_answered() {
     for word in ["any", "every"] {
         let message = refusal(
             &conn,
-            &format!(r#"sales then keep where {word} name starts "zz" as value > 1"#),
+            &format!(r#"sales then keep where {word} name starts with "zz" as value > 1"#),
         );
         assert!(message.contains("nothing to ask"), "`{word}`: {message}");
     }
@@ -1235,7 +1235,7 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
         ("sales then keep where [region] or [cost] > 1", r#"Make it a question first: `[region] is "value"`"#),
         ("sales then keep where not [revenue]", "`not ([revenue] > 10)`"),
         ("sales then pick where [region]", r#"`name is "region"`"#),
-        ("sales then pick where name starts [region]", r#"`name starts "region"`"#),
+        ("sales then pick where name starts with [region]", r#"`name starts with "region"`"#),
         ("sales then sort [revenue] then add [x] as rolling(first([cost]), 1)", "the row's own: `[cost]`"),
     ] {
         let r = refused(sentence);
@@ -1270,7 +1270,7 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
     // told `name is "region"`, kept a stray `)` where its caret pointed.
     for sentence in [
         "sales then pick where name is ([region])",
-        "sales then pick where name starts ([region])",
+        "sales then pick where name starts with ([region])",
         "sales then keep where ([revenue]) and [cost] > 1",
         "sales then keep where (([revenue])) and [cost] > 1",
         "sales then keep where not ([revenue])",
@@ -1307,11 +1307,11 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
     // the second refusal of a chain of two, so it is the first.
     let r = refused("sales then pick where name is name");
     assert!(r.message.starts_with(r#"no column's name matches `name is "name"`"#), "{}", r.message);
-    let r = refused("sales then pick where name starts 3");
-    assert!(r.message.starts_with(r#"no column's name matches `name starts "3"`"#), "{}", r.message);
+    let r = refused("sales then pick where name starts with 3");
+    assert!(r.message.starts_with(r#"no column's name matches `name starts with "3"`"#), "{}", r.message);
     // Where the reading does pick a column, the example is shown as before.
-    let r = refused("sales then pick where name starts 3 or name is [region]");
-    assert!(r.message.contains(r#"written in double quotes: `name starts "3"`"#), "{}", r.message);
+    let r = refused("sales then pick where name starts with 3 or name is [region]");
+    assert!(r.message.contains(r#"written in double quotes: `name starts with "3"`"#), "{}", r.message);
 
     // A closed call that holds something it cannot read is never told it is
     // unclosed, whatever the function.
@@ -1358,7 +1358,7 @@ fn an_end_spaced_name_is_offered_the_column_it_differs_from_by_spaces() {
 /// `[revenue] > average([revenue])` followed it was refused for `[revenue]`.
 /// It made a column of the first aggregate alone, so a second was refused
 /// again, and `fill_missing` was told to work its value out with `summarize`.
-/// Each is followed as the test bed follows it, in place of the reader's step
+/// Each is followed as a reader would follow it, in place of the reader's step
 /// with `[g]` filled, and must answer with every column the table had.
 #[test]
 fn a_groups_answer_is_made_a_column_before_keep_or_fill_missing_reads_it() {
@@ -1584,7 +1584,7 @@ fn round_twelve_printers_write_every_seat_and_examples_use_the_readers_words() {
         ("sales then join products by [product] unmatched", r#"`unmatched "both"`"#),
         ("sales then keep where [region] is 'West'", r#"`"West"`"#),
         ("sales then lengthen [revenue, cost] as [a], [b], [c]", "`name [a], value [b]`"),
-        (r#"sales then keep where [region] in ("West", "East")"#, r#"`in {"West", "East"}`"#),
+        (r#"sales then keep where [region] in ("West", "East")"#, r#"`is in {"West", "East"}`"#),
         ("sales then keep where matching(not by [product])", "`not matching(products, by [product])`"),
         ("sales then keep where matching(by [product])", "`matching(products, by [product])`"),
         ("sales then keep where matching(where, by [product])", "`matching(products, by [product])`"),
@@ -1736,11 +1736,21 @@ fn round_thirteen_examples_hold_the_readers_words_and_the_query_one_answer() {
     assert_eq!(columns, ["region", "product", "x"]);
     assert_eq!(rows.len(), 3, "by region and product, not by product alone");
 
-    // `in` holds the reader's values; `matching`'s `by` example is its clause.
-    assert!(refused(r#"sales then keep where [region] in "Central""#).message.ends_with(r#"`in {"Central"}`"#));
-    assert!(refused("sales then keep where [region] in West, East").message.ends_with(r#"`in {"West", "East"}`"#));
+    // `is in` holds the reader's values; `matching`'s `by` example is its clause.
+    assert!(refused(r#"sales then keep where [region] in "Central""#).message.ends_with(r#"`is in {"Central"}`"#));
+    assert!(refused("sales then keep where [region] in West, East").message.ends_with(r#"`is in {"West", "East"}`"#));
     let (_, rows) = run(&conn, &followed("sales then keep where [region] in West, East"));
     assert_eq!(rows.len(), 5);
+    // The short forms, followed, are the same questions.
+    for (short, whole) in [
+        (r#"[region] in {"West", "East"} and [cost] > 1"#, r#"[region] is in {"West", "East"} and [cost] > 1"#),
+        (r#"[region] not in {"West"}"#, r#"[region] is not in {"West"}"#),
+        (r#"[product] starts "W" or [region] is "East""#, r#"[product] starts with "W" or [region] is "East""#),
+        (r#"not ([product] ends "t")"#, r#"not ([product] ends with "t")"#),
+    ] {
+        assert_eq!(followed(&format!("sales then keep where {short}")), format!("sales then keep where {whole}"));
+    }
+    assert_eq!(followed("sales then rename [revenue] as [earned] then take 2"), "sales then rename [earned] as [revenue] then take 2");
     let r = refused("sales then keep where matching(sales, by 3)");
     assert!(r.message.contains("in brackets: `by [id]`,"), "{}", r.message);
     let r = refused("sales then keep where matching(sales, by)");
@@ -1950,7 +1960,7 @@ fn round_fifteen_examples_keep_the_readers_words_and_the_printers_run_a_hole() {
     assert!(printed(r#"sales then add [j] as join_text([product], to_text(missing))"#, "sql").contains("CAST((\"product\" || CAST(NULL AS STRING)) AS STRING)"));
     assert!(printed("sales then add [e] as to_date(missing)", "polars").contains("pl.lit(None).cast(pl.Date)"));
     assert!(printed(r#"sales then add [r] as replace_text([product], "-", to_text(missing))"#, "dplyr").contains("if (is.na(as.character(NA))) NA_character_ else "));
-    assert!(printed("sales then add [s] as [product] starts [region]", "pandas").contains("apply(lambda t: t.x.startswith(t.p) if t.notna().all() else pd.NA, axis=1)"));
+    assert!(printed("sales then add [s] as [product] starts with [region]", "pandas").contains("apply(lambda t: t.x.startswith(t.p) if t.notna().all() else pd.NA, axis=1)"));
     assert!(printed("sales then fill_missing [cost] as when([revenue] > 200, 1, otherwise 0)", "pandas").contains("notna(), pd.Series(np.select("));
 }
 
@@ -2013,7 +2023,7 @@ fn an_operator_handed_missing_is_told_the_hole_with_its_kind() {
         ("sales then add [r] as [revenue] + missing", "[revenue] + missing", "[revenue] + to_number(missing)"),
         ("sales then add [r] as missing * [cost]", "missing * [cost]", "to_number(missing) * [cost]"),
         ("sales then add [r] as [revenue] > missing", "[revenue] > missing", "[revenue] > to_number(missing)"),
-        ("sales then add [r] as [product] starts missing", "[product] starts missing", "[product] starts to_text(missing)"),
+        ("sales then add [r] as [product] starts with missing", "[product] starts with missing", "[product] starts with to_text(missing)"),
         ("sales then add [r] as [product] contains missing", "[product] contains missing", "[product] contains to_text(missing)"),
     ] {
         let message = refused(sentence);
@@ -2041,22 +2051,22 @@ fn a_hole_in_a_set_is_told_to_ask_about_holes_apart() {
         Err(d) => d.message,
     };
     for (sentence, example) in [
-        ("sales then keep where [revenue] in {100, missing}", "([revenue] in {100} or [revenue] is missing)"),
-        ("sales then keep where [revenue] in {to_number(missing)}", "[revenue] is missing"),
-        ("sales then keep where [revenue] not in {missing}", "[revenue] is not missing"),
-        ("sales then keep where [revenue] not in {100, missing}", "not ([revenue] in {100} or [revenue] is missing)"),
+        ("sales then keep where [revenue] is in {100, missing}", "([revenue] is in {100} or [revenue] is missing)"),
+        ("sales then keep where [revenue] is in {to_number(missing)}", "[revenue] is missing"),
+        ("sales then keep where [revenue] is not in {missing}", "[revenue] is not missing"),
+        ("sales then keep where [revenue] is not in {100, missing}", "not ([revenue] is in {100} or [revenue] is missing)"),
     ] {
         let message = refused(sentence);
         assert!(message.ends_with(&format!("To ask about holes too: `{example}`")), "{sentence}\n{message}");
         let followed = format!("sales then keep where {example}");
         run(&conn, &followed);
     }
-    let (_, rows) = run(&conn, "sales then keep where [revenue] in {100} or [revenue] is missing");
+    let (_, rows) = run(&conn, "sales then keep where [revenue] is in {100} or [revenue] is missing");
     assert_eq!(rows.len(), 1);
 }
 
 /// **A set's example pasted where its caret points keeps the reader's `and`
-/// out of its `or`** (round 17). Written bare, `[revenue] in {100} or
+/// out of its `or`** (round 17). Written bare, `[revenue] is in {100} or
 /// [revenue] is [cost]` beside `and [region] is "East"` took the `and` into
 /// its second half and answered West's 100 row, which is not East.
 #[test]
@@ -2065,19 +2075,19 @@ fn a_sets_example_pasted_beside_and_answers_the_question_asked() {
     let schema = schema_of(&conn, "sales");
     for (reader, meant) in [
         (
-            r#"sales then keep where [revenue] in {[cost], 100} and [region] is "East""#,
+            r#"sales then keep where [revenue] is in {[cost], 100} and [region] is "East""#,
             r#"sales then keep where ([revenue] is 100 or [revenue] is [cost]) and [region] is "East""#,
         ),
         (
-            r#"sales then keep where [region] is "East" and [revenue] in {[cost], 100}"#,
+            r#"sales then keep where [region] is "East" and [revenue] is in {[cost], 100}"#,
             r#"sales then keep where [region] is "East" and ([revenue] is 100 or [revenue] is [cost])"#,
         ),
         (
-            r#"sales then keep where not [revenue] in {[cost], 100}"#,
+            r#"sales then keep where not [revenue] is in {[cost], 100}"#,
             r#"sales then keep where not ([revenue] is 100 or [revenue] is [cost])"#,
         ),
         (
-            r#"sales then keep where [revenue] in {100, missing} and [region] is "East""#,
+            r#"sales then keep where [revenue] is in {100, missing} and [region] is "East""#,
             r#"sales then keep where ([revenue] is 100 or [revenue] is missing) and [region] is "East""#,
         ),
     ] {
@@ -2138,8 +2148,8 @@ fn a_text_test_reads_a_columns_value_as_text_and_not_as_a_pattern() {
         (Some("abc"), None),
     ];
     let asked: [(&str, fn(&str, &str) -> bool); 3] = [
-        ("starts", |a, b| a.starts_with(b)),
-        ("ends", |a, b| a.ends_with(b)),
+        ("starts with", |a, b| a.starts_with(b)),
+        ("ends with", |a, b| a.ends_with(b)),
         ("contains", |a, b| a.contains(b)),
     ];
     for (word, test) in asked {
@@ -2154,7 +2164,7 @@ fn a_text_test_reads_a_columns_value_as_text_and_not_as_a_pattern() {
         }
     }
     // Worked out from the row too, not only read from it.
-    let (_, rows) = run_on(&conn, r#"t then keep where [a] is "Widget" then add [s] as [a] starts replace_text([a], "get", "")"#, "t");
+    let (_, rows) = run_on(&conn, r#"t then keep where [a] is "Widget" then add [s] as [a] starts with replace_text([a], "get", "")"#, "t");
     assert!(rows.iter().all(|r| r[2] == "Boolean(true"), "{rows:?}");
 }
 
@@ -2186,15 +2196,15 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     // A set holds values written out: the example asks each row apart.
     let set = "a set holds values written out, and `[cost]` is read from the table. Compare against it on its own: ";
     for (sentence, example) in [
-        ("sales then keep where [revenue] in {[cost], 100}", "`([revenue] in {100} or [revenue] is [cost])`"),
-        ("sales then keep where [revenue] not in {[cost], 100}", "`not ([revenue] in {100} or [revenue] is [cost])`"),
-        ("sales then keep where [revenue] in {[cost]}", "`[revenue] is [cost]`"),
-        ("sales then keep where [revenue] not in {[cost]}", "`[revenue] is not [cost]`"),
+        ("sales then keep where [revenue] is in {[cost], 100}", "`([revenue] is in {100} or [revenue] is [cost])`"),
+        ("sales then keep where [revenue] is not in {[cost], 100}", "`not ([revenue] is in {100} or [revenue] is [cost])`"),
+        ("sales then keep where [revenue] is in {[cost]}", "`[revenue] is [cost]`"),
+        ("sales then keep where [revenue] is not in {[cost]}", "`[revenue] is not [cost]`"),
     ] {
         assert_eq!(refused(sentence).message, format!("{set}{example}"), "{sentence}");
     }
-    assert!(refused("sales then keep where 100 in {[revenue], [cost]}").message.ends_with("`(100 is [revenue] or 100 is [cost])`"));
-    assert!(compile(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, &wide, "sql").is_ok());
+    assert!(refused("sales then keep where 100 is in {[revenue], [cost]}").message.ends_with("`(100 is [revenue] or 100 is [cost])`"));
+    assert!(compile(r#"sales then keep where [revenue] is in {to_number("100"), 500}"#, &wide, "sql").is_ok());
 
     // A bare column's caret takes in its brackets, wherever it is; a name in
     // a list keeps its own.
@@ -2236,8 +2246,8 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     assert!(printed(r#"sales then add [s] as split_text("West-Widget", [region], round_below([cost] / 50))"#, "dplyr").contains("seq_along(rep_len(\"West-Widget\", n()))"));
     assert!(printed("sales then keep where between(150, [cost], [revenue])", "dplyr").contains("between(rep_len(150, n()), cost, revenue)"));
     assert!(printed("sales then add [s] as split_text(to_text(missing), [region], 1)", "polars").contains("pl.repeat(pl.lit(None).cast(pl.String), pl.len()).str.split("));
-    assert!(printed(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, "pandas").contains(r#"(d["revenue"] == 500)"#));
-    assert!(printed(r#"sales then keep where [revenue] in {to_number("100"), 500}"#, "polars").contains(r#"(pl.col("revenue") == 500)"#));
+    assert!(printed(r#"sales then keep where [revenue] is in {to_number("100"), 500}"#, "pandas").contains(r#"(d["revenue"] == 500)"#));
+    assert!(printed(r#"sales then keep where [revenue] is in {to_number("100"), 500}"#, "polars").contains(r#"(pl.col("revenue") == 500)"#));
     assert!(printed("sales then add [b] as [revenue] > 150 then keep where not [b]", "pandas").contains(r#"d["b"].eq(False).fillna(False).astype(bool)"#));
     // dplyr: a question that is one value beside an answer read from the row
     // is spread to the rows, which dplyr 1.2.0 asks of `case_when`; where every
@@ -2250,7 +2260,7 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     // 3.1 does not warn of; a written one keeps `fillna`.
     assert!(printed("sales then fill_missing [cost] as round_below([revenue])", "pandas").contains(r#"d["cost"].astype("Float64").where(d["cost"].notna(), np.floor(d["revenue"])"#));
     assert!(printed("sales then fill_missing [cost] as 0", "pandas").contains(r#"d["cost"].fillna(0)"#));
-    let grouped = printed("sales then sort [ordered_on] then summarize [a] as first([product]) starts first([region]) by [region]", "pandas");
+    let grouped = printed("sales then sort [ordered_on] then summarize [a] as first([product]) starts with first([region]) by [region]", "pandas");
     assert!(!grouped.contains("}, index=d.index).apply("), "{grouped}");
 }
 
@@ -3175,15 +3185,15 @@ fn a_reader_from_another_library_is_told_what_to_write() {
     let conn = sales();
     let schema = schema_of(&conn, "sales");
     for (written, told) in [
-        ("sales then add [m] as max([revenue], [cost])", "largest(where name in {\"revenue\", \"cost\"})"),
-        ("sales then add [m] as pmin([revenue], [cost])", "smallest(where name in {\"revenue\", \"cost\"})"),
+        ("sales then add [m] as max([revenue], [cost])", "largest(where name is in {\"revenue\", \"cost\"})"),
+        ("sales then add [m] as pmin([revenue], [cost])", "smallest(where name is in {\"revenue\", \"cost\"})"),
         ("sales then add [m] as pmax([revenue], 0)", "when([revenue] > 0, [revenue], otherwise 0)"),
         ("sales then add [m] as mdy([product])", "to_date([product], \"month first\")"),
         ("sales then add [m] as as.Date([product], \"%d.%m.%Y\")", "to_date([product], \"day first\")"),
         ("sales then add [m] as pd.to_datetime([product])", "to_datetime([product])"),
         ("sales then add [m] as hour([product])", "hour(to_datetime([product]))"),
         ("sales then add [m] as total([revenue], [cost])", "[revenue] + [cost]"),
-        ("sales then add [m] as mean([revenue], [cost])", "average(where name in {\"revenue\", \"cost\"})"),
+        ("sales then add [m] as mean([revenue], [cost])", "average(where name is in {\"revenue\", \"cost\"})"),
         ("sales then add [m] as na_if([revenue], 0)", "when([revenue] is not 0, [revenue])"),
         ("sales then add [m] as cut([revenue], 3)", "when([revenue] > 100, \"high\", [revenue] > 50, \"middle\", otherwise \"low\")"),
         ("sales then add [m] as [region] + \"-\" + [product]", "join_text([region], \"-\", [product])"),
@@ -3296,7 +3306,7 @@ fn a_rule_comes_to_the_columns_it_reaches() {
         ("split_text(name, \"o\", 2)", "st"),
         ("trim(\" spend \")", "spend"),
     ] {
-        let sentence = format!("sales then rename where name is \"cost\" as {rule} then pick where name ends \"{want}\"");
+        let sentence = format!("sales then rename where name is \"cost\" as {rule} then pick where name ends with \"{want}\"");
         assert!(names(&sentence).split(' ').any(|n| n == want), "{rule} gives {}", names(&sentence));
     }
     for (rule, told) in [
@@ -3335,32 +3345,32 @@ fn a_word_over_chosen_columns_reads_across_each_row() {
     .expect("the fixture");
     let schema = schema_of(&conn, "marks");
     let rows = |s: &str| run_on(&conn, s, "marks").1.into_iter().map(|r| r.join(" ")).collect::<Vec<_>>();
-    assert_eq!(rows("marks then add [s] as total(where name starts \"q\") then pick [s]"), ["5.0", "5.0", "missing"]);
-    assert_eq!(rows("marks then add [s] as average(where name in {\"q1\", \"q2\"}) then pick [s]"), ["2.5", "5.0", "missing"]);
-    assert_eq!(rows("marks then add [s] as smallest(where name starts \"q\" as value * 10) then pick [s]"), ["10.0", "50.0", "missing"]);
+    assert_eq!(rows("marks then add [s] as total(where name starts with \"q\") then pick [s]"), ["5.0", "5.0", "missing"]);
+    assert_eq!(rows("marks then add [s] as average(where name is in {\"q1\", \"q2\"}) then pick [s]"), ["2.5", "5.0", "missing"]);
+    assert_eq!(rows("marks then add [s] as smallest(where name starts with \"q\" as value * 10) then pick [s]"), ["10.0", "50.0", "missing"]);
     assert_eq!(rows("marks then add [s] as to_text(largest(where kind is \"date\")) then pick [s]"), ["2024-02-01", "2024-03-01", "missing"]);
-    assert_eq!(rows("marks then add [s] as total(where name starts \"q\" as when(value is missing, 1, otherwise 0)) then pick [s]"), ["0", "1", "2"]);
+    assert_eq!(rows("marks then add [s] as total(where name starts with \"q\" as when(value is missing, 1, otherwise 0)) then pick [s]"), ["0", "1", "2"]);
     // Inside a word that reads down, and inside a rule with a `value` of its own.
-    assert_eq!(rows("marks then summarize [s] as total(total(where name starts \"q\")) by [grp]"), ["a 10.0", "b missing"]);
-    assert_eq!(rows("marks then add where name starts \"q\" as value / total(where name starts \"q\") then pick where name starts \"q\" then take 1"), ["0.2 0.8"]);
-    assert_eq!(rows("marks then keep where every name starts \"q\" as value <= largest(where name starts \"q\") then pick [id]"), ["1"]);
+    assert_eq!(rows("marks then summarize [s] as total(total(where name starts with \"q\")) by [grp]"), ["a 10.0", "b missing"]);
+    assert_eq!(rows("marks then add where name starts with \"q\" as value / total(where name starts with \"q\") then pick where name starts with \"q\" then take 1"), ["0.2 0.8"]);
+    assert_eq!(rows("marks then keep where every name starts with \"q\" as value <= largest(where name starts with \"q\") then pick [id]"), ["1"]);
     // The columns in `by` are passed over: `id` here is not added.
     assert_eq!(rows("marks then summarize [s] as largest(total(where kind is \"number\")) by [id]"), ["1 5.0", "2 5.0", "3 missing"]);
 
     let refused = |s: &str| compile(&format!("marks then {s}"), &schema, "sql").err().unwrap_or_else(|| panic!("{s} was accepted")).message;
     for (sentence, told) in [
-        ("add [s] as total(where kind is \"text\" or name starts \"q\")", "and kind is \"number\")`"),
+        ("add [s] as total(where kind is \"text\" or name starts with \"q\")", "and kind is \"number\")`"),
         ("add [s] as total(where kind is \"text\")", "none of the columns this reaches holds any"),
-        ("add [s] as largest(where name in {\"q1\", \"d1\"})", "hold one kind of thing"),
+        ("add [s] as largest(where name is in {\"q1\", \"d1\"})", "hold one kind of thing"),
         ("add [s] as largest(where kind is \"truth\")", "puts values in order"),
-        ("add [s] as median(where name starts \"q\")", "does not read across a row"),
-        ("add [s] as unique_count(where name starts \"q\")", "total(where name starts \"q\" as when(value is missing, 1, otherwise 0))"),
-        ("add [s] as total(where name starts \"z\")", "no column's name matches"),
-        ("add [s] as total(where name in {\"q1\", \"q3\"})", "there is no column called `q3`"),
-        ("add [s] as total(where name starts \"q\" as 1)", "with `value` standing for it"),
-        ("add [s] as total(where name starts \"q\" as average(value))", "reads many"),
-        ("summarize [s] as total(where name starts \"q\")", "`average(total(where name starts \"q\"))`"),
-        ("add [s] as pmax([q1], [q2], yes)", "`largest(where name in {\"q1\", \"q2\"})`"),
+        ("add [s] as median(where name starts with \"q\")", "does not read across a row"),
+        ("add [s] as unique_count(where name starts with \"q\")", "total(where name starts with \"q\" as when(value is missing, 1, otherwise 0))"),
+        ("add [s] as total(where name starts with \"z\")", "no column's name matches"),
+        ("add [s] as total(where name is in {\"q1\", \"q3\"})", "there is no column called `q3`"),
+        ("add [s] as total(where name starts with \"q\" as 1)", "with `value` standing for it"),
+        ("add [s] as total(where name starts with \"q\" as average(value))", "reads many"),
+        ("summarize [s] as total(where name starts with \"q\")", "`average(total(where name starts with \"q\"))`"),
+        ("add [s] as pmax([q1], [q2], yes)", "`largest(where name is in {\"q1\", \"q2\"})`"),
         ("add [s] as total([q1], [q2])", "`[q1] + [q2]`"),
     ] {
         let message = refused(sentence);
@@ -3385,7 +3395,7 @@ fn a_percentile_stands_between_its_values() {
     assert_eq!(rows("waits then summarize [m] as percentile([x], 25) by [grp]"), ["a 1.125", "b 3.0", "c missing"]);
     assert_eq!(rows("waits then summarize [m] as percentile([x], 0), [n] as percentile([x], 100)"), ["1.1 10.0"]);
     assert_eq!(rows("waits then add [m] as percentile([x], 50) by [grp] then keep where [id] is 3 then pick [m]"), ["4.0"]);
-    assert_eq!(rows("waits then sort [id] then add [m] as rolling(percentile([x], 25), 3) then keep where [id] in {3, 4} then pick [m]"), ["1.15", "1.6"]);
+    assert_eq!(rows("waits then sort [id] then add [m] as rolling(percentile([x], 25), 3) then keep where [id] is in {3, 4} then pick [m]"), ["1.15", "1.6"]);
 
     let refused = |s: &str| compile(&format!("waits then {s}"), &schema, "sql").err().unwrap_or_else(|| panic!("{s} was accepted")).message;
     for (sentence, told) in [
@@ -3459,7 +3469,7 @@ fn a_date_in_text_is_read_in_the_order_it_was_written() {
         ("add [x] as hour(to_date([us], \"month first\"))", "`hour(to_datetime([us], \"month first\"))`"),
         ("keep where to_date([iso]) > \"2026-01-01\"", "`to_date([iso]) > to_date(\"2026-01-01\")`"),
         ("keep where to_date([iso]) > \"2026-01-01 14:00\"", "`to_date([iso]) > to_datetime(\"2026-01-01 14:00\")`"),
-        ("keep where to_date([iso]) in {\"2026-01-01\"}", "`to_date([iso]) in {to_date(\"2026-01-01\")}`"),
+        ("keep where to_date([iso]) is in {\"2026-01-01\"}", "`to_date([iso]) is in {to_date(\"2026-01-01\")}`"),
         ("keep where between(to_date([iso]), \"2026-01-01\", \"2026-02-01\")", "`between(to_date([iso]), to_date(\"2026-01-01\"), to_date(\"2026-02-01\"))`"),
         ("keep where to_date([iso]) is \"1/2/2026\"", "year first"),
     ] {

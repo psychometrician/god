@@ -206,7 +206,7 @@ real dates first. The [Dates](dates.qmd) chapter shows how.
 
 ## One of several values
 
-Which orders were for a Gadget or a Doohickey? `in` asks whether a value is
+Which orders were for a Gadget or a Doohickey? `is in` asks whether a value is
 in a **set**, which is a list of values you write. The text form puts the set in
 braces, `{ }`:
 
@@ -215,7 +215,7 @@ braces, `{ }`:
 ### run
 
 ```{r}
-run('sales then keep where [product] in {"Gadget", "Doohickey"}')
+run('sales then keep where [product] is in {"Gadget", "Doohickey"}')
 ```
 
 ### R
@@ -232,7 +232,7 @@ sales >> keep(is_in(col.product, "Gadget", "Doohickey"))
 
 :::
 
-*`sales then keep where [product] in {"Gadget", "Doohickey"}`*
+*`sales then keep where [product] is in {"Gadget", "Doohickey"}`*
 
 The order of the values inside the set makes no difference, and the rows come
 back in the order the table had them. R and Python write the question as a
@@ -244,32 +244,32 @@ column and not one for each row, so god refuses it, and the message shows `is_in
 ## Part of a text
 
 Which orders were for a product whose name begins with S? Three words ask about
-a piece of a text. `starts` looks at its beginning, `ends` looks at its end, and
-`contains` looks anywhere in it:
+a piece of a text. `starts with` looks at its beginning, `ends with` looks at its end,
+and `contains` looks anywhere in it:
 
 ::: {.panel-tabset}
 
 ### run
 
 ```{r}
-run('sales then keep where [product] starts "S"')
+run('sales then keep where [product] starts with "S"')
 ```
 
 ### R
 
 ```{r}
-sales |> keep(starts(product, "S"))
+sales |> keep(starts_with(product, "S"))
 ```
 
 ### Python
 
 ```{python}
-sales >> keep(starts(col.product, "S"))
+sales >> keep(starts_with(col.product, "S"))
 ```
 
 :::
 
-*`sales then keep where [product] starts "S"`*
+*`sales then keep where [product] starts with "S"`*
 
 `contains` finds the letters in any place, so this keeps the orders for a Widget
 or a Gadget:
@@ -298,8 +298,8 @@ sales >> keep(contains(col.product, "dge"))
 
 *`sales then keep where [product] contains "dge"`*
 
-In R and Python the three are functions, like `is_in`. The column comes first,
-and the text to look for comes second.
+In R and Python the three are functions, like `is_in`: `starts_with`, `ends_with` and
+`contains`. The column comes first, and the text to look for comes second.
 
 Capital and small letters are different. `[product] is "gadget"` keeps no rows, because the table
 writes `Gadget` with a capital G. No message appears, because an answer with no
@@ -313,7 +313,7 @@ how to find a word in any mix of the two.
   Python, because the condition sits inside the verb.
 - The same conditions work in `when`, which chooses a value by a question. The
   [One way or another](one-way-or-another.qmd) chapter teaches it.
-- `starts`, `ends` and `contains` also ask about the names of columns. The chapter [The shape of a
+- `starts with`, `ends with` and `contains` also ask about the names of columns. The chapter [The shape of a
   name](shape-of-a-name.qmd) shows that.
 
 ## What it refuses

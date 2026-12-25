@@ -415,7 +415,7 @@ import datetime  # noqa: E402
 import tempfile  # noqa: E402
 
 from god import (  # noqa: E402
-    add, col, collect, keep, name, starts, pick, previous, show_as, show_steps, sort,
+    add, col, collect, keep, name, starts_with, pick, previous, show_as, show_steps, sort,
     summarize, take, total, row_count, value, where, where_any,
 )
 
@@ -478,16 +478,16 @@ check_error("a quantifier outside a keep is told to name the columns, not to kee
             "To ask it of each row here, write out the column it asks of: `when(col.revenue > 100, 1, otherwise = 0)`")
 check_error(
     "a quantifier under ~ is pointed at the other quantifier",
-    lambda: collect(sales >> keep(~where_any(starts(name, "r"), value > 1))),
+    lambda: collect(sales >> keep(~where_any(starts_with(name, "r"), value > 1))),
     "Say it the other way round, with `every` and the test turned",
 )
 # Round 2: written bare beside `&`, the quantifier took the `and` into its own
 # test and answered, where R wrote it as a group and the grammar refused.
 check("a quantifier beside & is written as a group, as R writes it",
-      (sales >> keep(where_any(starts(name, "r"), value > 1) & (col.cost > 1))).written(),
-      'sales\n  then keep where ((any (name starts "r") as (value > 1)) and ([cost] > 1))')
+      (sales >> keep(where_any(starts_with(name, "r"), value > 1) & (col.cost > 1))).written(),
+      'sales\n  then keep where ((any (name starts with "r") as (value > 1)) and ([cost] > 1))')
 check_error("and is refused, as it is in R, saying to ask it on its own",
-            lambda: collect(sales >> keep(where_any(starts(name, "r"), value > 1) & (col.cost > 1))),
+            lambda: collect(sales >> keep(where_any(starts_with(name, "r"), value > 1) & (col.cost > 1))),
             "Ask it in a `keep` of its own")
 check_error(
     "previous given a column for its count is answered about previous",
@@ -519,7 +519,7 @@ print("\nwhat other libraries call it, told in god's words (2026-12-22)")
 from god import (  # noqa: E402
     add, all_but, average, col, collect, drop_missing, join, keep, lengthen,
     pick, rename, sort, summarize, total, where, widen,
-    is_in, is_missing, name, starts,
+    is_in, is_missing, name, starts_with,
 )
 
 _makers = pd.DataFrame({"item": ["Widget", "Gadget"], "maker": ["Acme", "Globex"]})
@@ -574,8 +574,8 @@ for _label, _thunk, _told, _paste in [
     ("a name in a pick", lambda: _patchy >> pick(price=col.v), "rename(price=col.v)", None),
     ("~ in a pick", lambda: _patchy >> pick(~col.v), "pick(all_but(col.v))", lambda: _patchy >> pick(all_but(col.v))),
     ("a minus sign in a pick", lambda: _patchy >> pick(-col.v), "pick(all_but(col.v))", None),
-    ("a question outside where", lambda: _patchy >> pick(god.starts(god.name, "v")),
-     'pick(where(starts(name, "v")))', lambda: _patchy >> pick(where(god.starts(god.name, "v")))),
+    ("a question outside where", lambda: _patchy >> pick(god.starts_with(god.name, "v")),
+     'pick(where(starts_with(name, "v")))', lambda: _patchy >> pick(where(god.starts_with(god.name, "v")))),
     ("two questions", lambda: _patchy >> keep(col.v > 1, col.g == "a"),
      'keep((col.v > 1) & (col.g == "a"))', lambda: _patchy >> keep((col.v > 1) & (col.g == "a"))),
     ("a group given to the function", lambda: _patchy >> summarize(m=average(col.v, by=col.g)),
@@ -591,7 +591,7 @@ for _label, _thunk, _told, _paste in [
     ("fill_null", lambda: _patchy >> add(w=col.w.fill_null(0)), "fill_missing(w = 0)", None),
     ("over", lambda: _patchy >> add(m=average(col.v).over("g")), "by = col.g", None),
     ("alias", lambda: _patchy >> add(col.v.alias("price")), "add(price = col.v)", None),
-    ("startswith", lambda: _patchy >> keep(col.g.startswith("a")), 'starts(col.g, "a")', None),
+    ("startswith", lambda: _patchy >> keep(col.g.startswith("a")), 'starts_with(col.g, "a")', None),
     ("map", lambda: _patchy >> add(s=col.g.map({"a": 1, "b": 2})), 'look_up(col.g, "a", 1, "b", 2, otherwise = None)', None),
     ("diff", lambda: _patchy >> sort(col.v) >> add(d=col.v.diff()), "col.v - previous(col.v)",
      lambda: _patchy >> sort(col.v) >> add(d=col.v - god.previous(col.v))),
@@ -639,7 +639,7 @@ for _kind, _nothing in [("float64", [float("nan")] * 2), ("object", [None, None]
 print("\nseveral parts in one pick, and several rules in one step (2026-12-22)")
 _parts = pd.DataFrame({"id": [1, 2, 3], "region": ["West", "East", "West"],
                        "q1": [1, 2, 3], "q2": [4, 5, 6], "Notes": ["a", "b", "c"]})
-_q, _all = god.starts(god.name, "q"), god.all_but
+_q, _all = god.starts_with(god.name, "q"), god.all_but
 check("a column named first goes first, and the rest follow",
       list(collect(_parts >> pick(col.Notes, _all(col.Notes))).columns), ["Notes", "id", "region", "q1", "q2"])
 check("and one named last goes last",
@@ -1363,7 +1363,7 @@ else:
     check_error("Python's len of a column is told row_count", lambda: len(god.col.t), "`row_count()`")
     check_error("math's sqrt of a column is told square_root", lambda: math.sqrt(god.col.n), "`square_root(col.n)`")
     check_error("Python's in is told is_in", lambda: "West" in god.col.t, "`is_in(col.t, ...)`")
-    check("a column in a set is still one value", str(god.is_in(god.col.n, god.col.t)), "([n] in {[t]})")
+    check("a column in a set is still one value", str(god.is_in(god.col.n, god.col.t)), "([n] is in {[t]})")
 
     # Round 19: numpy's operators in all but name answer again, as on 0.2.3,
     # and pandas' own functions, numpy's `select` and a length of time are
@@ -1635,7 +1635,7 @@ check("a column's text printed with no Python frame above it prints, and nothing
 # 2026-12-05: pandas' accessor names the tests a reader reached for it to make.
 check_error(".str is told the text tests as well as the functions",
             lambda: god.col.product.str,
-            '`starts(col.product, "...")`, `ends(col.product, "...")` and `contains(col.product, "...")`')
+            '`starts_with(col.product, "...")`, `ends_with(col.product, "...")` and `contains(col.product, "...")`')
 check_error("a minus sign in sort is told desc",
             lambda: god.sort(-god.col.revenue),
             "does not turn the order round. Largest first is `desc`: sort(col.revenue, desc=True)")
@@ -1953,7 +1953,7 @@ from god import (  # noqa: E402
     take, take_last, total,
     to_number, to_text, to_date, round_below, round_above,
     trim, characters, replace_text, split_text, between,
-    starts, ends, contains, is_in, is_missing,
+    starts_with, ends_with, contains, is_in, is_missing,
     year, month, day, weekday, hour,
     running_total, previous, following,
 )
@@ -2054,8 +2054,8 @@ check("!= becomes is not", written(sales >> keep(col.region != "West")), '([regi
 check("& becomes and", written(sales >> keep((col.revenue > 1) & (col.cost > 1))), "(([revenue] > 1) and ([cost] > 1))")
 check("| becomes or", written(sales >> keep((col.revenue > 1) | (col.cost > 1))), "(([revenue] > 1) or ([cost] > 1))")
 check("~ becomes not", written(sales >> keep(~(col.region == "West"))), '(not ([region] is "West"))')
-check("is_in becomes a set", written(sales >> keep(is_in(col.region, "West", "East"))), '([region] in {"West", "East"})')
-check("a negated is_in is not in", written(sales >> keep(~is_in(col.region, "West"))), '([region] not in {"West"})')
+check("is_in becomes a set", written(sales >> keep(is_in(col.region, "West", "East"))), '([region] is in {"West", "East"})')
+check("a negated is_in is not in", written(sales >> keep(~is_in(col.region, "West"))), '([region] is not in {"West"})')
 check("is_missing becomes is missing", written(sales >> keep(is_missing(col.cost))), "([cost] is missing)")
 check("and its negation has its own words", written(sales >> keep(~is_missing(col.cost))), "([cost] is not missing)")
 # **The five questions are functions with the column first, as R writes them**
@@ -2064,18 +2064,21 @@ check("and its negation has its own words", written(sales >> keep(~is_missing(co
 check("a set held in a variable is taken whole, and values join it",
       [written(sales >> keep(is_in(col.region, _set))) for _set in (["West", "East"], ("West", "East"))]
       + [written(sales >> keep(~is_in(col.region, ["West"], "East")))],
-      ['([region] in {"West", "East"})'] * 2 + ['([region] not in {"West", "East"})'])
-check("starts, ends and contains put their word between the two",
-      [written(sales >> keep(starts(col.region, "W"))), written(sales >> keep(~ends(col.region, col.product))),
+      ['([region] is in {"West", "East"})'] * 2 + ['([region] is not in {"West", "East"})'])
+check("starts with, ends with and contains put their word between the two",
+      [written(sales >> keep(starts_with(col.region, "W"))), written(sales >> keep(~ends_with(col.region, col.product))),
        written(sales >> keep(contains(lower(col.region), "w")))],
-      ['([region] starts "W")', "(not ([region] ends [product]))", '(lower([region]) contains "w")'])
+      ['([region] starts with "W")', "(not ([region] ends with [product]))", '(lower([region]) contains "w")'])
+check_error("a rename the other way round is told its order",
+            lambda: collect(sales >> rename(revenue = col.earned)),
+            "takes the new name first and then the old one: `earned = col.revenue`")
 for _question, _thunk, _told in [
-    ("starts", lambda: col.region.starts("W"), '`starts(col.region, "W")`'),
-    ("ends", lambda: col["unit cost"].ends("W"), "`ends(col['unit cost'], \"W\")`"),
+    ("starts", lambda: col.region.starts("W"), '`starts_with(col.region, "W")`'),
+    ("ends", lambda: col["unit cost"].ends("W"), "`ends_with(col['unit cost'], \"W\")`"),
     ("contains", lambda: col.region.contains(col.product), "`contains(col.region, col.product)`"),
     ("is_in", lambda: col.region.is_in(["West", "East"]), '`is_in(col.region, "West", "East")`'),
     ("is_missing", lambda: ~col.cost.is_missing(), "`is_missing(col.cost)`"),
-    ("starts", lambda: where(name.starts("q")), '`starts(name, "q")`'),
+    ("starts", lambda: where(name.starts("q")), '`starts_with(name, "q")`'),
 ]:
     check_error(f"{_told} written as a method is shown the function", _thunk,
                 f"`{_question}` is a function with the column in it, not a method of the column: {_told}")
@@ -2109,7 +2112,7 @@ check("a pandas reduction is a number", _reduced, "([revenue] is 300)")
 # would emit a different sentence on every run.
 check("a set is put in a settled order, so the sentence does not change between runs",
       written(sales >> keep(is_in(col.region, {"West", "East", "North"}))),
-      '([region] in {"East", "North", "West"})')
+      '([region] is in {"East", "North", "West"})')
 
 print("\nnothing runs until the answer is wanted")
 
@@ -2148,22 +2151,22 @@ survey = pd.DataFrame({
 })
 
 check("add writes the pattern and the value",
-      (survey >> add(where(starts(name, "q"), value * 2))).written(),
-      'survey\n  then add where (name starts "q") as (value * 2)')
+      (survey >> add(where(starts_with(name, "q"), value * 2))).written(),
+      'survey\n  then add where (name starts with "q") as (value * 2)')
 # **And their places**, since 2026-10-27: a remade column stays where it stood,
 # as `assign` and the code god prints for it both leave it. This answered
 # `respondent, region, q1_score, q2_score` until then.
 check("the matched columns keep their names and their places",
-      list(collect(survey >> add(where(starts(name, "q"), value * 2))).columns),
+      list(collect(survey >> add(where(starts_with(name, "q"), value * 2))).columns),
       ["respondent", "q1_score", "q2_score", "region"])
 check("and every one of them was doubled",
-      list(collect(survey >> add(where(starts(name, "q"), value * 2)))["q1_score"]),
+      list(collect(survey >> add(where(starts_with(name, "q"), value * 2)))["q1_score"]),
       [8, 10])
 check("summarize takes the same shape",
-      list(collect(survey >> summarize(where(ends(name, "_score"), average(value))))["q2_score"]),
+      list(collect(survey >> summarize(where(ends_with(name, "_score"), average(value))))["q2_score"]),
       [3.5])
 check("and it groups",
-      len(collect(survey >> summarize(where(ends(name, "_score"), average(value)), by = col.region))),
+      len(collect(survey >> summarize(where(ends_with(name, "_score"), average(value)), by = col.region))),
       2)
 # **`value` inside a `when`** (2026-12-21): the one kind of value it was not
 # put into, so counting each column's missing values was refused.
@@ -2180,10 +2183,10 @@ check_error("value is not a word outside where",
             lambda: collect(survey >> add(x = value * 2)),
             "only `add where`, `summarize where` and `any … as` have one")
 check_error("a pattern matching nothing makes nothing",
-            lambda: collect(survey >> add(where(starts(name, "zzz"), value * 2))),
+            lambda: collect(survey >> add(where(starts_with(name, "zzz"), value * 2))),
             "no column's name matches")
 check_error("where has to say what to make of each column",
-            lambda: survey >> add(where(starts(name, "q"))),
+            lambda: survey >> add(where(starts_with(name, "q"))),
             "what to make of each column")
 
 print("\nchoosing columns by the shape of their name")
@@ -2191,19 +2194,19 @@ print("\nchoosing columns by the shape of their name")
 wide = pd.DataFrame({"q1": [1], "q2": [2], "region": ["W"], "revenue": [3]})
 
 check("pick where writes a question about a name",
-      (wide >> pick(where(starts(name, "q")))).written(),
-      'wide\n  then pick where (name starts "q")')
+      (wide >> pick(where(starts_with(name, "q")))).written(),
+      'wide\n  then pick where (name starts with "q")')
 check("and the columns that matched come back",
-      list(collect(wide >> pick(where(starts(name, "q")))).columns),
+      list(collect(wide >> pick(where(starts_with(name, "q")))).columns),
       ["q1", "q2"])
 check("it joins with or",
-      list(collect(wide >> pick(where(starts(name, "q") | (name == "region")))).columns),
+      list(collect(wide >> pick(where(starts_with(name, "q") | (name == "region")))).columns),
       ["q1", "q2", "region"])
 check("and with not",
-      list(collect(wide >> pick(where(~starts(name, "q")))).columns),
+      list(collect(wide >> pick(where(~starts_with(name, "q")))).columns),
       ["region", "revenue"])
 check("ends and contains work on a name too",
-      list(collect(wide >> pick(where(ends(name, "1") | contains(name, "ven")))).columns),
+      list(collect(wide >> pick(where(ends_with(name, "1") | contains(name, "ven")))).columns),
       ["q1", "revenue"])
 
 check("columns can be chosen by what they hold",
@@ -2213,7 +2216,7 @@ check("and by what they do not hold",
       list(collect(wide >> pick(where(kind != "number"))).columns),
       ["region"])
 check("kind and name join, which is the point of the where",
-      list(collect(wide >> pick(where((kind == "number") & starts(name, "q")))).columns),
+      list(collect(wide >> pick(where((kind == "number") & starts_with(name, "q")))).columns),
       ["q1", "q2"])
 check("one aggregation over every number, whatever they are called",
       list(collect(wide >> summarize(where(kind == "number", average(value)))).columns),
@@ -2224,9 +2227,9 @@ check_error("a kind the grammar does not have lists the ones it does",
 
 mixed = pd.DataFrame({"Q1": [1], "q2": [2], "Region": ["x"]})
 check("a name test is case-sensitive on its own",
-      list(collect(mixed >> pick(where(starts(name, "q")))).columns), ["q2"])
+      list(collect(mixed >> pick(where(starts_with(name, "q")))).columns), ["q2"])
 check("and folding the case catches both",
-      list(collect(mixed >> pick(where(starts(lower(name), "q")))).columns), ["Q1", "q2"])
+      list(collect(mixed >> pick(where(starts_with(lower(name), "q")))).columns), ["Q1", "q2"])
 check("the same two words fold a value",
       len(collect(mixed >> keep(lower(col.Region) == "x"))), 1)
 check_error("only text has a case",
@@ -2234,16 +2237,16 @@ check_error("only text has a case",
             "Only text has a case")
 
 check("the same three words test a value, with the subject written",
-      (wide >> keep(starts(col.region, "W"))).written(),
-      'wide\n  then keep where ([region] starts "W")')
+      (wide >> keep(starts_with(col.region, "W"))).written(),
+      'wide\n  then keep where ([region] starts with "W")')
 check("and they run",
       len(collect(wide >> keep(contains(col.region, "e")))), 0)
 
 check_error("name is not a word outside pick where",
-            lambda: collect(wide >> keep(starts(name, "q"))),
+            lambda: collect(wide >> keep(starts_with(name, "q"))),
             "`pick where` is the one place")
 check_error("a pattern matching nothing is refused",
-            lambda: collect(wide >> pick(where(starts(name, "zzz")))),
+            lambda: collect(wide >> pick(where(starts_with(name, "zzz")))),
             "no column's name matches")
 print("\nthe first column that has a value")
 
@@ -2503,7 +2506,7 @@ check("all_but chooses the same columns as listing them",
       collect(answers >> lengthen(all_but(col.student))).to_dict("list"),
       tall.to_dict("list"))
 check("and so does a question about the name",
-      collect(answers >> lengthen(where(starts(name, "q")))).to_dict("list"),
+      collect(answers >> lengthen(where(starts_with(name, "q")))).to_dict("list"),
       tall.to_dict("list"))
 
 # Names that hold two things, which is where `pivot_longer` stops being easy.
@@ -2894,7 +2897,7 @@ check("all_but where one column goes is shown as the reader wrote it, in each ve
       [f"`{verb}` names a column, and `all_but(col.revenue)` is not a column name"
        for verb in ("drop_duplicates", "sort", "drop_missing")])
 check("and where is shown as the reader wrote it",
-      repr(where(starts(name, "q"), value * 10)), 'where(starts(name, "q"), value * 10)')
+      repr(where(starts_with(name, "q"), value * 10)), 'where(starts_with(name, "q"), value * 10)')
 # 2026-12-06: a pipeline where a column goes was run, to print its rows into
 # the message, and a bare verb was shown as `god verb: take` of kind _Verb.
 check("a pipeline where a column goes is named, not run",
@@ -4024,7 +4027,7 @@ print(f"  ({_attempted} examples run)")
 # them is invisible from any one side. That is how the R page came to be a note
 # to contributors titled after a directory, while PyPI's said what god is.
 #
-# So the page is one file and two copies of it (the author, 2026-12-24), because
+# So the page is one file and two copies of it (2026-12-24), because
 # an R package and a wheel are each built from a directory below the root. Every
 # example on it runs: Python's here, and R's in R's suite.
 print("\nthe front page is one text, on GitHub, R-universe and PyPI")

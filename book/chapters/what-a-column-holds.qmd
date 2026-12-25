@@ -58,20 +58,20 @@ Both questions can go in the same `where`, combined with `and`.
 ```{r}
 run('
   survey
-    then pick where ((kind is "number") and (name starts "q"))
+    then pick where ((kind is "number") and (name starts with "q"))
 ')
 ```
 
 ### R
 
 ```{r}
-survey |> pick(where(kind == "number" & starts(name, "q")))
+survey |> pick(where(kind == "number" & starts_with(name, "q")))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where((kind == "number") & starts(name, "q")))
+survey >> pick(where((kind == "number") & starts_with(name, "q")))
 ```
 
 :::
@@ -113,7 +113,7 @@ built on that word.
 
 ## Case, and the two words that handle it
 
-The name tests match exactly, so `name starts "q"` does not find a column called
+The name tests match exactly, so `name starts with "q"` does not find a column called
 `Q1_score`. Mixed-case names are ordinary enough that you meet this early.
 
 There is no flag for it, because a name is text and text has a case. Make the
@@ -133,25 +133,25 @@ mixed
 ```{r}
 run('
   mixed
-    then pick where lower(name) starts "q"
+    then pick where lower(name) starts with "q"
 ')
 ```
 
 ### R
 
 ```{r}
-mixed |> pick(where(starts(lower(name), "q")))
+mixed |> pick(where(starts_with(lower(name), "q")))
 ```
 
 ### Python
 
 ```{python}
-mixed >> pick(where(starts(lower(name), "q")))
+mixed >> pick(where(starts_with(lower(name), "q")))
 ```
 
 :::
 
-*`mixed then pick where lower(name) starts "q"`*
+*`mixed then pick where lower(name) starts with "q"`*
 
 `lower` and `upper` are ordinary words, so they work on a value in exactly the
 same way.
@@ -197,25 +197,25 @@ is the column itself.
 ```{r}
 run('
   survey
-    then keep where ([region] starts "W")
+    then keep where ([region] starts with "W")
 ')
 ```
 
 ### R
 
 ```{r}
-survey |> keep(starts(region, "W"))
+survey |> keep(starts_with(region, "W"))
 ```
 
 ### Python
 
 ```{python}
-survey >> keep(starts(col.region, "W"))
+survey >> keep(starts_with(col.region, "W"))
 ```
 
 :::
 
-So `starts` means one thing, "this text begins with that text", and the subject
+So `starts with` means one thing, "this text begins with that text", and the subject
 says what text is being asked about. Writing it is what keeps the two apart.
 
 The alternative would have been `pick(starting("q"))`, which is shorter and
@@ -223,16 +223,16 @@ leaves nothing in the sentence to say whether `starting` is looking at a name or
 at a value. You would learn it from the position, which is the kind of rule this
 grammar removes rather than adds.
 
-A name and a value take the same test. `starts(name, "q")` asks about a
-column's name. `starts(region, "W")` asks about a value in R, and Python writes
-that one `starts(col.region, "W")`.
+A name and a value take the same test. `starts_with(name, "q")` asks about a
+column's name. `starts_with(region, "W")` asks about a value in R, and Python writes
+that one `starts_with(col.region, "W")`.
 
 ## The tests read text literally
 
 The three tests read text literally, with no pattern language hiding inside.
 Regular expressions and SQL `LIKE` patterns treat marks such as `.` and `%` as
 instructions; here they only ever mean themselves. They mean themselves when
-the text is read from a column too, as in `[product] starts [prefix]`. If you
+the text is read from a column too, as in `[product] starts with [prefix]`. If you
 know R, you may write the test with `grepl`, which reads a regular expression.
 god reads a `grepl` as `contains` only where its pattern means the same either
 way. A `grepl` whose pattern holds a mark such as `^` or `.` is refused, and

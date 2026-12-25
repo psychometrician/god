@@ -91,19 +91,19 @@ sales |>
   add(either = first_present(cost, revenue)) |>
   summarize(t = total(either), by = region)
 ---
-sales |> pick(where(starts(name, "re"))) |> take(2)
+sales |> pick(where(starts_with(name, "re"))) |> take(2)
 ---
 sales |>
-  keep(starts(region, "W")) |>
+  keep(starts_with(region, "W")) |>
   summarize(n = row_count(), by = product)
 ---
-sales |> keep(contains(product, "adge") | ends(region, "st")) |> take(3)
+sales |> keep(contains(product, "adge") | ends_with(region, "st")) |> take(3)
 ---
 sales |> pick(where(name == "product" | contains(name, "ven"))) |> take(2)
 ---
 sales |> add(where(name == "revenue" | name == "cost", value * 2)) |> take(2)
 ---
-sales |> summarize(where(ends(name, "ost"), average(value)), by = region)
+sales |> summarize(where(ends_with(name, "ost"), average(value)), by = region)
 ---
 sales |> summarize(where(name == "revenue", total(value)))
 ---
@@ -113,7 +113,7 @@ sales |> summarize(where(kind == "number", average(value)), by = region)
 ---
 sales |> pick(where(kind != "number")) |> take(2)
 ---
-sales |> pick(where(starts(lower(name), "re"))) |> take(2)
+sales |> pick(where(starts_with(lower(name), "re"))) |> take(2)
 ---
 sales |> keep(tolower(region) == "west") |> take(2)
 ---
@@ -125,7 +125,7 @@ sales |> lengthen(revenue, cost, name = measure, value = amount) |> sort(ordered
 ---
 sales |> lengthen(all_but(region, product, ordered_on), name = measure, value = amount) |> keep(measure == "cost")
 ---
-sales |> lengthen(where(starts(name, "c")), name = measure, value = amount) |> sort(ordered_on) |> take(3)
+sales |> lengthen(where(starts_with(name, "c")), name = measure, value = amount) |> sort(ordered_on) |> take(3)
 ---
 sales |> summarize(revenue = total(revenue), by = c(region, product)) |> widen(name = product, value = revenue, by = region, giving = c(Widget, Gadget, Gizmo))
 ---
@@ -336,7 +336,7 @@ sales |> add(d = to_date(NA)) |> pick(region, d) |> take(2)
 ---
 sales |> add(r = replace_text(product, "-", to_text(NA))) |> pick(product, r)
 ---
-sales |> add(s = starts(product, region)) |> pick(region, product, s)
+sales |> add(s = starts_with(product, region)) |> pick(region, product, s)
 ---
 sales |> add(s = contains(product, to_text(NA))) |> pick(product, s)
 ---
@@ -346,11 +346,11 @@ sales |> keep(when(revenue > 200, cost, otherwise = 0) > 50) |> pick(region, rev
 ---
 sales |> add(j = join_text(to_text(NA), "-")) |> pick(region, j) |> take(2)
 ---
-sales |> add(p = replace_text(product, "get", "")) |> add(s = starts(product, p)) |> pick(product, p, s)
+sales |> add(p = replace_text(product, "get", "")) |> add(s = starts_with(product, p)) |> pick(product, p, s)
 ---
-sales |> add(m = replace_text(product, "W", "_")) |> add(c = contains(product, m), e = ends(product, m)) |> pick(product, m, c, e)
+sales |> add(m = replace_text(product, "W", "_")) |> add(c = contains(product, m), e = ends_with(product, m)) |> pick(product, m, c, e)
 ---
-sales |> summarize(s = starts(largest(region), smallest(region)), by = product)
+sales |> summarize(s = starts_with(largest(region), smallest(region)), by = product)
 ---
 sales |> add(b = revenue > 150) |> keep(!b) |> pick(region, revenue, b)
 ---
@@ -436,7 +436,7 @@ sales |> summarize(where(kind == "number", total(when(is_missing(value), 1, othe
 ---
 {limit <- 150; wanted <- c("West", "North"); sales |> keep(revenue >= limit & is_in(region, wanted))}
 ---
-sales |> pick(ordered_on, all_but(ordered_on, cost), where(starts(name, "c")))
+sales |> pick(ordered_on, all_but(ordered_on, cost), where(starts_with(name, "c")))
 ---
 sales |> summarize(where(kind == "number", average(value), name = "{name}_average"), where(kind == "number", largest(value), name = "{name}_largest"), rows = row_count(), by = region)
 ---

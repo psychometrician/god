@@ -246,7 +246,7 @@ groups are its continents.
 ```{r}
 run('
   gapminder
-    then keep where ([year] in {1952, 2007})
+    then keep where ([year] is in {1952, 2007})
     then widen name [year], value average([life]) by [continent]
          giving [1952, 2007]
     then add [gain] as ([2007] - [1952])
@@ -278,7 +278,7 @@ gapminder |>
 
 :::
 
-*`gapminder then keep where [year] in {1952, 2007} then widen name [year], value average([life]) by [continent] giving [1952, 2007] then add [gain] as [2007] - [1952] then sort [gain] descending`*
+*`gapminder then keep where [year] is in {1952, 2007} then widen name [year], value average([life]) by [continent] giving [1952, 2007] then add [gain] as [2007] - [1952] then sort [gain] descending`*
 
 The `widen` makes one column for each year. `giving` names those two columns,
 so the `add` after it can use them. Each cell holds the average life

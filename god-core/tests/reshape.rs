@@ -226,7 +226,7 @@ fn a_widen_with_no_value_list_names_no_step_outside_its_pivot() {
 /// The printed code puts the columns in the order `giving` names them, as the
 /// query does. pandas' `unstack` sorts them and dplyr and polars take the order
 /// they meet them in, so each printed answer agreed with the query only when the
-/// data happened to fall in `giving`'s order. The test bed found it on corpus
+/// data happened to fall in `giving`'s order. It showed on corpus
 /// sentences 48 to 50 and 105.
 #[test]
 fn printed_code_follows_the_column_order_giving_sets() {
@@ -648,7 +648,7 @@ fn lengthen_chooses_columns_the_way_pick_does() {
     let conn = answers();
     let listed = run(&conn, "answers", "answers then lengthen [q1, q2, q3]");
     let inverted = run(&conn, "answers", "answers then lengthen all_but [student]");
-    let matched = run(&conn, "answers", r#"answers then lengthen where name starts "q""#);
+    let matched = run(&conn, "answers", r#"answers then lengthen where name starts with "q""#);
 
     assert_eq!(listed, inverted);
     assert_eq!(listed, matched);

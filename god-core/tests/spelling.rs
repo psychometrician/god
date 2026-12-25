@@ -93,7 +93,7 @@ const IDIOMS: &[(Language, &str, &str)] = &[
     (
         Language::R,
         "region %in% c(\"West\", \"East\") & !is.na(cost)",
-        "R's `%in%`, `is.na`, `startsWith`, `endsWith` and `grepl`, which the binding reads as `is_in`, `is_missing`, `starts`, `ends` and `contains`",
+        "R's `%in%`, `is.na`, `startsWith`, `endsWith` and `grepl`, which the binding reads as `is_in`, `is_missing`, `starts_with`, `ends_with` and `contains`",
     ),
     (Language::Python, "abs(col.cost - col.revenue)", "Python's `abs`, which the binding reads as `absolute`"),
     (Language::Python, "col.cost ** 2", "Python's `**`, which the binding reads as `power`"),
@@ -272,7 +272,7 @@ fn parentheses_follow_each_hosts_precedence() {
             "sales >> keep(~(~col.b))",
         ),
         (
-            "sales then keep where ([a] + 1) in {2, 3} and [c] is not missing",
+            "sales then keep where ([a] + 1) is in {2, 3} and [c] is not missing",
             "sales |> keep(is_in(a + 1, 2, 3) & !is_missing(c))",
             "sales >> keep(is_in(col.a + 1, 2, 3) & ~is_missing(col.c))",
         ),
@@ -317,16 +317,16 @@ fn a_reshape_prints_only_what_the_defaults_do_not_say() {
 fn the_five_questions_differ_only_in_the_column() {
     let cases = [
         (r#"[product] contains "dge""#, r#"contains(product, "dge")"#),
-        (r#"[product] starts "S""#, r#"starts(product, "S")"#),
-        (r#"[product] ends [region]"#, "ends(product, region)"),
-        (r#"[region] in {"West", "East"}"#, r#"is_in(region, "West", "East")"#),
-        (r#"[region] not in {"West"}"#, r#"!is_in(region, "West")"#),
+        (r#"[product] starts with "S""#, r#"starts_with(product, "S")"#),
+        (r#"[product] ends with [region]"#, "ends_with(product, region)"),
+        (r#"[region] is in {"West", "East"}"#, r#"is_in(region, "West", "East")"#),
+        (r#"[region] is not in {"West"}"#, r#"!is_in(region, "West")"#),
         ("[cost] is missing", "is_missing(cost)"),
         ("[cost] is not missing", "!is_missing(cost)"),
         ("between([cost], 1, 2)", "between(cost, 1, 2)"),
         // A value rather than a column can be the one asked about.
-        (r#""West" starts [region]"#, r#"starts("West", region)"#),
-        ("5 in {5}", "is_in(5, 5)"),
+        (r#""West" starts with [region]"#, r#"starts_with("West", region)"#),
+        ("5 is in {5}", "is_in(5, 5)"),
     ];
     for (question, r) in cases {
         let sentence = format!("sales then keep where {question}");
@@ -362,7 +362,7 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
     let r_only = [
         ("sales then add [.d] as 1", ".data"),
         ("sales then keep where name is \"x\"", "where(...)"),
-        ("sales then add where name starts \"q\" as [value] * 2", "column called `value`"),
+        ("sales then add where name starts with \"q\" as [value] * 2", "column called `value`"),
         ("sales then pick where \"a\" is name", "written first"),
         ("sales then keep where [a] > 9007199254740993", "exact"),
     ];
@@ -384,7 +384,7 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
         ("sales then add [x] as total([a], [b])", "refuses"),
         ("sales then add [x] as log([a], missing)", "left out"),
         ("sales then add [x] as when(5, 1)", "question"),
-        ("sales then add where name starts \"q\" as 2", "`value`"),
+        ("sales then add where name starts with \"q\" as 2", "`value`"),
         ("sales then widen name [q], value missing", "left out"),
         ("if then take 1", "keyword"),
     ];
@@ -402,15 +402,15 @@ fn the_selector_words_stand_where_each_host_reads_them() {
     let name = Expr::ColumnName { span: Span::new(0, 0) };
     assert!(spelling::expression(&name, Language::R).is_err());
     assert_eq!(spelling::expression(&name, Language::Python).unwrap(), "name");
-    let plan = parse::parse(r#"sales then pick where lower(name) starts "q" and kind is not "number""#).unwrap();
+    let plan = parse::parse(r#"sales then pick where lower(name) starts with "q" and kind is not "number""#).unwrap();
     let god_core::plan::Step::Pick { condition: Some(question), .. } = &plan.steps[0] else { unreachable!() };
     assert_eq!(
         spelling::selector(question, Language::R).unwrap(),
-        r#"starts(lower(name), "q") & kind != "number""#
+        r#"starts_with(lower(name), "q") & kind != "number""#
     );
     assert_eq!(
         spelling::selector(question, Language::Python).unwrap(),
-        r#"starts(lower(name), "q") & (kind != "number")"#
+        r#"starts_with(lower(name), "q") & (kind != "number")"#
     );
     // A column really called `name` is a column in both.
     let column = Expr::Column(Name { text: "name".into(), span: Span::new(0, 0) });

@@ -344,11 +344,11 @@ fn a_pipeline_survives_being_written_back_out() {
         r#"sales then keep where [region] is not "West""#,
         r#"sales then keep where [cost] is missing"#,
         r#"sales then keep where [cost] is not missing"#,
-        r#"sales then keep where [region] in {"West", "East"}"#,
+        r#"sales then keep where [region] is in {"West", "East"}"#,
         r#"sales then add [name] as look_up([region], "W", "West", "E", "East", otherwise [region])"#,
         r#"sales then add [flag] as look_up([revenue], 0, "none", otherwise "some")"#,
         r#"sales then add [cleaned] as look_up([region], "", missing, otherwise [region])"#,
-        r#"sales then keep where [region] not in {"West"}"#,
+        r#"sales then keep where [region] is not in {"West"}"#,
         r#"sales then keep where not ([revenue] > 1)"#,
         r#"sales then keep where [revenue] > 1 and [cost] < 2 or [region] is "West""#,
         r#"sales then add [x] as [revenue] - [cost] * 2"#,
@@ -493,7 +493,7 @@ fn a_wildcard_in_the_value_is_escaped() {
     assert!(sql.contains(r"ESCAPE '\'"), "and the escape is declared: {sql}");
 
     let underscore =
-        compile(r#"sales then keep where [region] starts "a_b""#, &schema(), "sql")
+        compile(r#"sales then keep where [region] starts with "a_b""#, &schema(), "sql")
             .expect("a legal sentence")
             .text;
     assert!(underscore.contains(r"'a\_b%'"), "the underscore too: {underscore}");
@@ -509,7 +509,7 @@ fn a_wildcard_in_the_value_is_escaped() {
 /// than checking that a query parsed.
 #[test]
 fn the_two_sql_dialects_differ_where_they_have_to() {
-    let sentence = r#"sales then pick all_but [cost] then keep where [region] starts "W""#;
+    let sentence = r#"sales then pick all_but [cost] then keep where [region] starts with "W""#;
     let duck = compile(sentence, &schema(), "sql").expect("legal").text;
     let spark = compile(sentence, &schema(), "spark").expect("legal").text;
 
@@ -521,7 +521,7 @@ fn the_two_sql_dialects_differ_where_they_have_to() {
     assert!(spark.contains("EXCEPT") && !spark.contains("EXCLUDE"), "{spark}");
 
     // A backslash is a backslash on one engine and an escape on the other, so
-    // the escape character `starts` emits has to be written twice for Spark.
+    // the escape character `starts with` emits has to be written twice for Spark.
     assert!(duck.contains(r"ESCAPE '\'"), "{duck}");
     assert!(spark.contains(r"ESCAPE '\\'"), "{spark}");
 }

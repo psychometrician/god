@@ -23,7 +23,7 @@
 //!
 //! **MySQL has the same rule, and gives some values back as another kind
 //! besides.** DuckDB's extension marks every text a sentence writes as exact,
-//! which settles `is` and `in` there, and then takes a column marked so for one
+//! which settles `is` and `is in` there, and then takes a column marked so for one
 //! of bytes. So `add [size] as when([id] > 3, "big", otherwise "small")` answered
 //! `b'big'`, and so did a column the database itself stores as exact. And MySQL
 //! has no truths, so `add [large] as [id] > 3` answered 1 and 0 (2026-12-24).
@@ -250,8 +250,8 @@ fn compares_text(step: &Step, schema: &Schema) -> bool {
 /// answer first, or nothing where they ask it nothing it can narrow by.
 ///
 /// **Only a question whose looser answer holds the exact one is asked.** A row
-/// that is exactly `west` is `west` to any database, so `is` and `in` qualify.
-/// `is not`, `<` and `starts` do not: a server that calls `West` and `west` one
+/// that is exactly `west` is `west` to any database, so `is` and `is in` qualify.
+/// `is not`, `<` and `starts with` do not: a server that calls `West` and `west` one
 /// value leaves out a row that `is not "west"` has to keep.
 pub(crate) fn narrowed(plan: &Plan, text: &[String], written: impl Fn(&Expr) -> String) -> Vec<String> {
     let mut asked = Vec::new();

@@ -260,7 +260,7 @@ except GodError as refusal:
 
 R has no `is`, so this refusal is Python's alone.
 
-A set with a missing value in it is refused in both languages. `[cost] in {40,
+A set with a missing value in it is refused in both languages. `[cost] is in {40,
 missing}` looks like "40, or missing", but the tools underneath do not agree on
 what it means. SQL answers missing, not no, for every row the set does not hold,
 while dplyr, pandas and polars answer no. The refusal asks the two questions

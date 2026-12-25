@@ -28,7 +28,7 @@ check_prose <- function(dirs = "book") {
     list.files(d, pattern = "[.]qmd$", recursive = TRUE, full.names = TRUE)))
 
   # One rule for every build directory rather than a list of them: `_book/` and
-  # `_freeze/` are output, and a `_`-prefixed file is one the author has
+  # `_freeze/` are output, and a `_`-prefixed file is one
   # deliberately withheld. This is the same test `readability.py` applies.
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
   # **Nothing found is a broken scan, not a clean book** (2026-12-04). Run

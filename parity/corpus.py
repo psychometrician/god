@@ -98,19 +98,19 @@ sales >> add(best = first_present(col.cost, col.revenue)) >> pick(col.product, c
   >> add(either = first_present(col.cost, col.revenue))
   >> summarize(t = total(col.either), by = col.region))
 ---
-sales >> pick(where(starts(name, "re"))) >> take(2)
+sales >> pick(where(starts_with(name, "re"))) >> take(2)
 ---
 (sales
-  >> keep(starts(col.region, "W"))
+  >> keep(starts_with(col.region, "W"))
   >> summarize(n = row_count(), by = col.product))
 ---
-sales >> keep(contains(col.product, "adge") | ends(col.region, "st")) >> take(3)
+sales >> keep(contains(col.product, "adge") | ends_with(col.region, "st")) >> take(3)
 ---
 sales >> pick(where((name == "product") | contains(name, "ven"))) >> take(2)
 ---
 sales >> add(where((name == "revenue") | (name == "cost"), value * 2)) >> take(2)
 ---
-sales >> summarize(where(ends(name, "ost"), average(value)), by = col.region)
+sales >> summarize(where(ends_with(name, "ost"), average(value)), by = col.region)
 ---
 sales >> summarize(where(name == "revenue", total(value)))
 ---
@@ -120,7 +120,7 @@ sales >> summarize(where(kind == "number", average(value)), by = col.region)
 ---
 sales >> pick(where(kind != "number")) >> take(2)
 ---
-sales >> pick(where(starts(lower(name), "re"))) >> take(2)
+sales >> pick(where(starts_with(lower(name), "re"))) >> take(2)
 ---
 sales >> keep(lower(col.region) == "west") >> take(2)
 ---
@@ -132,7 +132,7 @@ sales >> lengthen(col.revenue, col.cost, name = col.measure, value = col.amount)
 ---
 sales >> lengthen(all_but(col.region, col.product, col.ordered_on), name = col.measure, value = col.amount) >> keep(col.measure == "cost")
 ---
-sales >> lengthen(where(starts(name, "c")), name = col.measure, value = col.amount) >> sort(col.ordered_on) >> take(3)
+sales >> lengthen(where(starts_with(name, "c")), name = col.measure, value = col.amount) >> sort(col.ordered_on) >> take(3)
 ---
 sales >> summarize(revenue = total(col.revenue), by = [col.region, col.product]) >> widen(name = col.product, value = col.revenue, by = col.region, giving = [col.Widget, col.Gadget, col.Gizmo])
 ---
@@ -343,7 +343,7 @@ sales >> add(d = to_date(None)) >> pick(col.region, col.d) >> take(2)
 ---
 sales >> add(r = replace_text(col.product, "-", to_text(None))) >> pick(col.product, col.r)
 ---
-sales >> add(s = starts(col.product, col.region)) >> pick(col.region, col.product, col.s)
+sales >> add(s = starts_with(col.product, col.region)) >> pick(col.region, col.product, col.s)
 ---
 sales >> add(s = contains(col.product, to_text(None))) >> pick(col.product, col.s)
 ---
@@ -353,11 +353,11 @@ sales >> keep(when(col.revenue > 200, col.cost, otherwise = 0) > 50) >> pick(col
 ---
 sales >> add(j = join_text(to_text(None), "-")) >> pick(col.region, col.j) >> take(2)
 ---
-sales >> add(p = replace_text(col.product, "get", "")) >> add(s = starts(col.product, col.p)) >> pick(col.product, col.p, col.s)
+sales >> add(p = replace_text(col.product, "get", "")) >> add(s = starts_with(col.product, col.p)) >> pick(col.product, col.p, col.s)
 ---
-sales >> add(m = replace_text(col.product, "W", "_")) >> add(c = contains(col.product, col.m), e = ends(col.product, col.m)) >> pick(col.product, col.m, col.c, col.e)
+sales >> add(m = replace_text(col.product, "W", "_")) >> add(c = contains(col.product, col.m), e = ends_with(col.product, col.m)) >> pick(col.product, col.m, col.c, col.e)
 ---
-sales >> summarize(s = starts(largest(col.region), smallest(col.region)), by = col.product)
+sales >> summarize(s = starts_with(largest(col.region), smallest(col.region)), by = col.product)
 ---
 sales >> add(b = col.revenue > 150) >> keep(~col.b) >> pick(col.region, col.revenue, col.b)
 ---
@@ -443,7 +443,7 @@ sales >> summarize(where(kind == "number", total(when(is_missing(value), 1, othe
 ---
 (lambda limit, wanted: sales >> keep((col.revenue >= limit) & is_in(col.region, wanted)))(150, ["West", "North"])
 ---
-sales >> pick(col.ordered_on, all_but(col.ordered_on, col.cost), where(starts(name, "c")))
+sales >> pick(col.ordered_on, all_but(col.ordered_on, col.cost), where(starts_with(name, "c")))
 ---
 sales >> summarize(where(kind == "number", average(value), name = "{name}_average"), where(kind == "number", largest(value), name = "{name}_largest"), rows = row_count(), by = col.region)
 ---
@@ -500,4 +500,4 @@ sales >> summarize(t = total(col.revenue), by = [col.region, col.product]) >> pi
 sales >> sort(col.region, desc = True) >> summarize(t = total(col.revenue), by = col.region) >> add(r = rank(col.t))
 ---
 # The five questions, which R's half writes with R's own words.
-sales >> keep(is_in(col.region, "West", "East") & ~is_missing(col.cost) & (starts(col.product, "W") | ends(col.product, "o") | contains(col.product, "adge"))) >> pick(col.region, col.product, col.cost)
+sales >> keep(is_in(col.region, "West", "East") & ~is_missing(col.cost) & (starts_with(col.product, "W") | ends_with(col.product, "o") | contains(col.product, "adge"))) >> pick(col.region, col.product, col.cost)

@@ -20,7 +20,7 @@ can read because you watched it being written.
 
 | the gap | what to do today |
 |---|---|
-| Regular expressions | `starts`, `ends`, `contains`, `replace_text`, `split_text`, `first_characters`, `last_characters`, `characters_from` and `digits_of` cover the common cases; regex stays in the host |
+| Regular expressions | `starts with`, `ends with`, `contains`, `replace_text`, `split_text`, `first_characters`, `last_characters`, `characters_from` and `digits_of` cover the common cases; regex stays in the host |
 | Arbitrary functions in a cell (`apply`, a lambda) | the scalar vocabulary is closed; the host is the place for host code |
 | List-columns and nested data | god reads a table of plain values; nest and unnest in the host |
 | `widen` with several value columns at once | one `name`, one `value` per `widen`; run it twice and `join` |

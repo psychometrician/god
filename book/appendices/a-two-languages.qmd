@@ -29,7 +29,7 @@ If one stops giving the text form beside it, the build stops.
 | A missing value | `NA` | `None` | `missing` |
 | Equal, not equal | `==`, `!=` | `==`, `!=` | `is`, `is not` |
 | And, or, not | `&`, <code>&#124;</code>, `!` | `&`, <code>&#124;</code>, `~`, with each comparison in parentheses | `and`, `or`, `not` |
-| One of several values | `is_in(region, "West", "East")` | `is_in(col.region, "West", "East")` | `[region] in {"West", "East"}` |
+| One of several values | `is_in(region, "West", "East")` | `is_in(col.region, "West", "East")` | `[region] is in {"West", "East"}` |
 | A test for a missing value | `is_missing(cost)` | `is_missing(col.cost)` | `[cost] is missing` |
 | Part of a text | `contains(product, "dge")` | `contains(col.product, "dge")` | `[product] contains "dge"` |
 | Remainder, whole division | `revenue %% 7`, `revenue %/% 7` | `col.revenue % 7`, `col.revenue // 7` | `remainder([revenue], 7)`, `round_below([revenue] / 7)` |
@@ -53,7 +53,7 @@ checks_r <- list(
   list(sales |> keep(revenue > 100 & cost < 80), "and"),
   list(sales |> keep(revenue > 100 | cost < 80), "or"),
   list(sales |> keep(!(region == "West")), "not"),
-  list(sales |> keep(is_in(region, "West", "East")), "[region] in {\"West\", \"East\"}"),
+  list(sales |> keep(is_in(region, "West", "East")), "[region] is in {\"West\", \"East\"}"),
   list(sales |> keep(is_missing(cost)), "[cost] is missing"),
   list(sales |> keep(contains(product, "dge")), "[product] contains \"dge\""),
   list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "remainder([revenue], 7)"),
@@ -85,7 +85,7 @@ checks_py = [
     (sales >> keep((col.revenue > 100) & (col.cost < 80)), "and"),
     (sales >> keep((col.revenue > 100) | (col.cost < 80)), "or"),
     (sales >> keep(~(col.region == "West")), "not"),
-    (sales >> keep(is_in(col.region, "West", "East")), '[region] in {"West", "East"}'),
+    (sales >> keep(is_in(col.region, "West", "East")), '[region] is in {"West", "East"}'),
     (sales >> keep(is_missing(col.cost)), "[cost] is missing"),
     (sales >> keep(contains(col.product, "dge")), '[product] contains "dge"'),
     (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "remainder([revenue], 7)"),

@@ -93,14 +93,14 @@ SCALARS = [
     ('look_up([region], "West", "W", otherwise [region])', "t"),
     ('look_up([region], "West", "home", otherwise missing)', "t"),
     ('when([x] > 0, "up", otherwise "down")', "t"), ("when([x] > 0, [region])", "t"),
-    ('total(where name in {"revenue", "cost", "x"})', "n"), ('average(where name in {"cost", "x"})', "n"),
-    ('largest(where name in {"cost", "x"})', "n"), ('smallest(where name in {"cost", "x"} as value * 2)', "n"),
+    ('total(where name is in {"revenue", "cost", "x"})', "n"), ('average(where name is in {"cost", "x"})', "n"),
+    ('largest(where name is in {"cost", "x"})', "n"), ('smallest(where name is in {"cost", "x"} as value * 2)', "n"),
     ('total(where kind is "number" as when(value is missing, 1, otherwise 0))', "n"),
-    ('total(where name in {"cost"})', "n"), ('largest(where name in {"region", "product"})', "t"),
+    ('total(where name is in {"cost"})', "n"), ('largest(where name is in {"region", "product"})', "t"),
     ("between([cost], 50, 100)", "b"), ("[x] > 0", "b"), ('[region] is "West"', "b"),
-    ('[region] is not "West"', "b"), ('[region] in {"West", "North"}', "b"), ('not ([region] in {"West"})', "b"),
-    ("[cost] is missing", "b"), ("[cost] is not missing", "b"), ('[note] starts "r"', "b"),
-    ('[note] ends "e"', "b"), ('[note] contains "r"', "b"), ("[ok]", "b"), ("not [ok]", "b"),
+    ('[region] is not "West"', "b"), ('[region] is in {"West", "North"}', "b"), ('not ([region] is in {"West"})', "b"),
+    ("[cost] is missing", "b"), ("[cost] is not missing", "b"), ('[note] starts with "r"', "b"),
+    ('[note] ends with "e"', "b"), ('[note] contains "r"', "b"), ("[ok]", "b"), ("not [ok]", "b"),
     ("[ok] and [x] > 0", "b"), ("[ok] or [x] > 0", "b"), ("not ([x] > 0)", "b"),
     ("[x] > 0 and [cost] > 50", "b"), ("[x] > 0 or [ok] and [cost] > 50", "b"),
     ("([x] > 0 or [ok]) and [cost] > 50", "b"), ("not ([ok] or [x] > 0)", "b"), ("not [ok] and [cost] > 50", "b"),
@@ -135,7 +135,7 @@ OUTER = {
     ],
     "w": [
         "year({})", "month({})", "weekday({})", "hour({})", "to_text({})", "to_date({})", "first_present({}, [at])",
-        '{} > to_datetime("2026-01-04 12:00")', '{} in {to_datetime("2026-01-04 00:00")}',
+        '{} > to_datetime("2026-01-04 12:00")', '{} is in {to_datetime("2026-01-04 00:00")}',
     ],
 }
 ASKED = {
@@ -161,7 +161,7 @@ OF_NUMBERS = ["total", "average", "median", "standard_deviation", "percentile"]
 TOLD = {"join_rows": ', "+"', "percentile": ", 90"}
 WINDOWS = ["previous", "following", "latest", "rank"]
 PLACES = [
-    "row_number()", "row_number() * 2", "row_number() <= 2", "row_number() in {1, 3}", "row_number() - 100",
+    "row_number()", "row_number() * 2", "row_number() <= 2", "row_number() is in {1, 3}", "row_number() - 100",
     'when(row_number() is 1, "first")', "row_number() / row_count()", "row_number() - rank([revenue])",
     "row_number() is missing", "row_count()", "row_count() > 2", "rank([revenue]) - 100", "2 * rank([revenue])",
     "[revenue] / total([revenue])", "[revenue] - average([revenue])", "[revenue] - previous([revenue])",

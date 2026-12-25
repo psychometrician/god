@@ -13,7 +13,7 @@ pick(.data, ...)
 instead: `pick(all_but(cost))`. The two go together, and the answer holds
 them in the order written: `pick(revenue, all_but(revenue))` puts
 `revenue` first. `where()` asks about a column's name or what it holds:
-`pick(where(starts(name, "q")))`.}
+`pick(where(starts_with(name, "q")))`.}
 }
 \value{
 A pipeline.

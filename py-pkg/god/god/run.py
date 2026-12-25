@@ -459,7 +459,7 @@ def _whole_numbers_as_64_bit(frame):
 
     **DuckDB reads an `object` column of ints as a 32-bit integer**, so one with
     a hole came back `Int32` while every other whole number in a table came
-    back 64-bit, measured by the test bed on 2026-10-28. Handed over as
+    back 64-bit, measured on 2026-10-28. Handed over as
     `Int64`, which is what pandas itself makes of whole numbers with a hole,
     it comes back as it went in. A frame with no such column is not copied.
     """
@@ -1131,7 +1131,7 @@ def _held_as(table) -> str | None:
 
 def _foreign(name: str, frame) -> str | None:
     """**A table god cannot read, told in god's words, with the fix**
-    (ruled by the author 2026-11-12, round 15).
+    (2026-11-12).
 
     The binding reads pandas and Arrow tables, and polars tables where pyarrow is
     installed, which is how DuckDB reads them. A lazy frame was refused in

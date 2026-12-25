@@ -21,7 +21,7 @@ the way assignment reads: `rename(margin = profit)`.
 \details{
 A rule renames many at once, with `name` standing for each column's old
 name: `rename(lower(name))` for every column, or
-`rename(where(starts(name, "q"), join_text("old_", name)))` for some.
+`rename(where(starts_with(name, "q"), join_text("old_", name)))` for some.
 }
 \examples{
 sales <- data.frame(

@@ -32,7 +32,7 @@
 //! **Some sentences come back as a different sentence with the same
 //! meaning.** Those are printed, not refused:
 //!
-//! - A `not` in front of `in` or `is missing` comes back as `not in` or
+//! - A `not` in front of `in` or `is missing` comes back as `is not in` or
 //!   `is not missing`, in both languages. Each binding reads `!` and `~` there
 //!   as the grammar's own negated form.
 //! - In R, a decimal with nothing after the point, such as `2.0`, comes back
@@ -166,7 +166,7 @@ pub fn expression(expr: &Expr, language: Language) -> Spelled {
 }
 
 /// The question inside `where(...)`, about a column's name or kind:
-/// `starts(name, "q")`, in both languages.
+/// `starts_with(name, "q")`, in both languages.
 pub fn selector(expr: &Expr, language: Language) -> Spelled {
     match language {
         Language::R => R::selector(expr),
@@ -585,7 +585,7 @@ const R_RESERVED: &[&str] = &[
 const R_READS: &[&str] = &[
     "tolower", "toupper", "abs", "sqrt", "startsWith", "endsWith", "grepl", "case_when", "when",
     "look_up", "rank", "matching", "where_any", "where_every",
-    "starts", "ends", "contains", "is_in", "is_missing",
+    "starts_with", "ends_with", "contains", "is_in", "is_missing",
 ];
 
 /// The names Python's printer writes beyond the vocabulary's verbs and
@@ -594,7 +594,7 @@ const R_READS: &[&str] = &[
 /// corpus and fails if one reaches a table.
 const PYTHON_OWN: &[&str] =
     &["col", "where", "where_any", "where_every", "name", "kind", "value", "all_but", "matching", "when", "look_up",
-      "starts", "ends", "contains", "is_in", "is_missing"];
+      "starts_with", "ends_with", "contains", "is_in", "is_missing"];
 
 /// How tightly each of R's operators holds what stands beside it. A unary `!`
 /// sits below the comparisons, so `!a == b` is `!(a == b)` in R.
@@ -834,7 +834,7 @@ impl R {
             _ => {
                 return refuse(
                     Language::R,
-                    "R's `where(...)` asks about a column's name or kind with `starts`, `ends`, `contains`, `is_in`, `==` and `!=`, joined by `&`, `|` and `!`, and reads nothing else there",
+                    "R's `where(...)` asks about a column's name or kind with `starts_with`, `ends_with`, `contains`, `is_in`, `==` and `!=`, joined by `&`, `|` and `!`, and reads nothing else there",
                 )
             }
         })
@@ -1269,7 +1269,7 @@ impl Host for Python {
         if plain(e) {
             return refuse(
                 Language::Python,
-                "`where(...)` takes a question about a column's name, like `starts(name, \"q\")`, and a written value is not one",
+                "`where(...)` takes a question about a column's name, like `starts_with(name, \"q\")`, and a written value is not one",
             );
         }
         Self::argument(e, Place::Row)
@@ -1353,9 +1353,9 @@ fn compared(op: Compare) -> &'static str {
 // was written `grepl("dge", product, fixed = TRUE)` and Python
 // `col.product.contains("dge")`, three shapes for one question.
 
-/// A text test: `starts`, `ends` or `contains`.
+/// A text test: `starts_with`, `ends_with` or `contains`.
 fn text_test(op: TextOp, subject: String, value: String) -> String {
-    format!("{}({subject}, {value})", op.word())
+    format!("{}({subject}, {value})", op.function())
 }
 
 /// Whether a value is one of a set, whose values follow it.

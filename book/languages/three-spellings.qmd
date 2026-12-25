@@ -28,7 +28,7 @@ first. The `run` tab holds the third spelling, the text form:
 ```{r}
 run('
   sales
-    then keep where ([region] in {"West", "East"} and [product] contains "dge")
+    then keep where ([region] is in {"West", "East"} and [product] contains "dge")
 ')
 ```
 
@@ -138,7 +138,7 @@ everywhere is.
 | `TRUE` / `True` / `true` | `yes` |
 | `FALSE` / `False` / `false` | `no` |
 | `NA` / `None` / `NULL` | `missing` |
-| `%in%` / `.isin()` / `IN` | `in { … }`, or `is_in(…)` in R and Python |
+| `%in%` / `.isin()` / `IN` | `is in { … }`, or `is_in(…)` in R and Python |
 | `&` and `\|` | `and` and `or` |
 | `!` or `~` or `NOT` | `not` |
 

@@ -40,7 +40,7 @@ check_refusals <- function(dirs = "book") {
   qmds <- unlist(lapply(dirs, function(d)
     list.files(d, pattern = "[.]qmd$", recursive = TRUE, full.names = TRUE)))
   # The same rule the other guards apply: `_book/` is output, and a
-  # `_`-prefixed file is one the author has deliberately withheld.
+  # `_`-prefixed file is one deliberately withheld.
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
 
   # The shared fixtures every chapter includes. Read as a chapter would read it,

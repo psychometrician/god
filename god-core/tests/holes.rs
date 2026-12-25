@@ -141,7 +141,7 @@ fn an_unknown_condition_keeps_no_row() {
             "((d[\"revenue\"] <= 100) | (d[\"cost\"] <= 50))",
         ),
         (
-            "sales then keep where [product] not in {\"Widget\"}",
+            "sales then keep where [product] is not in {\"Widget\"}",
             "(~d[\"product\"].isin([\"Widget\"]) & d[\"product\"].notna())",
         ),
         (
@@ -163,7 +163,7 @@ fn an_unknown_condition_keeps_no_row() {
         assert!(!text.contains("~("), "no negation of a whole condition is left: {sentence}\n{text}");
     }
 
-    let not_in = printed("sales then keep where [product] not in {\"Widget\"}", "dplyr");
+    let not_in = printed("sales then keep where [product] is not in {\"Widget\"}", "dplyr");
     assert!(not_in.contains("!if_else(is.na(product), NA, product %in% c(\"Widget\"))"), "{not_in}");
     let contains = printed("sales then keep where not ([product] contains \"W\")", "dplyr");
     assert!(contains.contains("!stringr::str_detect(product, stringr::fixed(\"W\"))"), "{contains}");
@@ -216,7 +216,7 @@ fn a_choice_is_never_asked_with_a_hole() {
     }
     let plain = [
         "sales then add [k] as when([cost] is missing, 1, otherwise 0)",
-        "sales then add [k] as when([region] in {\"West\"}, 1, otherwise 0)",
+        "sales then add [k] as when([region] is in {\"West\"}, 1, otherwise 0)",
         "sales then keep where [cost] is missing",
         "sales then keep where [revenue] > 200",
         "sales then sort [revenue] then add [k] as when(row_number() <= 3, 1, otherwise 0)",
@@ -239,7 +239,7 @@ fn a_place_is_counted_within_its_group() {
     assert!(numbered.contains("n=lambda d: np.arange(1, len(d) + 1))"), "{numbered}");
     let in_group = printed("sales then sort [revenue] then add [n] as row_number() by [region]", "pandas");
     assert!(in_group.contains("(d.groupby([\"region\"], dropna=False).cumcount() + 1)"), "{in_group}");
-    let read = printed("sales then sort [revenue] then add [n] as row_number() in {1, 3}", "pandas");
+    let read = printed("sales then sort [revenue] then add [n] as row_number() is in {1, 3}", "pandas");
     assert!(read.contains("pd.Series(np.arange(1, len(d) + 1), index=d.index).isin([1, 3])"), "{read}");
 }
 

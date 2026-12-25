@@ -1553,7 +1553,7 @@ fn text_test(op: TextOp, left: &str, value: &str) -> String {
 /// **A text test whose value is not written out is asked row by row**
 /// (round 15): `.str.startswith`, `.endswith` and `.contains` take one value,
 /// and refused a column, "expected a string or tuple, not Series", so
-/// `[product] starts [region]` and `starts to_text(missing)` would not run.
+/// `[product] starts with [region]` and `starts to_text(missing)` would not run.
 /// A hole on either side is a hole for the answer, as in the query.
 ///
 /// **Where a group's answers are held one row long, the frame is one row
