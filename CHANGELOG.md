@@ -6,6 +6,47 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### One front page, wherever you meet god
+
+- **GitHub, R-universe and PyPI show the same page, word for word.** It says what god is for, shows
+  one sentence in R and in Python, the everyday tasks one line each in both, what differs between
+  the two, and where a table can be, which is now a database too. The two package pages had one
+  example each, and none that sorted, joined or reshaped.
+- The longer parts of GitHub's page are in `CONTRIBUTING.md`: why god exists, the vocabulary, how it
+  works, how fast it is, and building it from source.
+- The two registries' descriptions begin with the same opening. PyPI's page has keywords and
+  categories, so its search can find god.
+- Two sentences were untrue. A `look_up` whose `otherwise` is `missing` leaves a value empty and drops
+  nothing. The other said that a sentence in plain text can be pasted into a database, and it was
+  on the two package pages.
+- The package suites run every example on the page and compare the answer shown. They fail when the
+  three copies differ, or when a link on the page would break outside GitHub.
+
+### Easy to remember comes first
+
+- `CONTRIBUTING.md` has the rule every addition is held to: god wins people with its interface and not with
+  its features. Four questions come before a new word or a new option. The front page says it too.
+- `check_promises.R` counts a Python sentence written over several lines. It had missed 159 of them.
+
+### Conversions, in one place
+
+- "Converting kinds" repairs a whole table in one step: dates, money, `n/a`, and `Y` and `N`. A table lists the
+  ten everyday conversions, each with the line to write.
+- It gives dates in three words and one rule. `to_date`, `to_datetime` and `to_text` are the words, and god
+  reads the year first unless you say otherwise.
+- `signups` is a new example table.
+
+### The book's cover and preface
+
+- The book's cover names Claude Opus 5.5 and Claude Opus 5.6 too, beside Claude Opus 5 and Claude Fable 5.
+- The preface says "what you want to do to a table", where "want done" made a reader stop.
+- It says that the way a sentence is built comes from dplyr and tidyr, and no longer calls that its "shape".
+- And it answers the question that follows, why not use dplyr and tidyr themselves.
+- It no longer says that a sentence can read a file. R or Python opens the file, and god works on the
+  table. It also says that the example tables hold their dates as text.
+- `god_table`'s help pages, a chapter and an appendix said that codes such as `01` and `02` arrive as
+  numbers unless you name the column. DuckDB 2.0 keeps them as text. Codes such as `1001` are the ones to name.
+
 ### Names beside the columns
 
 - **Row names that an answer will not have are said, in R.** `mtcars |> take(5)` answered without the

@@ -3822,15 +3822,20 @@ with _tempfile.TemporaryDirectory() as _root:
         # string was read one letter at a time, so `text="code"` kept nothing
         # as text here while R kept the column; a misspelt name said nothing
         # here and warned there. Both refuse one now, in the same words.
-        (_top / "data" / "zips.csv").write_text("code,product\n01,Widget\n02,Gadget\n")
+        # The codes were `01` and `02` until 2026-12-24, which DuckDB keeps as text
+        # by itself since 2.0, so naming them changed nothing.
+        (_top / "data" / "zips.csv").write_text("code,product,area\n1001,Widget,01\n1002,Gadget,02\n")
         check("a column named in text stays text, named as one string",
-              list(god.god_table("zips", text="code")["code"]), ["01", "02"])
+              list(god.god_table("zips", text="code")["code"]), ["1001", "1002"])
         check("or in a list",
-              list(god.god_table("zips", text=["code"])["code"]), ["01", "02"])
+              list(god.god_table("zips", text=["code"])["code"]), ["1001", "1002"])
+        check("and reads as numbers unless it is named", list(god.god_table("zips")["code"]), [1001, 1002])
+        check("while codes that begin with a zero stay text by themselves",
+              list(god.god_table("zips")["area"]), ["01", "02"])
         check_error("a text column the file does not have is refused",
                     lambda: god.god_table("zips", text="cdoe"),
                     "god: `zips` has no column called `cdoe` to keep as text. "
-                    "The table has: code, product")
+                    "The table has: code, product, area")
         check_error("a name with a newline is not a name",
                     lambda: god.god_table("zips\n"), "not a table name")
 
@@ -4012,55 +4017,80 @@ check("every exported name shows an example",
 print(f"  ({_attempted} examples run)")
 
 
-# --- the two packages describe themselves the same way ----------------------
+# --- the front page is one text, in three places ---------------------------
 #
-# **Two registries render these, and nobody sees both.** A person deciding
-# whether to install god reads exactly one of the R-universe page or the PyPI
-# page, so drift between them is invisible from either side — which is how the
-# R README came to be a note to contributors titled after a directory, never
-# saying what god is and never linking the manual, while PyPI's said both.
+# **Three sites show it, and nobody reads all three.** A person deciding whether
+# to install god sees GitHub's page, R-universe's or PyPI's, so drift between
+# them is invisible from any one side. That is how the R page came to be a note
+# to contributors titled after a directory, while PyPI's said what god is.
 #
-# What is compared is the *shape* rather than the words. The two spellings
-# genuinely differ — `>>` against `|>`, `col.region` against a bare name — and a
-# check demanding identical text would forbid the one difference the project
-# admits to. So: the same sections, in the same order, and the facts that must
-# appear in both.
-print("\nthe two packages describe themselves the same way")
+# So the page is one file and two copies of it (the author, 2026-12-24), because
+# an R package and a wheel are each built from a directory below the root. Every
+# example on it runs: Python's here, and R's in R's suite.
+print("\nthe front page is one text, on GitHub, R-universe and PyPI")
 
 _here = pathlib.Path(__file__).resolve().parents[3]
-_readmes = {
-    "R": _here / "r-pkg" / "god" / "README.md",
-    "Python": _here / "py-pkg" / "god" / "README.md",
-}
-if all(p.exists() for p in _readmes.values()):
-    _text = {k: p.read_text(encoding="utf-8") for k, p in _readmes.items()}
-    _sections = {k: [ln.strip() for ln in t.splitlines() if ln.startswith("## ")]
-                 for k, t in _text.items()}
+_copies = [_here / "r-pkg" / "god" / "README.md", _here / "py-pkg" / "god" / "README.md"]
+if (_here / "README.md").exists() and all(p.exists() for p in _copies):
+    import ast as _ast
+    import re as _re
 
-    # The manual is the fact that was missing from one side, so it is named.
-    for language, body in _text.items():
-        check(f"{language}'s README links the manual",
-              "psychometrician.github.io/god-book/" in body, True)
-        check(f"{language}'s README is titled for a reader, not a directory",
-              body.startswith("# god — a grammar of data, for "), True)
-        # **`.find`, not `.index`.** The first version raised ValueError the
-        # moment a README lacked the sentence, so the guard crashed instead of
-        # reporting — and the two checks after it never ran. A guard that
-        # cannot survive the thing it guards is not a guard.
-        _says, _installs = body.find("One small vocabulary"), body.find("## Installing")
-        check(f"{language}'s README says what god is before how to install it",
-              _says != -1 and _installs != -1 and _says < _installs, True)
-        check(f"{language}'s README points at the per-word help",
-              "## Every word answers for itself" in body, True)
+    import duckdb as _duckdb
 
-    # Both carry an Installing section and a help section, in that order; what
-    # follows is each language's own business.
-    _shared = ["## Installing", "## Every word answers for itself"]
-    for language, found in _sections.items():
-        check(f"{language}'s README carries the shared sections in order",
-              [s for s in found if s in _shared], _shared)
+    _page = (_here / "README.md").read_text(encoding="utf-8")
+    check("both packages carry the root README, so copy it over them after an edit",
+          [str(p.relative_to(_here)) for p in _copies if p.read_text(encoding="utf-8") != _page], [])
+    # A registry shows the page without the repository around it, so a relative
+    # link or picture works on GitHub and is broken on the other two.
+    check("and every link and picture on it is a whole address",
+          [t for t in _re.findall(r"\]\(([^)]+)\)|src=\"([^\"]+)\"", _page) if not "".join(t).startswith("https://")], [])
+    check("it links the manual", "https://psychometrician.github.io/god-book/" in _page, True)
+    # `.find`, not `.index`, which raised where the sentence was gone and took
+    # the checks after it along.
+    _says, _installs = _page.find("One small vocabulary"), _page.find("## Installing")
+    check("it says what god is before how to install it", -1 < _says < _installs, True)
+
+    _shared_shop = _duckdb.connect()
+    _names = {"connection": _shared_shop}
+    _answers = []
+    _home = os.getcwd()
+    os.chdir(_here / "book")
+    try:
+        _shared_shop.execute("CREATE SCHEMA shop")
+        _shared_shop.execute("CREATE TABLE shop.orders AS SELECT * FROM 'data/sales.csv'")
+        for _step in _ast.parse("\n".join(_re.findall(r"```python\n(.*?)```", _page, _re.S))).body:
+            _code = _ast.unparse(_step)
+            if isinstance(_step, _ast.Expr) and ">>" in _code:
+                _answers.append(god.collect(eval(_code, _names)))
+            else:
+                exec(_code, _names)
+        # The page shows the answer once, as R prints it: a row's number, the
+        # product and the margin.
+        check("Python's first answer is the one shown",
+              [(product, float(margin)) for product, margin in _answers[0].itertuples(index=False)],
+              [(product, float(margin)) for product, margin in _re.findall(r"^#> \d+ +(\w+) +(\d+)$", _page, _re.M)])
+        check("and its other code answers", len(_answers) > 5 and all(len(a) > 0 for a in _answers), True)
+        check_error("and the message it quotes is the one god gives",
+                    lambda: god.collect(_names["sales"] >> god.keep(col.reveune > 100)),
+                    _re.search(r'it says: "([^"]+)"', _page).group(1))
+    finally:
+        god.use_engine(None)
+        _shared_shop.close()
+        os.chdir(_home)
+
+    # What a registry lists beside the name begins the way the page does.
+    _plain = lambda t: _re.sub(r"\s+", " ", t.replace("**", ""))
+    _opening = ("One small vocabulary of plain words for working with tables: keep some rows, add a column, group and "
+                "summarize, sort, join, reshape. The same sentence works in R and in Python, on a table in your "
+                "session or in a database")
+    check("the page opens with what god is", _opening + "." in _plain(_page), True)
+    check("R-universe's description begins with the opening",
+          _opening in _plain((_here / "r-pkg" / "god" / "DESCRIPTION").read_text(encoding="utf-8")), True)
+    check("and PyPI's summary is its two sentences",
+          'description = "' + _re.sub(r": keep some rows.*?reshape\.", ".", _opening) + '"'
+          in (_here / "py-pkg" / "god" / "pyproject.toml").read_text(encoding="utf-8"), True)
 else:
-    print("  skip  the two READMEs (not run from the repository root)")
+    print("  skip  the front page (not run from the repository root)")
 
 
 print(f"\n{passed} passed, {failed} failed")

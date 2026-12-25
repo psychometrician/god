@@ -1,14 +1,15 @@
 Package: god
-Title: A Grammar of Data
+Title: A Grammar of Data for R and Python
 Version: 0.2.3
 Authors@R:
     person("psychometrician", role = c("aut", "cre"), email = "psychometrician@gmail.com")
-Description: One small vocabulary for manipulating tables, spelled the same way
-    in R, in Python, and as plain text. A pipeline is checked whole before any
-    of it runs, so a bad column is reported at the step that names it rather
-    than failing partway through. The grammar owns the words, the checking and
-    the messages; an engine underneath does the work. The manual, live in both
-    languages, is at <https://psychometrician.github.io/god-book/>.
+Description: One small vocabulary of plain words for working with tables: keep
+    some rows, add a column, group and summarize, sort, join, reshape. The same
+    sentence works in R and in Python, on a table in your session or in a
+    database, such as 'Databricks', 'PostgreSQL' or 'SQL Server'. A mistake is
+    found before the sentence runs, and the message names the word to fix. The
+    manual shows every word in both languages, at
+    <https://psychometrician.github.io/god-book/>.
 License: Apache License (== 2.0)
 URL: https://github.com/psychometrician/god,
     https://psychometrician.github.io/god-book/

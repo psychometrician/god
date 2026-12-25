@@ -48,12 +48,28 @@ Say it once. Run it anywhere.
 god is one data-manipulation engine written in
 [Rust](https://www.rust-lang.org/), callable from
 [R](https://www.r-project.org/) and [Python](https://www.python.org/). You write
-what you want done to a table as a sentence, built from a small set of fixed
+what you want to do to a table as a sentence, built from a small set of fixed
 words, and the same sentence works in both. Its vocabulary is plain everyday
-English, and its shape comes from [dplyr](https://dplyr.tidyverse.org/) and
-[tidyr](https://tidyr.tidyverse.org/), which are the tools that got this right.
+English. The way a sentence is built, with one verb for each step, comes from
+[dplyr](https://dplyr.tidyverse.org/) and [tidyr](https://tidyr.tidyverse.org/),
+which are the tools that got this right.
 
-Behind both is one promise:
+Why not use dplyr and tidyr themselves? There are two reasons.
+
+The first is that they are made for R, and neither one is available in Python.
+When your work moves there, you have to learn new words and new rules for the
+same tasks. With god, you learn one set for both languages.
+
+The second is that the words and their rules should be easy to remember. For
+that, they need three qualities. They do what you expect. They are consistent, so
+a rule you learn in one place holds in every other. And they change as little as
+possible, so you can keep using what you learned last year. This is why god keeps
+its vocabulary small, with one way to say each thing.
+
+If you work only in R, dplyr and tidyr are a good choice. The chapter [Why god
+exists](chapters/why-god-exists.qmd) tells the whole story.
+
+Behind all of this is one promise:
 
 > Anyone who works with data should be able to read a sentence of god aloud on day one,
 > write one themselves on day two, and still have it after a year away.
@@ -85,9 +101,10 @@ there is no database to set up. The answer comes back as an ordinary data frame,
 and your own table is not changed. The appendix [The machine
 underneath](appendices/h-the-machine-underneath.qmd) says why god uses it.
 
-If your table is in a file or in a database instead, the same sentence can read it there. The
-part [Your own data](parts/your-own-data.qmd) shows every step, for a CSV or an Excel file, and
-for Databricks, PostgreSQL, SQL Server, MySQL, SQLite and DuckDB.
+If your table is still in a file, such as a CSV or an Excel file, open it with R or Python
+first. If it is in a database, connect to that database first: Databricks, PostgreSQL,
+SQL Server, MySQL, SQLite or DuckDB. After that, the sentence is the same. The part [Your own
+data](parts/your-own-data.qmd) shows every step.
 
 ## One sentence, three ways
 
@@ -220,7 +237,8 @@ sales >> take(5)
 
 Fifteen rows in `sales`, four in `products`, six in `survey`. The few tables that
 most pages use are called **the cast**. The rest of the cast reads the same way:
-`god_table("answers")`, `god_table("diary")`, one name at a time. The appendix
+`god_table("answers")`, `god_table("diary")`, one name at a time. Dates arrive as text,
+and the chapter [Dates](chapters/dates.qmd) shows how to turn them into dates. The appendix
 [The book's tables](appendices/j-the-tables.qmd) lists them all, and shows how to
 read a CSV file of your own the same way.
 

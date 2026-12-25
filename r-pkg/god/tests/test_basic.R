@@ -2699,6 +2699,30 @@ if (file.exists("r-pkg/god/NAMESPACE")) {
   }
   check("every example on every help page runs", broke, character(0))
   cat(sprintf("        (%d pages' examples run)\n", ran))
+  # **The README is the front page on GitHub, R-universe and PyPI, and all of its
+  # R runs** (2026-12-24): the example with its answer, the everyday tasks one by
+  # one, and a table in a database, asked of a DuckDB. Python's suite runs the
+  # Python, and holds the three copies to one text.
+  local({
+    page <- paste(readLines("r-pkg/god/README.md", encoding = "UTF-8"), collapse = "\n")
+    blocks <- regmatches(page, gregexpr("(?s)(?<=```r\n).*?(?=```)", page, perl = TRUE))[[1L]]
+    blocks <- blocks[!grepl("install.packages", blocks, fixed = TRUE)]
+    connection <- DBI::dbConnect(duckdb::duckdb())
+    home <- setwd("book")
+    on.exit({ use_engine(NULL); DBI::dbDisconnect(connection, shutdown = TRUE); setwd(home) })
+    DBI::dbExecute(connection, "CREATE SCHEMA shop")
+    DBI::dbExecute(connection, "CREATE TABLE shop.orders AS SELECT * FROM 'data/sales.csv'")
+    env <- list2env(list(connection = connection), parent = globalenv())
+    shown <- lapply(blocks, function(block) capture.output(for (step in as.list(parse(text = block))) {
+      result <- withVisible(eval(step, env))
+      if (result$visible) print(result$value)
+    }))
+    claimed <- sub("^#> ?", "", grep("^#>", strsplit(blocks[[1L]], "\n")[[1L]], value = TRUE))
+    check("the README's first answer is the one it gives", trimws(shown[[1L]]), trimws(claimed))
+    check("and its other code answers", length(shown) > 1L && all(lengths(shown) > 0L), TRUE)
+    check_error("and the message it quotes is the one god gives", collect(env$sales |> keep(reveune > 100)),
+                sub('(?s).*it says: "([^"]+)".*', "\\1", page, perl = TRUE))
+  })
   # The other direction: a page for something no longer exported is a help
   # topic pointing at a function an installed copy does not have.
   stale <- setdiff(documented, c(exported, methods, aliases, "figures"))
@@ -3181,19 +3205,23 @@ local({
         names(god_table("spaced_end")), c("revenue", "revenue_1"))
 
   # **`text` keeps a column as text, and is held to the file.** A CSV records
-  # what a value is and never what kind of thing it is, so `01` reads as 1
-  # unless the column is named. Python's half read a bare string one letter at
+  # what a value is and never what kind of thing it is, so `1001` reads as a
+  # number unless the column is named. (`01` did too before DuckDB 2.0, and these
+  # checks asked about it until 2026-12-24, when naming it changed nothing.) Python's half read a bare string one letter at
   # a time, so `text = "code"` kept nothing there, and a misspelt name warned
   # here and said nothing there. Both refuse one now, in the same words.
-  writeLines(c("code,product", "01,Widget", "02,Gadget"),
+  writeLines(c("code,product,area", "1001,Widget,01", "1002,Gadget,02"),
              file.path(dirname(dirname(nest)), "data", "zips.csv"))
   check("a column named in text stays text",
-        god_table("zips", text = "code")$code, c("01", "02"))
+        god_table("zips", text = "code")$code, c("1001", "1002"))
+  check("which reads as numbers unless it is named", god_table("zips")$code, c(1001, 1002))
+  check("and codes that begin with a zero stay text by themselves",
+        god_table("zips")$area, c("01", "02"))
   absent <- tryCatch(god_table("zips", text = "cdoe"),
                      error = function(e) conditionMessage(e))
   check("a text column the file does not have is refused",
         absent, paste("god: `zips` has no column called `cdoe` to keep as text.",
-                      "The table has: code, product"))
+                      "The table has: code, product, area"))
 
   # The other direction: no `data/` anywhere above, so the published copy is
   # what it would reach for. Checked through the resolver rather than by

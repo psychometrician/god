@@ -131,10 +131,16 @@ check_promises <- function(book = "book") {
   # The share of pipelines that start from a cast table, over every pipeline
   # head in every executable chunk of the whole book. Chapter-local tables are
   # deliberately in the denominator; they are what the share is a share of.
+  #
+  # Python writes a long sentence as `(sales` with its first `>>` on the next
+  # line, and until 2026-12-24 none of those was counted: 159 sentences.
   cast <- grep("^\\s*(#|$)", readLines("book/cast.txt"), value = TRUE, invert = TRUE)
   heads <- character()
   for (f in listed) {
     ln <- read_chapter(f)
+    alone <- which(grepl("^\\s*\\(\\s*[A-Za-z_][A-Za-z0-9_]*\\s*$", ln))
+    alone <- alone[grepl("^\\s*>>", ln[alone + 1L])]
+    ln[alone] <- paste(ln[alone], ">>")
     inchunk <- FALSE
     for (l in ln) {
       if (grepl("^\\s*```\\{(r|python)\\}", l)) { inchunk <- TRUE; next }

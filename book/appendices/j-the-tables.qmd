@@ -155,8 +155,9 @@ refused instead of followed. For a file in another place, or a file from Excel, 
 chapter [A file on your computer](../chapters/a-file-on-your-computer.qmd) has the lines. A
 name with a dot, such as `shop.orders`, is a table in a database, and the part [Your own
 data](../parts/your-own-data.qmd) opens one. A CSV cannot say what kind of value a column holds.
-So a column of `01`, `02`, `03` arrives as the numbers 1, 2 and 3, unless you
-write `god_table("zips", text = "zip")`.
+A column of codes such as `01` and `02` stays text, because a number would lose the
+zeros. A column of codes such as `1001` arrives as numbers. To keep that one as text,
+name it, as in `god_table("items", text = "code")`.
 
 ## Why the tables are files
 

@@ -356,7 +356,8 @@ const DUCKDB: Dialect = Dialect {
 ///   dates. A date stays the text it was written as, the way the book keeps
 ///   them, until `to_date` says otherwise.
 ///
-/// `text` names columns that must stay text, so `01` is not read as 1.
+/// `text` names columns that must stay text, so `1001` is not read as a number.
+/// DuckDB keeps `01` as text by itself since 2.0, the oldest one god takes.
 pub fn read_csv_query(path: &str, text: &[String]) -> String {
     let mut options: Vec<String> = [
         "header = true",

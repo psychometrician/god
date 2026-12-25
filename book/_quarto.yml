@@ -42,15 +42,17 @@ book:
     face built from the grammar's own marks: R's pipe and Python's as the two
     eyes, the flow word `then` as the nose, and the package name as the mouth.
 
-  # The human first, then the models, in the order they arrived — the way the
-  # sibling book does it, which carries five. A model is named as a co-author of
-  # the *book* rather than as a tool that helped, because it wrote the prose, and
+  # The human first, then the models, by family and then by number, the way the
+  # sibling book does it. A model is named as a co-author of the *book* rather
+  # than as a tool that helped, because it wrote the prose, and
   # "with assistance from" would understate that. The copyright holder is the
   # human either way, and a git commit is a different claim entirely: that one is
   # about who is answerable for the repository, and it carries one name.
   author:
     - "psychometrician"
     - "Claude Opus 5"
+    - "Claude Opus 5.5"
+    - "Claude Opus 5.6"
     - "Claude Fable 5"
 
   # Two dates, and only one of them moves. This is the day the book first went up

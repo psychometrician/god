@@ -19,7 +19,7 @@
 # anything. Those have to appear somewhere in the book, which is what catches a
 # word nobody documented at all.
 
-check_vocabulary <- function(dirs = "book", readme = "README.md") {
+check_vocabulary <- function(dirs = "book", listed = "CONTRIBUTING.md") {
   engine <- god_engine_for_vocabulary()
   if (is.na(engine)) {
     cat("SKIP: the engine is not built, so the vocabulary is unchecked\n")
@@ -111,31 +111,32 @@ check_vocabulary <- function(dirs = "book", readme = "README.md") {
     }
   }
 
-  # The front page keeps its own copy of the vocabulary, and a hand copy that
+  # CONTRIBUTING.md keeps its own copy of the vocabulary, which was in the README
+  # until 2026-12-24, and a hand copy that
   # no check reads is the copy that rots: the README claimed "nothing has to
   # keep a second copy in step" while being exactly that copy, and it was
   # missing seventeen of the grammar words when this was first measured. The
-  # README runs nothing, so appearing anywhere in it is the whole bar.
+  # page runs nothing, so appearing anywhere in it is the whole bar.
   missing_front <- character()
   wrong_count <- character()
-  if (length(readme) && file.exists(readme)) {
-    front <- paste(readLines(readme, warn = FALSE), collapse = "\n")
+  if (length(listed) && file.exists(listed)) {
+    front <- paste(readLines(listed, warn = FALSE), collapse = "\n")
     for (word in words$word) {
       if (!mentions(word, front)) missing_front <- c(missing_front, word)
     }
-    wrong_count <- counts_that_disagree(front, words, readme)
+    wrong_count <- counts_that_disagree(front, words, listed)
   }
 
   if (length(wrong_count)) {
-    cat("FAIL: the front page counts the vocabulary wrong\n")
+    cat("FAIL: CONTRIBUTING.md counts the vocabulary wrong\n")
     for (line in wrong_count) cat("  ", line, "\n", sep = "")
     cat("  A count is a copy of the vocabulary written as a number.\n")
   }
 
   if (length(missing_front)) {
-    cat("FAIL: the front page never shows a word the grammar has\n")
+    cat("FAIL: CONTRIBUTING.md never shows a word the grammar has\n")
     for (word in missing_front) {
-      cat("  ", word, " is in the vocabulary and appears nowhere in ", readme, "\n", sep = "")
+      cat("  ", word, " is in the vocabulary and appears nowhere in ", listed, "\n", sep = "")
     }
   }
 
@@ -163,7 +164,7 @@ check_vocabulary <- function(dirs = "book", readme = "README.md") {
 
   cat("PASS: every word the grammar has is demonstrated (",
       nrow(words), "words,", length(qmds),
-      "files, and the README names them all and counts them right )\n")
+      "files, and CONTRIBUTING.md names them all and counts them right )\n")
   invisible(TRUE)
 }
 
@@ -176,7 +177,7 @@ check_vocabulary <- function(dirs = "book", readme = "README.md") {
 # Only a numeral standing in front of the noun is read as a claim. "the verbs"
 # and "same verbs" are prose, convert to nothing, and are passed over, so the
 # page can go on saying those without owing a number.
-counts_that_disagree <- function(front, words, readme) {
+counts_that_disagree <- function(front, words, listed) {
   ones <- c(one = 1, two = 2, three = 3, four = 4, five = 5, six = 6, seven = 7,
             eight = 8, nine = 9, ten = 10, eleven = 11, twelve = 12,
             thirteen = 13, fourteen = 14, fifteen = 15, sixteen = 16,
@@ -210,7 +211,7 @@ counts_that_disagree <- function(front, words, readme) {
       if (is.na(said)) next
       if (said != expected[[noun]]) {
         wrong <- c(wrong, sprintf('%s says "%s" and the grammar has %d',
-                                  readme, phrase, expected[[noun]]))
+                                  listed, phrase, expected[[noun]]))
       }
     }
   }

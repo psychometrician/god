@@ -211,9 +211,10 @@ def god_table(name, text=()):
             ``"sales"``, or a table's in the connection, such as
             ``"shop.orders"``.
         text: Columns that must stay text, one name or a list of them. A CSV
-            records what a value is and never what kind of thing it is, so a
-            column of ``01``, ``02``, ``03`` can come back as the numbers 1, 2,
-            3 unless it is named here. A name the file does not have is
+            records what a value is and never what kind of thing it is. A
+            column of ``01``, ``02``, ``03`` stays text, because a number would
+            lose the zeros, and a column of ``1001``, ``1002`` comes back as
+            numbers unless it is named here. A name the file does not have is
             refused. A table in the connection takes none.
 
     Returns:
@@ -231,7 +232,7 @@ def god_table(name, text=()):
     >>> len(sales), list(sales.columns)                     # doctest: +SKIP
     (15, ['date', 'region', 'product', 'quantity', 'revenue', 'cost'])
 
-    A column of leading-zero codes is kept as text by naming it:
+    A column of codes that read as numbers is kept as text by naming it:
 
     >>> god.god_table("survey", text="respondent")          # doctest: +SKIP
     """

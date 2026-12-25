@@ -185,7 +185,9 @@ members >> pick(col.name, col.zip)
 
 *`members then pick [name, zip]`*
 
-`god_table` does the same with `god_table("members", text = "zip")`, in both languages.
+`god_table("members")` keeps these zip codes as text by itself, because some of them begin with
+a zero. When no code in the column does, name the column, as in
+`god_table("members", text = "zip")`.
 
 ## A number that arrived as text
 

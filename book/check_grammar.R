@@ -25,7 +25,7 @@
 #
 # Run from the repository root; sourced by the R test suite.
 
-check_grammar <- function(dirs = "book", files = "README.md", binary = NULL) {
+check_grammar <- function(dirs = "book", files = c("README.md", "CONTRIBUTING.md"), binary = NULL) {
   if (is.null(binary)) binary <- god_engine()
   if (is.null(binary)) {
     cat("SKIP: the engine is not built, so no pipeline in the book was checked\n")
@@ -45,8 +45,9 @@ check_grammar <- function(dirs = "book", files = "README.md", binary = NULL) {
     stop("check_grammar found no chapters under ", paste(dirs, collapse = ", "),
          ", so the scan is broken rather than the book. Run it from the repository root", call. = FALSE)
   }
-  # The root README shows the same transcript the preface does, and it sat
-  # outside this guard for as long as the guard only read `book/` — which is
+  # CONTRIBUTING.md shows the same transcript the preface does. It was in the
+  # README until 2026-12-24, and it sat outside this guard for as long as the
+  # guard only read `book/` — which is
   # how the exact defect class named in the header above survived there after
   # it had been killed in the preface. Markdown is read the same way `.qmd` is.
   qmds <- c(qmds, files[file.exists(files)])

@@ -1,6 +1,6 @@
 """god — a grammar of data.
 
-One small vocabulary for manipulating tables, spelled the same way in R, in
+One small vocabulary of plain words for working with tables, the same in R, in
 Python, and on a cluster.
 
     from god import *

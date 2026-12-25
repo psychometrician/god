@@ -8,12 +8,21 @@ build-backend = "setuptools.build_meta"
 # and every chapter says `import god` regardless.
 name = "grammar-of-data"
 version = "0.2.3"
-description = "One small vocabulary for manipulating tables, spelled the same way in Python, in R, and as plain text"
+description = "One small vocabulary of plain words for working with tables. The same sentence works in R and in Python, on a table in your session or in a database"
 readme = "README.md"
 # DuckDB 2.0 needs Python 3.11, so god does.
 requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{ name = "psychometrician" }]
+# What PyPI's search and its filters read.
+keywords = ["dataframe", "data manipulation", "data wrangling", "pandas", "polars", "dplyr", "sql", "duckdb", "databricks"]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Database",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
 dependencies = ["duckdb>=2.0", "pandas>=2.0"]
 
 # **PyPI's page linked nowhere** until these were written: no repository, no
