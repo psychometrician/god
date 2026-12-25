@@ -16,7 +16,8 @@ answer for each group of them:
 run('
   sales
     then summarize [revenue] as total([revenue]),
-         [orders] as row_count() by [product]
+         [orders] as row_count()
+         by [product]
 ')
 ```
 
@@ -41,6 +42,10 @@ sales |>
 
 Fifteen rows went in and four came out, one for each product. The groups come back in
 the order of their `by` column, here alphabetical.
+
+`by` belongs to the whole step, and not only to the column written just before it. Here
+`revenue` and `orders` are both calculated for each product. When a step takes several
+lines, this book puts `by` on a line of its own, to show that it covers every column.
 
 ## Several columns after `by`
 
@@ -88,7 +93,8 @@ run('
     then summarize [cheapest] as smallest([cost]),
          [costliest] as largest([cost]), [middle] as median([revenue]),
          [spread] as standard_deviation([revenue]),
-         [kinds] as unique_count([product]) by [region]
+         [kinds] as unique_count([product])
+         by [region]
 ')
 ```
 

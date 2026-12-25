@@ -117,7 +117,8 @@ run('sales
        then keep where [region] is "West"
        then add [margin] as [revenue] - [cost]
        then summarize [margin] as total([margin]),
-            [orders] as row_count() by [product]
+            [orders] as row_count()
+            by [product]
        then sort [margin] descending
        then take 10')
 ```
@@ -154,6 +155,23 @@ If you already write Python, it has a pipe spelling there too.
   >> sort(col.margin, desc = True)
   >> take(10))
 ```
+
+Some names here have `col.` before them, and some do not. A column that god reads from the
+table has it, as in `col.revenue`. A name that you give to a column does not. So `add` makes
+`margin`, and every later step reads it as `col.margin`. The `summarize` line has
+both, a new `margin` on the left of `=` and the old one, `col.margin`, on the right. R needs no
+mark, so there both are plain names. If you know polars, its rule is the same:
+`margin = pl.col("revenue") - pl.col("cost")`.
+
+Why `>>` and not `|>`? Python has a fixed set of operators, `|>` is not one of them, and
+no package can add it. So god borrows an operator that Python already has. `>>` is there for
+whole numbers, in a job that few people who work with tables ever need. pandas and polars
+tables have no use of their own for it, so god could give it one. It also points at the next
+step, as `|>` does.
+
+The parentheses around the sentence are for Python too. Without them, Python takes the end
+of the first line as the end of the sentence. A sentence on one line needs none. The chapter
+[Writing it in Python](languages/python.qmd) says more about both.
 
 None of the three is an illustration. All three ran when this page was built,
 and the table under each is the answer that came back.

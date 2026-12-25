@@ -85,7 +85,8 @@ run('
     then keep where [date] >= "2026-01-01"
     then add [margin] as [revenue] - [cost]
     then summarize [earned] as total([margin]),
-         [sold] as total([quantity]) by [product]
+         [sold] as total([quantity])
+         by [product]
 ')
 ```
 
@@ -124,7 +125,8 @@ run('
     then keep where [date] >= "2026-01-01"
     then add [margin] as [revenue] - [cost]
     then summarize [earned] as total([margin]),
-         [sold] as total([quantity]) by [product]
+         [sold] as total([quantity])
+         by [product]
     then sort [earned] descending
     then take 2
 ')
@@ -234,7 +236,8 @@ run('
     then add [margin] as [revenue] - [cost]
     then summarize [sold] as total([quantity]),
          [total_revenue] as total([revenue]),
-         [earned] as total([margin]) by [product]
+         [earned] as total([margin])
+         by [product]
 ')
 ```
 

@@ -77,6 +77,23 @@ Ask four questions, in this order, before anything is added:
 4. **Would it still be there after a year away?** If you would have to look it up
    again, look for a plainer one.
 
+### A sentence is built as English builds one
+
+god is a grammar, so its words have the parts of speech that English has.
+
+| In English | In god | Examples |
+|---|---|---|
+| Noun | A table, a column or a value | `sales`, `[revenue]`, `total([revenue])` |
+| Verb | A step | `keep`, `sort`, `join` |
+| Adjective | What is true of the rows you want | `where [region] is "West"` |
+| Adverb | How the step is done | `descending`, `by [product]`, `with ties` |
+
+A new task is a verb. A new way to do a task that is here is an adverb on its verb, and not a
+second verb: there is one `join`, and `unmatched` says which kind. A sentence is complete without
+its adverbs, so each one has a default. Then read the line aloud. It should say in English what
+it does, as closely as it can. English has many exceptions and god has none, so where the two pull
+apart, god stays consistent.
+
 ## The `§N` citations
 
 Comments in this repository cite section numbers, like `§7` or `§14`. They point

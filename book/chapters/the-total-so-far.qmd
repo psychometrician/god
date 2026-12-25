@@ -58,7 +58,8 @@ run('
   diary
     then sort [on_]
     then add [so_far] as running_total([x]), [before] as previous([x]),
-         [after] as following([x]) by [g]
+         [after] as following([x])
+         by [g]
 ')
 ```
 

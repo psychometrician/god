@@ -30,6 +30,11 @@ Otherwise the table's own operator runs, and the verb never does. `>>` and
 `<<` are the only two that pandas, polars and PySpark all leave undefined.
 They are one arrow in two directions, and `>>` points at the next step.
 
+Python has `>>` for whole numbers, where it moves the binary digits of a number to the
+right, so `8 >> 1` is 4. That still works after you import god. The sign belongs to
+whatever stands on its left, and god gives it a meaning only where the right side is one of
+god's verbs.
+
 god cannot use `|`, because pandas defines it. `sales | keep(...)` never
 reaches `keep`. pandas tries an elementwise *or*, with the verb as one more
 value, and the error that stops it says nothing about a pipe.
@@ -68,6 +73,23 @@ show_as(sales >> keep(col.revenue > typical), "god")
 `show_as` with `"god"` shows the **text form**, which is the sentence in the
 grammar's own spelling: `then` starts each step, and each column is in square
 brackets.
+
+A name that you give to a column goes without `col.` in front. In `add(margin = col.revenue - col.cost)`,
+`revenue` and `cost` are columns that god reads, and `margin` is a name you are giving. The
+next step reads the new column, so there it is `col.margin`:
+
+```{python}
+(sales
+  >> add(margin = col.revenue - col.cost)
+  >> sort(col.margin, desc = True)
+  >> take(3))
+```
+
+This part is Python's own rule. Inside a call, only a plain name can stand before `=`, so
+`add(col.margin = ...)` is a syntax error, and Python stops before god sees it. polars
+follows the same rule, and writes this step as
+`with_columns(margin = pl.col("revenue") - pl.col("cost"))`. `by`, `desc` and `ties` stand
+before `=` too. Those are god's own words and not columns.
 
 A name that is not a Python identifier is still a column. Write it in
 brackets, `col["order date"]`, and it is the same expression the dot would

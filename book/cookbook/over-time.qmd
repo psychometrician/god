@@ -309,7 +309,8 @@ run('
     then add [changed] as when([large] is previous([large]), 0, otherwise 1)
     then add [streak] as running_total([changed])
     then summarize [orders] as row_count(), [first_day] as first([date]),
-         [last_day] as last([date]) by [streak, large]
+         [last_day] as last([date])
+         by [streak, large]
 ')
 ```
 

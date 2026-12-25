@@ -134,7 +134,8 @@ run('
     then add [margin] as [revenue] - [cost]
     then keep where [margin] >= 75
     then summarize [orders] as row_count(),
-         [total_margin] as total([margin]) by [product]
+         [total_margin] as total([margin])
+         by [product]
     then sort [total_margin] descending
 ')
 ```

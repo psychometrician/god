@@ -26,6 +26,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 - `CONTRIBUTING.md` has the rule every addition is held to: god wins people with its interface and not with
   its features. Four questions come before a new word or a new option. The front page says it too.
+- `CONTRIBUTING.md` also says how a sentence is built: a step is a verb, data is a noun, and a detail of
+  a step is an adverb, as in English.
 - `check_promises.R` counts a Python sentence written over several lines. It had missed 159 of them.
 
 ### Loading god, and names that two things share
@@ -37,6 +39,22 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **In R, load god after the tidyverse**: the front page, the preface and "Writing it in R" say so. dplyr's `summarize` and `pick` and purrr's `keep` answer in place of
   god's when they are loaded after it. Two pages said that the order does not matter for `summarize`,
   `rename` and `collect`, which holds only after another verb of god's.
+
+### Why Python writes `>>`
+
+- The preface says why a sentence in Python uses `>>` and not `|>`, and why it stands in parentheses
+  when it takes several lines. Both were explained only in later chapters.
+
+### Which names have `col.` in Python
+
+- The preface and "Writing it in Python" say it plainly: a column that god reads has `col.`, and a name
+  that you give to a column does not. polars has the same rule. Only two later chapters said so before.
+
+### `by` on a line of its own
+
+- In the book's text form, a step that makes several columns over several lines now ends with its `by`
+  on a separate line. At the end of the last column's line, it read as if it grouped that column only.
+  "Summarizing by group" says that `by` belongs to the whole step.
 
 ### Conversions, in one place
 

@@ -72,7 +72,8 @@ sales
   then keep where [region] is "West"
   then add [margin] as [revenue] - [cost]
   then summarize [margin] as total([margin]),
-       [orders] as row_count() by [product]
+       [orders] as row_count()
+       by [product]
   then sort [margin] descending
   then take 10
 ```

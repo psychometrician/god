@@ -144,7 +144,8 @@ the `add` comes after the `summarize`:
 run('
   sales
     then summarize [total_revenue] as total([revenue]),
-         [total_cost] as total([cost]) by [region]
+         [total_cost] as total([cost])
+         by [region]
     then add [share] as 1 - [total_cost] / [total_revenue]
     then sort [share] descending
 ')
