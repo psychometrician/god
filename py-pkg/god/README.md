@@ -66,7 +66,9 @@ In Python 3.11 or later, from PyPI, where the name is longer because `god` was t
 pip install grammar-of-data
 ```
 
-You still write `import god`, and there is nothing else to set up.
+Load it with `library(god)` in R and with `from god import *` in Python, which does the same. In R,
+god's `sort` takes the place of R's own, which you can still call as `base::sort`. In Python, god
+hides no built-in name.
 
 ## What differs between R and Python
 
@@ -180,7 +182,7 @@ it says: "there is no column called `reveune`. Did you mean `revenue`?"
 ## Every word answers for itself
 
 `?keep` in R and `help(keep)` in Python open a page with an example you can run, and every verb has
-one. Loading god in R puts its `sort` in front of R's own, which you can still call as `base::sort`.
+one.
 
 ## More
 

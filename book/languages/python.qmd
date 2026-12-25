@@ -389,19 +389,23 @@ asks.
 
 ## Names god shares with other packages
 
+`from god import *` is Python's match for R's `library(god)`. It adds the vocabulary as
+bare names, so a line in Python reads like the line in R. This book uses it, and it is the
+one to use in a notebook or a script. Beside the verbs and functions, it adds `col`,
+`collect`, `run`, `show_as`, `show_steps`, `god_sql`, `god_table`, `use_engine`, `GodError`
+and `Expr`.
+
 `import god` adds one name to your session, `god`, and you reach every word
-through it. It collides with nothing:
+through it. It collides with nothing and is longer to write, so it suits a package that
+other people will import:
 
 ```{python}
 import god
 sales >> god.keep(god.col.region == "West") >> god.take(2)
 ```
 
-`from god import *` adds the vocabulary as bare names, with `col`, `collect`,
-`run`, `show_as`, `show_steps`, `god_sql`, `god_table`, `use_engine`, `GodError`
-and `Expr` beside it. This book uses it. When two packages are both imported with `*` and
-share a name, the name belongs to the one imported second, and nothing warns
-you. So it is worth knowing which names god shares, and this was measured when
+Some Python guides warn against the star, because a name it brings can hide one you
+already had. So it is worth knowing which names god shares, and this was measured when
 the page was built:
 
 ```{python}
@@ -420,6 +424,41 @@ drawing plots, uses `col` for the same job and for the same reason. Import god
 with `*` and gog by its name, so gog's words are written `gog.col` and
 `gog.median`. The [With gog](../chapters/with-gog.qmd) chapter shows that
 arrangement, and why god is the one imported with `*`.
+
+### When two things have one name
+
+In Python a name means one thing at a time, the thing that was given the name last, and
+nothing warns you. The usual cause is a variable of your own. After `total = 5`, `total` is
+a number and no longer god's word:
+
+```{python}
+total = 5
+try:
+    collect(sales >> summarize(takings = total(col.revenue)))
+except TypeError as error:
+    print(error)
+```
+
+"Not callable" is Python's way to say that `total` is not a function. Import the word again
+to have it back, and give your variable a longer name, such as `total_revenue`:
+
+```{python}
+from god import total
+total_revenue = 5
+sales >> summarize(takings = total(col.revenue))
+```
+
+The other cause is a package. R writes `package::name` to say whose function it means.
+Python writes a dot, after an `import` of the package:
+
+| Whose function | In R | In Python |
+|---|---|---|
+| the language's own | `base::sort(x)` | `builtins.sum(x)`, after `import builtins` |
+| another package's | `dplyr::pick(x)` | `math.log(x)`, after `import math` |
+| god's | `god::keep(...)` | `god.keep(...)`, after `import god` |
+
+So import other packages by their names, as `import math` and not `from math import log`.
+Then nothing hides god's `log`, and nothing of god's hides theirs.
 
 ## Where the table comes from
 

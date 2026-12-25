@@ -28,6 +28,13 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   its features. Four questions come before a new word or a new option. The front page says it too.
 - `check_promises.R` counts a Python sentence written over several lines. It had missed 159 of them.
 
+### Loading god, and names that two things share
+
+- `from god import *` is taught as Python's match for `library(god)`, on the front page and in the book.
+- The preface says what god hides: R's `sort`, which stays there as `base::sort`, and none of Python's
+  built-in names. The chapter on Python shows how to get a word back after `total = 5`, and that a dot
+  there does the work of R's `::`.
+
 ### Conversions, in one place
 
 - "Converting kinds" repairs a whole table in one step: dates, money, `n/a`, and `Y` and `N`. A table lists the

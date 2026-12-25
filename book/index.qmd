@@ -191,9 +191,14 @@ pip install grammar-of-data
 ```
 
 The install name and the import name differ, because `god` was taken on PyPI
-in 2016 by an unrelated package: you install `grammar-of-data` and write
-`import god`. The examples in this book use `from god import *`; `import god`
-works too, with a prefix on every name.
+in 2016 by an unrelated package: you install `grammar-of-data`. Then
+`from god import *` adds the verbs, as `library(god)` does in R.
+
+A word of god's can have the name of something else you use. In R, god's `sort`
+takes the place of R's own, which is still there as `base::sort`. In Python, god
+hides none of the built-in names. The chapters [Writing it in
+R](languages/r.qmd) and [Writing it in Python](languages/python.qmd) show what to do
+when another package, or a variable of yours, has the same name.
 
 Every example shown in both languages ran in both when this book was built,
 exactly as printed.

@@ -356,7 +356,9 @@ c(median(c(3, 1, 2)), quantile(1:9, 0.5))
 ```
 
 So the cost is your own calls to `sort`, at the console or in a script, and
-`base::sort` is always there.
+`base::sort` is always there. `sort` is the only function that god takes from the packages
+R starts with. A variable of your own with the name of a word, as in `total <- 5`, does no
+harm, because R looks for a function where you call one.
 
 The opposite case is more common. Some of god's names are also names in other
 packages, and a package attached after god masks god's verb of that name. This
