@@ -34,6 +34,9 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - The preface says what god hides: R's `sort`, which stays there as `base::sort`, and none of Python's
   built-in names. The chapter on Python shows how to get a word back after `total = 5`, and that a dot
   there does the work of R's `::`.
+- **In R, load god after the tidyverse**: the front page, the preface and "Writing it in R" say so. dplyr's `summarize` and `pick` and purrr's `keep` answer in place of
+  god's when they are loaded after it. Two pages said that the order does not matter for `summarize`,
+  `rename` and `collect`, which holds only after another verb of god's.
 
 ### Conversions, in one place
 

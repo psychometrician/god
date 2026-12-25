@@ -361,7 +361,12 @@ R starts with. A variable of your own with the name of a word, as in `total <- 5
 harm, because R looks for a function where you call one.
 
 The opposite case is more common. Some of god's names are also names in other
-packages, and a package attached after god masks god's verb of that name. This
+packages, and a package attached after god masks god's verb of that name. **So load
+god last**, as in `library(tidyverse)` and then `library(god)`. Every sentence in this
+book then runs as it is written. When you want the other package's function, write its
+package in front, as in `dplyr::summarize` or `purrr::keep`.
+
+The rest of this section says what happens in the other order. This
 function lists the names god shares with a package. It calls `base::sort`,
 because attaching god masked `sort`:
 
@@ -375,9 +380,9 @@ shared("magrittr")
 shared("gog")
 ```
 
-dplyr's `collect`, `rename` and `summarize` cause no conflict. They are
-generics in dplyr, and god defines a method of each for a pipeline. So the
-sentence runs whichever package you attached last:
+dplyr's `collect`, `rename` and `summarize` cause no conflict after another verb of
+god's. They are generics in dplyr, and god defines a method of each for a pipeline. So
+this sentence runs whichever package you attached last:
 
 ```{r}
 sales |>
@@ -386,7 +391,9 @@ sales |>
 ```
 
 That call went to dplyr's `summarize`, which passed the pipeline to god's
-method.
+method. As the first step, the same call is dplyr's own. The table is still a plain data
+frame there, so dplyr reads the line itself and says that it could not find the function
+`total`. With god loaded last, `summarize` is god's in both places.
 
 `pick` is different. dplyr's `pick` is not a generic, so god cannot add a
 method to it. dplyr's own message is what you see:

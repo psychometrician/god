@@ -68,7 +68,8 @@ pip install grammar-of-data
 
 Load it with `library(god)` in R and with `from god import *` in Python, which does the same. In R,
 god's `sort` takes the place of R's own, which you can still call as `base::sort`. In Python, god
-hides no built-in name.
+hides no built-in name. If you also load the tidyverse in R, load god after it, because dplyr and
+purrr use some of the same words.
 
 ## What differs between R and Python
 

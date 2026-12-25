@@ -196,7 +196,8 @@ in 2016 by an unrelated package: you install `grammar-of-data`. Then
 
 A word of god's can have the name of something else you use. In R, god's `sort`
 takes the place of R's own, which is still there as `base::sort`. In Python, god
-hides none of the built-in names. The chapters [Writing it in
+hides none of the built-in names. If you also load the tidyverse in R, load god after
+it, because dplyr and purrr use some of the same words. The chapters [Writing it in
 R](languages/r.qmd) and [Writing it in Python](languages/python.qmd) show what to do
 when another package, or a variable of yours, has the same name.
 
