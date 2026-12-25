@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 300" width="1060" height="300"
+     role="img" aria-labelledby="answered-title answered-desc" lang="en">
+  <title id="answered-title">How a sentence is answered</title>
+  <desc id="answered-desc">A sentence written with R's pipe, with Python's pipe or in run
+  becomes the same text form. god's engine checks it and writes it as SQL. DuckDB runs the
+  SQL on your table, and the answer comes back as a table.</desc>
+
+  <!-- The same ground, ink and pills as `pipeline.svg`, which shows the parts of the
+       machine and everything it can print. This one follows one sentence to its answer. -->
+  <rect width="1060" height="300" rx="18" fill="#b9cfe2"/>
+
+  <defs>
+    <marker id="to" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#12171c"/>
+    </marker>
+    <!-- A small table: a dark row of names over three rows of values. -->
+    <g id="table">
+      <rect width="92" height="64" rx="7" fill="#ffffff"/>
+      <path d="M0 16 V7 Q0 0 7 0 H85 Q92 0 92 7 V16 z" fill="#1c5480"/>
+      <path d="M0 32 H92 M0 48 H92 M31 16 V64 M61 16 V64" stroke="#8fb0cb" stroke-width="1.4" fill="none"/>
+      <rect width="92" height="64" rx="7" fill="none" stroke="#12171c" stroke-width="1.6"/>
+    </g>
+  </defs>
+
+  <g font-family="Menlo,Consolas,monospace" font-size="21" font-weight="600" text-anchor="middle"
+     fill="#12171c">
+    <g fill="#ffffff" stroke="#12171c" stroke-width="1.6">
+      <rect x="28" y="85"  width="172" height="46" rx="23"/>
+      <rect x="28" y="145" width="172" height="46" rx="23"/>
+      <rect x="28" y="205" width="172" height="46" rx="23"/>
+    </g>
+    <text x="114" y="115">R |&gt;</text>
+    <text x="114" y="175">Python &gt;&gt;</text>
+    <text x="114" y="235">run('…')</text>
+  </g>
+
+  <g fill="none" stroke="#12171c" stroke-width="2.4" opacity="0.55">
+    <path d="M200 108 H226 Q242 108 242 124 V168"/>
+    <path d="M200 168 H242"/>
+    <path d="M200 228 H226 Q242 228 242 212 V168"/>
+  </g>
+
+  <g stroke="#12171c" stroke-width="2.6" marker-end="url(#to)">
+    <line x1="242" y1="168" x2="278" y2="168"/>
+    <line x1="450" y1="168" x2="496" y2="168"/>
+    <line x1="668" y1="168" x2="714" y2="168"/>
+    <line x1="870" y1="168" x2="916" y2="168"/>
+    <line x1="794" y1="94"  x2="794" y2="130"/>
+  </g>
+
+  <g font-family="Helvetica Neue,Helvetica,Arial,sans-serif" text-anchor="middle">
+    <g fill="#ffffff" stroke="#12171c" stroke-width="1.6">
+      <rect x="282" y="134" width="168" height="68" rx="12"/>
+      <rect x="718" y="134" width="152" height="68" rx="12"/>
+    </g>
+    <rect x="500" y="134" width="168" height="68" rx="12" fill="#12171c"/>
+    <g font-size="24" font-weight="700" fill="#12171c">
+      <text x="366" y="176">the text form</text>
+      <text x="584" y="176" fill="#ffffff">god’s engine</text>
+      <text x="794" y="176">DuckDB</text>
+    </g>
+    <g font-size="21" font-style="italic" fill="#36404a">
+      <text x="366" y="233">the same sentence</text>
+      <text x="584" y="233">checks the sentence,<tspan x="584" dy="25">writes it as SQL</tspan></text>
+      <text x="794" y="233">runs the SQL</text>
+      <text x="966" y="233">the answer</text>
+      <text x="852" y="62" text-anchor="start">your table</text>
+    </g>
+  </g>
+
+  <use href="#table" x="748" y="24"/>
+  <use href="#table" x="920" y="136"/>
+</svg>

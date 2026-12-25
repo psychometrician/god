@@ -51,8 +51,10 @@ every line can begin with its `>>`, so each step starts a line of its own:
 ```
 
 Without the parentheses, Python reads `sales` as a whole statement and stops
-at the next line with a syntax error. A backslash at the end of each line also
-works, but this book uses parentheses.
+at the next line with a syntax error. A backslash, `\`, at the end of each line
+but the last also works. This book uses parentheses, because a backslash is easy
+to get wrong. It must be the very last character on its line, so a space after it
+is an error, and so is a comment. Inside parentheses, both are fine.
 
 ## Columns as `col.name`
 

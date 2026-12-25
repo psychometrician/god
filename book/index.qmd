@@ -163,14 +163,15 @@ both, a new `margin` on the left of `=` and the old one, `col.margin`, on the ri
 mark, so there both are plain names. If you know polars, its rule is the same:
 `margin = pl.col("revenue") - pl.col("cost")`.
 
-Why `>>` and not `|>`? Python has a fixed set of operators, `|>` is not one of them, and
-no package can add it. So god borrows an operator that Python already has. `>>` is there for
-whole numbers, in a job that few people who work with tables ever need. pandas and polars
-tables have no use of their own for it, so god could give it one. It also points at the next
-step, as `|>` does.
+Why `>>` and not `|>`? Python has no `|>`, and a package cannot add a new symbol to Python.
+So god uses a symbol that Python already has. Python itself uses `>>` only between two whole
+numbers, and work with tables almost never needs that. Between a table and a verb, `>>` had
+no meaning, so god gives it one: the same as `then` in the text form. It also points at the
+next step, as `|>` does.
 
 The parentheses around the sentence are for Python too. Without them, Python takes the end
-of the first line as the end of the sentence. A sentence on one line needs none. The chapter
+of the first line as the end of the sentence. A backslash, `\`, at the end of each line works
+too, but it is easier to get wrong. A sentence on one line needs neither. The chapter
 [Writing it in Python](languages/python.qmd) says more about both.
 
 None of the three is an illustration. All three ran when this page was built,
@@ -178,8 +179,9 @@ and the table under each is the answer that came back.
 
 **A matter of taste.** Write whichever of the three you like, because all three
 are the same sentence and can do the same things. Both pipe spellings work by
-turning your code into the text form and handing that to the engine. So anything
-you can write with a pipe, you can also write as text.
+turning your code into the text form. god's engine reads that text, checks it, and
+writes the query that DuckDB runs. So anything you can write with a pipe, you can
+also write as text.
 
 **Start with `run`.** If this kind of work is new to you, it is the shortest
 thing to learn. The sentence is identical in both languages, and only the quotes
@@ -188,6 +190,31 @@ where there is no R or Python at all. The pipe spellings are here for readers wh
 already write dplyr or pandas and would rather keep writing that way. The section
 [Who the `run` tab is for](chapters/first-pipeline.qmd#who-the-run-tab-is-for)
 says more, and shows the quotes.
+
+## What happens to your sentence
+
+You can use god without knowing this. If you are curious, every sentence takes the
+same path to its answer.
+
+![From your sentence to the answer, for a table on your computer.](images/how-a-sentence-is-answered.svg){fig-alt="A
+sentence written with R's pipe, with Python's pipe or in run becomes the same text
+form. An arrow leads from it to god's engine, which checks the sentence and writes it as
+SQL. The next arrow leads to DuckDB, which runs the SQL on your table. The last arrow
+leads to the answer, which is a table."}
+
+R or Python first turns a pipe spelling into the text form. A sentence in `run` is in
+that form already. Next, god's engine checks the sentence and writes it as SQL, the
+language that databases read. Then DuckDB runs the SQL on your table, and the answer comes
+back as a table.
+
+The engine gets your sentence, and the names and kinds of your columns. It never gets
+your rows. So it finds a mistake, such as a column that is not there, before DuckDB
+starts.
+
+If your table is in a database, the database usually does some of DuckDB's work. A
+Databricks warehouse does all of it. The chapter [Somewhere else](chapters/somewhere-else.qmd) says
+which database does what. The chapter [What it wrote](chapters/what-it-wrote.qmd) shows how
+to see the text form and the SQL of your own sentence.
 
 ## Installing it
 

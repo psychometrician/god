@@ -6,6 +6,23 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Every function, by what you want
+
+- **The appendix "Every word in the grammar" says what each function is for.** It listed the names
+  alone, in three long lines. Now each has a row: what you want, how it is written, what other tools
+  call it, and the chapter that teaches it. The tables go from many rows to one value, then row by
+  row for numbers, text, dates and times, and last the words that read the rows around.
+- Every date and time word is in one table, `to_date` and `to_datetime` first. A word that begins
+  with `to_` is listed with the kind of value it makes.
+- Building the page runs every example in R and in Python, and stops if one is not written the way
+  the page shows it, or if a function has no row.
+
+### What happens to your sentence
+
+- The preface has a picture of the path from a sentence to its answer: the text form, god's engine,
+  the SQL, and DuckDB. The text under it says what the engine reads and what it never sees, and which
+  part of the work a database does.
+
 ### One front page, wherever you meet god
 
 - **GitHub, R-universe and PyPI show the same page, word for word.** It says what god is for, shows
@@ -55,6 +72,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 - The preface says why a sentence in Python uses `>>` and not `|>`, and why it stands in parentheses
   when it takes several lines. Both were explained only in later chapters.
+- The preface and "Writing it in Python" say that a backslash at the end of each line works in
+  place of the parentheses, and why the book does not use it: a space or a comment after it is an error.
 
 ### Which names have `col.` in Python
 

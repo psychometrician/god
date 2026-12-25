@@ -287,7 +287,7 @@ products
 ```
 
 And `--vocabulary` prints every word the grammar has, one per line, tagged
-with its kind; [Appendix B](../appendices/b-every-word.qmd) is generated
+with its kind; [Appendix B](../appendices/b-every-word.qmd) is built
 from it.
 
 The exit code says what happened, so a script can ask. `0` is an answer, on

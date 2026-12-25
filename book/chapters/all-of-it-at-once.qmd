@@ -111,4 +111,5 @@ vocabulary this size can be read in an hour and remembered whole. The rest of
 this book teaches these lists one or two words at a time, each with the design
 decision that put it there. When you want this page again as a reference, the
 [Every word in the grammar](../appendices/b-every-word.qmd) appendix is the same
-list, with the chapter that teaches each word.
+list. It also says what each function is for, what other tools call it, and
+which chapter teaches it.

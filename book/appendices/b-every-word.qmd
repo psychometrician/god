@@ -8,9 +8,9 @@ The whole vocabulary, on one page. If you are deciding whether to learn this,
 read the list and see how long it takes. The list is the argument, and it
 takes less time to read than any case made for it.
 
-Nothing here is typed by hand. The engine is asked what words it has when this
-page is built, so the list cannot describe a word that was removed or miss one
-that was added.
+The engine is asked what words it has when this page is built. The build stops
+if a table below misses one of them, or still holds a word that was removed. So
+the page and the engine always have the same words.
 
 ```{r}
 #| echo: false
@@ -25,13 +25,13 @@ counts <- table(vocabulary$kind)
 #| echo: false
 knitr::kable(
   data.frame(
-    Kind = c("Verbs", "Aggregations", "Windows", "Scalar functions", "Grammar words"),
-    Count = as.integer(counts[c("verb", "aggregate", "window", "scalar", "word")]),
+    Kind = c("Verbs", "Aggregations", "Scalar functions", "Windows", "Grammar words"),
+    Count = as.integer(counts[c("verb", "aggregate", "scalar", "window", "word")]),
     `What they do` = c(
       "Steps in a pipeline. Every one is an imperative English verb",
       "Collapse a group to one value",
-      "Answer for every row by looking at the other rows",
       "Answer for one row from that row",
+      "Answer for every row by looking at the other rows",
       "The small words that connect the rest"
     ),
     check.names = FALSE
@@ -130,9 +130,9 @@ for (i in seq_len(nrow(card))) {
   p <- eval(parse(text = paste(card$table[i], "|>", lead, card$r[i])))
   collect(p)
   # `then` as a whole word: "lengthen" ends in the same four letters.
-  last <- sub("(?s).*\\bthen ", "", paste(format(p), collapse = " "), perl = TRUE)
-  if (bare(trimws(last)) != bare(card$text[i])) {
-    stop("the R spelling of ", card$verb[i], " writes ", last)
+  wrote <- sub("(?s).*\\bthen ", "", paste(format(p), collapse = " "), perl = TRUE)
+  if (bare(trimws(wrote)) != bare(card$text[i])) {
+    stop("the R spelling of ", card$verb[i], " writes ", wrote)
   }
 }
 
@@ -157,63 +157,13 @@ for row in r.card.itertuples():
     lead = "sort(col.date) >> " if row.verb == "take_last" else ""
     p = eval(f"{row.table} >> {lead}{row.python}")
     collect(p)
-    last = re.split(r"\bthen ", p.written())[-1].strip()
-    if bare(last) != bare(row.text):
-        raise AssertionError(f"the Python spelling of {row.verb} writes {last}")
+    wrote = re.split(r"\bthen ", p.written())[-1].strip()
+    if bare(wrote) != bare(row.text):
+        raise AssertionError(f"the Python spelling of {row.verb} writes {wrote}")
 ```
 
-## The aggregations
-
-These go inside `summarize`, inside `add` (with or without a `by`), and in the
-`value` of `widen`.
-
 ```{r}
-#| echo: false
-paste0("`", vocabulary$word[vocabulary$kind == "aggregate"], "`", collapse = " · ") |>
-  cat()
-```
-
-## The windows
-
-These answer once per row by looking along the other rows. All of them except
-`rank` need a `sort` in front, because they mean nothing until something has
-said in what order.
-
-```{r}
-#| echo: false
-paste0("`", vocabulary$word[vocabulary$kind == "window"], "`", collapse = " · ") |>
-  cat()
-```
-
-## The scalar functions
-
-One row in, one value out. These go anywhere a value goes.
-
-```{r}
-#| echo: false
-paste0("`", vocabulary$word[vocabulary$kind == "scalar"], "`", collapse = " · ") |>
-  cat()
-```
-
-## The grammar words
-
-Not verbs and not functions. They connect the other words and say how the
-words on either side are related.
-
-```{r}
-#| echo: false
-paste0("`", vocabulary$word[vocabulary$kind == "word"], "`", collapse = " · ") |>
-  cat()
-```
-
-## Where each word is taught
-
-Each verb and function below links to the chapter that teaches it. A person
-chose the chapters, and the build checks the choice. It stops if a word has no
-chapter, if it has two, or if its chapter never runs an example of it.
-
-```{r}
-#| echo: false
+#| include: false
 # The chapter that teaches each word, in the book's order. The page a word is
 # first *used* on is often not that chapter: `join` first ran on a page about
 # reshaping, and `rank` on one about names.
@@ -269,15 +219,281 @@ home <- vapply(written$word, function(w) {
     stop("`", w, "` is never run in the chapter said to teach it, ", home_of[[w]])
   sprintf("[%s](../chapters/%s.qmd)", page$title, home_of[[w]])
 }, character(1))
+```
 
+```{r}
+#| include: false
+# One row for each thing a function does: what it is for, how it is written, and
+# what other tools call it. The chapter comes from the list above.
+row <- function(shelf, want, write, elsewhere) {
+  data.frame(shelf = shelf, want = want, write = write, elsewhere = elsewhere,
+             stringsAsFactors = FALSE)
+}
+functions <- rbind(
+  row("aggregate", "The sum", 'total([revenue])', "`sum`"),
+  row("aggregate", "The mean", 'average([revenue])', "`mean`, `avg`"),
+  row("aggregate", "The middle value", 'median([revenue])', "`median`"),
+  row("aggregate", "The value that 90 percent lie below",
+      'percentile([revenue], 90)', "`quantile(x, 0.9)`"),
+  row("aggregate", "How far the values lie from their average",
+      'standard_deviation([revenue])', "`sd`, `std`, `stddev`"),
+  row("aggregate", "The smallest value", 'smallest([revenue])', "`min`"),
+  row("aggregate", "The largest value", 'largest([revenue])', "`max`"),
+  row("aggregate", "The number of rows", 'row_count()', "`n`, `size`, `COUNT(*)`"),
+  row("aggregate", "The number of different values", 'unique_count([product])',
+      "`n_distinct`, `nunique`"),
+  row("aggregate", "The first value, after a `sort`", 'first([revenue])', "`first`"),
+  row("aggregate", "The last value, after a `sort`", 'last([revenue])', "`last`"),
+  row("aggregate", "All the text values in one cell", 'join_rows([product], ", ")',
+      "`paste(collapse = )`, `string_agg`"),
+
+  row("number", "Text read as a number", 'to_number([typed])',
+      "`as.numeric`, `pd.to_numeric`"),
+  row("number", "Round to 2 decimal places", 'round_to([revenue], 2)', "`round`"),
+  row("number", "Round to the nearest hundred", 'round_to([revenue], -2)', "`round`"),
+  row("number", "The whole number below", 'round_below([revenue])', "`floor`"),
+  row("number", "The whole number above", 'round_above([revenue])', "`ceiling`, `ceil`"),
+  row("number", "The number without its minus sign", 'absolute([change])', "`abs`"),
+  row("number", "What is left after dividing by 7", 'remainder([quantity], 7)',
+      "`%%`, `%`, `MOD`"),
+  row("number", "A power, here the square", 'power([quantity], 2)', "`^`, `**`, `pow`"),
+  row("number", "The square root", 'square_root([quantity])', "`sqrt`"),
+  row("number", "The natural logarithm", 'log([revenue])', "`log`, `ln`"),
+  row("number", "The logarithm to base 10", 'log([revenue], 10)', "`log10`"),
+
+  row("text", "A number or a date as text", 'to_text([quantity])', "`as.character`, `str`"),
+  row("text", "Several texts joined into one", 'join_text([first_name], " ", [last_name])',
+      "`paste0`, `str_c`, `CONCAT`"),
+  row("text", "One piece of a text, split at a mark", 'split_text([code], "-", 1)',
+      "`str_split_i`, `SPLIT_PART`"),
+  row("text", "One text replaced by another", 'replace_text([code], "-", "/")',
+      "`gsub`, `str_replace_all`, `replace`"),
+  row("text", "The text without spaces at its ends", 'trim([product])',
+      "`trimws`, `str_trim`, `strip`"),
+  row("text", "Every letter small", 'lower([product])', "`tolower`, `lower`"),
+  row("text", "Every letter a capital", 'upper([product])', "`toupper`, `upper`"),
+  row("text", "The number of characters", 'characters([product])',
+      "`nchar`, `len`, `LENGTH`"),
+  row("text", "The first 3 characters", 'first_characters([code], 3)', "`LEFT`, `str_sub`"),
+  row("text", "The last 3 characters", 'last_characters([code], 3)', "`RIGHT`, `str_sub`"),
+  row("text", "2 characters, starting at the fourth", 'characters_from([code], 4, 2)',
+      "`substr`, `SUBSTRING`"),
+  row("text", "The first number written in a text", 'digits_of([price])', "`parse_number`"),
+
+  row("date", "Text read as a date, year first", 'to_date([written])',
+      "`as.Date`, `ymd`, `pd.to_datetime`"),
+  row("date", "Text read as a date, month first", 'to_date([typed_date], "month first")',
+      '`mdy`, `format = "%m/%d/%Y"`'),
+  row("date", "Text read as a date with its time", 'to_datetime([written_time])',
+      "`as.POSIXct`, `ymd_hms`, `pd.to_datetime`"),
+  row("date", "The year", 'year([ordered])', "`year`, `.dt.year`"),
+  row("date", "The month, from 1 to 12", 'month([ordered])', "`month`, `.dt.month`"),
+  row("date", "The day of the month", 'day([ordered])', "`day`, `.dt.day`"),
+  row("date", "The day of the week, where Monday is 1", 'weekday([ordered])',
+      "`wday`, `.dt.dayofweek`"),
+  row("date", "The hour, from 0 to 23", 'hour([started])', "`hour`, `.dt.hour`"),
+  row("date", "The days from one date to another", 'days_between([ordered], [shipped])',
+      "`difftime`, `DATEDIFF`"),
+  row("date", "The date 30 days later", 'days_after([ordered], 30)', "`DATE_ADD`"),
+
+  row("any", "The first value that is not missing", 'first_present([mobile], [landline])',
+      "`coalesce`"),
+  row("any", "Whether a value lies in a range, both ends included",
+      'between([revenue], 100, 200)', "`between`"),
+
+  row("window", "The place of each row, smallest value first", 'rank([revenue])',
+      "`min_rank`, `RANK`"),
+  row("window", "The number of each row, from 1", 'row_number()', "`row_number`"),
+  row("window", "The total so far", 'running_total([revenue])', "`cumsum`"),
+  row("window", "The value one row before", 'previous([revenue])', "`lag`, `shift`"),
+  row("window", "The value one row after", 'following([revenue])', "`lead`, `shift(-1)`"),
+  row("window", "The average of the last 7 rows", 'rolling(average([revenue]), 7)',
+      "`rollmean`, `rolling(7).mean()`"),
+  row("window", "The last value that was not missing", 'latest([reading])',
+      "`fill`, `ffill`")
+)
+functions$word <- sub("\\(.*", "", functions$write)
+
+# A function the engine has and the tables lack stops the build, and so does a
+# row whose function is gone or is filed under the wrong kind.
+kind_of <- setNames(vocabulary$kind, vocabulary$word)
+callable <- names(kind_of)[kind_of %in% c("aggregate", "scalar", "window")]
+unlisted <- c(setdiff(callable, functions$word), setdiff(functions$word, callable))
+if (length(unlisted) > 0) {
+  stop("the tables and the engine differ about: ", paste(unlisted, collapse = ", "))
+}
+filed <- ifelse(functions$shelf %in% c("aggregate", "window"), functions$shelf, "scalar")
+if (any(filed != kind_of[functions$word])) {
+  stop("filed under the wrong kind: ",
+       paste(functions$word[filed != kind_of[functions$word]], collapse = ", "))
+}
+
+# The columns the examples name, in one small table.
+page <- data.frame(
+  revenue = c(100, 120, 300), quantity = c(4, 2, 12), change = c(-5, 3, 8),
+  product = c("Widget", "Gadget", "Doohickey"), typed = c("12", "7.5", "30"),
+  first_name = c("Ana", "Bo", "Cy"), last_name = c("Diaz", "Kim", "Okoye"),
+  code = c("AB-120", "AB-121", "CD-300"), price = c("$9.50", "$12", "$1,204"),
+  written = c("2026-01-05", "2026-02-14", "2026-03-01"),
+  typed_date = c("1/5/2026", "2/14/2026", "3/1/2026"),
+  written_time = c("2026-01-05 14:30", "2026-02-14 09:05", "2026-03-01 18:00"),
+  ordered = c("2026-01-05", "2026-02-14", "2026-03-01"),
+  shipped = c("2026-01-09", "2026-02-15", "2026-03-08"),
+  started = c("2026-01-05 14:30", "2026-02-14 09:05", "2026-03-01 18:00"),
+  mobile = c("555-01", NA, "555-03"), landline = c("555-99", "555-02", NA),
+  reading = c(10, NA, 12), stringsAsFactors = FALSE
+)
+
+# Every example runs, spelled as R spells it: the brackets go and nothing else
+# changes. The step it writes must be the one the table shows.
+functions$r <- gsub("\\[([a-z_]+)\\]", "\\1", functions$write)
+functions$python <- gsub("\\[([a-z_]+)\\]", "col.\\1", functions$write)
+functions$step <- ifelse(functions$shelf == "aggregate", "summarize", "add")
+for (i in seq_len(nrow(functions))) {
+  p <- eval(parse(text = sprintf(
+    "page |> add(ordered = to_date(ordered), shipped = to_date(shipped), started = to_datetime(started)) |> sort(revenue) |> %s(x = %s)",
+    functions$step[i], functions$r[i])))
+  collect(p)
+  wrote <- sub("(?s).*\\bthen ", "", paste(format(p), collapse = " "), perl = TRUE)
+  if (trimws(wrote) != paste0(functions$step[i], " [x] as ", functions$write[i])) {
+    stop("the R spelling of ", functions$word[i], " writes ", wrote)
+  }
+}
+
+shelf <- function(name) {
+  rows <- functions[functions$shelf == name, ]
+  knitr::kable(data.frame(
+    `What you want` = rows$want,
+    Write = paste0("`", rows$write, "`"),
+    Elsewhere = rows$elsewhere,
+    `Taught in` = home[match(rows$word, written$word)],
+    check.names = FALSE, row.names = NULL
+  ))
+}
+```
+
+```{python}
+#| include: false
+# The same examples in Python, where a column is `col.` and its name.
+for row in r.functions.itertuples():
+    p = eval(f"r.page >> add(ordered = to_date(col.ordered), shipped = to_date(col.shipped), "
+             f"started = to_datetime(col.started)) >> sort(col.revenue) "
+             f">> {row.step}(x = {row.python})")
+    collect(p)
+    wrote = re.split(r"\bthen ", p.written())[-1].strip()
+    if wrote != f"{row.step} [x] as {row.write}":
+        raise AssertionError(f"the Python spelling of {row.word} writes {wrote}")
+```
+
+## The aggregations: many rows, one value
+
+The **functions** come in three kinds, and the tables from here on sort them by what
+you want. Each table writes a column in brackets, as the text form does. R writes
+`[revenue]` as `revenue`, Python writes it as `col.revenue`, and the rest of the
+example is the same in all three. The column names are examples, and each one says
+what its column holds. **Elsewhere** gives the names you may know from R, Python or
+SQL. Some of those work a little differently, and the chapter says how.
+
+An **aggregation** reads many rows and gives one value. These go inside
+`summarize`, inside `add` (with or without a `by`), and in the `value` of `widen`.
+
+```{r}
+#| echo: false
+#| tbl-colwidths: [25, 35, 20, 20]
+shelf("aggregate")
+```
+
+## Row by row: numbers
+
+A **scalar function** takes one row in and gives one value out. These go anywhere a
+value goes. There are four tables of them: numbers, text, dates and times, and any
+kind of value.
+
+A word that begins with `to_` changes one kind of value into another, and it is
+named for what it makes. So `to_number` is here, `to_text` is with the text, and
+`to_date` and `to_datetime` are with the dates.
+
+```{r}
+#| echo: false
+#| tbl-colwidths: [25, 35, 20, 20]
+shelf("number")
+```
+
+## Row by row: text
+
+None of these needs a pattern or a code. A text in double quotes means exactly the
+characters you wrote.
+
+```{r}
+#| echo: false
+#| tbl-colwidths: [25, 35, 20, 20]
+shelf("text")
+```
+
+## Row by row: dates and times
+
+The first three rows make a date from text. The next five take one part out of a
+date, and the last two count days. To write a date as text again, use `to_text`.
+
+```{r}
+#| echo: false
+#| tbl-colwidths: [25, 35, 20, 20]
+shelf("date")
+```
+
+## Row by row: any kind of value
+
+These two work on numbers, text and dates alike.
+
+```{r}
+#| echo: false
+#| tbl-colwidths: [25, 35, 20, 20]
+shelf("any")
+```
+
+## The windows: one row and its neighbors
+
+A **window** answers once per row by looking along the other rows. All of them
+except `rank` need a `sort` in front, because they mean nothing until something has
+said in what order.
+
+```{r}
+#| echo: false
+#| tbl-colwidths: [25, 35, 20, 20]
+shelf("window")
+```
+
+## The grammar words
+
+Not verbs and not functions. They connect the other words and say how the
+words on either side are related. The appendix [The two languages, side by
+side](a-two-languages.qmd) shows how R and Python write the ones they spell
+differently.
+
+```{r}
+#| echo: false
+paste0("`", vocabulary$word[vocabulary$kind == "word"], "`", collapse = " · ") |>
+  cat()
+```
+
+## Where each verb is taught
+
+The tables of functions above link each one to the chapter that teaches it, and
+this one does the same for the verbs. A person chose the chapters, and the build
+checks the choice. It stops if a word has no chapter, if it has two, or if its
+chapter never runs an example of it.
+
+```{r}
+#| echo: false
+verb_words <- vocabulary$word[vocabulary$kind == "verb"]
 knitr::kable(data.frame(
-  Word = paste0("`", written$word, "`"),
-  `Taught in` = home,
+  Verb = paste0("`", verb_words, "`"),
+  `Taught in` = home[match(verb_words, written$word)],
   check.names = FALSE, row.names = NULL
 ))
 ```
 
-The grammar words are not in the table, because they belong to no single
+The grammar words are in none of these tables, because they belong to no single
 chapter. `in`, `is`, `not` and most of the others are part of a condition. The
 [Keeping rows](../chapters/keeping-rows.qmd) chapter teaches one question, and
 the [Combining conditions](../chapters/combining-conditions.qmd) chapter joins
