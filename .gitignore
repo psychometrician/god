@@ -34,9 +34,10 @@
 # what that file needs.
 !/images/
 
-# The two bindings
+# The bindings
 !/r-pkg/
 !/py-pkg/
+!/jl-pkg/
 
 # The manual. It stays with the engine because every table in it is computed by
 # the engine at render time, so one engine change invalidates every page at once.
@@ -151,3 +152,7 @@ desktop.ini
 *~
 *.bak
 *.orig
+
+# Which version of each package Julia chose on one computer. A package does not ship it:
+# `Project.toml` says which versions it works with, and each reader's Julia chooses.
+/jl-pkg/GrammarOfData/Manifest.toml

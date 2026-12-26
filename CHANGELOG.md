@@ -6,6 +6,29 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A pipeline into a plot, in Python
+
+- `sales >> keep(...) >> data() + point + ...` hands the pipeline's table to a plot of gog's, for a gog
+  that takes a table from `>>`. Before, god refused the plot as no verb of its own. Anything else after
+  `>>` is told what it was told before.
+- Each package's tests hold the names that gog reads of god: a column, its name, and a pipeline.
+
+### god in Julia
+
+- **A package for Julia, `GrammarOfData`, with every verb and every function.** It is in
+  `jl-pkg/GrammarOfData` and is not in Julia's registry yet. A sentence is `run("...")`, or the verbs
+  joined by Julia's own pipe: `sales |> keep(col.region == "West") |> sort(col.revenue, desc = true)`.
+  It takes a `DataFrame`, or any table of the Tables.jl interface, and gives back a `DataFrame`.
+- `sort`, `join`, `first`, `last`, `log` and the other words Julia has already are Julia's own
+  functions with a method for a column, so they go on doing what they did.
+- What a hand writes from Julia or DataFrames.jl by habit is told god's word: `:revenue => sum => :total`,
+  `sum(col.revenue)`, `&&`, a text with `$(col.revenue)` in it. A question with no column in it, such as
+  `keep(:region == "West")`, is refused: Julia makes it `false` first, and the answer would be an empty table.
+  Python's `>>` is told `|>`.
+- `parity/julia.py` holds Julia to Python over the whole corpus: the query, the table, and the sentence
+  each verb builds. The Python suite asks whether Julia has every word and argument, and whether
+  `god_table` reads each of the book's tables as Python does.
+
 ### Every function, by what you want
 
 - **The appendix "Every word in the grammar" says what each function is for.** It listed the names

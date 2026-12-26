@@ -1,0 +1,375 @@
+# columns.jl: how Julia names a column, and what an expression made of one is.
+#
+# An expression is a piece of a sentence in the grammar's own words. Nothing here
+# computes and nothing here checks: whether `[revenue]` exists and whether `total` may
+# stand where it was written are the grammar's questions, answered once for every
+# language.
+
+"""A piece of a sentence, in the grammar's words."""
+struct Piece
+    text::String
+    # The better spelling of its own negation, where it has one: `is not in`.
+    negation::Union{Nothing, String}
+    # The bare name, where this is nothing but a column. `pick`, `by` and `sort` take
+    # names, and this is how they tell one without reading the text back.
+    column::Union{Nothing, String}
+    # The table that `matching` reads, which `keep` hands over with the pipeline.
+    brings::Any
+    # The two names, where this is one column `==` another: a key of a join.
+    pair::Union{Nothing, Tuple{String, String}}
+end
+
+Piece(text; negation = nothing, column = nothing, brings = nothing, pair = nothing) =
+    Piece(text, negation, column, brings, pair)
+
+"""What `all_but` and `where` hand a verb: a word about the columns, and not a column."""
+abstract type Marker end
+
+struct Where <: Marker
+    condition::Piece
+    value::Union{Nothing, Piece}
+    name::Union{Nothing, String}
+end
+
+struct AllBut <: Marker
+    names::Vector{String}
+end
+
+# -- naming a column ---------------------------------------------------------------
+
+struct Columns end
+
+"""
+    col.name
+
+A column of the table that the pipeline is working on.
+
+A name that is not one Julia word is written `col["unit cost"]`.
+
+# Examples
+```julia
+using GrammarOfData, DataFrames
+sales = DataFrame(region = ["West", "East"], revenue = [100, 120])
+sales |> keep(col.revenue > 110)
+```
+"""
+const col = Columns()
+
+column_piece(name::AbstractString) = Piece("[$(bracket(name))]"; column = String(name))
+
+Base.getproperty(::Columns, name::Symbol) = column_piece(String(name))
+Base.getproperty(::Columns, name::AbstractString) = column_piece(name)
+Base.getindex(::Columns, name::Union{AbstractString, Symbol}) = column_piece(String(name))
+Base.show(io::IO, ::Columns) = print(io, "col: write col.name for a column")
+
+"""
+A name as one piece of a bracket, in quotes where a bare one cannot hold it.
+
+A bare piece is trimmed, ends at `,` or `]`, and is a quoted name when it begins with
+`"`. The engine's own printer follows the same rule.
+"""
+bracket(name::AbstractString) =
+    name != strip(name) || any(in(",[]"), name) || startswith(name, '"') ? "\"$name\"" : String(name)
+
+"""A column as a reader writes it: `col.region`, or `col["unit cost"]`."""
+function spelled(name::AbstractString)
+    bare = length(name) >= 2 && startswith(name, '"') && endswith(name, '"') ? name[2:prevind(name, end)] : name
+    return Base.isidentifier(bare) ? "col.$bare" : "col[$(repr(String(bare)))]"
+end
+
+"""An expression as its reader wrote it, near enough to be known again in a message."""
+function in_julia(piece::Piece)
+    said = replace(bare(piece.text), r"\"[^\"]*\"|\[(?:\"[^\"]*\"|[^\]\"]*)\]| is not | is |\bnot |\band\b|\bor\b" => part ->
+        startswith(part, '"') ? part :
+        startswith(part, '[') ? spelled(part[2:prevind(part, end)]) :
+        part == " is not " ? " != " : part == " is " ? " == " : part == "not " ? "!" : part == "and" ? "&" : "|")
+    return replace(said, "== in {" => "is in {")
+end
+
+# -- building -----------------------------------------------------------------------
+
+function infix(left, word, right)
+    refuse_length(left, word, right)
+    pair = word == "is" && left isa Piece && right isa Piece && left.column !== nothing && right.column !== nothing ?
+        (left.column, right.column) : nothing
+    return Piece("($(operand(left)) $word $(operand(right)))"; pair)
+end
+
+operand(value) = value isa Piece ? grouped(value.text) : written(value)
+
+"""One argument of a function, without the pair of parentheses its operator put around it."""
+argument(value) = value isa Piece ? bare(value.text) : written(value)
+
+"""
+`text` without its outer pair of parentheses, where one pair holds the whole of it.
+
+`([a] - [b]) / ([c] - [d])` keeps both of its pairs, and so does a quantifier, because
+`any ... as ...` runs on to the end of what holds it. A name or a text value may hold a
+parenthesis, so both are read past.
+"""
+function bare(text::AbstractString)
+    (startswith(text, '(') && endswith(text, ')')) || return text
+    depth, quoted, inside = 0, false, false
+    for (place, letter) in pairs(text)
+        if quoted
+            quoted = letter != '"'
+        elseif letter == '"'
+            quoted = true
+        elseif inside
+            inside = letter != ']'
+        elseif letter == '['
+            inside = true
+        elseif letter == '('
+            depth += 1
+        elseif letter == ')'
+            depth -= 1
+            depth == 0 || continue
+            inner = text[2:prevind(text, end)]
+            return place != lastindex(text) || startswith(inner, r"any |every ") ? text : String(inner)
+        end
+    end
+    return text
+end
+
+"""A quantifier in parentheses wherever it is a part: it ends where the sentence ends."""
+grouped(text::AbstractString) = startswith(text, r"any |every ") ? "($text)" : text
+
+for (symbol, word) in ((:(==), "is"), (:(!=), "is not"), (:<, "<"), (:<=, "<="), (:>, ">"), (:>=, ">="),
+                       (:&, "and"), (:|, "or"), (:+, "+"), (:-, "-"), (:/, "/"))
+    @eval Base.$symbol(left::Piece, right::Piece) = infix(left, $word, right)
+    @eval Base.$symbol(left::Piece, right) = infix(left, $word, right)
+    @eval Base.$symbol(left, right::Piece) = infix(left, $word, right)
+    # Julia answers these for `missing` and for anything at all, so without a line of
+    # their own neither answer would be the one it chose.
+    @eval Base.$symbol(left::Piece, right::Missing) = infix(left, $word, right)
+    @eval Base.$symbol(left::Missing, right::Piece) = infix(left, $word, right)
+end
+Base.:(==)(left::Piece, right::WeakRef) = infix(left, "is", right)
+Base.:(==)(left::WeakRef, right::Piece) = infix(left, "is", right)
+
+# **Julia joins two texts with `*`**, and the grammar's `*` is for numbers alone.
+Base.:*(left::Piece, right::Piece) = infix(left, "*", right)
+Base.:*(left::Piece, right) = (refuse_joined(right); infix(left, "*", right))
+Base.:*(left, right::Piece) = (refuse_joined(left); infix(left, "*", right))
+refuse_joined(value) = value isa Union{AbstractString, AbstractChar} && throw(GodError(
+    "Julia joins texts with `*`, and god's word for it is `join_text`: join_text(col.first, \" \", col.last)"))
+
+Base.:!(piece::Piece) = piece.negation === nothing ?
+    Piece("(not $(grouped(piece.text)))"; piece.brings) : Piece(piece.negation; piece.brings)
+Base.:-(piece::Piece) = Piece("-$(piece.text)")
+Base.:+(piece::Piece) = piece
+
+# Julia's own spellings of a few of the grammar's words, read the way R's and Python's are.
+Base.abs(piece::Piece) = Piece("absolute($(argument(piece)))")
+Base.:^(number::Piece, exponent::Piece) = power(number, exponent)
+Base.:^(number::Piece, exponent) = power(number, exponent)
+Base.:^(number::Piece, exponent::Integer) = power(number, exponent)
+Base.:^(number, exponent::Piece) = power(number, exponent)
+Base.mod(number::Piece, divisor::Piece) = remainder(number, divisor)
+Base.mod(number::Piece, divisor) = remainder(number, divisor)
+Base.mod(number, divisor::Piece) = remainder(number, divisor)
+
+# `col.region in ["West", "East"]`, and `∉` through `!`.
+for kind in (AbstractArray, Tuple, Set, AbstractRange, AbstractRange{<:Real}, AbstractUnitRange{<:Integer})
+    @eval Base.in(piece::Piece, values::$kind) = is_in(piece, values)
+end
+
+# **`ismissing(col.cost)` would be `false`**, a plain answer about the piece and not
+# about the column, and the pipeline would keep no row without a word.
+Base.ismissing(piece::Piece) = is_missing(piece)
+
+# A dot in front of an operator is a habit from working on whole columns: `col.a .> 1`.
+# One piece is one value to it, so the dotted line writes the same sentence.
+Base.broadcastable(piece::Piece) = Ref(piece)
+
+# Two pieces are the same one where they say the same. `==` builds a sentence, so what
+# Julia keeps a dictionary by has to be said here.
+Base.isequal(left::Piece, right::Piece) = left.text == right.text
+Base.hash(piece::Piece, seed::UInt) = hash(piece.text, hash(:god_piece, seed))
+
+Base.show(io::IO, piece::Piece) = print(io, "god expression: ", piece.text)
+Base.show(io::IO, rule::Where) = print(io, "where(", in_julia(rule.condition),
+    rule.value === nothing ? "" : ", " * in_julia(rule.value), rule.name === nothing ? "" : ", name = \"$(rule.name)\"", ")")
+Base.show(io::IO, rule::AllBut) = print(io, "all_but(", join(map(spelled, rule.names), ", "), ")")
+
+# -- text Julia made of a column ---------------------------------------------------
+
+# **`"total: $(col.revenue)"` is made by Julia, once, before anything runs**, so it holds
+# the column's name and none of its values. The name goes in between two marks nobody
+# sees, and `written` refuses a text that has them. Printing to a screen has no marks.
+const MARK = '\u2063'
+
+Base.print(io::IO, piece::Piece) = print(io, piece.text)
+Base.print(io::Base.GenericIOBuffer, piece::Piece) = print(io, MARK, piece.text, MARK)
+
+function refuse_made_text(text::AbstractString)
+    MARK in text || return
+    pieces, columns = String[], 0
+    for (place, part) in enumerate(split(text, MARK))
+        if iseven(place)
+            columns += 1
+            named = match(r"^\[(\"[^\"]*\"|[^\[\]\"]*)\]$", part)
+            push!(pieces, named === nothing ? "..." : spelled(named[1]))
+        elseif !isempty(part)
+            push!(pieces, '"' in part ? "..." : repr(String(part)))
+        end
+    end
+    held = columns == 1 ? "a column in it is only its name in brackets, not its values" :
+        "the columns in it are only their names in brackets, not their values"
+    word = length(pieces) == 1 ? "to_text" : "join_text"
+    dots = "..." in pieces ? ", with your own words where the dots are" : ""
+    throw(GodError("Julia made this text itself, once, before the pipeline ran, so $held. " *
+                   "The grammar's word for text made from each row is `$word`: `$word($(join(pieces, ", ")))`$dots"))
+end
+
+# -- a value, as the grammar writes it ---------------------------------------------
+
+written(value::Piece) = value.text
+written(value::Bool) = value ? "yes" : "no"
+written(::Union{Missing, Nothing}) = "missing"
+written(value::Integer) = string(BigInt(value))
+written(value::Date) = "to_date(\"$value\")"
+written(value::Union{AbstractChar, Base.Enum}) = written(string(value))
+
+function written(value::Real)
+    number = Float64(value)
+    isnan(number) && return "missing"
+    isinf(number) && throw(GodError("god cannot write `$value` as a number"))
+    isinteger(number) && return "$(BigInt(number)).0"
+    short = plain_digits(number, 15)
+    return parse(Float64, short) == number ? short : plain_digits(number, 17)
+end
+
+function written(value::DateTime)
+    part = rstrip(lpad(millisecond(value), 3, '0'), '0')
+    return "to_datetime(\"$(Dates.format(value, dateformat"yyyy-mm-dd HH:MM:SS"))$(isempty(part) ? "" : "." * part)\")"
+end
+
+function written(value::AbstractString)
+    refuse_made_text(value)
+    '"' in value && throw(GodError(
+        "a text value cannot hold a double quote, because the grammar ends a text value at " *
+        "the first one and has no escape. Replace the double quote in Julia before the pipeline"))
+    return "\"$value\""
+end
+
+written(value::Symbol) = throw(GodError(
+    "`:$value` is a name in Julia, and god writes a value here. A column is written `$(spelled(String(value)))`, " *
+    "and a text goes in quotes: `\"$value\"`"))
+written(value::Union{Period, Dates.CompoundPeriod}) = throw(GodError(
+    "a length of time, $value, cannot be written into a sentence: the grammar has no value " *
+    "for one. A date moved by whole days is `days_after`, and the days between two dates are `days_between`"))
+written(::Columns) = throw(GodError("god writes a value here, and this is $BARE_COL"))
+
+function written(value)
+    data = data_named(value)
+    data === nothing || throw(GodError("god writes a value here, and this is $data"))
+    value isa Union{AbstractArray, Tuple, AbstractSet} && throw(GodError(
+        "god writes one value here, and this is a list of $(length(value)). " *
+        "To ask whether a column holds one of several values, write `is_in(col.name, ...)`"))
+    nameof(typeof(value)) === :ZonedDateTime && throw(GodError(
+        "a date and a time in a time zone, $value, cannot be written into a sentence: the grammar's " *
+        "times have no zone. Write it on the column's own clock, without one"))
+    throw(GodError("god does not know how to write `$(shortened(repr(value)))` in a pipeline"))
+end
+
+"""
+`number` in plain digits, with so many of them that count.
+
+Julia writes large and small numbers as `1.0e-5`, and the grammar reads digits and at
+most one point. R and Python take the same steps, so all three write one sentence.
+"""
+function plain_digits(number::Float64, count::Int)
+    sign, digits, more, power = match(r"^(-?)(\d)\.?(\d*)e([+-]\d+)$",
+                                      Printf.format(Printf.Format("%.$(count - 1)e"), number))
+    said, point = digits * more, 1 + parse(Int, power)
+    whole = point <= 0 ? "0" : rpad(first(said, point), point, '0')
+    rest = rstrip(point <= 0 ? "0"^-point * said : chop(said; head = min(point, length(said)), tail = 0), '0')
+    return isempty(rest) ? "$sign$whole" : "$sign$whole.$rest"
+end
+
+"""`col.day + Day(30)` is Julia's way to move a date, and is told the grammar's."""
+function refuse_length(left, word, right)
+    word in ("+", "-") || return
+    date, moved = left isa Period ? (right, left) : (left, right)
+    (moved isa Period && date isa Piece) || return
+    on = date.column === nothing ? "..." : "to_date($(spelled(date.column)))"
+    days = moved isa Union{Day, Week} ? Dates.value(convert(Day, moved)) : nothing
+    days === nothing && throw(GodError(
+        "a length of time is not a value god writes, and `days_after` counts whole days: `days_after($on, 1)`"))
+    count = word == "-" ? -days : days
+    throw(GodError("a length of time is not a value god writes. The date so many days " *
+                   "$(count < 0 ? "before" : "on"): `days_after($on, $count)`"))
+end
+
+# -- what was given, for a message --------------------------------------------------
+
+const BARE_COL = "`col` alone, with no column named after it. A column is written `col.revenue`"
+
+shortened(text) = length(text) > 60 ? first(text, 57) * "..." : text
+
+"""What a value is, said without printing it, where it is data that god never writes."""
+function data_named(value)
+    value isa Pipeline && return "a pipeline, which makes a whole table. A column is written `col.region`"
+    is_table(value) && return "a whole table. A column of it is written `col.name`"
+    value isa AbstractVector && !(eltype(value) <: Union{Piece, Marker}) && length(value) > 20 &&
+        return "a column of a table, as its values. Name the column instead: `col.name`"
+    return nothing
+end
+
+"""What a value is, in a few words, for a refusal that says what goes there."""
+function handed(value)
+    data = data_named(value)
+    data === nothing || return first(split(data, '.'))
+    value isa Columns && return "`col` alone"
+    value isa Piece && return "`$(in_julia(value))`"
+    value isa Bool && return value ? "yes" : "no"
+    value isa Verb && return "the verb `$(value.name)`, a step of a pipeline"
+    value isa Union{AbstractArray, Tuple, AbstractSet} && return "a list of $(length(value))"
+    value isa AbstractString && return "the text \"$(length(value) > 40 ? first(value, 37) * "..." : value)\""
+    value isa Real && return "the number $value"
+    value isa Symbol && return "the name `:$value`"
+    value === nothing && return "nothing, `nothing`"
+    value isa Function && return "the function `$(nameof(value))`"
+    return string(typeof(value))
+end
+
+"""The column a place that takes names was given, written for a bracket."""
+function name_of(value, seat::AbstractString)
+    value isa Piece && value.column !== nothing && return bracket(value.column)
+    value isa AbstractString && (refuse_made_text(value); return bracket(value))
+    value isa Columns && throw(GodError("`$seat` names a column, and this is $BARE_COL"))
+    value isa Symbol && throw(GodError(
+        "`$seat` names a column, and in god a column is written `$(spelled(String(value)))` rather than `:$value`"))
+    value isa Pair && throw(GodError(from_dataframes(value, seat)))
+    # `sales |> pick` with no parentheses hands the verb the whole table.
+    is_table(value) && throw(GodError(
+        "`$seat` names a column, and this is a whole table. A verb is written with its parentheses, after the table " *
+        "and `|>`: `sales |> $seat(col.region)`"))
+    data = data_named(value)
+    data === nothing || throw(GodError("`$seat` names a column, and this is $data"))
+    if value isa Union{AbstractArray, Tuple, AbstractSet}
+        shown = [each isa Piece ? in_julia(each) : each isa AbstractString ? spelled(each) : "" for each in value]
+        listed = isempty(shown) || "" in shown || value isa AbstractSet ? "col.a, col.b" : join(shown, ", ")
+        kept = seat in ("pick", "lengthen", "drop_missing") ?
+            ", or `$seat(names...)` for a list you keep as `names`" : ""
+        throw(GodError("`$seat` takes its columns one at a time rather than in a list: `$seat($listed)`$kept"))
+    end
+    if value isa Piece
+        if seat in ("pick", "lengthen")
+            out = match(r"^-\[([^\[\]]*)\]$|^\(not \[([^\[\]]*)\]\)$", value.text)
+            out === nothing || throw(GodError(
+                "`$seat` names the columns it wants. god's word for every column but these is " *
+                "`all_but`: `$seat(all_but($(spelled(something(out[1], out[2])))))`"))
+            occursin(r"\b(name|kind)\b", replace(value.text, r"\[[^\]]*\]|\"[^\"]*\"" => "")) && throw(GodError(
+                "a question about the columns goes inside `where`: `$seat(where($(in_julia(value))))`"))
+        end
+        throw(GodError("`$seat` names a column, and `$(in_julia(value))` is a computed value. " *
+                       "Make it a column first with `add`, then name it here"))
+    end
+    value isa Verb && throw(GodError(
+        "`$seat` names a column, and this is the verb `$(value.name)`, a step of a pipeline. " *
+        "A step goes after `|>`, and a column is written `col.region`"))
+    value isa Marker && throw(GodError("`$seat` names a column, and `$(shortened(repr(value)))` is not a column name"))
+    throw(GodError("`$seat` names a column, and `$(shortened(repr(value)))` is $(typeof(value)), not a column name"))
+end

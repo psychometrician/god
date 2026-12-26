@@ -3356,5 +3356,11 @@ if (!requireNamespace("dplyr", quietly = TRUE)) {
         FALSE)
 })
 
+# **gog draws from a pipeline by these two names**: its class, and `as.data.frame` for the
+# table. That the two draw together is tested on gog's side.
+gog_reads <- data.frame(revenue = c(100, 120)) |> take(1)
+check("a pipeline has the class gog reads", inherits(gog_reads, "god_pipeline"), TRUE)
+check("and its table is as.data.frame()", as.data.frame(gog_reads)$revenue, 100)
+
 cat(sprintf("\n%d passed, %d failed\n", passed, failed))
 if (failed > 0) quit(status = 1)

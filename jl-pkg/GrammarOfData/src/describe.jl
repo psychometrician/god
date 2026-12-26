@@ -1,0 +1,166 @@
+# describe.jl: a table, as the grammar is told of it and as DuckDB is handed it.
+#
+# **This is the one thing the binding knows that the grammar does not**: what Julia
+# calls a column's kind. The words are few on purpose, because the grammar draws only
+# the distinctions that change whether a sentence is legal.
+
+"""Whether this is something the grammar can describe and DuckDB can read."""
+is_table(x) = !(x isa AbstractString) && !(x isa Module) && !(x isa AbstractDict && isempty(x)) && Tables.istable(x)
+
+# A table held as its names and its columns. `Tables.columntable` would make one type
+# from all the names together, and Julia compiles that anew for every table it meets.
+struct Held
+    names::Vector{Symbol}
+    columns::Vector{AbstractVector}
+    place::Dict{Symbol, Int}
+    rows::Int
+end
+
+function Held(names::Vector{Symbol}, columns::Vector{AbstractVector})
+    Held(names, columns, Dict(name => i for (i, name) in enumerate(names)),
+         isempty(columns) ? 0 : length(first(columns)))
+end
+
+Base.getindex(held::Held, name::Symbol) = held.columns[held.place[name]]
+Tables.istable(::Type{Held}) = true
+Tables.columnaccess(::Type{Held}) = true
+Tables.columns(held::Held) = held
+Tables.columntable(held::Held) = held
+Tables.columnnames(held::Held) = held.names
+Tables.getcolumn(held::Held, name::Symbol) = held[name]
+Tables.getcolumn(held::Held, place::Int) = held.columns[place]
+Tables.rowcount(held::Held) = held.rows
+
+"""A reader's table, with every column in a kind that DuckDB has."""
+function hold(name::AbstractString, table)
+    read = Tables.columns(table)
+    names = Symbol[Symbol(n) for n in Tables.columnnames(read)]
+    columns = AbstractVector[]
+    refused = Pair{Symbol, String}[]
+    for each in Tables.columnnames(read)
+        column = plain(Tables.getcolumn(read, each))
+        column isa String ? push!(refused, Symbol(each) => column) : push!(columns, column)
+    end
+    isempty(refused) || throw(GodError(not_taken(name, refused)))
+    return Held(names, columns)
+end
+
+const TAKEN = Union{Bool, Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64,
+                    Float32, Float64, String, Date, DateTime, Time}
+
+"""
+A column in a kind that DuckDB takes, or the words for what it holds where there is none.
+
+**A column that holds nothing but `missing` is handed over as true and false with every
+value missing.** DuckDB's package has no kind for it and waits forever where it meets
+one. It is what R makes of the same column.
+"""
+function plain(column::AbstractVector)
+    kind = nonmissingtype(eltype(column))
+    isconcretetype(kind) && kind <: TAKEN && return column
+    isconcretetype(kind) || return looked_at(column)
+    kind <: AbstractString && return each_as(String, String, column)
+    kind <: Union{Symbol, AbstractChar, Base.Enum, UUID} && return each_as(String, string, column)
+    kind <: Real && return numbers(column, kind)
+    # A category is handed over as the value it stands for.
+    value = Base.promote_op(DataAPI.unwrap, kind)
+    value === kind || value === Any || value === Union{} || return plain(each_as(value, DataAPI.unwrap, column))
+    # A time with a zone is the same moment in UTC, as R and Python give it.
+    nameof(kind) === :ZonedDateTime &&
+        return each_as(DateTime, moment -> DateTime(moment, parentmodule(kind).UTC), column)
+    kind <: Union{Period, Dates.CompoundPeriod} && return "lengths of time"
+    kind <: Union{AbstractArray, Tuple, AbstractSet} && return "lists"
+    kind <: Complex && return "complex numbers"
+    return "values of the type `$kind`"
+end
+
+"""
+A column that says only that it may hold anything, by what it does hold.
+
+`nothing` is a missing value here, as `None` is in Python: it is how a table read from
+JSON writes one.
+"""
+function looked_at(column)
+    hole(v) = ismissing(v) || v === nothing
+    kinds = Set{Type}(typeof(v) for v in column if !hole(v))
+    isempty(kinds) && return Vector{Union{Missing, Bool}}(missing, length(column))
+    filled(::Type{T}) where {T} = any(hole, column) ?
+        Union{Missing, T}[hole(v) ? missing : v for v in column] : T[v for v in column]
+    length(kinds) == 1 && return plain(filled(only(kinds)))
+    all(kind -> kind <: AbstractString, kinds) && return each_as(String, String, filled(AbstractString))
+    all(kind -> kind <: Real && !(kind <: Bool), kinds) &&
+        return numbers(filled(Real), all(kind -> kind <: Integer, kinds) ? Integer : Real)
+    return "values of more than one kind"
+end
+
+each_as(::Type{T}, how, column) where {T} =
+    Missing <: eltype(column) ?
+    Union{Missing, T}[ismissing(v) ? missing : how(v) for v in column] : T[how(v) for v in column]
+
+"""Numbers DuckDB has no kind for: whole ones in 64 bits where they fit, and any other as a fraction."""
+function numbers(column, kind)
+    present = skipmissing(column)
+    kind <: Integer && all(v -> typemin(Int64) <= v <= typemax(Int64), present) && return each_as(Int64, Int64, column)
+    return each_as(Float64, Float64, column)
+end
+
+function not_taken(name, refused)
+    names = ["`$(first(each))`" for each in refused]
+    listed = length(names) == 1 ? only(names) : join(names, ", ", " and ")
+    one = length(names) == 1
+    held = join(unique(last.(refused)), " and ")
+    them = one ? "it" : "them"
+    return "DuckDB could not take the table `$name`: $(one ? "its column" : "its columns") $listed " *
+           "$(one ? "holds" : "hold") $held, which DuckDB has no kind for. " *
+           "Leave $them out of the table, or convert $them first"
+end
+
+# Written as `%XX` in a column's name: the characters the list is built from, `%` itself,
+# and every space, which the engine would otherwise trim. R and Python write the same.
+const ENCODED = ("%" => "%25", "," => "%2C", "=" => "%3D", ":" => "%3A",
+                 " " => "%20", "\t" => "%09", "\n" => "%0A", "\r" => "%0D")
+
+column_name(name) = foldl((said, pair) -> replace(said, pair), ENCODED; init = String(name))
+
+"""A table's columns, in the grammar's words."""
+columns_of(held::Held) =
+    join((column_name(name) * ":" * kind_of(column) for (name, column) in zip(held.names, held.columns)), ",")
+
+function kind_of(column::AbstractVector)
+    kind = nonmissingtype(eltype(column))
+    if kind <: Bool
+        return Missing <: eltype(column) && !isempty(column) && all(ismissing, column) ? "empty-truth" : "truth"
+    end
+    # A whole number in fewer than 64 bits, and one that has nothing below 0, are named,
+    # because the engine writes another query where one of them does not fit.
+    kind <: Union{Int8, Int16, Int32, UInt8, UInt16, UInt32, UInt64} && return "narrow-number"
+    kind <: Real && return "number"
+    kind <: AbstractString && return "text"
+    kind <: DateTime && return "timestamp"
+    kind <: Date && return "date"
+    return "unknown"
+end
+
+"""How the tables are described to the grammar: the first one's columns bare, and any other's after its name."""
+function columns_args(tables::Dict{String, Held}, sources::Vector{String})
+    args = ["--columns", columns_of(tables[first(sources)])]
+    for name in sort!(collect(keys(tables)))
+        name == first(sources) || append!(args, ["--columns", name * "=" * columns_of(tables[name])])
+    end
+    return args
+end
+
+"""
+An answer's column, as a Julia reader expects it.
+
+DuckDB adds whole numbers up in 128 bits and gives some fractions as decimals. They
+come back as `Int64`, where every value fits, and as `Float64`. A column with no
+missing value says so, as `dropmissing` gives it.
+"""
+function answered(column::AbstractVector)
+    kind = nonmissingtype(eltype(column))
+    kind <: Union{Int128, UInt128} && (column = numbers(column, kind))
+    kind <: Real && !(kind <: TAKEN) && (column = each_as(Float64, Float64, column))
+    Missing <: eltype(column) && !any(ismissing, column) && return convert(Vector{nonmissingtype(eltype(column))}, column)
+    return column
+end

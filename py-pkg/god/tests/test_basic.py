@@ -3191,6 +3191,37 @@ if _old_god_cli is not None:
     _os.environ["GOD_CLI"] = _old_god_cli
 _os.unlink(_named_engine)
 
+print("\nwhat gog reads of god, by name")
+
+# **gog draws from a pipeline and reads a column by these names**, so that the two work
+# in one sentence whichever was imported first. A name that moved here would break a plot
+# there and nothing in this suite, so each is held to what it is. That the two draw
+# together is tested on gog's side.
+_shop = pd.DataFrame({"region": ["West", "East"], "revenue": [100, 120]})
+check("the module and its column", (god.__name__, type(god.col).__name__, type(god.col.x) is god.Expr), ("god", "_Columns", True))
+check("a column says its name", god.col["unit cost"]._column, "unit cost")
+check("and a calculation has none", (god.col.a + 1)._column, None)
+check("median is known by its module and its name",
+      (god.median.__module__.partition(".")[0], god.median.__name__), ("god", "median"))
+from god.connection import _Connected as _connected_kind  # noqa: E402
+
+_plan = _shop >> god.take(1)
+check("a pipeline, and a table in a connection, are of one kind",
+      (type(_plan).__name__, issubclass(_connected_kind, type(_plan))), ("Pipeline", True))
+check("a pipeline says the table it began with, and collects",
+      (type(_plan.source), len(god.collect(_plan)), issubclass(god.GodError, Exception)), (str, 1, True))
+
+
+def _of_module(module, **has):
+    return type("Plot", (), {"__module__": module, **has})()
+
+
+_takes = {"__rrshift__": lambda self, table: ("drawn from", type(table).__name__)}
+check("a plot of gog's is handed the pipeline", _plan >> _of_module("gog.atoms", **_takes), ("drawn from", "Pipeline"))
+check_error("a gog that takes no table is told god's words", lambda: _plan >> _of_module("gog.atoms"), "has to be a god verb, and this is Plot")
+check_error("and so is another module's plot", lambda: _plan >> _of_module("gogh.atoms", **_takes), "has to be a god verb, and this is Plot")
+check_error("and a number", lambda: _plan >> 5, "has to be a god verb, and this is int")
+
 print("\nthe two bindings agree with the engine about every word")
 
 # **Run here rather than left to whoever remembers.** The R suite runs the book
@@ -3224,6 +3255,22 @@ if _grid.returncode == 0:
 else:
     failed += 1
     print("  FAIL  a function is in no seat of the grid\n" + (_grid.stdout + _grid.stderr).rstrip()[-2000:])
+
+# **And Julia has every word, with every argument by the same name.** The corpus in
+# Julia is `parity/julia.py` with no `--words`, half a minute, and run by hand. Without
+# Julia nothing was asked, and a skip is not a pass.
+_julia_words = subprocess.run(
+    [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "julia.py"), "--words"],
+    capture_output=True, text=True,
+)
+if _julia_words.returncode == 0 and _julia_words.stdout.startswith("SKIPPED"):
+    print("  note  " + _julia_words.stdout.strip())
+elif _julia_words.returncode == 0:
+    passed += 1
+    print("  ok    Julia has every word and every argument, and reads the book's tables alike")
+else:
+    failed += 1
+    print("  FAIL  Julia lacks a word or an argument, or reads a table as something else\n" + (_julia_words.stdout + _julia_words.stderr).rstrip()[-2000:])
 
 # **Every word, in every seat, is one text in R and in Python** (2026-12-22),
 # apart from the column and what the two languages force. The book's tabs are

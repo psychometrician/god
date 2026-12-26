@@ -69,6 +69,12 @@ class Pipeline:
         return self.tables[self.source]
 
     def __rshift__(self, verb):
+        # A plot of gog's takes the table that `>>` hands it, and Python asks the left
+        # side first, so god steps aside. A gog that takes no table from `>>` is still
+        # told below, in better words than Python's own.
+        kind = type(verb)
+        if kind.__module__.partition(".")[0] == "gog" and hasattr(kind, "__rrshift__"):
+            return NotImplemented
         if not isinstance(verb, _Verb):
             raise _NotAVerb(
                 "the right side of `>>` has to be a god verb, "

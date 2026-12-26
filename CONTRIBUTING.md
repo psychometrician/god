@@ -307,6 +307,7 @@ after you last touched one.
 | `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
 | `god-cli/src/main.rs` | Text on stdin, backend text on stdout | ✅ |
 | `r-pkg/god/R/` · `py-pkg/god/god/` | Carrying text in and a table back | ✅ |
+| `jl-pkg/GrammarOfData/src/` | The same for Julia. Not registered, and it does not reach a database yet | 🚧 |
 | `book/` | The manual, where every example executes | ✅ |
 
 Inside the R package, which is the one with files a reader has to tell apart:
@@ -502,6 +503,11 @@ python3 py-pkg/god/tests/test_basic.py    # the Python package, and it runs the 
 python3 parity/check.py                   # the two languages against each other
 python3 parity/vocabulary.py              # both bindings against the engine's own word list,
                                           # and every verb's arguments in one against the other
+python3 parity/julia.py                   # Julia against Python: the query, the table, and the
+                                          # sentence each verb builds. `--words` is the
+                                          # vocabulary and the book's tables, which the
+                                          # Python suite runs
+julia --project=jl-pkg/GrammarOfData jl-pkg/GrammarOfData/test/runtests.jl   # the Julia package
 python3 parity/same.py                    # every word in every place, spelled in R and in
                                           # Python: one text, but for the column and what a
                                           # language forces. Two seconds
