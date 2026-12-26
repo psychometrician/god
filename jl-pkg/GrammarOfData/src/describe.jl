@@ -14,11 +14,12 @@ struct Held
     columns::Vector{AbstractVector}
     place::Dict{Symbol, Int}
     rows::Int
+    categories::Dict{Symbol, AbstractVector}    # as the reader has them, with their order
 end
 
-function Held(names::Vector{Symbol}, columns::Vector{AbstractVector})
+function Held(names::Vector{Symbol}, columns::Vector{AbstractVector}, categories = Dict{Symbol, AbstractVector}())
     Held(names, columns, Dict(name => i for (i, name) in enumerate(names)),
-         isempty(columns) ? 0 : length(first(columns)))
+         isempty(columns) ? 0 : length(first(columns)), categories)
 end
 
 Base.getindex(held::Held, name::Symbol) = held.columns[held.place[name]]
@@ -37,12 +38,15 @@ function hold(name::AbstractString, table)
     names = Symbol[Symbol(n) for n in Tables.columnnames(read)]
     columns = AbstractVector[]
     refused = Pair{Symbol, String}[]
+    categories = Dict{Symbol, AbstractVector}()
     for each in Tables.columnnames(read)
-        column = plain(Tables.getcolumn(read, each))
+        given = Tables.getcolumn(read, each)
+        category(given) === nothing || (categories[Symbol(each)] = given)
+        column = plain(given)
         column isa String ? push!(refused, Symbol(each) => column) : push!(columns, column)
     end
     isempty(refused) || throw(GodError(not_taken(name, refused)))
-    return Held(names, columns)
+    return Held(names, columns, categories)
 end
 
 const TAKEN = Union{Bool, Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64,
@@ -63,8 +67,8 @@ function plain(column::AbstractVector)
     kind <: Union{Symbol, AbstractChar, Base.Enum, UUID} && return each_as(String, string, column)
     kind <: Real && return numbers(column, kind)
     # A category is handed over as the value it stands for.
-    value = Base.promote_op(DataAPI.unwrap, kind)
-    value === kind || value === Any || value === Union{} || return plain(each_as(value, DataAPI.unwrap, column))
+    value = category(column)
+    value === nothing || return plain(each_as(value, DataAPI.unwrap, column))
     # A time with a zone is the same moment in UTC, as R and Python give it.
     nameof(kind) === :ZonedDateTime &&
         return each_as(DateTime, moment -> DateTime(moment, parentmodule(kind).UTC), column)
@@ -72,6 +76,14 @@ function plain(column::AbstractVector)
     kind <: Union{AbstractArray, Tuple, AbstractSet} && return "lists"
     kind <: Complex && return "complex numbers"
     return "values of the type `$kind`"
+end
+
+"""The kind of the values behind a column of categories, or `nothing` for any other column."""
+function category(column::AbstractVector)
+    kind = nonmissingtype(eltype(column))
+    isconcretetype(kind) || return nothing
+    value = Base.promote_op(DataAPI.unwrap, kind)
+    return value === kind || value === Any || value === Union{} ? nothing : value
 end
 
 """

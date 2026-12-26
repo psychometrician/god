@@ -6,6 +6,22 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A category comes back with its order
+
+- **A column with an order of its own, such as weekdays from Monday to Sunday, comes back with it** where the
+  pipeline only carried it: R's factor, pandas' categorical, polars' `Enum` and Julia's
+  `CategoricalArray`. It came back as plain text, and a plot drew the days in the order of the rows. A
+  column that a step makes or changes is still text, and so is one with rows of two tables whose orders
+  differ. Nothing changes in what a sentence means: `sort` and `summarize` still go by the letters.
+- `god --carried` prints the columns of the answer that no step made or changed, and where each came from.
+
+### A long answer comes back faster in Python
+
+- **An answer with text in it reaches pandas in a fraction of the time**: a column added to a million rows with
+  two columns of text took 115 ms and takes 37, and a sort of them took 141 and takes 55. DuckDB gives the text
+  through Arrow, and every other column comes as it did, in the same kinds. It needs pandas 3 and pyarrow;
+  without them an answer comes the way it came before.
+
 ### A pipeline into a plot, in Python
 
 - `sales >> keep(...) >> data() + point + ...` hands the pipeline's table to a plot of gog's, for a gog

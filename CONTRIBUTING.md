@@ -304,6 +304,7 @@ after you last touched one.
 | `god-core/src/vocabulary.rs` | Every word, in one place. Tests enumerate it | ✅ |
 | `god-core/src/backend/` | A plan to text. One module per target | ✅ |
 | `god-core/src/spelling.rs` | A plan spelled as R and as Python write it. Not a backend: nothing runs it | ✅ |
+| `god-core/src/carried.rs` | Which columns of an answer are a table's own, untouched, so a binding can give a category its order back | ✅ |
 | `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
 | `god-cli/src/main.rs` | Text on stdin, backend text on stdout | ✅ |
 | `r-pkg/god/R/` · `py-pkg/god/god/` | Carrying text in and a table back | ✅ |

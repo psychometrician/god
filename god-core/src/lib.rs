@@ -37,6 +37,7 @@
 //! already knows, which is how a small grammar stays a door rather than a wall.
 
 pub mod backend;
+pub mod carried;
 pub mod check;
 pub mod diagnostic;
 pub mod draw;
@@ -126,6 +127,16 @@ pub fn compile_tables(
 /// it made a column of that name.
 pub fn columns_after(source: &str, schema: &Schema, others: &check::Tables) -> Result<Vec<String>, Diagnostic> {
     Ok(check::check_tables(&parse::parse(source)?, schema, others)?.schema.names())
+}
+
+/// The columns of the answer that are a table's own, untouched, and whose they were.
+/// See [`carried`].
+pub fn carried_through(
+    source: &str,
+    schema: &Schema,
+    others: &check::Tables,
+) -> Result<Vec<carried::Carried>, Diagnostic> {
+    Ok(carried::carried(&check::check_tables(&parse::parse(source)?, schema, others)?, schema))
 }
 
 /// Read a pipeline and draw what it does to the table, without running it.

@@ -14,7 +14,7 @@ run("sales then summarize [total] as total([revenue]) by [region]")
 module GrammarOfData
 
 import DataAPI, DataFrames, DBInterface, Downloads, DuckDB, LinearAlgebra, Printf, Statistics, Tables
-using DataFrames: AbstractDataFrame, DataFrame, nrow
+using DataFrames: AbstractDataFrame, DataFrame, allowmissing, nrow
 using Dates
 using UUIDs: UUID
 

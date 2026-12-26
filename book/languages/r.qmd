@@ -446,9 +446,8 @@ column does, as the names of the cars in `mtcars` do, a note tells you so and sh
 line that makes them a column.
 
 A factor is read as the text it holds. The grammar sorts text by its letters,
-on every engine, so a factor's levels do not decide the order, and the column
-comes back as text. Here the levels put West first, and the groups still come
-in the order of their names:
+on every engine, so a factor's levels do not decide the order. Here the levels
+put West first, and the groups still come in the order of their names:
 
 ```{r}
 leveled <- sales
@@ -458,6 +457,16 @@ leveled |> summarize(orders = row_count(), by = region)
 
 An order of your own goes in a column the `sort` can read, such as a number
 for each level.
+
+The levels are not lost. A factor that a pipeline only carries comes back as a
+factor with the same levels, so a plot still puts West first. A column that a
+step makes or changes comes back as text:
+
+```{r}
+answer <- leveled |> keep(revenue > 100) |> add(place = upper(region)) |> collect()
+levels(answer$region)
+class(answer$place)
+```
 
 `data.table::fread` reads large whole numbers as bit64's `integer64`. god
 reads such a column as the numbers it holds:

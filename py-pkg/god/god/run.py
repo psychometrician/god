@@ -480,6 +480,113 @@ def _whole_numbers_as_64_bit(frame):
     return frame
 
 
+# The kinds that come back through Arrow exactly as DuckDB's own `.df()` gives them, a
+# hole and an empty answer included. `test_basic.py` compares every one. A UUID, an ENUM
+# and a BIT do not, so an answer that holds one takes the old road whole.
+_ALIKE = {
+    "BOOLEAN", "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
+    "FLOAT", "DOUBLE", "DECIMAL", "VARCHAR", "DATE", "TIME", "TIMESTAMP", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS",
+    "TIMESTAMP WITH TIME ZONE",
+}
+
+
+def _rows(connection, query: str):
+    """The answer to a query, as pandas, with its text brought back the short way.
+
+    **`.df()` makes every text value again, one by one**, and that was most of what a
+    long answer cost (2026-12-25): a million rows with two columns of text took 86 ms, 16
+    this way, and an answer without text 5 either way. pandas 3 keeps text the way Arrow
+    does, so a column of it can be handed over as it lies.
+
+    **Only text goes that way, and DuckDB still makes the rest.** Arrow's own conversion
+    gives a whole number beside a hole as a fraction, a date in other units and a total as
+    a `Decimal`, each a change in what a sentence answers with. So the query runs once,
+    and what is not text is read out of its answer by the same `.df()` as ever.
+    """
+    asked = connection.sql(query)
+    kinds = [str(kind).partition("(")[0] for kind in asked.types]
+    if "VARCHAR" not in kinds or not _ALIKE.issuperset(kinds) or not _text_as_arrow():
+        return asked.df()
+    import pandas
+
+    held = asked.to_arrow_table()
+    names = held.column_names
+    rest = [i for i, kind in enumerate(kinds) if kind != "VARCHAR"]
+    others = connection.from_arrow(held.select(rest)).df() if rest else {}
+
+    def column(i):
+        if kinds[i] != "VARCHAR":
+            return others[names[i]]
+        text = held.column(i)
+        # DuckDB gives a column with no text in it no kind of its own.
+        return pandas.Series([None] * len(text), dtype=object) if text.null_count == len(text) else text.to_pandas()
+
+    return pandas.DataFrame({name: column(i) for i, name in enumerate(names)}, copy=False)
+
+
+def _text_as_arrow() -> bool:
+    """Whether this pandas keeps text the way Arrow does: pandas 3, with pyarrow beside it."""
+    try:
+        import pandas
+        import pyarrow  # noqa: F401
+    except ImportError:
+        return False
+    return getattr(pandas.Series(["a"]).dtype, "storage", None) == "pyarrow"
+
+
+def _order_of(frame, name: str):
+    """The order a column was given by its reader, as pandas writes one, or None.
+
+    pandas' categorical and polars' `Enum` have one. polars' `Categorical` lists its values
+    as it met them, which is nobody's order.
+    """
+    try:
+        import pandas
+
+        kind = frame[name].dtype
+        if isinstance(kind, pandas.CategoricalDtype):
+            return kind
+        if type(kind).__module__.startswith("polars") and type(kind).__name__ == "Enum":
+            return pandas.CategoricalDtype(kind.categories.to_list(), ordered=True)
+    except Exception:
+        pass
+    return None
+
+
+def _in_their_order(answer, tables: dict, carried):
+    """A category that a pipeline only carried, back with the order it had.
+
+    **The sentence never reads that order** (2026-12-08): a category is text to the grammar
+    and sorts by its letters, on every engine and in every language. But the column that
+    comes out is the reader's own, and as plain text it drew Friday first in a plot
+    (2026-12-25). Which columns are only carried is the engine's to say, and it is asked
+    only where a table has a category.
+
+    A column that holds rows of two tables has an order only where both gave it the same.
+    """
+    orders = {(name, str(c)): order for name, frame in tables.items() for c in getattr(frame, "columns", ())
+              if (order := _order_of(frame, c)) is not None}
+    if not orders:
+        return answer
+    import numpy
+    import pandas
+
+    plain = lambda said: said.replace("%0D", "\r").replace("%0A", "\n").replace("%09", "\t").replace("%25", "%")
+    for line in carried().splitlines():
+        name, *came = [plain(piece) for piece in line.split("\t")]
+        found = [orders.get(pair) for pair in zip(came[::2], came[1::2])]
+        if name not in answer.columns or None in found or len({(tuple(o.categories), o.ordered) for o in found}) != 1:
+            continue
+        codes, values = pandas.factorize(answer[name])
+        places = found[0].categories.get_indexer(pandas.Index(values))
+        if (places < 0).any():
+            continue
+        # Where nothing is there the code is -1, in and out.
+        codes = numpy.append(places, -1)[codes]
+        answer[name] = pandas.Categorical.from_codes(codes, dtype=found[0])
+    return answer
+
+
 def _wide_where_it_stops(sql: str, ask, wider):
     """The answer to a query, asked again in 64 bits where a number did not fit.
 
@@ -575,9 +682,10 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
                     raise GodError(_unregistrable(name, frame, said)) from None
             registered.append(name)
         try:
-            answer = _wide_where_it_stops(sql, lambda query: connection.sql(query).df(),
+            answer = _wide_where_it_stops(sql, lambda query: _rows(connection, query),
                                           lambda: _call(args + ["--wide"], pipeline))
-            return _as_it_came(answer, [tables[name] for name in registered])
+            answer = _as_it_came(answer, [tables[name] for name in registered])
+            return _in_their_order(answer, {n: tables[n] for n in registered}, lambda: _call(args + ["--carried"], pipeline))
         except Exception as e:
             # One refusal fires from inside the query rather than before it —
             # `widen` on a name that appears twice — so it arrives as the

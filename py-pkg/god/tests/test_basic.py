@@ -368,8 +368,59 @@ try:
     _pc = _pl.DataFrame({"f": ["b", "a"], "n": [1, 2]}).with_columns(_pl.col("f").cast(_pl.Categorical))
     check("a polars categorical is text",
           list(god.collect(_pc >> god.pick(god.where(god.kind == "text"))).columns), ["f"])
+    _pe = _pl.DataFrame({"f": ["b", "a"]}, schema={"f": _pl.Enum(["b", "c", "a"])})
+    check("and an Enum comes back with its order",
+          (list(god.collect(_pe >> god.take(2)).f.cat.categories), god.collect(_pe >> god.take(2)).f.cat.ordered), (["b", "c", "a"], True))
 except ImportError:
     print("  skip: a polars categorical (polars or pyarrow is not installed)")
+
+# **What a sentence only carried comes back with the order it had** (2026-12-25). A plot
+# drew Friday first, because `keep` gave plain text. Which columns are carried is the
+# engine's to say, and `god-core/tests/carried.rs` holds it to every step.
+_week = pd.CategoricalDtype(["Mon", "Tue", "Fri"], ordered=True)
+weekday_visits = pd.DataFrame({"day": pd.Series(["Fri", None, "Mon"], dtype=_week), "n": [1, 2, 3]})
+later_visits = pd.DataFrame({"day": pd.Series(["Tue"], dtype=_week), "n": [9]})
+_order = lambda plan, name="day": (lambda c: (list(c.cat.categories), c.cat.ordered) if str(c.dtype) == "category" else str(c.dtype))(god.collect(plan)[name])
+_kept = (["Mon", "Tue", "Fri"], True)
+check("a category that is only carried keeps its order",
+      [_order(weekday_visits >> god.keep(god.col.n > 1)), _order(weekday_visits >> god.rename(weekday=god.col.day), "weekday"),
+       _order(weekday_visits >> god.summarize(n=god.total(god.col.n), by=god.col.day)), _order(weekday_visits >> god.keep(god.col.n > 9))], [_kept] * 4)
+check("and its values and its holes", god.collect(weekday_visits >> god.take(3)).day.astype(object).where(weekday_visits.day.notna(), None).tolist(), ["Fri", None, "Mon"])
+check("a column that a step makes is text", _order(weekday_visits >> god.add(day=god.upper(god.col.day))), "str" if pd.__version__ >= "3" else "object")
+check("rows of two tables keep an order that both have", _order(weekday_visits >> god.add_rows(later_visits)), _kept)
+check("and have none where the two differ",
+      _order(weekday_visits >> god.add_rows(later_visits.assign(day=later_visits.day.cat.reorder_categories(["Fri", "Tue", "Mon"])))) == _kept, False)
+check("nor where one is plain text", _order(weekday_visits >> god.add_rows(pd.DataFrame({"day": ["Holiday"], "n": [9]}))) == _kept, False)
+check("the text form gives the same", _order(weekday_visits >> god.take(2)) == (lambda c: (list(c.cat.categories), c.cat.ordered))(god.run("v then take 2", v=weekday_visits).day), True)
+
+# **An answer with text in it comes through Arrow, and is what `.df()` gives** (2026-12-25):
+# every kind the short road takes, full, with a hole, with nothing in it and with no rows.
+# A kind that differs is not on the list, and takes the old road.
+from god.run import _ALIKE, _rows, _text_as_arrow  # noqa: E402
+
+if _text_as_arrow():
+    import duckdb as _ddb
+
+    _written = {"BOOLEAN": "true", "HUGEINT": "170141183460469231731687303715884105727", "UBIGINT": "18446744073709551615",
+                "BIGINT": "9007199254740993", "FLOAT": "1.1", "DOUBLE": "0.1", "DECIMAL": "12345.678", "VARCHAR": "'é, a'",
+                "DATE": "'2026-01-05'", "TIME": "'10:11:12.5'", "TIMESTAMP": "'2026-01-05 10:11:12.123456'",
+                "TIMESTAMP_S": "'2026-01-05 10:11:12'", "TIMESTAMP_MS": "'2026-01-05 10:11:12.123'",
+                "TIMESTAMP_NS": "'2026-01-05 10:11:12.123456789'", "TIMESTAMP WITH TIME ZONE": "'2026-01-05 10:11:12+02'"}
+    _apart, _con = [], _ddb.connect()
+    for _kind in sorted(_ALIKE) + ["UUID", "ENUM('x', 'y')", "BIT", "INTEGER[]"]:
+        _one = _written.get(_kind, {"UUID": "'6f8c22ba-01de-47d5-a3ce-0ce1e0a0c5b3'", "ENUM('x', 'y')": "'y'", "BIT": "'101'", "INTEGER[]": "[1]"}.get(_kind, "7"))
+        for _shape in (f"VALUES ({_one}), ({_one})", f"VALUES ({_one}), (NULL)", "VALUES (NULL), (NULL)", f"SELECT {_one} WHERE false"):
+            _q = f"SELECT v::{_kind} AS v, 't' AS t, n FROM (SELECT v, row_number() OVER () AS n FROM ({_shape}) s(v))"
+            _old, _new = _con.sql(_q).df(), _rows(_con, _q)
+            _say = lambda f: (list(f.columns), [str(k) for k in f.dtypes], [[(type(v).__name__, repr(v)) for v in f[c]] for c in f])
+            if _say(_old) != _say(_new):
+                _apart.append((_kind, _shape))
+    check(f"every kind comes back as `.df()` gives it, {len(_ALIKE)} of them the short way", _apart, [])
+    check("and text alone, or with no text at all",
+          [_say(_rows(_con, q)) == _say(_con.sql(q).df()) for q in ("SELECT 'a' AS a, NULL::VARCHAR AS b", "SELECT 1 AS a")], [True, True])
+    _con.close()
+else:
+    print("  skip: an answer by way of Arrow (it needs pandas 3 and pyarrow)")
 
 print("\na refusal is the Python error, with its caret")
 

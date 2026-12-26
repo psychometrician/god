@@ -385,7 +385,8 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
     if (is.null(matrix)) god_refusal_inside(said) else matrix
   }, function() god_call(c(args, "--wide"), text))
   if (whole) answer <- god_fitting_doubles(answer)
-  god_logical_again(answer, unique(unlist(lapply(read, god_empty_columns))))
+  answer <- god_logical_again(answer, unique(unlist(lapply(read, god_empty_columns))))
+  god_in_their_order(answer, read, function() god_call(c(args, "--carried"), text))
 }
 
 # Row names the answer will not have, said with the line that keeps them
@@ -1223,14 +1224,43 @@ god_type <- function(column) {
 # followed the levels, while the same column in Python, where pandas and polars
 # categoricals reach DuckDB as text, followed the letters. One sentence over
 # one table gave two answers. The grammar reads a factor as text, and text is
-# ordered by its letters on every engine, so the levels are left behind here
-# and the column comes back as text.
+# ordered by its letters on every engine, so the levels are left behind here.
+# `god_in_their_order` puts them back on a column that comes out as it went in.
 god_unfactored <- function(table) {
   if (!is.data.frame(table)) return(table)
   for (j in which(vapply(table, is.factor, logical(1)))) {
     table[[j]] <- as.character(table[[j]])
   }
   table
+}
+
+# A factor that a pipeline only carried, back with the levels it had.
+#
+# **The sentence never reads the levels**: a factor is text to the grammar and sorts by
+# its letters, on every engine and in every language. But the column that comes out is the
+# reader's own, and as plain text it drew Friday first in a plot (2026-12-25). Which
+# columns are only carried is the engine's to say, and it is asked only where a table has a
+# factor. A column that holds rows of two tables has levels only where both gave it the same.
+god_in_their_order <- function(answer, tables, carried) {
+  tables <- Filter(function(table) is.data.frame(table) && any(vapply(table, is.factor, logical(1))), tables)
+  if (!length(tables)) return(answer)
+  plain <- function(said) {
+    for (swap in list(c("%0D", "\r"), c("%0A", "\n"), c("%09", "\t"), c("%25", "%"))) said <- gsub(swap[[1L]], swap[[2L]], said, fixed = TRUE)
+    said
+  }
+  for (line in strsplit(carried(), "\n", fixed = TRUE)[[1L]]) {
+    said <- plain(strsplit(line, "\t", fixed = TRUE)[[1L]])
+    name <- said[[1L]]
+    came <- matrix(said[-1L], nrow = 2L)
+    held <- lapply(seq_len(ncol(came)), function(i) tables[[came[[1L, i]]]][[came[[2L, i]]]])
+    if (!all(vapply(held, is.factor, logical(1))) || !(name %in% names(answer))) next
+    order <- lapply(held, function(column) list(levels(column), class(column)))
+    if (length(unique(order)) != 1L) next
+    places <- match(answer[[name]], order[[1L]][[1L]])
+    if (any(is.na(places) & !is.na(answer[[name]]))) next
+    answer[[name]] <- structure(places, levels = order[[1L]][[1L]], class = order[[1L]][[2L]])
+  }
+  answer
 }
 
 # **A matrix is not a column, though R lets a table hold one** (2026-12-09).

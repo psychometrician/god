@@ -6,7 +6,7 @@ for those and for no rows. The query then runs where the table is, and only the
 answer comes here.
 
 Everything here mirrors R's `connection.R`, and the refusals are the same words.
-What Python adds is `_rows`, because R reaches every database through one
+What Python adds is `_fetch`, because R reaches every database through one
 interface, `DBI`, and Python's two kinds of connection answer in two ways.
 """
 
@@ -18,7 +18,7 @@ import decimal
 import importlib.util
 
 from .columns import GodError, _door, handed
-from .run import _call, _check_duckdb, _connection, _god_type_named, _is_spark, _needs, _scannable, _state
+from .run import _call, _check_duckdb, _connection, _god_type_named, _is_spark, _needs, _rows, _scannable, _state
 from .verbs import Pipeline, _NotYetATable
 
 __all__ = ["use_engine"]
@@ -296,7 +296,7 @@ def _fetch(there: _There, query: str):
     """
     if _database(there.connection) == "DuckDB":
         with _in_utc(there.connection):
-            return there.connection.sql(query).df()
+            return _rows(there.connection, query)
     cursor = there.connection.cursor()
     try:
         cursor.execute(query)
@@ -314,7 +314,7 @@ def _fetch(there: _There, query: str):
     here = _connection()
     here.register("answer", answer)
     try:
-        return here.sql('SELECT * FROM "answer"').df()
+        return _rows(here, 'SELECT * FROM "answer"')
     finally:
         here.unregister("answer")
 

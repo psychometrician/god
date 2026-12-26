@@ -96,6 +96,13 @@ Options
                        run, one per line, and stop. `%` is written `%25` in
                        one, and a newline `%0A`. R's binding asks it whether a
                        bare name is a column or a value the session holds.
+    --carried          print the columns of the answer that no step made or
+                       changed, one per line: its name, then the table and the
+                       column it came from, with a tab between. Two tables where
+                       both gave it rows. A binding asks it so that a column
+                       with an order of its own, such as an R factor, comes back
+                       as it was. `%`, a tab and a newline are written `%25`,
+                       `%09` and `%0A`.
     --vocabulary       print every word the grammar has, one per line, tagged
                        with what kind of word it is. Nothing else should keep
                        its own copy of this list.
@@ -238,6 +245,7 @@ fn run() -> Result<String, Failure> {
     let mut pipeline: Option<String> = None;
     let mut needs_only = false;
     let mut names_only = false;
+    let mut carried_only = false;
     let mut exactly = false;
     let mut kinds = false;
     let mut wide = false;
@@ -266,6 +274,7 @@ fn run() -> Result<String, Failure> {
             })?),
             "--needs" => needs_only = true,
             "--names" => names_only = true,
+            "--carried" => carried_only = true,
             "--exact-text" => exactly = true,
             "--exact-kinds" => kinds = true,
             "--wide" => wide = true,
@@ -477,6 +486,18 @@ fn run() -> Result<String, Failure> {
         return Ok(names
             .iter()
             .map(|n| n.replace('%', "%25").replace('\n', "%0A").replace('\r', "%0D") + "\n")
+            .collect());
+    }
+
+    if carried_only {
+        let carried = god_core::carried_through(&pipeline, &schema, &others).map_err(|d| Failure::Refused(said(d)))?;
+        let plain = |n: &str| n.replace('%', "%25").replace('\t', "%09").replace('\n', "%0A").replace('\r', "%0D");
+        return Ok(carried
+            .iter()
+            .map(|(name, from)| {
+                let from: String = from.iter().map(|o| format!("\t{}\t{}", plain(&o.table), plain(&o.column))).collect();
+                plain(name) + &from + "\n"
+            })
             .collect());
     }
 

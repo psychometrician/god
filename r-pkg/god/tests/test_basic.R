@@ -208,16 +208,35 @@ check("a factor is text to the grammar",
       nrow(run("factored then keep where [f] is \"x\"")), 1L)
 # **And the engine orders it as text, not by its levels** (2026-12-08). DuckDB
 # reads a factor as an ENUM and sorted it by the levels, where the same column
-# in Python is sorted by its letters. It goes over as its text and comes back
-# as text.
+# in Python is sorted by its letters. It goes over as its text.
 leveled <- data.frame(f = factor(c("b", "a", "c", "a"), levels = c("c", "b", "a")))
-check("a factor sorts by its letters, as text does, and comes back as text",
-      list(collect(leveled |> sort(f))$f,
+check("a factor sorts by its letters, as text does",
+      list(as.character(collect(leveled |> sort(f))$f),
            collect(leveled |> summarize(low = smallest(f)))$low,
-           collect(leveled |> summarize(all = join_rows(f, ""), n = row_count(), by = f))$f),
+           as.character(collect(leveled |> summarize(all = join_rows(f, ""), n = row_count(), by = f))$f)),
       list(c("a", "a", "b", "c"), "a", c("a", "b", "c")))
 check("and the table held is left a factor",
       levels(leveled$f), c("c", "b", "a"))
+
+# **What a sentence only carried comes back with the levels it had** (2026-12-25). A plot
+# drew Friday first, because `keep` gave plain text. Which columns are carried is the
+# engine's to say, and `god-core/tests/carried.rs` holds it to every step.
+week <- c("Mon", "Tue", "Fri")
+visits <- data.frame(day = factor(c("Fri", NA, "Mon"), levels = week, ordered = TRUE), n = 1:3)
+later <- data.frame(day = factor("Tue", levels = week, ordered = TRUE), n = 9L)
+plain <- data.frame(day = "Holiday", n = 9L)
+turned <- transform(later, day = factor(day, levels = rev(week), ordered = TRUE))
+kept <- function(column) identical(levels(column), week) && is.ordered(column)
+check("a factor that is only carried keeps its levels",
+      c(kept(collect(visits |> keep(n > 1))$day), kept(collect(visits |> rename(weekday = day))$weekday),
+        kept(collect(visits |> summarize(n = total(n), by = day))$day), kept(collect(visits |> keep(n > 9))$day),
+        kept(collect(visits |> add_rows(later))$day), kept(run("visits then take 2")$day)),
+      rep(TRUE, 6))
+check("and its values and its holes", as.character(collect(visits |> take(3))$day), c("Fri", NA, "Mon"))
+check("a column that a step makes, and rows of two tables whose levels differ, are text",
+      list(class(collect(visits |> add(day = upper(day)))$day), class(collect(visits |> add_rows(turned))$day),
+           class(collect(visits |> add_rows(plain))$day)),
+      list("character", "character", "character"))
 
 cat("\na refusal is the R error, with its caret\n")
 

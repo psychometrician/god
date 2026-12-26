@@ -167,6 +167,40 @@ in_folder(act; files...) = mktempdir() do folder
 end
 SURVEY = "respondent,answer\n1001,often\n1002,NA\n"
 
+# A category as CategoricalArrays writes one, small enough to be here: a value that knows
+# all the values there are, in an order that is not the letters'.
+struct Category
+    value::String
+    order::Vector{String}
+end
+G.DataAPI.unwrap(c::Category) = c.value
+struct Categories <: AbstractVector{Category}
+    values::Vector{String}
+    order::Vector{String}
+end
+Base.size(c::Categories) = size(c.values)
+Base.getindex(c::Categories, i::Int) = Category(c.values[i], c.order)
+Base.copy(c::Categories) = Categories(copy(c.values), c.order)
+G.DataAPI.levels(c::Categories) = c.order
+
+@testset "a category that is only carried keeps its order" begin
+    week, other = ["Mon", "Tue", "Fri"], ["Fri", "Tue", "Mon"]
+    visits = DataFrame(day = Categories(["Fri", "Mon", "Tue"], week), n = [1, 2, 3])
+    more(order) = DataFrame(day = Categories(["Fri"], order), n = [9])
+    days(plan, name = :day) = collect(plan)[!, name]
+    kept(column) = eltype(column) <: Category && all(c -> c.order == week, column)
+    @test kept(days(visits |> keep(col.n > 1)))
+    @test kept(days(visits |> rename(weekday = col.day), :weekday))
+    @test kept(days(visits |> summarize(n = total(col.n), by = col.day)))
+    @test kept(days(visits |> add_rows(more(week))))
+    @test isempty(days(visits |> keep(col.n > 9)))
+    # What a sentence means is as it was: a category is text, and sorts by its letters.
+    @test G.DataAPI.unwrap.(days(visits |> sort(col.day))) == ["Fri", "Mon", "Tue"]
+    @test days(visits |> add(day = upper(col.day))) == ["FRI", "MON", "TUE"]
+    @test days(visits |> add_rows(more(other))) == ["Fri", "Mon", "Tue", "Fri"]
+    @test days(visits |> add_rows(DataFrame(day = ["Holiday"], n = [9]))) == ["Fri", "Mon", "Tue", "Holiday"]
+end
+
 # From a file, so that nothing here needs a connection. `parity/julia.py` holds every one
 # of the book's tables to what Python reads.
 @testset "a table by its name" begin

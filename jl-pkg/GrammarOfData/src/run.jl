@@ -254,7 +254,8 @@ function query(sentence, held::Dict{String, Held}, sources::Vector{String}, spok
                 push!(taken, name)
             end
             answer = wide_where_it_stops(sql, text -> fetch_rows(there, text), () -> ask([args; "--wide"], sentence))
-            return as_it_came!(answer, (held[name] for name in taken))
+            as_it_came!(answer, (held[name] for name in taken))
+            return in_their_order!(answer, held, () -> ask([args; "--carried"], sentence))
         finally
             # A name in one sentence must not be found by the next.
             for name in taken
@@ -312,6 +313,33 @@ function stopped(problem, sql)
         line = chopprefix(line, found.match)
     end
     return "DuckDB stopped the query as it ran: $line"
+end
+
+"""
+A column of categories that a sentence only carried, back with the order it had.
+
+**The sentence never reads that order**: a category is text to the grammar and sorts by its
+letters, on every engine and in every language. But the column that comes out is the
+reader's own, and as plain text it draws Friday first in a plot. Which columns are only
+carried is the engine's to say, and it is asked only where a table has a category. A column
+that holds rows of two tables has an order only where both gave it the same.
+"""
+function in_their_order!(answer::DataFrame, held, carried)
+    all(table -> isempty(table.categories), values(held)) && return answer
+    plain_text(said) = foldl(replace, ("%0D" => "\r", "%0A" => "\n", "%09" => "\t", "%25" => "%"); init = said)
+    for line in split(carried(), '\n'; keepempty = false)
+        name, came... = map(plain_text, split(line, '\t'))
+        found = [get(held[table].categories, Symbol(column), nothing) for (table, column) in Iterators.partition(came, 2)]
+        any(isnothing, found) && continue
+        length(unique(DataAPI.unwrap.(DataAPI.levels(column)) for column in found)) == 1 || continue
+        # One of each value, as the reader's own column holds it, and the answer is picked out of them.
+        kinds = reduce(vcat, map(unique, found))
+        any(ismissing, answer[!, name]) && !any(ismissing, kinds) && (kinds = push!(allowmissing(kinds), missing))
+        place = Dict{Any, Int}(ismissing(v) ? missing => i : DataAPI.unwrap(v) => i for (i, v) in enumerate(kinds))
+        rows = [get(place, v, 0) for v in answer[!, name]]
+        any(iszero, rows) || (answer[!, name] = kinds[rows])
+    end
+    return answer
 end
 
 """A column that held only `missing`, and that a sentence only carried, as it was."""
