@@ -328,9 +328,10 @@ def sentences() -> list[tuple[str, str]]:
                 ask(f"counted, add{by}", f"add [k] as {e}{by}")
                 ask("counted, widen", CELL.format(e))
             if by:
+                keys = by[4:].replace(", ", "], [")
                 ask(
                     f"a count stepped{by}",
-                    f"summarize [n] as {g}{by} then sort {by[4:].replace(", ", "], [")} then add [m] as [n] - previous([n]), "
+                    f"summarize [n] as {g}{by} then sort {keys} then add [m] as [n] - previous([n]), "
                     "[p] as [n] - 100, [q] as [n] * 1000000, [r] as previous([n]) - [n]",
                 )
     return [(seat, body) for body, seat in out.items()]

@@ -1137,7 +1137,7 @@ fn tiebroken(keys: &[SortKey], by: &[Name], entering: &Schema) -> Vec<SortKey> {
     }
     for c in rest {
         if !all.iter().any(|k| k.column.text == c) {
-            all.push(SortKey { column: named(&c), descending: false });
+            all.push(SortKey::new(named(&c), false));
         }
     }
     all

@@ -15,11 +15,12 @@ struct Held
     place::Dict{Symbol, Int}
     rows::Int
     categories::Dict{Symbol, AbstractVector}    # as the reader has them, with their order
+    refused::Dict{Symbol, String}               # what a column holds that DuckDB has no kind for
 end
 
-function Held(names::Vector{Symbol}, columns::Vector{AbstractVector}, categories = Dict{Symbol, AbstractVector}())
+function Held(names::Vector{Symbol}, columns::Vector{AbstractVector}, categories = Dict{Symbol, AbstractVector}(), refused = Dict{Symbol, String}())
     Held(names, columns, Dict(name => i for (i, name) in enumerate(names)),
-         isempty(columns) ? 0 : length(first(columns)), categories)
+         isempty(columns) ? 0 : length(first(columns)), categories, refused)
 end
 
 Base.getindex(held::Held, name::Symbol) = held.columns[held.place[name]]
@@ -32,21 +33,22 @@ Tables.getcolumn(held::Held, name::Symbol) = held[name]
 Tables.getcolumn(held::Held, place::Int) = held.columns[place]
 Tables.rowcount(held::Held) = held.rows
 
-"""A reader's table, with every column in a kind that DuckDB has."""
-function hold(name::AbstractString, table)
+"""A reader's table, with every column in a kind that DuckDB has, where there is one."""
+function hold(table)
     read = Tables.columns(table)
     names = Symbol[Symbol(n) for n in Tables.columnnames(read)]
     columns = AbstractVector[]
-    refused = Pair{Symbol, String}[]
+    refused = Dict{Symbol, String}()
     categories = Dict{Symbol, AbstractVector}()
     for each in Tables.columnnames(read)
         given = Tables.getcolumn(read, each)
-        category(given) === nothing || (categories[Symbol(each)] = given)
+        # A column may say its order itself, over plain text, as gog's own tables do.
+        (category(given) === nothing && !hasproperty(given, :levels)) || (categories[Symbol(each)] = given)
         column = plain(given)
-        column isa String ? push!(refused, Symbol(each) => column) : push!(columns, column)
+        column isa String && (refused[Symbol(each)] = column)
+        push!(columns, column isa String ? given : column)
     end
-    isempty(refused) || throw(GodError(not_taken(name, refused)))
-    return Held(names, columns, categories)
+    return Held(names, columns, categories, refused)
 end
 
 const TAKEN = Union{Bool, Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64,
@@ -134,9 +136,9 @@ const ENCODED = ("%" => "%25", "," => "%2C", "=" => "%3D", ":" => "%3A",
 
 column_name(name) = foldl((said, pair) -> replace(said, pair), ENCODED; init = String(name))
 
-"""A table's columns, in the grammar's words."""
-columns_of(held::Held) =
-    join((column_name(name) * ":" * kind_of(column) for (name, column) in zip(held.names, held.columns)), ",")
+"""A table's columns, in the grammar's words, each with a `+` where an answer can take it from the table."""
+columns_of(held::Held, marked = false) =
+    join((column_name(name) * ":" * kind_of(column) * (marked && comes_back(held, name) ? "+" : "") for (name, column) in zip(held.names, held.columns)), ",")
 
 function kind_of(column::AbstractVector)
     kind = nonmissingtype(eltype(column))
@@ -154,10 +156,10 @@ function kind_of(column::AbstractVector)
 end
 
 """How the tables are described to the grammar: the first one's columns bare, and any other's after its name."""
-function columns_args(tables::Dict{String, Held}, sources::Vector{String})
-    args = ["--columns", columns_of(tables[first(sources)])]
+function columns_args(tables::Dict{String, Held}, sources::Vector{String}; comes_back = false)
+    args = ["--columns", columns_of(tables[first(sources)], comes_back)]
     for name in sort!(collect(keys(tables)))
-        name == first(sources) || append!(args, ["--columns", name * "=" * columns_of(tables[name])])
+        name == first(sources) || append!(args, ["--columns", name * "=" * columns_of(tables[name], comes_back)])
     end
     return args
 end

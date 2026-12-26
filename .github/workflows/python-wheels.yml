@@ -124,7 +124,12 @@ jobs:
           if not any(n.startswith("god/bin/god-cli") for n in names):
               print(f"::error::{wheel} carries no engine under god/bin/")
               sys.exit(1)
-          print(f"{wheel} carries the engine")
+          # The same engine as a library. A package without it answers, and starts a program for
+          # each sentence, so nothing but this would notice that it was left out.
+          if not any("god_engine" in n for n in names):
+              print(f"::error::{wheel} carries no library under god/bin/")
+              sys.exit(1)
+          print(f"{wheel} carries the engine, as a program and as a library")
           PY
 
       # The check that matters: install what was just built somewhere with no
@@ -157,6 +162,8 @@ jobs:
             file "$ENGINE"
             file "$ENGINE" | grep -q "executable x86_64" \
               || { echo "::error::cross-compiled wheel does not carry an x86_64 engine"; exit 1; }
+            file /tmp/unpacked/god/bin/libgod_engine.dylib | grep -q "x86_64" \
+              || { echo "::error::cross-compiled wheel does not carry an x86_64 library"; exit 1; }
 
             if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
               echo "::warning::Rosetta is absent, so this runner cannot execute the Intel engine — architecture verified, answering not attempted"
@@ -192,6 +199,11 @@ jobs:
           assert len(out) == 2, out
           assert set(out['region']) == {'West'}, out
           print('answered', len(out), 'rows with the shipped engine, version', god.__version__)
+
+          # In this process, and not by starting the program.
+          from god import engine
+          from god.run import _binary
+          assert engine._library(_binary()), 'the library beside the engine does not load'
           "
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

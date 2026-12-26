@@ -63,7 +63,7 @@ from typing import Callable, NamedTuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
 
-from spark import CORPUS, FIXTURES, TABLES, as_rows, sentences  # noqa: E402
+from spark import CORPUS, FIXTURES, TABLES, as_rows, only_ties, sentences  # noqa: E402
 
 # A column of every kind a reader is likely to meet, and text whose order depends
 # on whose rules it is put in. `Banana` and `apple` are the two that tell.
@@ -174,7 +174,7 @@ MYSQL_SENTENCES = [
     "own then summarize [n] as unique_count([kept]), [a] as smallest([kept]), [b] as largest([size])",
     "own then sort [id] descending then take 2",
     'own then keep where [size] is "large"',
-    "own then sort [size] then take 3",
+    "own then sort [size], [id] then take 3",
 ]
 
 # And for SQLite, which has five kinds and takes the rest at their word: it calls a
@@ -487,6 +487,11 @@ def ask(there: Place, part: int, of: int) -> int:
             list(got.columns) == list(here.columns) and rows(got) == rows(here)
         ):
             counts["agreed"] += 1
+        elif not isinstance(got, str) and not isinstance(here, str) and list(got.columns) == list(here.columns) and only_ties(
+            rows(got), rows(here), lambda: rows(asked(sentence, **{name: held.iloc[::-1] for name, held in tables.items()}))
+        ):
+            counts["agreed"] += 1
+            print(f"  tied   {' '.join(sentence.split())[:90]}")
         else:
             counts["disagreed"] += 1
             print(f"  DIFFER {' '.join(sentence.split())[:90]}")

@@ -13,14 +13,19 @@ import contextlib
 import io
 import os
 import doctest
+import importlib
 import pathlib
 import inspect
+import shutil
 import sys
+import tempfile
+import time
 import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 import god  # noqa: E402
@@ -330,18 +335,23 @@ check_error(
     "works on numbers",
 )
 
-# **A frame goes to the engine as Arrow only where that is faster**: when it
-# holds pandas' own text type, which the engine's pandas hook walks value by
-# value. Text held as Python objects and plain numbers are read directly, and
-# converting them cost several times over. Either road answers the same.
-from god.run import _scannable as _road
-_objects = typed.astype({"label": object})
-check("pandas' own text type goes as Arrow", type(_road(typed)).__name__, "Table")
-check("text held as Python objects goes as itself", _road(_objects) is _objects, True)
-check("numbers alone go as themselves", _road(typed[["n"]]) is not None and type(_road(typed[["n"]])).__name__, "DataFrame")
-check("and both roads give one answer",
-      god.run('typed then keep where [label] is "a"').to_dict("list"),
-      god.run('objects then keep where [label] is "a"', objects=_objects).to_dict("list"))
+# **A table goes to the engine as it is** (2026-12-26). DuckDB reads pandas' own text where it lies,
+# as it does numbers and times. As Arrow's, a table with text and a length of time in it stopped the
+# query, and a time in a zone lost its zone.
+from god.rows import _handed as _road  # noqa: E402
+check("a table goes to the engine as it is", [_road(t) is t for t in (typed, typed.astype({"label": object}), typed[["n"]].copy())], [True] * 3)
+_beside_text = pd.DataFrame({
+    "label": ["b", "a"], "n": [1, 2], "took": pd.Series(pd.to_timedelta([90, None], unit="s")), "at": pd.to_datetime(["2026-01-05 10:11", None]).tz_localize("UTC"),
+})
+_sorted = god.run("t then sort [label] then add [longest] as largest([took]), [latest] as largest([at])", t=_beside_text)
+check("a length of time and a time in a zone stand beside text",
+      ([str(v) for v in _sorted.took], str(_sorted.longest[0]), str(_sorted["at"][1]), str(_sorted.latest[0])),
+      (["NaT", "0 days 00:01:30"], "0 days 00:01:30", "2026-01-05 10:11:00+00:00", "2026-01-05 10:11:00+00:00"))
+if importlib.util.find_spec("pyarrow"):
+    import pyarrow as _pa
+
+    _of_arrow = pd.DataFrame({"n": pd.array([1, None], dtype=pd.ArrowDtype(_pa.int64())), "x": [1.5, None]})
+    check("and one with a column of Arrow's kinds goes as Arrow's", (type(_road(_of_arrow)).__name__, _road(_of_arrow)["x"].null_count), ("Table", 1))
 
 # **A categorical goes to the engine as the values it holds** (2026-12-08).
 # DuckDB reads a pandas categorical as an ENUM and sorted it by its categories,
@@ -393,12 +403,272 @@ check("and have none where the two differ",
 check("nor where one is plain text", _order(weekday_visits >> god.add_rows(pd.DataFrame({"day": ["Holiday"], "n": [9]}))) == _kept, False)
 check("the text form gives the same", _order(weekday_visits >> god.take(2)) == (lambda c: (list(c.cat.categories), c.cat.ordered))(god.run("v then take 2", v=weekday_visits).day), True)
 
+# **An answer made of the reader's own rows takes them from the reader's table** (2026-12-25).
+# Which columns are is the engine's to say, and `god-core/tests/places.rs` holds that to every
+# step. Here the same sentences are answered both ways, and have to agree in every value and
+# every kind of column.
+print("\nan answer is put together from the reader's own rows")
+_engine, _rows_of, _program = (importlib.import_module(f"god.{name}") for name in ("run", "rows", "engine"))
+_n = 300
+_some = lambda values: pd.Series([None if i % 5 == 0 else v for i, v in enumerate(values)])
+kinds = pd.DataFrame({
+    "n": range(_n), "small": np.arange(_n).astype("int16"), "whole": np.arange(_n).astype("uint64"), "part": np.arange(_n).astype("float32"),
+    "holes": _some(np.arange(_n) * 1.5), "yes": np.arange(_n) % 3 == 0, "text": _some([f"é{i}" for i in range(_n)]).astype("str"),
+    "held": _some([f"o{i}" for i in range(_n)]).astype(object), "maybe": _some(range(_n)).astype("Int64"), "at": pd.date_range("2026-01-01", periods=_n, freq="h"),
+    "day": pd.Categorical([["Mon", "Tue", None][i % 3] for i in range(_n)], categories=["Tue", "Mon"], ordered=True), "k, %\t": range(_n),
+}, index=range(_n, 0, -1))
+seen = pd.DataFrame({"n": [3, 3, 5, 900], "by_whom": ["x", None, "z", "w"]})
+_shown = lambda t: [(name, str(t[name].dtype), [repr(v) for v in t[name]]) for name in t]
+
+
+def _both_ways(sentence):
+    own, piece = _engine._own, _rows_of._PIECE
+    # In pandas 2's text the reader's own `nan` is given back, and a query says `None`.
+    shown = lambda t: [(name, kind, ["None" if v == "nan" and kind == "object" else v for v in said]) for name, kind, said in _shown(t)]
+    try:
+        _rows_of._PIECE = 7
+        from_places = god.run(sentence, kinds=kinds, seen=seen)
+        _engine._own = lambda *asked, **how: []
+        return shown(from_places), shown(god.run(sentence, kinds=kinds, seen=seen))
+    finally:
+        _engine._own, _rows_of._PIECE = own, piece
+
+
+for _sentence in ("kinds", "kinds then keep where [n] > 100", "kinds then keep where [n] > 999", "kinds then sort [holes] descending, [n]",
+                  "kinds then add [n] as [n] * 2, [again] as [day]", "kinds then rename [m] as [n], [when] as [at] then pick all_but [held]",
+                  "kinds then sort [n] descending then take 2 by [day]", "kinds then join seen by [n] then sort [n], [by_whom]",
+                  'kinds then join seen by [n] unmatched "none" then sort [n], [by_whom]', 'kinds then join seen by [n] unmatched "both" then sort [n], [by_whom]',
+                  "kinds then drop_missing [text] then sort [n] then add [r] as running_total([holes]) by [day]"):
+    check(f"the same from places as whole: {_sentence}", *_both_ways(_sentence))
+_answer = god.collect(kinds >> god.add(m=god.col.n * 2))
+_answer.loc[0, "holes"], _answer.loc[1, "text"], _answer.loc[2, "m"] = -1.0, "changed", 7
+check("an answer can be changed, a column that the sentence made too", (_answer.holes[0], _answer.text[1], _answer.m[2]), (-1.0, "changed", 7))
+check("and that changes no table of the reader's", (-1.0 in set(kinds.holes), "changed" in set(kinds.text)), (False, False))
+# pandas 2 keeps text as Python's own objects, which pandas 3 gives back as its own kind of text.
+_loose = pd.DataFrame({"n": range(4), "x": pd.Series(["a", 1, None, 2.5], dtype=object), "y": pd.Series(["b", None, "", "é"], dtype=object)})
+check("a column of Python objects comes back as the text the engine read",
+      [[v if isinstance(v, str) else None for v in god.run("t then keep where [n] > 0", t=_loose)[c]] for c in ("x", "y")] + [[type(v) for v in god.run("t then take 1", t=_loose).x]], [["1", None, "2.5"], [None, "", "é"], [str]])
+check("and as nothing where a row has no partner", [v if isinstance(v, str) else None for v in god.run("kinds then pick [n] then take 5 then join t by [n] then sort [n]", kinds=kinds, t=_loose).y], ["b", None, "", "é", None])
+_strange = kinds.assign(odd=[1j] * _n, listed=[[i] for i in range(_n)])
+check("a column that no engine takes is no matter where the sentence never reads it",
+      list(god.collect(_strange >> god.keep(god.col.n > 297) >> god.pick(god.col.n)).n), [298, 299])
+check_error("and is one where it does", lambda: god.collect(_strange >> god.pick(god.col.odd)), "DuckDB could not take the table")
+
+# **A row stays where the reader's table has it until a sentence sorts** (2026-12-25).
+_n = 6000
+rides = pd.DataFrame({"id": range(_n), "zone": [str(i * 7919 % 501) for i in range(_n)]})
+zones = pd.DataFrame({"zone": [str(i * 13 % 501) for i in range(501)], "size": range(501)})
+for _name, _made in (("pandas", lambda t: t), ("polars", lambda t: importlib.import_module("polars").from_pandas(t)),
+                     ("Arrow", lambda t: importlib.import_module("pyarrow").Table.from_pandas(t))):
+    try:
+        rides_held, zones_held = _made(rides), _made(zones)
+    except ImportError:
+        print(f"  skip  rows of a table of {_name} (not installed)")
+        continue
+    check(f"rows of a table of {_name} stay in their places",
+          [list(god.collect(plan).id) == list(range(_n)) for plan in (
+              rides_held >> god.add(usual=god.average(god.col.id), by=god.col.zone), rides_held >> god.join(zones_held, by=god.col.zone),
+              rides_held >> god.keep(god.matching(zones_held, by=god.col.zone)))], [True] * 3)
+
+# **A long answer comes in any order, and each row is written where it goes** (2026-12-26). Past
+# 122,880 rows DuckDB works a table out in parts, so pandas' own answers are what these are held to.
+_where = _rows_of._where_each_goes
+check("where each row goes",
+      [None if (to := _where(np.array(at, dtype="int32"), rows)) is None else "shared" if to is _rows_of._SHARED else list(to)
+       for at, rows in (([], 3), ([0, 1, 2], 3), ([1, 4], 5), ([2, 0, 1], 3), ([5, 0, 3], 6), ([1, 0, 1], 3), ([500, 3, 700], 1000), ([500, 3, 3], 1000))],
+      [None, None, None, [2, 0, 1], [2, 0, 1], "shared", [1, 0, 2], "shared"])
+_n, _dice = 300_000, np.random.default_rng(2)
+rides = pd.DataFrame({"id": np.arange(_n), "zone": _dice.integers(0, 97, _n), "fare": _dice.random(_n).round(3), "good": _dice.random(_n) > 0.5,
+                      "maybe": pd.Series([None if i % 7 == 0 else i % 1000 for i in range(_n)], dtype="Int64")})
+# Each zone has a largest text of its own.
+rides["name"] = pd.Series([None if i % 11 == 0 else f"é{zone * 31 % 97:02d}-{i % 5}" for i, zone in enumerate(rides.zone)], dtype="str")
+stations = pd.DataFrame({"zone": range(90), "called": [None if i % 9 == 0 else f"s{i}" for i in range(90)], "tall": [i / 7 for i in range(90)], "lifts": range(90),
+                         "opened": pd.Series(pd.date_range("2020-01-01", periods=90)).where(lambda day: day.dt.day > 3)})
+_by_zone = rides.groupby("zone")
+_col = god.col
+_long = {
+    "a number, a text and a truth for each group": (
+        rides >> god.add(usual=god.average(_col.fare), most=god.largest(_col.name), all_good=god.smallest(_col.good), less=_col.maybe - god.smallest(_col.maybe), by=_col.zone),
+        lambda: rides.assign(usual=_by_zone.fare.transform("mean"), most=rides.zone.map(rides.dropna(subset=["name"]).groupby("zone").name.max()), all_good=_by_zone.good.transform("min"), less=rides.maybe - _by_zone.maybe.transform("min"))),
+    "a share of the whole": (rides >> god.add(share=_col.fare / god.total(_col.fare)), lambda: rides.assign(share=rides.fare / rides.fare.sum())),
+    "a join, and rows with no partner": (rides >> god.join(stations, by=_col.zone), lambda: rides.merge(stations, how="left", on="zone")),
+    "a join that gives a row two partners": (rides >> god.join(pd.concat([stations, stations.iloc[::-1]]), by=_col.zone), lambda: rides.merge(pd.concat([stations, stations.iloc[::-1]]), how="left", on="zone")),
+    "a join with a table of no rows": (rides >> god.join(stations.iloc[:0], by=_col.zone) >> god.pick(_col.id, _col.tall), lambda: rides[["id"]].assign(tall=np.nan)),
+    "the rows with a partner": (rides >> god.keep(god.matching(stations, by=_col.zone)), lambda: rides[rides.zone < 90].reset_index(drop=True)),
+    "a few of them": (rides >> god.keep(god.matching(pd.DataFrame({"id": [250_000, 7, 130_000]}), by=_col.id)), lambda: rides.iloc[[7, 130_000, 250_000]].reset_index(drop=True)),
+}
+
+
+def _alike(got, wanted):
+    try:
+        # DuckDB has whole numbers with a hole of their own, and pandas' `merge` makes fractions of them.
+        pd.testing.assert_frame_equal(got.assign(**{c: got[c].astype("float64") for c in got if c == "lifts"}),
+                                      wanted.assign(**{c: wanted[c].astype("float64") for c in wanted if c == "lifts"}), check_dtype=False, rtol=1e-9)
+    except AssertionError as apart:
+        return str(apart)
+    return True
+
+
+for _what, (_plan, _wanted) in _long.items():
+    check(f"a long answer in its order: {_what}", _alike(god.collect(_plan), _wanted()), True)
+
+# **Text whose letters a query never reads goes to DuckDB by number** (2026-12-26), numbered in the
+# order of its letters. `god-core/tests/places.rs` holds that every step answers the same.
+_words = ["b", "", "é", "10", "Z", "9", "a", "가", None]
+_in_order = sorted(word for word in _words if word is not None)
+_many_words = pd.Series(_words * 40_000, dtype="str", index=range(5, 360_005))
+_by_number = _rows_of._by_number
+_worn = pd.Series(pd.Categorical(_words * 9, categories=_in_order[::-1], ordered=True))
+# Of the kinds of text, pandas 2 has one that is numbered, a category.
+_numbered_text = (lambda values: pd.Series(values, dtype="str")) if _rows_of._text_kept() == "arrow" else (lambda values: pd.Series(values, dtype="category"))
+_kinds_of_text = [_worn] + ([_many_words, _many_words[:9]] if _rows_of._text_kept() == "arrow" else [])
+for _column in _kinds_of_text:
+    _numbers, _texts = _by_number(_column)
+    check(f"{len(_column)} texts by number, in the order of their letters",
+          (_texts, [None if v is pd.NA else _texts[v] for v in _numbers[:18]], _numbers.index.equals(_column.index)), (_in_order, (_words * 2)[:len(_column)], True))
+check("a column of many different texts stays text, and so does one with none and one of numbers",
+      [_by_number(pd.Series(values, dtype=kind)) for values, kind in (([str(i) for i in range(60_000)], "str"), ([None, None], "str"), ([], "str"), (range(9), "int64"), ([1, 2], "category"))], [None] * 5)
+_part = lambda *columns: round(float(_rows_of._differ([pd.Series(values) for values in columns], {})), 1)
+check("how many of the rows differ in some columns, by a look at a part of them",
+      [_part(range(60_000)), _part([i % 366 for i in range(60_000)], [i * 7 % 24 for i in range(60_000)]), _part([i % 7 for i in range(60_000)]),
+       _part([f"n{i % 24}" for i in range(60_000)], [None] * 60_000), _part([[1]] * 60_000)], [1.0, 0.5, 0.0, 0.0, 0.0])
+
+
+def _letters_and_numbers(sentence, tables):
+    """The answer with text handed over as text, and by number wherever it can be."""
+    long, numbered = _rows_of._LONG, _rows_of._numbered
+    went = []
+
+    def all_of_them(given, keys, known):
+        made = {name: _by_number(given[name]) for name in keys}
+        went.extend(name for name in made if made[name] is not None)
+        return {name: made[name] for name in went if name in made}
+
+    try:
+        _rows_of._LONG = 1 << 60
+        as_text = god.run(sentence, **tables)
+        _rows_of._LONG, _rows_of._numbered = -1, all_of_them
+        return _shown(as_text), _shown(god.run(sentence, **tables)), bool(went)
+    finally:
+        _rows_of._LONG, _rows_of._numbered = long, numbered
+
+
+_worded = kinds.reset_index(drop=True).assign(word=_numbered_text((_words * 34)[:len(kinds)]))
+_halls = pd.DataFrame({"n": [3, 3, 5, 900], "hall": pd.Series(["é", None, "z", "Z"], dtype="str")})
+for _sentence in ("t then sort [word]", "t then sort [word] descending, [n] missing first then add [m] as [n] * 2", "t then summarize [k] as row_count(), [d] as unique_count([word]) by [day, yes]",
+                  "t then pick [word, day, yes] then drop_duplicates", "t then sort [holes] then add [p] as previous([n]), [r] as rank([word]) by [day]", "t then sort [holes] then take 2 by [word]",
+                  "t then add [usual] as average([holes]) by [word]", "t then join halls by [n] then sort [hall], [word]", 't then join halls by [n] unmatched "both" then sort [n], [hall] then pick [n, hall, word]',
+                  "t then drop_missing [day] then widen name [day], value total([holes]) by [word]", "t then summarize [k] as row_count(), [listed] as unique_count([maybe]) by [word] then sort [k], [word] descending"):
+    _as_text, _as_numbers, _went = _letters_and_numbers(_sentence, {"t": _worded, "halls": _halls})
+    check(f"text by number answers the same: {_sentence}", (_as_numbers == _as_text, _went), (True, True))
+
+# **A long table that stands in the order it is to be sorted in is not sorted** (2026-12-26). What
+# stands so is asked of the values, with no missing one and in the order the engine has them.
+def _stands(columns, *keys, of=None):
+    long, _rows_of._LONG = _rows_of._LONG, -1
+    try:
+        table = of(columns) if of else pd.DataFrame(columns)
+        return _rows_of._stand_in_order(table, [(key.lstrip("-"), key.startswith("-")) for key in keys], {})
+    finally:
+        _rows_of._LONG = long
+
+
+_steps = np.repeat(np.arange(40), 5)
+_days = pd.Timestamp("2026-01-05") + pd.to_timedelta(_steps, unit="D")
+_in_order = {"whole": _steps, "small": _steps.astype("int8"), "part": _steps / 4, "nullable": pd.array(_steps, dtype="Int64"), "day": _days, "zoned": _days.tz_localize("Asia/Seoul"), "yes": _steps > 20,
+             "word": _numbered_text([f"z{n:03}é" for n in _steps]), "kind": pd.Categorical([f"z{n:03}" for n in _steps], categories=[f"z{n:03}" for n in reversed(range(40))])}
+_out = [3 if at == 140 else at for at in range(200)]
+check("a table that stands in order is seen to, of any kind", [name for name in _in_order if not _stands(_in_order, name)], [])
+check("and one row out of its place is seen, or one with nothing in it",
+      [name for name, held in _in_order.items() if _stands({name: pd.Series(held).iloc[_out].reset_index(drop=True)}, name) or _stands({name: pd.Series(held).where(pd.Series(range(200)) != 77)}, name)], [])
+check("the other way round it stands the other way round", (_stands({"n": -_steps}, "-n"), _stands({"n": -_steps}, "n"), _stands({"n": _steps}, "-n"), _stands({"n": _steps * 0}, "-n")), (True, False, False, True))
+_second = {"n": _steps, "m": np.tile([3, 2, 2, 1, 0], 40), "x": np.tile([1.0, 1, 2, np.nan, 5], 40)}
+check("a second column is asked about where the first is level", (_stands(_second, "n", "-m"), _stands(_second, "n", "m"), _stands(_second, "n", "-m", "x"), _stands(_second, "n", "x"), _stands(_second, "-m", "n")), (True, False, True, False, False))
+check("a list is not in any order, and a length of time in one the engine rounds", (_stands({"n": [[1], [2]] * 100}, "n"), _stands({"n": pd.to_timedelta(_steps, unit="s")}, "n")), (False, False))
+try:
+    import polars as _polars_table
+except ImportError:
+    print("  skip: a polars table that stands in order (it needs polars)")
+else:
+    _as_polars = {name: list(_in_order[name]) for name in ("whole", "part", "day", "yes")}
+    check("a polars table is asked too", [_stands({name: held}, name, of=_polars_table.DataFrame) for name, held in _as_polars.items()] + [_stands({"n": [2, 1]}, "n", of=_polars_table.DataFrame), _stands({"n": [1, None]}, "n", of=_polars_table.DataFrame)], [True] * 4 + [False] * 2)
+check("and a short table is not asked", _rows_of._stand_in_order(pd.DataFrame({"n": _steps}), [("n", False)], {}), False)
+
+
+_run = importlib.import_module("god.run")
+
+
+def _sorted_and_not(sentence, **tables):
+    """The answer with the look, whether the look said yes, and the answer without it."""
+    long, stand = _rows_of._LONG, _run._stand_in_order
+    said = []
+    try:
+        _rows_of._LONG, _run._stand_in_order = -1, lambda *asked: said.append(stand(*asked)) or said[-1]
+        now = god.run(sentence, **tables)
+        _run._stand_in_order = lambda *asked: False
+        return _shown(now), said, _shown(god.run(sentence, **tables))
+    finally:
+        _rows_of._LONG, _run._stand_in_order = long, stand
+
+
+_ordered = pd.DataFrame(_in_order).assign(n=range(200), x=np.where(np.arange(200) % 7 == 3, np.nan, np.arange(200) * 31 % 17), shop=[f"s{n % 3}" for n in range(200)])
+_shops = pd.DataFrame({"shop": ["s2", "s0", "s2"], "town": ["é", None, "a"]})
+for _sentence in ("t then sort [n]", "t then sort [word], [n] then add [b] as previous([x]), [s] as running_total([x]) by [shop]", "t then keep where [x] > 3 then sort [day] then take 9", "t then sort [part] then add [r] as rolling(average([x]), 3) then take 20",
+                  "t then sort [kind] then summarize [a] as first([x]), [z] as last([x]) by [shop]", "t then sort [zoned] then take 2 by [shop]", "t then sort [whole] then take_last 4", "t then join shops by [shop] then sort [n] then add [k] as row_number()",
+                  "t then sort [nullable] then join shops by [shop] then pick [n, town]", "t then sort [small] then sort [x] then pick [n, x]", "t then sort [yes], [n] then summarize [all] as join_rows([shop], \"-\") by [yes]"):
+    _now, _said, _old = _sorted_and_not(_sentence, t=_ordered, shops=_shops)
+    check(f"a table in order answers the same unsorted: {_sentence}", (_now == _old, _said), (True, [True]))
+_now, _said, _old = _sorted_and_not("t then sort [x] then add [b] as previous([n])", t=_ordered)
+check("and one that is not is sorted", (_now == _old, _said), (True, [False]))
+
+# **The engine is called in this process, and started where it cannot be** (2026-12-26).
+_at = _engine._binary()
+_in_process = _program._library(_at)
+if _in_process is None:
+    print("  skip: the engine in this process (there is no library beside the program)")
+else:
+    _questions = [(["--columns", "region:text,revenue:number"], 'sales then keep where [region] is "é\t%\r" then take 3'), (["--columns", "region:text"], "sales then keep where [regoin] is 1"),
+                  (["--vocabulary"], ""), (["--no-such-option"], ""), (["--columns", "aé b:number+,c:text", "--places"], "sales then add [d] as [aé b] * 2")]
+    check("both ways it says the same", [_program._call(_in_process, *asked) for asked in _questions], [_program._start(_at, *asked) for asked in _questions])
+    _long_one = "sales then keep where [n] > 0 " + "then keep where [n] > 0 " * 9000
+    check("a very long question is left to the program", _program._call(_in_process, ["--columns", "n:number"], _long_one), None)
+    with tempfile.TemporaryDirectory() as _folder:
+        _alone = shutil.copy(_at, _folder)
+        check("an engine with no library beside it is started", _program._library(_alone), None)
+        _early = shutil.copy(Path(_at).parent / _program.NAME, _folder)
+        os.utime(_early, (time.time() - 3600,) * 2)
+        check("and so is one whose library is from an earlier build", _program._library(_alone), None)
+        Path(_early).write_bytes(b"not a library")
+        check("and one whose library is none", (_program._library(_alone), _program.ask(_alone, ["--version"], "")[0].strip()), (None, f"god-cli {god.__version__}"))
+_returned = pd.DataFrame({"x": ["a\rb", "a\nb"], "n": [1, 2]})
+check("a value with a line's end in it is asked for as it is",
+      [list(god.run('t then keep where [x] is "a\rb"', t=_returned).n), list(god.run('t then keep where [x] is "a\nb"', t=_returned).n)], [[1], [2]])
+
+# **A sentence asked again over the same columns is not asked twice** (2026-12-25), and what
+# the grammar assumed is still said each time.
+_started, _ask = [], _program.ask
+_engine._ANSWERED.clear()
+_program.ask = lambda *given: (_started.append(given), _ask(*given))[1]
+try:
+    _asked = lambda: god.run("kinds then keep where [n] < 3 then pick [n]", kinds=kinds).n.tolist()
+    _answers = [_asked()]
+    _once = len(_started)
+    _answers += [_asked(), _asked()]
+    _again = len(_started)
+    god.run("kinds then keep where [n] < 4 then pick [n]", kinds=kinds)
+    _other = len(_started)
+    _told = [_noted(lambda: god.run("kinds then join seen", kinds=kinds, seen=seen)) for _ in range(2)]
+finally:
+    _program.ask = _ask
+check("the engine is asked for a sentence once", (_answers, _once > 0, _again == _once, _other > _once), ([[0, 1, 2]] * 3, True, True, True))
+check("and its note is said each time", (_told[0] == _told[1], len(_told[0]) > 0), (True, True))
+
 # **An answer with text in it comes through Arrow, and is what `.df()` gives** (2026-12-25):
 # every kind the short road takes, full, with a hole, with nothing in it and with no rows.
 # A kind that differs is not on the list, and takes the old road.
-from god.run import _ALIKE, _rows, _text_as_arrow  # noqa: E402
+from god.rows import _ALIKE, _rows, _text_kept  # noqa: E402
 
-if _text_as_arrow():
+if _text_kept():
     import duckdb as _ddb
 
     _written = {"BOOLEAN": "true", "HUGEINT": "170141183460469231731687303715884105727", "UBIGINT": "18446744073709551615",
@@ -420,7 +690,7 @@ if _text_as_arrow():
           [_say(_rows(_con, q)) == _say(_con.sql(q).df()) for q in ("SELECT 'a' AS a, NULL::VARCHAR AS b", "SELECT 1 AS a")], [True, True])
     _con.close()
 else:
-    print("  skip: an answer by way of Arrow (it needs pandas 3 and pyarrow)")
+    print("  skip: an answer by way of Arrow (it needs pyarrow)")
 
 print("\na refusal is the Python error, with its caret")
 
@@ -463,7 +733,6 @@ check_error(
 print("\na refusal arrives in the grammar's words, whoever raised it")
 
 import datetime  # noqa: E402
-import tempfile  # noqa: E402
 
 from god import (  # noqa: E402
     add, col, collect, keep, name, starts_with, pick, previous, show_as, show_steps, sort,
@@ -770,6 +1039,9 @@ check("and the add that writes over it",
       collect(_newest >> add(at=col.id, id=0) >> add(n=row_count(), by=col.region) >> take(3))["at"].tolist(), [300, 299, 298])
 check("and the rename that gives it another name",
       collect(_newest >> god.rename(at=col.id) >> add(n=row_count(), by=col.region) >> take(3))["at"].tolist(), [300, 299, 298])
+_twice = pd.DataFrame({"zone": ["a", "a", "a", "b"], "day": [1, 1, 2, 1]})
+check("two rows are alike in every column, also in one that no other step reads",
+      collect(_twice >> god.drop_duplicates() >> summarize(n=row_count(), by=col.zone))["n"].tolist(), [2, 1])
 
 print("\npercentiles, and dates in text (2026-12-22)")
 _waits = pd.DataFrame({"ward": ["a", "a", "a", "b", "c"], "wait": [1, 2, 4, 9, None]})
@@ -2416,7 +2688,7 @@ check_error("a plan does not iterate", lambda: list(sales >> take(1)), "no rows 
 print("\nafter a join, the rows are in the order the engine matched them")
 
 # The R suite's checks, on the same sentences: `take` after a join waits for a
-# sort, and a grouped `take` lists groups that tie on the sort in their order.
+# sort, and rows that tie on a sort stay where the table has them (2026-12-26).
 _managers = pd.DataFrame({"area": ["West", "East"], "manager": ["Ada", "Grace"]})
 check_error("take after a join waits for a sort",
             lambda: collect(sales >> god.join(_managers, by=col.region == col.area) >> take(2)),
@@ -2425,9 +2697,12 @@ check("and a sort after the join is enough",
       len(collect(sales >> god.join(_managers, by=col.region == col.area)
                   >> sort(col.revenue, desc=True) >> take(2))), 2)
 _tied = pd.DataFrame({"id": [3, 1, 2, 1, 3, 2], "revenue": [200, 50, 200, 200, 10, 5]})
-check("tied groups come back in the groups' order",
+check("groups that tie come back in the order the table has them",
       list(collect(_tied >> sort(col.revenue, desc=True) >> take(1, by=col.id))["id"]),
-      [1, 2, 3])
+      [3, 2, 1])
+check("and so do rows that tie", list(collect(_tied >> sort(col.revenue, desc=True))["id"]), [3, 2, 1, 1, 3, 2])
+check("after a second sort, in the order of the first",
+      list(collect(_tied.assign(k=[1, 1, 0, 0, 1, 0]) >> sort(col.id) >> sort(col.k))["id"]), [1, 2, 2, 1, 3, 3])
 
 print("\ndates, and looking along the rows")
 
@@ -2781,10 +3056,12 @@ if _pa is not None:
           list(god.collect(_kinds_held >> god.sort(god.col.word)).word)[:2], ["a", "z"])
     from decimal import Decimal as _Decimal
 
-    _odd = _pa.table({"n": [1], "half": _pa.array([1.5], _pa.float16()),
+    _odd = _pa.table({"n": [1], "half": _pa.array(np.array([1.5], dtype="float16")),
                       "long": _pa.array([_Decimal("2.5")], _pa.decimal256(50, 2))})
-    check("a fraction in a kind DuckDB lacks is a fraction",
-          god.collect(_odd >> god.add(both=god.col.half + god.col.long)).both[0], 4.0)
+    # pyarrow before 16 makes no other number of a fraction in 16 bits.
+    if int(_pa.__version__.partition(".")[0]) >= 16:
+        check("a fraction in a kind DuckDB lacks is a fraction",
+              god.collect(_odd >> god.add(both=god.col.half + god.col.long)).both[0], 4.0)
     _by = _pa.Table.from_pandas(__import__("pandas").DataFrame({"g": ["W", "E"], "n": [1, 2]}).set_index("g"))
     check("a column that was once a pandas index is a column",
           list(god.collect(_by >> god.keep(god.col.g == "E")).n), [2])
@@ -3436,17 +3713,20 @@ for _what, _asked in _beside.items():
 # which is why a rendering can read perfectly and mean something else: a bare
 # string is a column name to polars, so `then("big")` is not the word "big".
 # Each target skips cleanly when its library is missing and the guard says so.
-_printed = subprocess.run(
-    [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "printed.py")],
-    capture_output=True, text=True,
-)
-if _printed.returncode == 0:
-    passed += 1
-    print("  ok    the printed code returns what the sentence meant")
+if pd.__version__ < "3":
+    print("  skip: the printed code run (its pandas is written for pandas 3). A skip is not a pass")
 else:
-    failed += 1
-    print("  FAIL  a printing backend renders something else\n"
-          + _printed.stdout.rstrip()[-2000:])
+    _printed = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve().parents[3] / "parity" / "printed.py")],
+        capture_output=True, text=True,
+    )
+    if _printed.returncode == 0:
+        passed += 1
+        print("  ok    the printed code returns what the sentence meant")
+    else:
+        failed += 1
+        print("  FAIL  a printing backend renders something else\n"
+              + _printed.stdout.rstrip()[-2000:])
 
 # The Python half of every documented refusal. The R suite forces the
 # `error: true` chunks; the try/except twins beside them were proved by

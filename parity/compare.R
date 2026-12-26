@@ -28,6 +28,13 @@ as_text <- function(answer) {
   })
 }
 
+# Whether two answers hold the same rows, and only list rows that tie in another order: `only_ties` in
+# `spark.py` says what is asked and why.
+only_ties <- function(there, here, upside_down) {
+  rows <- function(answer) if (is.data.frame(answer)) do.call(paste, c(unname(as_text(answer)), sep = "\r"))
+  identical(base::sort(rows(there)), base::sort(rows(here))) && !identical(rows(upside_down()), rows(here))
+}
+
 # One sentence, there and here: "agreed", "refused", "alike" or "disagreed".
 # `named` writes it with the names its tables have there.
 compare_one <- function(sentence, tables, holed = FALSE, named = identity) {
@@ -39,6 +46,11 @@ compare_one <- function(sentence, tables, holed = FALSE, named = identity) {
   if (is.character(there) && is.character(here) && holed) return("alike")
   if (is.data.frame(there) && is.data.frame(here) &&
       identical(names(there), names(here)) && identical(as_text(there), as_text(here))) return("agreed")
+  turned <- function() do.call(ask, c(list(sentence), lapply(tables[god:::god_needs(sentence)], function(table) table[rev(seq_len(nrow(table))), , drop = FALSE])))
+  if (is.data.frame(there) && is.data.frame(here) && identical(names(there), names(here)) && only_ties(there, here, turned)) {
+    cat("  tied  ", substr(gsub("[[:space:]]+", " ", sentence), 1, 90), "\n")
+    return("agreed")
+  }
   shown <- function(answer) if (is.character(answer)) substr(answer, 1, 300) else {
     paste(names(answer), vapply(as_text(answer), function(v) paste(utils::head(v, 4), collapse = " "), ""),
           sep = ": ", collapse = " | ")

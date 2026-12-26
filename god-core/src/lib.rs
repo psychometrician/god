@@ -41,7 +41,9 @@ pub mod carried;
 pub mod check;
 pub mod diagnostic;
 pub mod draw;
+pub mod keys;
 pub mod parse;
+pub mod places;
 pub mod plan;
 pub mod respell;
 pub mod seats;
@@ -62,6 +64,9 @@ pub struct Compiled {
     /// and never silent: an unreported choice is the same defect as a dropped
     /// clause.
     pub assumptions: Vec<Diagnostic>,
+    /// What the query asks of the host that holds the tables, where one was described. See
+    /// [`places`].
+    pub handed: Option<places::Handed>,
 }
 
 /// Read a pipeline, check it against the table it will run on, and write it out.
@@ -85,6 +90,21 @@ pub fn compile_tables(
     schema: &Schema,
     others: &check::Tables,
     backend_name: &str,
+) -> Result<Compiled, Diagnostic> {
+    compile_for_host(source, schema, others, backend_name, None)
+}
+
+/// [`compile_tables`], for a host that holds the tables and hands them over: the query then
+/// says which columns it reads, and it may answer with places in the tables and with the columns
+/// the sentence made. `handed` says how to put the answer together.
+///
+/// Only DuckDB's query is written so, because only there does the host hold the tables.
+pub fn compile_for_host(
+    source: &str,
+    schema: &Schema,
+    others: &check::Tables,
+    backend_name: &str,
+    host: Option<&places::Host>,
 ) -> Result<Compiled, Diagnostic> {
     let plan = parse::parse(source)?;
     let checked = check::check_tables(&plan, schema, others)?;
@@ -112,10 +132,59 @@ pub fn compile_tables(
         return Err(refusal);
     }
 
+    let whole = |checked: &check::Checked| {
+        backend::exact::answering(&checked.schema, || backend.render(&checked.plan, &checked.entering))
+    };
+    let Some(host) = host.filter(|_| backend_name == "sql") else {
+        return Ok(Compiled {
+            text: whole(&checked),
+            schema: checked.schema,
+            assumptions: checked.assumptions,
+            handed: None,
+        });
+    };
+
+    let asked = places::asked(&checked, schema, others, host);
+    let write = || match &asked.answer {
+        Some(answer) => backend::sql::columns_of(&backend.render(&asked.checked.plan, &asked.checked.entering), answer),
+        None => whole(&asked.checked),
+    };
+    let text = backend::numbered_by_the_host(asked.host, write);
+    let named = backend::sql::names_said(&text);
+    let numbered: Vec<(String, String)> = asked.numbered.into_iter().filter(|(_, name)| named.contains(name)).collect();
+    // Where the query answers with places, what it reads is what it names. Where it answers with
+    // whole rows, a column can also reach the answer through a `*`.
+    let answered: std::collections::HashSet<String> =
+        if asked.columns.is_some() { Default::default() } else { checked.schema.names().into_iter().collect() };
+    let read: Vec<(String, Vec<String>)> = checked
+        .plan
+        .tables()
+        .into_iter()
+        .map(|table| {
+            let held = if table == checked.plan.source { schema } else { others.get(&table).unwrap_or(schema) };
+            let mut columns: Vec<String> =
+                held.names().into_iter().filter(|name| named.contains(name) || answered.contains(name)).collect();
+            // Rows are counted by a column, so a table hands over one at least.
+            if columns.is_empty() && !numbered.iter().any(|(t, _)| *t == table) {
+                let number = held.columns.iter().find(|(_, kind)| *kind != Type::Text && *kind != Type::Unknown);
+                columns.extend(number.or(held.columns.first()).map(|(name, _)| name.clone()));
+            }
+            (table, columns)
+        })
+        .collect();
+    let mut keys = keys::keys(&checked, schema, others);
+    keys.retain(|key| read.iter().any(|(table, columns)| *table == key.origin.table && columns.contains(&key.origin.column)));
+    let given = |name: &String| asked.columns.iter().flatten().any(|(column, own)| column == name && own.is_some());
+    let said = carried::carried(&checked, schema)
+        .into_iter()
+        .filter(|(name, _)| !given(name))
+        .filter_map(|(name, from)| Some((name, keys.iter().find(|key| from == [key.origin.clone()])?.origin.clone())))
+        .collect();
     Ok(Compiled {
-        text: backend::exact::answering(&checked.schema, || backend.render(&checked.plan, &checked.entering)),
+        text,
         schema: checked.schema,
         assumptions: checked.assumptions,
+        handed: Some(places::Handed { read, keys, said, numbered, columns: asked.columns, order: asked.order, sorted: asked.sorted }),
     })
 }
 

@@ -60,8 +60,8 @@ Read the places down the column: 1, 2, 2, 4. The lowest score is first, the
 two 20s *share* second place, and the next value takes fourth. Third place is
 not awarded, because three rows already stand ahead of the 50.
 
-The `sort` at the end matters. Adding a column says nothing about what order
-the rows come back in, so a sentence that wants a particular order asks for it.
+The `sort` at the end matters. Adding a column leaves the rows where they were in
+your table, so a sentence that wants another order asks for it.
 
 That is how a race is scored, and it is what people mean when they say rank.
 The alternative is just as common in other tools: numbering the *distinct
@@ -161,11 +161,12 @@ races >> sort(col.score, col.name) >> add(n = row_number()) >> sort(col.n)
 
 :::
 
-The two 20s tie, so the sort names `[name]` as well; without it, the engine
-would choose which of them is 2. `row_number()` takes no argument, so it can
-only mean the order the rows are already in, and a table has no order until a
-`sort` gives it one. Without one it is refused rather than answered, because
-two runs could disagree and both look right.
+The two 20s tie, so the sort names `[name]` as well. Without it, the one that comes
+first in the table would be 2, and a table in a database has no first row.
+
+`row_number()` takes no argument, so it can only mean the order the rows are already
+in, and a `sort` has to say what that order is. Without one it is refused rather than
+answered, because two runs could disagree and both look right.
 
 ::: {.panel-tabset}
 
@@ -357,9 +358,9 @@ races >> sort(col.score, desc = True) >> take(1, by = col.heat)
 
 :::
 
-That answer hides a choice. The two rows of heat x tie at 20, and `take 1` kept
-one of them; nothing in the sentence says which. When the limit splits a tie,
-the engine picks, and the [Sorting and taking](sorting-and-taking.qmd) chapter
+That answer hides a choice. The two rows of heat x tie at 20, and `take 1` kept the
+one that comes first in the table. The sentence does not say so, and the answer does
+not show that there were two. The [Sorting and taking](sorting-and-taking.qmd) chapter
 has the word for keeping both: `take 1 by [heat] with ties`.
 
 `summarize` also refuses a place, for the opposite reason. It returns one row

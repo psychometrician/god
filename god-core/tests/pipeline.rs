@@ -2457,7 +2457,7 @@ fn join_rows_after_a_sort_is_one_ordered_aggregate() {
     )
     .expect("legal")
     .text;
-    assert!(wide.contains("ELSE listagg(`t`, ',') WITHIN GROUP (ORDER BY `k` NULLS LAST) END AS `__god_cell` FROM step1 GROUP BY `region`, `product`"), "{wide}");
+    assert!(wide.contains("ELSE listagg(`t`, ',') WITHIN GROUP (ORDER BY `k` NULLS LAST) END AS `__god_cell` FROM step0 GROUP BY `region`, `product`"), "{wide}");
 }
 
 /// **A name the query parks something under is one the table does not have**
@@ -3033,11 +3033,12 @@ fn a_filter_after_a_sort_comes_before_the_numbering() {
     let schema = Schema::new([("k", Type::Number), ("x", Type::Number)]);
     let sql = |sentence: &str| compile(sentence, &schema, "sql").expect("legal").text;
     let filtered = sql("t then sort [k] then keep where [x] > 1 then drop_missing [x] then add [p] as previous([x])");
-    assert!(filtered.contains("step1 AS (SELECT * FROM step0 ORDER BY \"k\" NULLS LAST)"), "{filtered}");
+    // And the sort itself is not written: `previous` says its keys, and nothing else reads it.
+    assert!(!filtered.contains("step1"), "{filtered}");
     assert!(filtered.contains("step3 AS (SELECT *, ROW_NUMBER() OVER () AS \"__god_place\" FROM step2 WHERE \"x\" IS NOT NULL)"), "{filtered}");
     // Not one between two readings, which the number has to outlive.
     let between = sql("t then sort [k] then add [p] as previous([x]) then keep where [x] > 1 then add [n] as row_number()");
-    assert!(between.contains("step1 AS (SELECT *, ROW_NUMBER() OVER () AS \"__god_place\" FROM step0 ORDER BY"), "{between}");
+    assert!(between.contains("step1 AS (SELECT *, ROW_NUMBER() OVER () AS \"__god_place\" FROM step0)"), "{between}");
     assert!(between.contains("step3 AS (SELECT * FROM step2 WHERE"), "{between}");
 }
 

@@ -978,7 +978,7 @@ fn restored(keys: &[SortKey], missing_first: bool, by: &[Name], entering: &Schem
 /// inline at each use.
 fn flipped(keys: &[SortKey]) -> Vec<SortKey> {
     keys.iter()
-        .map(|k| SortKey { column: k.column.clone(), descending: !k.descending })
+        .map(|k| SortKey { descending: !k.descending, ..k.clone() })
         .collect()
 }
 

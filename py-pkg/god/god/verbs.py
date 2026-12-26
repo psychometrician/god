@@ -2690,9 +2690,9 @@ def rank(column, *, desc=False):
     ...                       "revenue": [100, 120, 150]})
     >>> collect(sales >> add(place=rank(col.revenue, desc=True)))
       region  revenue  place
-    0   West      150      1
+    0   West      100      3
     1   East      120      2
-    2   West      100      3
+    2   West      150      1
     """
     _no_minus([column], "rank")
     name = name_of(column, "rank")

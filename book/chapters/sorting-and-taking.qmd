@@ -40,6 +40,9 @@ Without the `sort`, `take 3` would keep the first three rows in the order the ta
 was saved. That is fine for a first look, and wrong for answering a question. The
 `sort` in front turns "some three rows" into "the three largest".
 
+Until a sentence sorts, each row stays where your table has it. `keep` takes rows out,
+and `add` gives them another column, but neither one moves a row.
+
 ## Why there is no ascending
 
 The text form writes `descending` after a column to put its largest value
@@ -174,10 +177,11 @@ same is true when a `rename` gives the column another name.
 ## When the cut falls inside a tie
 
 The first example in this chapter has such a tie. Its third and fourth largest
-orders are both 200, and `take 3` kept one of them. Nothing in the table says
-which: the engine picked. That is fine when you wanted three rows and wrong
-when you wanted every order with one of the three highest revenues. The `take_last`
-example has the same tie at its other end.
+orders are both 200, and `take 3` kept one of them. It kept the one that comes first
+in the table, because rows that are equal on every key stay in the order they were in.
+A table in a database has no such order, so there it can be either one. That is fine
+when you wanted three rows and wrong when you wanted every order with one of the three
+highest revenues. The `take_last` example has the same tie at its other end.
 
 `with ties` keeps every row that is equal to the last one taken. `scores` holds four
 people and their points, and two of them have 9 points:

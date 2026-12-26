@@ -6,6 +6,64 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Every sentence is faster, and rows stay where they were
+
+- **A sentence on a table in your session takes a fraction of the time it took.** For a million rows, in milliseconds:
+
+  | | R | Python | Julia |
+  |---|---|---|---|
+  | keep some rows | 51 to 7 | 20 to 5 | 45 to 6 |
+  | add a column | 79 to 6 | 37 to 4 | 98 to 11 |
+  | sort all rows | 148 to 27 | 55 to 24 | 172 to 34 |
+  | a join that keeps every row | 102 to 11 | 38 to 9 | 127 to 18 |
+  | a running total in each group | 189 to 44 | 145 to 46 | 481 to 70 |
+  | a million small groups | 119 to 28 | 63 to 29 | 157 to 43 |
+  | keep, then group | 25 to 6 | 16 to 4 | 18 to 8 |
+  | the top two of each group | 129 to 11 | 76 to 9 | 270 to 27 |
+  | turn rows into columns | 47 to 19 | 33 to 11 | 72 to 28 |
+  | a sentence of seven steps | 41 to 11 | 21 to 7 | 31 to 15 |
+
+  Julia's second number is with several threads, `julia -t auto`: DuckDB there uses as many as Julia was started with.
+- **An answer made of rows you already hold takes them from your own table.** `keep`, `add`, `sort`, `take`, `join` and
+  the other steps that keep each row whole send back where each row came from and what the sentence made.
+- **The engine is called inside R, Python and Julia.** Each sentence started a program before, which took 7 ms in R. Each
+  package now holds the engine twice, as the program `god-cli` and as a library. Where the library cannot be loaded, the
+  program answers as before.
+- **The R package has C code.** It hands a long table to DuckDB in several parts, which several cores read at the same
+  time, and puts the answer together. An installation from source needs a C compiler beside Rust.
+- **A text column whose letters a sentence never reads goes to DuckDB as numbers.** `by [region]` asks which rows have the
+  same region, and `sort [region]` which comes first. Numbers say both, and are faster to compare.
+- **A long table that is in the order of the first `sort` already is not sorted again.** A running total over a table in
+  the order of its dates took 52 ms in Python and takes 44.
+- **`sort` and then `take ... by` finds the first rows of each group without putting the others in order**, up to a
+  thousand rows a group. An average added `by` a group is worked out once for each group.
+- **A row stays where your table has it until a sentence sorts, and rows that tie on a `sort` stay in the order they
+  were in.** An average added by group, a `matching` and a `join` could each hand the rows back in the engine's own order,
+  which was not always the same in R and in Python, and two rows with one value could change places from one run to the
+  next. A `join` keeps the order of the table it adds to, also after a `sort`. A `join` with `unmatched "both"` still has no
+  order, and so does a table in a database. `take` straight after a `join` is still refused. Two orders can still change from
+  run to run in a long table: tied rows of a `sort` after `add_rows`, and of a second `sort` where the first one's column is gone.
+- **A `sort` that no later step reads is left out of the query.** `sort` and then `take ... by` sorted the whole table and
+  then each group again.
+- **A sentence asked again over the same columns is not compiled again** in the same session. A note it makes is still said
+  each time.
+- A column of a kind that DuckDB does not have no longer stops a sentence that never reads it.
+- **A table whose columns are not equally long is refused, in R and in Julia.** Both let one be put together by hand. A total
+  over a short column answered with whatever lay in memory behind it. In R, a factor with a number that none of its levels
+  has is refused by its name too.
+- With pandas 2, a text column that a sentence only carries comes back as it was, its missing values too.
+- In R, a total of fractions over more than about 130,000 rows can differ in its last digits from one run to the next, as in
+  Python: several cores add the parts in an order of their own.
+- An empty column that a sentence only renames keeps its kind, in R and in Python.
+- In Julia, a column that says its own order in a property called `levels` keeps it, as a `CategoricalArray` does.
+- `god --places` prints what the query asks of the package that holds the tables, above the query.
+- The page on speed has a new record of fifteen everyday tasks on a million rows, beside `dplyr`, `data.table`, `pandas` and
+  `polars`, and says what makes a sentence fast.
+- `parity/check.py` keeps one R running for each of its workers, and takes 4 seconds where it took three minutes.
+- The checks on a table in a database accept tied rows in another order, where the same sentence over the table turned
+  upside down moves them too.
+- The workflow for tests runs the Python suite on pandas 2 as well as on pandas 3, and checks the R package on Windows too.
+
 ### A category comes back with its order
 
 - **A column with an order of its own, such as weekdays from Monday to Sunday, comes back with it** where the

@@ -128,6 +128,15 @@ sales                region:text  product:text  revenue:number  cost:number  ord
 └ take 3             region  product  revenue  cost  ordered_on
     at most 3 rows
 ---
+sales then drop_duplicates then summarize [n] as row_count() by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ drop_duplicates                       region  product  revenue  cost  ordered_on
+│   one row per distinct combination
+└ summarize [n] as row_count() by [region]
+                                        region  +n:number
+                                        -product  -revenue  -cost  -ordered_on
+    one row per group
+---
 sales then rename [area] as [region] then pick [area, revenue] then sort [revenue] descending then take 2
 sales                        region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ rename [area] as [region]  +area:text  product  revenue  cost  ordered_on

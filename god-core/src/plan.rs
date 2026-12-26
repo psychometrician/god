@@ -510,10 +510,7 @@ impl Step {
             Step::Sort { keys, missing_first, all_but, .. } => Step::Sort {
                 keys: keys
                     .iter()
-                    .map(|k| SortKey {
-                        column: k.column.without_span(),
-                        descending: k.descending,
-                    })
+                    .map(|k| SortKey { column: k.column.without_span(), ..k.clone() })
                     .collect(),
                 missing_first: *missing_first,
                 all_but: *all_but,
@@ -624,6 +621,16 @@ pub struct Named {
 pub struct SortKey {
     pub column: Name,
     pub descending: bool,
+    /// Where this key's missing values go, where that is not where the step says all of them do.
+    /// No sentence says it. An order said again can hold the keys of two `sort` steps, and one of
+    /// them may have put its missing values first.
+    pub missing_first: Option<bool>,
+}
+
+impl SortKey {
+    pub fn new(column: Name, descending: bool) -> Self {
+        SortKey { column, descending, missing_first: None }
+    }
 }
 
 /// One key on each side of a `join`: `by [customer_id] is [id]`.
@@ -1352,10 +1359,7 @@ impl Expr {
             Expr::ColumnKind { .. } => Expr::ColumnKind { span: flat },
             Expr::Window { kind, key, .. } => Expr::Window {
                 kind: *kind,
-                key: key.as_ref().map(|k| SortKey {
-                    column: k.column.without_span(),
-                    descending: k.descending,
-                }),
+                key: key.as_ref().map(|k| SortKey { column: k.column.without_span(), ..k.clone() }),
                 span: flat,
             },
             Expr::When { arms, otherwise, .. } => Expr::When {

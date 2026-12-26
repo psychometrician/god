@@ -34,6 +34,8 @@ sales then join products unmatched "none" then summarize [total] as total([reven
 ---
 sales then drop_duplicates then sort [ordered_on] then take 3
 ---
+sales then drop_duplicates then summarize [n] as row_count() by [region]
+---
 sales then rename [area] as [region] then pick [area, revenue] then sort [revenue] descending then take 2
 ---
 sales then fill_missing [cost] as 0 then summarize [total] as total([cost]) by [region]

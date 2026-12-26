@@ -232,9 +232,9 @@ sales |>
 :::
 
 The examples above sort before they take, and the sort is not decoration. A
-join hands its rows back in the order the engine matched them. That order
-differs between engines, and even between R and Python on the same engine. So
-`take` straight after a join is refused, because "the first three rows" would
+join can make several rows from one, and nothing says which of them comes first.
+A table in a database has no order of its own to go back to either. So
+`take` straight after a join is refused, because "the first three rows" could
 be a different three in each place:
 
 ::: {.panel-tabset}

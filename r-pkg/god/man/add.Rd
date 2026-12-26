@@ -11,7 +11,7 @@ add(.data, ..., by)
 
 \item{...}{Named columns: `margin = revenue - cost`. `where()` gives one
 value to every column a question chooses, `value` standing for each:
-`where(kind == "number", value * 2)`. With `name = "{name}_doubled"` it
+`where(kind == "number", value * 2)`. With `name = "\{name\}_doubled"` it
 makes new columns and keeps the old. Inside `total`, `average`,
 `smallest` or `largest`, `where()` reads across the columns of a row:
 `score = total(where(starts_with(name, "q")))`.}

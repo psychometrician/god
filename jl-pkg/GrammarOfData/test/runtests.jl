@@ -156,7 +156,18 @@ end
     # A sum of numbers kept in 8 bits does not fit in 8 bits.
     @test (DataFrame(n = Int8[100, 100]) |> summarize(t = total(col.n)) |> collect).t == [200]
     @test occursin("holds lists", told(() -> DataFrame(a = [[1], [2]]) |> take(1) |> collect))
+    # A column that DuckDB has no kind for is no matter where the sentence never reads it.
+    @test (DataFrame(a = [[1], [2]], n = [1, 2]) |> keep(col.n > 1) |> pick(col.n) |> collect).n == [2]
+    @test occursin("unknown", G.columns_of(G.hold(DataFrame(a = [[1], [2]]))))
     @test isempty(DataFrame(a = Int[]) |> keep(col.a > 1) |> collect)
+    # A named tuple is a table whose columns need not be of one length, and each is read to the
+    # table's last row. A count by the short one was 3, of a table of 5.
+    for n in (5, 60_000)
+        short = (id = collect(1:n), zone = fill("a", n - 2))
+        for sentence in ("short then summarize [n] as row_count() by [zone]", "short then sort [zone], [id] then take 2", "short then keep where [id] > 2")
+            @test occursin("the table `short` cannot be read: it has $n rows, and its column `zone` has $(n - 2) values", told(() -> run(sentence; short)))
+        end
+    end
 end
 
 """Do something in a folder whose `data/` holds these files."""
@@ -199,6 +210,221 @@ G.DataAPI.levels(c::Categories) = c.order
     @test days(visits |> add(day = upper(col.day))) == ["FRI", "MON", "TUE"]
     @test days(visits |> add_rows(more(other))) == ["Fri", "Mon", "Tue", "Fri"]
     @test days(visits |> add_rows(DataFrame(day = ["Holiday"], n = [9]))) == ["Fri", "Mon", "Tue", "Holiday"]
+end
+
+"""Plain text that says its own order, as a table of gog's does."""
+struct Ordered <: AbstractVector{String}
+    values::Vector{String}
+    levels::Vector{String}
+end
+Base.size(column::Ordered) = size(column.values)
+Base.getindex(column::Ordered, i::Int) = column.values[i]
+Base.setindex!(column::Ordered, value, i::Int) = (column.values[i] = value; column)
+Base.similar(column::Ordered, ::Type{String}, dims::Dims{1}) = Ordered(Vector{String}(undef, dims), column.levels)
+
+@testset "and so does a column that says its order itself" begin
+    week, other = ["Mon", "Tue", "Fri"], ["Fri", "Tue", "Mon"]
+    visits = DataFrame(day = Ordered(["Fri", "Mon", "Tue"], week), n = [1, 2, 3])
+    kept(plan) = (day = collect(plan).day; day isa Ordered && day.levels == week)
+    @test kept(visits |> keep(col.n > 1))
+    @test kept(visits |> sort(col.n, desc = true))
+    @test kept(visits |> summarize(n = total(col.n), by = col.day))
+    @test collect(visits |> sort(col.n, desc = true)).day == ["Tue", "Mon", "Fri"]
+    @test !kept(visits |> add_rows(DataFrame(day = Ordered(["Fri"], other), n = [9])))
+end
+
+# Which columns of an answer are the reader's own is the engine's to say, and
+# `god-core/tests/places.rs` holds that to every step. Here the same sentences are answered
+# both ways, and have to agree in every value and every kind of column.
+@testset "an answer is put together from the reader's own rows" begin
+    n = 300
+    some(values) = [i % 5 == 0 ? missing : value for (i, value) in enumerate(values)]
+    kinds = DataFrame(n = 1:n, small = Int8.(mod.(1:n, 100)), part = some(Float32.(1:n)), text = some(string.("é", 1:n)), yes = BitVector(isodd.(1:n)), none = fill(missing, n),
+                      on = some(Date(2026) .+ Day.(1:n)), at = DateTime(2026) .+ Hour.(1:n), id = Symbol.("s", 1:n), big = big.(1:n))
+    rename!(kinds, :small => "k, %\t")
+    seen = DataFrame(n = [3, 3, 5, 900], by_whom = ["x", missing, "z", "w"])
+    function answered_whole(sentence)
+        held = Dict("kinds" => G.hold(kinds), "seen" => G.hold(seen))
+        sources = String.(split(G.ask(["--needs"], sentence), '\n'; keepempty = false))
+        sql = G.ask([G.columns_args(held, sources);], sentence)
+        lock(G.LOCK) do
+            there = G.connection()
+            foreach(name -> G.DuckDB.register_table(there, held[name], name), sources)
+            answer = try
+                G.fetch_rows(there, sql)
+            finally
+                foreach(name -> G.DuckDB.unregister_table(there, name), sources)
+            end
+            G.as_it_came!(answer, (held[name] for name in sources))
+            answer
+        end
+    end
+    for sentence in ("kinds", "kinds then keep where [n] > 100", "kinds then keep where [n] > 999", "kinds then sort [part] descending, [n]",
+                     "kinds then add [n] as [n] * 2, [again] as [yes]", "kinds then rename [m] as [n], [when] as [at] then pick all_but [yes]",
+                     "kinds then sort [n] descending then take 2 by [yes]", "kinds then join seen by [n] then sort [n], [by_whom]",
+                     "kinds then join seen by [n] unmatched \"none\" then sort [n], [by_whom]", "kinds then join seen by [n] unmatched \"both\" then sort [n], [by_whom]",
+                     "kinds then drop_missing [text] then sort [n] then add [r] as running_total([part]) by [yes]")
+        from_places, whole = run(sentence; kinds, seen), answered_whole(sentence)
+        @test names(from_places) == names(whole) && eltype.(eachcol(from_places)) == eltype.(eachcol(whole))
+        @test isequal(from_places, whole)
+    end
+    answer = collect(kinds |> add(m = col.n * 2))
+    answer.at[1] = DateTime(1999)
+    @test kinds.at[1] == DateTime(2026, 1, 1, 1)
+    # A row stays where the reader's table has it until a sentence sorts.
+    n = 6000
+    rides = DataFrame(id = 1:n, zone = string.(mod.((1:n) .* 7919, 501)))
+    zones = DataFrame(zone = string.(mod.((1:501) .* 13, 501)), size = 1:501)
+    for plan in (rides |> add(usual = average(col.id), by = col.zone), rides |> join(zones, by = col.zone), rides |> keep(matching(zones, by = col.zone)))
+        @test collect(plan).id == 1:n
+    end
+    # A long table is read on every core, and its rows stand as they did, those that tie too.
+    n = 400_000
+    rides = DataFrame(id = mod.((1:n) .* 7919, n), zone = string.("z", mod.((1:n) .* 31, 501)), fare = mod.(1:n, 97) ./ 4)
+    kept = collect(rides |> keep(col.fare > 10) |> add(twice = col.fare * 2))
+    @test kept.id == rides.id[rides.fare .> 10] && kept.twice == 2 .* kept.fare
+    @test collect(rides |> sort(col.fare)).id == rides.id[sortperm(rides.fare)]
+    halls = DataFrame(zone = ["z3", "z1", "z3"], hall = ["a", missing, "c"])
+    joined, several = collect(rides |> join(halls, by = col.zone)), Dict("z1" => [missing], "z3" => ["a", "c"])
+    @test joined.id == [id for (id, zone) in zip(rides.id, rides.zone) for _ in get(several, zone, [missing])]
+    @test isequal(joined.hall, [hall for zone in rides.zone for hall in get(several, zone, [missing])])
+    # Two rows are alike in every column, also in one that no other step reads.
+    twice = DataFrame(zone = ["a", "a", "a", "b"], day = [1, 1, 2, 1])
+    @test collect(twice |> drop_duplicates() |> summarize(n = row_count(), by = col.zone)).n == [2, 1]
+    # A sentence asked again over the same columns is not asked twice, and its note is said again.
+    empty!(G.ANSWERED)
+    noted() = collect(kinds |> join(seen))
+    @test_logs (:info,) match_mode = :any noted()
+    held = length(G.ANSWERED)
+    @test_logs (:info,) match_mode = :any noted()
+    @test held > 0 && length(G.ANSWERED) == held
+end
+
+@testset "rows are put in order by their places, and picked by them" begin
+    # Whole numbers with some missing, a place for each of several rows, and none at all.
+    n = 5000
+    some(values, every) = [mod(i, every) == 0 ? missing : value for (i, value) in enumerate(values)]
+    first_one, second = some(mod.((1:n) .* 7919, 300) .+ 1, 11), some(mod.((1:n) .* 104_729, 40) .+ 1, 7)
+    @test G.in_order([first_one, second], [300, 40]) == sortperm(collect(zip(coalesce.(first_one, 301), coalesce.(second, 41))))
+    @test G.in_order([second], [40]) == sortperm(coalesce.(second, 41))
+    @test G.in_order([[2, 5, missing], [9, 1, 3]], [9, 9]) === nothing && G.in_order([Int[]], [0]) === nothing
+    @test isequal(G.rows_at(["a", "b"], [2, missing, 1]), ["b", missing, "a"]) && eltype(G.rows_at(["a", "b"], [2, 1])) == String
+    @test isequal(G.rows_at(String[], [missing, missing]), [missing, missing]) && isempty(G.rows_at([1, 2], Int[]))
+    week = ["Mon", "Tue", "Fri"]
+    days = Categories(["Fri", "Mon"], week)
+    picked = G.own_rows_at(days, [2, missing, 1])
+    @test isequal([ismissing(day) ? missing : G.DataAPI.unwrap(day) for day in picked], ["Mon", missing, "Fri"]) && nonmissingtype(eltype(picked)) <: Category && picked[1].order == week
+    @test isequal(G.own_rows_at(Categories(String[], week), [missing]), [missing])
+end
+
+@testset "the engine is called in this process, and started where it cannot be" begin
+    program = G.engine()
+    functions = G.library(program)
+    if functions === nothing
+        @info "no library beside the engine, so it is not compared. A skip is not a pass"
+    else
+        for (args, text) in ((["--columns", "region:text,revenue:number"], "sales then keep where [region] is \"é\\t%\" then take 3"), (["--columns", "region:text"], "sales then keep where [regoin] is 1"),
+                             (["--vocabulary"], ""), (["--no-such-option"], ""), (["--columns", "aé b:number+,c:text", "--places"], "sales then add [d] as [aé b] * 2"))
+            @test G.ask_library(functions, args, text) == G.ask_program(program, args, text)
+        end
+        long = "sales then keep where [n] > 0" * " then keep where [n] > 0"^9000
+        @test G.ask_library(functions, ["--columns", "n:number"], long) === nothing
+        @test G.ask_library(functions, ["--columns", "a\0b:number"], "sales") === nothing
+    end
+    # An engine in a folder of its own, with no library beside it, with one, and with an older one.
+    mktempdir() do folder
+        alone = cp(program, joinpath(folder, basename(program)))
+        @test G.library(alone) === nothing
+        beside = joinpath(folder, G.LIBRARY)
+        write(beside, "not a library")
+        @test G.library(alone) === nothing
+        if functions !== nothing
+            cp(joinpath(dirname(program), G.LIBRARY), joinpath(mkdir(joinpath(folder, "built")), G.LIBRARY))
+            again = cp(program, joinpath(folder, "built", basename(program)))
+            @test G.library(again) !== nothing
+            old = Base.Filesystem.open(joinpath(folder, "built", G.LIBRARY), Base.Filesystem.JL_O_RDWR)
+            Base.Filesystem.futime(old, time() - 3600, time() - 3600)
+            close(old)
+            @test G.library(again) === nothing
+        end
+    end
+end
+
+# `god-core/tests/places.rs` holds that every step answers the same.
+@testset "text goes by number where its letters are not read" begin
+    words = ["b", "", "é", "10", "Z", "9", "a", "가", missing]
+    in_order = ["", "10", "9", "Z", "a", "b", "é", "가"]
+    text = repeat(words, 10_000)
+    numbers, texts = G.by_number(text)
+    @test texts == in_order && isequal([ismissing(n) ? missing : texts[n] for n in numbers], text)
+    @test G.by_number(["b", "a"]) == ([2, 1], ["a", "b"])
+    many = string.(1:20_000)
+    @test G.by_number(many) === nothing && G.by_number(Union{Missing, String}[missing]) === nothing && G.by_number(String[]) === nothing
+    numbers, texts = G.by_number(many, 30_000)
+    @test texts == sort(many) && texts[numbers] == many
+    # A whole answer, from a table handed over as it is and as a long one is.
+    n = 900
+    rides = DataFrame(word = [words[mod(i * 7, 9) + 1] for i in 1:n], day = mod.(1:n, 5), fare = mod.((1:n) .* 31, 209) ./ 8)
+    kinds = DataFrame(word = ["b", "가", missing], hall = ["x", missing, "é"])
+    function read_as_long(rows, act)
+        was = G.LONG[]
+        G.LONG[] = rows
+        try
+            return act()
+        finally
+            G.LONG[] = was
+        end
+    end
+    for plan in (rides |> sort(col.word), rides |> sort(col.word, col.fare, desc = col.word) |> add(m = col.fare * 2), rides |> summarize(n = row_count(), d = unique_count(col.word), by = col.day),
+                 rides |> summarize(n = row_count(), f = total(col.fare), by = [col.word, col.day]), rides |> pick(col.day, col.word) |> drop_duplicates(),
+                 rides |> sort(col.fare) |> add(p = previous(col.fare), by = col.word), rides |> sort(col.fare) |> take(2, by = col.word) |> rename(said = col.word),
+                 rides |> join(kinds, by = col.word) |> sort(col.hall, col.fare), rides |> join(kinds, by = col.word, unmatched = "this") |> pick(col.word, col.hall),
+                 rides |> widen(name = col.day, value = total(col.fare), by = col.word), rides |> add(usual = average(col.fare), by = col.word))
+        by_number, as_text = read_as_long(-1, () -> collect(plan)), read_as_long(typemax(Int), () -> collect(plan))
+        @test isequal(by_number, as_text) && eltype.(eachcol(by_number)) == eltype.(eachcol(as_text)) && nrow(by_number) > 0
+    end
+end
+
+# **A long table that stands in the order it is to be sorted in is not sorted** (2026-12-26). What
+# stands so is asked of the values, with no missing one and in the order the engine has them.
+@testset "a table that stands in order is not sorted" begin
+    was, G.LONG[] = G.LONG[], -1
+    try
+        stands(table, keys...) = G.stands_sorted(G.hold(table), [Symbol(key[1]) => key[2] for key in keys], Dict{Symbol, Any}())
+        steps = repeat(1:2000; inner = 5)
+        kinds = DataFrame(whole = steps, small = Int8.(steps .÷ 20), part = steps ./ 4, maybe = Vector{Union{Missing, Int}}(steps), day = Date(2026, 1, 5) .+ Day.(steps), time = DateTime(2026, 1, 5) .+ Second.(steps),
+                          yes = steps .> 1000, word = [string("z", lpad(n, 4, '0'), "é") for n in steps])
+        @test filter(name -> !stands(kinds, (name, false)), names(kinds)) == []
+        out = replace(1:nrow(kinds), 7000 => 3)
+        emptied(column) = [i == 7000 ? missing : v for (i, v) in enumerate(column)]
+        @test filter(name -> stands(DataFrame(x = kinds[out, name]), (:x, false)) || stands(DataFrame(x = emptied(kinds[!, name])), (:x, false)), names(kinds)) == []
+        @test [stands(DataFrame(x = [steps; 1]), (:x, false)), stands(DataFrame(x = [2; steps]), (:x, false)), stands(DataFrame(x = [NaN; steps]), (:x, false))] == [false, false, false]
+        @test [stands(DataFrame(x = reverse(steps)), (:x, true)), stands(DataFrame(x = reverse(steps)), (:x, false)), stands(kinds, (:whole, true)), stands(DataFrame(x = reverse(kinds.word)), (:x, true)), stands(DataFrame(x = 0 .* steps), (:x, true))] == [true, false, false, true, true]
+        # A second column is asked about where the first is level.
+        second = DataFrame(n = steps, m = repeat([3, 2, 2, 1, 0]; outer = 2000), x = repeat([1.0, 1.0, 2.0, missing, 5.0]; outer = 2000))
+        @test [stands(second, (:n, false), (:m, true)), stands(second, (:n, false), (:m, false)), stands(second, (:n, false), (:m, true), (:x, false)), stands(second, (:n, false), (:x, false)), stands(second, (:m, true), (:n, false))] == [true, false, true, false, false]
+        @test !stands(DataFrame(x = [[1], [2]]), (:x, false)) && !stands(DataFrame(x = [Time(1), Time(2)]), (:x, false))
+
+        rides = kinds[1:200, :]
+        rides.n = 1:200
+        rides.x = [mod(n, 7) == 3 ? missing : mod(n * 31, 17) for n in 1:200]
+        rides.shop = string.("s", mod.(1:200, 3))
+        shops = DataFrame(shop = ["s2", "s0", "s2"], town = ["é", missing, "a"])
+        for sentence in ("sort [n]", "sort [word], [n] then add [b] as previous([x]), [s] as running_total([x]) by [shop]", "keep where [x] > 3 then sort [day] then take 9", "sort [part] then add [r] as rolling(average([x]), 3) then take 20",
+                         "sort [time] then summarize [a] as first([x]), [z] as last([x]) by [shop]", "sort [maybe] then take 2 by [shop]", "sort [whole] then take_last 4", "join shops by [shop] then sort [n] then add [k] as row_number()",
+                         "sort [small], [n] then join shops by [shop] then pick [n, town]", "sort [yes], [n] then sort [x] then pick [n, x]")
+            asked = G.Asked(G.ask([G.columns_args(Dict("rides" => G.hold(rides), "shops" => G.hold(shops)), occursin("shops", sentence) ? ["rides", "shops"] : ["rides"]; comes_back = true); "--places"; "--any-order"], "rides then $sentence"))
+            @test G.stands_sorted(G.hold(rides), asked.sorted, Dict{Symbol, Any}())
+            now = run("rides then $sentence"; rides, (occursin("shops", sentence) ? (; shops) : (;))...)
+            G.LONG[] = typemax(Int)
+            sorted = run("rides then $sentence"; rides, (occursin("shops", sentence) ? (; shops) : (;))...)
+            G.LONG[] = -1
+            @test names(now) == names(sorted) && all(isequal(a, b) || isapprox(collect(skipmissing(a)), collect(skipmissing(b))) for (a, b) in zip(eachcol(now), eachcol(sorted)))
+        end
+    finally
+        G.LONG[] = was
+    end
+    @test !G.stands_sorted(G.hold(DataFrame(x = 1:9)), [:x => false], Dict{Symbol, Any}())
 end
 
 # From a file, so that nothing here needs a connection. `parity/julia.py` holds every one

@@ -9,8 +9,8 @@ How fast is god? The question has two answers, and they are kept apart here.
 A benchmark of god against another tool is really a benchmark of god's engine
 against that tool, because god's own work ends when the query is written. So
 this page refuses to blur the two. The half that belongs to god is measured
-live, while this page is built. The half that belongs to the engines is a
-dated record, run once on real data with the date printed beside it, so each
+live, while this page is built. The half that belongs to the engines is in two
+dated records, each run once with the date printed beside it, so each
 engine is credited with its own result. A speed table without its date cannot be
 checked.
 
@@ -22,16 +22,17 @@ rather than per row, and rather than assert it, this page measures it while
 rendering, on a five-step sentence:
 
 ```{r}
-sentence <- paste(
+# god remembers a sentence it has translated, so each of these is a new one.
+sentence <- function(i) paste(
   'sales then keep where [revenue] > 100',
   'then add [margin] as ([revenue] - [cost])',
   'then summarize [margin] as total([margin]) by [region]',
-  'then sort [margin] descending then take 5')
+  'then sort [margin] descending then take', i)
 columns <- "region:text,product:text,quantity:number,revenue:number,cost:number"
 
 timings <- vapply(1:50, function(i) {
   started <- Sys.time()
-  god_sql(sentence, columns)
+  god_sql(sentence(i), columns)
   as.numeric(Sys.time() - started)
 }, 0)
 
@@ -40,17 +41,81 @@ cat(sprintf("%.1f milliseconds per pipeline, on the machine that built this page
 ```
 
 A hundred rows and a hundred million compile in the same time, because the
-compiler reads the sentence and the column names, never the data.
+compiler reads the sentence and the column names, never the data. A sentence
+asked again over the same columns is not compiled again at all, which is what a
+loop needs.
 
-Everything after that belongs to the engine you pointed god at. god hands DuckDB
-or Spark a query and does nothing else. So a comparison of god against polars is
-really DuckDB against polars, and reporting it as god's number would take
-credit, or blame, for somebody else's engine.
+Almost everything after that belongs to the engine you pointed god at. So a
+comparison of god against polars is really DuckDB against polars, and reporting
+it as god's number would take credit, or blame, for somebody else's engine.
 
 The claim this book makes is therefore narrow: the grammar costs almost nothing
 to put in front of an engine, and your query reaches that engine unchanged.
 
-## The engines, measured once
+## What makes a sentence fast
+
+Nothing runs while you write a pipeline. god turns the whole of it into one query,
+and the engine plans that query before it reads a row. This planning is called
+**query optimization**, and databases have been good at it for many years. The engine
+reads only the columns the sentence uses. It drops the rows a `keep` removes as
+early as it can, and it shares the work between the cores of your computer. A
+library that runs each step before it sees the next one cannot do that.
+
+god's own part is small, and it has five pieces:
+
+- It leaves out a `sort` that no later step reads. In `sort` and then `take ... by`,
+  the engine orders the rows inside each group, so ordering the whole table first
+  would be wasted work.
+- It looks at a long table before it sorts it. Many tables are saved in the order of
+  their dates, and a table that is in the order you ask for is not sorted again.
+- It does not send back what you already have. When you add one column to a million
+  rows, only the new column comes back from the engine. The others come from your own
+  table.
+- It gives the engine numbers in place of text where the letters do not matter. To group
+  by `region`, the engine only has to know which rows have the same region, and numbers
+  are faster to compare.
+- It remembers the sentences it has translated in this session.
+
+None of the five changes an answer.
+
+## Everyday tasks on a million rows
+
+This is the size of table many people work with at their desk. The record has fifteen
+tasks, from choosing some rows to a pipeline of seven steps. Every tool gave the same
+answer to each one, and that was checked before the clock was read:
+
+```{r}
+#| echo: false
+everyday <- jsonlite::fromJSON(file.path(dirname(find_up("book/_quarto.yml")), "bench/2026-12-26/everyday.json"))
+shown <- c("god_r", "dplyr", "datatable", "god_py", "pandas", "polars")
+took <- vapply(shown, function(t) unlist(everyday$ms[[t]]), unlist(everyday$ms$god_r))
+grid <- data.frame(`The task` = unlist(everyday$tasks), check.names = FALSE)
+for (t in shown) {
+  grid[[everyday$tools[[t]]]] <- ifelse(took[, t] < 10, sprintf("%.1f", took[, t]), sprintf("%.0f", took[, t]))
+}
+knitr::kable(grid, row.names = FALSE, align = c("l", rep("r", length(shown))),
+             caption = sprintf("Median milliseconds over %s rows, %s. %s.",
+                               format(everyday$rows, big.mark = ","), everyday$date, everyday$machine))
+```
+
+Read the rows in two groups. In the first seven, the answer is a long table. There
+pandas, dplyr and polars work inside a table they already hold, so a single small step
+costs them almost nothing, and god has to hand the table to its engine first. In the
+other eight the answer is short, and that is where one query for the whole pipeline
+helps most. The last row, seven steps, is close to real work.
+
+The longest of god's times here is `r round(max(took[, c("god_r", "god_py")]))`
+milliseconds. A person waits for none of these.
+
+```{r}
+#| echo: false
+knitr::kable(data.frame(
+  What = c("Versions", "Method"),
+  Detail = c(paste(sprintf("%s %s", names(everyday$versions), unlist(everyday$versions)), collapse = ", "), everyday$reps)
+))
+```
+
+## The engines on twenty million rows
 
 The record below was measured on 2026-08-10: six operations on twenty million
 real rows of New York taxi trips. They run from a simple filter-and-group to a
@@ -113,9 +178,10 @@ differ by more than four times here. A table that showed only one of them
 would be marketing.
 
 god's two columns are one engine. They run the same sentences on the same
-DuckDB and give identical answers. The R side hands its frame to DuckDB more
-cheaply than the Python side, and that is the whole difference. What the
-grammar itself adds is the toll clocked live above, in either language.
+DuckDB and give identical answers. On that day the R side handed its frame to DuckDB
+more cheaply than the Python side, and that was the whole difference. In the later
+record, of a million rows, the two are close on most tasks. What the grammar itself adds
+is the toll clocked live above, in either language.
 
 And the number that matters most is not a time. Seven implementations, six
 operations, twenty million rows, identical answers, checked before the clock
@@ -127,5 +193,5 @@ move, and a number on this page records one day rather than a rule. When you
 want today's number for your own engine, ask `show_as` for the exact query
 this grammar writes, and measure it where your data lives.
 
-Speed was never the goal here. The goal is that you can still write a sentence a
-year after the last one.
+Speed is not the reason to choose this grammar, and it should not be a reason to leave
+it. The goal is that you can still write a sentence a year after the last one.

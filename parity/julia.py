@@ -39,7 +39,7 @@ from pathlib import Path
 import check
 import god
 import pandas as pd
-from check import CORPUS, FIXTURES, PY_CORPUS, ROOT, normalize_table, py, py_native, refusal_of, sentences, use
+from check import CORPUS, FIXTURES, PY_CORPUS, ROOT, normalize_table, py, py_native, sentences, use
 
 JL_CORPUS = ROOT / "parity" / "corpus.jl"
 
@@ -170,7 +170,7 @@ def python(pipeline: str) -> tuple[str, str | None, str | None]:
     try:
         return sql, py(pipeline, "table"), None
     except Exception as e:
-        return sql, None, refusal_of(e)
+        return sql, None, str(e).strip()
 
 
 def main() -> int:

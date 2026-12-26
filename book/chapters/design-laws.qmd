@@ -102,11 +102,13 @@ somewhere inside it. The previous chapter is this law's whole demonstration.
 "whatever order the engine liked today", which is invisible until two runs of
 one pipeline disagree and a test you trusted fails on one run and passes on
 the next. Where an order could vary, the grammar settles it or asks you to.
-One case is left to you: rows that tie on every key of the `sort`. The engine
-chooses the order of tied rows once, and every step after the `sort` reads them
-in that order. A `take` that cuts through a tie keeps whichever tied row came
-first, and `first`, `last` and `join_rows` read tied rows in the same way. A
-second sort key settles the tie, and for `take`, so does `with ties`.
+One case is left to you: rows that tie on every key of the `sort`. When you sort a
+table on your computer, tied rows stay in the order the table has them. A table in a
+database has no order of its own, so there the database chooses. Every step after the
+`sort` reads tied rows in that one order. A `take` that cuts through a tie keeps
+whichever tied row came first, and `first`, `last` and `join_rows` read them in the
+same way. A second sort key settles the tie everywhere, and for `take`, so does
+`with ties`.
 
 ## It writes what you could have written
 

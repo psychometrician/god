@@ -60,10 +60,11 @@ STAGED="tools/rust"
 #
 # The farm builds every package for WebAssembly as well as for the three desktop
 # platforms, and that build is the one place the whole design of this bridge
-# cannot reach. The R package answers a pipeline by running `god-cli` as a
-# separate process; R compiled to WebAssembly has no way to start one. So there
-# is no engine that could be bundled here, and no arrangement of the five
-# sources below that ends in a package able to return a table.
+# cannot reach. The R package asks an engine written in Rust, as a library or as a
+# program. R compiled to WebAssembly has no way to start a program, and nothing
+# here builds a library for it. So there is no engine that could be bundled
+# here, and no arrangement of the five sources below that ends in a package able
+# to return a table.
 #
 # Refusing *here*, rather than after the search, also stops a cross-compile that
 # cannot help: the farm's WebAssembly image replaces `cargo` with a shim that
@@ -84,9 +85,8 @@ esac
 if [ -n "${GOD_WASM_HOST}" ]; then
   echo "god: this package cannot be built for WebAssembly." >&2
   echo "" >&2
-  echo "It answers a pipeline by running the god-cli engine as a separate" >&2
-  echo "process, and R compiled to WebAssembly cannot start one. There is no" >&2
-  echo "engine to bundle for this target, and an install without one could not" >&2
+  echo "Every pipeline is answered by an engine written in Rust, and this package" >&2
+  echo "builds none for WebAssembly. An install without an engine could not" >&2
   echo "return a table." >&2
   echo "" >&2
   echo "god is available for Linux, macOS and Windows." >&2
@@ -404,5 +404,22 @@ mkdir -p "${DEST}"
 cp "${FOUND}" "${DEST}/${EXE}"
 chmod 0755 "${DEST}/${EXE}"
 echo "* god: bundled god-cli ${VERSION} from ${FOUND}"
+
+# **The same engine as a library, where one was built beside it** (2026-12-26). R calls it in its own
+# process, which takes a tenth of a millisecond where to start the program takes seven. A package
+# without it answers the same and later, so an install never stops for want of it.
+#
+# One that is more than a minute older than the program is from an earlier build, and is left.
+written() {
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
+}
+for _library in libgod_engine.so libgod_engine.dylib god_engine.dll; do
+  rm -f "${DEST}/${_library}"
+  _beside="$(dirname "${FOUND}")/${_library}"
+  if [ -f "${_beside}" ] && [ "$(( $(written "${FOUND}") - $(written "${_beside}") ))" -le 60 ]; then
+    cp "${_beside}" "${DEST}/${_library}"
+    echo "* god: and the same engine as a library, ${_library}"
+  fi
+done
 
 exit 0

@@ -114,6 +114,11 @@ r-pkg/*.tar.gz
 r-pkg/god/inst/bin/
 r-pkg/god/tools/rust/
 
+# What R compiles from `r-pkg/god/src/`, on installing or on loading the package from here.
+r-pkg/god/src/*.o
+r-pkg/god/src/*.so
+r-pkg/god/src/*.dll
+
 # The same thing on the Python side: `setup.py` copies the engine into the
 # package before the wheel is built. It was not named here until the hook that
 # creates it existed, and a built engine is not something to commit.

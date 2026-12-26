@@ -170,7 +170,7 @@ function resolve(sentence, tables::Dict{String, Any}, called)
     end
     all(source -> haskey(tables, source), sources) && warn_unread(passed, sources)
     # Every table is described, read or not, so a misspelled one is offered the nearest.
-    return Dict{String, Held}(name => hold(name, table) for (name, table) in tables), sources
+    return Dict{String, Held}(name => hold(table) for (name, table) in tables), sources
 end
 
 """
@@ -226,9 +226,11 @@ const CONNECTION = Ref{Union{Nothing, DuckDB.DB}}(nothing)
 """
 One connection to DuckDB, inside this session, used for every sentence.
 
-A time comes back in UTC whatever the computer is set to, as it does in R and Python.
+A time comes back in UTC whatever the computer is set to, as it does in R and Python. `any_order` is
+whether rows may arrive in any, which lets DuckDB read a long table on every core. `nothing` leaves
+that as it is.
 """
-function connection()
+function connection(any_order::Union{Nothing, Bool} = false)
     if CONNECTION[] === nothing
         made = DBInterface.connect(DuckDB.DB, ":memory:")
         try
@@ -236,24 +238,39 @@ function connection()
         catch
         end
         CONNECTION[] = made
+        ANY_ORDER[] = false
+    end
+    if any_order !== nothing && any_order != ANY_ORDER[]
+        DBInterface.execute(CONNECTION[], "SET preserve_insertion_order = $(!any_order)")
+        ANY_ORDER[] = any_order
     end
     return CONNECTION[]
 end
 
+const ANY_ORDER = Ref(false)
+
 """Turn a sentence into a query, run it, and give back the rows."""
 function query(sentence, held::Dict{String, Held}, sources::Vector{String}, spoken = String[])
-    args = [columns_args(held, sources); spoken]
-    sql = ask(args, sentence)
+    args = [columns_args(held, sources; comes_back = true); "--places"; "--any-order"; spoken]
+    asked = Asked(ask(args, sentence))
+    foreach(name -> haskey(held, name) && check_whole(name, held[name]), sources)
+    numbers = Dict{Symbol, Any}()
+    if !isempty(asked.sorted) && stands_sorted(held[first(sources)], asked.sorted, numbers)
+        push!(args, "--sorted")
+        asked = Asked(ask(args, sentence))
+    end
+    texts = Dict{Tuple{String, Symbol}, Vector{String}}()
+    read = Dict(name => hand_over(held[name], asked, name, texts, name == first(sources) ? numbers : Dict()) for name in sources if haskey(held, name))
+    any_order = asked.order != "place" ? false : any(table -> table.rows > LONG[], values(read)) ? true : nothing
     return lock(LOCK) do
-        there = connection()
+        there = connection(any_order)
         taken = String[]
         try
-            for name in sources
-                haskey(held, name) || continue
-                DuckDB.register_table(there, held[name], name)
+            for (name, table) in read
+                DuckDB.register_table(there, table, name)
                 push!(taken, name)
             end
-            answer = wide_where_it_stops(sql, text -> fetch_rows(there, text), () -> ask([args; "--wide"], sentence))
+            answer = wide_where_it_stops(asked.sql, text -> fetch_answer(there, text, held, asked, texts), () -> Asked(ask([args; "--wide"], sentence)).sql)
             as_it_came!(answer, (held[name] for name in taken))
             return in_their_order!(answer, held, () -> ask([args; "--carried"], sentence))
         finally
@@ -266,12 +283,6 @@ function query(sentence, held::Dict{String, Held}, sources::Vector{String}, spok
             end
         end
     end
-end
-
-function fetch_rows(there, sql)
-    answer = Tables.columns(DBInterface.execute(there, sql))
-    return DataFrame([answered(Tables.getcolumn(answer, name)) for name in Tables.columnnames(answer)],
-                     collect(Symbol, Tables.columnnames(answer)); copycols = false)
 end
 
 """
@@ -313,40 +324,4 @@ function stopped(problem, sql)
         line = chopprefix(line, found.match)
     end
     return "DuckDB stopped the query as it ran: $line"
-end
-
-"""
-A column of categories that a sentence only carried, back with the order it had.
-
-**The sentence never reads that order**: a category is text to the grammar and sorts by its
-letters, on every engine and in every language. But the column that comes out is the
-reader's own, and as plain text it draws Friday first in a plot. Which columns are only
-carried is the engine's to say, and it is asked only where a table has a category. A column
-that holds rows of two tables has an order only where both gave it the same.
-"""
-function in_their_order!(answer::DataFrame, held, carried)
-    all(table -> isempty(table.categories), values(held)) && return answer
-    plain_text(said) = foldl(replace, ("%0D" => "\r", "%0A" => "\n", "%09" => "\t", "%25" => "%"); init = said)
-    for line in split(carried(), '\n'; keepempty = false)
-        name, came... = map(plain_text, split(line, '\t'))
-        found = [get(held[table].categories, Symbol(column), nothing) for (table, column) in Iterators.partition(came, 2)]
-        any(isnothing, found) && continue
-        length(unique(DataAPI.unwrap.(DataAPI.levels(column)) for column in found)) == 1 || continue
-        # One of each value, as the reader's own column holds it, and the answer is picked out of them.
-        kinds = reduce(vcat, map(unique, found))
-        any(ismissing, answer[!, name]) && !any(ismissing, kinds) && (kinds = push!(allowmissing(kinds), missing))
-        place = Dict{Any, Int}(ismissing(v) ? missing => i : DataAPI.unwrap(v) => i for (i, v) in enumerate(kinds))
-        rows = [get(place, v, 0) for v in answer[!, name]]
-        any(iszero, rows) || (answer[!, name] = kinds[rows])
-    end
-    return answer
-end
-
-"""A column that held only `missing`, and that a sentence only carried, as it was."""
-function as_it_came!(answer::DataFrame, tables)
-    for held in tables, (name, column) in zip(held.names, held.columns)
-        kind_of(column) == "empty-truth" && hasproperty(answer, name) && eltype(answer[!, name]) <: Union{Missing, Bool} &&
-            all(ismissing, answer[!, name]) && (answer[!, name] = fill(missing, nrow(answer)))
-    end
-    return answer
 end

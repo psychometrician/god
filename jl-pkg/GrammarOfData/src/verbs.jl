@@ -92,7 +92,7 @@ run_plan(plan::Pipeline) = query(sentence_of(plan), held_by(plan)..., SPOKEN)
 
 function held_by(plan::Pipeline)
     tables = getfield(plan, :tables)
-    return Dict{String, Held}(name => hold(name, table) for (name, table) in tables), String[first(each) for each in tables]
+    return Dict{String, Held}(name => hold(table) for (name, table) in tables), String[first(each) for each in tables]
 end
 
 function asking(plan::Pipeline, tables, called)

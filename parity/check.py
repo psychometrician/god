@@ -31,11 +31,14 @@ a column that is all holes is a different type in each. On the second fixture
 the query and the table are compared, and a sentence both refuse on that data
 agrees; the native witnesses are about spelling rather than data and run once.
 
-**Several sentences are read at once** (2026-12-22), each in a process and a
-directory of its own, because a sentence starts R up to three times and one
-after another took seven minutes. The report is printed in the corpus's order.
+**Several sentences are read at once** (2026-12-22), in processes that each have a
+directory of their own and one R, which answers sentence after sentence
+(2026-12-26): a sentence asks R up to three times, and to start it for each took
+three minutes where the answers take half of one. The report is printed in the
+corpus's order.
 """
 
+import atexit
 import contextlib
 import io
 import os
@@ -91,51 +94,62 @@ def use(fixture: Path) -> None:
 
 R_DRIVER = r"""
 suppressMessages(pkgload::load_all("r-pkg/god", export_all = FALSE, quiet = TRUE))
-args <- commandArgs(trailingOnly = TRUE)
+folder <- commandArgs(trailingOnly = TRUE)[[1]]
 # An empty cell is missing, the way pandas reads it.
 holes <- c("", "NA")
-sales <- read.csv(args[[1]], stringsAsFactors = FALSE, na.strings = holes)
-products <- read.csv(sub("sales.csv", "products.csv", args[[1]]), stringsAsFactors = FALSE, na.strings = holes)
-regions <- read.csv(sub("sales.csv", "regions.csv", args[[1]]), stringsAsFactors = FALSE, na.strings = holes)
-pipeline <- readLines(args[[2]], warn = FALSE)
-pipeline <- paste(pipeline, collapse = "\n")
-mode <- args[[3]]
-if (mode == "sql") {
-  wanted <- god:::god_needs(pipeline)
-  have <- list(sales = sales, products = products, regions = regions)[wanted]
-  cat(god:::god_call(god:::columns_args(have, wanted[[1]]), pipeline))
-} else if (mode == "native") {
-  # The R spelling, evaluated, and asked what it wrote. Nothing runs: the verbs
-  # build a sentence and this prints it.
-  cat(format(eval(parse(text = pipeline))))
-} else {
+answer <- function(fixture, mode) {
+  read <- function(name) read.csv(file.path(fixture, paste0(name, ".csv")), stringsAsFactors = FALSE, na.strings = holes)
+  sales <- read("sales")
+  products <- read("products")
+  regions <- read("regions")
+  pipeline <- paste(readLines(file.path(folder, "pipeline.god"), warn = FALSE), collapse = "\n")
+  if (mode == "native") {
+    # The R spelling, evaluated, and asked what it wrote. Nothing runs: the verbs
+    # build a sentence and this prints it.
+    return(format(eval(parse(text = pipeline))))
+  }
   # Only the tables the sentence reads: one passed and never read is warned
   # about, and three tables for every sentence would warn on most of them.
   wanted <- god:::god_needs(pipeline)
   have <- list(sales = sales, products = products, regions = regions)[wanted]
-  answer <- do.call(run, c(list(pipeline), have))
-  write.csv(answer, row.names = FALSE, na = "<missing>")
+  if (mode == "sql") return(god:::god_call(god:::columns_args(have, wanted[[1]]), pipeline))
+  utils::capture.output(write.csv(do.call(run, c(list(pipeline), have)), row.names = FALSE, na = "<missing>"))
+}
+asked <- file("stdin", "r")
+while (length(line <- readLines(asked, n = 1L))) {
+  line <- strsplit(line, "\t", fixed = TRUE)[[1]]
+  said <- tryCatch(list("ok", answer(line[[1]], line[[2]])), error = function(e) list("stopped", conditionMessage(e)))
+  writeLines(enc2utf8(said[[2]]), file.path(folder, "answer.txt"), useBytes = TRUE)
+  cat("god answered:", said[[1]], "\n")
+  flush(stdout())
 }
 """
 
+# The R of this process, which answers one sentence after another.
+_R = None
+
 
 def r(pipeline: str, mode: str) -> str:
-    driver = SCRATCH / "driver.R"
-    driver.write_text(R_DRIVER)
-    text = SCRATCH / "pipeline.god"
-    text.write_text(pipeline)
-    result = subprocess.run(
-        ["Rscript", str(driver), str(FIXTURE), str(text), mode],
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip())
-    # duckdb's first connection announces where it keeps its extensions.
-    return "\n".join(
-        line for line in result.stdout.splitlines() if not line.startswith(("duckdb is", "ℹ"))
-    ).strip()
+    global _R
+    if _R is None or _R.poll() is not None:
+        driver = SCRATCH / "driver.R"
+        driver.write_text(R_DRIVER)
+        _R = subprocess.Popen(["Rscript", str(driver), str(SCRATCH)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, cwd=ROOT)
+        atexit.register(_R.kill)
+    (SCRATCH / "pipeline.god").write_text(pipeline)
+    _R.stdin.write(f"{FIXTURE.parent}\t{mode}\n")
+    _R.stdin.flush()
+    # What R says besides is shown only where it stops.
+    said = []
+    for line in _R.stdout:
+        if line.startswith("god answered:"):
+            text = (SCRATCH / "answer.txt").read_text().strip()
+            if line.split()[-1] == "ok":
+                return text
+            raise RuntimeError(text)
+        said.append(line)
+    raise RuntimeError("R stopped: " + "".join(said).strip())
 
 
 def py(pipeline: str, mode: str) -> str:
@@ -319,18 +333,6 @@ def _main() -> int:
     return 1 if disagreed else 0
 
 
-def refusal_of(error: Exception) -> str:
-    """What a reader is shown, without each language's word for an error.
-
-    R reports `Error: ` and the message, then `Execution halted`; Python's
-    harness holds the exception's own message. What is left is compared whole.
-    """
-    text = str(error)
-    if "Error: " in text and "Execution halted" in text:
-        text = text.split("Error: ", 1)[1].rsplit("Execution halted", 1)[0]
-    return text.strip()
-
-
 def witness(i: int, pipeline: str, native: str, native_py: str, holed: bool) -> tuple[int, int, int]:
     """One sentence, every witness: (agreed, disagreed, refused alike)."""
     one_line = " ".join(pipeline.split())
@@ -351,7 +353,7 @@ def witness(i: int, pipeline: str, native: str, native_py: str, holed: bool) -> 
     except Exception as e:
         py_table = e
     if isinstance(r_table, Exception) or isinstance(py_table, Exception):
-        said = [refusal_of(t) if isinstance(t, Exception) else None for t in (r_table, py_table)]
+        said = [str(t).strip() if isinstance(t, Exception) else None for t in (r_table, py_table)]
         # **The whole refusal, word for word.** This compared the first sixty
         # characters, found anywhere in R's report, and so counted the `widen`
         # guard alike while R wrapped it in three of its driver's lines and

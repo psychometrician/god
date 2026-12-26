@@ -15,7 +15,7 @@ use crate::check::{Checked, Schema};
 use crate::plan::{Expr, Step, Unmatched};
 
 /// A column as one of the tables described has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Origin {
     pub table: String,
     pub column: String,
@@ -26,11 +26,17 @@ pub type Carried = (String, Vec<Origin>);
 
 /// The columns of the answer that no step made or changed, in the answer's order.
 pub fn carried(checked: &Checked, input: &Schema) -> Vec<Carried> {
+    followed(checked, input, |_, _| {})
+}
+
+/// [`carried`], and on the way, for each step, the same of the table it is handed.
+pub(crate) fn followed(checked: &Checked, input: &Schema, mut each: impl FnMut(usize, &[Carried])) -> Vec<Carried> {
     let origin = |table: &str, column: &str| Origin { table: table.to_string(), column: column.to_string() };
     let mut held: Vec<Carried> =
         input.names().into_iter().map(|name| (name.clone(), vec![origin(&checked.plan.source, &name)])).collect();
 
     for (i, step) in checked.plan.steps.iter().enumerate() {
+        each(i, &held);
         let of = |name: &str| held.iter().find(|(n, _)| n == name).map(|(_, from)| from.clone());
         let after = checked.entering.get(i + 1).unwrap_or(&checked.schema).names();
         // What each column the step leaves was before it, where it was anything.

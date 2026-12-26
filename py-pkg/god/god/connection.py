@@ -18,7 +18,8 @@ import decimal
 import importlib.util
 
 from .columns import GodError, _door, handed
-from .run import _call, _check_duckdb, _connection, _god_type_named, _is_spark, _needs, _rows, _scannable, _state
+from .rows import _handed, _rows
+from .run import _call, _check_duckdb, _connection, _god_type_named, _is_spark, _needs, _state
 from .verbs import Pipeline, _NotYetATable
 
 __all__ = ["use_engine"]
@@ -306,7 +307,7 @@ def _fetch(there: _There, query: str):
             import pandas
 
             # As objects, or pandas makes decimals of whole numbers with a hole.
-            answer = _scannable(pandas.DataFrame(
+            answer = _handed(pandas.DataFrame(
                 [tuple(row) for row in cursor.fetchall()],
                 columns=[str(d[0]) for d in cursor.description], dtype=object))
     finally:

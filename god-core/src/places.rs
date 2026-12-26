@@ -1,0 +1,335 @@
+//! What passes between a query and the host that holds the tables: R, Python or Julia.
+//!
+//! A database reads its own tables and hands back an answer. A host has to hand its tables
+//! over and make the answer into a table of its own, and that took longer than the question
+//! did. So the query says how little of each is needed.
+//!
+//! - **Which columns it reads.** Nothing else has to be handed over. Of a text column it may read
+//!   only which rows are alike and which come first ([`crate::keys`]), and numbers say that sooner.
+//! - **Which rows of the reader's own tables the answer is made of.** `keep`, `sort` and `add`
+//!   give back rows the host already holds. To send a million regions out of the engine and make
+//!   each one again in R or Python cost more than the whole question (measured 2026-12-25: in R
+//!   a column added to a million rows took 69 ms, and 13 this way). So the query can answer with
+//!   where each row came from, a number, and with the columns the sentence made, and the host
+//!   takes the rest out of its own table, at those places.
+//! - **What puts the answer in order.** A table is read by several cores at once only where its
+//!   rows may arrive in any order, and then the host is told whether the query orders the answer
+//!   or the places do.
+//! - **What the first `sort` goes by.** A table with days in it mostly stands in the order of its
+//!   days already. A look along the column says so in a hundredth of the time a sort takes, and
+//!   a query told so sorts nothing: it has the places ([`Host::sorted`]).
+//!
+//! **All of it is decided here, so no binding has a rule about it.** A binding says which columns
+//! it can give back as an answer would have given them, puts a number on each row under the name
+//! it is told, and does what it is told with what comes back.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::backend::{brought_places, keeps_the_order, numbered_by_the_host, says_the_order, ties_settled};
+use crate::carried::{carried, followed, Origin};
+use crate::check::{Checked, Schema, Tables, Type};
+use crate::keys::Key;
+use crate::plan::{Name, Plan, Step, Unmatched};
+
+/// What a column of places is called, unless the reader has one called that.
+const FROM: &str = "__god_from";
+
+/// What a host can do for the query it is about to run.
+#[derive(Debug, Clone, Default)]
+pub struct Host {
+    /// The columns of each table it can give back itself, as an answer would have given them.
+    pub own: Vec<(String, Vec<String>)>,
+    /// Whether it would hand the first table's rows over in any order, several at once.
+    pub any_order: bool,
+    /// Whether it found the first table's rows where [`Handed::sorted`] would put them.
+    pub sorted: bool,
+}
+
+/// What the query asks of its host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handed {
+    /// Each table the query reads and the columns it reads there.
+    pub read: Vec<(String, Vec<String>)>,
+    /// Those of them whose letters it never reads. See [`crate::keys`].
+    pub keys: Vec<Key>,
+    /// Each column of the answer that is one of those, where the query holds it: its name, and
+    /// whose it is.
+    pub said: Vec<(String, Origin)>,
+    /// Each table whose rows the host numbers, from nought, and what the column of numbers is
+    /// called.
+    pub numbered: Vec<(String, String)>,
+    /// Each column of the answer, in order, and the column of a host's table it is, at the
+    /// places that table's numbers say; `None` where the query holds it. No list where the
+    /// query holds the whole answer.
+    pub columns: Option<Vec<(String, Option<Origin>)>>,
+    /// What puts the answer in order where the rows arrived in any. `None` where they have to
+    /// arrive as they stand in the table.
+    pub order: Option<Order>,
+    /// The first table's columns that the first `sort` goes by, and whether each is descending,
+    /// where a query told that its rows stand so already is a shorter one.
+    pub sorted: Vec<(String, bool)>,
+}
+
+/// What puts an answer in order, where the rows it was made of arrived in none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// The host does, by the first table's places: the order its rows had.
+    Place,
+    /// The query did, so the host takes the rows as they come. DuckDB told that it may give up the
+    /// order it met them in gives up this one too, past one block of an answer (2.0.1), so a host
+    /// tells it that for `Place` alone.
+    Query,
+}
+
+/// How the query is to be written for a host, and what it will ask of it.
+pub(crate) struct Asked {
+    pub(crate) checked: Checked,
+    pub(crate) host: crate::backend::Host,
+    pub(crate) numbered: Vec<(String, String)>,
+    pub(crate) columns: Option<Vec<(String, Option<Origin>)>>,
+    pub(crate) order: Option<Order>,
+    pub(crate) sorted: Vec<(String, bool)>,
+    /// The columns to answer with, where that is not every column the last step leaves.
+    pub(crate) answer: Option<Vec<String>>,
+}
+
+/// The sentence with each row's place carried through it, as far as a row still has one.
+///
+/// The place is an ordinary column to every step, so a step needs no rule about it: what is
+/// changed is the table the sentence starts from, and a `pick`, which names what it keeps.
+pub(crate) fn asked(checked: &Checked, input: &Schema, others: &Tables, host: &Host) -> Asked {
+    let sort = sorts_the_table(checked, input).filter(|_| host.any_order);
+    // **A `sort` that would move no row sorts by nothing.** Every row then ties with every other,
+    // and rows that tie stay where they were: by their places, as every step after it is told.
+    let stand;
+    let (checked, sorted) = match sort {
+        Some((at, _)) if host.sorted => {
+            let mut held = checked.clone();
+            if let Step::Sort { keys, .. } = &mut held.plan.steps[at] {
+                keys.clear();
+            }
+            stand = held;
+            (&stand, Vec::new())
+        }
+        found => (checked, found.map(|(_, columns)| columns).unwrap_or_default()),
+    };
+    let plan = &checked.plan;
+    let count = plan.steps.len();
+    // The first step past which a row of the table is no longer a row of the answer.
+    let lost = plan.steps.iter().position(|step| !each_row_stays(step)).unwrap_or(count);
+    // A table joined to itself would bring its places twice.
+    let itself = plan.steps.iter().any(|step| matches!(step, Step::Join { other, .. } if other.text == plan.source));
+    let whole_rows = lost == count && !itself;
+    let sorts = plan.steps[..lost].iter().any(|step| matches!(step, Step::Sort { .. }));
+
+    // The first table's rows can be numbered, and those of every table joined on once.
+    let mut taken: Vec<String> = checked.entering.iter().chain([&checked.schema]).flat_map(|s| s.names()).collect();
+    taken.extend(others.tables.iter().flat_map(|(_, columns)| columns.names()));
+    for step in &plan.steps {
+        if let Step::Add { values, .. } = step {
+            taken.extend(values.iter().map(|v| v.name.text.clone()));
+        }
+    }
+    // A group or a reshape after it ends the places of either.
+    let ends = |from: usize| (from..count).find(|at| !each_row_stays(&plan.steps[*at])).unwrap_or(count);
+    let joined = plan.steps.iter().enumerate().filter_map(|(at, step)| match step {
+        Step::Join { other, unmatched, .. } if times_joined(plan, &other.text) == 1 => {
+            (at > lost || *unmatched != Unmatched::Both).then(|| (other.text.clone(), at + 1))
+        }
+        _ => None,
+    });
+    let mut held_by_host = crate::backend::Host { places: Vec::new(), orders: false };
+    let mut numbered = Vec::new();
+    for (table, from) in std::iter::once((plan.source.clone(), 0)).chain(joined).filter(|_| !itself) {
+        let name = crate::backend::fresh(FROM, &taken);
+        taken.push(name.clone());
+        held_by_host.places.push(crate::backend::Places { name: name.clone(), from, last: ends(from) });
+        numbered.push((table, name));
+    }
+    let order = if host.any_order { numbered_by_the_host(held_by_host.clone(), || settled(checked, lost)) } else { None };
+
+    let given = given_back(plan, host);
+    let held: HashMap<String, Vec<Origin>> = carried(checked, input).into_iter().collect();
+    let columns: Vec<(String, Option<Origin>)> = checked
+        .schema
+        .names()
+        .into_iter()
+        .map(|name| {
+            let own = match held.get(&name).map(Vec::as_slice) {
+                Some([one]) if given.contains(&(one.table.as_str(), one.column.as_str())) => Some(one.clone()),
+                _ => None,
+            };
+            (name, own)
+        })
+        .collect();
+    // With no column to give back, the places are still what puts the rows in order again.
+    let placed = whole_rows && (columns.iter().any(|(_, own)| own.is_some()) || order == Some(Order::Place));
+    // And with the query to do that, they are what it goes by.
+    let first = placed || (!itself && sorts) || (whole_rows && crate::backend::leaves_its_places(plan));
+
+    let mut asked = Asked { checked: checked.clone(), host: held_by_host, numbered, columns: None, order, sorted, answer: None };
+    if !first {
+        asked.host.places.retain(|p| p.from > lost);
+        asked.numbered.retain(|(_, name)| asked.host.places.iter().any(|p| p.name == *name));
+    }
+    asked.host.orders = order == Some(Order::Place);
+    for places in &asked.host.places {
+        bring(&mut asked.checked, places);
+    }
+    if placed {
+        // The first table's place is what the host orders by, and another's where it gives back
+        // columns of it or has to tell the rows of one apart.
+        let gives = |table: &String| columns.iter().any(|(_, own)| own.as_ref().is_some_and(|own| own.table == *table));
+        let wanted = |table: &String| *table == plan.source || order == Some(Order::Place) || gives(table);
+        let numbers = asked.numbered.iter().filter(|(table, _)| wanted(table)).map(|(_, name)| name.clone());
+        let made = columns.iter().filter(|(_, own)| own.is_none()).map(|(name, _)| name.clone());
+        asked.answer = Some(numbers.chain(made).collect());
+        asked.columns = Some(columns);
+    } else if asked.host.places.iter().any(|p| p.last == count) {
+        // The place is no column of the answer.
+        asked.answer = Some(checked.schema.names());
+    }
+    asked
+}
+
+/// The first `sort`, and the columns of the first table it goes by, where it is handed that table's
+/// rows in the order they stand and nothing after it asks for those columns again.
+///
+/// A `take ... with ties` does, which asks which rows are level on them, and so does a step whose
+/// rows have no place in the first table: the order is said after it by the columns alone.
+fn sorts_the_table(checked: &Checked, input: &Schema) -> Option<(usize, Vec<(String, bool)>)> {
+    let plan = &checked.plan;
+    let at = plan.steps.iter().position(|step| matches!(step, Step::Sort { .. }))?;
+    let Step::Sort { keys, .. } = &plan.steps[at] else { return None };
+    let stands = |step: &Step| each_row_stays(step) && !matches!(step, Step::Take { .. });
+    let placed = |step: &Step| match step {
+        Step::AddRows { .. } | Step::AddCombinations { .. } => false,
+        Step::Join { other, unmatched, .. } => *unmatched != Unmatched::Both && other.text != plan.source && times_joined(plan, &other.text) == 1,
+        Step::Take { ties, .. } => !ties,
+        _ => true,
+    };
+    if !plan.steps[..at].iter().all(stands) || !plan.steps.iter().all(placed) {
+        return None;
+    }
+    let mut columns = None;
+    followed(checked, input, |i, held| {
+        if i == at {
+            let own = |name: &str| match held.iter().find(|(held, _)| held == name)?.1.as_slice() {
+                [one] if one.table == plan.source => Some(one.column.clone()),
+                _ => None,
+            };
+            columns = keys.iter().map(|key| Some((own(&key.column.text)?, key.descending))).collect();
+        }
+    });
+    Some((at, columns?))
+}
+
+/// Whether each row a step hands on is one row it was handed.
+fn each_row_stays(step: &Step) -> bool {
+    match step {
+        Step::Keep { .. }
+        | Step::Pick { .. }
+        | Step::Add { .. }
+        | Step::Rename { .. }
+        | Step::Sort { .. }
+        | Step::Take { .. }
+        | Step::DropMissing { .. }
+        | Step::FillMissing { .. } => true,
+        // The other table's own rows came from no place in the first.
+        Step::Join { unmatched, .. } => *unmatched != Unmatched::Both,
+        Step::Summarize { .. }
+        | Step::Widen { .. }
+        | Step::Lengthen { .. }
+        | Step::AddRows { .. }
+        | Step::AddCombinations { .. }
+        | Step::DropDuplicates { .. } => false,
+    }
+}
+
+fn times_joined(plan: &Plan, table: &str) -> usize {
+    plan.steps.iter().filter(|step| matches!(step, Step::Join { other, .. } if other.text == table)).count()
+}
+
+/// The columns the host gives back itself, each with its table. A table joined twice would bring
+/// its places twice, so there the query holds what came of it.
+fn given_back<'h>(plan: &Plan, host: &'h Host) -> HashSet<(&'h str, &'h str)> {
+    host.own
+        .iter()
+        .filter(|(table, _)| times_joined(plan, table) == usize::from(*table != plan.source))
+        .flat_map(|(table, columns)| columns.iter().map(|column| (table.as_str(), column.as_str())))
+        .collect()
+}
+
+/// Carry a column of places from the first step that receives it to the last, which does not hand
+/// it on.
+fn bring(checked: &mut Checked, places: &crate::backend::Places) {
+    let count = checked.plan.steps.len();
+    for step in &mut checked.plan.steps[places.from..places.last] {
+        if let Step::Pick { names, all_but: false, span, .. } = step {
+            names.push(Name { text: places.name.clone(), span: *span });
+        }
+    }
+    let answer = (places.last == count).then_some(&mut checked.schema);
+    for schema in checked.entering[places.from..places.last].iter_mut().chain(answer) {
+        schema.columns.push((places.name.clone(), Type::Number));
+    }
+}
+
+/// What puts the answer in order if the first table's rows arrive in any, or `None` where they
+/// have to arrive in their own.
+///
+/// Read off the sentence a step at a time: the rows stand in the order of their places until a
+/// step settles an order that the query says itself, a `sort` or a step that answers with groups.
+/// **Whatever the arrival decides, the rows have to arrive in order for**: which rows a `take`
+/// takes with no `sort` before it, and where the rows of two tables stand after `add_rows`.
+fn settled(checked: &Checked, lost: usize) -> Option<Order> {
+    let Checked { plan, entering, .. } = checked;
+    let mut stand = Stand::Placed;
+    for (i, step) in plan.steps.iter().enumerate() {
+        stand = match (step, stand) {
+            // Which rows are taken, and which of two that tie comes first, the arrival decided.
+            (_, Stand::Lost) => return None,
+            (_, Stand::Said) if !says_the_order(plan, entering, i) => return None,
+            (
+                Step::Keep { .. }
+                | Step::Pick { .. }
+                | Step::Add { .. }
+                | Step::Rename { .. }
+                | Step::DropMissing { .. }
+                | Step::FillMissing { .. },
+                _,
+            ) => stand,
+            // A `sort` they stood in the order of already, and what it says of that to a `take`.
+            (Step::Sort { keys, .. }, Stand::Placed) if keys.is_empty() => Stand::Placed,
+            (Step::Take { .. }, Stand::Placed) if plan.steps[..i].iter().any(|step| matches!(step, Step::Sort { .. })) => Stand::Placed,
+            (Step::Take { .. }, Stand::Said) => Stand::Said,
+            (Step::Take { .. }, _) => Stand::Lost,
+            // Its ties stand as the rows did, where that can be said.
+            (Step::Sort { .. }, Stand::Placed | Stand::Said) if !ties_settled(plan, entering, i).is_empty() => Stand::Said,
+            (Step::Sort { .. }, _) => Stand::Lost,
+            (Step::Summarize { .. } | Step::Widen { .. } | Step::Lengthen { .. } | Step::DropDuplicates { .. }, _) => Stand::Said,
+            (Step::Join { .. }, Stand::Placed) if brought_places(i) => Stand::Placed,
+            (Step::Join { .. }, Stand::Said) if keeps_the_order(plan, entering, i) => Stand::Said,
+            (Step::Join { .. } | Step::AddRows { .. } | Step::AddCombinations { .. }, _) => Stand::Arrived,
+        };
+    }
+    match stand {
+        // The places order an answer only where each of its rows has one.
+        Stand::Placed if lost == plan.steps.len() => Some(Order::Place),
+        Stand::Said => Some(Order::Query),
+        _ => None,
+    }
+}
+
+/// How the rows stand between two steps, where the first table's arrived in any order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stand {
+    /// As their places say.
+    Placed,
+    /// As the query put them.
+    Said,
+    /// As they arrived, and nothing yet has read that.
+    Arrived,
+    /// As they arrived, and a step has read it.
+    Lost,
+}

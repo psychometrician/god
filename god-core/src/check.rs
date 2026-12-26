@@ -168,6 +168,7 @@ impl Schema {
 
 /// The result of checking: the columns the pipeline produces, and anything the
 /// grammar chose that the caller did not say.
+#[derive(Clone)]
 pub struct Checked {
     /// The plan a backend should render, which is not always the plan that was
     /// parsed.
@@ -3531,7 +3532,7 @@ fn sorted_by_the_groups(
     let mut mended = sort.clone();
     if let Step::Sort { keys: written, .. } = &mut mended {
         let text = order_column(&differs).unwrap_or_else(|| "when".to_string());
-        written.push(SortKey { column: Name { text, span: sort.span() }, descending: false });
+        written.push(SortKey::new(Name { text, span: sort.span() }, false));
     }
     Diagnostic::illegal(
         format!("`{word}` reads each group's rows in their order, and this `sort`, before it, orders the rows by {keys}, which is the same in every row of a group, so it says nothing about the order inside one. Sort by a column that differs inside a group as well{by_what}: `{}`", said(&mended)),
@@ -4027,7 +4028,7 @@ fn check_step(
                 let left = columns_but(schema, keys.iter().map(|k| &k.column));
                 let descending = keys.iter().any(|k| k.descending);
                 let mended = Step::Sort {
-                    keys: left.into_iter().map(|column| SortKey { column, descending }).collect(),
+                    keys: left.into_iter().map(|column| SortKey::new(column, descending)).collect(),
                     missing_first: *missing_first,
                     all_but: false,
                     span: *span,

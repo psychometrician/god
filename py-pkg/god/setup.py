@@ -43,6 +43,10 @@ HERE = Path(__file__).resolve().parent
 # find the engine it is carrying.
 EXE = "god-cli.exe" if os.name == "nt" else "god-cli"
 
+# The same engine as a library, which `engine.py` calls in Python's own process. By every name it
+# has, because a wheel can be built for a platform other than the one that builds it.
+LIBRARIES = ("libgod_engine.so", "libgod_engine.dylib", "god_engine.dll")
+
 
 def engine() -> Path:
     """The built engine, or a message naming the command that makes one."""
@@ -87,6 +91,13 @@ class BuildWithEngine(build_py):
         shutil.copy2(source, destination / EXE)
         (destination / EXE).chmod(0o755)
         print(f"god: carrying the engine from {source}")
+        # A wheel without the library answers the same and later, so a build does not stop for want
+        # of it. One more than a minute older than the program is from an earlier build, and is left.
+        for name in LIBRARIES:
+            library = source.with_name(name)
+            if library.is_file() and source.stat().st_mtime - library.stat().st_mtime <= 60:
+                shutil.copy2(library, destination / name)
+                print(f"god: and the same engine as a library, {name}")
 
 
 class BinaryDistribution(Distribution):

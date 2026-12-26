@@ -265,24 +265,25 @@ where it went.
 That question has two answers, and keeping them apart is the honest way to ask
 it.
 
-**What god costs is compiling your pipeline**: reading it, checking it against
-the columns, and writing the query. That is a fixed cost per pipeline rather than
-per row, so it does not grow with your data. A hundred rows and a hundred million
-rows compile in the same time.
+**What god costs is compiling your sentence and handing the tables over.** Compiling
+is reading it, checking it against the columns, and writing the query. It takes the
+same time for a hundred rows and for a hundred million. Handing over grows with the
+table, so god sends the engine as little as it can. A column the query does not read is
+not sent. Text goes as numbers where its letters do not matter. And what the answer
+shares with your own table does not come back.
 
 **What everything else costs belongs to the engine you pointed it at.** god hands
 DuckDB or Spark a query and steps out of the way. So a benchmark of "god against
-polars" is really DuckDB against polars, and publishing it as god's number would
-be taking credit, or blame, for somebody else's engine.
+polars" is mostly DuckDB against polars, and the book's page on speed keeps the two
+apart. It has a dated record of fifteen everyday tasks on a million rows, beside dplyr,
+data.table, pandas and polars, and every answer was compared before a time was read.
 
-This is why there is no benchmark table here. The claim worth making is narrower
-and testable: the grammar costs almost nothing to put in front of an engine, and
-your query goes to that engine unchanged. If you want to know how fast the answer
-comes back, benchmark the engine, and `show_as` will hand you the exact query to
-time.
+**A change to how a query is written, or to how a table is handed over, is timed before
+and after**, in every language, on a table of a million rows and on one of a hundred.
+A gain that changes an answer is not a gain. The order of the rows is part of the answer.
 
-god's own goal is not speed. It is that you can still write a pipeline a year
-after you last touched one.
+Speed is not the reason to choose god, and it should not be a reason to leave it. The
+goal is that you can still write a sentence a year after the last one.
 
 ## The shape of the thing
 
@@ -305,8 +306,12 @@ after you last touched one.
 | `god-core/src/backend/` | A plan to text. One module per target | ✅ |
 | `god-core/src/spelling.rs` | A plan spelled as R and as Python write it. Not a backend: nothing runs it | ✅ |
 | `god-core/src/carried.rs` | Which columns of an answer are a table's own, untouched, so a binding can give a category its order back | ✅ |
+| `god-core/src/places.rs` | An answer said as places in the reader's own table, so that only what a sentence made has to come back | ✅ |
+| `god-core/src/keys.rs` | Which columns of a table a query only groups, sorts or joins by, so a binding can hand over numbers for them | ✅ |
 | `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
-| `god-cli/src/main.rs` | Text on stdin, backend text on stdout | ✅ |
+| `god-cli/src/lib.rs` | Text and options in, backend text out. Both of the next two are made of it | ✅ |
+| `god-cli/src/main.rs` | The engine as a program: text on stdin, backend text on stdout | ✅ |
+| `god-cli/src/call.rs` | The engine as a library, `libgod_engine`, for a binding to call in its own process | ✅ |
 | `r-pkg/god/R/` · `py-pkg/god/god/` | Carrying text in and a table back | ✅ |
 | `jl-pkg/GrammarOfData/src/` | The same for Julia. Not registered, and it does not reach a database yet | 🚧 |
 | `book/` | The manual, where every example executes | ✅ |
@@ -318,6 +323,8 @@ Inside the R package, which is the one with files a reader has to tell apart:
 | `R/verbs.R` | The sixteen verbs. Each builds a sentence and decides nothing |
 | `R/translate.R` | R's expressions into the grammar's |
 | `R/run.R` | The text form, finding the engine, and running the query |
+| `R/rows.R` | A long table on its way to DuckDB and back: what is handed over, and an answer put together from the reader's own rows |
+| `src/god.c` | The parts of that work that go over every row, and the call to the engine as a library |
 | `R/connection.R` | The connection to a database, and a table it holds |
 | `R/tables.R` | `god_table`: the book's tables and your own CSV files |
 | `R/zzz.R` | How a pipeline prints inside a rendered document |
@@ -662,6 +669,16 @@ separate artifacts. Run `cargo build --release` explicitly, and re-render the
 **whole** book after a change to the grammar: every table in it is computed by
 that binary, so one change invalidates every page at once, while Quarto tracks
 `.qmd` dependencies and will happily leave the others stale.
+
+**Nor is the library beside it.** `cargo build --release` makes the engine twice, as
+`god-cli` and as `libgod_engine`, and a package calls the library where it is no more
+than a minute older than the program. `cargo test` makes the program again and not the
+library. From then on the packages start the program, which answers the same and a few
+milliseconds later. So build once more after a test, and before measuring anything.
+
+R's package holds C, in `r-pkg/god/src/`. `pkgload::load_all` compiles it when it has
+changed, and without optimizing it. To measure a time, compile it first with
+`pkgbuild::compile_dll("r-pkg/god", debug = FALSE)`.
 
 `quarto render` exits 0 even with broken links, and it emits `WARN:` rather than
 `warning:`. Grep the output for `-inE "warn|error|unable|cannot|fail|not found"`.

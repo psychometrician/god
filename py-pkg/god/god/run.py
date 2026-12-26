@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+from itertools import zip_longest
 from pathlib import Path
 
 __all__ = ["run", "show_as", "show_steps", "god_sql", "GodError"]
@@ -33,7 +34,9 @@ __all__ = ["run", "show_as", "show_steps", "god_sql", "GodError"]
 # **Re-exported rather than defined here**, so that the binding's own refusals
 # can be `GodError`s too. `columns.py` is the lower module and cannot import
 # this one; the class moved down and this name keeps working.
+from . import engine
 from .columns import GodError, _door, _module_name  # noqa: F401  (re-exported for callers)
+from .rows import _answer, _as_it_came, _Asked, _handed, _in_their_order, _is_empty, _only_text, _own, _stand_in_order
 
 
 class _Unsaid:
@@ -307,286 +310,6 @@ def _arrow_as_pandas(tables: dict) -> dict:
                      for name, frame in held.items()}
 
 
-def _scannable(frame):
-    """The frame, in the form the engine scans fastest.
-
-    The engine reads a registered pandas frame through a hook, and how fast
-    depends on what the columns hold. **A column of pandas' own text type is
-    the slow one**: the hook walks it value by value, and converting the frame
-    to Arrow first, which for that type is nearly a copy of pointers, is sixty
-    times faster. Every other column the hook reads directly, and converting
-    costs more than it saves, by most for text held as Python objects, which
-    Arrow has to walk itself. Measured on five million rows, the query and the
-    registration together, 2026-10-01:
-
-    | the frame holds              | as Arrow  | as itself |
-    |------------------------------|-----------|-----------|
-    | pandas' text type (`str`)    |   15 ms   |   898 ms  |
-    | text as Python objects       |  150 ms   |   4.5 ms  |
-    | numbers only                 |   16 ms   |   2.7 ms  |
-
-    So a frame is converted only when it holds a column of pandas' text type
-    or of Arrow's own. This converted every frame until then, which was the
-    right call for the first measurement (twenty million taxi rows, whose text
-    was pandas' own type, 1.7 seconds of registration became 0.05) and made
-    pandas 2's object text columns several times slower. `preserve_index=False`
-    because the hook never saw the index either, and a column appearing from
-    nowhere would change what a sentence means. A frame Arrow cannot convert,
-    a column of mixed junk, keeps the old road, because slower is not wrong.
-    """
-    frame = _nothing_as_no_kind(_whole_numbers_as_64_bit(_categories_as_values(frame)))
-    try:
-        import pandas
-        import pyarrow
-
-        if isinstance(frame, pandas.DataFrame) and any(
-            isinstance(kind, (pandas.StringDtype, pandas.ArrowDtype)) for kind in frame.dtypes
-        ):
-            return _in_kinds_duckdb_has(pyarrow.Table.from_pandas(frame, preserve_index=False))
-    except Exception:
-        pass
-    return frame
-
-
-def _in_kinds_duckdb_has(table):
-    """An Arrow table, with a fraction of 16 bits and a decimal of 256 made ordinary
-    fractions (2026-12-24). DuckDB has no kind for either, and refused the whole table
-    for one column that the sentence never read. R's `arrow` makes the same of both.
-    """
-    import pyarrow
-
-    for place, field in enumerate(table.schema):
-        if pyarrow.types.is_float16(field.type) or pyarrow.types.is_decimal256(field.type):
-            table = table.set_column(place, field.name, table.column(place).cast(pyarrow.float64()))
-    return table
-
-
-def _is_empty(column) -> bool:
-    """Whether a column holds nothing and its kind is only the reader's guess.
-
-    **`object` and `float64` are what pandas files a column under when it found
-    nothing in it** (2026-12-22): `read_csv` makes a column of numbers of one,
-    and `None` in every row makes a column of objects. Neither is a kind anybody
-    chose. polars does the same with text, and has a kind of its own for a
-    column of nothing. A kind that was asked for, such as a date's, stands.
-    """
-    kind = str(getattr(column, "dtype", ""))
-    if type(column).__module__.startswith("polars"):
-        return kind == "Null" or (kind in ("String", "Utf8") and column.null_count() == len(column))
-    if kind == "null[pyarrow]":
-        return True
-    if kind not in ("object", "float64"):
-        return False
-    # The first value first, so that a full column is not read to its end.
-    return bool(len(column) == 0 or column.iloc[:1].isna().all()) and bool(column.isna().all())
-
-
-def _nothing_as_no_kind(frame):
-    """A `float64` column with nothing in it, handed over as one with no kind.
-
-    DuckDB reads an `object` column of nothing that way already, and a
-    `float64` one as numbers, which it would not put beside text. What comes
-    back is made `float64` again by `_as_it_came`.
-    """
-    try:
-        import pandas
-    except ImportError:
-        return frame
-    if not isinstance(frame, pandas.DataFrame) or not frame.columns.is_unique:
-        return frame
-    empty = [c for c in frame.columns if str(frame[c].dtype) == "float64" and _is_empty(frame[c])]
-    if not empty:
-        return frame
-    frame = frame.copy(deep=False)
-    for c in empty:
-        frame[c] = pandas.Series([None] * len(frame), index=frame.index, dtype=object)
-    return frame
-
-
-def _as_it_came(answer, tables):
-    """An empty column a pipeline only carried, back in the kind it had."""
-    for frame in tables:
-        if not type(frame).__module__.startswith("pandas"):
-            continue
-        for c in frame.columns:
-            if (
-                c in answer.columns
-                and str(answer[c].dtype) == "object"
-                and str(frame[c].dtype) == "float64"
-                and _is_empty(answer[c])
-                and _is_empty(frame[c])
-            ):
-                answer[c] = answer[c].astype("float64")
-    return answer
-
-
-def _categories_as_values(frame):
-    """A pandas categorical column, handed over as the values it holds.
-
-    **DuckDB reads a pandas categorical as an ENUM, and orders an ENUM by its
-    categories** (found 2026-12-08). Converted to Arrow first, the same column
-    arrives as plain text. So a categorical was sorted by its categories in a
-    frame with no column of pandas' text type, and by its letters in one with
-    such a column, as `_scannable` decides: one sentence, one column, and the
-    answer turned on a column the sentence never named. The grammar has no
-    opinion about a fixed set of values, so the values go over as themselves,
-    on both roads and in R too, and come back as plain values. Holes stay
-    holes; categories of whole numbers with a hole go as objects, which
-    `_whole_numbers_as_64_bit` then makes `Int64`.
-    """
-    try:
-        import pandas
-    except ImportError:
-        return frame
-    if not isinstance(frame, pandas.DataFrame):
-        return frame
-    places = [j for j, kind in enumerate(frame.dtypes) if isinstance(kind, pandas.CategoricalDtype)]
-    if not places:
-        return frame
-    frame = frame.copy(deep=False)
-    for j in places:
-        column = frame.iloc[:, j]
-        try:
-            plain = column.astype(column.dtype.categories.dtype)
-        except (TypeError, ValueError):
-            plain = column.astype(object)
-        frame.isetitem(j, plain)
-    return frame
-
-
-def _whole_numbers_as_64_bit(frame):
-    """A column of Python whole numbers, handed over as pandas' own.
-
-    **DuckDB reads an `object` column of ints as a 32-bit integer**, so one with
-    a hole came back `Int32` while every other whole number in a table came
-    back 64-bit, measured on 2026-10-28. Handed over as
-    `Int64`, which is what pandas itself makes of whole numbers with a hole,
-    it comes back as it went in. A frame with no such column is not copied.
-    """
-    try:
-        import pandas
-        from pandas.api.types import infer_dtype
-    except ImportError:
-        return frame
-    if not isinstance(frame, pandas.DataFrame):
-        return frame
-    whole = [c for c in frame.columns
-             if frame[c].dtype == object and infer_dtype(frame[c], skipna=True) == "integer"]
-    if not whole:
-        return frame
-    frame = frame.copy(deep=False)
-    for c in whole:
-        frame[c] = frame[c].astype("Int64")
-    return frame
-
-
-# The kinds that come back through Arrow exactly as DuckDB's own `.df()` gives them, a
-# hole and an empty answer included. `test_basic.py` compares every one. A UUID, an ENUM
-# and a BIT do not, so an answer that holds one takes the old road whole.
-_ALIKE = {
-    "BOOLEAN", "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
-    "FLOAT", "DOUBLE", "DECIMAL", "VARCHAR", "DATE", "TIME", "TIMESTAMP", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS",
-    "TIMESTAMP WITH TIME ZONE",
-}
-
-
-def _rows(connection, query: str):
-    """The answer to a query, as pandas, with its text brought back the short way.
-
-    **`.df()` makes every text value again, one by one**, and that was most of what a
-    long answer cost (2026-12-25): a million rows with two columns of text took 86 ms, 16
-    this way, and an answer without text 5 either way. pandas 3 keeps text the way Arrow
-    does, so a column of it can be handed over as it lies.
-
-    **Only text goes that way, and DuckDB still makes the rest.** Arrow's own conversion
-    gives a whole number beside a hole as a fraction, a date in other units and a total as
-    a `Decimal`, each a change in what a sentence answers with. So the query runs once,
-    and what is not text is read out of its answer by the same `.df()` as ever.
-    """
-    asked = connection.sql(query)
-    kinds = [str(kind).partition("(")[0] for kind in asked.types]
-    if "VARCHAR" not in kinds or not _ALIKE.issuperset(kinds) or not _text_as_arrow():
-        return asked.df()
-    import pandas
-
-    held = asked.to_arrow_table()
-    names = held.column_names
-    rest = [i for i, kind in enumerate(kinds) if kind != "VARCHAR"]
-    others = connection.from_arrow(held.select(rest)).df() if rest else {}
-
-    def column(i):
-        if kinds[i] != "VARCHAR":
-            return others[names[i]]
-        text = held.column(i)
-        # DuckDB gives a column with no text in it no kind of its own.
-        return pandas.Series([None] * len(text), dtype=object) if text.null_count == len(text) else text.to_pandas()
-
-    return pandas.DataFrame({name: column(i) for i, name in enumerate(names)}, copy=False)
-
-
-def _text_as_arrow() -> bool:
-    """Whether this pandas keeps text the way Arrow does: pandas 3, with pyarrow beside it."""
-    try:
-        import pandas
-        import pyarrow  # noqa: F401
-    except ImportError:
-        return False
-    return getattr(pandas.Series(["a"]).dtype, "storage", None) == "pyarrow"
-
-
-def _order_of(frame, name: str):
-    """The order a column was given by its reader, as pandas writes one, or None.
-
-    pandas' categorical and polars' `Enum` have one. polars' `Categorical` lists its values
-    as it met them, which is nobody's order.
-    """
-    try:
-        import pandas
-
-        kind = frame[name].dtype
-        if isinstance(kind, pandas.CategoricalDtype):
-            return kind
-        if type(kind).__module__.startswith("polars") and type(kind).__name__ == "Enum":
-            return pandas.CategoricalDtype(kind.categories.to_list(), ordered=True)
-    except Exception:
-        pass
-    return None
-
-
-def _in_their_order(answer, tables: dict, carried):
-    """A category that a pipeline only carried, back with the order it had.
-
-    **The sentence never reads that order** (2026-12-08): a category is text to the grammar
-    and sorts by its letters, on every engine and in every language. But the column that
-    comes out is the reader's own, and as plain text it drew Friday first in a plot
-    (2026-12-25). Which columns are only carried is the engine's to say, and it is asked
-    only where a table has a category.
-
-    A column that holds rows of two tables has an order only where both gave it the same.
-    """
-    orders = {(name, str(c)): order for name, frame in tables.items() for c in getattr(frame, "columns", ())
-              if (order := _order_of(frame, c)) is not None}
-    if not orders:
-        return answer
-    import numpy
-    import pandas
-
-    plain = lambda said: said.replace("%0D", "\r").replace("%0A", "\n").replace("%09", "\t").replace("%25", "%")
-    for line in carried().splitlines():
-        name, *came = [plain(piece) for piece in line.split("\t")]
-        found = [orders.get(pair) for pair in zip(came[::2], came[1::2])]
-        if name not in answer.columns or None in found or len({(tuple(o.categories), o.ordered) for o in found}) != 1:
-            continue
-        codes, values = pandas.factorize(answer[name])
-        places = found[0].categories.get_indexer(pandas.Index(values))
-        if (places < 0).any():
-            continue
-        # Where nothing is there the code is -1, in and out.
-        codes = numpy.append(places, -1)[codes]
-        answer[name] = pandas.Categorical.from_codes(codes, dtype=found[0])
-    return answer
-
-
 def _wide_where_it_stops(sql: str, ask, wider):
     """The answer to a query, asked again in 64 bits where a number did not fit.
 
@@ -651,12 +374,20 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     if session is not None:
         return _on_spark(session, pipeline, tables, source, spoken)
 
-    args = _columns_args(tables, source, reads) + spoken
-    sql = _call(args, pipeline)
+    wanted = ["--places", "--any-order"] + spoken
+    args = _columns_args(tables, source, reads, _own) + wanted
+    asked = _Asked(_call(args, pipeline))
+    if not _only_text(asked, tables):
+        args = _columns_args(tables, source, reads, lambda frame, joined=False: _own(frame, joined, objects=False)) + wanted
+        asked = _Asked(_call(args, pipeline))
+    numbers = {}
+    if asked.sorted and _stand_in_order(tables[source], asked.sorted, numbers):
+        args.append("--sorted")
+        asked = _Asked(_call(args, pipeline))
     _note_labels(pipeline, {n: t for n, t in tables.items() if reads is None or n in reads}, language)
 
     connection = _connection()
-    registered = []
+    registered, texts = [], {}
     try:
         # **Only the tables the pipeline reads are registered, and each one is
         # unregistered from the moment it is** (round 13). A table DuckDB could
@@ -666,8 +397,9 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
         for name, frame in tables.items():
             if reads is not None and name not in reads:
                 continue
+            asks = asked.read and asked.read.get(name), asked.place.get(name), asked.keys.get(name), texts.setdefault(name, {}), numbers if name == source else {}
             try:
-                connection.register(name, _scannable(frame))
+                connection.register(name, _handed(frame, *asks))
             except Exception as e:
                 # **A pandas table read backwards is handed over again as a
                 # copy** (round 14): `sales.iloc[::-1]` holds its columns with
@@ -677,13 +409,13 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
                 try:
                     if not type(frame).__module__.startswith("pandas"):
                         raise
-                    connection.register(name, _scannable(frame.copy()))
+                    connection.register(name, _handed(frame.copy(), *asks))
                 except Exception:
                     raise GodError(_unregistrable(name, frame, said)) from None
             registered.append(name)
         try:
-            answer = _wide_where_it_stops(sql, lambda query: _rows(connection, query),
-                                          lambda: _call(args + ["--wide"], pipeline))
+            answer = _wide_where_it_stops(asked.sql, lambda query: _answer(connection, query, asked, tables, source, texts),
+                                          lambda: _Asked(_call(args + ["--wide"], pipeline)).sql)
             answer = _as_it_came(answer, [tables[name] for name in registered])
             return _in_their_order(answer, {n: tables[n] for n in registered}, lambda: _call(args + ["--carried"], pipeline))
         except Exception as e:
@@ -980,8 +712,10 @@ def _needs(pipeline: str) -> list[str]:
     return [line.strip() for line in _call(["--needs"], pipeline).splitlines() if line.strip()]
 
 
-def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
+def _columns_args(tables: dict, source: str, reads=None, own=None) -> list[str]:
     """How the tables are described to the grammar.
+
+    ``own`` says which columns of a table an answer can take from it.
 
     The head table's columns go in bare, and any other table names itself first.
     One flag with two shapes rather than two flags, because the second shape only
@@ -1009,8 +743,8 @@ def _columns_args(tables: dict, source: str, reads=None) -> list[str]:
         # rest are described all the same, so a misspelled table is offered
         # the one a letter away.
         if name != source and not said:
-            args += ["--columns", f"{name}={_columns_of(frame)}"]
-    args[1] = _columns_of(tables[source])
+            args += ["--columns", f"{name}={_columns_of(frame, own(frame, joined=True) if own else ())}"]
+    args[1] = _columns_of(tables[source], own(tables[source]) if own else ())
     from .connection import _There
 
     # What a database needs of its query, in the engine's own flags.
@@ -1331,53 +1065,62 @@ def _stopped(line: str, who: str) -> str:
     return f"\n{who} stopped the query as it ran: {line}"
 
 
-# Past this many bytes of arguments the column lists go in a file instead:
-# macOS allows a megabyte of arguments and environment together, and a table
-# of sixty thousand columns passed it, failing in `subprocess` with "Argument
-# list too long" before the engine saw a byte.
-_WIDE = 100_000
+# What the engine answered for a sentence, by the engine, the tables' columns and the words.
+_ANSWERED: dict[tuple, tuple[str, str]] = {}
 
 
 def _call(args: list[str], pipeline: str) -> str:
-    """The one place a process is started."""
+    """The one place the engine is asked.
+
+    **A sentence asked again over the same columns is not asked twice** (2026-12-25). The
+    engine sees no table, so its answer can depend on nothing else. Its notes are said again
+    with the answer. A refusal is not kept, nor what a table of very many columns asks.
+    """
     binary = _binary()
-    given = args
-    listing = None
-    if sum(len(a.encode("utf-8")) for a in args) > _WIDE:
-        args, listing = _columns_in_a_file(args)
+    key = None
+    if sum(map(len, args)) <= engine.WIDE:
+        # The file's own time, so an engine built again in the middle of a session is asked.
+        key = (binary, os.stat(binary).st_mtime_ns, *args, pipeline)
+        if key in _ANSWERED:
+            written, note = _ANSWERED[key]
+            if note:
+                _note(note)
+            return written
     try:
-        result = subprocess.run(
-            [binary, *args],
-            input=pipeline,
-            capture_output=True,
-            text=True,
-        )
+        written, said, status = engine.ask(binary, args, pipeline)
     except OSError as e:
         raise GodError(f"the engine at {binary} could not be started: {e.strerror}{_unset(binary)}") from None
-    finally:
-        if listing is not None:
-            os.unlink(listing)
     # **An engine built before `--language` is asked again without it**
     # (2026-12-08). It refused the flag the binding added, so every verb
     # stopped on an option the reader never wrote. Without it, the engine
     # answers and a refusal's examples come in the text form. Only an engine
     # built by hand from an older tree meets this, because the package carries
     # its own.
-    if result.returncode != 0 and "--language" in given and "`--language` is not an option" in result.stderr:
-        at = given.index("--language")
-        return _call(given[:at] + given[at + 2:], pipeline)
-    if result.returncode != 0:
+    if status != 0 and "--language" in args and "`--language` is not an option" in said:
+        at = args.index("--language")
+        return _call(args[:at] + args[at + 2:], pipeline)
+    # And one from before `--places` answers with the whole table.
+    if status != 0 and "`--places` is not an option" in said:
+        plain = [re.sub(r"(:[a-z-]+)[+](?=,|$)", r"\1", arg) if before == "--columns" else arg
+                 for before, arg in zip([None, *args], args) if arg not in ("--places", "--any-order")]
+        return _call(plain, pipeline)
+    if status != 0:
         # **An engine that stops with nothing to say is named** (round 15),
         # as R names it: `GOD_CLI=/usr/bin/false` raised a `GodError` whose
         # words were one blank line.
-        if not result.stderr.strip():
+        if not said.strip():
             raise GodError(f"the engine at {binary} could not be started{_unset(binary)}")
-        raise GodError("\n" + result.stderr.rstrip())
+        raise GodError("\n" + said.rstrip())
     # An assumption is not a failure and never stops anything, but it is never
     # silent either.
-    if result.stderr.strip():
-        _note(result.stderr.rstrip())
-    return result.stdout
+    note = said.rstrip()
+    if key is not None:
+        while len(_ANSWERED) >= 200:
+            _ANSWERED.pop(next(iter(_ANSWERED)), None)
+        _ANSWERED[key] = written, note
+    if note:
+        _note(note)
+    return written
 
 
 class GodNote(UserWarning):
@@ -1493,28 +1236,6 @@ def _unset(binary: str) -> str:
     if here.name == "release" and here.parent.name == "target":
         return ". It is a build in a source tree: build it again with `cargo build --release`"
     return ""
-
-
-def _columns_in_a_file(args: list[str]) -> tuple[list[str], str]:
-    """The same arguments, with every column list moved into a file.
-
-    One list per line, which is what ``--columns-from`` reads. A name cannot
-    break a line, because ``_column_name`` writes a newline in a name as
-    ``%0A``.
-    """
-    import tempfile
-
-    lists, rest = [], []
-    items = iter(args)
-    for arg in items:
-        if arg == "--columns":
-            lists.append(next(items))
-        else:
-            rest.append(arg)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".columns",
-                                     delete=False) as listing:
-        listing.write("".join(f"{line}\n" for line in lists))
-    return ["--columns-from", listing.name, *rest], listing.name
 
 
 # What the engine is called on this machine.
@@ -1720,8 +1441,8 @@ def _spark_running():
 # -- describing a table -----------------------------------------------------
 
 
-def _columns_of(frame) -> str:
-    """A frame's columns, in the grammar's words.
+def _columns_of(frame, own=()) -> str:
+    """A frame's columns, in the grammar's words, and a ``+`` on each that ``own`` says so of.
 
     **This is the one thing the launcher knows that the grammar does not**: what
     the host calls a column's type. The mapping is deliberately coarse, because
@@ -1729,9 +1450,8 @@ def _columns_of(frame) -> str:
     legal, and a type it has no opinion about passes every test rather than
     failing them.
     """
-    pairs = []
-    for name, kind in zip(_names(frame), _kinds(frame)):
-        pairs.append(f"{_column_name(name)}:{kind}")
+    pairs = [f"{_column_name(name)}:{kind}{'+' if back else ''}"
+             for name, kind, back in zip_longest(_names(frame), _kinds(frame), own)]
     # A table with no columns is described as one, and the grammar refuses it
     # by name. This refused it in words of its own, and R sent it on and got
     # the engine's usage text, so the two languages disagreed about one table.
@@ -1774,13 +1494,26 @@ def _kinds(frame) -> list[str]:
     # The database's own kinds, asked as the table was opened.
     if isinstance(frame, _There):
         return frame.kinds
+    # Which pandas kind each column is says the most of it, and is read for all of them at once:
+    # to fetch a column for it took longer than the question on a small table (2026-12-26).
+    alone = [str(kind) for kind in frame.dtypes] if type(frame).__module__.startswith("pandas") else [None] * len(frame.columns)
     kinds = []
-    for column in frame.columns:
-        kind = _god_type(frame[column])
-        if _is_empty(frame[column]):
-            kind = "empty-number" if kind.endswith("number") else "empty-text"
+    for i, held in enumerate(alone):
+        kind = _BY_KIND.get(held)
+        if kind is None:
+            column = frame[frame.columns[i]]
+            kind = _god_type(column)
+            if _is_empty(column):
+                kind = "empty-number" if kind.endswith("number") else "empty-text"
+            elif held is not None and held not in ("object", "category", "float64", "null[pyarrow]"):
+                _BY_KIND[held] = kind
         kinds.append(kind)
     return kinds
+
+
+# What the grammar calls a column of each pandas kind that says it alone, as they were met. Not
+# one of objects or of categories, whose values say it, nor one that can hold nothing at all.
+_BY_KIND: dict[str, str] = {}
 
 
 # A whole number held in fewer than 64 bits, and one of 64 that has nothing below
@@ -1866,9 +1599,15 @@ def _held(column) -> str:
     nothing, where R's `Date` answered both. pandas' own inference reads the
     values the way DuckDB does, kind for kind, measured 2026-10-27, so the
     grammar is told what the engine will see.
+
+    **A text among a few of the values settles it**, since every other kind is one that all of them
+    have. pandas 2 keeps every text column this way, and to read a million values took 4 ms of each
+    sentence, for each such column (2026-12-26).
     """
     from pandas.api.types import infer_dtype
 
+    if any(isinstance(value, str) for value in column.array[:: max(1, len(column) // 8)]):
+        return "text"
     held = infer_dtype(column, skipna=True)
     if held == "date":
         return "date"

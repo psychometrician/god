@@ -369,7 +369,7 @@ god_chosen <- function(chosen) {
 #' @param .data A table, or a pipeline.
 #' @param ... Named columns: `margin = revenue - cost`. `where()` gives one
 #'   value to every column a question chooses, `value` standing for each:
-#'   `where(kind == "number", value * 2)`. With `name = "{name}_doubled"` it
+#'   `where(kind == "number", value * 2)`. With `name = "\{name\}_doubled"` it
 #'   makes new columns and keeps the old. Inside `total`, `average`,
 #'   `smallest` or `largest`, `where()` reads across the columns of a row:
 #'   `score = total(where(starts_with(name, "q")))`.
@@ -403,7 +403,7 @@ add <- function(.data, ..., by) {
 #' @param ... Named columns, each one an aggregation:
 #'   `margin = total(margin)`. `where()` gives one answer for every column a
 #'   question chooses, leaving out the ones in `by`:
-#'   `where(kind == "number", average(value), name = "{name}_average")`.
+#'   `where(kind == "number", average(value), name = "\{name\}_average")`.
 #' @param by Columns to group by. Without it the whole table is one group.
 #' @return A pipeline.
 #' @examples

@@ -2080,7 +2080,7 @@ impl<'a> Parser<'a> {
                     if all_but {
                         let columns = self.expect_columns("")?;
                         let descending = self.eat_word("descending");
-                        keys = columns.into_iter().map(|column| SortKey { column, descending }).collect();
+                        keys = columns.into_iter().map(|column| SortKey::new(column, descending)).collect();
                         break;
                     }
                     // **A minus sign before a key**, pandas' and data.table's
@@ -2218,7 +2218,7 @@ impl<'a> Parser<'a> {
                             word,
                         ));
                     }
-                    keys.push(SortKey { column, descending });
+                    keys.push(SortKey::new(column, descending));
                     if !matches!(self.peek(), Some(Tok::Comma)) {
                         break;
                     }
@@ -3359,7 +3359,7 @@ impl<'a> Parser<'a> {
             }
             let column = columns.into_iter().next().unwrap();
             let descending = self.eat_word("descending");
-            Some(SortKey { column, descending })
+            Some(SortKey::new(column, descending))
         } else {
             // Saying so beats reporting an unclosed parenthesis, because the
             // reader's mistake is about meaning rather than about punctuation.

@@ -1,12 +1,19 @@
 [package]
 name = "god-cli"
-description = "A plan on stdin; tables in and out as Arrow IPC."
+description = "A pipeline in, a query out: the engine, as a program and as a library."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 publish = false
+
+# The library a binding calls in its own process, `libgod_engine`, and the crate
+# the program below is made of.
+[lib]
+name = "god_engine"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
 
 [[bin]]
 name = "god-cli"

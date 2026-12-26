@@ -34,13 +34,10 @@ suppressMessages({
 # which says nothing about god and points at no fix. The package had installed
 # cleanly on every one of them.
 pkg_src <- "r-pkg/god"
-if (dir.exists(pkg_src) && requireNamespace("pkgload", quietly = TRUE)) {
+if (dir.exists(pkg_src)) {
+  # The files in `R/` are not the package without its `NAMESPACE` and the C in `src/`.
+  if (!requireNamespace("pkgload", quietly = TRUE)) stop("this suite loads the package with pkgload: install.packages(\"pkgload\")")
   pkgload::load_all(pkg_src, export_all = FALSE, quiet = TRUE)
-} else if (dir.exists(pkg_src)) {
-  # No pkgload: source the files, and say so, because this path does not honor
-  # NAMESPACE and a green run under it proves less.
-  message("note: pkgload is not installed, so NAMESPACE is not being honored")
-  for (f in list.files(file.path(pkg_src, "R"), pattern = "\\.R$", full.names = TRUE)) source(f)
 } else {
   library(god)
 }
@@ -237,6 +234,230 @@ check("a column that a step makes, and rows of two tables whose levels differ, a
       list(class(collect(visits |> add(day = upper(day)))$day), class(collect(visits |> add_rows(turned))$day),
            class(collect(visits |> add_rows(plain))$day)),
       list("character", "character", "character"))
+
+# **An answer made of the reader's own rows takes them from the reader's table** (2026-12-25).
+# Which columns are is the engine's to say, and `god-core/tests/places.rs` holds that to every
+# step. Here the same sentences are answered both ways, and have to be identical.
+cat("\nan answer is put together from the reader's own rows\n")
+local({
+  n <- 300L
+  some <- function(x) { x[seq(1L, n, 5L)] <- NA; x }
+  kinds <- data.frame(n = seq_len(n), whole = some(seq_len(n)), holes = some(seq_len(n) * 1.5), text = some(paste0("\u00e9", seq_len(n))), yes = some(rep(c(TRUE, FALSE), n / 2L)),
+                      day = factor(rep(c("Mon", "Tue", NA), n / 3L), levels = c("Tue", "Mon"), ordered = TRUE), on = as.Date("2026-01-01") + some(seq_len(n)),
+                      at = as.POSIXct("2026-01-01", tz = "UTC") + 3600 * seq_len(n), kept = structure(seq_len(n) * 1, label = "a label"))
+  names(kinds)[[2L]] <- "k, %\t"
+  seen <- data.frame(n = c(3L, 3L, 5L, 900L), by_whom = c("x", NA, "z", "w"))
+  state <- asNamespace("god")
+  own <- state$god_own
+  swap <- function(with) { unlockBinding("god_own", state); assign("god_own", with, envir = state); lockBinding("god_own", state) }
+  on.exit(swap(own))
+  for (sentence in c("kinds", "kinds then keep where [n] > 100", "kinds then keep where [n] > 999", "kinds then sort [holes] descending, [n]",
+                     "kinds then add [n] as [n] * 2, [again] as [day]", "kinds then rename [m] as [n], [when] as [at] then pick all_but [yes]",
+                     "kinds then sort [n] descending then take 2 by [day]", "kinds then join seen by [n] then sort [n], [by_whom]",
+                     'kinds then join seen by [n] unmatched "none" then sort [n], [by_whom]', 'kinds then join seen by [n] unmatched "both" then sort [n], [by_whom]',
+                     "kinds then drop_missing [text] then sort [n] then add [r] as running_total([holes]) by [day]")) {
+    from_places <- run(sentence, kinds = kinds, seen = seen)
+    swap(function(table) NULL)
+    whole <- run(sentence, kinds = kinds, seen = seen)
+    swap(own)
+    check(paste("the same from places as whole:", sentence), identical(from_places, whole), TRUE)
+  }
+  answer <- collect(kinds |> add(m = n * 2))
+  answer$holes[[2L]] <- -1
+  check("and to change the answer changes no table of the reader's", kinds$holes[[2L]], 3)
+  if (requireNamespace("data.table", quietly = TRUE)) {
+    written <- data.table::data.table(n = 1:3, text = c("a", "b", "c"))
+    answer <- collect(written |> add(m = n * 2))
+    data.table::set(written, 1L, "n", 99L)
+    check("nor does a data.table that is written into change an answer", answer$n, 1:3)
+  } else cat("  skip  a data.table written into (not installed)\n")
+
+  # **A row stays where the reader's table has it until a sentence sorts** (2026-12-25).
+  n <- 6000L
+  rides <- data.frame(id = seq_len(n), zone = as.character((seq_len(n) * 7919) %% 501))
+  zones <- data.frame(zone = as.character((1:501 * 13) %% 501), size = 1:501)
+  check("rows stay in their places",
+        c(identical(collect(rides |> add(usual = average(id), by = zone))$id, seq_len(n)), identical(collect(rides |> join(zones, by = zone))$id, seq_len(n)),
+          identical(collect(rides |> keep(matching(zones, by = zone)))$id, seq_len(n))), rep(TRUE, 3))
+
+  # **A sentence asked again over the same columns is not asked twice** (2026-12-25).
+  started <- 0L
+  ask <- state$god_ask
+  unlockBinding("god_ask", state)
+  assign("god_ask", function(...) { started <<- started + 1L; ask(...) }, envir = state)
+  on.exit({ assign("god_ask", ask, envir = state); lockBinding("god_ask", state) }, add = TRUE)
+  assign("answered", list(), envir = get(".god", envir = state))
+  noted <- function() { said <- character(); withCallingHandlers(run("kinds then join seen", kinds = kinds, seen = seen), message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") }); said }
+  first <- noted()
+  once <- started
+  second <- noted()
+  check("the engine is asked for a sentence once, and its note is said each time", list(started, first), list(once, second))
+  check("and there is a note", length(first) > 0L, TRUE)
+})
+
+# **A long table goes to DuckDB as several, each a window onto some of its rows, and the engine
+# answers in this process** (2026-12-26). The same sentences are answered with the table whole and
+# with it in parts, and the engine is asked both ways.
+cat("\na long table is handed over in parts\n")
+local({
+  state <- asNamespace("god")
+  held <- get(".god", envir = state)
+  was <- mget(c("part", "long"), envir = held)
+  on.exit(list2env(was, envir = held))
+  n <- 700L
+  some <- function(x, every = 5L) { x[seq(1L, n, every)] <- NA; x }
+  latin <- "caf\xe9"; Encoding(latin) <- "latin1"
+  kinds <- data.frame(n = seq_len(n), whole = some(rep(1:7, 100L)), holes = some(seq_len(n) * 1.5), text = some(paste0("\u00e9", rep(1:70, 10L))), old = latin,
+                      yes = some(rep(c(TRUE, FALSE), n / 2L)), day = factor(rep(c("Mon", "Tue", NA, "Wed", "Mon", "Tue", "Sun"), n / 7L), levels = c("Tue", "Mon", "Wed", "Sun")),
+                      gap = addNA(factor(rep(c("x", NA), n / 2L))), on = as.Date("2026-01-01") + some(seq_len(n)), at = as.POSIXct("2026-01-01", tz = "UTC") + 3600 * seq_len(n),
+                      long = as.difftime(some(seq_len(n) * 1), units = "mins"), empty = NA)
+  seen <- data.frame(n = c(3L, 3L, 5L, 9000L), by_whom = c("x", NA, "z", "w"))
+  answered <- function(sentence, rows, long) { held$part <- rows; held$long <- long; suppressWarnings(run(sentence, kinds = kinds, seen = seen)) }
+  apart <- refused <- character()
+  for (sentence in c("kinds", "kinds then keep where [holes] > 100", "kinds then sort [whole] descending, [day]", "kinds then sort [text] then take 2 by [day]",
+                     "kinds then add [later] as [at], [longer] as [long], [word] as [old], [none] as [empty] then keep where [n] > 3", "kinds then pick [whole, day, text] then drop_duplicates",
+                     "kinds then summarize [n] as row_count(), [first] as smallest([on]), [most] as largest([at]) by [gap, yes]", "kinds then join seen by [n]",
+                     "kinds then join seen by [n] unmatched \"both\" then sort [n], [by_whom]", "kinds then sort [n] then add [so_far] as running_total([holes]) by [day]",
+                     "kinds then drop_missing [day] then widen name [day], value total([holes]) by [whole]", "kinds then lengthen [n, whole] as name [what], value [much] then sort [much], [what], [text]",
+                     "kinds then summarize [n] as unique_count([text]), [days] as unique_count([day]) by [old]", "kinds then sort [day], [text] descending missing first then add [r] as rank([text]) by [day]")) {
+    # Whole, in parts, and in more of them with text by number wherever it can be.
+    tries <- Map(function(rows, long) tryCatch(answered(sentence, rows, long), error = conditionMessage), c(1000000L, 300L, 7L), c(Inf, Inf, -1))
+    if (is.character(tries[[1L]])) refused <- c(refused, sentence)
+    if (!isTRUE(all.equal(tries[[1L]], tries[[2L]], tolerance = 1e-12)) || !isTRUE(all.equal(tries[[2L]], tries[[3L]], tolerance = 1e-12))) apart <- c(apart, sentence)
+  }
+  check("a sentence has one answer, whole and in parts", list(apart, refused), list(character(), character()))
+  held$part <- 7L
+  check("and a column keeps what makes it a time or a length of time", lapply(as.list(collect(kinds |> join(seen, by = n, unmatched = "none") |> add(later = at, longer = long)))[c("later", "longer")], function(column) attributes(column)[c("class", "units")]),
+        lapply(list(later = kinds$at, longer = kinds$long), function(column) attributes(collect(data.frame(x = column) |> add(y = x))$y)[c("class", "units")]))
+
+  # Past one block of an answer, 2,048 rows, DuckDB gives up a query's own order where it is told
+  # it may give up the table's.
+  n <- 9000L
+  many <- data.frame(id = seq_len(n), key = (seq_len(n) * 7919) %% 6007, zone = as.character(seq_len(n) %% 11))
+  held$part <- 1000L
+  sorted <- order(-many$key)
+  running <- collect(many |> sort(key, desc = TRUE) |> add(so_far = running_total(id), by = zone))
+  check("a long answer is in the order the sentence asked for",
+        c(identical(collect(many |> sort(key, desc = TRUE))$id, sorted), identical(running$id, sorted),
+          isTRUE(all.equal(as.numeric(running$so_far), stats::ave(as.numeric(sorted), many$zone[sorted], FUN = cumsum))),
+          identical(collect(many |> summarize(n = row_count(), by = c(key, zone)))[1:2], { x <- unique(many[c("key", "zone")]); x <- x[order(x$key, x$zone), ]; row.names(x) <- NULL; x })),
+        rep(TRUE, 4))
+  # What a pivot's table and an ordered answer were written down in.
+  invisible(collect(many |> widen(name = zone, value = total(id), by = key)))
+  holed <- transform(many, zone = ifelse(id == n, NA, zone))
+  try(suppressMessages(collect(holed |> widen(name = zone, value = total(id), by = key))), silent = TRUE)
+  check("and nothing is left behind it", DBI::dbGetQuery(state$god_connection(), "SELECT table_name FROM information_schema.tables")[[1L]], character())
+})
+
+# **A text column whose letters a query never reads goes to DuckDB by number** (2026-12-26), numbered
+# in the order of its letters. `god-core/tests/places.rs` holds that every step answers the same.
+cat("\ntext goes by number where its letters are not read\n")
+local({
+  state <- asNamespace("god")
+  handed <- function(x, most = 10000L) .Call(state$C_god_text, list(x), as.integer(most), l10n_info()[["UTF-8"]])[[1L]]
+  read <- function(numbers) levels(numbers)[numbers]
+  words <- c("b", "", "\u00e9", "10", "Z", "9", "a", "\uac00", NA)
+  in_order <- base::sort(words, method = "radix")
+  # Enough rows for every core to have some.
+  text <- rep(words, 10000L)
+  check("in the order of its letters, whatever the letters are", list(levels(handed(text)), identical(read(handed(text)), text), class(handed(text))), list(in_order, TRUE, "integer"))
+  reversed <- factor(text, levels = rev(in_order), ordered = TRUE)
+  check("a factor too, whatever its own order", list(levels(handed(reversed)), identical(read(handed(reversed)), text)), list(in_order, TRUE))
+  check("a factor with a missing level is left to R", handed(factor(c("a", NA), exclude = NULL)), NULL)
+  unmarked <- "caf\xc3\xa9"; latin <- "caf\xe9"; Encoding(latin) <- "latin1"; bytes <- "\xff"; Encoding(bytes) <- "bytes"
+  if (l10n_info()[["UTF-8"]]) check("text is one whether R marked it as UTF-8 or not", as.integer(handed(c(unmarked, "z", "caf\u00e9"))), c(1L, 2L, 1L))
+  check("text of another kind is R's to write again", list(handed(c("a", latin)), handed(c("a", bytes)), handed(c("a", "\xe9\x28")), handed(latin, 0)), list(NULL, NULL, NULL, NULL))
+  many <- as.character(seq_len(70000L))
+  check("a column of many different texts stays text, and so does one with none", list(identical(handed(many), many), handed(c(NA_character_, NA)), handed(c("a", NA), 0)), list(TRUE, c(NA_character_, NA), c("a", NA)))
+  check("and where there is room for them all it is numbered", list(length(levels(handed(many, 1e5))), identical(read(handed(many, 1e5)), many)), list(70000L, TRUE))
+
+  held <- get(".god", envir = state)
+  was <- held$long
+  on.exit(held$long <- was)
+  held$long <- -1
+  table <- data.frame(zone = c("b", "a", NA), day = factor(c("Mon", "Tue", NA), levels = c("Tue", "Mon")), note = c("x", "y", "x"))
+  parts <- state$god_in_parts(list(t = table), list(sql = "", order = "query", read = list(t = c("zone", "day", "note")), keys = list(t = "zone"), place = character()))
+  check("what is handed over is numbers for a key, and what they are is kept", list(vapply(parts$frames[[1L]], class, ""), parts$frames[[1L]]$zone[1:3], parts$texts$t$zone), list(c(zone = "integer", day = "factor", note = "character"), c(2L, 1L, NA), c("a", "b")))
+  check("a factor that is read is text to the query", c(grepl("CAST(\"day\" AS VARCHAR)", parts$read[["t"]], fixed = TRUE), grepl("CAST(\"zone\"", parts$read[["t"]], fixed = TRUE)), c(TRUE, FALSE))
+  check("an answer holds text again", vapply(collect(table |> summarize(n = row_count(), by = c(zone, note))), class, ""), c(zone = "character", note = "character", n = "numeric"))
+})
+
+# **A long table that stands in the order it is to be sorted in is not sorted** (2026-12-26). What
+# stands so is asked of the values, with no missing one and in the order the engine has them.
+cat("\na table that stands in order is not sorted\n")
+local({
+  state <- asNamespace("god")
+  held <- get(".god", envir = state)
+  was <- held$long
+  on.exit(held$long <- was)
+  held$long <- -1
+  stands <- function(columns, ...) state$god_stands_sorted(if (is.data.frame(columns)) columns else structure(columns, class = "data.frame", row.names = seq_along(columns[[1L]])), c(...))
+  # Enough rows for every core to have some.
+  steps <- rep(1:12000, each = 5L); n <- length(steps)
+  text <- sprintf("z%05d\u00e9", steps)
+  kinds <- list(whole = steps, part = steps / 4, day = as.Date("2026-01-05") + steps, whole_day = structure(steps, class = "Date"), time = as.POSIXct("2026-01-05", tz = "Asia/Seoul") + steps, yes = steps > 6000L, word = text,
+                kind = factor(text, levels = rev(unique(text))), ranked = factor(text, levels = unique(text), ordered = TRUE))
+  check("a table that stands in order is seen to, of any kind", Filter(function(name) !stands(kinds, stats::setNames(FALSE, name)), names(kinds)), character())
+  out <- replace(seq_len(n), 40000L, 3L)
+  check("and one row out of its place is seen, or one with nothing in it",
+        Filter(function(name) {
+          moved <- kinds[[name]][out]; emptied <- replace(kinds[[name]], c(40000L, 40001L), NA)
+          stands(list(x = moved), c(x = FALSE)) || stands(list(x = emptied), c(x = FALSE)) || stands(list(x = emptied, n = steps), c(x = FALSE, n = FALSE)) || stands(list(n = steps, x = emptied), c(n = FALSE, x = FALSE))
+        }, names(kinds)), character())
+  check("the first and the last row are looked at too", c(stands(list(x = c(NA, steps)), c(x = FALSE)), stands(list(x = c(steps, 1L)), c(x = FALSE)), stands(list(x = c(steps, NA)), c(x = FALSE))), c(FALSE, FALSE, FALSE))
+  check("the other way round it stands the other way round", c(stands(list(x = rev(steps)), c(x = TRUE)), stands(list(x = rev(steps)), c(x = FALSE)), stands(list(x = steps), c(x = TRUE)), stands(list(x = rev(text)), c(x = TRUE)), stands(list(x = steps * 0), c(x = TRUE))), c(TRUE, FALSE, FALSE, TRUE, TRUE))
+  second <- list(n = steps, m = rep(c(3L, 2L, 2L, 1L, 0L), 12000L), x = rep(c(1, 1, 2, NA, 5), 12000L), word = text, last = rep(letters[1:5], 12000L))
+  check("a second column is asked about where the first is level",
+        c(stands(second, c(n = FALSE, m = TRUE)), stands(second, c(n = FALSE, m = FALSE)), stands(second, c(n = FALSE, m = TRUE, x = FALSE)), stands(second, c(n = FALSE, x = FALSE)), stands(second, c(m = TRUE, n = FALSE)), stands(second, c(word = FALSE, last = FALSE)), stands(second, c(word = FALSE, last = TRUE))),
+        c(TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE))
+  # DuckDB has a day whole and a time to the microsecond, so two that R tells apart can be level there.
+  parts <- list(day = structure(c(1.2, 1.7), class = "Date"), time = structure(c(1, 1 + 1e-8), class = c("POSIXct", "POSIXt")), then = c(2, 1))
+  check("two times that are one to DuckDB are left to it", c(stands(parts, c(day = FALSE)), stands(parts, c(day = FALSE, then = FALSE)), stands(parts, c(time = FALSE, then = FALSE))), c(TRUE, FALSE, FALSE))
+  latin <- c("caf\xe9", "z"); Encoding(latin) <- "latin1"
+  check("a kind whose order may be another is not in any", c(stands(list(x = latin), c(x = FALSE)), stands(list(x = as.difftime(1:2, units = "mins")), c(x = FALSE)), stands(list(x = list(1, 2)), c(x = FALSE)), stands(list(x = structure(1:2, class = "special")), c(x = FALSE))), rep(FALSE, 4L))
+  held$long <- was
+  check("and a short table is not asked", stands(list(x = 1:9), c(x = FALSE)), FALSE)
+
+  # Whole answers, each with the look and without it.
+  held$long <- -1
+  rides <- as.data.frame(lapply(kinds, `[`, 1:200))
+  rides$n <- 1:200; rides$x <- replace(rides$n * 31 %% 17, rides$n %% 7L == 3L, NA); rides$shop <- paste0("s", rides$n %% 3L)
+  shops <- data.frame(shop = c("s2", "s0", "s2"), town = c("\u00e9", NA, "a"))
+  looks <- state$god_stands_sorted
+  put <- function(way) { unlockBinding("god_stands_sorted", state); assign("god_stands_sorted", way, envir = state); lockBinding("god_stands_sorted", state) }
+  on.exit(put(looks), add = TRUE)
+  for (sentence in c("sort [n]", "sort [word], [n] then add [b] as previous([x]), [s] as running_total([x]) by [shop]", "keep where [x] > 3 then sort [day] then take 9", "sort [part] then add [r] as rolling(average([x]), 3) then take 20",
+                     "sort [kind] then summarize [a] as first([x]), [z] as last([x]) by [shop]", "sort [time] then take 2 by [shop]", "sort [whole] then take_last 4", "join shops by [shop] then sort [n] then add [k] as row_number()",
+                     "sort [whole_day] then join shops by [shop] then pick [n, town]", "sort [yes], [n] then sort [x] then pick [n, x]", "sort [ranked] then summarize [all] as join_rows([shop], \"-\") by [yes]")) {
+    said <- NULL
+    ask <- function() do.call(run, c(list(paste("rides then", sentence), rides = rides), if (grepl("shops", sentence)) list(shops = shops)))
+    put(function(...) said <<- c(said, looks(...)))
+    now <- ask()
+    put(function(...) FALSE)
+    check(paste("a table in order answers the same unsorted:", sentence), list(all.equal(now, ask(), tolerance = 1e-12), said), list(TRUE, TRUE))
+  }
+})
+
+cat("\nthe engine is called in this process, and started where it cannot be\n")
+local({
+  state <- asNamespace("god")
+  binary <- state$god_binary()
+  library <- state$god_library(binary)
+  if (is.null(library)) return(cat("  skip  no library beside the engine\n"))
+  questions <- list(list(c("--columns", "region:text,revenue:number"), "sales then keep where [region] is \"\u00e9\\t%\" then take 3"), list(c("--columns", "region:text"), "sales then keep where [regoin] is 1"),
+                    list("--vocabulary", ""), list("--no-such-option", ""), list(c("--columns", "a\u00e9 b:number+,c:text", "--places"), "sales then add [d] as [a\u00e9 b] * 2"))
+  check("both ways it says the same", lapply(questions, function(asked) state$god_ask_library(library, asked[[1L]], asked[[2L]])),
+        lapply(questions, function(asked) state$god_ask_program(binary, asked[[1L]], asked[[2L]])))
+  long <- paste(c("sales then keep where [n] > 0", rep("then keep where [n] > 0", 9000L)), collapse = " ")
+  check("a very long question is left to the program", list(is.null(state$god_ask_library(library, c("--columns", "n:number"), long)), nrow(run("sales then keep where [n] > 0", sales = data.frame(n = 1:3)))), list(TRUE, 3L))
+  # An engine in a folder of its own, with no library beside it.
+  alone <- tempfile("engine"); dir.create(alone); on.exit(unlink(alone, recursive = TRUE))
+  file.copy(binary, alone)
+  check("an engine with no library beside it is started", is.null(state$god_library(file.path(alone, basename(binary)))), TRUE)
+  file.copy(file.path(dirname(binary), state$god_library_name()), alone)
+  Sys.setFileTime(file.path(alone, state$god_library_name()), Sys.time() - 3600)
+  check("and so is one whose library is from an earlier build", is.null(state$god_library(file.path(alone, basename(binary)))), TRUE)
+})
 
 cat("\na refusal is the R error, with its caret\n")
 
@@ -1486,6 +1707,9 @@ cat("\nrows that tie, and an order already settled (2026-12-22)\n")
         collect(newest |> add(at = id, id = 0) |> add(n = row_count(), by = region) |> take(3))$at, c(300L, 299L, 298L))
   check("and the rename that gives it another name",
         collect(newest |> rename(at = id) |> add(n = row_count(), by = region) |> take(3))$at, c(300L, 299L, 298L))
+  twice <- data.frame(zone = c("a", "a", "a", "b"), day = c(1, 1, 2, 1))
+  check("two rows are alike in every column, also in one that no other step reads",
+        as.numeric(collect(twice |> drop_duplicates() |> summarize(n = row_count(), by = zone))$n), c(2, 1))
 }
 
 cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
@@ -1699,11 +1923,14 @@ check("and a sort after the join is enough",
       nrow(collect(sales |> join(managers_here, by = region == area) |>
                      sort(revenue, desc = TRUE) |> take(2))), 2L)
 
-# A grouped `take` lists what it kept in one order, ties broken by the groups,
-# where it used to list groups that tied on the sort in either order.
+# **Rows that tie on a `sort` stay where the table has them** (2026-12-26), as they do in dplyr,
+# and in the groups' order where a group made them. A grouped `take` used to list groups that tied
+# in either order, and then in the groups' own.
 tied <- data.frame(id = c(3, 1, 2, 1, 3, 2), revenue = c(200, 50, 200, 200, 10, 5))
-check("tied groups come back in the groups' order",
-      collect(tied |> sort(revenue, desc = TRUE) |> take(1, by = id))$id, c(1, 2, 3))
+check("rows that tie on a sort stay where the table has them",
+      list(collect(tied |> sort(revenue, desc = TRUE) |> take(1, by = id))$id, collect(tied |> sort(revenue, desc = TRUE))$id,
+           collect(tied |> sort(id) |> sort(revenue, desc = TRUE) |> take(3))$id, collect(tied |> summarize(most = largest(revenue), by = id) |> sort(most))$id),
+      list(c(3, 2, 1), c(3, 2, 1, 1, 3, 2), c(1, 2, 3), c(1, 2, 3)))
 
 cat("\ndates, and looking along the rows\n")
 
@@ -1933,6 +2160,22 @@ check("and the next run naming the tables before it answers",
       nrow(run("priced then take 1", priced = priced)), 1L)
 check("a table passed and never read is not handed to DuckDB",
       nrow(suppressWarnings(run("priced then take 1", priced = priced, odd = odd))), 1L)
+# **A table put together by hand can say what is not so** (2026-12-26), and memory is read by what
+# it says. A total over a short column was a number from beyond its end, and a factor with a
+# number past its levels stopped R.
+for (n in c(5L, 60000L)) {
+  short <- structure(list(id = seq_len(n), price = rep(1, n - 2L), zone = rep("a", n)), row.names = .set_row_names(n), class = "data.frame")
+  check_error(paste("a column shorter than its table is refused, in", n, "rows"),
+              run("short then summarize [all] as total([price])", short = short),
+              sprintf("the table `short` cannot be read: it has %d rows, and its column `price` has %d values", n, n - 2L))
+  beyond <- data.frame(id = seq_len(n), kind = factor(rep_len(c("a", "b", "c"), n)))
+  attr(beyond$kind, "levels") <- c("a", "b")
+  for (sentence in c("beyond then sort [kind], [id] then take 2", "beyond then summarize [n] as row_count() by [kind]", "beyond then keep where [kind] contains \"c\"")) {
+    check_error(paste("a factor with a number past its levels too:", sentence), run(sentence, beyond = beyond),
+                "the table `beyond` cannot be read: its column `kind` is a factor, and one of its numbers has no level")
+  }
+  check("and a sentence that does not read it answers", nrow(run("beyond then keep where [id] > 2 then pick [id]", beyond = beyond)), n - 2L)
+}
 # A matrix, a list of mixed kinds and bit64's whole numbers (2026-12-09):
 # the first two were told in DuckDB's words, naming no column, and the third
 # was read as the doubles its bits spell, so `1` was 4.9e-324.
@@ -1950,8 +2193,10 @@ check("a data frame inside a table is not taken for a matrix",
       nrow(collect(nested |> pick(region))), 3L)
 listed <- priced; listed$l <- I(list(1, "a", 2)); listed$same <- I(list(1, 2, 3))
 check_error("a list column of mixed kinds is named, and only it",
-            collect(listed |> pick(region)),
+            collect(listed |> keep(l > 1)),
             "DuckDB could not take the table `listed`: its column `l` holds a list on each row")
+check("and one the pipeline never reads is no matter",
+      list(nrow(collect(listed |> pick(region))), nrow(run("priced then join odd by [region] then pick [region]", priced = priced, odd = odd))), list(3L, 3L))
 check("and the next run answers",
       nrow(run("priced then take 1", priced = priced)), 1L)
 if (requireNamespace("bit64", quietly = TRUE)) {

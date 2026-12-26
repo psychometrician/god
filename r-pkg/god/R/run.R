@@ -344,47 +344,65 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
     ))))
   }
 
-  args <- c(columns_args(tables, source), spoken)
-  sql <- god_call(args, text)
-
+  args <- c(columns_args(tables, source, own = TRUE), "--places", "--any-order", spoken)
+  asked <- god_placed(god_call(args, text))
   read <- tables[intersect(names(tables), reads)]
+  god_check_whole(read, asked$read)
+  if (length(asked$sorted) && god_stands_sorted(tables[[source]], asked$sorted)) {
+    args <- c(args, "--sorted")
+    asked <- god_placed(god_call(args, text))
+  }
+
   god_note_row_names(text, read)
   whole <- god_whole_numbers(read)
-  con <- god_connection(whole)
-  # The tables are unregistered again so that a name in one pipeline cannot be
-  # found by the next one. A connection that quietly remembers is a connection
-  # where a typo resolves to last week's data.
-  #
-  # **Each is unregistered from the moment it is registered, and only the
-  # tables the pipeline reads are registered** (round 13). The unregistering
-  # used to be set after the loop, so a table DuckDB could not take left the
-  # ones before it on the connection, and every later `run()` naming them was
-  # refused "View with name "sales" already exists!" until R restarted. A
-  # table passed and never read was enough. It is told in god's words now,
-  # naming the table, as Python's twin tells it.
-  registered <- character()
-  on.exit(
-    for (name in registered) god_unregister(con, name),
-    add = TRUE
-  )
-  for (name in names(read)) {
-    tryCatch(
-      god_register(con, name, god_unfactored(read[[name]])),
-      error = function(e) {
-        god_unregister(con, name)
-        god_stop(god_unregistrable(name, tables[[name]], conditionMessage(e)), call. = FALSE)
-      }
+  parts <- god_in_parts(read, asked)
+  # Rows may arrive in any order where R puts them in theirs, by their places. From a table in one
+  # part they arrive in order, and then either way does.
+  any_order <- if (is.null(parts) || !identical(asked$order, "place")) FALSE else if (parts$several) TRUE
+  if (!is.null(parts) && parts$pivot) {
+    # Its answer is in the query's own order, whichever its rows arrived in.
+    away <- god_stand_parts(god_connection(whole, any_order = TRUE), parts)
+    on.exit(away(), add = TRUE)
+  }
+  con <- god_connection(whole, any_order)
+  if (is.null(parts)) {
+    # The tables are unregistered again so that a name in one pipeline cannot be
+    # found by the next one. A connection that quietly remembers is a connection
+    # where a typo resolves to last week's data.
+    #
+    # **Each is unregistered from the moment it is registered, and only the
+    # tables the pipeline reads are registered** (round 13). The unregistering
+    # used to be set after the loop, so a table DuckDB could not take left the
+    # ones before it on the connection, and every later `run()` naming them was
+    # refused "View with name "sales" already exists!" until R restarted. A
+    # table passed and never read was enough. It is told in god's words now,
+    # naming the table, as Python's twin tells it.
+    registered <- character()
+    on.exit(
+      for (name in registered) god_unregister(con, name),
+      add = TRUE
     )
-    registered <- c(registered, name)
+    for (name in names(read)) {
+      table <- god_read_only(read[[name]], asked$read[[name]], asked$place[name])
+      tryCatch(
+        god_register(con, name, god_unfactored(table)),
+        error = function(e) {
+          god_unregister(con, name)
+          god_stop(god_unregistrable(name, table, conditionMessage(e)), call. = FALSE)
+        }
+      )
+      registered <- c(registered, name)
+    }
   }
   # One refusal fires from inside the query rather than before it, `widen` on a
   # name it cannot place, so it arrives as the driver's error with the
   # grammar's words inside. It leaves here as the grammar's words alone.
-  answer <- god_fetch(con, sql, function(said) {
+  answer <- god_fetch(con, asked$sql, function(said) {
     matrix <- god_matrix_read(read, said)
     if (is.null(matrix)) god_refusal_inside(said) else matrix
-  }, function() god_call(c(args, "--wide"), text))
+  }, function() god_placed(god_call(c(args, "--wide"), text))$sql, god_asker(con, parts, isTRUE(parts$several) && identical(asked$order, "query")))
   if (whole) answer <- god_fitting_doubles(answer)
+  answer <- god_put_together(god_in_letters(answer, asked, parts$texts), read, asked)
   answer <- god_logical_again(answer, unique(unlist(lapply(read, god_empty_columns))))
   god_in_their_order(answer, read, function() god_call(c(args, "--carried"), text))
 }
@@ -449,14 +467,15 @@ god_remember <- function(name, written) {
 }
 
 # The rows a query answers with. `told` writes the refusal, from what the driver
-# said. `wider` writes the query again in 64 bits.
-god_fetch <- function(con, sql, told, wider) {
+# said. `wider` writes the query again in 64 bits. `parts` is the tables, where they are not
+# registered.
+god_fetch <- function(con, sql, told, wider, ask = god_asker(con, NULL)) {
   # See `god_said`: an error's first line is its own only while it is not wrapped.
   unwrapped <- options(cli.condition_width = Inf)
   on.exit(options(unwrapped), add = TRUE)
   tryCatch(
     withCallingHandlers(
-      god_wide_where_it_stops(sql, function(query) DBI::dbGetQuery(con, query), wider),
+      god_wide_where_it_stops(sql, ask, wider),
       warning = function(w) if (god_rows_miscounted(w)) invokeRestart("muffleWarning")
     ),
     error = function(e) god_stop(told(conditionMessage(e)), call. = FALSE)
@@ -481,53 +500,6 @@ god_wide_where_it_stops <- function(sql, ask, wider) {
       stop(if (grepl("transaction is aborted", conditionMessage(again), fixed = TRUE)) first else again)
     })
   })
-}
-
-# **A column with nothing in it goes to the engine as one with no kind**
-# (2026-12-22). R files a column of nothing but `NA` under logical, which is
-# what `read.csv` makes of a column it found empty, and DuckDB would not add a
-# yes or no to a number, or put one under last month's text. DuckDB has a kind
-# for a value nobody has given one, and it fits wherever any kind does. R has no
-# such vector to register, so the table is registered under a name of its own
-# and read through a view that says it.
-god_register <- function(con, name, table) {
-  empty <- god_empty_columns(table)
-  if (!length(empty)) return(duckdb::duckdb_register(con, name, table))
-  quoted <- function(x) paste0("\"", gsub("\"", "\"\"", x, fixed = TRUE), "\"")
-  duckdb::duckdb_register(con, god_behind(name), table)
-  DBI::dbExecute(con, sprintf(
-    "CREATE OR REPLACE TEMP VIEW %s AS SELECT * REPLACE (%s) FROM %s",
-    quoted(name), paste("NULL AS", quoted(empty), collapse = ", "), quoted(god_behind(name))
-  ))
-}
-
-god_unregister <- function(con, name) {
-  try(duckdb::duckdb_unregister(con, name), silent = TRUE)
-  try(duckdb::duckdb_unregister(con, god_behind(name)), silent = TRUE)
-}
-
-# The name a table stands under behind its view. The space keeps it clear of
-# any name a pipeline can write.
-god_behind <- function(name) paste("behind", name)
-
-# The columns R calls logical only because there is nothing in them.
-god_empty_columns <- function(table) {
-  if (!is.data.frame(table)) return(character())
-  names(table)[vapply(table, god_is_empty, logical(1))]
-}
-
-# One missing value first, so that a full column is not read to its end.
-god_is_empty <- function(column) {
-  is.logical(column) && is.null(dim(column)) &&
-    (length(column) == 0L || is.na(column[[1L]])) && all(is.na(column))
-}
-
-# An empty column a pipeline only carried comes back logical, as it went in.
-god_logical_again <- function(answer, empty) {
-  for (name in intersect(names(answer), empty)) {
-    if (is.integer(answer[[name]]) && all(is.na(answer[[name]]))) answer[[name]] <- as.logical(answer[[name]])
-  }
-  answer
 }
 
 # **The one warning god keeps from its reader** (ruled 2026-11-10, round 13).
@@ -563,7 +535,7 @@ god_unregistrable <- function(name, table, said) {
   if (length(complex)) {
     one <- length(complex) == 1L
     named <- paste0("`", complex, "`")
-    listed <- if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1))
+    listed <- if (one) named else paste(paste(utils::head(named, -1), collapse = ", "), "and", utils::tail(named, 1))
     return(sprintf(
       "DuckDB could not take the table `%s`: %s %s %s complex numbers, which DuckDB has no kind for. Leave %s out of the table, or convert %s first",
       name, if (one) "its column" else "its columns", listed, if (one) "holds" else "hold",
@@ -588,7 +560,7 @@ god_unregistrable <- function(name, table, said) {
     return(sprintf(
       "DuckDB could not take the table `%s`: %s %s %s a list on each row, and DuckDB reads a list column only when its values are all of one kind. Leave %s out of the table, or convert %s first",
       name, if (one) "its column" else "its columns",
-      if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1)),
+      if (one) named else paste(paste(utils::head(named, -1), collapse = ", "), "and", utils::tail(named, 1)),
       if (one) "holds" else "hold", if (one) "it" else "them", if (one) "it" else "them"
     ))
   }
@@ -636,6 +608,13 @@ god_stopped <- function(line, who) {
 # each one — so there is nothing for a shared connection to leak.
 .god <- new.env(parent = emptyenv())
 .god$own_name <- list()
+# How many rows go to DuckDB in one data frame. A table of a million goes as eight. With fewer rows
+# than this, more cores do not make up for the work of sharing the rows out.
+.god$part <- 131072L
+# And past how many rows its text is gone through for what can go by number, and how many different
+# texts are too many to gain by it.
+.god$long <- 50000L
+.god$different <- 10000L
 
 # DuckDB before 2.0 is refused, in the words Python's twin uses.
 #
@@ -655,7 +634,12 @@ god_check_duckdb <- function(version = getNamespaceVersion("duckdb")[[1L]]) {
 # **A table holding bit64's whole numbers is read on a second connection**
 # (2026-12-09), one that hands DuckDB's 64-bit whole numbers back as
 # `integer64`, so each arrives and leaves exactly. See `god_whole_numbers`.
-god_connection <- function(whole = FALSE) {
+#
+# **DuckDB hands an answer over from several cores at once only where it may come in any order**
+# (2026-12-26), and then a query's own `ORDER BY` is lost as well: R's driver sends every query as a
+# prepared one, and for those DuckDB 2.0.1 does not see that it sorts. `any_order` says which it is,
+# and `NULL` that it does not matter this time.
+god_connection <- function(whole = FALSE, any_order = FALSE) {
   slot <- if (whole) "whole" else "con"
   if (is.null(.god[[slot]]) || !DBI::dbIsValid(.god[[slot]])) {
     # Times come back in UTC here, as the driver hands every POSIXct back,
@@ -663,8 +647,13 @@ god_connection <- function(whole = FALSE) {
     # here too would need DuckDB's time-zone extension, which R's driver does
     # not carry: the `SET` tried to download it, and failed without a network.
     god_check_duckdb()
-    .god[[slot]] <- if (whole) DBI::dbConnect(duckdb::duckdb(), bigint = "integer64")
-                    else DBI::dbConnect(duckdb::duckdb())
+    database <- duckdb::duckdb(environment_scan = TRUE)
+    .god[[slot]] <- if (whole) DBI::dbConnect(database, bigint = "integer64") else DBI::dbConnect(database)
+    .god$any_order[[slot]] <- FALSE
+  }
+  if (!is.null(any_order) && !identical(.god$any_order[[slot]], any_order)) {
+    DBI::dbExecute(.god[[slot]], paste("SET preserve_insertion_order =", if (any_order) "false" else "true"))
+    .god$any_order[[slot]] <- any_order
   }
   .god[[slot]]
 }
@@ -888,11 +877,13 @@ god_needs <- function(pipeline) {
 # The head table's columns go in bare, and any other table names itself first.
 # One flag with two shapes rather than two flags, because the second shape only
 # exists for `join` and a pipeline without one should not have to know about it.
-columns_args <- function(tables, source) {
-  args <- c("--columns", columns_of(tables[[source]]))
+#
+# `own` marks the columns R can give back itself: see `god_own`.
+columns_args <- function(tables, source, own = FALSE) {
+  args <- c("--columns", columns_of(tables[[source]], own))
   for (name in names(tables)) {
     if (!identical(name, source)) {
-      args <- c(args, "--columns", sprintf("%s=%s", name, columns_of(tables[[name]])))
+      args <- c(args, "--columns", sprintf("%s=%s", name, columns_of(tables[[name]], own)))
     }
   }
   # What a database needs of its query, in the engine's own flags.
@@ -905,8 +896,108 @@ columns_args <- function(tables, source) {
 # A refusal arrives on stderr already rendered, with its caret, and becomes the R
 # error verbatim. Wrapping it in "god-cli failed (exit 2)" would replace a
 # message written for a person with one written for a program.
+#
+# **A sentence asked again over the same columns is not asked twice** (2026-12-25). The
+# engine sees no table, so its answer can depend on nothing else, and to start it was most
+# of what a pipeline over a small table cost. Its notes are said again with the answer. A
+# refusal is not kept.
 god_call <- function(args, pipeline) {
   binary <- god_binary()
+  if (sum(nchar(args, type = "bytes")) > 100000L) return(god_ask(binary, args, pipeline)$said)
+  # The file's own time, so an engine built again in the middle of a session is asked.
+  key <- paste(c(binary, as.numeric(file.mtime(binary)), args, pipeline), collapse = "\r")
+  answer <- .god$answered[[key]]
+  if (is.null(answer)) {
+    answer <- god_ask(binary, args, pipeline)
+    if (length(.god$answered) >= 200L) .god$answered <- list()
+    .god$answered[[key]] <- answer
+  } else if (length(answer$messages)) {
+    message(paste(answer$messages, collapse = "\n"))
+  }
+  answer$said
+}
+
+god_ask <- function(binary, args, pipeline) {
+  said <- god_ask_library(god_library(binary), args, pipeline)
+  if (is.null(said)) said <- god_ask_program(binary, args, pipeline)
+  status <- said$status
+  messages <- said$messages
+  # **An engine built before `--language` is asked again without it**
+  # (2026-12-08). It refused the flag the binding added, so every verb stopped
+  # on an option the reader never wrote. Without it, the engine answers and a
+  # refusal's examples come in the text form. Only an engine built by hand
+  # from an older tree meets this, because the package carries its own.
+  spoken <- match("--language", args)
+  if (status != 0 && !is.na(spoken) &&
+      any(grepl("`--language` is not an option", messages, fixed = TRUE))) {
+    return(god_ask(binary, args[-c(spoken, spoken + 1L)], pipeline))
+  }
+  # And one from before `--places` answers with the whole table.
+  if (status != 0 && any(grepl("`--places` is not an option", messages, fixed = TRUE))) {
+    columns <- which(args == "--columns") + 1L
+    args[columns] <- gsub("(:[a-z-]+)[+](,|$)", "\\1\\2", args[columns])
+    return(god_ask(binary, args[!args %in% c("--places", "--any-order")], pipeline))
+  }
+  if (status != 0) {
+    unset <- god_engine_fix(binary)
+    if (!length(messages)) {
+      god_stop(sprintf("the engine at %s could not be started%s", binary, unset), call. = FALSE)
+    }
+    # **The shell's words are not the engine's** (round 15): a file that will
+    # not run was passed on as `sh: <path>: Permission denied`. The shell
+    # exits 126 for a file it cannot run and 127 for one it cannot find, and
+    # the engine itself exits 1 or 2, so the reason is told as Python tells
+    # it.
+    if (status %in% c(126L, 127L)) {
+      reason <- sub(".*: ", "", messages[[length(messages)]])
+      god_stop(sprintf("the engine at %s could not be started: %s%s", binary, reason, unset), call. = FALSE)
+    }
+    god_stop("\n", paste(messages, collapse = "\n"), if (!is.na(spoken)) god_held_advice(messages), call. = FALSE)
+  }
+  # An assumption is not a failure and never stops anything, but it is never
+  # silent either.
+  if (length(messages)) message(paste(messages, collapse = "\n"))
+
+  list(said = said$out, messages = messages)
+}
+
+# The engine as a library beside the program, or NULL where the program is to be started.
+#
+# **To start it took longer than most answers do**: 7 ms a sentence (2026-12-26), where a million
+# rows are grouped in 5. The library is the same engine, called in this process.
+#
+# It is used only as the other half of that program. One made well before the program is from an
+# earlier build, and one that changed since this session loaded it would leave two engines in it.
+god_library <- function(binary) {
+  path <- file.path(dirname(binary), god_library_name())
+  made <- as.numeric(file.mtime(c(path, binary)))
+  if (anyNA(made) || made[[1L]] < made[[2L]] - 60) return(NULL)
+  library <- .god$libraries[[path]]
+  if (is.null(library)) {
+    library <- tryCatch({
+      loaded <- dyn.load(path)
+      address <- function(name) getNativeSymbolInfo(name, loaded)$address
+      list(made = made[[1L]], ask = address("god_engine_answer"), release = address("god_engine_release"))
+    }, error = function(e) list(made = NA))
+    .god$libraries[[path]] <- library
+  }
+  if (identical(library$made, made[[1L]])) library
+}
+
+god_library_name <- function() {
+  if (identical(.Platform$OS.type, "windows")) return("god_engine.dll")
+  if (startsWith(R.version$os, "darwin")) "libgod_engine.dylib" else "libgod_engine.so"
+}
+
+# What the engine writes, what it says and its exit code, or NULL for a question it leaves to the
+# program, such as a very long one.
+god_ask_library <- function(library, args, pipeline) {
+  if (is.null(library)) return(NULL)
+  said <- .Call(C_god_engine, library$ask, library$release, enc2utf8(c(args, paste(pipeline, collapse = "\n"))))
+  if (!is.null(said)) list(out = god_unended(said[[1L]]), messages = strsplit(said[[2L]], "\n", fixed = TRUE)[[1L]], status = said[[3L]])
+}
+
+god_ask_program <- function(binary, args, pipeline) {
   out <- tempfile()
   err <- tempfile()
   on.exit(unlink(c(out, err)), add = TRUE)
@@ -934,42 +1025,16 @@ god_call <- function(args, pipeline) {
     stdout = out, stderr = err,
     input = pipeline
   )
-
   # The status first: an engine that never started wrote no stderr, and
   # reading it first answered with R's error about a missing temporary file.
-  messages <- if (file.exists(err)) readLines(err, warn = FALSE) else character()
-  # **An engine built before `--language` is asked again without it**
-  # (2026-12-08). It refused the flag the binding added, so every verb stopped
-  # on an option the reader never wrote. Without it, the engine answers and a
-  # refusal's examples come in the text form. Only an engine built by hand
-  # from an older tree meets this, because the package carries its own.
-  spoken <- match("--language", args)
-  if (status != 0 && !is.na(spoken) &&
-      any(grepl("`--language` is not an option", messages, fixed = TRUE))) {
-    return(god_call(args[-c(spoken, spoken + 1L)], pipeline))
-  }
-  if (status != 0) {
-    unset <- god_engine_fix(binary)
-    if (!length(messages)) {
-      god_stop(sprintf("the engine at %s could not be started%s", binary, unset), call. = FALSE)
-    }
-    # **The shell's words are not the engine's** (round 15): a file that will
-    # not run was passed on as `sh: <path>: Permission denied`. The shell
-    # exits 126 for a file it cannot run and 127 for one it cannot find, and
-    # the engine itself exits 1 or 2, so the reason is told as Python tells
-    # it.
-    if (status %in% c(126L, 127L)) {
-      reason <- sub(".*: ", "", messages[[length(messages)]])
-      god_stop(sprintf("the engine at %s could not be started: %s%s", binary, reason, unset), call. = FALSE)
-    }
-    god_stop("\n", paste(messages, collapse = "\n"), if (!is.na(spoken)) god_held_advice(messages), call. = FALSE)
-  }
-  # An assumption is not a failure and never stops anything, but it is never
-  # silent either.
-  if (length(messages)) message(paste(messages, collapse = "\n"))
-
-  paste(readLines(out, warn = FALSE), collapse = "\n")
+  text <- if (file.exists(out)) rawToChar(readBin(out, "raw", file.size(out))) else ""
+  Encoding(text) <- "UTF-8"
+  messages <- if (file.exists(err)) readLines(err, warn = FALSE, encoding = "UTF-8") else character()
+  list(out = god_unended(text), messages = messages, status = status)
 }
+
+# A text without the newline it ends with.
+god_unended <- function(text) if (endsWith(text, "\n")) substr(text, 1L, nchar(text) - 1L) else text
 
 # The names in a verb's call that hold a plain value in the session, noted for
 # the refusal that may want them.
@@ -1171,7 +1236,7 @@ god_source_dir <- function() {
 # calls a column's type. The mapping is deliberately coarse, because the grammar
 # draws only the distinctions that change whether a sentence is legal, and a type
 # it has no opinion about passes every test rather than failing them.
-columns_of <- function(table) {
+columns_of <- function(table, own = FALSE) {
   held <- god_columns(table)
   kinds <- vapply(held, god_type, character(1))
   # A table asked of a connection arrives with no rows, and its kinds are the
@@ -1180,6 +1245,7 @@ columns_of <- function(table) {
     kinds[names(held) %in% table$narrow] <- "narrow-number"
   } else {
     kinds[vapply(held, god_is_empty, logical(1))] <- "empty-truth"
+    if (own) kinds <- paste0(kinds, c("", "+")[1L + god_own(table)])
   }
   paste(sprintf("%s:%s", god_column_name(names(held)), kinds), collapse = ",")
 }
@@ -1218,51 +1284,6 @@ god_type <- function(column) {
   "unknown"
 }
 
-# **A factor goes to the engine as the text it holds** (2026-12-08). DuckDB
-# reads an R factor as an ENUM and orders an ENUM by its levels, so `sort`,
-# `smallest`, `rank`, `join_rows` and the order of a `summarize`'s rows all
-# followed the levels, while the same column in Python, where pandas and polars
-# categoricals reach DuckDB as text, followed the letters. One sentence over
-# one table gave two answers. The grammar reads a factor as text, and text is
-# ordered by its letters on every engine, so the levels are left behind here.
-# `god_in_their_order` puts them back on a column that comes out as it went in.
-god_unfactored <- function(table) {
-  if (!is.data.frame(table)) return(table)
-  for (j in which(vapply(table, is.factor, logical(1)))) {
-    table[[j]] <- as.character(table[[j]])
-  }
-  table
-}
-
-# A factor that a pipeline only carried, back with the levels it had.
-#
-# **The sentence never reads the levels**: a factor is text to the grammar and sorts by
-# its letters, on every engine and in every language. But the column that comes out is the
-# reader's own, and as plain text it drew Friday first in a plot (2026-12-25). Which
-# columns are only carried is the engine's to say, and it is asked only where a table has a
-# factor. A column that holds rows of two tables has levels only where both gave it the same.
-god_in_their_order <- function(answer, tables, carried) {
-  tables <- Filter(function(table) is.data.frame(table) && any(vapply(table, is.factor, logical(1))), tables)
-  if (!length(tables)) return(answer)
-  plain <- function(said) {
-    for (swap in list(c("%0D", "\r"), c("%0A", "\n"), c("%09", "\t"), c("%25", "%"))) said <- gsub(swap[[1L]], swap[[2L]], said, fixed = TRUE)
-    said
-  }
-  for (line in strsplit(carried(), "\n", fixed = TRUE)[[1L]]) {
-    said <- plain(strsplit(line, "\t", fixed = TRUE)[[1L]])
-    name <- said[[1L]]
-    came <- matrix(said[-1L], nrow = 2L)
-    held <- lapply(seq_len(ncol(came)), function(i) tables[[came[[1L, i]]]][[came[[2L, i]]]])
-    if (!all(vapply(held, is.factor, logical(1))) || !(name %in% names(answer))) next
-    order <- lapply(held, function(column) list(levels(column), class(column)))
-    if (length(unique(order)) != 1L) next
-    places <- match(answer[[name]], order[[1L]][[1L]])
-    if (any(is.na(places) & !is.na(answer[[name]]))) next
-    answer[[name]] <- structure(places, levels = order[[1L]][[1L]], class = order[[1L]][[2L]])
-  }
-  answer
-}
-
 # **A matrix is not a column, though R lets a table hold one** (2026-12-09).
 # DuckDB takes it as an array, and a query reading it came back as its R
 # client's advice to reconnect with `array = "matrix"`, or as a comparison of
@@ -1281,7 +1302,7 @@ god_matrix_read <- function(tables, said) {
     if (!length(wide)) next
     one <- length(wide) == 1L
     named <- paste0("`", wide, "`")
-    listed <- if (one) named else paste(paste(head(named, -1), collapse = ", "), "and", tail(named, 1))
+    listed <- if (one) named else paste(paste(utils::head(named, -1), collapse = ", "), "and", utils::tail(named, 1))
     return(sprintf(
       "DuckDB could not read the table `%s`: %s %s %s, and a column of a table holds one value on each row. Split %s into columns first, or leave %s out of the table",
       name, if (one) "its column" else "its columns", listed, if (one) "is a matrix" else "are matrices",

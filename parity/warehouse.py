@@ -52,7 +52,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
 
-from spark import FIXTURES, TABLES, as_rows, compare  # noqa: E402
+from spark import FIXTURES, TABLES, as_rows, compare, only_ties  # noqa: E402
 
 NEEDED = ("DATABRICKS_SERVER_HOSTNAME", "DATABRICKS_HTTP_PATH", "DATABRICKS_TOKEN")
 CONNECTIONS = 4
@@ -139,7 +139,11 @@ def one_part(this: int, of: int) -> int:
         got = rows(cursor.fetchall())
         # The same call with the tables handed over runs on this machine.
         there, here = run(sentence), run(sentence, **frames)
-        if list(there.columns) != list(here.columns) or frame_rows(there) != frame_rows(here):
+        turned = lambda: frame_rows(run(sentence, **{name: held.iloc[::-1] for name, held in frames.items()}))
+        same = list(there.columns) == list(here.columns)
+        if same and frame_rows(there) != frame_rows(here) and only_ties(frame_rows(there), frame_rows(here), turned):
+            print(f"  tied   {' '.join(sentence.split())[:90]}")
+        elif not same or frame_rows(there) != frame_rows(here):
             raise ValueError(f"`run` gave {frame_rows(there)[:2]} there and {frame_rows(here)[:2]} here")
         return got
 

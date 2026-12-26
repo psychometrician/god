@@ -21,6 +21,7 @@ using UUIDs: UUID
 include("errors.jl")
 include("engine.jl")
 include("describe.jl")
+include("rows.jl")
 include("run.jl")
 include("tables.jl")
 include("columns.jl")

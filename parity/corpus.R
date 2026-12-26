@@ -53,6 +53,8 @@ sales |>
 ---
 sales |> drop_duplicates() |> sort(ordered_on) |> take(3)
 ---
+sales |> drop_duplicates() |> summarize(n = row_count(), by = region)
+---
 sales |>
   rename(area = region) |>
   pick(area, revenue) |>

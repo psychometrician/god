@@ -71,3 +71,7 @@ S3method(Ops, god_pipeline)
 # called: they are read out of the expression the caller wrote, the same way
 # `total` and `row_count` are. Exporting them would offer a function that does
 # nothing on its own, and mask two more names to do it.
+
+# What R does on one core and C on several: how a table's rows go in and come out,
+# and the engine called in this process. `src/god.c` has all of it.
+useDynLib(god, .registration = TRUE, .fixes = "C_")

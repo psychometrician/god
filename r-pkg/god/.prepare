@@ -81,7 +81,8 @@ rm -rf "${DEST}/god-core/target" "${DEST}/god-cli/target"
 # ---------------------------------------------------------------------------
 for f in "${DEST}/Cargo.toml" "${DEST}/Cargo.lock" \
          "${DEST}/god-core/Cargo.toml" "${DEST}/god-core/src/lib.rs" \
-         "${DEST}/god-cli/Cargo.toml"  "${DEST}/god-cli/src/main.rs"; do
+         "${DEST}/god-cli/Cargo.toml"  "${DEST}/god-cli/src/main.rs" \
+         "${DEST}/god-cli/src/lib.rs"  "${DEST}/god-cli/src/call.rs"; do
   if [ ! -f "$f" ]; then
     echo "god/.prepare: staging incomplete — $f is missing." >&2
     exit 1

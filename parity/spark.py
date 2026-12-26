@@ -107,6 +107,16 @@ def as_rows(frame) -> list[list[str]]:
     return out
 
 
+def only_ties(there: list[list[str]], here: list[list[str]], upside_down) -> bool:
+    """Whether two answers hold the same rows, and only list rows that tie in another order.
+
+    A row that ties on a ``sort`` stays where the reader's own table has it, and a table in a
+    database has no order to keep. ``upside_down`` is this sentence's answer from the reader's
+    tables with their last row first. Where that is in another order too, the sentence settles none.
+    """
+    return sorted(there) == sorted(here) and upside_down() != here
+
+
 def _scalar(v) -> str:
     if v is None:
         return "missing"
