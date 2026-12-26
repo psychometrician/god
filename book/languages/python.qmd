@@ -496,9 +496,8 @@ makes, loses nothing, so it is read. An index of labels without a name, as
 the labels and shows how to keep them. An index that only numbers the rows is
 left behind.
 
-A polars DataFrame works as well, wherever pyarrow is installed, because DuckDB
-reads a polars table through pyarrow. `collect` gives back a pandas DataFrame
-whichever went in:
+A polars DataFrame works as well. DuckDB reads it through pyarrow, which `pip`
+installs with god. `collect` gives back a pandas DataFrame whichever went in:
 
 ```{python}
 import polars as pl
@@ -666,7 +665,10 @@ inside, so nothing is compiled and no Rust is needed. The wheels cover macOS,
 Linux and 64-bit Windows.
 
 god needs Python 3.11 or newer and DuckDB 2.0 or newer. `pip` brings DuckDB with god. If
-yours is older, god says so, and `pip install --upgrade duckdb` brings the new one.
+yours is older, god says so, and `pip install --upgrade duckdb` brings the new one. `pip`
+brings pandas and pyarrow too. pyarrow carries text between a pandas table and DuckDB, so
+a long table is answered in about half the time. The newest pyarrow needs macOS 12 or newer.
+On an older Mac, `pip` leaves it out, and god gives the same answers without it.
 
 The name you install and the name you import differ. `god` was taken on PyPI
 in 2016 by an unrelated package, so you install `grammar-of-data` and write

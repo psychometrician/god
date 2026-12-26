@@ -597,12 +597,13 @@ One venv, once:
 
 ```bash
 python3 -m venv book/.venv
-book/.venv/bin/pip install pandas duckdb gog jinja2
+book/.venv/bin/pip install pandas duckdb pyarrow polars gog jinja2
 ```
 
-It is gitignored and never shipped. `gog` is for the closing chapter, which
-draws its plots; `jinja2` is what pandas' `.style` needs in two chunks, and
-without it the render dies at chapter 1.
+It is gitignored and never shipped. The first three are what the Python package
+requires. `polars` is for the pages that show a polars table; `gog` is for the
+closing chapter, which draws its plots; `jinja2` is what pandas' `.style` needs
+in two chunks, and without it the render dies at chapter 1.
 
 All of these run from the repository root, and none of them needs the engine's
 location given to it: both packages find `target/release/god-cli` by walking

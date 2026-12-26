@@ -125,7 +125,7 @@ jobs:
       # walks up for `book/.venv` and hands that exact directory to reticulate,
       # so a virtualenv anywhere else is a virtualenv the book will not find.
       #
-      # pandas and duckdb are what the Python binding itself declares. gog is
+      # pandas, duckdb and pyarrow are what the Python binding itself declares. gog is
       # the closing chapter's, and it is the published wheel rather than a checkout
       # because the R side is a published build too and the chapter should show
       # one version of the sibling, not two.

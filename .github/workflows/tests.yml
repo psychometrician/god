@@ -90,12 +90,14 @@ jobs:
             any::lubridate, any::slider, any::vctrs,
             any::data.table, any::arrow
 
+      # pandas, duckdb and pyarrow are what the Python package itself requires.
+      #
       # polars is here for parity/printed.py, which executes the polars
       # rendering of every corpus sentence — the check that caught `to_date`
       # throwing the time away.
       #
-      # pyarrow is not decoration and is not polars' own dependency. That
-      # harness compares tables by bringing each rendering back to pandas, and
+      # pyarrow is not polars' own dependency, and the harness needs it too. It
+      # compares tables by bringing each rendering back to pandas, and
       # `polars.DataFrame.to_pandas()` goes through Arrow, so without it all 69
       # polars sentences report "would not run". The suite is written so a skip
       # is a failure rather than a pass, which is what turned a missing wheel

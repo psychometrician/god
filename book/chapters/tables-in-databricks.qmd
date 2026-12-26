@@ -35,7 +35,7 @@ the file that you make below. Run this in a **terminal**, which is a window for 
 commands: Terminal on a Mac, and PowerShell on Windows.
 
 ```bash
-pip install "databricks-sql-connector[pyarrow]" python-dotenv
+pip install databricks-sql-connector python-dotenv
 ```
 
 ## Find the address of a warehouse

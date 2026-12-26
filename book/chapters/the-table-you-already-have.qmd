@@ -47,8 +47,8 @@ and the sentence is the same for each:
 | a data.table | |
 | an Arrow table | an Arrow table |
 
-In Python, polars and Arrow tables need the package `pyarrow`, which `pip install pyarrow`
-installs. Here is `sales` as a tibble in R, and as a polars table in Python:
+In Python, polars and Arrow tables need the package `pyarrow`, and `pip` installed it with
+god. Here is `sales` as a tibble in R, and as a polars table in Python:
 
 ::: {.panel-tabset}
 

@@ -23,7 +23,17 @@ classifiers = [
     "Topic :: Database",
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
-dependencies = ["duckdb>=2.0", "pandas>=2.0"]
+# DuckDB answers the queries. pyarrow carries text between a pandas table and DuckDB, and DuckDB
+# reads a polars table through it. Without it every answer is the same, and a sentence on a long
+# table takes about twice as long.
+#
+# So it is left out on macOS 10.15 and 11, which are Darwin 19 and 20. The newest pyarrow has no
+# wheel for them, and pip would take its source, which does not build there, before an older wheel.
+dependencies = [
+    "duckdb>=2.0",
+    "pandas>=2.0",
+    "pyarrow>=15.0; 'Darwin Kernel Version 19.' not in platform_version and 'Darwin Kernel Version 20.' not in platform_version",
+]
 
 # **PyPI's page linked nowhere** until these were written: no repository, no
 # issue tracker, no manual, so the only way off the page was the README's last

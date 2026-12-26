@@ -300,17 +300,14 @@ name. When a title stands above the table, skip its lines: `skip = 2` in R, and
 
 A **Parquet file** holds a table with the kind of each column written in it, so nothing has
 to be decided when it opens. Databricks and other large systems save their tables in this
-form. R needs the package `nanoparquet`, and pandas needs `pyarrow`. Install yours once:
+form. R needs the package `nanoparquet`, which you install once:
 
 ```r
 install.packages("nanoparquet")
 ```
 
-```bash
-pip install pyarrow
-```
-
-Then open the file:
+In Python, pandas needs the package `pyarrow`, and `pip` installed it with god. Now open
+the file:
 
 ::: {.panel-tabset}
 

@@ -6,6 +6,16 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### `pip` installs pyarrow with god
+
+- **`pip install grammar-of-data` brings pyarrow, beside DuckDB and pandas.** It carries text between a pandas table and
+  DuckDB, and DuckDB reads a polars table through it. Without it every answer is the same, and a long table takes about
+  twice as long: 64 ms to sort a million rows, and 24 with it. It adds 39 MB to the download. The package asks for pyarrow 15
+  or later, and passes its tests on 15.0.0, with pandas 2.0.0 and DuckDB 2.0.0. On macOS 10.15 and 11, which the newest
+  pyarrow does not support, `pip` leaves it out, and god installs and answers as before.
+- A polars table, an Arrow table, and a Parquet file that pandas opens need nothing more to be installed. The README and the
+  book say so, and the page on Databricks installs its connector with a shorter line.
+
 ### Every sentence is faster, and rows stay where they were
 
 - **A sentence on a table in your session takes a fraction of the time it took.** For a million rows, in milliseconds:
@@ -77,8 +87,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 - **An answer with text in it reaches pandas in a fraction of the time**: a column added to a million rows with
   two columns of text took 115 ms and takes 37, and a sort of them took 141 and takes 55. DuckDB gives the text
-  through Arrow, and every other column comes as it did, in the same kinds. It needs pandas 3 and pyarrow;
-  without them an answer comes the way it came before.
+  through Arrow, and every other column comes as it did, in the same kinds. It needs pyarrow; without it an
+  answer comes the way it came before.
 
 ### A pipeline into a plot, in Python
 
