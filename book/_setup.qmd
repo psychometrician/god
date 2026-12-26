@@ -26,6 +26,9 @@ find_up <- function(target) {
   }
 }
 
+# Julia first, because a page with a Julia example has it start in the background.
+source(find_up("book/julia.R"), local = TRUE)
+
 suppressMessages(
   pkgload::load_all(find_up("r-pkg/god"), export_all = FALSE, quiet = TRUE)
 )

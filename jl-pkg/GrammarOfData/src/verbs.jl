@@ -86,7 +86,7 @@ function other_table(other, seat)
 end
 
 # Under `language`, a refusal gives its examples in the words of the host.
-const SPOKEN = String[]
+const SPOKEN = ["--language", "julia"]
 
 run_plan(plan::Pipeline) = query(sentence_of(plan), held_by(plan)..., SPOKEN)
 

@@ -6,6 +6,20 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Julia in the book, and refusals in Julia's words
+
+- **The book's first chapter, "Your first sentence", has a Julia tab beside R's and Python's.** Each tab is run when the book
+  is built and shows the same table. Julia's examples run in a Julia of their own, one for each page (`book/julia.R`), so
+  building the book needs Julia now.
+- **A refusal to a reader in Julia shows its examples in Julia**: `==` and `is_in(...)`, and `|> sort(col.when, desc = true)`.
+  They were in the text form. `god --language julia` writes them.
+- **The first table and the first sentence of a session in Julia take 0.3 seconds together, and took 5.4.** Julia compiles a
+  function when it is first called. God's are compiled when the package is installed now, and kept.
+- The chapter gives one rule for the quotes of `run` in Python and in Julia: three double quotes in the place of each
+  single one, and a space after a sentence that ends with a double quote.
+- `parity/same.py` and `parity/spelled.py` compare the three languages, and the book's checks read a Julia tab wherever a
+  page has one.
+
 ### Several sentences at the same moment
 
 - **In Python, each thread asks DuckDB through a connection of its own.** Two people who open one web page are two threads,

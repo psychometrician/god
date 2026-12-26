@@ -1,7 +1,7 @@
-# check_tabs.R — a tabset holds one sentence in two languages, always both.
+# check_tabs.R — a tabset holds one sentence in every language, always all of them.
 #
-# The book's central claim is that the R spelling and the Python spelling are
-# one sentence, and the tabsets are where a reader checks it. A tab that
+# The book's central claim is that the R spelling, the Python spelling and the
+# Julia spelling are one sentence, and the tabsets are where a reader checks it. A tab that
 # silently does not appear is a page one language's readers get and the other's
 # do not; a Python tab that catches `Exception` instead of `GodError` is a
 # refusal demonstration that would also swallow a harness bug and call it a
@@ -11,15 +11,16 @@
 #
 # Four assertions, over every tabset in every chapter:
 #   1. A `.panel-tabset` holds exactly the labels `### R` then `### Python`,
-#      in that order, with one optional third label, `### run`: the text form
-#      of the same sentence, in the one call both languages spell identically.
-#      A run tab holds exactly one `{r}` chunk and that chunk calls `run('`,
-#      so the third tab cannot quietly become a second R tab.
-#   2. A tabset that runs R runs Python too: executable `{r}` chunks and
-#      `{python}` chunks appear in matched, non-zero counts, the run tab's
-#      own chunk set aside.
-#   3. A refusal shown in R (`#| error: true`) is shown in Python in the same
-#      tabset (`except GodError`), and the Python side prints what it caught.
+#      in that order, and may close with `### Julia`. One optional label comes
+#      first, `### run`: the text form of the same sentence, in the one call
+#      every language has. A run tab holds exactly one `{r}` chunk and that
+#      chunk calls `run('`, so it cannot quietly become a second R tab.
+#   2. A tabset that runs R runs the others too: executable `{r}`, `{python}`
+#      and, where there is a tab for them, `{julia}` chunks appear in matched,
+#      non-zero counts, the run tab's own chunk set aside.
+#   3. A refusal shown in R (`#| error: true`) is shown in the same tabset in
+#      Python (`except GodError`), which prints what it caught, and in Julia
+#      (`#| error: true`).
 #   4. No Python tab anywhere catches bare `Exception`. `GodError` is the one
 #      surface a refusal arrives on, and a demonstration that catches more
 #      than that would pass while catching this guard's own mistakes.
@@ -83,11 +84,13 @@ check_tabs <- function(book = "book") {
         next
       }
 
-      has_run <- identical(labels, c("### run", "### R", "### Python"))
-      if (!identical(labels, c("### R", "### Python")) && !has_run) {
+      has_julia <- identical(labels[length(labels)], "### Julia")
+      others <- if (has_julia) labels[-length(labels)] else labels
+      has_run <- identical(others, c("### run", "### R", "### Python"))
+      if (!identical(others, c("### R", "### Python")) && !has_run) {
         bad <- c(bad, sprintf(
           paste("  %s:%d tabs are (%s); a tabset is `### R` then `### Python`,",
-                "with `### run` allowed first, or the five-library shape",
+                "with `### run` allowed first and `### Julia` last, or the five-library shape",
                 "(god: run, god: R, god: Python, dplyr or tidyr, pandas, polars, data.table)"),
           short, start, paste(labels, collapse = ", ")))
         next
@@ -112,19 +115,29 @@ check_tabs <- function(book = "book") {
 
       r_chunks <- sum(grepl("^\\s*```\\{r\\}", main))
       py_chunks <- sum(grepl("^\\s*```\\{python\\}", main))
-      if (r_chunks == 0 || r_chunks != py_chunks) {
+      jl_chunks <- sum(grepl("^\\s*```\\{julia\\}", main))
+      if (r_chunks == 0 || r_chunks != py_chunks || jl_chunks != if (has_julia) r_chunks else 0L) {
         bad <- c(bad, sprintf(
-          "  %s:%d %d R chunk(s) against %d Python; a sentence appears in both or in neither",
-          short, start, r_chunks, py_chunks))
+          "  %s:%d %d R chunk(s) against %d Python and %d Julia; a sentence appears in every tab or in none",
+          short, start, r_chunks, py_chunks, jl_chunks))
         next
       }
 
-      refuses_r <- any(grepl("error:\\s*true", grep("^\\s*#\\|", body, value = TRUE)))
-      refuses_py <- any(grepl("except GodError", body, fixed = TRUE))
-      if (refuses_r && !refuses_py) {
+      # The lines of one tab, from its label to the next.
+      tab <- function(label) {
+        at <- grep(paste0("^\\s*", label, "\\s*$"), body)[1]
+        ends <- grep("^\\s*(### |:::\\s*$)", body)
+        body[at:(ends[ends > at][1] - 1L)]
+      }
+      stops <- function(lines) any(grepl("error:\\s*true", grep("^\\s*#\\|", lines, value = TRUE)))
+      refuses_py <- any(grepl("except GodError", tab("### Python"), fixed = TRUE))
+      refuses <- c(R = stops(tab("### R")), Python = refuses_py,
+                   if (has_julia) c(Julia = stops(tab("### Julia"))))
+      if (length(unique(refuses)) > 1L) {
         bad <- c(bad, sprintf(
-          "  %s:%d the R tab refuses and the Python tab does not; a refusal is shown twice or not at all",
-          short, start))
+          "  %s:%d the %s tab refuses and the %s tab does not; a refusal is shown in every language or in none",
+          short, start, paste(names(refuses)[refuses], collapse = " and the "),
+          paste(names(refuses)[!refuses], collapse = " and the ")))
       }
       if (refuses_py && !any(grepl("print(refusal)", body, fixed = TRUE))) {
         bad <- c(bad, sprintf(
@@ -151,7 +164,7 @@ check_tabs <- function(book = "book") {
     stop("check_tabs: ", length(unique(bad)), " tabset defect(s)", call. = FALSE)
   }
 
-  cat("PASS: every tabset holds one sentence in both languages (", tabsets,
+  cat("PASS: every tabset holds one sentence in every language (", tabsets,
       "tabsets )\n")
   invisible(TRUE)
 }

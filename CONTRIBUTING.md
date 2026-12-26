@@ -52,10 +52,11 @@ person brings from another package may be *read*, the way R reads `%in%` as
 `is_in` and `is.na` as `is_missing`. It is not taught, and no message shows it.
 
 Three checks hold this. `parity/same.py` puts every word in every place it can
-stand, spells each sentence in R and in Python, and fails on any other
+stand, spells each sentence in R, in Python and in Julia, and fails on any other
 difference. `parity/vocabulary.py` compares the arguments: their names, which
 ones may go in without a name, and what each is when left out.
-`book/check_same.py` compares every R tab in the book with its Python tab.
+`book/check_same.py` compares every R tab in the book with its Python tab, and
+with its Julia tab where it has one.
 
 ---
 
@@ -516,9 +517,9 @@ python3 parity/julia.py                   # Julia against Python: the query, the
                                           # vocabulary and the book's tables, which the
                                           # Python suite runs
 julia --project=jl-pkg/GrammarOfData jl-pkg/GrammarOfData/test/runtests.jl   # the Julia package
-python3 parity/same.py                    # every word in every place, spelled in R and in
-                                          # Python: one text, but for the column and what a
-                                          # language forces. Two seconds
+python3 parity/same.py                    # every word in every place, spelled in R, in Python
+                                          # and in Julia: one text, but for the column and
+                                          # what a language forces. Two seconds
 python3 parity/spark.py                   # the corpus on DuckDB and Spark, tables compared
 python3 parity/warehouse.py               # the corpus on DuckDB and a SQL warehouse, tables compared
 Rscript parity/warehouse.R                # the same from R, through `brickster`
@@ -544,9 +545,9 @@ python3 parity/wide.py                    # the corpus over tables whose whole n
                                           # after a change to how arithmetic is written
 python3 parity/printed.py                 # the printed code executed, tables compared,
                                           # in order wherever the query settles it
-python3 parity/spelled.py                 # every sentence spelled in R and in Python, run
-                                          # through each binding, and the sentence it
-                                          # builds compared with the one it came from
+python3 parity/spelled.py                 # every sentence spelled in R, in Python and in
+                                          # Julia, run through each binding, and the sentence
+                                          # it builds compared with the one it came from
 python3 parity/steady.py                  # the corpus again and again at a size DuckDB
                                           # reads in parallel, every answer compared to
                                           # the first. About five minutes, so it is not
@@ -574,14 +575,14 @@ Rscript book/check_grammar.R              # every pipeline and transcript the bo
 Rscript book/check_prose.R                # the book's voice, the half a machine can hold
 Rscript book/check_vocabulary.R           # every word demonstrated by a chunk, and named above
 Rscript book/check_counts.R               # every prose count of a thing the engine can count
-Rscript book/check_refusals.R             # every refusal chunk actually refuses (the R half)
+Rscript book/check_refusals.R             # every refusal chunk actually refuses, in R and in Julia
 python3 book/check_refusals.py            # the same promise, kept by the Python half
-Rscript book/check_tabs.R                 # every tabset holds both languages
-python3 book/check_same.py                # and its R and Python tabs are one sentence,
-                                          # but for the column and what a language forces
+Rscript book/check_tabs.R                 # every tabset holds R and Python, and Julia where it has a tab
+python3 book/check_same.py                # and its tabs are one sentence, but for the
+                                          # column and what a language forces
 Rscript book/check_agreement.R            # and every tab of an example answers with
                                           # one table, in one order, the `run` tab from
-                                          # both languages (needs book/.venv)
+                                          # every language (needs book/.venv and Julia)
 Rscript book/check_template.R             # the verb-chapter shape, and every page ends on prose
 Rscript book/check_links.R                # every link into the book says what it leads to
 Rscript book/check_promises.R             # the five rules the book states
@@ -600,7 +601,15 @@ python3 -m venv book/.venv
 book/.venv/bin/pip install pandas duckdb pyarrow polars gog jinja2
 ```
 
-It is gitignored and never shipped. The first three are what the Python package
+A Julia example runs in a Julia of its own, one for each page, which
+`book/julia.R` starts. It needs `julia` on the path, and what the package needs,
+once:
+
+```bash
+julia --project=jl-pkg/GrammarOfData -e 'using Pkg; Pkg.instantiate()'
+```
+
+The venv is gitignored and never shipped. The first three are what the Python package
 requires. `polars` is for the pages that show a polars table; `gog` is for the
 closing chapter, which draws its plots; `jinja2` is what pandas' `.style` needs
 in two chunks, and without it the render dies at chapter 1.

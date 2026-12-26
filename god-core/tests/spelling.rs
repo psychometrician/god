@@ -1,14 +1,15 @@
 //! Each binding's spelling of a plan, held to the parity corpus.
 //!
 //! **The corpus is the authority, because nobody generated it.** Every
-//! sentence in `parity/corpus.god` is written by hand in `corpus.R` and
-//! `corpus.py` too, and `parity/check.py` proves each binding builds the same
-//! plan from its line. So a printer that matches those lines prints what the
-//! bindings read. `parity/spelled.py` goes the rest of the way: it hands the
-//! printed lines to the bindings themselves and compares plans.
+//! sentence in `parity/corpus.god` is written by hand in `corpus.R`,
+//! `corpus.py` and `corpus.jl` too, and `parity/check.py` and `parity/julia.py`
+//! prove that each binding builds the same plan from its line. So a printer that
+//! matches those lines prints what the bindings read. `parity/spelled.py` goes
+//! the rest of the way: it hands the printed lines to the bindings themselves
+//! and compares plans.
 //!
-//! Whitespace is not compared. Neither are the parentheses Python's corpus
-//! puts around a pipeline that runs over several lines.
+//! Whitespace is not compared. Neither are the parentheses that the corpus puts
+//! around a pipeline that runs over several lines, in Python and in Julia.
 
 use god_core::parse;
 use god_core::plan::{Expr, Name, Span};
@@ -17,6 +18,7 @@ use god_core::spelling::{self, Language};
 const GOD: &str = include_str!("../../parity/corpus.god");
 const R: &str = include_str!("../../parity/corpus.R");
 const PY: &str = include_str!("../../parity/corpus.py");
+const JL: &str = include_str!("../../parity/corpus.jl");
 
 /// The sentences in a corpus file, without its comments, split the way
 /// `parity/check.py` splits them.
@@ -104,24 +106,41 @@ const IDIOMS: &[(Language, &str, &str)] = &[
     ),
     (Language::R, "wanted <- c(", "two values the session holds, which the binding writes into the sentence"),
     (Language::Python, "lambda limit, wanted:", "two values the session holds, which Python has already read"),
+    (Language::Julia, "abs(col.cost - col.revenue)", "Julia's `abs`, which the binding reads as `absolute`"),
+    (Language::Julia, "col.cost ^ 2", "Julia's `^`, which the binding reads as `power`"),
+    (Language::Julia, "mod(col.cost - col.revenue, 7)", "Julia's `mod`, which the binding reads as `remainder`"),
+    (Language::Julia, "(limit, wanted) ->", "two values the session holds, which Julia has already read"),
 ];
+
+/// **Sentences that a language's binding refuses, and its printer with it.** In
+/// Julia `:region == "West"` is `false` before god sees it, so a question with
+/// no column in it is taken for one whose column was not named.
+const CANNOT: &[(Language, &str)] = &[(Language::Julia, "keep(true)"), (Language::Julia, "when(false,")];
 
 #[test]
 fn every_corpus_sentence_is_spelled_the_way_the_corpus_spells_it() {
     let god = sentences(GOD);
     let r = sentences(R);
     let py = sentences(PY);
+    let jl = sentences(JL);
     assert_eq!(god.len(), r.len(), "corpus.god and corpus.R hold different numbers of sentences");
     assert_eq!(god.len(), py.len(), "corpus.god and corpus.py hold different numbers of sentences");
+    assert_eq!(god.len(), jl.len(), "corpus.god and corpus.jl hold different numbers of sentences");
 
     let mut wrong = Vec::new();
     let mut covered = vec![0usize; IDIOMS.len()];
     for (i, sentence) in god.iter().enumerate() {
         let plan = parse::parse(sentence).unwrap_or_else(|d| panic!("sentence {} does not parse: {}", i + 1, d.message));
-        for (language, corpus) in [(Language::R, &r[i]), (Language::Python, &py[i])] {
+        for (language, corpus) in [(Language::R, &r[i]), (Language::Python, &py[i]), (Language::Julia, &jl[i])] {
             let want = squeezed(corpus);
+            let cannot = CANNOT.iter().any(|(l, piece)| *l == language && want.contains(piece));
             let got = match spelling::pipeline(&plan, language) {
+                Ok(text) if cannot => {
+                    wrong.push(format!("{:3}. {language} is listed as unable to write this, and wrote {text}", i + 1));
+                    continue;
+                }
                 Ok(text) => text,
+                Err(_) if cannot => continue,
                 Err(u) => {
                     wrong.push(format!("{:3}. {language} refused it: {}\n     corpus | {want}", i + 1, u.reason));
                     continue;
@@ -178,11 +197,20 @@ fn a_name_neither_host_reads_bare_is_quoted_its_way() {
         spelled(sentence, Language::Python),
         r#"sales >> add(**{"unit cost": col["a`b"] * 2, "if": col._x}) >> sort(col["unit cost"], desc = True)"#
     );
+    assert_eq!(
+        spelled(sentence, Language::Julia),
+        r#"sales |> add(var"unit cost" = col["a`b"] * 2, var"if" = col._x) |> sort(col["unit cost"], desc = true)"#
+    );
     // A name Python can write as a keyword goes beside the unpacked ones, in
     // the order the sentence gave them.
     assert_eq!(
         spelled(r#"sales then add [a] as 1, ["b c"] as 2, [d] as 3"#, Language::Python),
         r#"sales >> add(a = 1, **{"b c": 2}, d = 3)"#
+    );
+    // Julia reads nothing in `var"..."` but a quote, and a backslash before one.
+    assert_eq!(
+        spelled(r#"sales then add [a\b] as 1, [ends\] as 2, [tot$al] as [cost$]"#, Language::Julia),
+        r#"sales |> add(var"a\b" = 1, var"ends\\" = 2, var"tot$al" = col["cost\$"])"#
     );
 }
 
@@ -196,6 +224,18 @@ fn the_column_on_its_own() {
     // named like one is reached the other way.
     assert_eq!(spelling::column("__len__", Language::Python).unwrap(), r#"col["__len__"]"#);
     assert_eq!(spelling::column("TRUE", Language::R).unwrap(), "`TRUE`");
+    // Julia reads any word after `col.`, one of its own among them, but for the
+    // two that are values.
+    for (name, julia) in [
+        ("revenue", "col.revenue"),
+        ("__len__", "col.__len__"),
+        ("end", "col.end"),
+        ("true", r#"col["true"]"#),
+        ("unit cost", r#"col["unit cost"]"#),
+        ("cost$", r#"col["cost\$"]"#),
+    ] {
+        assert_eq!(spelling::column(name, Language::Julia).unwrap(), julia);
+    }
 }
 
 #[test]
@@ -206,13 +246,17 @@ fn the_parts_without_the_table() {
         spelling::steps(&plan.steps, Language::Python).unwrap(),
         "keep(col.revenue > 100) >> sort(col.revenue, desc = True)"
     );
+    assert_eq!(
+        spelling::steps(&plan.steps, Language::Julia).unwrap(),
+        "keep(col.revenue > 100) |> sort(col.revenue, desc = true)"
+    );
     assert_eq!(spelling::step(&plan.steps[1], Language::R).unwrap(), "sort(revenue, desc = TRUE)");
     let Some(god_core::plan::Step::Keep { condition, .. }) = plan.steps.first() else { unreachable!() };
     assert_eq!(spelling::expression(condition, Language::R).unwrap(), "revenue > 100");
     assert_eq!(spelling::expression(condition, Language::Python).unwrap(), "col.revenue > 100");
 }
 
-/// The text form marks each key with `descending`, and R and Python say it once,
+/// The text form marks each key with `descending`, and the bindings say it once,
 /// in `desc`: true for one column, and the columns by name for several.
 #[test]
 fn desc_is_true_for_one_column_and_names_the_columns_of_several() {
@@ -236,11 +280,13 @@ fn desc_is_true_for_one_column_and_names_the_columns_of_several() {
         let plan = parse::parse(sentence).unwrap();
         assert_eq!(spelling::steps(&plan.steps, Language::R).unwrap(), r, "{sentence}");
         assert_eq!(spelling::steps(&plan.steps, Language::Python).unwrap(), python, "{sentence}");
+        let julia = python.replace("True", "true");
+        assert_eq!(spelling::steps(&plan.steps, Language::Julia).unwrap(), julia, "{sentence}");
     }
-    // One column twice, turned round once: `desc` names a column, so neither
+    // One column twice, turned round once: `desc` names a column, so no
     // language can say which of the two it means.
     let plan = parse::parse("t then sort [a] descending, [a]").unwrap();
-    for language in [Language::R, Language::Python] {
+    for language in Language::ALL {
         assert!(spelling::steps(&plan.steps, language).unwrap_err().reason.starts_with("`desc` names a column"));
     }
 }
@@ -287,7 +333,16 @@ fn parentheses_follow_each_hosts_precedence() {
     for (sentence, r, py) in cases {
         assert_eq!(spelled(sentence, Language::R), r, "{sentence}");
         assert_eq!(spelled(sentence, Language::Python), py, "{sentence}");
+        // Julia holds `&` and `|` as tightly as `*` and `+`, and each of these
+        // reads the same with Python's parentheses.
+        let julia = py.replace('~', "!").replace(">>", "|>").replace("True", "true");
+        assert_eq!(spelled(sentence, Language::Julia), julia, "{sentence}");
     }
+    // Where that matters, the pair is there: `a + b & c` is `a + (b & c)` in
+    // Julia, and `(a + b) & c` in Python.
+    let sentence = "sales then keep where [a] + [b] and [c] or [d] * [e]";
+    assert_eq!(spelled(sentence, Language::Python), "sales >> keep(col.a + col.b & col.c | col.d * col.e)");
+    assert_eq!(spelled(sentence, Language::Julia), "sales |> keep((col.a + col.b) & col.c | col.d * col.e)");
 }
 
 #[test]
@@ -295,6 +350,11 @@ fn a_text_value_reaches_the_host_as_written() {
     let sentence = "sales then keep where [region] is \"a\\b\tc\"";
     assert_eq!(spelled(sentence, Language::R), r#"sales |> keep(region == "a\\b\tc")"#);
     assert_eq!(spelled(sentence, Language::Python), r#"sales >> keep(col.region == "a\\b\tc")"#);
+    // A `$` begins a value to put in a Julia text.
+    assert_eq!(
+        spelled(r#"sales then keep where [price] starts with "$5""#, Language::Julia),
+        r#"sales |> keep(starts_with(col.price, "\$5"))"#
+    );
 }
 
 #[test]
@@ -310,9 +370,9 @@ fn a_reshape_prints_only_what_the_defaults_do_not_say() {
     );
 }
 
-/// **The five questions are the same words in both, with the column first**, so
-/// the two lines of each case differ in how a column is written and in what
-/// "not" is, and in nothing else.
+/// **The five questions are the same words in all of them, with the column
+/// first**, so the lines of each case differ in how a column is written, in the
+/// pipe and in what "not" is, and in nothing else.
 #[test]
 fn the_five_questions_differ_only_in_the_column() {
     let cases = [
@@ -336,6 +396,7 @@ fn the_five_questions_differ_only_in_the_column() {
             python = python.replace(column, &format!("col.{column}"));
         }
         assert_eq!(spelled(&sentence, Language::Python), format!("sales >> keep({python})"));
+        assert_eq!(spelled(&sentence, Language::Julia), format!("sales |> keep({})", python.replace('~', "!")));
     }
 }
 
@@ -343,7 +404,7 @@ fn the_five_questions_differ_only_in_the_column() {
 /// write, so the printer says so rather than print something else.
 #[test]
 fn what_a_binding_cannot_write_is_refused_with_the_reason() {
-    let both = [
+    let every = [
         ("sales then add [by] as 1", "by"),
         ("shop.orders then take 1", "variable"),
         ("sales then join shop.products", "variable"),
@@ -352,8 +413,8 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
         // Each binding reads its host's `abs` as the grammar's `absolute`.
         ("sales then add [x] as abs([a])", "abs"),
     ];
-    for (sentence, said) in both {
-        for language in [Language::R, Language::Python] {
+    for (sentence, said) in every {
+        for language in Language::ALL {
             let reason = refused(sentence, language);
             assert!(reason.contains(said), "{language}: {sentence}\n{reason}");
         }
@@ -370,9 +431,10 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
         let reason = refused(sentence, Language::R);
         assert!(reason.contains(said), "R: {sentence}\n{reason}");
         spelled(sentence, Language::Python);
+        spelled(sentence, Language::Julia);
     }
 
-    let python_only = [
+    let not_r = [
         ("sales then add [x] as 1 + 2", "works out"),
         ("sales then keep where 1 is 1", "works out"),
         ("sales then add [x] as not yes", "works out"),
@@ -382,26 +444,40 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
         ("sales then add [a] as 1, [a] as 2", "twice"),
         ("sales then add [x] as mean([a])", "no function"),
         ("sales then add [x] as total([a], [b])", "refuses"),
-        ("sales then add [x] as log([a], missing)", "left out"),
         ("sales then add [x] as when(5, 1)", "question"),
         ("sales then add where name starts with \"q\" as 2", "`value`"),
-        ("sales then widen name [q], value missing", "left out"),
+        ("sales then add [x] as 1, where name starts with \"q\" as value", "before the values that are named"),
         ("if then take 1", "keyword"),
     ];
-    for (sentence, said) in python_only {
-        let reason = refused(sentence, Language::Python);
-        assert!(reason.contains(said), "Python: {sentence}\n{reason}");
+    for (sentence, said) in not_r {
+        for language in [Language::Python, Language::Julia] {
+            let reason = refused(sentence, language);
+            assert!(reason.contains(said), "{language}: {sentence}\n{reason}");
+        }
         spelled(sentence, Language::R);
+    }
+
+    // Python leaves an argument out where it is handed `None`, and takes a truth
+    // written out for a question. Julia has `nothing` for the first, and does
+    // not take the second.
+    for sentence in ["sales then add [x] as log([a], missing)", "sales then widen name [q], value missing"] {
+        assert!(refused(sentence, Language::Python).contains("left out"), "{sentence}");
+        assert!(spelled(sentence, Language::Julia).contains("missing)"), "{sentence}");
+    }
+    for sentence in ["sales then keep where yes", "sales then add [x] as when(no, 1)"] {
+        assert!(refused(sentence, Language::Julia).contains("rather than a question"), "{sentence}");
+        spelled(sentence, Language::Python);
     }
 }
 
-/// The selector words are spellable in Python anywhere, and in R only where
-/// R reads them as words.
+/// The selector words are spellable in Python and in Julia anywhere, and in R
+/// only where R reads them as words.
 #[test]
 fn the_selector_words_stand_where_each_host_reads_them() {
     let name = Expr::ColumnName { span: Span::new(0, 0) };
     assert!(spelling::expression(&name, Language::R).is_err());
     assert_eq!(spelling::expression(&name, Language::Python).unwrap(), "name");
+    assert_eq!(spelling::expression(&name, Language::Julia).unwrap(), "name");
     let plan = parse::parse(r#"sales then pick where lower(name) starts with "q" and kind is not "number""#).unwrap();
     let god_core::plan::Step::Pick { condition: Some(question), .. } = &plan.steps[0] else { unreachable!() };
     assert_eq!(
@@ -418,15 +494,15 @@ fn the_selector_words_stand_where_each_host_reads_them() {
     assert_eq!(spelling::expression(&column, Language::Python).unwrap(), "col.name");
 }
 
-/// **No table can be held by a name Python's printer writes itself**
+/// **No table can be held by a name Python's or Julia's printer writes itself**
 /// (2026-12-08, found by a review). `total >> summarize(t = total(col.x))`
-/// calls the table where god's `total` is meant, because Python keeps one
+/// calls the table where god's `total` is meant, because each keeps one
 /// namespace for both. Every name standing before `(` or `.` in a corpus
 /// sentence's Python spelling is gathered here, with the three objects that
 /// stand bare, and each must be refused as a table's name. R looks a call's
 /// name up among functions only, and keeps every one of them.
 #[test]
-fn python_refuses_a_table_held_by_a_name_it_writes() {
+fn a_table_held_by_a_name_the_printer_writes_is_refused() {
     let mut written = std::collections::BTreeSet::from(["name".to_string(), "kind".to_string(), "value".to_string()]);
     for sentence in sentences(GOD) {
         let Ok(plan) = parse::parse(&sentence) else { continue };
@@ -460,9 +536,10 @@ fn python_refuses_a_table_held_by_a_name_it_writes() {
         }
     }
     assert!(written.contains("total") && written.contains("col") && written.contains("where"), "{written:?}");
-    let kept: Vec<&String> =
-        written.iter().filter(|name| spelling::table(name, Language::Python).is_ok()).collect();
-    assert!(kept.is_empty(), "Python would hold a table by these names, which its printer also writes: {kept:?}");
+    for language in [Language::Python, Language::Julia] {
+        let kept: Vec<&String> = written.iter().filter(|name| spelling::table(name, language).is_ok()).collect();
+        assert!(kept.is_empty(), "{language} would hold a table by these names, which its printer also writes: {kept:?}");
+    }
     for name in &written {
         assert!(spelling::table(name, Language::R).is_ok(), "R refused a table called `{name}`");
     }

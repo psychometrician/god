@@ -55,8 +55,8 @@ Options
                        first time are not said again. Spark's query is written
                        so by itself wherever a number could pass 32 bits.
     --as <backend>     what to write out. Default: sql
-    --language <lang>  the language the pipeline was written in, `r` or
-                       `python`, so a refusal's examples are written in it
+    --language <lang>  the language the pipeline was written in, `r`, `python`
+                       or `julia`, so a refusal's examples are written in it
                        too. The bindings pass it. Without it they are written
                        in the text form.
     --draw <way>       draw what the pipeline does to the table, step by step,
@@ -351,9 +351,10 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
                 language = Some(match args.next().as_deref() {
                     Some("r") => god_core::spelling::Language::R,
                     Some("python") => god_core::spelling::Language::Python,
+                    Some("julia") => god_core::spelling::Language::Julia,
                     _ => {
                         return Err(Failure::Usage(
-                            "`--language` needs the language the pipeline was written in: `r` or `python`".into(),
+                            "`--language` needs the language the pipeline was written in: `r`, `python` or `julia`".into(),
                         ))
                     }
                 })

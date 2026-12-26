@@ -16,7 +16,8 @@ three agree. Every sentence of the corpus is read on both fixtures, the plain on
 
 **And `corpus.jl`, the same sentences built from Julia's verbs**: each must build the
 sentence that Python's verbs build, character for character, and answer with the table
-that the text form answers with.
+that the text form answers with. A refusal has to be the text form's as well, word for
+word, with its examples written in Julia.
 
 **And the vocabulary**: every word that Python exports is there in Julia, and every
 argument that Python takes by its name.
@@ -40,6 +41,7 @@ import check
 import god
 import pandas as pd
 from check import CORPUS, FIXTURES, PY_CORPUS, ROOT, normalize_table, py, py_native, sentences, use
+from god.run import _needs, _query
 
 JL_CORPUS = ROOT / "parity" / "corpus.jl"
 
@@ -156,9 +158,9 @@ def compared(fixture: Path) -> tuple[dict, list[str]]:
             missed = not_in_julia(known) + other_tables(tables)
             counts["differed"] += len(missed)
             differences += missed
-        lines = zip(sentences(PY_CORPUS), refused_by_design(), answered, built, strict=True)
-        for i, (theirs, by_design, text, ours) in enumerate(lines, 1):
-            note(f"{i:3}. as Julia writes it:", theirs, spelled(theirs, by_design, text, ours))
+        lines = zip(pipelines, sentences(PY_CORPUS), refused_by_design(), answered, built, strict=True)
+        for i, (pipeline, theirs, by_design, text, ours) in enumerate(lines, 1):
+            note(f"{i:3}. as Julia writes it:", theirs, spelled(pipeline, theirs, by_design, text, ours))
     finally:
         shutil.rmtree(check.SCRATCH, ignore_errors=True)
     return counts, differences
@@ -171,6 +173,16 @@ def python(pipeline: str) -> tuple[str, str | None, str | None]:
         return sql, py(pipeline, "table"), None
     except Exception as e:
         return sql, None, str(e).strip()
+
+
+def told_in_julia(pipeline: str) -> str:
+    """What a reader in Julia is told where this sentence is refused."""
+    reads = _needs(pipeline)
+    try:
+        _query(pipeline, {name: pd.read_csv(check.FIXTURE.parent / f"{name}.csv") for name in reads}, reads[0], reads, "julia")
+    except Exception as e:
+        return str(e).strip()
+    return "nothing, because it was answered"
 
 
 def main() -> int:
@@ -209,7 +221,7 @@ def one(want: tuple, got: tuple) -> str:
     return f"       Python: {apart[0]}\n       Julia:  {apart[1]}"
 
 
-def spelled(python: str, by_design: bool, text: tuple, ours: tuple) -> str:
+def spelled(pipeline: str, python: str, by_design: bool, text: tuple, ours: tuple) -> str:
     said, table, refused = ours
     if by_design:
         return "refused in Julia" if refused and not said else f"       Julia answered a sentence marked refused: {said}"
@@ -217,7 +229,8 @@ def spelled(python: str, by_design: bool, text: tuple, ours: tuple) -> str:
     if said != want:
         return f"       Python built: {want}\n       Julia built:  {said or refused}"
     if refused is not None:
-        return "refused alike" if refused == text[2] else f"       Julia refused: {refused}\n       its text form: {text[2] or text[1]}"
+        told = told_in_julia(pipeline)
+        return "refused alike" if refused == told else f"       Julia refused: {refused}\n       its text form: {told}"
     return "agreed" if table == text[1] else f"       its text form: {text[1][:300]}\n       Julia:         {table[:300]}"
 
 

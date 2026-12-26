@@ -2778,14 +2778,26 @@ without_network(
 # grammar saying no, and the guard counted both as refusals. So it is handed two
 # pages built for it, offline: one whose refusal is the grammar's, which must
 # pass, and one whose table exists nowhere, which must not.
+# What a page built for a guard needs before it can have a Julia example, or `NULL`
+# where there is no Julia to run one.
+julia_setup <- if (file.exists("book/julia.R")) local({
+  source("book/julia.R", local = TRUE)
+  if (!is.null(god_julia_program())) c(
+    "```{r}", sprintf("find_up <- function(target) file.path(%s, target)", encodeString(normalizePath("."), quote = '"')),
+    'source(find_up("book/julia.R"), local = TRUE)', "```"
+  )
+})
 if (file.exists("book/check_refusals.R")) local({
   guard <- new.env(parent = globalenv())
   source("book/check_refusals.R", local = guard)
-  page <- function(lines) {
+  page <- function(lines, julia = NULL) {
     book <- tempfile("refusal-book-")
     dir.create(book)
-    writeLines(c("```{r}", "invisible(NULL)", "```"), file.path(book, "_setup.qmd"))
-    writeLines(c("```{r}", "#| error: true", lines, "```"), file.path(book, "page.qmd"))
+    writeLines(if (length(julia)) julia_setup else c("```{r}", "invisible(NULL)", "```"),
+               file.path(book, "_setup.qmd"))
+    writeLines(c("```{r}", "#| error: true", lines, "```",
+                 if (length(julia)) c("```{julia}", "#| error: true", julia, "```")),
+               file.path(book, "page.qmd"))
     without_network(tryCatch({
       capture.output(get("check_refusals", envir = guard)(book))
       "it passed"
@@ -2797,9 +2809,44 @@ if (file.exists("book/check_refusals.R")) local({
   check("and fails a page whose table could not be read",
         page(c('gone <- god_table("no-such-table")', "gone |> take(1) |> collect()")),
         "check_refusals: 1 chunk(s) wrong")
+  # The same question in Julia: a refusal passes, and an answer or an error of
+  # Julia's own does not.
+  if (length(julia_setup)) {
+    refuses <- c("tiny <- data.frame(x = 1)", 'tiny |> keep(x > "a") |> collect()')
+    check("and the same for a Julia tab",
+          c(page(refuses, 'DataFrame(x = 1) |> keep(col.x > "a")'),
+            page(refuses, c("DataFrame(x = 1) |> keep(col.x > 0)", "nowhere"))),
+          c("it passed", "check_refusals: 1 chunk(s) wrong"))
+  }
 })
-book_guard("every tabset holds one sentence in both languages",
+book_guard("every tabset holds one sentence in every language",
            "book/check_tabs.R", "check_tabs")
+# Handed a page with a Julia tab that is right, and three where it is not: a
+# refusal that Julia does not show, a tab in the wrong place, and an empty one.
+if (file.exists("book/check_tabs.R")) local({
+  guard <- new.env(parent = globalenv())
+  source("book/check_tabs.R", local = guard)
+  tab <- function(label, chunk) c(paste("###", label), "", chunk, "")
+  chunk <- function(...) c(sprintf("```{%s}", c(...)[1]), c(...)[-1], "```")
+  r <- tab("R", chunk("r", "#| error: true", "1"))
+  python <- tab("Python", chunk("python", "try:", "    1", "except GodError as refusal:", "    print(refusal)"))
+  page <- function(...) {
+    book <- tempfile("tabs-book-")
+    dir.create(book)
+    writeLines(c("::: {.panel-tabset}", "", ..., ":::"), file.path(book, "page.qmd"))
+    tryCatch({
+      capture.output(get("check_tabs", envir = guard)(book))
+      "it passed"
+    }, error = function(e) conditionMessage(e))
+  }
+  refuses <- tab("Julia", chunk("julia", "#| error: true", "1"))
+  check("the tab guard passes a Julia tab that is the third of three",
+        page(r, python, refuses), "it passed")
+  check("and fails one that answers where the others refuse, one out of place, and an empty one",
+        c(page(r, python, tab("Julia", chunk("julia", "1"))), page(r, refuses, python),
+          page(r, python, tab("Julia", NULL))),
+        rep("check_tabs: 1 tabset defect(s)", 3))
+})
 # **And every tab of one example answers with one table, in one order.** The
 # book promises it; until this guard nothing kept the promise, and the
 # published page on joins showed different rows in its R and Python tabs. It
@@ -2819,7 +2866,7 @@ if (file.exists("book/check_agreement.R")) local({
   guard <- new.env(parent = globalenv())
   source("book/check_agreement.R", local = guard)
   if (!get("agreement_can_run", envir = guard)("book")) return(invisible(NULL))
-  page <- function(python_rows, run_tab = NULL) {
+  page <- function(python_rows, run_tab = NULL, julia_rows = NULL) {
     book <- tempfile("agreement-book-")
     dir.create(book)
     file.symlink(normalizePath("book/.venv"), file.path(book, ".venv"))
@@ -2828,14 +2875,18 @@ if (file.exists("book/check_agreement.R")) local({
                          shQuote(normalizePath("py-pkg/god"), type = "sh")),
                  "import pandas as pd", "from god import *",
                  "two = pd.DataFrame({'x': [1, 2]})", "```", "",
-                 "```{r}", "two <- data.frame(x = c(1, 2))", "```"),
+                 "```{r}", "two <- data.frame(x = c(1, 2))", "```", "",
+                 if (length(julia_rows)) julia_setup),
                file.path(book, "_setup.qmd"))
     writeLines(c("::: {.panel-tabset}", "",
                  if (length(run_tab)) c("### run", "", "```{r}", run_tab, "```", ""),
                  "### R", "", "```{r}",
                  "data.frame(x = c(1, 2))", "```", "", "### Python", "",
                  "```{python}", sprintf("pd.DataFrame({'x': %s})", python_rows),
-                 "```", "", ":::"),
+                 "```", "",
+                 if (length(julia_rows)) c("### Julia", "", "```{julia}",
+                                           sprintf("DataFrame(x = %s)", julia_rows), "```", ""),
+                 ":::"),
                file.path(book, "page.qmd"))
     tryCatch({
       capture.output(get("check_agreement", envir = guard)(book))
@@ -2845,6 +2896,11 @@ if (file.exists("book/check_agreement.R")) local({
   check("the tab guard passes a page whose tabs agree", page("[1, 2]"), "it passed")
   check("and fails one whose tabs hold the same rows in another order",
         page("[2, 1]"), "check_agreement: 1 disagreement(s), 0 tab(s) that would not run")
+  if (length(julia_setup)) {
+    check("and the same for a Julia tab",
+          c(page("[1, 2]", julia_rows = "[1, 2]"), page("[1, 2]", julia_rows = "[2, 1]")),
+          c("it passed", "check_agreement: 1 disagreement(s), 0 tab(s) that would not run"))
+  }
   # **A `run` tab is run from Python too** (2026-12-23). The book says the call
   # works in both languages, so one only R can read fails, and so does a table
   # loaded inside it with R's `<-`, which four tabs did.

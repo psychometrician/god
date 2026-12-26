@@ -38,9 +38,9 @@ Six orders come from the West, so six rows come back. The other nine are still i
 
 Each tab writes the column in its own way. The `run` tab puts it in square
 brackets, `[region]`. R writes only its name, `region`. Python puts `col.` before
-the name, `col.region`. `"West"` is a text value, and it goes in quotes in all
-three. The section [How to read the three
-tabs](first-pipeline.qmd#how-to-read-the-three-tabs), in the first chapter, says
+the name, `col.region`. `"West"` is a text value, and it goes in quotes in every
+tab. The section [How to read the four
+tabs](first-pipeline.qmd#how-to-read-the-four-tabs), in the first chapter, says
 more.
 
 This chapter asks one question at a time. Every example below asks about `sales`.

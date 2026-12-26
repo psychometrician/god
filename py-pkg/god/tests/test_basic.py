@@ -3600,26 +3600,28 @@ else:
     failed += 1
     print("  FAIL  Julia lacks a word or an argument, or reads a table as something else\n" + (_julia_words.stdout + _julia_words.stderr).rstrip()[-2000:])
 
-# **Every word, in every seat, is one text in R and in Python** (2026-12-22),
-# apart from the column and what the two languages force. The book's tabs are
+# **Every word, in every seat, is one text in R, in Python and in Julia** (2026-12-22),
+# apart from the column and what the languages force. The book's tabs are
 # held to that further down, and they are one use of a word each.
 _parity = Path(__file__).resolve().parents[3] / "parity"
 _same_words = subprocess.run([sys.executable, str(_parity / "same.py")], capture_output=True, text=True)
-check("every word of the grammar is spelled alike in R and in Python",
+check("every word of the grammar is spelled alike in R, in Python and in Julia",
       (_same_words.stdout + _same_words.stderr).strip()[-2000:] if _same_words.returncode else 0, 0)
 _same_probe = subprocess.run(
     [sys.executable, "-c", f"""
 import sys; sys.path.insert(0, {str(_parity)!r})
 import same, spelled
 spelled.shutil.rmtree(spelled.SCRATCH, ignore_errors=True)
-for r, python in [("sales |> keep(!is_missing(`a b`))", 'sales >> keep(~is_missing(col["a b"]))'),
-                  ("sales |> keep(is.na(cost))", "sales >> keep(is_missing(col.cost))"),
-                  ("sales |> take(2, by = region)", "sales >> take(2, col.region)"),
-                  ("! R cannot", "sales >> take(2)")]:
-    print(len(same.compared([("a sentence", r, python)], {{}})[0]), end=" ")
+for lines in [("sales |> keep(!is_missing(`a b`))", 'sales >> keep(~is_missing(col["a b"]))', 'sales |> keep(!is_missing(col["a b"]))'),
+              ("sales |> keep(is.na(cost))", "sales >> keep(is_missing(col.cost))", "sales |> keep(is_missing(col.cost))"),
+              ("sales |> take(2, by = region)", "sales >> take(2, col.region)", "sales |> take(2, by = col.region)"),
+              ("! R cannot", "sales >> take(2)", "sales |> take(2)"),
+              ("sales |> take(2)", "sales >> take(2)", "sales |> first(2)"),
+              ("sales |> take(2)", "sales >> take(2)", "! Julia cannot")]:
+    print(len(same.compared([("a sentence", dict(zip(same.READ, lines)))], {{}})[0]), end=" ")
 """], capture_output=True, text=True)
 check("and that comparison fails on a word, an argument and a language that cannot",
-      _same_probe.stdout.split() or _same_probe.stderr[-800:], ["0", "1", "1", "1"])
+      _same_probe.stdout.split() or _same_probe.stderr[-800:], ["0", "1", "1", "1", "1", "1"])
 
 # The corpus on both engines, for the same reason and with one difference: this
 # one needs pyspark and a JVM, so where they are missing it says so rather than
@@ -3786,25 +3788,33 @@ check("the refusal guard passes a page whose refusal is the grammar's",
 check("and fails a page whose table could not be read",
       _refusal_page('gone = god_table("no-such-table")\ncollect(gone >> take(1))'), 1)
 
-# **The R tab and the Python tab are one sentence, word for word** (2026-12-22).
+# **The R, Python and Julia tabs are one sentence, word for word** (2026-12-22).
 # Both tabs were there and both gave the same rows while R asked `grepl` and
 # Python asked a method, so a check of the rows could not see it.
 _same_guard = [sys.executable, str(Path(__file__).resolve().parents[3] / "book" / "check_same.py")]
 _same = subprocess.run(_same_guard, capture_output=True, text=True)
-check("both tabs of every example in the book are one sentence", _same.stdout.strip()[-2000:] if _same.returncode else 0, 0)
+check("the tabs of every example in the book are one sentence", _same.stdout.strip()[-2000:] if _same.returncode else 0, 0)
 
 
-def _tabs_page(r, python):
-    """What the guard returns for a book of one page with these two tabs."""
+def _tabs_page(r, python, julia=None):
+    """What the guard returns for a book of one page with these tabs."""
     with tempfile.TemporaryDirectory() as _book:
-        Path(_book, "page.qmd").write_text(
-            "::: {.panel-tabset}\n\n### R\n\n```{r}\n" + r + "\n```\n\n### Python\n\n```{python}\n" + python + "\n```\n\n:::\n")
+        Path(_book, "page.qmd").write_text("::: {.panel-tabset}\n\n" + "".join(
+            f"### {_name}\n\n```{{{_name.lower()}}}\n{_code}\n```\n\n"
+            for _name, _code in (("R", r), ("Python", python), ("Julia", julia)) if _code) + ":::\n")
         return subprocess.run([*_same_guard, _book], capture_output=True, text=True).returncode
 
 
 check("and that guard passes what the two languages force",
       _tabs_page('top <- collect(sales |>\n  keep(!(`unit cost` > 1 & ok == TRUE)) |>  # note\n  sort(a, desc = c(a, b)))',
                  'top = collect(sales\n  >> keep(~((col["unit cost"] > 1) & (col.ok == True)))\n  >> sort(col.a, desc = [col.a, col.b]))'), 0)
+check("and what Julia forces",
+      _tabs_page('top <- collect(sales |>\n  keep(!(`unit cost` > 1 & ok == TRUE)) |>\n  add(`a b` = NA, m = x^2) |>\n  widen(q, v, missing = 0))',
+                 'top = collect(sales\n  >> keep(~((col["unit cost"] > 1) & (col.ok == True)))\n  >> add(**{"a b": None}, m = col.x ** 2)\n  >> widen(col.q, col.v, missing = 0))',
+                 'top = collect(sales |>\n  keep(!((col."unit cost" > 1) & (col.ok == true))) |>\n  add(var"a b" = missing, m = col.x^2) |>\n  widen(col.q, col.v, missing = 0))'), 0)
+check("and fails a Julia tab that says it another way, or says less",
+      [_tabs_page('sales |> keep(is_missing(cost))', 'sales >> keep(is_missing(col.cost))', 'sales |> keep(ismissing(col.cost))'),
+       _tabs_page('sales |> keep(a > 1) |> take(2)', 'sales >> keep(col.a > 1) >> take(2)', 'sales |> keep(col.a > 1)')], [1, 1])
 check("and fails a call around the sentence that only one of them writes",
       [_tabs_page('sales |> take(2) |> collect()', 'collect(sales >> take(2))'),
        _tabs_page('cat(format(sales |> take(2)))', 'print((sales >> take(2)).written())')], [1, 1])

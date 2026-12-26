@@ -1,39 +1,40 @@
 //! A plan spelled the way each binding writes it.
 //!
-//! **One sentence has three spellings.** The text form writes `sales then keep
-//! where [region] is "West"`, R writes `sales |> keep(region == "West")`, and
-//! Python writes `sales >> keep(col.region == "West")`. They differ in the pipe
-//! and in how a column is named (§2), and in the few operators each host spells
-//! its own way. A reader who wrote R or Python is better answered in R or
-//! Python than in the text form's brackets.
+//! **One sentence has four spellings.** The text form writes `sales then keep
+//! where [region] is "West"`, R writes `sales |> keep(region == "West")`,
+//! Python writes `sales >> keep(col.region == "West")`, and Julia writes `sales
+//! |> keep(col.region == "West")`. They differ in the pipe and in how a column
+//! is named (§2), and in the few operators each host spells its own way. A
+//! reader who wrote one of the three languages is better answered in it than
+//! in the text form's brackets.
 //!
 //! **The bindings decide every spelling here.** Each one printed is one the
 //! binding reads back into the sentence it came from. `tests/spelling.rs`
-//! holds both spellings to the parity corpus, which is written by hand in all
-//! three. `parity/spelled.py` runs them in R and in Python and compares the
+//! holds the spellings to the parity corpus, which is written by hand in all
+//! of them. `parity/spelled.py` runs them in each language and compares the
 //! plans they build with the plan the text parsed to.
 //!
 //! **Where the grammar has a word, the word is printed, not the host's
 //! idiom.** R reads `tolower(region)`, `abs(x)`, `x^2` and `x %% 7`, and Python
 //! reads `abs(x)`, `x ** 2` and `x % 7`, as `lower`, `absolute`, `power` and
-//! `remainder`. Both read the words themselves too, and only the words are
-//! the same in both languages. There is one exception, inside R's
+//! `remainder`. All of them read the words themselves too, and only the words
+//! are the same in every language. There is one exception, inside R's
 //! `where(...)`: there a name folded to one case is read only as
 //! `tolower(name)`.
 //!
 //! **What a binding cannot write is an error, not a guess.** Some examples:
-//! a column called `by` cannot be made by `add` in either language, because
-//! `by =` is the grouping. Python works out `1 + 2` itself before god is
-//! handed anything. R reads a bare `value` inside `where(...)` as the column
-//! being worked on. Each is an [`Unspellable`] that names the reason, so a
-//! caller can fall back to the text form. Otherwise the reader would be shown
+//! a column called `by` cannot be made by `add` in any language, because
+//! `by =` is the grouping. Python and Julia work out `1 + 2` themselves before
+//! god is handed anything. R reads a bare `value` inside `where(...)` as the
+//! column being worked on. Each is an [`Unspellable`] that names the reason, so
+//! a caller can fall back to the text form. Otherwise the reader would be shown
 //! a sentence their language cannot say.
 //!
 //! **Some sentences come back as a different sentence with the same
 //! meaning.** Those are printed, not refused:
 //!
 //! - A `not` in front of `in` or `is missing` comes back as `is not in` or
-//!   `is not missing`, in both languages. Each binding reads `!` and `~` there
+//!   `is not missing`, in every language. Each binding reads `!` and `~` there
 //!   as the grammar's own negated form.
 //! - In R, a decimal with nothing after the point, such as `2.0`, comes back
 //!   whole, as `2`. R holds both as the same double.
@@ -44,8 +45,10 @@
 //!   None` in `when`, `missing = None` in `widen` and a `1` for how far
 //!   `previous` or `following` looks come back as the default each one
 //!   already has.
-//! - In Python, `-0` comes back as `0` and `-0.0` as `0.0`. Python works out
-//!   the minus before god is handed the number, and the two are equal.
+//! - In Python and in Julia, `-0` comes back as `0` and `-0.0` as `0.0`. Each
+//!   works out the minus before god is handed the number, and the two are
+//!   equal. In Julia a `1` for how far `previous` or `following` looks is left
+//!   out as well.
 //!
 //! This is not a backend. Nothing runs what it prints, and no flag asks for
 //! it. It exists to answer a reader in the language they wrote.
@@ -56,7 +59,7 @@ use crate::backend::god;
 use crate::plan::*;
 use crate::vocabulary;
 
-/// Why neither host can compare with a hole: `x == NA` and `col.x == None`
+/// Why no host can compare with a hole: `x == NA` and `col.x == None`
 /// are each read back as the test for one, `[x] is missing`, which keeps
 /// rows the comparison would not (2026-12-08, found by a review).
 const COMPARED_TO_A_HOLE: &str = "a comparison with `missing` is read back as the test for it, `is missing`, which is a different question";
@@ -85,13 +88,17 @@ const VALUE_IN_EACH: &str = "inside `where(...)`, `where_any` and `where_every`,
 pub enum Language {
     R,
     Python,
+    Julia,
 }
 
 impl Language {
+    /// Each of them, in the order that everything here lists them.
+    pub const ALL: [Language; 3] = [Language::R, Language::Python, Language::Julia];
+
     /// What joins two steps.
     pub fn pipe(self) -> &'static str {
         match self {
-            Language::R => "|>",
+            Language::R | Language::Julia => "|>",
             Language::Python => ">>",
         }
     }
@@ -102,6 +109,7 @@ impl fmt::Display for Language {
         f.write_str(match self {
             Language::R => "R",
             Language::Python => "Python",
+            Language::Julia => "Julia",
         })
     }
 }
@@ -148,6 +156,7 @@ pub fn step(step: &Step, language: Language) -> Spelled {
     match language {
         Language::R => verb::<R>(step),
         Language::Python => verb::<Python>(step),
+        Language::Julia => verb::<Julia>(step),
     }
 }
 
@@ -162,24 +171,27 @@ pub fn expression(expr: &Expr, language: Language) -> Spelled {
     match language {
         Language::R => R::argument(expr, Place::Row),
         Language::Python => Python::argument(expr, Place::Row),
+        Language::Julia => Julia::argument(expr, Place::Row),
     }
 }
 
 /// The question inside `where(...)`, about a column's name or kind:
-/// `starts_with(name, "q")`, in both languages.
+/// `starts_with(name, "q")`, in every language.
 pub fn selector(expr: &Expr, language: Language) -> Spelled {
     match language {
         Language::R => R::selector(expr),
         Language::Python => Python::selector(expr),
+        Language::Julia => Julia::selector(expr),
     }
 }
 
 /// A column named on its own: `[unit cost]` is `` `unit cost` `` in R and
-/// `col["unit cost"]` in Python.
+/// `col["unit cost"]` in Python and in Julia.
 pub fn column(name: &str, language: Language) -> Spelled {
     match language {
         Language::R => R::column(name),
         Language::Python => Python::column(name),
+        Language::Julia => Julia::column(name),
     }
 }
 
@@ -189,6 +201,7 @@ pub fn table(name: &str, language: Language) -> Spelled {
     match language {
         Language::R => R::table(name),
         Language::Python => Python::table(name),
+        Language::Julia => Julia::table(name),
     }
 }
 
@@ -202,7 +215,7 @@ enum Place {
     Each,
 }
 
-/// What differs between the two bindings. The shape of each step is written
+/// What differs between the bindings. The shape of each step is written
 /// once, in [`verb`], and asks a language only for these pieces.
 trait Host {
     const LANGUAGE: Language;
@@ -239,7 +252,7 @@ fn refuse<T>(language: Language, reason: impl Into<String>) -> Result<T, Unspell
 /// columns that run largest first in a sort by several.
 ///
 /// **The text form marks a key and the bindings name a column**, so a column
-/// written twice and turned round once has no spelling in either.
+/// written twice and turned round once has no spelling in any of them.
 fn turned<H: Host>(keys: &[SortKey]) -> Result<Option<String>, Unspellable> {
     let down: Vec<&SortKey> = keys.iter().filter(|k| k.descending).collect();
     if down.is_empty() {
@@ -301,9 +314,10 @@ fn verb<H: Host>(step: &Step) -> Spelled {
             let word = step.verb();
             // Python takes its rules before its named values, because a call's
             // unnamed arguments come first, so a rule after a named value has
-            // no spelling there that keeps the order.
-            if H::LANGUAGE == Language::Python && across.iter().any(|r| r.at > 0) {
-                return refuse(H::LANGUAGE, "Python takes a `where(...)` before the values that are named, so a rule after one cannot be written in that order");
+            // no spelling there that keeps the order. Julia lets one be written
+            // there, and hands both over without saying which came first.
+            if H::LANGUAGE != Language::R && across.iter().any(|r| r.at > 0) {
+                return refuse(H::LANGUAGE, format!("{} takes a `where(...)` before the values that are named, so a rule after one cannot be written in that order", H::LANGUAGE));
             }
             let mut parts = Vec::new();
             // The named values between one rule and the next are one list, so
@@ -460,7 +474,7 @@ fn chosen<H: Host>(names: &[Name], all_but: bool, condition: Option<&Expr>) -> S
 }
 
 /// A reshaping verb's `name`. One part and no quotes is a column. Anything
-/// else is the pattern, in quotes, because both bindings read a written text
+/// else is the pattern, in quotes, because every binding reads a written text
 /// there as the shape of the names.
 fn pattern<H: Host>(p: &Pattern) -> Spelled {
     if !p.quoted {
@@ -481,7 +495,7 @@ fn pattern<H: Host>(p: &Pattern) -> Spelled {
 }
 
 /// The keys of a `join` or a `matching`. A pair named differently on the two
-/// sides is written with `==`, because neither host can write `is` there.
+/// sides is written with `==`, because no host can write `is` there.
 fn keys<H: Host>(keys: &[JoinKey]) -> Spelled {
     let mut parts = Vec::new();
     for key in keys {
@@ -517,7 +531,7 @@ fn quoted(value: &str) -> String {
     delimited(value, '"')
 }
 
-/// `value` between two `around`s, escaped the way both hosts read inside a
+/// `value` between two `around`s, escaped the way every host reads inside a
 /// string, and inside an R name in backticks.
 fn delimited(value: &str, around: char) -> String {
     let mut out = String::from(around);
@@ -540,8 +554,8 @@ fn delimited(value: &str, around: char) -> String {
 }
 
 /// A decimal in plain digits, keeping its point. Rust writes the shortest
-/// digits that read back as the same number, and never an exponent. Both
-/// grammar and host read those digits.
+/// digits that read back as the same number, and never an exponent. The
+/// grammar and every host read those digits.
 fn decimal(value: f64) -> Option<String> {
     if !value.is_finite() {
         return None;
@@ -588,11 +602,11 @@ const R_READS: &[&str] = &[
     "starts_with", "ends_with", "contains", "is_in", "is_missing",
 ];
 
-/// The names Python's printer writes beyond the vocabulary's verbs and
-/// functions. A table cannot be held in a variable by one of these.
-/// `tests/spelling.rs` gathers every name the printer writes across the
+/// The names that Python's and Julia's printers write beyond the vocabulary's
+/// verbs and functions. A table cannot be held in a variable by one of these.
+/// `tests/spelling.rs` gathers every name the printers write across the
 /// corpus and fails if one reaches a table.
-const PYTHON_OWN: &[&str] =
+const WRITTEN_TOO: &[&str] =
     &["col", "where", "where_any", "where_every", "name", "kind", "value", "all_but", "matching", "when", "look_up",
       "starts_with", "ends_with", "contains", "is_in", "is_missing"];
 
@@ -949,10 +963,48 @@ impl Host for R {
 }
 
 // ---------------------------------------------------------------------------
-// Python
+// Python and Julia
 // ---------------------------------------------------------------------------
 
 struct Python;
+struct Julia;
+
+/// A language that names a column `col.revenue`, and works out what it is told
+/// of two written values itself. **Python and Julia write one expression
+/// alike**, but for the words here.
+trait Dotted: Host {
+    const NOT: char;
+    /// The written absent value.
+    const MISSING: &'static str;
+    /// Whether that value, handed to an argument that may be left out, says that
+    /// it was.
+    const LEFT_OUT: bool;
+    /// How tightly `|` and `&` hold what stands beside them, among the levels
+    /// below.
+    const OR: u8;
+    const AND: u8;
+    /// What no variable can be called.
+    const KEYWORDS: &'static [&'static str];
+}
+
+impl Dotted for Python {
+    const NOT: char = '~';
+    const MISSING: &'static str = "None";
+    const LEFT_OUT: bool = true;
+    const OR: u8 = 2;
+    const AND: u8 = 3;
+    const KEYWORDS: &'static [&'static str] = PYTHON_KEYWORDS;
+}
+
+/// Julia reads `|` as it reads `+`, and `&` as it reads `*`.
+impl Dotted for Julia {
+    const NOT: char = '!';
+    const MISSING: &'static str = "missing";
+    const LEFT_OUT: bool = false;
+    const OR: u8 = SUM;
+    const AND: u8 = PRODUCT;
+    const KEYWORDS: &'static [&'static str] = JULIA_KEYWORDS;
+}
 
 const PYTHON_KEYWORDS: &[&str] = &[
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -961,19 +1013,22 @@ const PYTHON_KEYWORDS: &[&str] = &[
     "with", "yield",
 ];
 
-/// How tightly each of Python's operators holds what stands beside it. These
-/// are the binding's own levels for the examples it writes. Python's `&` and
-/// `|` sit above its comparisons, so a comparison joined by them keeps its
-/// parentheses.
-const PY_COMPARED: u8 = 1;
-const PY_OR: u8 = 2;
-const PY_AND: u8 = 3;
-const PY_SUM: u8 = 4;
-const PY_PRODUCT: u8 = 5;
-const PY_SIGN: u8 = 6;
-const PY_WHOLE: u8 = 9;
+const JULIA_KEYWORDS: &[&str] = &[
+    "baremodule", "begin", "break", "catch", "const", "continue", "do", "else", "elseif", "end",
+    "export", "false", "finally", "for", "function", "global", "if", "import", "let", "local",
+    "macro", "module", "public", "quote", "return", "struct", "true", "try", "using", "while",
+];
 
-/// A value Python holds itself, and works out itself. Python computes any
+/// How tightly each operator holds what stands beside it. `&` and `|` sit above
+/// the comparisons in both languages, so a comparison joined by them keeps its
+/// parentheses.
+const COMPARED: u8 = 1;
+const SUM: u8 = 4;
+const PRODUCT: u8 = 5;
+const SIGN: u8 = 6;
+const WHOLE: u8 = 9;
+
+/// A value the language holds itself, and works out itself. It computes any
 /// operator between two of these before god is handed anything.
 fn plain(e: &Expr) -> bool {
     match e {
@@ -986,156 +1041,164 @@ fn plain(e: &Expr) -> bool {
     }
 }
 
-fn worked_out(e: &Expr) -> Unspellable {
+fn worked_out(language: Language, e: &Expr) -> Unspellable {
     Unspellable {
-        language: Language::Python,
+        language,
         reason: format!(
-            "Python works out `{}` itself, from values written in it, before god is handed anything, so the grammar is handed only the answer",
+            "{language} works out `{}` itself, from values written in it, before god is handed anything, so the grammar is handed only the answer",
             god::expr(e)
         ),
     }
 }
 
-impl Python {
+/// Whether this asks something of its two sides, as `a > b` and `a & b` do.
+fn asks(e: &Expr) -> bool {
+    matches!(e, Expr::Compare { .. } | Expr::Logic { .. })
+}
+
+/// An expression as Python and Julia write one, and how tightly it holds.
+struct Written<H>(std::marker::PhantomData<H>);
+
+impl<H: Dotted> Written<H> {
     fn expr(e: &Expr) -> Result<(String, u8), Unspellable> {
         Ok(match e {
-            Expr::Column(n) => (Self::column(&n.text)?, PY_WHOLE),
-            Expr::ColumnValue { .. } => ("value".to_string(), PY_WHOLE),
-            Expr::ColumnName { .. } => ("name".to_string(), PY_WHOLE),
-            Expr::ColumnKind { .. } => ("kind".to_string(), PY_WHOLE),
-            Expr::Text { value, .. } => (quoted(value), PY_WHOLE),
-            Expr::Whole { value, .. } => (value.to_string(), if *value < 0 { PY_SIGN } else { PY_WHOLE }),
+            Expr::Column(n) => (H::column(&n.text)?, WHOLE),
+            Expr::ColumnValue { .. } => ("value".to_string(), WHOLE),
+            Expr::ColumnName { .. } => ("name".to_string(), WHOLE),
+            Expr::ColumnKind { .. } => ("kind".to_string(), WHOLE),
+            Expr::Text { value, .. } => (H::text(value)?, WHOLE),
+            Expr::Whole { value, .. } => (value.to_string(), if *value < 0 { SIGN } else { WHOLE }),
             Expr::Decimal { value, .. } => match decimal(*value) {
-                Some(d) => (d, if *value < 0.0 { PY_SIGN } else { PY_WHOLE }),
-                None => return refuse(Language::Python, "the grammar has no digits for a number that is not finite"),
+                Some(d) => (d, if *value < 0.0 { SIGN } else { WHOLE }),
+                None => return refuse(H::LANGUAGE, "the grammar has no digits for a number that is not finite"),
             },
-            Expr::Truth { value, .. } => (if *value { "True" } else { "False" }.to_string(), PY_WHOLE),
-            Expr::Missing { .. } => ("None".to_string(), PY_WHOLE),
+            Expr::Truth { value, .. } => (H::truth(*value).to_string(), WHOLE),
+            Expr::Missing { .. } => (H::MISSING.to_string(), WHOLE),
 
-            // **A minus sign before a written number is the one sum Python
-            // works out that comes back as written.** `-5` is the number -5 to
-            // Python, and the binding writes it `-5`, which the grammar reads
-            // as the sign again.
+            // **A minus sign before a written number is the one sum the
+            // language works out that comes back as written.** `-5` is the
+            // number -5 to it, and the binding writes it `-5`, which the
+            // grammar reads as the sign again.
             Expr::Arithmetic { op: Arith::Subtract, left, right, .. } if matches!(**left, Expr::Whole { value: 0, .. }) => {
                 let number = matches!(**right, Expr::Whole { value, .. } if value >= 0)
                     || matches!(**right, Expr::Decimal { value, .. } if value >= 0.0);
                 if plain(right) && !number {
-                    return Err(worked_out(e));
+                    return Err(worked_out(H::LANGUAGE, e));
                 }
                 let (inner, holds) = Self::expr(right)?;
-                (format!("-{}", parenthesized(inner, holds < PY_WHOLE)), PY_SIGN)
+                (format!("-{}", parenthesized(inner, holds < WHOLE)), SIGN)
             }
             Expr::Arithmetic { op, left, right, .. } => {
                 if plain(left) && plain(right) {
-                    return Err(worked_out(e));
+                    return Err(worked_out(H::LANGUAGE, e));
                 }
                 let holds = match op {
-                    Arith::Add | Arith::Subtract => PY_SUM,
-                    Arith::Multiply | Arith::Divide => PY_PRODUCT,
+                    Arith::Add | Arith::Subtract => SUM,
+                    Arith::Multiply | Arith::Divide => PRODUCT,
                 };
                 Self::binary(left, &op.to_string(), right, holds)?
             }
             // **A comparison keeps its parentheses beside another and beside
-            // `&` or `|`.** Python reads `a < b < c` as two comparisons. It
-            // reads `a & b == c` as `(a & b) == c`, which is right, but a reader
+            // `&` or `|`.** Both languages read `a < b < c` as two comparisons,
+            // and `a & b == c` as `(a & b) == c`, which is right, but a reader
             // takes it the other way.
             Expr::Compare { left, right, .. } if is_hole(left) || is_hole(right) => {
-                return refuse(Language::Python, COMPARED_TO_A_HOLE)
+                return refuse(H::LANGUAGE, COMPARED_TO_A_HOLE)
             }
             Expr::Compare { op, left, right, .. } => {
                 if plain(left) && plain(right) {
-                    return Err(worked_out(e));
+                    return Err(worked_out(H::LANGUAGE, e));
                 }
-                let (l, lh) = Self::expr(left)?;
-                let (r, rh) = Self::expr(right)?;
-                (
-                    format!("{} {} {}", parenthesized(l, lh <= PY_AND), compared(*op), parenthesized(r, rh <= PY_AND)),
-                    PY_COMPARED,
-                )
+                let (l, _) = Self::expr(left)?;
+                let (r, _) = Self::expr(right)?;
+                (format!("{} {} {}", parenthesized(l, asks(left)), compared(*op), parenthesized(r, asks(right))), COMPARED)
             }
             Expr::Logic { op, left, right, .. } => {
                 if plain(left) && plain(right) {
-                    return Err(worked_out(e));
+                    return Err(worked_out(H::LANGUAGE, e));
                 }
                 match op {
-                    Logic::And => Self::binary(left, "&", right, PY_AND)?,
-                    Logic::Or => Self::binary(left, "|", right, PY_OR)?,
+                    Logic::And => Self::binary(left, "&", right, H::AND)?,
+                    Logic::Or => Self::binary(left, "|", right, H::OR)?,
                 }
             }
-            // `~True` is -2 to Python, so a written value has no `not` here.
+            // `~True` is -2 to Python and `!true` is `false` to Julia, so a
+            // written value has no `not` here.
             Expr::Not { inner, .. } => {
                 if plain(inner) {
-                    return Err(worked_out(e));
+                    return Err(worked_out(H::LANGUAGE, e));
                 }
                 let (inner, holds) = Self::expr(inner)?;
-                (format!("~{}", parenthesized(inner, holds < PY_WHOLE)), PY_SIGN)
+                (format!("{}{}", H::NOT, parenthesized(inner, holds < WHOLE)), SIGN)
             }
             Expr::In { left, set, negated, .. } => {
-                let values = set.iter().map(|v| Self::argument(v, Place::Row)).collect::<Result<Vec<_>, _>>()?;
-                let asked = is_in(Self::argument(left, Place::Row)?, values);
+                let values = set.iter().map(|v| Self::argument(v)).collect::<Result<Vec<_>, _>>()?;
+                let asked = is_in(Self::argument(left)?, values);
                 if *negated {
-                    (format!("~{asked}"), PY_SIGN)
+                    (format!("{}{asked}", H::NOT), SIGN)
                 } else {
-                    (asked, PY_WHOLE)
+                    (asked, WHOLE)
                 }
             }
             Expr::IsMissing { inner, negated, .. } => {
-                let asked = format!("is_missing({})", Self::argument(inner, Place::Row)?);
+                let asked = format!("is_missing({})", Self::argument(inner)?);
                 if *negated {
-                    (format!("~{asked}"), PY_SIGN)
+                    (format!("{}{asked}", H::NOT), SIGN)
                 } else {
-                    (asked, PY_WHOLE)
+                    (asked, WHOLE)
                 }
             }
             Expr::TextTest { op, left, value, .. } => {
-                (text_test(*op, Self::argument(left, Place::Row)?, Self::argument(value, Place::Row)?), PY_WHOLE)
+                (text_test(*op, Self::argument(left)?, Self::argument(value)?), WHOLE)
             }
-            Expr::Call { name, args, .. } => (Self::call(name, args)?, PY_WHOLE),
+            Expr::Call { name, args, .. } => (Self::call(name, args)?, WHOLE),
             Expr::Window { kind, key, .. } => (
                 match (kind, key) {
-                    (Window::Rank, Some(k)) => ranked::<Python>(k)?,
+                    (Window::Rank, Some(k)) => ranked::<H>(k)?,
                     (Window::RowNumber, None) => "row_number()".to_string(),
-                    _ => return refuse(Language::Python, "`rank` takes the column to rank by, and `row_number` takes nothing"),
+                    _ => return refuse(H::LANGUAGE, "`rank` takes the column to rank by, and `row_number` takes nothing"),
                 },
-                PY_WHOLE,
+                WHOLE,
             ),
             Expr::When { arms, otherwise, .. } => {
                 let mut parts = Vec::new();
                 for (test, answer) in arms {
-                    // The binding takes a question, or a truth written out.
-                    if plain(test) && !matches!(test, Expr::Truth { .. }) {
+                    // The binding takes a question, and Python's a truth written
+                    // out. In Julia `:a == 1` is `false` before god sees it, so a
+                    // truth is taken for a column that was not named.
+                    if plain(test) && !(H::LANGUAGE == Language::Python && matches!(test, Expr::Truth { .. })) {
                         return refuse(
-                            Language::Python,
-                            format!("Python's `when` asks a question first, and `{}` is a value rather than a question", god::expr(test)),
+                            H::LANGUAGE,
+                            format!("{}'s `when` asks a question first, and `{}` is a value rather than a question", H::LANGUAGE, god::expr(test)),
                         );
                     }
-                    parts.push(Self::argument(test, Place::Row)?);
-                    parts.push(Self::argument(answer, Place::Row)?);
+                    parts.push(Self::argument(test)?);
+                    parts.push(Self::argument(answer)?);
                 }
                 if let Some(fallback) = otherwise {
-                    parts.push(format!("otherwise = {}", Self::argument(fallback, Place::Row)?));
+                    parts.push(format!("otherwise = {}", Self::argument(fallback)?));
                 }
-                (format!("when({})", parts.join(", ")), PY_WHOLE)
+                (format!("when({})", parts.join(", ")), WHOLE)
             }
             Expr::Lookup { subject, pairs, otherwise, .. } => {
-                let mut parts = vec![Self::argument(subject, Place::Row)?];
+                let mut parts = vec![Self::argument(subject)?];
                 for (from, to) in pairs {
-                    parts.push(Self::argument(from, Place::Row)?);
-                    parts.push(Self::argument(to, Place::Row)?);
+                    parts.push(Self::argument(from)?);
+                    parts.push(Self::argument(to)?);
                 }
-                parts.push(format!("otherwise = {}", Self::argument(otherwise, Place::Row)?));
-                (format!("look_up({})", parts.join(", ")), PY_WHOLE)
+                parts.push(format!("otherwise = {}", Self::argument(otherwise)?));
+                (format!("look_up({})", parts.join(", ")), WHOLE)
             }
-            Expr::AcrossRow { agg, selector, value, .. } => (format!("{agg}({})", across::<Python>(selector, value.as_deref())?), PY_WHOLE),
+            Expr::AcrossRow { agg, selector, value, .. } => (format!("{agg}({})", across::<H>(selector, value.as_deref())?), WHOLE),
             Expr::Rolling { agg, args, count, .. } => (
-                format!("rolling({}, {})", Self::call(agg, args)?, Self::argument(count, Place::Row)?),
-                PY_WHOLE,
+                format!("rolling({}, {})", Self::call(agg, args)?, Self::argument(count)?),
+                WHOLE,
             ),
-            Expr::Matching { other, by, .. } => (matching::<Python>(other, by)?, PY_WHOLE),
+            Expr::Matching { other, by, .. } => (matching::<H>(other, by)?, WHOLE),
             Expr::Quantified { every, selector, test, .. } => {
                 if plain(test) {
                     return refuse(
-                        Language::Python,
+                        H::LANGUAGE,
                         "`where_any` and `where_every` take the question to ask of each column as an expression of god's, with `value` in it",
                     );
                 }
@@ -1143,10 +1206,10 @@ impl Python {
                     format!(
                         "{}({}, {})",
                         if *every { "where_every" } else { "where_any" },
-                        Self::selector(selector)?,
-                        Self::argument(test, Place::Each)?
+                        H::selector(selector)?,
+                        Self::argument(test)?
                     ),
-                    PY_WHOLE,
+                    WHOLE,
                 )
             }
         })
@@ -1158,31 +1221,126 @@ impl Python {
         Ok((format!("{} {word} {}", parenthesized(l, lh < holds), parenthesized(r, rh <= holds)), holds))
     }
 
-    /// **Python calls the function by its name, so the name has to be one of
-    /// god's.** The count of arguments has to be one it takes, too, because
-    /// Python refuses any other count before god is handed the call.
+    /// **The language calls the function by its name, so the name has to be one
+    /// of god's.** The count of arguments has to be one it takes, too, because
+    /// any other count is refused before god is handed the call.
     fn call(name: &str, args: &[Expr]) -> Spelled {
+        let language = H::LANGUAGE;
         let Some(function) = vocabulary::lookup(name) else {
-            return refuse(Language::Python, format!("god has no function called `{name}` for Python to call"));
+            return refuse(language, format!("god has no function called `{name}` for {language} to call"));
         };
         if !function.arity.accepts(args.len()) {
             return refuse(
-                Language::Python,
-                format!("Python refuses a call to `{name}` with {} arguments before god is handed it", args.len()),
+                language,
+                format!("{language} refuses a call to `{name}` with {} arguments before god is handed it", args.len()),
             );
         }
         // `log(x, None)` and `characters_from(x, 2, None)` are the last argument
         // left out, in Python, which is another sentence.
-        if matches!((name, args.len()), ("log", 2) | ("characters_from", 3)) && matches!(args.last(), Some(Expr::Missing { .. })) {
+        if H::LEFT_OUT
+            && matches!((name, args.len()), ("log", 2) | ("characters_from", 3))
+            && matches!(args.last(), Some(Expr::Missing { .. }))
+        {
             return refuse(
-                Language::Python,
-                format!("`None` as the last argument of `{name}` is that argument left out in Python, which is another sentence"),
+                language,
+                format!("`{}` as the last argument of `{name}` is that argument left out in {language}, which is another sentence", H::MISSING),
             );
         }
-        let args = args.iter().map(|a| Self::argument(a, Place::Row)).collect::<Result<Vec<_>, _>>()?;
+        let args = args.iter().map(Self::argument).collect::<Result<Vec<_>, _>>()?;
         Ok(format!("{name}({})", args.join(", ")))
     }
 
+    fn argument(e: &Expr) -> Spelled {
+        Ok(Self::expr(e)?.0)
+    }
+
+    /// **The binding names a table by the variable that holds it**, looked up
+    /// where the caller is. So a table's name has to be one a variable can have.
+    fn table(name: &str) -> Spelled {
+        let language = H::LANGUAGE;
+        if name.contains('.') {
+            return refuse(
+                language,
+                format!("{language} names a table by the variable that holds it, and `{name}` is not a variable's name"),
+            );
+        }
+        if H::KEYWORDS.contains(&name) {
+            return refuse(language, format!("`{name}` is a {language} keyword, so no variable can hold a table by that name"));
+        }
+        // **The binding skips a name with a leading underscore** when it looks
+        // for the variable holding a table, as Python's own tools do, so
+        // `_sales` came back as `table` (2026-12-08, found by a review).
+        if name.starts_with('_') {
+            return refuse(
+                language,
+                format!("god finds a table by the variable that holds it and passes over a name starting with `_`, so `{name}` would come back as `table`"),
+            );
+        }
+        // **A table held by one of god's own names stands where god's is
+        // meant** (2026-12-08, found by a review): `total >> summarize(t =
+        // total(col.x))` calls the table. Both languages have one namespace for
+        // the two, so every name this printer writes is refused. R looks a
+        // call's name up among functions only, and keeps it.
+        if vocabulary::VERBS.contains(&name) || vocabulary::lookup(name).is_some() || WRITTEN_TOO.contains(&name) {
+            return refuse(
+                language,
+                format!("`{name}` is one of god's names in {language}, so a table held in a variable by that name would stand where god's `{name}` is meant"),
+            );
+        }
+        Ok(name.to_string())
+    }
+
+    /// **`where(...)` takes one of god's expressions.** `name`, `kind` and
+    /// `value` are objects of the binding's own, so any question can be
+    /// written with them. A value the language holds itself cannot.
+    fn selector(e: &Expr) -> Spelled {
+        if plain(e) {
+            return refuse(
+                H::LANGUAGE,
+                "`where(...)` takes a question about a column's name, like `starts_with(name, \"q\")`, and a written value is not one",
+            );
+        }
+        Self::argument(e)
+    }
+
+    fn question(e: &Expr, place: Place) -> Spelled {
+        if plain(e) {
+            // Python's `keep(True)` is a sentence. Anything else written out is
+            // refused by `keep`, and `where` takes only god's expressions. A sum
+            // of written values is told as one: the language works it out first.
+            if H::LANGUAGE == Language::Python && place == Place::Row && matches!(e, Expr::Truth { .. }) {
+                return Self::argument(e);
+            }
+            Self::expr(e)?;
+            return refuse(
+                H::LANGUAGE,
+                match place {
+                    Place::Row => format!("`keep` takes a question about each row, and `{}` is a value rather than a question", god::expr(e)),
+                    Place::Each => "`where(...)` takes what to make of each column as an expression of god's, with `value` in it".to_string(),
+                },
+            );
+        }
+        Self::argument(e)
+    }
+
+    /// Named arguments, joined by `write`, which writes some pairs that stand
+    /// together. A name twice is refused, and so is one that means the grouping.
+    fn named<'a>(verb: &str, pairs: &[(&'a str, String)], grouping: &str) -> Result<(), Unspellable> {
+        let mut seen: Vec<&'a str> = Vec::new();
+        for (name, _) in pairs {
+            if matches!(verb, "add" | "summarize") && *name == "by" {
+                return refuse(H::LANGUAGE, format!("{grouping} is where `{verb}` takes its groups, so a column it makes cannot be called `by`"));
+            }
+            if seen.contains(name) {
+                return refuse(H::LANGUAGE, format!("{} takes each keyword once in a call, so `{verb}` cannot be handed `{name}` twice", H::LANGUAGE));
+            }
+            seen.push(name);
+        }
+        Ok(())
+    }
+}
+
+impl Python {
     /// A name Python can write after `col.`. A real column whose name starts
     /// with `__`, `_ipython_` or `_repr_` is refused there. The binding lets
     /// those probes miss, so notebook frontends are not misled.
@@ -1202,12 +1360,8 @@ impl Host for Python {
         Ok(if Self::attribute(name) { format!("col.{name}") } else { format!("col[{}]", quoted(name)) })
     }
 
-    fn several(mut items: Vec<String>) -> String {
-        if items.len() == 1 {
-            items.remove(0)
-        } else {
-            format!("[{}]", items.join(", "))
-        }
+    fn several(items: Vec<String>) -> String {
+        listed(items)
     }
 
     fn truth(value: bool) -> &'static str {
@@ -1222,99 +1376,29 @@ impl Host for Python {
         Ok(quoted(value))
     }
 
-    /// **The binding names a table by the variable that holds it**, looked up
-    /// in the caller's frame. So a table's name has to be one a Python
-    /// variable can have.
     fn table(name: &str) -> Spelled {
-        if name.contains('.') {
-            return refuse(
-                Language::Python,
-                format!("Python names a table by the variable that holds it, and `{name}` is not a variable's name"),
-            );
-        }
-        if PYTHON_KEYWORDS.contains(&name) {
-            return refuse(Language::Python, format!("`{name}` is a Python keyword, so no variable can hold a table by that name"));
-        }
-        // **The binding skips a name with a leading underscore** when it looks
-        // for the variable holding a table, as Python's own tools do, so
-        // `_sales` came back as `table` (2026-12-08, found by a review).
-        if name.starts_with('_') {
-            return refuse(
-                Language::Python,
-                format!("god finds a table by the variable that holds it and passes over a name starting with `_`, so `{name}` would come back as `table`"),
-            );
-        }
-        // **A table held by one of god's own names stands where god's is
-        // meant** (2026-12-08, found by a review): `total >> summarize(t =
-        // total(col.x))` calls the table. Python has one namespace for both,
-        // so every name this printer writes is refused. R looks a call's name
-        // up among functions only, and keeps it.
-        if vocabulary::VERBS.contains(&name) || vocabulary::lookup(name).is_some() || PYTHON_OWN.contains(&name) {
-            return refuse(
-                Language::Python,
-                format!("`{name}` is one of god's names in Python, so a table held in a variable by that name would stand where god's `{name}` is meant"),
-            );
-        }
-        Ok(name.to_string())
+        Written::<Self>::table(name)
     }
 
     fn argument(e: &Expr, _place: Place) -> Spelled {
-        Ok(Self::expr(e)?.0)
+        Written::<Self>::argument(e)
     }
 
-    /// **`where(...)` takes one of god's expressions.** `name`, `kind` and
-    /// `value` are objects of the binding's own, so any question can be
-    /// written with them. A value Python holds itself cannot.
     fn selector(e: &Expr) -> Spelled {
-        if plain(e) {
-            return refuse(
-                Language::Python,
-                "`where(...)` takes a question about a column's name, like `starts_with(name, \"q\")`, and a written value is not one",
-            );
-        }
-        Self::argument(e, Place::Row)
+        Written::<Self>::selector(e)
     }
 
     fn question(e: &Expr, place: Place) -> Spelled {
-        if plain(e) {
-            // `keep(True)` is a sentence. Anything else written out is refused
-            // by `keep`, and `where` takes only god's expressions. A sum of
-            // written values is told as one: Python works it out first.
-            if place == Place::Row && matches!(e, Expr::Truth { .. }) {
-                return Self::argument(e, place);
-            }
-            Self::expr(e)?;
-            return refuse(
-                Language::Python,
-                match place {
-                    Place::Row => format!("`keep` takes a question about each row, and `{}` is a value rather than a question", god::expr(e)),
-                    Place::Each => "`where(...)` takes what to make of each column as an expression of god's, with `value` in it".to_string(),
-                },
-            );
-        }
-        Self::argument(e, place)
+        Written::<Self>::question(e, place)
     }
 
     /// Keyword arguments. A name Python cannot write as a keyword goes in a
     /// `**{...}` beside the others, the way a reader writes one.
     fn named(verb: &str, pairs: Vec<(&str, String)>) -> Spelled {
+        Written::<Self>::named(verb, &pairs, "`by=`, `**{\"by\": ...}` included,")?;
         let mut written = Vec::new();
         let mut unpacked: Vec<String> = Vec::new();
-        let mut seen: Vec<&str> = Vec::new();
         for (name, value) in pairs {
-            if matches!(verb, "add" | "summarize") && name == "by" {
-                return refuse(
-                    Language::Python,
-                    format!("`by=` is where `{verb}` takes its groups, `**{{\"by\": ...}}` included, so a column it makes cannot be called `by`"),
-                );
-            }
-            if seen.contains(&name) {
-                return refuse(
-                    Language::Python,
-                    format!("Python takes each keyword once in a call, so `{verb}` cannot be handed `{name}` twice"),
-                );
-            }
-            seen.push(name);
             if identifier(name) && !PYTHON_KEYWORDS.contains(&name) {
                 if !unpacked.is_empty() {
                     written.push(format!("**{{{}}}", unpacked.join(", ")));
@@ -1336,6 +1420,93 @@ impl Host for Python {
     }
 }
 
+impl Host for Julia {
+    const LANGUAGE: Language = Language::Julia;
+
+    /// Julia reads any word after `col.`, one of its own among them, but for the
+    /// two that are values.
+    fn column(name: &str) -> Spelled {
+        Ok(if identifier(name) && !matches!(name, "true" | "false") {
+            format!("col.{name}")
+        } else {
+            format!("col[{}]", Self::text(name)?)
+        })
+    }
+
+    fn several(items: Vec<String>) -> String {
+        listed(items)
+    }
+
+    fn truth(value: bool) -> &'static str {
+        if value {
+            "true"
+        } else {
+            "false"
+        }
+    }
+
+    /// A `$` in a Julia text begins a value to put there.
+    fn text(value: &str) -> Spelled {
+        Ok(quoted(value).replace('$', "\\$"))
+    }
+
+    fn table(name: &str) -> Spelled {
+        Written::<Self>::table(name)
+    }
+
+    fn argument(e: &Expr, _place: Place) -> Spelled {
+        Written::<Self>::argument(e)
+    }
+
+    fn selector(e: &Expr) -> Spelled {
+        Written::<Self>::selector(e)
+    }
+
+    fn question(e: &Expr, place: Place) -> Spelled {
+        Written::<Self>::question(e, place)
+    }
+
+    /// Named arguments. A name that Julia cannot write bare is `var"unit cost"`.
+    fn named(verb: &str, pairs: Vec<(&str, String)>) -> Spelled {
+        Written::<Self>::named(verb, &pairs, "`by =`")?;
+        let bare = |name: &str| identifier(name) && !JULIA_KEYWORDS.contains(&name);
+        let written = pairs.iter().map(|(name, value)| {
+            format!("{} = {value}", if bare(name) { name.to_string() } else { format!("var{}", raw(name)) })
+        });
+        Ok(written.collect::<Vec<_>>().join(", "))
+    }
+
+    fn count(n: u64) -> Spelled {
+        Ok(n.to_string())
+    }
+}
+
+/// One of something bare, or several in brackets.
+fn listed(mut items: Vec<String>) -> String {
+    if items.len() == 1 {
+        items.remove(0)
+    } else {
+        format!("[{}]", items.join(", "))
+    }
+}
+
+/// A name between quotes where Julia reads nothing in it but the quotes, as in
+/// `var"unit cost"`. A backslash is itself there, unless a quote comes after it.
+fn raw(name: &str) -> String {
+    let mut out = String::from('"');
+    let mut slashes = 0;
+    for c in name.chars() {
+        if c == '"' {
+            out.push_str(&"\\".repeat(slashes + 1));
+        }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out.push_str(&"\\".repeat(slashes));
+    out.push('"');
+    out
+}
+
 fn compared(op: Compare) -> &'static str {
     match op {
         Compare::Is => "==",
@@ -1347,7 +1518,7 @@ fn compared(op: Compare) -> &'static str {
     }
 }
 
-// **The five questions are written one way in both languages** (2026-12-22):
+// **The five questions are written one way in every language** (2026-12-22):
 // `contains(product, "dge")` in R and `contains(col.product, "dge")` in Python,
 // so the two differ in how a column is named and in nothing else. Until then R
 // was written `grepl("dge", product, fixed = TRUE)` and Python

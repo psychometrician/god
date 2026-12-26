@@ -13,7 +13,7 @@ run("sales then summarize [total] as total([revenue]) by [region]")
 """
 module GrammarOfData
 
-import DataAPI, DataFrames, DBInterface, Downloads, DuckDB, LinearAlgebra, Printf, Statistics, Tables
+import DataAPI, DataFrames, DBInterface, Downloads, DuckDB, LinearAlgebra, PrecompileTools, Printf, Statistics, Tables
 using DataFrames: AbstractDataFrame, DataFrame, allowmissing, nrow
 using Dates
 using UUIDs: UUID
@@ -55,5 +55,7 @@ using Dates: year, month, day, hour
 using LinearAlgebra: rank
 using Statistics: median
 export rename, year, month, day, hour, rank, median
+
+include("first.jl")
 
 end

@@ -6,8 +6,9 @@
 //! it back before they can use it. Each binding tells the engine which language
 //! it was written in, and the engine respells every example in the message
 //! that is a step, a run of steps, a value or a column, in that language:
-//! `|> sort(when) |> summarize(f = first(product))` in R, and `>>
-//! sort(col.when) >> summarize(f = first(col.product))` in Python.
+//! `|> sort(when) |> summarize(f = first(product))` in R, `>> sort(col.when) >>
+//! summarize(f = first(col.product))` in Python, and that with R's pipe in
+//! Julia.
 //!
 //! **What is not a whole sentence stays as it was.** A word of the grammar
 //! (`first`, `pick`), a fragment (`value average(...)`, `[k] descending`) and
@@ -16,7 +17,7 @@
 //! the message points into the text form the binding built, so it stays in the
 //! text form too.
 //!
-//! **The message's words are the engine's, in either language.** Only what is
+//! **The message's words are the engine's, in every language.** Only what is
 //! between backticks changes, and only where the engine can read it whole.
 
 use std::cell::Cell;
@@ -118,7 +119,7 @@ fn example(text: &str, language: Language) -> Option<String> {
         return None;
     }
     // `name "{name}_average"`, the shape of the names a rule gives, is an
-    // argument in either language (2026-12-22).
+    // argument in every language (2026-12-22).
     if let Some(shape) = text.strip_prefix("name \"").and_then(|t| t.strip_suffix('"')) {
         if shape.contains("{name}") {
             return Some(format!("name = \"{shape}\""));
@@ -202,7 +203,7 @@ fn operator(text: &str, language: Language) -> Option<&'static str> {
         (_, "is not") => "!=",
         (_, "and") => "&",
         (_, "or") => "|",
-        (Language::R, "not") => "!",
+        (Language::R | Language::Julia, "not") => "!",
         (Language::Python, "not") => "~",
         (_, "is in") => "is_in",
         (_, "is in {...}") => "is_in(...)",
@@ -236,7 +237,7 @@ fn whole(text: &str, language: Language) -> Option<String> {
     }
     // **A value with its name**, as `add` and `summarize` take one:
     // `[revenue] as total([revenue])`. Spelled as the inside of an `add`,
-    // `revenue = total(revenue)`, which is how both languages name a value.
+    // `revenue = total(revenue)`, which is how every language names a value.
     if text.starts_with('[') && text.contains("] as ") {
         let plan = parse::parse(&format!("{HEAD} then add {text}")).ok()?;
         let [Step::Add { values, by, .. }] = plan.steps.as_slice() else { return None };
@@ -302,6 +303,10 @@ mod tests {
             message(said, Language::Python),
             "Sort before it: `>> sort(col.when) >> summarize(f = first(col.product))`. Keep `col.revenue` in the `pick`"
         );
+        assert_eq!(
+            message(said, Language::Julia),
+            "Sort before it: `|> sort(col.when) |> summarize(f = first(col.product))`. Keep `col.revenue` in the `pick`"
+        );
     }
 
     #[test]
@@ -313,8 +318,9 @@ mod tests {
             "`take 1 by`",
             "an odd ` backtick",
         ] {
-            assert_eq!(message(said, Language::R), said);
-            assert_eq!(message(said, Language::Python), said);
+            for language in Language::ALL {
+                assert_eq!(message(said, language), said);
+            }
         }
     }
 
@@ -347,6 +353,7 @@ mod tests {
             message(said, Language::Python),
             "join them with `|`, or turn it with `~`, or test it with `==`, `starts_with` or `is_in(...)`"
         );
+        assert_eq!(message(said, Language::Julia), message(said, Language::R));
     }
 
     #[test]

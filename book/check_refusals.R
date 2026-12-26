@@ -25,6 +25,9 @@
 # because the grammar said no, and that turns a broken check into a green one.
 # Which errors mean *this file* is broken is the short, stable list, so that is
 # the one written down below rather than a list of what refusals look like.
+#
+# **The Julia half is asked here too**, in a Julia of its own, and its question is
+# simpler: a refusal arrives there as a `GodError`, and any other error is not one.
 
 check_refusals <- function(dirs = "book") {
   # A chapter's chunks are evaluated below for their side effects, and one
@@ -102,8 +105,34 @@ check_refusals <- function(dirs = "book") {
                     "unused argument|cannot open")
 
   checked <- 0L
+  in_julia <- 0L
   quiet <- character()
   wrong <- character()
+  julia <- is.function(shared$god_julia_program) && !is.null(shared$god_julia_program())
+
+  # Every page's Julia chunks up to its last refusal, in order, each page from
+  # the tables that every page has.
+  for (f in if (julia) qmds) {
+    chunks <- r_chunks(readLines(f, warn = FALSE), "julia")
+    refusing <- which(vapply(chunks, function(c) c$tolerates, logical(1)))
+    if (!length(refusing)) next
+    owd <- getwd()
+    on.exit(setwd(owd), add = TRUE)
+    setwd(dirname(f))
+    shared$god_julia_run("Page.cast()")
+    for (chunk in chunks[seq_len(max(refusing))]) {
+      problem <- shared$god_julia_run(chunk$code)$problem
+      if (!chunk$tolerates) next
+      in_julia <- in_julia + 1L
+      where <- sprintf("%s:%d", sub("^.*book/", "", f), chunk$line)
+      if (is.null(problem)) {
+        quiet <- c(quiet, sprintf("%s (Julia answered it): %s", where, paste(trimws(chunk$code), collapse = " ")))
+      } else if (!identical(problem$refused, "true")) {
+        wrong <- c(wrong, sprintf("%s: %s", where, trimws(strsplit(problem$text, "\n")[[1]][1])))
+      }
+    }
+    setwd(owd)
+  }
 
   for (f in qmds) {
     lines <- readLines(f, warn = FALSE)
@@ -225,7 +254,8 @@ check_refusals <- function(dirs = "book") {
          call. = FALSE)
   }
 
-  cat("PASS: every documented refusal refuses (", checked, "chunks )\n")
+  cat("PASS: every documented refusal refuses (", checked, "chunks in R and", in_julia, "in Julia )\n")
+  if (!julia) cat("SKIP: there is no Julia here, so its refusals were not asked. A skip is not a pass\n")
   cat("PASS: every Python refusal is marked for the stylesheet\n")
   invisible(TRUE)
 }
@@ -258,13 +288,13 @@ unmarked_python_refusals <- function(qmds) {
   out
 }
 
-# Every `{r}` chunk in a file, with its line, its code, and whether it is marked
-# to tolerate an error.
-r_chunks <- function(lines) {
+# Every `{r}` chunk in a file, or every one in another language, with its line, its
+# code, and whether it is marked to tolerate an error.
+r_chunks <- function(lines, language = "r") {
   out <- list()
   i <- 1L
   while (i <= length(lines)) {
-    if (grepl("^\\s*```\\{r\\}\\s*$", lines[i])) {
+    if (grepl(sprintf("^\\s*```\\{%s\\}\\s*$", language), lines[i])) {
       start <- i
       i <- i + 1L
       body <- character()

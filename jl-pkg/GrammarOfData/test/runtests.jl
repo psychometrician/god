@@ -29,6 +29,13 @@ end
 
 @testset "GrammarOfData" begin
 
+# A few sentences run while the package is compiled, and a session starts with none of what
+# they held: a connection and a library of another process.
+@testset "nothing is held before the first sentence" begin
+    @test G.CONNECTION[] === nothing && !G.ANY_ORDER[]
+    @test all(isempty, (G.ANSWERED, G.LOADED, G.CHECKED))
+end
+
 @testset "a sentence as text" begin
     @test run("sales then keep where [revenue] > 100 then pick [region]") == DataFrame(region = ["East", "West"])
     inside(orders) = run("orders then take 1"; orders)
@@ -145,6 +152,11 @@ end
             (() -> collect(sales |> keep(col.regoin == "West"))) => "region")
         @test occursin(words, told(act))
     end
+    # The engine writes its examples the way Julia does, and in the text form for a sentence in it.
+    @test occursin("`==`, `>`, `<`, or `is_in(...)`", told(() -> collect(sales |> keep(col.revenue))))
+    @test occursin("`is`, `>`, `<`, or `is in {...}`", told(() -> run("sales then keep where [revenue]")))
+    @test occursin("`|> sort(col.when, desc = true) |> take(2, by = col.region)`",
+                   told(() -> collect(sales |> take(2, by = col.region))))
     chained = try (1 < col.a < 3) catch problem; sprint(showerror, problem) end
     @test occursin("keep((col.revenue > 100) & (col.revenue < 300))", chained)
     # A prompt shows the refusal, and not Julia's words about showing a value.

@@ -49,6 +49,17 @@ sales |>
   >> sort(col.margin, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(col.region == "West") |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(margin = total(col.margin), orders = row_count(),
+            by = col.product) |>
+  sort(col.margin, desc = true)
+```
+
 :::
 
 *`sales then keep where [region] is "West" then add [margin] as [revenue] - [cost] then summarize [margin] as total([margin]), [orders] as row_count() by [product] then sort [margin] descending`*
@@ -67,17 +78,19 @@ memorize. You read a sentence made of plain English words. If you can read this
 one, you can already read most of the examples in this book, including ones no
 page has shown you yet.
 
-## How to read the three tabs
+## How to read the four tabs
 
-The three tabs above hold the same sentence, and the verbs in them are the same
+The four tabs above hold the same sentence, and the verbs in them are the same
 words. A few marks around those words are different:
 
-| | `run` | R | Python |
-|---|---|---|---|
-| A column | `[region]` | `region` | `col.region` |
-| A new column | `[margin] as …` | `margin = …` | `margin = …` |
-| A text value | `"West"` | `"West"` | `"West"` |
-| The next step | `then` | <code>&#124;&gt;</code> | `>>` |
+| | `run` | R | Python | Julia |
+|---|---|---|---|---|
+| A column | `[region]` | `region` | `col.region` | `col.region` |
+| A new column | `[margin] as …` | `margin = …` | `margin = …` | `margin = …` |
+| A text value | `"West"` | `"West"` | `"West"` | `"West"` |
+| The next step | `then` | <code>&#124;&gt;</code> | `>>` | <code>&#124;&gt;</code> |
+
+: {tbl-colwidths="[19,24,19,19,19]"}
 
 The `run` tab holds what this book calls the **text form**. Square brackets mark
 a column, so any name at all can be a column. Double quotes mark a text value.
@@ -91,34 +104,30 @@ In Python, a column has `col.` before its name, `col.region`. Python reads
 `region` alone as one of your own variables, and stops with an error if you have
 none called that. The pipe is `>>`.
 
-A new column has no `col.` in Python, because there you are naming a column and
-not reading one. The first example makes `margin` in its `add`, and a later step
-reads it as `col.margin`.
+Julia writes a column as Python does, `col.region`, and its pipe is R's, `|>`.
+
+A new column has no `col.` in Python or in Julia, because there you are naming a
+column and not reading one. The first example makes `margin` in its `add`, and a
+later step reads it as `col.margin`.
 
 ## Who the `run` tab is for
 
-You need only one of the three tabs to use god. The `run` tab is for you in any
+You need only one of the four tabs to use god. The `run` tab is for you in any
 of these cases:
 
 - **You are new to this kind of work.** The sentence is plain words, and the only
-  R or Python around it is one call, `run`.
-- **You use both R and Python.** The sentence is the same in both, so you learn
-  it once.
+  code around it is one call, `run`.
+- **You use more than one language.** The sentence is the same in R, Python and
+  Julia, so you learn it once.
 - **You keep a sentence outside a script**, in a database cell or a settings
-  file, where there is no R or Python.
+  file, where there is no R, Python or Julia.
 
-The other two tabs are for readers who already write R or Python, and want each
-step to be code in that language.
+The other three tabs are for readers who already write R, Python or Julia, and
+want each step to be code in that language.
 
-The sentence inside `run` never changes between the two languages, but the quotes
-around it can. On one line, single quotes work in both:
-
-```
-run('sales then sort [revenue] descending then take 2')
-```
-
-Over several lines, R still takes single quotes, and Python needs three on each
-side:
+The sentence inside `run` never changes between the languages, but the quotes
+around it do. A `run` tab in this book has R's quotes, which are single. In Python
+and in Julia, write three double quotes in the place of each one:
 
 ::: {.panel-tabset}
 
@@ -135,18 +144,32 @@ run('
 ### Python
 
 ```{python}
-run('''
+run("""
   sales
     then sort [revenue] descending
     then take 2
-''')
+""")
+```
+
+### Julia
+
+```{julia}
+run("""
+  sales
+    then sort [revenue] descending
+    then take 2
+""")
 ```
 
 :::
 
-With only one quote on each side, Python stops with a `SyntaxError` before god is
-called. In this book, a `run` tab over several lines has R's quotes. To copy one
-into Python, write three quotes at the start and three at the end.
+With single quotes, Julia stops with a `ParseError` before god is called. Python
+reads single quotes too when the sentence is on one line, and stops with a
+`SyntaxError` when it is on several.
+
+If the sentence ends with a double quote, as in `is "West"`, put a space after it.
+Otherwise four quotes stand together, and neither language can tell where the
+sentence ends.
 
 ## The gloss, and why it runs
 
@@ -159,7 +182,7 @@ is a sentence you can still say after a year away.
 The gloss is not decoration, and it is not pseudocode. The text form is the
 grammar's main spelling, the one `run` takes, and the one this book points a new
 reader at first. It is also the only spelling that still means something where
-there is neither R nor Python: a database cell, a configuration file, a stored
+there is no R, Python or Julia: a database cell, a configuration file, a stored
 sentence. The `run` tab puts parentheses around the comparison and the
 subtraction, the way the engine prints a sentence back. The gloss leaves them
 out, and both mean the same. And because the text form is real, this book's
@@ -196,35 +219,42 @@ sales
 sales.style.hide(axis="index")
 ```
 
+### Julia
+
+```{julia}
+#| echo: false
+sales
+```
+
 :::
 
-## The same sentence, twice
+## The same sentence, three times
 
-The R and Python tabs of the first example are not translations of each other.
-They are the same sentence. They differ in two marks, in the word for yes, which
-is `TRUE` in R and `True` in Python, and in the parentheses around the Python
-one.
+The R, Python and Julia tabs of the first example are not translations of each
+other. They are the same sentence. They differ in two marks and in the word for
+yes, which is `TRUE` in R, `True` in Python and `true` in Julia. The Python one
+also has parentheses around it.
 
-The first mark is the pipe. R writes `|>`, which is R's own. Python writes `>>`,
-because Python cannot have `|>` at all, and of the operators a data frame
-leaves free that is the one available everywhere.
+The first mark is the pipe. R and Julia write `|>`, which is their own. Python
+writes `>>`, because Python cannot have `|>` at all, and of the operators a data
+frame leaves free that is the one available everywhere.
 
 The second is the `col.` before a column. R can look a name up in your data
 before it looks in your session, so a bare `revenue` is unambiguous there.
-Python cannot do that, so a column says that it is one: `col.revenue`.
+Python and Julia cannot do that, so a column says that it is one: `col.revenue`.
 
 The parentheses are there because the sentence takes several lines. Python ends
-a statement at the end of a line unless a parenthesis is still open. A sentence
-on one line needs none.
+a statement at the end of a line unless a parenthesis is still open. In R and in
+Julia, the pipe at the end of a line says that there is more. A sentence on one
+line needs neither.
 
 The verbs, the grammar words and the order of arguments do not change between
-the two languages. Someone who learned the grammar in one language has learned
-it in the other. Every tab on every page of this book is executed when the
-book is built, so that claim is checked on every page rather than asserted
-once here.
+the languages. Someone who learned the grammar in one language has learned it in
+the others. Every tab on every page of this book is executed when the book is
+built, so that claim is checked on every page rather than asserted once here.
 
-[Appendix A](../appendices/a-two-languages.qmd) has the rest of the
-differences between the two languages, and you do not need it yet.
+[Appendix A](../appendices/a-two-languages.qmd) has the rest of the differences
+between the languages, and you do not need it yet.
 
 ## What a step is
 
@@ -237,8 +267,8 @@ book can teach one verb at a time, because a verb never needs to know which
 verbs came before it.
 
 There is one more fact about the sentence you just read, and it can wait for its
-own chapter: in the R and Python tabs, nothing ran until the page asked to see
-the answer. The sentence is a plan, not a command, and the [Nothing runs until
+own chapter: in every tab but `run`, nothing ran until the page asked to see the
+answer. The sentence is a plan, not a command, and the [Nothing runs until
 you ask](nothing-runs-yet.qmd) chapter shows what that buys you.
 
 ## The first refusal, met on purpose
@@ -263,6 +293,13 @@ try:
     collect(sales >> keep(col.revenue))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(col.revenue))
 ```
 
 :::

@@ -14,12 +14,12 @@
 //! cargo run --release -q -p god-core --example spelled -- plan  < sentences
 //! ```
 //!
-//! `spell` answers each sentence with two lines, R's spelling and then
-//! Python's. `plan` answers with the plan it parses to, spans flattened, on
-//! one line. That one line is what two spellings are compared by. Either
+//! `spell` answers each sentence with three lines, R's spelling, Python's and
+//! Julia's. `plan` answers with the plan it parses to, spans flattened, on
+//! one line. That one line is what two spellings are compared by. Any
 //! answer is `! ` and the reason where there is none. `respell` takes the text
-//! of a message rather than a sentence, and answers with the message as R and
-//! then as Python are told it.
+//! of a message rather than a sentence, and answers with the message as each of
+//! the three is told it.
 
 use std::io::Read;
 
@@ -41,18 +41,18 @@ fn main() {
     let answers: Vec<String> = input
         .split("\n---\n")
         .map(|sentence| match (mode.as_str(), parse::parse(sentence.trim())) {
-            ("respell", _) => [Language::R, Language::Python]
+            ("respell", _) => Language::ALL
                 .map(|language| respell::message(sentence.trim_end_matches('\n'), language))
                 .join("\n"),
             (_, Err(d)) => {
                 let said = format!("! {}", one_line(&d.message));
                 if mode == "spell" {
-                    format!("{said}\n{said}")
+                    [said.as_str(); Language::ALL.len()].join("\n")
                 } else {
                     said
                 }
             }
-            ("spell", Ok(plan)) => [Language::R, Language::Python]
+            ("spell", Ok(plan)) => Language::ALL
                 .map(|language| {
                     spelling::pipeline(&plan, language).unwrap_or_else(|u| format!("! {}", one_line(&u.reason)))
                 })
