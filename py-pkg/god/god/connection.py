@@ -19,7 +19,7 @@ import importlib.util
 
 from .columns import GodError, _door, handed
 from .rows import _handed, _rows
-from .run import _call, _check_duckdb, _connection, _god_type_named, _is_spark, _needs, _state
+from .run import _by_hand, _call, _check_duckdb, _connection, _god_type_named, _is_spark, _needs, _state
 from .verbs import Pipeline, _NotYetATable
 
 __all__ = ["use_engine"]
@@ -197,13 +197,15 @@ def _in_connection(source: str):
     mark = "`" if dialect == "spark" else '"'
     quoted = ".".join(mark + part.replace(mark, mark * 2) + mark for part in source.split("."))
     try:
-        needs = _query_needs(connection)
-        # **MySQL gives some text back as bytes** when DuckDB hands it a whole
-        # query, so the kinds are asked for in a query it is not handed: `range`
-        # is DuckDB's own, and no row is read.
-        empty = f"SELECT t.* FROM {quoted} t, range(0) LIMIT 0" if "--exact-kinds" in needs else f"SELECT * FROM {quoted} WHERE 1 = 0"
-        columns, kinds = _described(connection, empty)
+        with _in_turn(connection):
+            needs = _query_needs(connection)
+            # **MySQL gives some text back as bytes** when DuckDB hands it a whole
+            # query, so the kinds are asked for in a query it is not handed: `range`
+            # is DuckDB's own, and no row is read.
+            empty = f"SELECT t.* FROM {quoted} t, range(0) LIMIT 0" if "--exact-kinds" in needs else f"SELECT * FROM {quoted} WHERE 1 = 0"
+            columns, kinds = _described(connection, empty)
     except Exception as e:
+        _by_hand(e)
         return _NotThere(_said(str(e), connection))
     return _There(source, columns, kinds, connection, dialect, needs)
 
@@ -253,6 +255,16 @@ def _kind_of(code) -> str:
     return _god_type_named(str(code))
 
 
+def _in_turn(connection):
+    """One sentence at a time on a DuckDB connection.
+
+    **The threads of a program share the one that the reader gave** (2026-12-26), as two
+    people on a web page do, and DuckDB refuses a second question while it answers a first.
+    A Databricks connection answers several at once.
+    """
+    return _state["turn"] if _database(connection) == "DuckDB" else contextlib.nullcontext()
+
+
 @contextlib.contextmanager
 def _in_utc(connection):
     """A DuckDB connection working in UTC for one query, and then as it was.
@@ -296,7 +308,7 @@ def _fetch(there: _There, query: str):
     engine here, which makes the same frame of them.
     """
     if _database(there.connection) == "DuckDB":
-        with _in_utc(there.connection):
+        with _in_turn(there.connection), _in_utc(there.connection):
             return _rows(there.connection, query)
     cursor = there.connection.cursor()
     try:

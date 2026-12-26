@@ -65,6 +65,13 @@ end
     @test collect(plan).t == [6]
 end
 
+@testset "several tasks each get the answer from their own table" begin
+    their_own(number) = let sales = DataFrame(revenue = 1000number .+ (1:50))
+        all(collect(sales |> summarize(t = total(col.revenue))).t == [sum(sales.revenue)] for _ in 1:20)
+    end
+    @test all(fetch.([Threads.@spawn their_own($number) for number in 1:8]))
+end
+
 @testset "columns and expressions" begin
     @test written(sales |> pick(col["unit cost"], col."a, b")) == "sales\n  then pick [unit cost, \"a, b\"]"
     @test written(sales |> add(var"unit cost" = col.cost)) == "sales\n  then add [unit cost] as [cost]"

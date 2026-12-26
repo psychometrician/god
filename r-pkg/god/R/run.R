@@ -639,7 +639,16 @@ god_check_duckdb <- function(version = getNamespaceVersion("duckdb")[[1L]]) {
 # (2026-12-26), and then a query's own `ORDER BY` is lost as well: R's driver sends every query as a
 # prepared one, and for those DuckDB 2.0.1 does not see that it sorts. `any_order` says which it is,
 # and `NULL` that it does not matter this time.
+#
+# **A process made by a fork opens its own** (2026-12-26), as `parallel::mclapply` makes them. It
+# holds its parent's connection and none of the threads that answer on it, so its first query never
+# came back. The parent's is kept, because to close it waits for those threads too.
 god_connection <- function(whole = FALSE, any_order = FALSE) {
+  if (!identical(.god$process, Sys.getpid())) {
+    .god$left <- c(.god$left, .god$con, .god$whole)
+    .god$con <- .god$whole <- NULL
+    .god$process <- Sys.getpid()
+  }
   slot <- if (whole) "whole" else "con"
   if (is.null(.god[[slot]]) || !DBI::dbIsValid(.god[[slot]])) {
     # Times come back in UTC here, as the driver hands every POSIXct back,

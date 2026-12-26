@@ -35,7 +35,7 @@ import urllib.request
 from pathlib import Path
 
 from .columns import piece
-from .run import GodError, _call, _connection
+from .run import GodError, _by_hand, _call, _connection
 
 GOD_BOOK_DATA_URL = "https://psychometrician.github.io/god-book/data/"
 
@@ -151,6 +151,9 @@ def _read_csv(name: str, path: Path, columns: list):
                 "needs quotes around it. DuckDB said: "
                 + str(e).strip().splitlines()[0].strip()
             ) from None
+        except RuntimeError as e:
+            _by_hand(e)
+            raise
 
     # **A `text` column the file does not have is refused**, in the same words
     # as R's. A misspelt name would otherwise mean the column the caller wanted

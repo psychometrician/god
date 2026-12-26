@@ -6,6 +6,18 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Several sentences at the same moment
+
+- **In Python, each thread asks DuckDB through a connection of its own.** Two people who open one web page are two threads,
+  and they shared one connection. DuckDB refused the second sentence, "connection is busy with another call", and a thread
+  could be answered from another's table of the same name. Threads also take turns now on a DuckDB connection given to
+  `use_engine`, and it keeps its own time zone.
+- **A process made by a fork answers.** `parallel::mclapply` in R and `multiprocessing` on Linux make processes so, and a web
+  server may start its workers so. Each holds its parent's DuckDB and none of the threads that answer in it, so a sentence
+  asked there never came back. It opens a DuckDB of its own now, and ends by itself.
+- **Ctrl-C ends a sentence in Python with `KeyboardInterrupt`**, as it ends other code. It was a `GodError`, which a program
+  that catches god's refusals took for one of them.
+
 ### `pip` installs pyarrow with god
 
 - **`pip install grammar-of-data` brings pyarrow, beside DuckDB and pandas.** It carries text between a pandas table and

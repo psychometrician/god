@@ -4106,6 +4106,79 @@ _con.close()
 _second.close()
 
 
+# --- several sentences at the same moment ------------------------------------
+#
+# **Two people on one web page are two threads, and god kept one connection for both**
+# (2026-12-26). DuckDB refused the second, and once in nine thousand tries a thread was answered
+# from the table that the other had just registered. So each thread here has a table of its own under
+# one name, and they are made to change places far more often than they do by themselves.
+from concurrent.futures import ThreadPoolExecutor as _Pool  # noqa: E402
+
+import duckdb as _duckdb  # noqa: E402
+
+
+def _by_four(ask):
+    """What four threads were told, asking at the same moment: a set, `{True}` where each is right."""
+    def told(number):
+        try:
+            return {ask(number) for _ in range(60)}
+        except Exception as e:
+            return {str(e).strip().splitlines()[0]}
+    usual = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        with _Pool(4) as pool:
+            return set().union(*pool.map(told, range(1, 5)))
+    finally:
+        sys.setswitchinterval(usual)
+
+
+def _their_own(number):
+    sales = pd.DataFrame({"revenue": range(1000 * number, 1000 * number + 50)})
+    return int(god.collect(sales >> god.summarize(t=god.total(god.col.revenue)))["t"][0]) == int(sales["revenue"].sum())
+
+
+check("four threads each get the answer from their own table", _by_four(_their_own), {True})
+_theirs = _duckdb.connect()
+try:
+    _theirs.execute("CREATE SCHEMA shop")
+    _theirs.execute("SET TimeZone = 'America/Chicago'")
+    for _i in range(1, 5):
+        _theirs.execute(f"CREATE TABLE shop.t{_i} AS SELECT {_i} AS who FROM range(100)")
+    god.use_engine(_theirs)
+    check("and four threads take turns on the one connection that they were given",
+          _by_four(lambda i: god.collect(god.god_table(f"shop.t{i}") >> god.summarize(who=god.largest(god.col.who)))["who"][0] == i),
+          {True})
+    check("which works in its own time zone afterwards",
+          _theirs.sql("SELECT current_setting('TimeZone')").fetchall()[0][0], "America/Chicago")
+finally:
+    god.use_engine(None)
+    _theirs.close()
+
+
+def _apart(code):
+    """What a program of its own prints, asking god as it goes."""
+    start = f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\nimport os, signal, threading\n" \
+            "import pandas as pd\nimport god\nfrom god import col\nt = pd.DataFrame({'few': [1, 2, 3], 'one': [1, 1, 1]})\n" \
+            "def rows(): return len(god.collect(t >> god.keep(col.few > 1)))\n"
+    said = subprocess.run([sys.executable, "-W", "ignore", "-c", start + code], capture_output=True, text=True, timeout=120)
+    return (said.stdout + said.stderr[-600:]).split("\n")[:-1]
+
+
+# **A process made by a fork holds its parent's DuckDB and none of its threads**, so its first
+# sentence never came back, and nor did its end. The clock stops one that hangs.
+if hasattr(os, "fork"):
+    check("a process made by a fork answers, and ends by itself",
+          _apart("print(rows(), flush=True)\nchild = os.fork()\nif child == 0:\n    signal.alarm(20)\n    print(rows(), flush=True)\n"
+                 "else:\n    print('ended with', os.waitpid(child, 0)[1], flush=True)\n"), ["2", "2", "ended with 0"])
+
+# DuckDB's error for Ctrl-C is a fault like any other, and Python has a kind of its own for it.
+check("Ctrl-C stops a sentence with Python's own KeyboardInterrupt, and the next one answers",
+      _apart("import _thread\nlong = pd.DataFrame({'k': [1] * 200_000})\nthreading.Timer(1, _thread.interrupt_main).start()\n"
+             "try: god.collect(long >> god.join(long.assign(v=1), by=col.k) >> god.summarize(n=god.total(col.v)))\n"
+             "except KeyboardInterrupt: print('stopped')\nprint(rows())\n"), ["stopped", "2"])
+
+
 # --- a refusal arrives as words, not as a bug report -------------------------
 #
 # **R shows `Error:` and the refusal. Python used to show three frames of this

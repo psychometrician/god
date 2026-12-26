@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from itertools import zip_longest
 from pathlib import Path
 
@@ -1037,6 +1038,7 @@ def _refusal_inside(said: str, who: str = "DuckDB", kept: str | None = None) -> 
     ``who`` ran the query, and ``kept`` is as much of the driver's words as is
     shown, its first line where nothing says otherwise.
     """
+    _by_hand(said)
     at = said.find("illegal: ")
     if at < 0:
         lines = said.strip().splitlines()
@@ -1081,8 +1083,9 @@ def _call(args: list[str], pipeline: str) -> str:
     if sum(map(len, args)) <= engine.WIDE:
         # The file's own time, so an engine built again in the middle of a session is asked.
         key = (binary, os.stat(binary).st_mtime_ns, *args, pipeline)
-        if key in _ANSWERED:
-            written, note = _ANSWERED[key]
+        kept = _ANSWERED.get(key)
+        if kept is not None:
+            written, note = kept
             if note:
                 _note(note)
             return written
@@ -1115,8 +1118,8 @@ def _call(args: list[str], pipeline: str) -> str:
     # silent either.
     note = said.rstrip()
     if key is not None:
-        while len(_ANSWERED) >= 200:
-            _ANSWERED.pop(next(iter(_ANSWERED)), None)
+        if len(_ANSWERED) >= 200:
+            _ANSWERED.clear()  # In one act, where another thread may be reading it.
         _ANSWERED[key] = written, note
     if note:
         _note(note)
@@ -1622,7 +1625,10 @@ def _held(column) -> str:
 
 # -- one connection, reused -------------------------------------------------
 
-_state: dict = {}
+# What this session holds: the connection in use, and the DuckDB in this process, which each thread
+# asks through a connection of its own. `turn` is for the one the reader gave, which they share.
+_state: dict = {"turn": threading.RLock()}
+_OWN = threading.local()
 
 
 def _check_duckdb(version: str) -> None:
@@ -1640,28 +1646,78 @@ def _check_duckdb(version: str) -> None:
 
 
 def _connection():
-    """One connection, reused.
+    """This thread's connection to the DuckDB in this process, kept for its next sentence.
 
     Opening one per pipeline is real work for a query that takes a millisecond.
     The engine holds no state between pipelines — the tables are registered and
-    unregistered around each one — so there is nothing for a shared connection to
+    unregistered around each one — so there is nothing for a kept connection to
     leak.
+
+    **Each thread has its own** (2026-12-26). A web page that two people open at
+    once is two threads, and they shared one. DuckDB refused the second,
+    "connection is busy with another call", and once in nine thousand tries a
+    thread was answered from the table that the other had just registered under
+    the same name. A name registered on one connection is not there on another,
+    and all of them share one database and its cores.
     """
+    held = getattr(_OWN, "connection", None)
+    if held is None:
+        with _state["turn"]:
+            held = _OWN.connection = _opened()
+    return held
+
+
+def _opened():
+    """A new connection to the DuckDB in this process, which the first one opens."""
     import duckdb
 
-    if "connection" not in _state:
+    if "database" not in _state:
         _check_duckdb(duckdb.__version__)
-        connection = duckdb.connect()
-        # **A time comes back in UTC, whatever the machine is set to**, as it
-        # does in R. The driver answers a zoned timestamp in the connection's
-        # zone, which defaults to the machine's, so one sentence over one
-        # table printed a different wall clock on every machine and a
-        # different one again in R. Ruled 2026-10-27. The setting needs the
-        # driver's time-zone extension, which Python's driver carries and R's
-        # does not; R's answers in UTC without it.
+        _state["database"] = duckdb.connect()
+    first = _state["database"]
+    made = first.cursor()
+    # **A time comes back in UTC, whatever the machine is set to**, as it
+    # does in R. The driver answers a zoned timestamp in the connection's
+    # zone, which defaults to the machine's, so one sentence over one
+    # table printed a different wall clock on every machine and a
+    # different one again in R. Ruled 2026-10-27. The setting needs the
+    # driver's time-zone extension, which Python's driver carries and R's
+    # does not; R's answers in UTC without it.
+    #
+    # **And a long sentence shows how far it is** where DuckDB draws that by itself, in a notebook
+    # or at a prompt. A connection made by `cursor` does not.
+    drawn = first.sql("SELECT current_setting('enable_progress_bar')").fetchall()[0][0]
+    for setting in ("TimeZone = 'UTC'", f"enable_progress_bar = {drawn}"):
         try:
-            connection.execute("SET TimeZone = 'UTC'")
-        except Exception:
-            pass
-        _state["connection"] = connection
-    return _state["connection"]
+            made.execute(f"SET {setting}")
+        except Exception as e:
+            _by_hand(e)
+    return made
+
+
+def _by_hand(said) -> None:
+    """Ctrl-C while DuckDB works. DuckDB reports it as an error like any other, and Python has a
+    kind of its own for it, which no `except Exception` takes for a fault."""
+    if str(said) == "Query interrupted":
+        raise KeyboardInterrupt from None
+
+
+def _after_a_fork():
+    """A process made by a fork opens a DuckDB of its own.
+
+    `multiprocessing` makes them so on Linux, and a web server may start its
+    workers so. Such a process holds its parent's DuckDB and none of the threads
+    that answer in it, so its first sentence never came back (2026-12-26). To
+    close it waits for those threads too, so it is held for good.
+    """
+    left = _state.pop("database", None)
+    if left is not None:
+        import ctypes
+
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(left))
+    _OWN.__dict__.clear()
+    _state["turn"] = threading.RLock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_a_fork)

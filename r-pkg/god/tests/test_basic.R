@@ -3620,6 +3620,19 @@ if (!requireNamespace("dplyr", quietly = TRUE)) {
         FALSE)
 })
 
+# **A process that `parallel` makes by a fork answers** (2026-12-26). It holds its parent's DuckDB and
+# none of the threads that answer in it, so `mclapply` after a first sentence never came back.
+if (.Platform$OS.type == "unix") {
+  apart <- data.frame(few = 1:3)
+  asked <- nrow(collect(apart |> keep(few > 1)))
+  job <- parallel::mcparallel(nrow(collect(apart |> keep(few > 1))))
+  told <- parallel::mccollect(job, wait = FALSE, timeout = 30)
+  if (is.null(told)) tools::pskill(job$pid, tools::SIGKILL)
+  invisible(suppressWarnings(parallel::mccollect(job)))
+  check("a process made by a fork answers", c(asked, told[[1L]]), c(2, 2))
+  check("and the session it was made from still does", nrow(collect(apart |> keep(few > 1))), 2)
+}
+
 # **gog draws from a pipeline by these two names**: its class, and `as.data.frame` for the
 # table. That the two draw together is tested on gog's side.
 gog_reads <- data.frame(revenue = c(100, 120)) |> take(1)
