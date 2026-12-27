@@ -312,6 +312,7 @@ goal is that you can still write a sentence a year after the last one.
 | `god-core/src/places.rs` | An answer said as places in the reader's own table, so that only what a sentence made has to come back | ✅ |
 | `god-core/src/keys.rs` | Which columns of a table a query only groups, sorts or joins by, so a binding can hand over numbers for them | ✅ |
 | `god-core/src/clock.rs` | Where a pipeline reads the clock of a time that its table keeps in a time zone, for the note that says so | ✅ |
+| `god-core/src/groups.rs` | Where a pipeline passes over the groups that dplyr's `group_by()` put on its table, for the note that says so | ✅ |
 | `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
 | `god-core/src/habits.rs` | What another library writes for the same thing, and the line of the grammar that answers it | ✅ |
 | `god-cli/src/lib.rs` | Text and options in, backend text out. Both of the next two are made of it | ✅ |
@@ -583,7 +584,7 @@ Rscript book/check_vocabulary.R           # every word demonstrated by a chunk, 
 Rscript book/check_counts.R               # every prose count of a thing the engine can count
 Rscript book/check_refusals.R             # every refusal chunk actually refuses, in R and in Julia
 python3 book/check_refusals.py            # the same promise, kept by the Python half
-Rscript book/check_tabs.R                 # every tabset holds R and Python, and Julia where it has a tab
+Rscript book/check_tabs.R                 # every tabset holds R, Python and Julia
 python3 book/check_same.py                # and its tabs are one sentence, but for the
                                           # column and what a language forces
 Rscript book/check_agreement.R            # and every tab of an example answers with

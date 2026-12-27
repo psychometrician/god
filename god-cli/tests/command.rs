@@ -498,6 +498,16 @@ fn a_clock_of_its_own_is_said_with_the_hosts_line() {
     // It was said the first time.
     assert_eq!(asked(&["--wide"], hour), "");
 
+    // The groups that the table came in, whose names are sent as any other.
+    let count = "visits then summarize [n] as row_count()";
+    let grouped = |extra: &[&str]| err(&god(&[&columns[..], &["--groups", "left%20at,id"], extra, &[count]].concat()));
+    let said = grouped(&["--language", "r"]);
+    assert!(said.starts_with("assumption: the table is grouped by `` `left at` `` and `id`, and god does not use that grouping, so `summarize` works on"), "{said}");
+    assert!(said.contains("in the step itself: `` summarize(n = row_count(), by = c(`left at`, id)) ``\n"), "{said}");
+    assert_eq!(grouped(&["--wide"]), "");
+    let none = god(&[&columns[..], &["--groups"]].concat());
+    assert!(out(&none).is_empty() && err(&none).contains("`--groups` needs the columns that the table is grouped by"), "{}", err(&none));
+
     // What is missing from it is asked for, and nothing runs.
     let short = god(&[&columns[..], &["--clock", "visits,at", hour]].concat());
     assert_ne!(short.status.code(), Some(0));

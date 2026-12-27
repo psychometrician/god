@@ -6,6 +6,20 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### A table that dplyr has grouped
+
+- **R says that god does not use the groups which `group_by()` puts on a table.** `orders |> summarize(spent = total(price))` gave one row
+  for the whole of such a table, and said nothing. A note says so now, with the step that names them:
+  `summarize(spent = total(price), by = customer)`. `add`, `add_combinations`, and a `take` after a `sort` have it too, and a step that
+  the groups make no difference to has none. No answer changed. Python and Julia refuse a table in groups, with the same step.
+
+### Files from Julia
+
+- **"A file on your computer" opens CSV, Excel and Parquet files in Julia too**, and says which kinds the columns come in with.
+  Every example in the book has a Julia tab now, but for the chapter with gog.
+- `book/check_tabs.R` fails on an example with no Julia tab, and `book/check_prose.R` on a sentence that says "in both
+  languages".
+
 ### The line to write instead is the reader's own, put right
 
 - **A message that gives a line gives the whole of what was written.** Some lines left out a part, and then answered with other

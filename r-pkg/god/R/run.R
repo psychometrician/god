@@ -931,7 +931,19 @@ columns_args <- function(tables, source, own = FALSE) {
   }
   # What a database needs of its query, in the engine's own flags.
   needs <- lapply(tables, function(table) if (god_is_there(table)) table$needs)
-  c(args, unique(unlist(needs, use.names = FALSE)), god_clocks(tables))
+  c(args, unique(unlist(needs, use.names = FALSE)), god_clocks(tables), god_groups(tables[[source]]))
+}
+
+# The columns that a table is grouped by, as `--groups` takes them. dplyr keeps them beside the table, in a table of their own with
+# the rows of each group in `.rows`.
+#
+# **The answer is for the whole table where a step names no `by`** (2026-12-27), whatever `group_by()` was asked before, and nothing
+# said so. The engine says it at the first step that could have worked in the groups. Python and Julia hand over a table in groups as
+# something else than a table, and are refused with the same step.
+god_groups <- function(table) {
+  if (!inherits(table, "grouped_df")) return(NULL)
+  groups <- setdiff(names(attr(table, "groups")), ".rows")
+  if (length(groups)) c("--groups", paste(god_column_name(groups), collapse = ","))
 }
 
 # Each column of times that a table keeps in a zone other than UTC, as `--clock` takes it: the table, the column, its zone, and
@@ -1000,10 +1012,12 @@ god_ask <- function(binary, args, pipeline) {
       any(grepl("`--language` is not an option", messages, fixed = TRUE))) {
     return(god_ask(binary, args[-c(spoken, spoken + 1L)], pipeline))
   }
-  # One from before `--clock` has no note on a time's zone.
-  if (status != 0 && any(grepl("`--clock` is not an option", messages, fixed = TRUE))) {
-    at <- which(args == "--clock")
-    return(god_ask(binary, args[-c(at, at + 1L)], pipeline))
+  # One from before `--clock` or `--groups` has no such note.
+  for (note in c("--clock", "--groups")) {
+    if (status != 0 && any(grepl(sprintf("`%s` is not an option", note), messages, fixed = TRUE))) {
+      at <- which(args == note)
+      return(god_ask(binary, args[-c(at, at + 1L)], pipeline))
+    }
   }
   # And one from before `--places` answers with the whole table.
   if (status != 0 && any(grepl("`--places` is not an option", messages, fixed = TRUE))) {

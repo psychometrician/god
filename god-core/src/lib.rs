@@ -42,6 +42,7 @@ pub mod check;
 pub mod clock;
 pub mod diagnostic;
 pub mod draw;
+mod groups;
 mod habits;
 pub mod keys;
 pub mod parse;
@@ -229,6 +230,19 @@ pub fn clocks_read(
     clocks: &[clock::Clock],
 ) -> Result<Vec<(Diagnostic, clock::Clock)>, Diagnostic> {
     Ok(clock::read(&check::check_tables(&parse::parse(source)?, schema, others)?, schema, others, clocks))
+}
+
+/// Where the pipeline passes over the groups that its table came in: a note, with the step that works in them.
+/// See [`groups`].
+pub fn groups_passed_over(
+    source: &str,
+    schema: &Schema,
+    others: &check::Tables,
+    groups: &[String],
+) -> Result<Option<Diagnostic>, Diagnostic> {
+    let plan = parse::parse(source)?;
+    let checked = check::check_tables(&plan, schema, others)?;
+    Ok(groups::passed_over(&plan, &checked, schema, others, groups))
 }
 
 /// Read a pipeline and draw what it does to the table, without running it.

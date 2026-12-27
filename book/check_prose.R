@@ -184,6 +184,13 @@ check_prose <- function(dirs = "book") {
   early <- setdiff(order[seq_len(turn - 1L)],
                    c("index.qmd", "chapters/first-pipeline.qmd"))
 
+  # **The grammar is in three languages, and "in both languages" was true of two.** Such
+  # a sentence reads well and renders clean, so nothing else sees that it is old. Three pages
+  # do speak of two: one tells what there was before god, one shows R and Python alone, and
+  # one has times measured from those two.
+  bad_two <- character(0)
+  of_two <- c("chapters/why-god-exists.qmd", "chapters/with-gog.qmd", "appendices/g-where-the-speed-lives.qmd")
+
   for (f in qmds) {
     lines <- readLines(f, warn = FALSE)
     short <- sub("^.*book/", "", f)
@@ -230,6 +237,14 @@ check_prose <- function(dirs = "book") {
       if (short %in% early &&
           grepl("\\bpipelines?\\b", gsub("\\([^() ]*[.]qmd[^() ]*\\)", "", line), ignore.case = TRUE))
         bad_word <- c(bad_word, where(i))
+
+      # --- Two languages, where there are three -----------------------------
+      # With the next line, because prose is wrapped and the phrase may be cut in two. The
+      # match has to begin on this line, so one that stands on the next is not said twice.
+      ahead <- paste(line, trimws(if (i < length(lines)) lines[i + 1L] else ""))
+      if (!short %in% of_two &&
+          any(regexpr("\\b(([Bb]oth|[Ee]ither)( of the)?|[Tt]wo) (languages?|bindings?)\\b", ahead) %in% seq_len(nchar(line))))
+        bad_two <- c(bad_two, where(i))
 
       # --- Headings ---------------------------------------------------------
       if (grepl("^#+\\s+\\S", line)) {
@@ -422,7 +437,8 @@ check_prose <- function(dirs = "book") {
 
   total <- length(bad_bold) + length(bad_dash) + length(bad_head) +
     length(bad_case) + length(bad_call) + length(bad_idiom) +
-    length(bad_number) + length(bad_hbold) + length(bad_dense) + length(bad_word)
+    length(bad_number) + length(bad_hbold) + length(bad_dense) + length(bad_word) +
+    length(bad_two)
 
   report <- function(items, headline, advice) {
     if (!length(items)) return(invisible(NULL))
@@ -450,6 +466,8 @@ check_prose <- function(dirs = "book") {
            "A heading is already prominent. Italic for contrastive stress; otherwise plain.")
     report(bad_word, "FAIL: `pipeline` before the part that needs the word",
            "Say *sentence*. The two are one thing, and the teaching parts use one word for it.")
+    report(bad_two, "FAIL: a sentence speaks of two languages, and there are three",
+           "Say *every language* or *all three*, or name the ones that you mean.")
     report(bad_dense, "FAIL: more than one run-in label in a section",
            "One per section. Label the paragraph whose claim is the surprising one, or make them a series with nothing unlabeled between.")
     stop("check_prose: ", total, " prose inconsistency(ies)")

@@ -48,6 +48,12 @@ Options
                        Where the pipeline asks such a column's clock, for its
                        hour or its day, a note says that the grammar reads it
                        in UTC, and gives the line.
+    --groups <column>,<column>
+                       the columns that the host's table at the head is grouped
+                       by, as dplyr's `group_by` leaves one. The grammar takes
+                       groups from `by` alone, so at the first step that could
+                       have worked in these a note says so, and gives the step
+                       that does.
     --exact-text       the tables are in a database that may call `West` and
                        `west` one value, as SQL Server does. The query is
                        written so that DuckDB compares the text, exactly. It
@@ -267,6 +273,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     let mut any_order = false;
     let mut sorted = false;
     let mut clocks: Vec<(Clock, String)> = Vec::new();
+    let mut groups: Vec<String> = Vec::new();
     let mut exactly = false;
     let mut kinds = false;
     let mut wide = false;
@@ -307,6 +314,13 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
                 let [table, column, zone, without] = pieces.as_slice() else { return Err(Failure::Usage(said.into())) };
                 let origin = Origin { table: decode(table), column: decode(column) };
                 clocks.push((Clock { origin, zone: decode(zone) }, without.to_string()));
+            }
+            // The groups that the host's table came in, which no step reads: see `god_core::groups_passed_over`.
+            "--groups" => {
+                let value = args.next().ok_or_else(|| {
+                    Failure::Usage("`--groups` needs the columns that the table is grouped by, with commas between them".into())
+                })?;
+                groups.extend(value.split(',').filter(|name| !name.is_empty()).map(decode));
             }
             "--exact-text" => exactly = true,
             "--exact-kinds" => kinds = true,
@@ -571,6 +585,12 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     // `--wide` and `--sorted` ask a second time about a sentence whose notes were said the first.
     for note in compiled.assumptions.iter().filter(|_| !wide && !sorted) {
         *notes += &(said(note.clone()) + "\n");
+    }
+    if !groups.is_empty() && !wide && !sorted {
+        let read = god_core::respell::speaking(language, || god_core::groups_passed_over(&pipeline, &schema, &others, &groups));
+        if let Some(note) = read.map_err(|d| Failure::Refused(said(d)))? {
+            *notes += &(said(note) + "\n");
+        }
     }
     if !clocks.is_empty() && !wide && !sorted {
         let kept: Vec<Clock> = clocks.iter().map(|(clock, _)| clock.clone()).collect();

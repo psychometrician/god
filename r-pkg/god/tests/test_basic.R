@@ -934,6 +934,54 @@ local({
         grepl("first: your_data$seen <-", noted(visits |> join(data.frame(id = 1:2, seen = as.POSIXct(shown[1:2])), by = id) |> add(h = hour(seen))),
               fixed = TRUE), TRUE)
 })
+# 2026-12-27: a table that dplyr's `group_by()` left in groups was read as any other, so `summarize` answered for the whole of it
+# and said nothing. The note gives the step with its `by`, and here that step is run.
+local({
+  noted <- function(answered) {
+    said <- character()
+    withCallingHandlers({ if (inherits(answered, "god_pipeline")) collect(answered) },
+                        message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") })
+    grep("is grouped by", unlist(strsplit(said, "\n")), value = TRUE)
+  }
+  orders <- data.frame(customer = c("Ana", "Ben", "Ana"), `sold in` = c("a", "a", "b"), price = c(5, 7, 9), check.names = FALSE)
+  # As dplyr leaves one, which need not be installed to run this.
+  grouped <- function(...) {
+    groups <- unique(orders[c(...)])
+    groups$.rows <- lapply(seq_len(nrow(groups)), function(i) which(do.call(paste, orders[c(...)]) == do.call(paste, groups[i, c(...), drop = FALSE])))
+    structure(orders, class = c("grouped_df", "tbl_df", "tbl", "data.frame"), groups = groups)
+  }
+  by_customer <- grouped("customer")
+  told <- noted(by_customer |> summarize(spent = total(price)))
+  check("a table in groups is said to be read as a whole, with the step that names them", told,
+        paste0("assumption: the table is grouped by `customer`, and god does not use that grouping, so `summarize` works on the whole ",
+               "table. Name the groups in the step itself: `summarize(spent = total(price), by = customer)`"))
+  check("the answer is for the whole table until then", suppressMessages(collect(by_customer |> summarize(spent = total(price)))),
+        collect(orders |> summarize(spent = total(price))))
+  named <- eval(parse(text = sprintf("by_customer |> %s |> sort(customer)", sub(".*in the step itself: `(.*)`$", "\\1", told))))
+  check("the step in the note answers for each group, and says no more", list(as.list(collect(named)), noted(named)),
+        list(list(customer = c("Ana", "Ben"), spent = c(14, 7)), character()))
+  check("a table in two groups, one of a name that needs backticks",
+        grepl("`` summarize(n = row_count(), by = c(`sold in`, customer)) ``", noted(grouped("sold in", "customer") |> summarize(n = row_count())), fixed = TRUE), TRUE)
+  check("nothing is said where the groups make no difference, nor of a table in none",
+        c(noted(by_customer |> keep(price > 5) |> sort(price)), noted(by_customer |> take(2)), noted(by_customer |> add(half = price / 2)),
+          noted(orders |> summarize(spent = total(price)))), character())
+  check("nor of the table that a `join` brings", {
+    towns <- structure(data.frame(customer = "Ana", town = "Ulm"), class = c("grouped_df", "tbl_df", "tbl", "data.frame"),
+                       groups = data.frame(town = "Ulm", .rows = I(list(1L))))
+    noted(orders |> join(towns, by = customer) |> summarize(n = row_count()))
+  }, character())
+  check("the text form is told in its own words", {
+    said <- character()
+    withCallingHandlers(run("by_customer then summarize [spent] as total([price])", by_customer = by_customer),
+                        message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") })
+    any(grepl("`summarize [spent] as total([price]) by [customer]`", said, fixed = TRUE))
+  }, TRUE)
+  if (requireNamespace("dplyr", quietly = TRUE)) {
+    check("dplyr's own `group_by()` is told the same", noted(dplyr::group_by(orders, customer) |> summarize(spent = total(price))), told)
+  } else {
+    cat("dplyr: not checked here, because it is not installed. A skip is not a pass.\n")
+  }
+})
 local({
   # An engine built before `--language` refuses the flag, and is asked again
   # without it (2026-12-08). The verbs answer, and a refusal still arrives in
@@ -3322,8 +3370,8 @@ if (file.exists("book/check_refusals.R")) local({
 })
 book_guard("every tabset holds one sentence in every language",
            "book/check_tabs.R", "check_tabs")
-# Handed a page with a Julia tab that is right, and three where it is not: a
-# refusal that Julia does not show, a tab in the wrong place, and an empty one.
+# Handed a page with a Julia tab that is right, and four where it is not: a
+# refusal that Julia does not show, a tab in the wrong place, an empty one, and none.
 if (file.exists("book/check_tabs.R")) local({
   guard <- new.env(parent = globalenv())
   source("book/check_tabs.R", local = guard)
@@ -3343,10 +3391,10 @@ if (file.exists("book/check_tabs.R")) local({
   refuses <- tab("Julia", chunk("julia", "#| error: true", "1"))
   check("the tab guard passes a Julia tab that is the third of three",
         page(r, python, refuses), "it passed")
-  check("and fails one that answers where the others refuse, one out of place, and an empty one",
+  check("and fails one that answers where the others refuse, one out of place, an empty one, and none",
         c(page(r, python, tab("Julia", chunk("julia", "1"))), page(r, refuses, python),
-          page(r, python, tab("Julia", NULL))),
-        rep("check_tabs: 1 tabset defect(s)", 3))
+          page(r, python, tab("Julia", NULL)), page(r, python)),
+        rep("check_tabs: 1 tabset defect(s)", 4))
 })
 # **And every tab of one example answers with one table, in one order.** The
 # book promises it; until this guard nothing kept the promise, and the

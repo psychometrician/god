@@ -22,13 +22,15 @@ if not os.path.exists("data/sales.csv"):
 ```
 
 You have a file with a table in it. How do you ask it a question? You open the file with
-R or Python, give the table a name, and start a sentence with that name.
+R, Python or Julia, give the table a name, and start a sentence with that name.
 
 ## Open a CSV file
 
 A **CSV file** is a table kept as plain text, with one row on each line and commas
 between the values. Excel can save one, and so can most programs that hold data. R opens
-it with `read.csv`. Python opens it with `read_csv`, from pandas:
+it with `read.csv`. Python opens it with `read_csv`, from pandas. Julia opens it with
+`CSV.read`, from the package CSV.jl, which you add once with `using Pkg` and
+`Pkg.add("CSV")`:
 
 ::: {.panel-tabset}
 
@@ -55,6 +57,17 @@ sales = pd.read_csv("data/sales.csv")
   >> sort(col.revenue, desc = True))
 ```
 
+### Julia
+
+```{julia}
+using CSV, DataFrames, GrammarOfData
+sales = CSV.read("data/sales.csv", DataFrame)
+
+sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true)
+```
+
 :::
 
 *`sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
@@ -71,16 +84,17 @@ called `data` in the folder you are working in, and put the file there.
 ## Say where the file is
 
 The text between the quotes is the file's **path**, which is its address on your computer.
-`data/sales.csv` means the file `sales.csv` in the folder `data`. R and Python look for
-that folder in the one you are working in. `getwd()` prints its name in R, and
-`os.getcwd()` prints it in Python, after `import os`.
+`data/sales.csv` means the file `sales.csv` in the folder `data`. R, Python and Julia look
+for that folder in the one you are working in. `getwd()` prints its name in R, and `pwd()`
+prints it in Julia. In Python it is `os.getcwd()`, after `import os`.
 
-When the file is somewhere else, write the path from your home folder, which `~` stands
-for: `"~/Downloads/sales.csv"`. On Windows, write the whole path, with `/` and not `\`:
-`"C:/Users/you/Downloads/sales.csv"`.
+When the file is somewhere else, write the path from your home folder, which `~` stands for:
+`"~/Downloads/sales.csv"`. Julia needs `expanduser("~/Downloads/sales.csv")` for that. On
+Windows, write the whole path, with `/` and not `\`: `"C:/Users/you/Downloads/sales.csv"`.
 
-If R says `cannot open file`, or Python says `No such file or directory`, the path is
-wrong. This line answers whether a file is there, so change the path until it says yes:
+If R says `cannot open file`, Python says `No such file or directory`, or Julia says `no
+file at`, the path is wrong. This line answers whether a file is there, so change the path
+until it says yes:
 
 ::: {.panel-tabset}
 
@@ -97,12 +111,18 @@ import os
 os.path.exists(os.path.expanduser("data/sales.csv"))
 ```
 
+### Julia
+
+```{julia}
+isfile(expanduser("data/sales.csv"))
+```
+
 :::
 
-## One line for both languages
+## One line for every language
 
-god can open a CSV file too, and its line is the same in R and in Python. Keep your files
-in a folder called `data`, and give `god_table` the name of one without `.csv`:
+god can open a CSV file too, and its line is the same in R, in Python and in Julia. Keep
+your files in a folder called `data`, and give `god_table` the name of one without `.csv`:
 
 ::: {.panel-tabset}
 
@@ -120,23 +140,30 @@ sales = god_table("sales")
 sales >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales = god_table("sales")
+sales |> take(3)
+```
+
 :::
 
 *`sales then take 3`*
 
 `god_table` looks for `data/sales.csv` where you are working, and then in each folder above
-it. It takes a name and not a path. For a file in another place, use `read.csv` or
-`read_csv`.
+it. It takes a name and not a path. For a file in another place, use the call that your
+language has for a CSV file.
 
 If `god_table` finds no such file, it downloads the table of that name from this book, when
 the book has one. So check that the rows are yours.
 
 ## See what arrived
 
-A CSV file holds only text. R and Python read the values and decide what kind each
+A CSV file holds only text. R, Python and Julia read the values and decide what kind each
 column is. Check their decision before you ask a question. `members.csv` is a small file
-that shows why, and you can
-[download it](https://psychometrician.github.io/god-book/data/members.csv) too:
+that shows why, and you can [download
+it](https://psychometrician.github.io/god-book/data/members.csv) too:
 
 ::: {.panel-tabset}
 
@@ -154,11 +181,19 @@ members = pd.read_csv("data/members.csv")
 members.dtypes
 ```
 
+### Julia
+
+```{julia}
+members = CSV.read("data/members.csv", DataFrame)
+describe(members, :eltype)
+```
+
 :::
 
-In R, `chr` means text, and `int` and `num` mean numbers. In Python, `str` or `object`
-means text, and `int64` and `float64` mean numbers. Two columns here are of the wrong kind:
-`zip` is a number, and `fee` is text.
+In R, `chr` means text, and `int` and `num` mean numbers. In Python, `str` or `object` means
+text, and `int64` and `float64` mean numbers. In Julia, a kind with `String` in its name is
+text, and `Int64` and `Float64` are numbers. Two columns here are of the wrong kind: `zip`
+is a number, and `fee` is text.
 
 ## A code that lost its zeros
 
@@ -179,6 +214,13 @@ members |> pick(name, zip)
 ```{python}
 members = pd.read_csv("data/members.csv", dtype = {"zip": "str"})
 members >> pick(col.name, col.zip)
+```
+
+### Julia
+
+```{julia}
+members = CSV.read("data/members.csv", DataFrame, types = Dict("zip" => String))
+members |> pick(col.name, col.zip)
 ```
 
 :::
@@ -213,6 +255,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(members |> summarize(fees = total(col.fee)))
+```
+
 :::
 
 The [Converting kinds](converting-kinds.qmd) chapter shows how to change such a column into
@@ -220,11 +269,11 @@ numbers, inside the sentence.
 
 ## A date that arrived as a date
 
-`read.csv` and `read_csv` leave a date as text. Written with the year first, it can be
-compared as it is, so `keep(date >= "2026-01-01")` works. An Excel file and a database
-usually give real dates. So does the R package `readr`, which has a `read_csv` of its own. A
-real date is not text, and god refuses to compare the two. Here each language is told to
-read the column as dates:
+R's `read.csv` and pandas' `read_csv` leave a date as text. Written with the year first, it
+can be compared as it is, so `keep(date >= "2026-01-01")` works. An Excel file and a
+database usually give real dates. So do Julia's `CSV.read` and the R package `readr`, which
+has a `read_csv` of its own. A real date is not text, and god refuses to compare the two.
+Here R and Python are told to read the column as dates, and Julia does it by itself:
 
 ::: {.panel-tabset}
 
@@ -247,6 +296,14 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+sales = CSV.read("data/sales.csv", DataFrame)
+collect(sales |> keep(col.date >= "2026-01-01"))
+```
+
 :::
 
 The message holds the line to write. `to_date` changes the text into a date, and the
@@ -254,18 +311,25 @@ The message holds the line to write. `to_date` changes the text into a date, and
 
 ## Open an Excel file
 
-R and pandas each need one more package to read a file from Excel. Install it once. In R, it
-is `readxl`:
+Each language needs one more package to read a file from Excel. Install it once. In R, it is
+`readxl`:
 
 ```r
 install.packages("readxl")
 ```
 
-In Python, it is `openpyxl`. Install it in a **terminal**, which is a window for typing commands:
-Terminal on a Mac, and PowerShell on Windows.
+In Python, it is `openpyxl`. Install it in a **terminal**, which is a window for typing
+commands: Terminal on a Mac, and PowerShell on Windows.
 
 ```bash
 pip install openpyxl
+```
+
+In Julia, it is XLSX.jl:
+
+```julia
+using Pkg
+Pkg.add("XLSX")
 ```
 
 Then the file opens like the others. This page does not run these lines, because it has no
@@ -289,12 +353,22 @@ sales = pd.read_excel("data/sales.xlsx")
 sales >> take(3)
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+using XLSX
+sales = DataFrame(XLSX.readtable("data/sales.xlsx", 1))
+sales |> take(3)
+```
+
 :::
 
-An Excel file can hold several sheets, and both calls read the first one. To read another,
-add `sheet = "orders"` in R, or `sheet_name = "orders"` in Python, with the sheet's own
-name. When a title stands above the table, skip its lines: `skip = 2` in R, and
-`skiprows = 2` in Python.
+An Excel file can hold several sheets, and these calls read the first one. To read another,
+use the sheet's own name: add `sheet = "orders"` in R, add `sheet_name = "orders"` in
+Python, and write `"orders"` in the place of `1` in Julia. When a title stands above the
+table, skip its lines: `skip = 2` in R, `skiprows = 2` in Python, and `first_row = 3` in
+Julia, which is the line that the table begins on.
 
 ## Open a Parquet file
 
@@ -306,8 +380,9 @@ form. R needs the package `nanoparquet`, which you install once:
 install.packages("nanoparquet")
 ```
 
-In Python, pandas needs the package `pyarrow`, and `pip` installed it with god. Now open
-the file:
+In Python, pandas needs the package `pyarrow`, and `pip` installed it with god. In Julia,
+DuckDB reads the file, and it came with god. Add it by its name once, with
+`Pkg.add("DuckDB")`, so that `using DuckDB` finds it. Now open the file:
 
 ::: {.panel-tabset}
 
@@ -327,14 +402,23 @@ sales = pd.read_parquet("data/sales.parquet")
 sales >> take(3)
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+using DuckDB
+sales = DataFrame(DuckDB.query(DuckDB.DB(), "FROM 'data/sales.parquet'"))
+sales |> take(3)
+```
+
 :::
 
 These lines were run on a file of that kind too, and they gave the first three orders.
 
 ## Save the answer
 
-`collect` gives you the answer to keep, as a data frame in R and a pandas table in Python.
-Each language has a call that writes one to a CSV file, which Excel opens:
+`collect` gives you the answer to keep, as a data frame in R, a pandas table in Python and a
+`DataFrame` in Julia. Each language has a call that writes one to a CSV file, which Excel opens:
 
 ::: {.panel-tabset}
 
@@ -354,11 +438,19 @@ by_region = collect(sales >> summarize(revenue = total(col.revenue), by = col.re
 by_region.to_csv("by-region.csv", index = False)
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+by_region = collect(sales |> summarize(revenue = total(col.revenue), by = col.region))
+CSV.write("by-region.csv", by_region)
+```
+
 :::
 
-The new file is in the folder you are working in. The last argument leaves out the numbers
-that R and pandas give to the rows. Your first file did not change, because opening a file
-only reads it.
+The new file is in the folder you are working in. In R and in Python, the last argument
+leaves out the numbers that they give to the rows. Your first file did not change, because
+opening a file only reads it.
 
 ## A file too large to open
 
@@ -390,6 +482,16 @@ files.execute("CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
 use_engine(files)
 ```
 
+### Julia
+
+```{julia}
+#| output: false
+using DuckDB
+files = DBInterface.connect(DuckDB.DB)
+DBInterface.execute(files, "CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
+use_engine(files)
+```
+
 :::
 
 Then open the view by its name. The name begins with `main`, which is what DuckDB calls the
@@ -417,6 +519,16 @@ sales = god_table("main.sales")
   >> sort(col.revenue, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales = god_table("main.sales")
+
+sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true)
+```
+
 :::
 
 *`main.sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
@@ -442,6 +554,13 @@ DBI::dbDisconnect(files)
 ```{python}
 use_engine()
 files.close()
+```
+
+### Julia
+
+```{julia}
+use_engine()
+DBInterface.close!(files)
 ```
 
 :::

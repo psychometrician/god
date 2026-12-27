@@ -336,6 +336,26 @@ sales |> widen(names_from = product, values_from = revenue)
 The appendix [The verb you know](../appendices/d-the-verb-you-know.qmd) puts the
 two vocabularies side by side, one name to a row.
 
+## A table that dplyr has grouped
+
+dplyr's `group_by()` puts the groups on the table, and the steps after it use them. In god, a
+step names its own groups with `by`, and it does not use the ones on the table. A note tells you
+so, and shows the step with its `by`:
+
+```{r}
+#| message: true
+by_region <- dplyr::group_by(sales, region)
+by_region |> summarize(revenue = total(revenue))
+```
+
+That is one total for the whole table. The step in the note gives one for each region:
+
+```{r}
+by_region |> summarize(revenue = total(revenue), by = region)
+```
+
+There is no note where the groups make no difference, as in `keep(revenue > 100)`.
+
 ## Names god shares with other packages
 
 Attaching god masks R's `sort` for the rest of your session. Writing `god::`

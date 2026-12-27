@@ -14,7 +14,8 @@ summarize(.data, ..., by)
 question chooses, leaving out the ones in \code{by}:
 \code{where(kind == "number", average(value), name = "\\{name\\}_average")}.}
 
-\item{by}{Columns to group by. Without it the whole table is one group.}
+\item{by}{Columns to group by. Without it the whole table is one group, and so is
+a table that dplyr's \code{group_by()} has grouped.}
 }
 \value{
 A pipeline.

@@ -10,11 +10,12 @@
 # grep.
 #
 # Four assertions, over every tabset in every chapter:
-#   1. A `.panel-tabset` holds exactly the labels `### R` then `### Python`,
-#      in that order, and may close with `### Julia`. One optional label comes
+#   1. A `.panel-tabset` holds exactly the labels `### R`, `### Python` and
+#      `### Julia`, in that order. One optional label comes
 #      first, `### run`: the text form of the same sentence, in the one call
 #      every language has. A run tab holds exactly one `{r}` chunk and that
 #      chunk calls `run('`, so it cannot quietly become a second R tab.
+#      Two pages may leave Julia out, and `no_julia` below says why.
 #   2. A tabset that runs R runs the others too: executable `{r}`, `{python}`
 #      and, where there is a tab for them, `{julia}` chunks appear in matched,
 #      non-zero counts, the run tab's own chunk set aside.
@@ -32,6 +33,10 @@ check_tabs <- function(book = "book") {
 
   qmds <- list.files(book, pattern = "[.]qmd$", recursive = TRUE, full.names = TRUE)
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
+
+  # The page with gog uses a package whose Julia side cannot take a sentence of god's yet. The other
+  # shows the names that R and pandas give to rows, and a table in Julia has none.
+  no_julia <- c("chapters/with-gog.qmd", "chapters/the-table-you-already-have.qmd")
 
   bad <- character()
   tabsets <- 0L
@@ -89,10 +94,14 @@ check_tabs <- function(book = "book") {
       has_run <- identical(others, c("### run", "### R", "### Python"))
       if (!identical(others, c("### R", "### Python")) && !has_run) {
         bad <- c(bad, sprintf(
-          paste("  %s:%d tabs are (%s); a tabset is `### R` then `### Python`,",
-                "with `### run` allowed first and `### Julia` last, or the five-library shape",
+          paste("  %s:%d tabs are (%s); a tabset is `### R`, `### Python` and `### Julia`,",
+                "with `### run` allowed first, or the five-library shape",
                 "(god: run, god: R, god: Python, dplyr or tidyr, pandas, polars, data.table)"),
           short, start, paste(labels, collapse = ", ")))
+        next
+      }
+      if (!has_julia && !short %in% no_julia) {
+        bad <- c(bad, sprintf("  %s:%d has no Julia tab; an example is written in every language", short, start))
         next
       }
 

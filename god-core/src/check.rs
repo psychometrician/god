@@ -3115,7 +3115,7 @@ fn with_the_rest_named(step: &Step, schema: &Schema) -> Step {
 }
 
 /// Names an example writes, which stand nowhere in the sentence.
-fn names_of(columns: &[String]) -> Vec<Name> {
+pub(crate) fn names_of(columns: &[String]) -> Vec<Name> {
     columns.iter().map(|text| Name { text: text.clone(), span: Span::new(0, 0) }).collect()
 }
 
@@ -4461,7 +4461,7 @@ fn reads_rows_in_order(step: &Step, join_rows: bool) -> Option<(&'static str, Sp
 /// `add` with a `by`, and every `widen`, whose cells are its groups. A
 /// `rolling` carries its own demand for a sort, refused before this is asked.
 /// Names as the reader wrote them, `[cost]` or `[cost]` and `[notes]`.
-fn bracketed<'a>(names: impl Iterator<Item = &'a Name>) -> String {
+pub(crate) fn bracketed<'a>(names: impl Iterator<Item = &'a Name>) -> String {
     let each: Vec<String> = names.map(|n| format!("`[{}]`", crate::parse::piece(&n.text))).collect();
     match each.split_last() {
         Some((last, [])) => last.clone(),

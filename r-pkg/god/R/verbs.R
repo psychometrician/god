@@ -481,7 +481,8 @@ add <- function(.data, ..., by) {
 #'   `margin = total(margin)`. `where()` gives one answer for every column a
 #'   question chooses, leaving out the ones in `by`:
 #'   `where(kind == "number", average(value), name = "\{name\}_average")`.
-#' @param by Columns to group by. Without it the whole table is one group.
+#' @param by Columns to group by. Without it the whole table is one group, and so is
+#'   a table that dplyr's `group_by()` has grouped.
 #' @return A pipeline.
 #' @examples
 #' sales <- data.frame(
