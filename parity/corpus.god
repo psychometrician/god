@@ -455,3 +455,13 @@ sales then sort [region] descending then summarize [t] as total([revenue]) by [r
 ---
 # The five questions, which R's half writes with R's own words, still read.
 sales then keep where ((([region] is in {"West", "East"}) and ([cost] is not missing)) and ((([product] starts with "W") or ([product] ends with "o")) or ([product] contains "adge"))) then pick [region, product, cost]
+---
+sales then join products by [product] unmatched "both"
+---
+sales then pick [product] then add [maker] as "none" then add_rows products then add [n] as row_count() by [product]
+---
+sales then pick [revenue, product, region] then add_combinations [product, region]
+---
+sales then sort [revenue] descending, [cost] then pick [region, product] then join products by [product] unmatched "none"
+---
+sales then summarize [t] as total([revenue]) by [region, product] then join products by [product] unmatched "none" then sort [t] then take 1 by [region]

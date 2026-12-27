@@ -122,7 +122,7 @@ __all__ = [
     "add_rows", "add_combinations", "drop_duplicates", "rename",
     "drop_missing", "fill_missing",
     # Reshaping. Direction is in the name, because nobody could ever remember
-    # which of `melt` and `cast` made data taller.
+    # which of `melt` and `cast` made data longer.
     "lengthen", "widen",
     # How Python names a column, which is one of the two differences from R.
     "col",

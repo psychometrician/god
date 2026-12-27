@@ -7,9 +7,9 @@
 \method{format}{god_steps}(x, as = "text", ...)
 }
 \arguments{
-\item{x}{A drawing, from [show_steps()].}
+\item{x}{A drawing, from \code{\link[=show_steps]{show_steps()}}.}
 
-\item{as}{`"text"` for the ladder, `"svg"` for the picture.}
+\item{as}{\code{"text"} for the ladder, \code{"svg"} for the picture.}
 
 \item{...}{Unused.}
 }

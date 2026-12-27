@@ -22,7 +22,7 @@ A pipeline.
 \description{
 Every combination of the values these columns already hold, as rows. The rows
 that were there are handed on untouched; the ones that were not arrive with
-every other column missing, and `fill_missing` is what says otherwise.
+every other column missing, and \code{fill_missing} is what says otherwise.
 }
 \details{
 The values come from the table and nowhere else, so a month with no row

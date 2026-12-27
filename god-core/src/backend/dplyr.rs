@@ -172,17 +172,18 @@ impl Backend for Dplyr {
                             format!("{column} = unique({column}[!is.na({column})])")
                         })
                         .collect();
-                    let complete = format!("complete({})", crossed.join(", "));
-                    if by.is_empty() {
-                        complete
-                    } else {
-                        let groups: Vec<String> =
-                            by.iter().map(|n| name(&n.text)).collect();
-                        format!(
-                            "group_by({}) |>\n  {complete} |>\n  ungroup()",
-                            groups.join(", ")
-                        )
+                    let mut complete = format!("complete({})", crossed.join(", "));
+                    if !by.is_empty() {
+                        let groups: Vec<String> = by.iter().map(|n| name(&n.text)).collect();
+                        complete = format!("group_by({}) |>\n  {complete} |>\n  ungroup()", groups.join(", "));
                     }
+                    let keys: Vec<Name> = by.iter().chain(names).cloned().collect();
+                    let held = entering[i].names();
+                    if super::keys_moved(plan, i, &keys, &held) {
+                        let order: Vec<String> = held.iter().map(|n| name(n)).collect();
+                        complete = format!("{complete} |>\n  select({})", order.join(", "));
+                    }
+                    complete
                 }
 
                 Step::DropDuplicates { .. } => "distinct()".to_string(),

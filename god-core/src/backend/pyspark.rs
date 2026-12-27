@@ -128,18 +128,7 @@ impl Backend for PySpark {
                                 list(&keys),
                                 if negated { "anti" } else { "semi" }
                             ));
-                            // **A join on names puts its keys first, and a `keep`
-                            // moves no column.** So where the keys were not
-                            // already first, the table's own order is put back.
-                            // Found when the printed-code harness began comparing
-                            // the columns in their order, 2026-10-28.
-                            let held: Vec<&str> = entering[i].columns.iter().map(|(n, _)| n.as_str()).collect();
-                            let mut joined: Vec<&str> = keys.iter().map(|k| k.text.as_str()).collect();
-                            joined.extend(held.iter().filter(|n| !keys.iter().any(|k| k.text == **n)));
-                            if joined != held {
-                                let order: Vec<String> = held.iter().copied().chain(carried.iter().copied()).map(col).collect();
-                                calls.push(format!("select({})", order.join(", ")));
-                            }
+                            calls.extend(in_their_places(plan, i, &keys, &entering[i].names(), &carried));
                         }
                         // A written truth is a column for Spark, where a bare
                         // `True` is refused (round 13).
@@ -436,6 +425,9 @@ impl Backend for PySpark {
                         renames(by),
                         list(&by.iter().map(|k| k.this.clone()).collect::<Vec<_>>())
                     ));
+                    let after = entering.get(i + 1).map_or_else(super::exact::answer_names, Schema::names);
+                    let keys: Vec<Name> = by.iter().map(|k| k.this.clone()).collect();
+                    calls.extend(in_their_places(plan, i, &keys, &after, &carried));
                 }
 
                 // By name rather than by position, which is the one that means
@@ -474,6 +466,8 @@ impl Backend for PySpark {
                         "transform(lambda d: d.join({grid}, on={}, how=\"full\"))",
                         strings(&keys)
                     ));
+                    let keys: Vec<Name> = by.iter().chain(names).cloned().collect();
+                    calls.extend(in_their_places(plan, i, &keys, &entering[i].names(), &carried));
                 }
 
                 Step::DropDuplicates { .. } => {
@@ -1052,6 +1046,16 @@ fn list(names: &[Name]) -> String {
 ///
 /// Empty where the two tables already agree, which is every join written before
 /// 2026-08-16 and most of them since.
+/// The columns put back where they stand `after` a join on names, which puts its keys first, with
+/// god's own behind them. A `keep` over another table has had it since 2026-10-28. A `join` and an
+/// `add_combinations` got it on 2026-12-27, when a sentence first ended in one with its key further in.
+fn in_their_places(plan: &Plan, at: usize, keys: &[Name], after: &[String], carried: &[&str]) -> Option<String> {
+    super::keys_moved(plan, at, keys, after).then(|| {
+        let order: Vec<String> = after.iter().map(String::as_str).chain(carried.iter().copied()).map(col).collect();
+        format!("select({})", order.join(", "))
+    })
+}
+
 fn renames(keys: &[JoinKey]) -> String {
     keys.iter()
         .filter(|k| !k.is_same())

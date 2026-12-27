@@ -6,6 +6,115 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The line that a refusal gives answers what was asked
+
+- **A message that gives a line to write instead gives one that answers the same question.** Some of them ran and answered another
+  one, and nothing said so. The suites of R and Python paste such lines now, run them, and hold the rows to what base R and
+  pandas give for what was asked. With a table `orders`:
+
+  | written | the line did | the line does |
+  |---|---|---|
+  | `take(1, by = customer)` | sort from the last day to the first, so it gave each customer's last order | sort from the first day |
+  | `summarize(rise = average(price - previous(price)), by = customer)` | work out the change for all customers together | work it out inside each customer |
+  | `keep(n == largest(n))` | make a column called `n` over the one that was there, and keep every row | make one with a name that is free |
+  | `fill_missing(price = previous(price), by = customer)` | fill down from any customer | fill inside each customer, and up where that was asked |
+  | `keep(!matching(vip, by = customer) & price > 35)` | leave out the `!` | keep it |
+  | `keep(customer == "Ana" \| "Ben")` | compare `"Ben"` with the word `"value"` | ask `is_in(customer, "Ana", "Ben")` |
+  | `drop_duplicates(customer, .keep_all = TRUE)` | keep each whole row once | keep one row for each customer |
+
+- **A word from another library is answered with everything that was given to it.** `lag(price, 2)` was told `previous(price)`, and
+  is told `previous(price, 2)`. So are `substr`, `coalesce`, `pmax` and `paste` in R, and the methods of pandas and polars
+  in Python, such as `.diff(2)` and `.rank(ascending=False)`.
+- **A step written as in dplyr or pandas is answered with the whole step**: `across`, `if_any`, `if_all`, `na.rm`, `.by`, a condition in
+  square brackets, `keep="last"`, and a list of names and functions in `summarize`. Several such words in one step are answered in one message.
+- **Some 90 more functions of dplyr, tidyr, stringr, lubridate, purrr, base R, pandas and polars are said in the grammar's words.** They
+  were answered with the list of every function. The engine's tests run each line, and hold it to SQL written by hand. For example:
+
+  | written | told |
+  |---|---|
+  | `str_pad(id, 3, pad = "0")` | `last_characters(join_text("00", to_text(id)), 3)` |
+  | `format(day, "%d/%m/%Y")` | `join_text(...)` of the day, the month and the year |
+  | `percent_rank(price)` | the sum with `rank` that answers it |
+  | `sapply(price, function(x) x * 2)`, `map_dbl(price, ~ .x * 2)` | `price * 2`, since a function here works on the whole column |
+
+- **What stands behind `.str` and `.dt` in Python is answered too**: `.str[0:2]`, `.str.split("-").str[0]`, `.dt.strftime("%Y-%m")`,
+  `.groupby("customer").transform("mean")`. A method of a text that no word answers is told the words for a text, and polars' `pl.col("price")` is told
+  `col.price`.
+- **A computed value where a column's name goes is told both steps.** `by = year(day)` is told `add(key = year(day))`, and then `by = key`. `sort` and `rank` do the same.
+- **A `where` in a step that takes columns by name is told the step that asks its question**, in every language:
+
+  | written | told |
+  |---|---|
+  | `drop_missing(where(kind == "number"))`, and `drop_missing(starts_with("q"))` in R | `keep(where_every(kind == "number", !is_missing(value)))` |
+  | `fill_missing(where(kind == "number"), 0)` | `add(where(kind == "number", first_present(value, 0)))` |
+  | `drop_duplicates(where(starts_with(name, "q")))` | `pick(where(starts_with(name, "q")))` in front of it |
+
+  In R, `by = where(...)` was told a line that is refused as well. `by` and `sort` say where a `where` goes now.
+- **`fill_missing(price, 0)` is told `fill_missing(price = 0)`.** The line gave the 0 to another column. `fill_missing(0)` is told how to fill every column that
+  holds numbers too.
+- **In Python and Julia, `pick(where(starts_with(name, "q"), value * 2))` is refused, as in R.** It gave the columns as they were, and nothing said that the
+  `value * 2` was passed over. This is so in 0.2.3. `where(kind == "number", 0)` takes a written value in both now, as it does in R.
+- **In Python, a step written after a dot is told `>>`.** `(orders >> keep(...)).sort_values("price")` is told that god's word is `sort`, and
+  `orders >> keep(...).sort(...)`, where Python reads the dot first, no longer ends in an error about `_Verb`.
+- **In the text form, another library's verb is told the grammar's**: `filter` is `keep`, `mutate` is `add`, `group_by` is a `by` at the end of the step. It was
+  told the list of all the verbs. `add [double] = [price] * 2` is told `as`, where it was told `is`, the word for a question.
+- **In Julia, a message shows a question as the call that asks it**, `where(starts_with(name, "q"))`. It showed the text form's `name starts with "q"`, which
+  Julia cannot read. The same holds for `ends_with`, `contains`, `is_missing` and `is_in`.
+- In `summarize`, a value with no name whose function takes a step of its own is told that step, `col.price.agg(["min", "max"])` in Python. A name would not have mended it.
+- In R, `pick(customer, everything())` is told `pick(customer, all_but(customer))`, `join_by(customer)` is told `by = customer`, and `add_rows(id = 9)` is told
+  `add_rows(data.frame(id = 9))`. `.by` and `.groups` beside another word of dplyr's are answered in one message with it.
+- **In Python the message shows the line that was written.** `keep(orders.price > 5)` is told `keep(col.price > 5)`, a column of
+  another table is told `matching` or `join`, and `keep(col.customer == wanted)` is told `keep(is_in(col.customer, wanted))`.
+- `.collect()`, `.to_pandas()`, `.to_polars()` and `.show()` after a pipeline are told `collect(...)` around it, in Python. The line they got could not run.
+- `keep(...)` with a `by` is told the two steps that ask it, in every language, over the reader's own columns.
+- `rename(net = price, gross = price)` is refused in words, and says to `add` a copy. It showed a crash inside the engine.
+- `price[1]` in a sentence is the column's in R, also where the session holds a `price` of its own.
+- Twenty sentences in messages and help pages are written in plainer English. `lengthen` makes a table longer, and no longer *taller*.
+- The book fills the holes of every column of a kind in one step, in "One value per column", and the recipe on holes leads there.
+
+### Rows stay where they were, through every step
+
+- **`join` with `unmatched = "both"` leaves this table's rows in their order**, and the rows that only the other table has follow in its
+  order. Rows that `add_rows` brings, and those that `add_combinations` makes, stand behind this table's too, and no later
+  step mixes them. This holds for a table in the session. A table in a database has no order of its own.
+- **A `sort` holds when a later step takes its column away.** `sort(day) |> pick(id, customer) |> join(customers, by = customer)`
+  lost the order of the days where `customers` was the larger table.
+- **`take(1, by = day)` after a `summarize` and a `join` gives one row for each day.** Since the sentences became faster it could give
+  several. No release has this fault.
+- **Printed code leaves the columns where they were too.** Printed PySpark put the key first after a `join` or an `add_combinations`,
+  and printed dplyr put the crossed columns first. The rows were right. A `select` puts the columns back now, where the answer shows them.
+- The engine's tests hold the query that a package runs to the query that a database would, for more than 1,200 sentences.
+- The parity corpus gains five sentences on where rows stand after a `join`, an `add_rows` and an `add_combinations`. A database promises no
+  order after one of these, so there the harnesses compare the rows as a set.
+- Six pages of the book say where the rows stand after a `join`, and where added ones go.
+
+### What a new reader meets first
+
+- **In R, the first sentence of a session answers.** DuckDB 2.0.1 asks at the console whether it may make a folder in the home directory, and the
+  next line that was pasted became the answer. god keeps nothing there, so it tells DuckDB to use a temporary folder.
+- **`god_table("orders")` says when the table is the book's**, once for each table: ``note: there is no `data/orders.csv` here, so this is the
+  table `orders` from the book's website``.
+- **The other table of a `join`, a `matching` or an `add_rows` can be written as any table in R**, such as `join(god_table("main.products"), by = product)`, as in Python. A
+  pipeline there is told to `collect` it first.
+- For a table in the connection, the message shows the whole name to write, `god_table("main.visits")`. For a database that DuckDB can attach, it shows the
+  `ATTACH` line.
+- An install that fails for want of a C compiler says so, and how to get one. The README names the compiler beside Rust.
+- `add(today = Sys.Date())` and other calls that read nothing from the table say to let R answer first, without the list of every word.
+- **In R, every verb and function has a help page.** `?average` opened nothing, because the verbs alone had pages. It opens "One answer from many
+  rows" now, with `total`, `median`, `row_count` and the others of their kind, each with what it does, and with examples that the tests run. `?god` lists the pages.
+  In the pages of the verbs, code and links show as code and links, where the marks around them showed.
+
+### Tables that came back wrong, or did not
+
+- **In R, a column that is itself a table keeps its rows.** `jsonlite::fromJSON` makes such a column, and an order came back beside the buyer of another.
+- **In R, a column whose name is missing keeps its values.** It came back with those of another column. It is called `NA`, as R prints it.
+- **In R, a time that is kept as whole seconds is a time.** `as.POSIXct` of a column of whole numbers makes one, and it came back as numbers.
+- **In Python, a table with one of Arrow's dates is sorted at any length.** It stopped past 50,000 rows.
+- **In Python, a table with a column of periods or intervals is answered.** `.dt.to_period("M")` makes such a column and so does `pd.cut`, and DuckDB
+  cannot read one, so every sentence over the table stopped in DuckDB's words. A sentence that leaves the column alone gives it back as it was. One that uses it is
+  told the line that makes it text: `orders["month"] = orders["month"].astype(str)`.
+- In R, when a stop with Ctrl-C leaves DuckDB unable to answer, the message says that a new session is needed, and to save first.
+
 ### Julia in every chapter, recipe and appendix
 
 - **Every example in the book has a Julia tab**, beside R's and Python's. Each tab runs when the book is built, and a check

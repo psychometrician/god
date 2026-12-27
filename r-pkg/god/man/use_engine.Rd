@@ -7,31 +7,31 @@
 use_engine(connection = NULL, dialect = c("sql", "spark"))
 }
 \arguments{
-\item{connection}{A `DBI` connection to DuckDB, Spark or Databricks, or `NULL`
+\item{connection}{A \code{DBI} connection to DuckDB, Spark or Databricks, or \code{NULL}
 to use no connection.}
 
-\item{dialect}{Which SQL to write. `"sql"` for DuckDB, `"spark"` for Spark
+\item{dialect}{Which SQL to write. \code{"sql"} for DuckDB, \code{"spark"} for Spark
 and Databricks.}
 }
 \value{
 Nothing, invisibly.
 }
 \description{
-**The sentences do not change and neither does the vocabulary.** What changes
+\strong{The sentences do not change and neither does the vocabulary.} What changes
 is which engine answers them. Give god a connection to a database, and a
 sentence over the tables there runs there, with nothing copied over.
 }
 \details{
 god runs on two kinds of connection: one to DuckDB, and one to Spark or
-Databricks, which needs `dialect = "spark"`. A Databricks connection comes from
-the package `brickster`, or from `odbc`. Any other database is refused here,
+Databricks, which needs \code{dialect = "spark"}. A Databricks connection comes from
+the package \code{brickster}, or from \code{odbc}. Any other database is refused here,
 because god does not write its SQL. DuckDB can attach a PostgreSQL, MySQL or SQL Server database,
 and god runs on the DuckDB connection.
 
-Open a table there with [god_table()], by its name in parts:
-`orders <- god_table("shop.orders")`.
+Open a table there with \code{\link[=god_table]{god_table()}}, by its name in parts:
+\code{orders <- god_table("shop.orders")}.
 
-**The tables decide where a sentence runs.** One over data frames you hold runs
+\strong{The tables decide where a sentence runs.} One over data frames you hold runs
 here while a connection is in use, so you connect once. One query cannot read a
 table here and a table there, so a sentence that names both is refused.
 

@@ -11,7 +11,7 @@ run(pipeline, ...)
 
 \item{...}{Tables, named. Usually unnecessary: the table named at the head of
 the pipeline is looked up where you are calling from, the way
-`duckdb.sql("SELECT * FROM df")` finds `df` in Python.}
+\code{duckdb.sql("SELECT * FROM df")} finds \code{df} in Python.}
 }
 \value{
 A data frame.

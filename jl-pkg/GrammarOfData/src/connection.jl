@@ -75,8 +75,10 @@ function check_connection(connection, dialect)
     elseif spark
         throw(GodError("this connection is to $to, so say which SQL to write for it: use_engine(connection, dialect = \"spark\")"))
     end
-    fix = any(name -> occursin(name, to), ATTACHED) ?
-        "DuckDB can attach that database: attach it to a DuckDB connection, and give `use_engine` that connection" :
+    can = findfirst(name -> occursin(first(name), to), ATTACHED)
+    fix = can !== nothing ?
+        "DuckDB can attach that database: ATTACH '$(to == "SQLite" ? "shop.db" : "...")' AS store (TYPE $(last(ATTACHED[can])), READ_ONLY)\n" *
+        "  Run that on a connection to DuckDB, and give `use_engine` that connection" :
         isempty(to) ? "If it is to Spark or Databricks, say so: use_engine(connection, dialect = \"spark\")" :
         "Read the rows you need into a `DataFrame`, and use god on that"
     throw(GodError("god runs on DuckDB, Spark and Databricks, and this connection is to $(isempty(to) ? "something else" : to).\n  $fix"))
@@ -86,8 +88,8 @@ is_duckdb(connection) = connection isa Union{DuckDB.DB, DuckDB.Connection}
 
 # The package a connection comes from, and the database it is to.
 const DATABASES = Dict(:LibPQ => "PostgreSQL", :MySQL => "MySQL", :SQLite => "SQLite", :Oracle => "Oracle")
-# The ones that DuckDB can attach.
-const ATTACHED = ("SQL Server", "PostgreSQL", "MySQL", "MariaDB", "SQLite")
+# The ones that DuckDB can attach, and what it calls each.
+const ATTACHED = ("SQL Server" => "mssql", "PostgreSQL" => "postgres", "MySQL" => "mysql", "MariaDB" => "mysql", "SQLite" => "sqlite")
 
 package_of(value) = parentmodule(typeof(value))
 
@@ -105,8 +107,8 @@ function database(connection)
         return package.API.getinfostring(connection.dbc, 17)
     catch
         # The package has room for five letters, as in `Spark`. The reader named the driver of any other.
-        named = findfirst(name -> occursin(name, connection.dsn), ATTACHED)
-        return named === nothing ? "" : ATTACHED[named]
+        named = findfirst(name -> occursin(first(name), connection.dsn), ATTACHED)
+        return named === nothing ? "" : first(ATTACHED[named])
     end
 end
 
@@ -162,6 +164,26 @@ function in_connection(source::AbstractString)
         problem isa InterruptException && rethrow()
         return NotThere(told_there(said_there(problem, connection, asked), connection))
     end
+end
+
+"""
+A plain name that the connection holds, with its schema in front.
+
+**The line to write said `schema.visits`, and no schema has that name.** DuckDB keeps a table in
+`main` where nobody says otherwise, and a newcomer has never been told it.
+"""
+function in_its_schema(name::AbstractString)
+    now = try
+        lock(() -> only(first(Tables.rows(asked_there(first(IN_USE[]), "SELECT current_schema() AS now")))), TURN)
+    catch problem
+        problem isa InterruptException && rethrow()
+        nothing
+    end
+    for schema in unique([now, "main"])
+        schema isa AbstractString && occursin(r"\A[A-Za-z_][A-Za-z0-9_]*\z", schema) || continue
+        in_connection("$schema.$name") isa There && return "$schema.$name"
+    end
+    return "schema.$name"
 end
 
 """The grammar's word for a column of this type, as it would be if it came here."""

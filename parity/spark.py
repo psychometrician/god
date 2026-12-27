@@ -27,6 +27,7 @@ missing name, agrees.
 
 import math
 import os
+import re
 import subprocess
 import tempfile
 import sys
@@ -60,6 +61,18 @@ EXPECTED_REFUSALS: dict[str, str] = {
     "sales then add [day] as to_date([ordered_on]) then drop_missing [day] then widen name [day], value total([revenue]) by [region]":
         "Spark has to be told which columns a widen makes",
 }
+
+
+# After one of these a row stands where the reader's own tables have it, and a table in a database has
+# no order to keep. The others put their rows in an order of their own, which every engine gives back.
+BROUGHT = {"join", "add_rows", "add_combinations"}
+ORDERED = {"sort", "summarize", "widen", "drop_duplicates", "lengthen"}
+
+
+def ends_unsorted(sentence: str) -> bool:
+    """Whether the rows come back in an order that the engine chooses, so that they are compared as a set."""
+    steps = [step for step in re.findall(r"\bthen\s+(\w+)", sentence) if step in BROUGHT | ORDERED]
+    return bool(steps) and steps[-1] in BROUGHT
 
 
 def sentences(path: Path) -> list[str]:
@@ -107,14 +120,14 @@ def as_rows(frame) -> list[list[str]]:
     return out
 
 
-def only_ties(there: list[list[str]], here: list[list[str]], upside_down) -> bool:
-    """Whether two answers hold the same rows, and only list rows that tie in another order.
+def only_order(sentence: str, there: list[list[str]], here: list[list[str]], upside_down) -> bool:
+    """Whether two answers hold the same rows, in an order that the sentence leaves open.
 
     A row that ties on a ``sort`` stays where the reader's own table has it, and a table in a
     database has no order to keep. ``upside_down`` is this sentence's answer from the reader's
     tables with their last row first. Where that is in another order too, the sentence settles none.
     """
-    return sorted(there) == sorted(here) and upside_down() != here
+    return sorted(there) == sorted(here) and (ends_unsorted(sentence) or upside_down() != here)
 
 
 def _scalar(v) -> str:
@@ -250,7 +263,7 @@ def compare(duck, ask, columns: list[str], holed: bool, engine: str = "spark",
             print(f"  {engine.upper()} FAILED {n}. {short}\n        {' '.join(str(got).split())[:150]}")
             continue
 
-        if want == got:
+        if want == got or (ends_unsorted(sentence) and sorted(want) == sorted(got)):
             agreed += 1
             print(f"  ok     {n:4d}. {short}...")
         else:

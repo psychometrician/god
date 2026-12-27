@@ -11,20 +11,20 @@ take_last(.data, n, ..., by, ties = FALSE)
 
 \item{n}{How many rows.}
 
-\item{...}{Nothing. `by` and `ties` are given by name, and an argument of another
+\item{...}{Nothing. \code{by} and \code{ties} are given by name, and an argument of another
 package's is refused here in god's words.}
 
 \item{by}{Columns to group by, for the last n rows of each group.}
 
 \item{ties}{Keep every row level with the last one taken, rather than
-exactly `n` rows. Needs a `sort` before it.}
+exactly \code{n} rows. Needs a \code{sort} before it.}
 }
 \value{
 A pipeline.
 }
 \description{
-The other end of `take`. It always needs a `sort` before it, where a bare
-`take` does not: "the first rows" of an unsorted table is at least the rows
+The other end of \code{take}. It always needs a \code{sort} before it, where a bare
+\code{take} does not: "the first rows" of an unsorted table is at least the rows
 the pipeline reached first, and "the last rows" is a claim about an end that
 a table does not have until something says which way it runs.
 }

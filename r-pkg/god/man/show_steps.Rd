@@ -13,11 +13,11 @@ show_steps(pipeline, ...)
 }
 \value{
 An object that prints as a ladder at the console and draws itself
-  inside a rendered document. `format(x, "svg")` gives the picture as text,
-  for writing to a file.
+inside a rendered document. \code{format(x, "svg")} gives the picture as text,
+for writing to a file.
 }
 \description{
-**Nothing runs.** The grammar checks the whole sentence against the columns
+\strong{Nothing runs.} The grammar checks the whole sentence against the columns
 before anything is executed, so this is a picture of what would happen, drawn
 from the same reading that would refuse a column that is not there.
 }

@@ -45,7 +45,7 @@ for (word, signature, said, example, table) in (
      "late = DataFrame(region = [\"North\"], product = [\"Widget\"], revenue = [80], cost = [30])\nsales |> add_rows(late)", SALES),
     (:add_combinations, "add_combinations(columns...; by = nothing)", "Add a row for each combination of the values in these columns that has none. Its other columns are missing.",
      "sales |> add_combinations(col.region, col.product) |> fill_missing(revenue = 0)", SALES),
-    (:drop_duplicates, "drop_duplicates(columns...)", "Keep one row of each set of rows that are the same, in every column or in the columns named.",
+    (:drop_duplicates, "drop_duplicates()", "Keep one row of each set of rows that are the same in every column.\n\nIt takes no columns. One row for each region is `sort` and then `take(1, by = col.region)`, and the regions alone are `pick(col.region)` and then this.",
      "sales |> pick(col.region) |> drop_duplicates()", SALES),
     (:(DataFrames.rename), "rename(; new = old, ...)\n    rename(rule)", "Give columns new names. The new name comes first.\n\nA rule renames many at once, with `name` for each column's old name.",
      "sales |> rename(area = col.region)\nsales |> rename(upper(name))", SALES),

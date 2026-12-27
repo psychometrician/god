@@ -41,6 +41,7 @@ pub mod carried;
 pub mod check;
 pub mod diagnostic;
 pub mod draw;
+mod habits;
 pub mod keys;
 pub mod parse;
 pub mod places;

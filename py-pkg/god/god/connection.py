@@ -16,6 +16,7 @@ import contextlib
 import datetime
 import decimal
 import importlib.util
+import re
 
 from .columns import GodError, _door, handed
 from .rows import _handed, _rows
@@ -116,9 +117,11 @@ def _check_connection(connection, dialect: str) -> None:
             f"this connection is to {database}, so say which SQL to write for it: "
             'use_engine(connection, dialect="spark")'
         )
-    if any(name in database for name in ("SQL Server", "PostgreSQL", "MySQL", "MariaDB", "SQLite")):
-        fix = ("DuckDB can attach that database: attach it to a DuckDB connection, and give "
-               "`use_engine` that connection")
+    kind = next((kind for name, kind in _ATTACHED_AS.items() if name in database), None)
+    if kind is not None:
+        where = "shop.db" if database == "SQLite" else "..."
+        fix = (f"DuckDB can attach that database: ATTACH '{where}' AS store (TYPE {kind}, READ_ONLY)\n"
+               "  Run that on a connection to DuckDB, and give `use_engine` that connection")
     elif database:
         fix = "Read the rows you need into a pandas table, and use god on that"
     else:
@@ -128,6 +131,9 @@ def _check_connection(connection, dialect: str) -> None:
         f"{database or 'something else'}.\n  {fix}"
     )
 
+
+# What DuckDB calls the kinds of database that it can attach.
+_ATTACHED_AS = {"SQL Server": "mssql", "PostgreSQL": "postgres", "MySQL": "mysql", "MariaDB": "mysql", "SQLite": "sqlite"}
 
 # The package a connection comes from, and the database it is to.
 _DATABASES = {
@@ -208,6 +214,27 @@ def _in_connection(source: str):
         _by_hand(e)
         return _NotThere(_said(str(e), connection))
     return _There(source, columns, kinds, connection, dialect, needs)
+
+
+def _in_its_schema(name: str) -> str:
+    """A plain name that the connection holds, with its schema in front.
+
+    **The line to write said `schema.visits`, and no schema has that name** (2026-12-26). DuckDB
+    keeps a table in `main` where nobody says otherwise, and a newcomer has never been told it.
+    """
+    connection, asks, now = _state["in_use"][0], "SELECT current_schema()", None
+    with contextlib.suppress(Exception), _in_turn(connection):
+        # A cursor of DuckDB's is a connection of its own, and has a schema of its own.
+        if _database(connection) == "DuckDB":
+            now = connection.sql(asks).fetchall()[0][0]
+        else:
+            with contextlib.closing(connection.cursor()) as cursor:
+                cursor.execute(asks)
+                now = cursor.fetchall()[0][0]
+    for schema in dict.fromkeys([now, "main"]):
+        if schema and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", schema) and isinstance(_in_connection(f"{schema}.{name}"), _There):
+            return f"{schema}.{name}"
+    return f"schema.{name}"
 
 
 # What the engine is told about a database DuckDB has attached (2026-12-24). SQL

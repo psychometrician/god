@@ -10,17 +10,17 @@ widen(.data, name, value, by, missing, giving, ...)
 \item{.data}{A table, or a pipeline.}
 
 \item{name}{The column the new column names come from, or the shape to build
-them in: `name = "\{question\}_\{year\}"`.}
+them in: \code{name = "\\{question\\}_\\{year\\}"}.}
 
 \item{value}{What fills the cells. A bare column means one row per cell, and
 the query stops and names the cell if two rows want one. An aggregation
-says what to do about that instead: `value = average(answer)`.}
+says what to do about that instead: \code{value = average(answer)}.}
 
 \item{by}{The columns that say which rows go together. Left out, it is every
 column not named above — which is convenient until one stray column makes
 every row unique, so it is worth writing.}
 
-\item{missing}{What an empty cell holds. Needs `giving`, because saying what
+\item{missing}{What an empty cell holds. Needs \code{giving}, because saying what
 an empty cell holds means knowing which cells there are.}
 
 \item{giving}{The columns this makes. Without it the columns come from the
@@ -33,7 +33,7 @@ these, is refused here in god's words.}
 A pipeline.
 }
 \description{
-The inverse of `lengthen`, reading the same two words the other way: `name`
+The inverse of \code{lengthen}, reading the same two words the other way: \code{name}
 points at the column holding column names in both, and the verb says whether
 it is being made or read.
 }

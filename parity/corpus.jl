@@ -501,3 +501,13 @@ sales |> sort(col.region, desc = true) |> summarize(t = total(col.revenue), by =
 ---
 # The five questions, which R's half writes with R's own words.
 sales |> keep(is_in(col.region, "West", "East") & !is_missing(col.cost) & (starts_with(col.product, "W") | ends_with(col.product, "o") | contains(col.product, "adge"))) |> pick(col.region, col.product, col.cost)
+---
+sales |> join(products, by = col.product, unmatched = "both")
+---
+sales |> pick(col.product) |> add(maker = "none") |> add_rows(products) |> add(n = row_count(), by = col.product)
+---
+sales |> pick(col.revenue, col.product, col.region) |> add_combinations(col.product, col.region)
+---
+sales |> sort(col.revenue, col.cost, desc = col.revenue) |> pick(col.region, col.product) |> join(products, by = col.product, unmatched = "none")
+---
+sales |> summarize(t = total(col.revenue), by = [col.region, col.product]) |> join(products, by = col.product, unmatched = "none") |> sort(col.t) |> take(1, by = col.region)

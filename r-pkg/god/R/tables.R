@@ -107,10 +107,8 @@ god_read_csv <- function(name, path, text) {
     # promise, and forced inside the `tryCatch` below it retold an engine that
     # could not start, or a `GOD_CLI` naming none, as the CSV's shape.
     force(sql)
-    # **And the connection is opened after it** (round 16): opened first, a
-    # fresh session printed DuckDB's five lines about `~/.duckdb` above
-    # god's refusal of an engine that could not start, where `run()` asks
-    # the engine first and says god's words alone.
+    # **And the connection is opened after it** (round 16), as `run()` opens it, so that an
+    # engine that could not start is told of in god's words alone.
     con <- god_connection()
     tryCatch(DBI::dbGetQuery(con, sql), error = function(e) {
       god_table_stop(paste0(
@@ -225,14 +223,25 @@ god_table <- function(name, text = character()) {
   # connection in use, `god_table("sales")` gave the book's.
   if (god_is_there(god_in_engine(name))) {
     god_stop(sprintf(
-      "god: `%s` is a table in the connection, and a name without a dot is a file, so it could mean either.\n  For the one in the connection, write its schema in front, as in god_table(\"schema.%s\")\n  For the file, call use_engine() first",
-      name, name
+      "god: `%s` is a table in the connection, and a name without a dot is a file, so it could mean either.\n  For the one in the connection, write its schema in front: god_table(\"%s\")\n  For the file, call use_engine() first",
+      name, god_in_its_schema(name)
     ), call. = FALSE)
   }
   path <- god_walk_up_data(getwd(), name)
-  if (is.na(path)) {
+  fetched <- is.na(path)
+  if (fetched) {
     path <- god_fetch_table(name)
     on.exit(unlink(path), add = TRUE)
   }
-  god_read_csv(name, path, text)
+  table <- god_read_csv(name, path, text)
+  if (fetched) god_note_fetched(name)
+  table
+}
+
+# **A table of the book's is said to be one** (2026-12-26), once in a session for each. Somebody with
+# an `orders.csv` beside the script got the book's `orders`, and nothing said that it was not theirs.
+god_note_fetched <- function(name) {
+  if (name %in% .god$fetched) return(invisible(NULL))
+  .god$fetched <- c(.god$fetched, name)
+  message(sprintf("note: there is no `data/%s.csv` here, so this is the table `%s` from the book's website", name, name))
 }

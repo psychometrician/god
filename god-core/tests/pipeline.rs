@@ -895,7 +895,6 @@ fn an_example_names_the_readers_own_columns() {
         "sales then keep where matching(products, [product])",
         "sales then join products by [region, product] is [maker, product]",
         "sales then summarize [r] as total(average([cost]))",
-        "sales then summarize [r] as total([revenue] + average([cost]))",
         "sales then sort [revenue] then add [r] as rolling(first([cost]), 5)",
         "sales then add [r] as to_whole([cost] / 2)",
         "sales then lengthen [revenue, cost] as name [region], value [amount]",
@@ -909,18 +908,22 @@ fn an_example_names_the_readers_own_columns() {
     }
     // A step rewritten from `then` carries the reader's own step or value.
     for (sentence, theirs) in [
-        ("sales then take 1 by [region]", "`then sort [when] descending then take 1 by [region]`"),
+        ("sales then take 1 by [region]", "`then sort [when] then take 1 by [region]`"),
         ("sales then take_last 2", "`then sort [when] then take_last 2`"),
         ("sales then take 2 with ties", "then take 2 with ties`"),
         ("sales then add [r] as running_total([revenue])", "`then sort [when] then add [r] as running_total([revenue])`"),
         ("sales then join products by [product] then take 3", "`then sort [when] then take 3`"),
-        ("sales then keep where total([revenue]) > 100", "`then add [n] as total([revenue]) by [g] then keep where [n] > 100`"),
+        ("sales then keep where total([revenue]) > 100", "`then add [total_revenue] as total([revenue]) then keep where [total_revenue] > 100`"),
         ("sales then fill_missing [cost] as latest([cost])", "then add [cost] as latest([cost])`"),
         // Filling down, never the reader's own window copied: that would
         // replace every value, not only the holes.
         ("sales then fill_missing [cost] as previous([cost])", "then add [cost] as latest([cost])`"),
         ("sales then sort [revenue] then add [r] as rolling(average([cost] * 2), 5)", "`then add [v] as [cost] * 2 then add [r] as rolling(average([v]), 5)`"),
         ("sales then summarize [r] as total(rank([cost]))", "`then add [t] as rank([cost]) then summarize [r] as total([t])`"),
+        (
+            "sales then summarize [r] as total([revenue] + average([cost]))",
+            "`then add [average_cost] as average([cost]) then summarize [r] as total([revenue] + [average_cost])`",
+        ),
         (r#"sales then summarize [r] as join_rows(to_text([cost]), "; ")"#, r#"`then add [t] as to_text([cost]) then summarize [r] as join_rows([t], "; ")`"#),
         ("sales then keep where matching(products, by [product]) and [revenue] > 1", "`then keep where matching(products, by [product]) then keep where [revenue] > 1`"),
         ("sales then widen name [product], value rank([revenue]) by [region]", "`then add [place] as rank([revenue]) then widen name [product], value [place] by [region]`"),
@@ -991,7 +994,7 @@ fn an_example_keeps_what_the_refusal_knew() {
         (r#"sales then pick where value is "x""#, r#"`name is "x"`"#),
         ("sales then pick where 3", r#"`name is "3"`"#),
         ("sales then pick where name starts with 3", r#"`name starts with "3"`"#),
-        ("sales then keep where rank([cost] descending) <= 2", "`then sort [cost] descending then take 2 by [g]`"),
+        ("sales then keep where rank([cost] descending) <= 2", "`then sort [cost] descending then take 2 with ties`"),
         (r#"sales then add [x] as look_up([region], "West", [product], otherwise "o")"#, r#"`when([region] is "West", [product], otherwise "o")`"#),
         (r#"sales then add [x] as look_up([region], "W", "x", upper([product]), "y", otherwise [region])"#, r#"`when([region] is "W", "x", [region] is upper([product]), "y", otherwise [region])`"#),
     ] {
@@ -1044,7 +1047,6 @@ fn an_example_led_by_a_verb_is_followed_as_a_step() {
         "sales then pick [region], [product]",
         "sales then pick",
         r#"sales then keep where any name starts with "rev" value > 1"#,
-        "sales then drop_duplicates [region]",
         "sales then join [product]",
         "sales then lengthen [revenue, cost] as name [a], value 3",
         "sales then lengthen [revenue, cost] as name [a], value average([cost])",
@@ -1197,7 +1199,7 @@ fn with_ties_changes_nothing_when_the_cut_is_clean() {
 fn with_ties_refuses_without_a_sort() {
     let conn = sales();
     let message = refusal(&conn, "sales then take 2 with ties");
-    assert!(message.contains("level *on*"), "{message}");
+    assert!(message.contains("nothing has said which column decides a tie"), "{message}");
 }
 
 #[test]
@@ -1231,9 +1233,8 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
         ("sales then sort [revenue] then add [x] as rolling(average([cost]), 3, 4)", "`rolling` takes the aggregate and how many rows, and 3 were written: `rolling(average([cost]), 3)`"),
         ("sales then keep where matching(products, by [product], 3)", "and 3 were written: `matching(products, by [product])`"),
         ("sales then keep where matching(products 3)", "`matching(products)`"),
-        ("sales then keep where [revenue] and [cost] > 1", "Make it a question first: `[revenue] > 10`"),
-        ("sales then keep where [region] or [cost] > 1", r#"Make it a question first: `[region] is "value"`"#),
-        ("sales then keep where not [revenue]", "`not ([revenue] > 10)`"),
+        ("sales then keep where [revenue] and [cost] > 1", "Write the question for each of them: `[revenue] > 1 and [cost] > 1`"),
+        (r#"sales then keep where [region] is "West" or "East""#, r#"To ask for any of several values: `[region] is in {"West", "East"}`"#),
         ("sales then pick where [region]", r#"`name is "region"`"#),
         ("sales then pick where name starts with [region]", r#"`name starts with "region"`"#),
         ("sales then sort [revenue] then add [x] as rolling(first([cost]), 1)", "the row's own: `[cost]`"),
@@ -1273,7 +1274,6 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
         "sales then pick where name starts with ([region])",
         "sales then keep where ([revenue]) and [cost] > 1",
         "sales then keep where (([revenue])) and [cost] > 1",
-        "sales then keep where not ([revenue])",
     ] {
         let r = refused(sentence);
         let span = r.span.expect("a caret");
@@ -1377,12 +1377,12 @@ fn a_groups_answer_is_made_a_column_before_keep_or_fill_missing_reads_it() {
         format!("{}{step}{}", &sentence[..start], &sentence[end..])
     };
     for (sentence, theirs) in [
-        ("sales then keep where [revenue] > average([revenue])", "`then add [n] as average([revenue]) by [g] then keep where [revenue] > [n]`"),
-        ("sales then keep where total([revenue]) > 2 * total([cost])", "`then add [n1] as total([revenue]), [n2] as total([cost]) by [g] then keep where [n1] > (2 * [n2])`"),
-        ("sales then keep where total([revenue]) > 100 and total([revenue]) < 1000", "`then add [n] as total([revenue]) by [g] then keep where [n] > 100 and [n] < 1000`"),
-        ("sales then keep where row_count() > 2 then sort [revenue]", "`then add [n] as row_count() by [g] then keep where [n] > 2`"),
-        ("sales then fill_missing [cost] as average([cost])", "`then add [v] as average([cost]) by [g] then fill_missing [cost] as [v]`"),
-        ("sales then fill_missing [revenue] as 0, [cost] as total([cost]) / row_count()", "`then add [v1] as total([cost]), [v2] as row_count() by [g] then fill_missing [revenue] as 0, [cost] as [v1] / [v2]`"),
+        ("sales then keep where [revenue] > average([revenue])", "`then add [average_revenue] as average([revenue]) then keep where [revenue] > [average_revenue]`"),
+        ("sales then keep where total([revenue]) > 2 * total([cost])", "`then add [total_revenue] as total([revenue]), [total_cost] as total([cost]) then keep where [total_revenue] > (2 * [total_cost])`"),
+        ("sales then keep where total([revenue]) > 100 and total([revenue]) < 1000", "`then add [total_revenue] as total([revenue]) then keep where [total_revenue] > 100 and [total_revenue] < 1000`"),
+        ("sales then keep where row_count() > 2 then sort [revenue]", "`then add [rows] as row_count() then keep where [rows] > 2`"),
+        ("sales then fill_missing [cost] as average([cost])", "`then add [average_cost] as average([cost]) then fill_missing [cost] as [average_cost]`"),
+        ("sales then fill_missing [revenue] as 0, [cost] as total([cost]) / row_count()", "`then add [total_cost] as total([cost]), [rows] as row_count() then fill_missing [revenue] as 0, [cost] as [total_cost] / [rows]`"),
     ] {
         let refused = compile(sentence, &schema, "sql").err().expect("refused");
         assert!(refused.message.contains(theirs), "{sentence}\n  {}", refused.message);
@@ -1393,10 +1393,13 @@ fn a_groups_answer_is_made_a_column_before_keep_or_fill_missing_reads_it() {
             assert!(columns.iter().any(|c| c == column), "{followed} lost [{column}]: {columns:?}");
         }
     }
-    // Each row asked against its own group: the West's revenue averages 187.5
-    // and the East's one row is its own average, so two West rows stay.
-    let sentence = "sales then keep where [revenue] > average([revenue])";
+    // Each row asked against its own group, with the reader's own `by`: the West's
+    // revenue averages 187.5 and the East's one row is its own average, so two West
+    // rows stay. The example gave the `by` up until 2026-12-26, and asked the whole
+    // table without a word.
+    let sentence = "sales then keep where [revenue] > average([revenue]) by [region]";
     let refused = compile(sentence, &schema, "sql").err().expect("refused");
+    assert!(refused.message.contains("`then add [average_revenue] as average([revenue]) by [region] then keep where [revenue] > [average_revenue]`"), "{}", refused.message);
     let (_, rows) = run(&conn, &follow(sentence, &refused.message, refused.span.expect("a caret").start));
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(rows.iter().all(|row| row[0] == "West"), "{rows:?}");
@@ -1682,7 +1685,7 @@ fn a_function_round_a_groups_answer_answers_where_arithmetic_round_one_does() {
 
     // `keep` and `fill_missing` reach the group's answer made a column first.
     let r = refused("sales then keep where round_below(average([cost])) > 40");
-    assert!(r.message.ends_with("`then add [n] as average([cost]) by [g] then keep where round_below([n]) > 40`"), "{}", r.message);
+    assert!(r.message.ends_with("`then add [average_cost] as average([cost]) then keep where round_below([average_cost]) > 40`"), "{}", r.message);
 
     // A column read from one row beside an aggregate is the checker's to
     // refuse, under the column, and the first wrap followed answers.
@@ -2031,9 +2034,12 @@ fn an_operator_handed_missing_is_told_the_hole_with_its_kind() {
         let (_, rows) = run(&conn, &sentence.replace(value, example));
         assert_eq!(rows.len(), 5, "{sentence}");
     }
-    for sentence in ["sales then add [r] as not missing", "sales then keep where [revenue] > 1 and missing", "sales then keep where missing or [revenue] > 1"] {
+    for sentence in ["sales then add [r] as not missing", "sales then keep where [revenue] > 1 and missing"] {
         assert!(refused(sentence).ends_with("is a hole, not a question. Ask a question in its place"), "{sentence}");
     }
+    // Beside `or` it is the question about holes, asked of the column beside it.
+    let message = refused("sales then keep where missing or [revenue] > 1");
+    assert!(message.ends_with("Write the whole question again: `[revenue] is missing or [revenue] > 1`"), "{message}");
     // `[revenue] is missing` is the question about holes, and answers.
     let (_, rows) = run(&conn, "sales then keep where [revenue] is missing");
     assert!(rows.is_empty());
@@ -3188,7 +3194,11 @@ fn a_reader_from_another_library_is_told_what_to_write() {
     for (written, told) in [
         ("sales then add [m] as max([revenue], [cost])", "largest(where name is in {\"revenue\", \"cost\"})"),
         ("sales then add [m] as pmin([revenue], [cost])", "smallest(where name is in {\"revenue\", \"cost\"})"),
-        ("sales then add [m] as pmax([revenue], 0)", "when([revenue] > 0, [revenue], otherwise 0)"),
+        // The number goes where the column falls short of it, so a hole stays a hole, as
+        // it does in R. SQL's `greatest` and an `na.rm` pass over one, and so does theirs.
+        ("sales then add [m] as pmax([revenue], 0)", "when([revenue] < 0, 0, otherwise [revenue])"),
+        ("sales then add [m] as greatest([revenue], 0)", "when([revenue] > 0, [revenue], otherwise 0)"),
+        ("sales then add [m] as pmax([revenue], 0, na.rm = yes)", "when([revenue] > 0, [revenue], otherwise 0)"),
         ("sales then add [m] as mdy([product])", "to_date([product], \"month first\")"),
         ("sales then add [m] as as.Date([product], \"%d.%m.%Y\")", "to_date([product], \"day first\")"),
         ("sales then add [m] as pd.to_datetime([product])", "to_datetime([product])"),
@@ -3400,7 +3410,7 @@ fn a_percentile_stands_between_its_values() {
 
     let refused = |s: &str| compile(&format!("waits then {s}"), &schema, "sql").err().unwrap_or_else(|| panic!("{s} was accepted")).message;
     for (sentence, told) in [
-        ("summarize [m] as percentile([x])", "takes 2 columns"),
+        ("summarize [m] as percentile([x])", "takes 2 values: the column, and a share out of 100"),
         ("summarize [m] as percentile([x], 101)", "to 100, the largest"),
         ("summarize [m] as percentile([x], -1)", "to 100, the largest"),
         ("summarize [m] as percentile([x], [id])", "a number written out"),

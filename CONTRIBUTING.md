@@ -311,6 +311,7 @@ goal is that you can still write a sentence a year after the last one.
 | `god-core/src/places.rs` | An answer said as places in the reader's own table, so that only what a sentence made has to come back | ✅ |
 | `god-core/src/keys.rs` | Which columns of a table a query only groups, sorts or joins by, so a binding can hand over numbers for them | ✅ |
 | `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
+| `god-core/src/habits.rs` | What another library writes for the same thing, and the line of the grammar that answers it | ✅ |
 | `god-cli/src/lib.rs` | Text and options in, backend text out. Both of the next two are made of it | ✅ |
 | `god-cli/src/main.rs` | The engine as a program: text on stdin, backend text on stdout | ✅ |
 | `god-cli/src/call.rs` | The engine as a library, `libgod_engine`, for a binding to call in its own process | ✅ |

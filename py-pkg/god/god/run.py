@@ -99,7 +99,7 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
     ``own`` names the caller's own arguments, which arrive among the tables when
     misspelled: ``show_as(p, ass="sql")`` passes a table called ``ass``.
     """
-    from .connection import _Connected, _in_connection, _name_in_parts, _NotThere, _There
+    from .connection import _Connected, _in_connection, _in_its_schema, _name_in_parts, _NotThere, _There
 
     _check_pipeline(pipeline, called)
     sources = _needs(pipeline)
@@ -120,7 +120,7 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
                 raise GodError(
                     f"`{source}` is a table here and a table in the connection, so it could mean either.\n"
                     f"  For the one here, pass it by name: {called}(pipeline, {source}={source})\n"
-                    f"  For the one in the connection, write its schema in front, as in `schema.{source}`"
+                    f"  For the one in the connection, write its schema in front: `{_in_its_schema(source)}`"
                 )
             tables[source] = held
             continue
@@ -185,7 +185,8 @@ def _check_tables(tables: dict, own: tuple) -> None:
             raise _name_in_parts(name, frame)
         if not _is_table(frame):
             besides = (" Apart from " + ", ".join(f"`{o}`" for o in own)
-                       + ", everything named here is a table the pipeline reads.") if own else ""
+                       + ", everything named here is a table the pipeline reads.") if own else \
+                " A table is a data frame, or one that `god_table` opens."
             raise GodError(f"`{name}` is not a table.{besides}")
 
 
@@ -419,7 +420,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
                         raise
                     connection.register(name, _handed(frame.copy(), *asks))
                 except Exception:
-                    raise GodError(_unregistrable(name, frame, said)) from None
+                    raise GodError(_unregistrable(name, frame, said, asks[0])) from None
             registered.append(name)
         try:
             answer = _wide_where_it_stops(asked.sql, lambda query: _answer(connection, query, asked, tables, source, texts),
@@ -443,26 +444,41 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
                 pass
 
 
-def _unregistrable(name: str, frame, said: str) -> str:
+def _unregistrable(name: str, frame, said: str, read=None) -> str:
     """Why DuckDB could not take a table, in the words R's twin uses.
 
-    Complex numbers are the column DuckDB has no kind for, and the one a reader
-    is likeliest to meet, so they are named; anything else is DuckDB's own first
-    line, after the table's name.
+    Complex numbers are a column DuckDB has no kind for, and so are pandas' periods
+    and intervals, which ``.dt.to_period("M")`` and ``pd.cut`` make. Those are the ones
+    a reader is likeliest to meet, so they are named; anything else is DuckDB's own
+    first line, after the table's name. ``read`` is the columns that were handed over,
+    where that was not all of them.
     """
-    columns = list(getattr(frame, "columns", []))
-    complex_ = [c for c in columns if getattr(getattr(frame[c], "dtype", None), "kind", "") == "c"]
+    # The table at the head of a pipeline of verbs is `table` where nobody said a name.
+    called = _held_as(frame) or (name if name != "table" else None)
+    table = f"the table `{called}`" if called else "the table"
+    columns = [c for c in getattr(frame, "columns", []) if read is None or str(c) in read]
+    held = {c: getattr(frame[c], "dtype", None) for c in columns}
+    complex_ = [c for c in columns if getattr(held[c], "kind", "") == "c"]
     if complex_:
         names = [f"`{c}`" for c in complex_]
         listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
         one = len(names) == 1
         return (
-            f"DuckDB could not take the table `{name}`: {'its column' if one else 'its columns'} "
+            f"DuckDB could not take {table}: {'its column' if one else 'its columns'} "
             f"{listed} {'holds' if one else 'hold'} complex numbers, which DuckDB has no kind for. "
             f"Leave {'it' if one else 'them'} out of the table, or convert {'it' if one else 'them'} first"
         )
+    for c in columns:
+        inside = getattr(getattr(held[c], "categories", None), "dtype", held[c])
+        kind = str(inside).partition("[")[0].lower()
+        if type(inside).__module__.startswith("pandas") and kind in ("period", "interval"):
+            made = f"{called or 'your_data'}[{str(c)!r}]".replace("'", '"')
+            return (
+                f"DuckDB could not take {table}: its column `{c}` holds {kind}s, a kind that only pandas has. "
+                f"A sentence can carry it along, and to use it, make it text first: `{made} = {made}.astype(str)`"
+            )
     line = said.strip().splitlines()[0] if said.strip() else said
-    return f"DuckDB could not take the table `{name}`, so nothing was run. DuckDB said: {line}"
+    return f"DuckDB could not take {table}, so nothing was run. DuckDB said: {line}"
 
 
 def _is_spark(frame) -> bool:

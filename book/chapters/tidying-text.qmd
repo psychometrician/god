@@ -300,9 +300,9 @@ sales |>
 
 *`sales then sort [date] then summarize [products] as join_rows([product], ", ") by [region]`*
 
-Two products sold on the same day would come in the order the engine reached
-them. A second key in the `sort`, as in `sort [date], [product]`, puts them in
-an order too.
+Two products sold on the same day come in the order your table has them. A table in a
+database has no order of its own, so there a second key in the `sort`, as in
+`sort [date], [product]`, says which of the two comes first.
 
 The sort holds until a step makes rows of its own. `summarize` and
 `drop_duplicates` are two such steps, and later parts have more. After one of them, the rows are no longer in the sort's order, so `join_rows`

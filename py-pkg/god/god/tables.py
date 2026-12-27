@@ -279,12 +279,12 @@ def god_table(name, text=()):
     # **A plain name the connection holds could mean either** (2026-12-23), and
     # reading the file said nothing: with a `sales` in the database and a
     # connection in use, `god_table("sales")` gave the book's.
-    from .connection import _in_connection, _There
+    from .connection import _in_connection, _in_its_schema, _There
 
     if isinstance(_in_connection(name), _There):
         raise GodError(
             f"god: `{name}` is a table in the connection, and a name without a dot is a file, so it could mean either.\n"
-            f'  For the one in the connection, write its schema in front, as in god_table("schema.{name}")\n'
+            f'  For the one in the connection, write its schema in front: god_table("{_in_its_schema(name)}")\n'
             "  For the file, call use_engine() first"
         )
     path = _walk_up_data(Path.cwd(), name)
@@ -292,10 +292,26 @@ def god_table(name, text=()):
     if path is None:
         fetched = path = _fetch(name)
     try:
-        return _read_csv(name, path, columns)
+        table = _read_csv(name, path, columns)
     finally:
         if fetched is not None:
             os.unlink(fetched)
+    if fetched is not None:
+        _note_fetched(name)
+    return table
+
+
+# **A table of the book's is said to be one** (2026-12-26), once in a session for each. Somebody with
+# an `orders.csv` beside the script got the book's `orders`, and nothing said that it was not theirs.
+_said_fetched: set[str] = set()
+
+
+def _note_fetched(name: str) -> None:
+    from .run import _note
+
+    if name not in _said_fetched:
+        _said_fetched.add(name)
+        _note(f"note: there is no `data/{name}.csv` here, so this is the table `{name}` from the book's website")
 
 
 # The one frame of the function the reader called (round 16): its refusals

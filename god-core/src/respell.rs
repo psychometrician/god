@@ -58,6 +58,12 @@ pub fn spoken(text: &str) -> String {
     }
 }
 
+/// The language [`speaking`] was given, where an example is not the same in all of them:
+/// R's `substr` takes the last place, and SQL's how many characters.
+pub(crate) fn language() -> Option<Language> {
+    SPOKEN.with(|slot| slot.get())
+}
+
 /// The table a fragment is read against. Never shown: only the steps after it
 /// are spelled.
 const HEAD: &str = "t";
@@ -125,6 +131,9 @@ fn example(text: &str, language: Language) -> Option<String> {
             return Some(format!("name = \"{shape}\""));
         }
     }
+    if let Some(argument) = clause(text, language) {
+        return Some(argument);
+    }
     // **A gap the reader fills, `...`, is carried through** (2026-12-08):
     // `then fill_missing [question] as ...` stayed in the text form beside
     // an example respelled in the same sentence. Each gap is read as a piece
@@ -143,6 +152,28 @@ fn example(text: &str, language: Language) -> Option<String> {
 
 /// A gap, as a piece of text no message holds.
 const GAP: &str = "__god_gap__";
+
+/// **A part of a step is an argument with a name in every language** (2026-12-26):
+/// `otherwise [month]` is `otherwise = month`, and `giving [q1, q2]` is `giving = c(q1, q2)`.
+/// Each stayed in the text form, in a message whose other examples were the reader's own
+/// language. It is read inside a step that takes it, and cut back out of the spelling.
+fn clause(text: &str, language: Language) -> Option<String> {
+    let (word, rest) = text.split_once(' ')?;
+    let (step, after) = match word {
+        "otherwise" => (format!("add [a] as look_up([b], 1, 2, {text})"), "))"),
+        "missing" if !matches!(rest, "first" | "last") => (format!("widen name [a], value [b] by [c] {text}"), ")"),
+        "giving" => (format!("widen name [a], value [b] by [c] {text}"), ")"),
+        "by" => (format!("summarize [a] as row_count() {text}"), ")"),
+        "unmatched" => (format!("join u by [a] {text}"), ")"),
+        "name" => (format!("lengthen [a, b] as {text}, value [c]"), ", value = "),
+        _ => return None,
+    };
+    let plan = parse::parse(&format!("{HEAD} then {step}")).ok()?;
+    let spelled = spelling::steps(&plan.steps, language).ok()?;
+    let start = spelled.find(&format!(", {word} = "))? + 2;
+    let end = spelled.rfind(after)?;
+    spelled.get(start..end).map(str::to_string)
+}
 
 /// How many gaps, `...`, stand outside a piece of text in quotes, or `None`
 /// where one stands where a column's name goes.
@@ -209,7 +240,7 @@ fn operator(text: &str, language: Language) -> Option<&'static str> {
         (_, "is in {...}") => "is_in(...)",
         (_, "starts with") => "starts_with",
         (_, "ends with") => "ends_with",
-        (_, "is missing") => "is_missing",
+        (_, "is missing" | "is not missing") => "is_missing",
         _ => return None,
     })
 }

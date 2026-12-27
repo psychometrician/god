@@ -56,8 +56,15 @@
 use std::fmt;
 
 use crate::backend::god;
+use crate::habits::GIVEN_BY_NAME;
 use crate::plan::*;
 use crate::vocabulary;
+
+/// Whether a call is an argument given by its name, `type = 7`, to a function that the
+/// grammar does not have. A refusal's example hands the reader's own back.
+fn by_name(name: &str, args: &[Expr]) -> bool {
+    name.starts_with(GIVEN_BY_NAME) && args.len() == 1
+}
 
 /// Why no host can compare with a hole: `x == NA` and `col.x == None`
 /// are each read back as the test for one, `[x] is missing`, which keeps
@@ -733,6 +740,9 @@ impl R {
             Expr::TextTest { op, left, value, .. } => {
                 (text_test(*op, Self::argument(left, place)?, Self::argument(value, place)?), R_WHOLE)
             }
+            Expr::Call { name, args, .. } if by_name(name, args) => {
+                (format!("{} = {}", name.trim_start_matches(GIVEN_BY_NAME), Self::argument(&args[0], place)?), R_WHOLE)
+            }
             Expr::Call { name, args, .. } => (Self::call(name, args, place)?, R_WHOLE),
             // **A key is a column named bare too** (2026-12-08, found by a
             // review): `rank([value])` and `matching(products, by [value])`
@@ -1150,6 +1160,9 @@ impl<H: Dotted> Written<H> {
             }
             Expr::TextTest { op, left, value, .. } => {
                 (text_test(*op, Self::argument(left)?, Self::argument(value)?), WHOLE)
+            }
+            Expr::Call { name, args, .. } if by_name(name, args) => {
+                (format!("{} = {}", name.trim_start_matches(GIVEN_BY_NAME), Self::argument(&args[0])?), WHOLE)
             }
             Expr::Call { name, args, .. } => (Self::call(name, args)?, WHOLE),
             Expr::Window { kind, key, .. } => (

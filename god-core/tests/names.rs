@@ -108,7 +108,7 @@ fn an_unclosed_quoted_name_is_named() {
 fn a_quoted_name_is_the_whole_of_its_piece() {
     assert_eq!(
         refusal(r#"sales then pick ["price" (USD)]"#),
-        "a quoted name ends at its second `\"`, and is the whole of its place in the bracket. Follow it with `]`, or with `,` and the next name. A name that needs quotes and holds a `\"` of its own cannot be written in a bracket at all: rename that column in R or Python before the pipeline"
+        "a quoted name ends at its second `\"`, and is the whole of its place in the bracket. Follow it with `]`, or with `,` and the next name. A name that needs quotes and holds a `\"` of its own cannot be written in a bracket at all: rename that column in R, Python or Julia before the pipeline"
     );
 }
 
@@ -139,7 +139,7 @@ fn a_name_that_needs_quotes_and_holds_one_is_sent_to_the_host() {
         Err(d) => d.message,
     };
     assert!(
-        said.contains("it would need quotes and it holds a double quote, so rename the column in R or Python"),
+        said.contains("it would need quotes and it holds a double quote, so rename the column in R, Python or Julia"),
         "{said}"
     );
 }

@@ -10,19 +10,19 @@ take(.data, n, ..., by, ties = FALSE)
 \item{.data}{A table, or a pipeline.}
 
 \item{n}{How many. An ordinary R value, so a threshold held in a variable
-works: `take(wanted)`.}
+works: \code{take(wanted)}.}
 
-\item{...}{Nothing. `by` and `ties` are given by name, and an argument of another
+\item{...}{Nothing. \code{by} and \code{ties} are given by name, and an argument of another
 package's is refused here in god's words.}
 
 \item{by}{Columns to group by, for the first n rows of each group. It needs a
-`sort` before it, because "the first rows" means nothing until something
+\code{sort} before it, because "the first rows" means nothing until something
 says first by what.}
 
 \item{ties}{Keep every row level with the last one taken, rather than
-exactly `n` rows. Needs a `sort` before it, since level on what is
+exactly \code{n} rows. Needs a \code{sort} before it, since level on what is
 otherwise unanswerable, and the row count stops being readable off the
-sentence. dplyr's `slice_max` defaults the other way.}
+sentence. dplyr's \code{slice_max} defaults the other way.}
 }
 \value{
 A pipeline.

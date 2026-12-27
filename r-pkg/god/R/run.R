@@ -216,8 +216,8 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
       if (is.data.frame(found) && !grepl(".", source, fixed = TRUE)) {
         god_stop(
           sprintf(
-            "`%s` is a table here and a table in the connection, so it could mean either.\n  For the one here, pass it by name: %s(pipeline, %s = %s)\n  For the one in the connection, write its schema in front, as in `schema.%s`",
-            source, called, source, source, source
+            "`%s` is a table here and a table in the connection, so it could mean either.\n  For the one here, pass it by name: %s(pipeline, %s = %s)\n  For the one in the connection, write its schema in front: `%s`",
+            source, called, source, source, god_in_its_schema(source)
           ),
           call. = FALSE
         )
@@ -299,7 +299,7 @@ god_check_tables <- function(tables, own = character()) {
       besides <- if (length(own)) {
         sprintf(" Apart from %s, everything named here is a table the pipeline reads.",
                 paste0("`", own, "`", collapse = ", "))
-      } else ""
+      } else " A table is a data frame, or one that `god_table` opens."
       god_stop(sprintf("`%s` is not a table.%s", name, besides), call. = FALSE)
     }
   }
@@ -534,6 +534,7 @@ god_rows_miscounted <- function(w) {
 # is likeliest to meet, so they are named; anything else is DuckDB's own first
 # line, after the table's name.
 god_unregistrable <- function(name, table, said) {
+  if (!is.null(ended <- god_ended(said))) return(ended)
   raw <- names(table)[vapply(table, is.raw, logical(1))]
   if (length(raw)) {
     return(sprintf(
@@ -607,9 +608,21 @@ god_refusal_inside <- function(said, who = "DuckDB", kept = god_first_line(said)
 # error of the driver's own in front: `Invalid Error: Conversion Error: …`.
 # Both languages show the first line, from its last kind of error on.
 god_stopped <- function(line, who) {
+  if (!is.null(ended <- god_ended(line))) return(ended)
   kind <- "^[A-Z][A-Za-z]*( [A-Z][A-Za-z]*)* Error: "
   while (grepl(kind, line) && grepl(kind, sub(kind, "", line))) line <- sub(kind, "", line)
   paste0("\n", who, " stopped the query as it ran: ", line)
+}
+
+# What is said once DuckDB answers nothing more in this session, or NULL.
+#
+# **A query stopped with Ctrl-C can leave DuckDB so, seldom** (2026-12-26). Its R package takes
+# every later query for one more on a connection that is still at work, on a new connection too, and
+# only a new session answers.
+god_ended <- function(said) {
+  if (!grepl("already working on another query", said, fixed = TRUE)) return(NULL)
+  paste0("\nDuckDB answers nothing more in this R session, because a query was stopped while it ran. ",
+         "Save what you need, for example with `saveRDS`, and start R again")
 }
 
 # One connection, reused.
@@ -667,13 +680,21 @@ god_connection <- function(whole = FALSE, any_order = FALSE) {
     # and Python's connection is set to answer the same way. Setting the zone
     # here too would need DuckDB's time-zone extension, which R's driver does
     # not carry: the `SET` tried to download it, and failed without a network.
+    #
+    # **It keeps nothing for later, so it is told to use a temporary folder** (2026-12-26). DuckDB
+    # asks at the console whether it may make `~/.duckdb`, and the first sentence somebody pasted
+    # stopped at that question, with the next line taken for the answer.
     god_check_duckdb()
-    database <- duckdb::duckdb(environment_scan = TRUE)
+    apart <- if ("shared_home" %in% names(formals(duckdb::duckdb))) list(shared_home = FALSE)
+    database <- do.call(duckdb::duckdb, c(list(environment_scan = TRUE), apart))
     .god[[slot]] <- if (whole) DBI::dbConnect(database, bigint = "integer64") else DBI::dbConnect(database)
     .god$any_order[[slot]] <- FALSE
   }
   if (!is.null(any_order) && !identical(.god$any_order[[slot]], any_order)) {
-    DBI::dbExecute(.god[[slot]], paste("SET preserve_insertion_order =", if (any_order) "false" else "true"))
+    tryCatch(
+      DBI::dbExecute(.god[[slot]], paste("SET preserve_insertion_order =", if (any_order) "false" else "true")),
+      error = function(e) god_stop(god_refusal_inside(conditionMessage(e)), call. = FALSE)
+    )
     .god$any_order[[slot]] <- any_order
   }
   .god[[slot]]
@@ -686,8 +707,9 @@ god_connection <- function(whole = FALSE, any_order = FALSE) {
 #'
 #' @param pipeline The pipeline, as text.
 #' @param as Which language. `"sql"`, `"spark"`, `"dplyr"`, `"pandas"`,
-#'   `"polars"`, `"pyspark"`, or `"god"` itself. An unknown name is refused and
-#'   the message lists the real ones, so this list going stale costs nothing.
+#'   `"polars"`, `"pyspark"`, or `"god"` itself. An unknown name is refused, and
+#'   the message lists the real ones, so trust the message if this list is out of
+#'   date.
 #' @param ... Tables, named, if the one at the head is not in scope.
 #' @return The code, as one text. It is shown as code when a line ends in it,
 #'   and saving it in a name shows nothing. `print` shows it inside a function
@@ -973,7 +995,7 @@ god_ask <- function(binary, args, pipeline) {
       reason <- sub(".*: ", "", messages[[length(messages)]])
       god_stop(sprintf("the engine at %s could not be started: %s%s", binary, reason, unset), call. = FALSE)
     }
-    god_stop("\n", paste(messages, collapse = "\n"), if (!is.na(spoken)) god_held_advice(messages), call. = FALSE)
+    god_stop("\n", paste(if (!is.na(spoken)) god_held_advice(messages) else messages, collapse = "\n"), call. = FALSE)
   }
   # An assumption is not a failure and never stops anything, but it is never
   # silent either.
@@ -1078,34 +1100,39 @@ god_note <- function(name, why) {
   .god$held <- c(.god$held[setdiff(names(.god$held), name)], if (!is.null(why)) stats::setNames(why, name))
 }
 
-# What a noted name is told, where the engine found no column of that name.
+# What the engine said, with what is to be done about a name or a call that it could not know: a
+# value the session holds where a column's name goes, or a function of R's.
 god_held_advice <- function(messages) {
-  called <- regmatches(messages, regexec("there is no function called `([^`]+)`\\. The grammar has", messages))
-  called <- intersect(unlist(lapply(called, function(m) if (length(m) == 2L) m[[2L]])), names(.god$calls))
+  advice <- function(...) c(messages, sub("^\n", "", sprintf(...)))
+  # **A call of R's own is told where its answer goes**, and not the whole vocabulary (2026-12-26).
+  # `Sys.Date()` was told fifty words, and this after them.
+  known <- "there is no function called `([^`]+)`\\.( Did you mean `[^`]+`\\?)? The grammar has"
+  called <- regmatches(messages, regexec(known, messages))
+  called <- intersect(unlist(lapply(called, function(m) if (length(m)) m[[2L]])), names(.god$calls))
   if (length(called)) {
-    return(sprintf(paste0(
-      "\n`%s` reads nothing from the table, so let R answer it first and use the name: ",
-      "answer <- %s, then `answer` in its place"
-    ), .god$calls[[called[[1L]]]], .god$calls[[called[[1L]]]]))
+    line <- grep(known, messages)[[1L]]
+    said <- .god$calls[[called[[1L]]]]
+    messages[[line]] <- paste0(sub("\\.( Did you mean `[^`]+`\\?)? The grammar has: .*$", "", messages[[line]]), ". ", said)
+    return(messages)
   }
   asked <- regmatches(messages, regexec("there is no column called `([^`]+)`", messages))
   name <- unlist(lapply(asked, function(m) if (length(m) == 2L) m[[2L]]))
   name <- intersect(name, names(.god$held))
-  if (!length(name)) return("")
+  if (!length(name)) return(messages)
   name <- name[[1L]]
   if (identical(.god$held[[name]], "was")) {
-    return(sprintf(paste0(
+    return(advice(paste0(
       "\nYour session holds a `%s` too. The table began with a column of that name, so the name is not ",
       "read from the session. Give the value a name no column has"
     ), name))
   }
   if (identical(.god$held[[name]], "many")) {
-    return(sprintf(paste0(
+    return(advice(paste0(
       "\n`%s` is a value your session holds, with several names in it. To choose the columns they name, ",
       "ask whether each column's name is one of them: pick(where(is_in(name, %s)))"
     ), name, name))
   }
-  sprintf(paste0(
+  advice(paste0(
     "\n`%s` is a value your session holds, and this place takes the name of a column. To use the column ",
     "whose name `%s` holds, put it in as you build the pipeline: eval(bquote(sales |> sort(.(as.name(%s)))))"
   ), name, name, name)

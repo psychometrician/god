@@ -80,7 +80,7 @@ god_check_whole <- function(tables, read) {
     refuse <- function(...) god_stop(sprintf("the table `%s` cannot be read: ", name), sprintf(...), call. = FALSE)
     rows <- nrow(table)
     # A column of another kind can need its own package loaded to say how long it is.
-    held <- vapply(table, function(column) if (is.atomic(column)) NROW(column) else rows, 1L)
+    held <- vapply(table, function(column) if (is.atomic(column) || is.data.frame(column)) NROW(column) else rows, 1L)
     uneven <- which(held != rows)[1L]
     if (!is.na(uneven)) {
       refuse("it has %d rows, and its column `%s` has %d values. Make the table again with `data.frame`, so that every column has a value for each row",
@@ -128,7 +128,7 @@ god_in_parts <- function(tables, asked) {
   for (name in names(asked$read)) {
     table <- tables[[name]]
     held <- enc2utf8(names(table))
-    columns <- as.list(table)[match(asked$read[[name]], held)]
+    columns <- god_known_times(as.list(table)[match(asked$read[[name]], held)])
     plain <- vapply(columns, function(column) typeof(column) %in% c("logical", "integer", "double", "character") && is.null(dim(column)), NA)
     if (!all(plain) || anyDuplicated(tolower(held))) return(NULL)
 
@@ -171,6 +171,16 @@ god_in_parts <- function(tables, asked) {
 }
 
 god_quoted <- function(name) paste0("\"", gsub("\"", "\"\"", name, fixed = TRUE), "\"")
+
+# **A time that R keeps as whole seconds goes as any other time** (2026-12-26). `as.POSIXct(epoch)`
+# makes one of a column of whole numbers, and DuckDB read the numbers: `hour` of it was refused, and
+# the column came back as numbers.
+god_known_times <- function(columns) {
+  for (j in which(vapply(columns, function(column) is.integer(column) && inherits(column, "POSIXct"), NA))) {
+    storage.mode(columns[[j]]) <- "double"
+  }
+  columns
+}
 
 # What puts a query to DuckDB, once the tables are where it finds them.
 #
@@ -279,7 +289,7 @@ god_unfactored <- function(table) {
   for (j in which(vapply(table, is.factor, logical(1)))) {
     table[[j]] <- as.character(table[[j]])
   }
-  table
+  god_known_times(table)
 }
 
 # -- out -----------------------------------------------------------------------
@@ -317,8 +327,20 @@ god_put_together <- function(answer, tables, asked) {
 # Columns at some places, `NA` where there is none.
 god_at <- function(columns, at) {
   picked <- .Call(C_god_pick, unname(columns), at)
-  for (j in which(vapply(picked, is.null, NA))) picked[[j]] <- columns[[j]][at]
+  for (j in which(vapply(picked, is.null, NA))) picked[[j]] <- god_rows_of(columns[[j]], at)
   picked
+}
+
+# Those rows of a column of any other kind.
+#
+# **A column can be a table itself** (2026-12-26), as `jsonlite` makes one of an object inside each
+# record, and `[at]` takes columns from it and not rows: an order came back beside the buyer of
+# another.
+god_rows_of <- function(column, at) {
+  if (length(dim(column)) != 2L) return(column[at])
+  rows <- column[at, , drop = FALSE]
+  if (is.data.frame(rows)) attr(rows, "row.names") <- .set_row_names(length(at)) else rownames(rows) <- NULL
+  rows
 }
 
 # An empty column a pipeline only carried comes back logical, as it went in.

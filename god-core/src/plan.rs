@@ -300,7 +300,14 @@ pub enum Step {
     },
 
     /// `drop_duplicates`
-    DropDuplicates { span: Span },
+    DropDuplicates {
+        /// Columns the reader named, which the checker refuses with the steps that do it.
+        /// It is empty in every sentence that answers.
+        of: Vec<Name>,
+        /// Which row of each they asked to keep, where they said, which is refused too.
+        kept: Option<Kept>,
+        span: Span,
+    },
 
     /// `rename [margin] as [profit]`, the new name first.
     ///
@@ -440,7 +447,7 @@ impl Step {
             | Step::Join { span, .. }
             | Step::AddRows { span, .. }
             | Step::AddCombinations { span, .. }
-            | Step::DropDuplicates { span }
+            | Step::DropDuplicates { span, .. }
             | Step::Rename { span, .. }
             | Step::DropMissing { span, .. }
             | Step::FillMissing { span, .. }
@@ -460,7 +467,7 @@ impl Step {
             | Step::Join { span, .. }
             | Step::AddRows { span, .. }
             | Step::AddCombinations { span, .. }
-            | Step::DropDuplicates { span }
+            | Step::DropDuplicates { span, .. }
             | Step::Rename { span, .. }
             | Step::DropMissing { span, .. }
             | Step::FillMissing { span, .. }
@@ -522,7 +529,7 @@ impl Step {
             Step::AddRows { other, .. } => {
                 Step::AddRows { other: other.without_span(), span: flat }
             }
-            Step::DropDuplicates { .. } => Step::DropDuplicates { span: flat },
+            Step::DropDuplicates { of, kept, .. } => Step::DropDuplicates { of: names(of), kept: *kept, span: flat },
             Step::Rename { values: vs, rule, .. } => Step::Rename {
                 values: values(vs),
                 rule: rule.as_ref().map(|r| Renaming {
@@ -1303,7 +1310,7 @@ impl Expr {
         }
     }
 
-    fn without_spans(&self) -> Expr {
+    pub(crate) fn without_spans(&self) -> Expr {
         let flat = Span::new(0, 0);
         let boxed = |e: &Box<Expr>| Box::new(e.without_spans());
         match self {
@@ -1531,6 +1538,24 @@ impl Expr {
         found
     }
 
+    /// The values this one is made of, one level down, in the order they are written.
+    pub(crate) fn parts(&self) -> Vec<&Expr> {
+        match self {
+            Expr::Arithmetic { left, right, .. } | Expr::Compare { left, right, .. } | Expr::Logic { left, right, .. } => vec![left, right],
+            Expr::Not { inner, .. } | Expr::IsMissing { inner, .. } => vec![inner],
+            Expr::TextTest { left, value, .. } => vec![left, value],
+            Expr::In { left, set, .. } => std::iter::once(&**left).chain(set).collect(),
+            Expr::Call { args, .. } | Expr::AcrossRow { parts: args, .. } => args.iter().collect(),
+            Expr::Rolling { args, count, .. } => args.iter().chain(std::iter::once(&**count)).collect(),
+            Expr::When { arms, otherwise, .. } => arms.iter().flat_map(|(test, value)| [test, value]).chain(otherwise.as_deref()).collect(),
+            Expr::Lookup { subject, pairs, otherwise, .. } => std::iter::once(&**subject)
+                .chain(pairs.iter().flat_map(|(from, to)| [from, to]))
+                .chain(std::iter::once(&**otherwise))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether this expression collapses many rows into one.
     ///
     /// The question the grammar asks constantly: `summarize` requires it of every
@@ -1622,6 +1647,15 @@ pub enum Compare {
     LessOrEqual,
     Greater,
     GreaterOrEqual,
+}
+
+/// Which row of each a reader asked `drop_duplicates` to keep. pandas' `keep=` says the
+/// first, the last or neither, and dplyr's `.keep_all = TRUE` keeps the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    First,
+    Last,
+    Neither,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

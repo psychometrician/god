@@ -182,6 +182,51 @@ fn printed_pyspark_looks_up_a_table_named_in_parts_wherever_it_appears() {
     }
 }
 
+/// PySpark's `join` on names and tidyr's `complete` put their keys first, and no step of the grammar
+/// moves a column. The printed code says where the columns stand, and only where one has moved.
+#[test]
+fn a_printed_join_or_grid_leaves_the_columns_where_they_were() {
+    use Type::{Number, Text};
+    let sales = Schema::new([("region", Text), ("product", Text), ("price", Number)]);
+    let others = Tables::new([
+        ("products", Schema::new([("product", Text), ("maker", Text)])),
+        ("regions", Schema::new([("region", Text), ("manager", Text)])),
+    ]);
+    let printed = |sentence: &str, how: &str| {
+        compile_tables(sentence, &sales, &others, how).unwrap_or_else(|d| panic!("\n{}\n", d.render(sentence))).text
+    };
+
+    let moved = [
+        ("sales then join products by [product]", "pyspark", ".select(\"region\", \"product\", \"price\", \"maker\")"),
+        ("sales then join products by [product] unmatched \"both\"", "pyspark", ".select(\"region\", \"product\", \"price\", \"maker\")"),
+        ("sales then join products by [product] then pick all_but [price] then add [n] as 1", "pyspark", ".select(\"region\", \"product\", \"price\", \"maker\")"),
+        ("sales then keep where matching(products, by [product])", "pyspark", ".select(\"region\", \"product\", \"price\")"),
+        ("sales then add_combinations [product, price]", "pyspark", ".select(\"region\", \"product\", \"price\")"),
+        ("sales then add_combinations [product, price]", "dplyr", "select(region, product, price)"),
+        ("sales then add_combinations [region, price] by [product]", "dplyr", "select(region, product, price)"),
+    ];
+    for (sentence, how, said) in moved {
+        let text = printed(sentence, how);
+        assert!(text.contains(said), "{sentence}, {how}: {text}");
+    }
+    let still = [
+        ("sales then join regions by [region]", "pyspark"),
+        ("sales then join regions by [region] unmatched \"both\"", "pyspark"),
+        ("sales then add_combinations [region, product]", "pyspark"),
+        ("sales then add_combinations [region, product]", "dplyr"),
+        ("sales then add_combinations [product, price] by [region]", "dplyr"),
+        // The last step lists its own columns, so where the join left them does not show.
+        ("sales then join products by [product] then summarize [t] as total([price]) by [maker]", "pyspark"),
+        ("sales then join products by [product] then sort [price] then pick [maker, price]", "pyspark"),
+        ("sales then keep where matching(products, by [product]) then summarize [t] as total([price])", "pyspark"),
+        ("sales then add_combinations [product, price] then summarize [n] as row_count() by [product]", "dplyr"),
+    ];
+    for (sentence, how) in still {
+        let text = printed(sentence, how);
+        assert!(!text.contains("select(region") && !text.contains(".select(\"region\", \"product\""), "{sentence}, {how}: {text}");
+    }
+}
+
 #[test]
 fn the_default_keeps_every_row_of_this_table() {
     let conn = tables();
@@ -455,7 +500,7 @@ fn a_grouped_take_needs_a_sort_and_says_so() {
     // "The first row of each group" means nothing until something says first by
     // what, and the answer would look entirely reasonable while being arbitrary.
     let message = refusal("sales then take 1 by [id]");
-    assert!(message.contains("there is no first"), "{message}");
+    assert!(message.contains("so \"first\" has no meaning yet"), "{message}");
     assert!(message.contains("sort"), "the message says what to do: {message}");
 }
 
@@ -492,7 +537,7 @@ fn a_summarize_between_the_sort_and_the_take_unsettles_the_order() {
     let message = refusal(
         "sales then sort [revenue] then summarize [n] as row_count() by [id] then take 1 by [id]",
     );
-    assert!(message.contains("there is no first"), "{message}");
+    assert!(message.contains("so \"first\" has no meaning yet"), "{message}");
 }
 
 /// After a join, the words that read the rows in the order they are in wait
@@ -577,8 +622,21 @@ fn a_grouped_take_lists_tied_groups_in_a_settled_order() {
 #[test]
 fn naming_columns_on_drop_duplicates_teaches_both_alternatives() {
     let message = refusal("sales then drop_duplicates [id]");
-    assert!(message.contains("pick [id] then drop_duplicates"), "{message}");
-    assert!(message.contains("take 1 by [id]"), "{message}");
+    assert!(message.contains("`then pick [id] then drop_duplicates`"), "{message}");
+    assert!(message.contains("by the column that holds the order: `then sort [when] then take 1 by [id]`"), "{message}");
+    // Sorted already, the steps start from the `take`, and a reader who asked for the last
+    // row of each is told the word for it (2026-12-26). pandas' `keep="last"` was told `take 1`.
+    let message = refusal(r#"sales then sort [revenue] then drop_duplicates [id] keep "last""#);
+    assert!(message.contains("To keep the last whole row for each `[id]`: `then take_last 1 by [id]`"), "{message}");
+    // pandas' `keep=False` keeps the rows that have no copy.
+    let message = refusal("sales then drop_duplicates [id] keep no");
+    assert!(message.ends_with("`then add [rows] as row_count() by [id] then keep where [rows] is 1`"), "{message}");
+    assert!(refusal(r#"sales then drop_duplicates keep "last""#).starts_with("the rows of each set are the same in every column"));
+    let message = refusal("sales then drop_duplicates keep no");
+    assert!(message.ends_with("`then add [rows] as row_count() by [id, revenue] then keep where [rows] is 1`"), "{message}");
+    // A misspelled column is told first, and a `keep` with its `then` left out is not read here.
+    assert!(refusal("sales then drop_duplicates [ib]").starts_with("there is no column called `ib`"));
+    assert!(refusal("sales then drop_duplicates keep where [id] > 1").contains("then"));
 }
 
 // -- matching, the filtering join ------------------------------------------
@@ -664,7 +722,7 @@ fn matching_cannot_be_one_half_of_a_bigger_question() {
     // A filtering join is a whole verb in every host underneath, so combining it
     // with `and` would mean one backend rendering a structure the others cannot.
     let message = refusal("sales then keep where matching(products, by [id]) and [revenue] > 100");
-    assert!(message.contains("its own step"), "{message}");
+    assert!(message.contains("`matching` has to be alone in its `keep`"), "{message}");
     assert!(message.contains("matching(products, by [id])"), "{message}");
 }
 
@@ -800,14 +858,14 @@ fn row_number_without_a_sort_says_what_to_write() {
 #[test]
 fn a_window_cannot_choose_the_rows_it_is_computed_over() {
     let message = refusal("sales then keep where rank([revenue]) <= 3");
-    assert!(message.contains("cannot be what chooses them"), "{message}");
-    assert!(message.contains("take 3 by"), "it names the one-step form: {message}");
+    assert!(message.contains("so it cannot choose them"), "{message}");
+    assert!(message.contains("take 3 with ties"), "it names the one-step form: {message}");
 }
 
 #[test]
 fn a_window_in_a_summarize_is_refused_in_its_own_words() {
     let message = refusal("sales then summarize [p] as rank([revenue]) by [id]");
-    assert!(message.contains("nowhere to go"), "{message}");
+    assert!(message.contains("`summarize` keeps one row for each group, so it does not fit in `[p]`"), "{message}");
 }
 
 // -- first_present ---------------------------------------------------------
@@ -888,7 +946,7 @@ fn only_a_missing_value_is_skipped() {
 #[test]
 fn first_present_needs_somewhere_to_choose_between() {
     let message = refusal("sales then add [x] as first_present([revenue])");
-    assert!(message.contains("at least 2 columns"), "{message}");
+    assert!(message.contains("at least 2 values"), "{message}");
 }
 
 #[test]

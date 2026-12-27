@@ -226,6 +226,44 @@ name or an email address. Every column here holds text. Where a table holds
 numbers as well, ask for both kinds in the condition: `kind is "text" or kind
 is "number"`.
 
+The same rule can fill the holes. `fill_missing` names each column that it
+fills, and `add where` fills every column that the condition chooses:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  contacts
+    then add where kind is "text" as first_present(value, "none")
+')
+```
+
+### R
+
+```{r}
+contacts |> add(where(kind == "text", first_present(value, "none")))
+```
+
+### Python
+
+```{python}
+contacts >> add(where(kind == "text", first_present(value, "none")))
+```
+
+### Julia
+
+```{julia}
+contacts |> add(where(kind == "text", first_present(value, "none")))
+```
+
+:::
+
+For columns of numbers, ask for `kind is "number"` and give a number such as
+0. Decide first whether a missing number means zero in your data. An average
+counts a zero, and it leaves a missing value out.
+
 The first few times, look at what the condition expanded to. `show_as` with
 `"god"` shows the sentence the grammar runs:
 

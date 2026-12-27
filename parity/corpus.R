@@ -496,3 +496,13 @@ sales |> sort(region, desc = TRUE) |> summarize(t = total(revenue), by = region)
 ---
 # The five questions in R's own words, which the binding still reads.
 sales |> keep(region %in% c("West", "East") & !is.na(cost) & (startsWith(product, "W") | endsWith(product, "o") | grepl("adge", product, fixed = TRUE))) |> pick(region, product, cost)
+---
+sales |> join(products, by = product, unmatched = "both")
+---
+sales |> pick(product) |> add(maker = "none") |> add_rows(products) |> add(n = row_count(), by = product)
+---
+sales |> pick(revenue, product, region) |> add_combinations(product, region)
+---
+sales |> sort(revenue, cost, desc = revenue) |> pick(region, product) |> join(products, by = product, unmatched = "none")
+---
+sales |> summarize(t = total(revenue), by = c(region, product)) |> join(products, by = product, unmatched = "none") |> sort(t) |> take(1, by = region)

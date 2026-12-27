@@ -25,7 +25,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::backend::{brought_places, keeps_the_order, numbered_by_the_host, says_the_order, ties_settled};
+use crate::backend::{brought_places, keeps_the_order, moves_the_rows, numbered_by_the_host, says_the_order, stand_in_places, stood, ties_settled, Places, Rows};
 use crate::carried::{carried, followed, Origin};
 use crate::check::{Checked, Schema, Tables, Type};
 use crate::keys::Key;
@@ -33,6 +33,10 @@ use crate::plan::{Expr, Name, Plan, Step, Unmatched};
 
 /// What a column of places is called, unless the reader has one called that.
 const FROM: &str = "__god_from";
+
+/// And one that the query makes: for the rows a step is handed, and for those it adds.
+const STOOD: &str = "__god_stood";
+const ADDED: &str = "__god_added";
 
 /// What a host can do for the query it is about to run.
 #[derive(Debug, Clone, Default)]
@@ -132,22 +136,9 @@ pub(crate) fn asked(checked: &Checked, input: &Schema, others: &Tables, host: &H
             taken.extend(values.iter().map(|v| v.name.text.clone()));
         }
     }
-    // A group or a reshape after it ends the places of either.
-    let ends = |from: usize| (from..count).find(|at| !each_row_stays(&plan.steps[*at])).unwrap_or(count);
-    let joined = plan.steps.iter().enumerate().filter_map(|(at, step)| match step {
-        Step::Join { other, unmatched, .. } if times_joined(plan, &other.text) == 1 => {
-            (at > lost || *unmatched != Unmatched::Both).then(|| (other.text.clone(), at + 1))
-        }
-        _ => None,
-    });
-    let mut held_by_host = crate::backend::Host { places: Vec::new(), orders: false };
-    let mut numbered = Vec::new();
-    for (table, from) in std::iter::once((plan.source.clone(), 0)).chain(joined).filter(|_| !itself) {
-        let name = crate::backend::fresh(FROM, &taken);
-        taken.push(name.clone());
-        held_by_host.places.push(crate::backend::Places { name: name.clone(), from, last: ends(from) });
-        numbered.push((table, name));
-    }
+    let (held_by_host, numbered) = if itself { Default::default() } else { numbers(checked, &mut taken) };
+    // Whether the first step to add rows hands on the places of those it was handed.
+    let goes_on = held_by_host.places.iter().any(|p| p.from == lost + 1);
     let order = if host.any_order { numbered_by_the_host(held_by_host.clone(), || settled(checked, lost)) } else { None };
 
     let given = given_back(plan, host);
@@ -167,7 +158,7 @@ pub(crate) fn asked(checked: &Checked, input: &Schema, others: &Tables, host: &H
     // With no column to give back, the places are still what puts the rows in order again.
     let placed = whole_rows && (columns.iter().any(|(_, own)| own.is_some()) || order == Some(Order::Place));
     // And with the query to do that, they are what it goes by.
-    let first = placed || (!itself && sorts) || (whole_rows && crate::backend::leaves_its_places(plan));
+    let first = placed || goes_on || (!itself && sorts) || (whole_rows && crate::backend::leaves_its_places(plan));
 
     let mut asked = Asked { checked: checked.clone(), host: held_by_host, numbered, columns: None, order, sorted, answer: None };
     if !first {
@@ -192,6 +183,100 @@ pub(crate) fn asked(checked: &Checked, input: &Schema, others: &Tables, host: &H
         asked.answer = Some(checked.schema.names());
     }
     asked
+}
+
+/// The columns of places the query carries, and which table's rows the host numbers under each name.
+///
+/// The first table's rows have places, and so have those of each table joined on once. **A step that
+/// adds rows leaves the ones it was handed where they stood, and puts its own behind them**
+/// (2026-12-27): so the rows it adds have places in a column of their own, and none in the others,
+/// and a row with no place stands after every row with one. Where a `sort` or a group has moved the
+/// rows since the table, the step numbers them first, as they stand.
+///
+/// **So does a step that takes away a column the order is said by**, where a later one has to say it
+/// again: `sort [day] then pick [customer, price] then join customers by [customer]` came back in the
+/// engine's order, wherever `customers` was the larger table.
+///
+/// A group or a reshape ends the places of all of them.
+fn numbers(checked: &Checked, taken: &mut Vec<String>) -> (crate::backend::Host, Vec<(String, String)>) {
+    let Checked { plan, entering, .. } = checked;
+    let count = plan.steps.len();
+    let mut host = crate::backend::Host::default();
+    let mut numbered: Vec<(String, String)> = Vec::new();
+    let mut begin = |places: &mut Vec<Places>, base: &str, from: usize, of: Rows| {
+        let name = crate::backend::fresh(base, taken);
+        taken.push(name.clone());
+        places.push(Places { name: name.clone(), from, last: count, of });
+        name
+    };
+    numbered.push((plan.source.clone(), begin(&mut host.places, FROM, 0, Rows::Table)));
+    for (at, step) in plan.steps.iter().enumerate() {
+        // Whose rows the step brings, where they can be numbered: a table that comes twice would
+        // bring its places twice.
+        let brings = match step {
+            Step::Join { other, .. } | Step::AddRows { other, .. } => (other.text != plan.source && times_read(plan, &other.text) == 1).then_some(Some(&other.text)),
+            Step::AddCombinations { .. } => Some(None),
+            _ => None,
+        };
+        // The rows of two tables one after the other stand as they arrive, until a step moves them.
+        let brings = brings.filter(|_| !matches!(step, Step::AddRows { .. }) || said_after(plan, at, true));
+        let stays = each_row_stays(step);
+        if matches!(step, Step::Pick { .. } | Step::Add { .. } | Step::FillMissing { .. }) && said_after(plan, at, false) {
+            let said = |at: usize| stood(plan, entering, at, at, None).is_some();
+            if numbered_by_the_host(host.clone(), || said(at) && !said(at + 1)) {
+                begin(&mut host.places, STOOD, at + 1, Rows::Handed);
+            }
+        }
+        if !stays {
+            let (in_places, said) = numbered_by_the_host(host.clone(), || (stand_in_places(plan, at), stood(plan, entering, at, at, None).is_some()));
+            let goes_on = adds_rows(step) && brings.is_some();
+            if !(goes_on && in_places) {
+                host.places.iter_mut().for_each(|p| p.last = p.last.min(at));
+            }
+            if !goes_on || !(in_places || said) {
+                continue;
+            }
+            if !in_places {
+                begin(&mut host.places, STOOD, at + 1, Rows::Handed);
+            }
+        }
+        match brings {
+            Some(Some(table)) => numbered.push((table.clone(), begin(&mut host.places, FROM, at + 1, Rows::Table))),
+            Some(None) => drop(begin(&mut host.places, ADDED, at + 1, Rows::Added)),
+            None => {}
+        }
+    }
+    (host, numbered)
+}
+
+/// Whether a step adds rows of its own to those it is handed, each of which stays.
+fn adds_rows(step: &Step) -> bool {
+    match step {
+        Step::Join { unmatched, .. } => *unmatched == Unmatched::Both,
+        Step::AddRows { .. } | Step::AddCombinations { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether a step after the one at `at` has to say again where the rows stood: a `sort`, which can
+/// leave some of them level, a `join`, or one that adds rows. And with `moves`, one that moves them to
+/// work something out, which otherwise holds on to the columns it needs ([`crate::backend::Numbered`]).
+fn said_after(plan: &Plan, at: usize, mut moves: bool) -> bool {
+    for step in &plan.steps[at + 1..] {
+        match step {
+            _ if moves_the_rows(step) => {
+                if moves {
+                    return true;
+                }
+            }
+            Step::Sort { .. } | Step::Join { .. } | Step::AddCombinations { .. } => return true,
+            Step::Summarize { .. } | Step::Widen { .. } | Step::Lengthen { .. } | Step::DropDuplicates { .. } => return false,
+            // They stand as they arrive, until a step moves them.
+            Step::AddRows { .. } => moves = true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The first `sort`, and the columns of the first table it goes by, where it is handed that table's
@@ -250,6 +335,11 @@ fn each_row_stays(step: &Step) -> bool {
 
 fn times_joined(plan: &Plan, table: &str) -> usize {
     plan.steps.iter().filter(|step| matches!(step, Step::Join { other, .. } if other.text == table)).count()
+}
+
+/// How often the rows of a table come in after the first: joined on, or added.
+fn times_read(plan: &Plan, table: &str) -> usize {
+    plan.steps.iter().filter(|step| matches!(step, Step::Join { other, .. } | Step::AddRows { other, .. } if other.text == table)).count()
 }
 
 /// The columns the host gives back itself, each with its table. A table joined twice would bring
@@ -331,9 +421,11 @@ fn bring(checked: &mut Checked, places: &crate::backend::Places) {
 /// have to arrive in their own.
 ///
 /// Read off the sentence a step at a time: the rows stand in the order of their places until a
-/// step settles an order that the query says itself, a `sort` or a step that answers with groups.
+/// step settles an order that the query says itself, a `sort`, a step that answers with groups, or
+/// one that adds rows, some of which have no place in the first table.
 /// **Whatever the arrival decides, the rows have to arrive in order for**: which rows a `take`
-/// takes with no `sort` before it, and where the rows of two tables stand after `add_rows`.
+/// takes with no `sort` before it, and where the rows of two tables stand after `add_rows`, where
+/// nothing moves them again.
 fn settled(checked: &Checked, lost: usize) -> Option<Order> {
     let Checked { plan, entering, .. } = checked;
     let mut stand = Stand::Placed;
@@ -360,8 +452,8 @@ fn settled(checked: &Checked, lost: usize) -> Option<Order> {
             (Step::Sort { .. }, Stand::Placed | Stand::Said) if !ties_settled(plan, entering, i).is_empty() => Stand::Said,
             (Step::Sort { .. }, _) => Stand::Lost,
             (Step::Summarize { .. } | Step::Widen { .. } | Step::Lengthen { .. } | Step::DropDuplicates { .. }, _) => Stand::Said,
-            (Step::Join { .. }, Stand::Placed) if brought_places(i) => Stand::Placed,
-            (Step::Join { .. }, Stand::Said) if keeps_the_order(plan, entering, i) => Stand::Said,
+            (Step::Join { .. }, Stand::Placed) if brought_places(i) && !adds_rows(step) => Stand::Placed,
+            (Step::Join { .. } | Step::AddRows { .. } | Step::AddCombinations { .. }, Stand::Placed | Stand::Said) if keeps_the_order(plan, entering, i) => Stand::Said,
             (Step::Join { .. } | Step::AddRows { .. } | Step::AddCombinations { .. }, _) => Stand::Arrived,
         };
     }

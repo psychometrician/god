@@ -8,11 +8,11 @@ god_table(name, text = character())
 }
 \arguments{
 \item{name}{The table's name: a file's without the extension, such as
-`"sales"`, or a table's in the connection, such as `"shop.orders"`.}
+\code{"sales"}, or a table's in the connection, such as \code{"shop.orders"}.}
 
 \item{text}{Columns that must stay text. A CSV records what a value is and
-never what kind of thing it is. A column of `01`, `02`, `03` stays text,
-because a number would lose the zeros, and a column of `1001`, `1002` comes
+never what kind of thing it is. A column of \code{01}, \code{02}, \code{03} stays text,
+because a number would lose the zeros, and a column of \code{1001}, \code{1002} comes
 back as numbers unless it is named here. A name the file does not have is
 refused. A table in the connection takes none.}
 }
@@ -20,21 +20,21 @@ refused. A table in the connection takes none.}
 A data frame, or a table in the connection.
 }
 \description{
-A name with a dot, such as `"shop.orders"`, is a table in the connection
-[use_engine()] was given: a schema, then the table, or a catalog, a schema and
+A name with a dot, such as \code{"shop.orders"}, is a table in the connection
+\code{\link[=use_engine]{use_engine()}} was given: a schema, then the table, or a catalog, a schema and
 the table. None of its rows are read. Printing it shows its columns, and a
 sentence that starts from it runs in the database.
 }
 \details{
-A name without a dot is a file. A `data/<name>.csv` in the working directory
+A name without a dot is a file. A \verb{data/<name>.csv} in the working directory
 or any directory above it is read first; failing that, the copy published
 beside the manual is fetched. So it needs no network once you have a
-`data/` folder, and **your own tables work the same way**: put
-`invoices.csv` in `data/` and `god_table("invoices")` reads it.
+\verb{data/} folder, and \strong{your own tables work the same way}: put
+\code{invoices.csv} in \verb{data/} and \code{god_table("invoices")} reads it.
 
 Every table the book uses is published beside it, and its appendix "The
 book's tables" lists them. A file's name is letters,
-digits, `_` and `-`; it is not a path, and a `/` or a `..` is refused rather
+digits, \verb{_} and \code{-}; it is not a path, and a \code{/} or a \code{..} is refused rather
 than followed. The file's name has to match the name given, letter for
 letter, on every operating system.
 
@@ -42,15 +42,15 @@ The file is read the same way in R and in Python, so one file is one table
 in either: a column name is kept exactly as the header writes it, unless it
 cannot be. Spaces at either end of a header are dropped. A blank one is named
 by its place, counted from zero, so the blank first header pandas writes for
-an index arrives as `column0`. A name written again arrives numbered by how
+an index arrives as \code{column0}. A name written again arrives numbered by how
 often it came before, and so does a name that differs from an earlier one
-only in case: `x,x,x` arrives as `x`, `x_1` and `x_2`, and `Id,ID` as `Id`
-and `ID_1`, because DuckDB and Spark read a name without regard to case.
+only in case: \verb{x,x,x} arrives as \code{x}, \code{x_1} and \code{x_2}, and \verb{Id,ID} as \code{Id}
+and \code{ID_1}, because DuckDB and Spark read a name without regard to case.
 Names are given from left to right, and a numbered name that is already
 taken is numbered again the same way, even one the file writes itself:
-`x,x,x_1` arrives as `x`, `x_1` and `x_1_1`, and `x,x,x_1,x_1` as `x`,
-`x_1`, `x_1_1` and `x_1_2`. An empty field and `NA` are missing, a date
-stays the text it was written as until `to_date` reads it, and a row with
+\verb{x,x,x_1} arrives as \code{x}, \code{x_1} and \code{x_1_1}, and \verb{x,x,x_1,x_1} as \code{x},
+\code{x_1}, \code{x_1_1} and \code{x_1_2}. An empty field and \code{NA} are missing, a date
+stays the text it was written as until \code{to_date} reads it, and a row with
 the wrong number of fields is refused rather than guessed at.
 }
 \examples{

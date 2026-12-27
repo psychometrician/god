@@ -9,7 +9,8 @@ drop_duplicates(.data, ...)
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
-\item{...}{Nothing. A column named here is refused: `pick` it first.}
+\item{...}{Nothing. A column named here is refused, with the steps that keep one row of
+each of its values.}
 }
 \value{
 A pipeline.

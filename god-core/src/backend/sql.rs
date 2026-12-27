@@ -550,8 +550,10 @@ impl Dialect {
             let dropped: Vec<String> = numbered.dropped(i).into_iter().map(|held| self.name(held)).collect();
             // A column of god's own that a later step reads: handed on as it
             // came, or taken from the column this step takes away.
-            let kept: Vec<String> =
+            let mut kept: Vec<String> =
                 numbered.kept(i).iter().map(|(column, held)| format!("{} AS {}", self.name(column), self.name(held))).collect();
+            // Or the number of each row, as they stand by a column that this step takes away.
+            kept.extend(self.numbered_where_they_stand(plan, entering, i).map(|(name, number)| format!("{number} AS {name}")));
             let mut carried: Vec<String> = numbered.carried(i).into_iter().map(|held| self.name(held)).collect();
             carried.extend(kept.iter().cloned());
             // Every column but the ones named, and those of god's own that this
@@ -843,15 +845,15 @@ impl Dialect {
                     // costs nothing. What it buys is that the two sides line up
                     // by name even where the other table holds them in another
                     // order, which is exactly what `BY NAME` was doing.
-                    let listed: Vec<String> = entering[i]
-                        .columns
-                        .iter()
-                        .map(|(c, _)| self.name(c))
-                        .collect();
-                    let columns = listed.join(", ");
+                    let (handed, added) = self.places_apart(plan, entering, i);
+                    let of_table = super::host_places(i);
+                    let columns: Vec<String> =
+                        entering[i].columns.iter().filter(|(c, _)| !of_table.contains(c)).map(|(c, _)| self.name(c)).collect();
+                    let columns = columns.join(", ");
                     format!(
-                        "SELECT {columns} FROM {from} UNION ALL SELECT {columns} FROM {}",
-                        self.table(&other.text)
+                        "SELECT {columns}{handed} FROM {from} UNION ALL SELECT {columns}{added} FROM {}{}",
+                        self.table(&other.text),
+                        self.said_again(super::joined_in_order(plan, entering, i), &from, &[])
                     )
                 }
 
@@ -914,14 +916,10 @@ impl Dialect {
                     // Every column, in the order the table holds them: the ones
                     // the grid knows come from the grid, and the rest are
                     // missing, which is the rule this verb was built on.
-                    let listed: Vec<String> = entering[i]
-                        .columns
-                        .iter()
-                        .map(|(c, _)| self.name(c))
-                        .collect();
-                    let taken: Vec<String> = entering[i]
-                        .columns
-                        .iter()
+                    let of_table = super::host_places(i);
+                    let own = || entering[i].columns.iter().filter(|(c, _)| !of_table.contains(c));
+                    let listed: Vec<String> = own().map(|(c, _)| self.name(c)).collect();
+                    let taken: Vec<String> = own()
                         .map(|(c, _)| {
                             let quoted = self.name(c);
                             if let Some(k) = names.iter().position(|n| &n.text == c) {
@@ -948,11 +946,13 @@ impl Dialect {
                         }))
                         .collect();
 
+                    let (handed, added) = self.places_apart(plan, entering, i);
                     format!(
-                        "SELECT {} FROM {from} UNION ALL SELECT {} FROM {grid} WHERE NOT EXISTS (SELECT 1 FROM {from} {ROWS} WHERE {})",
+                        "SELECT {}{handed} FROM {from} UNION ALL SELECT {}{added} FROM {grid} WHERE NOT EXISTS (SELECT 1 FROM {from} {ROWS} WHERE {}){}",
                         listed.join(", "),
                         taken.join(", "),
-                        absent.join(" AND ")
+                        absent.join(" AND "),
+                        self.said_again(super::joined_in_order(plan, entering, i), &from, &[])
                     )
                 }
 
@@ -1009,7 +1009,9 @@ impl Dialect {
 
                 Step::DropMissing { names, .. } => {
                     let wanted: Vec<String> = if names.is_empty() {
-                        entering[i].columns.iter().map(|(c, _)| c.clone()).collect()
+                        // A row that a step added has no place in the first table, and is not missing one.
+                        let places = super::host_places(i);
+                        entering[i].columns.iter().map(|(c, _)| c.clone()).filter(|c| !places.contains(c)).collect()
                     } else {
                         names.iter().map(|n| n.text.clone()).collect()
                     };
@@ -1520,8 +1522,13 @@ impl Dialect {
                     // The sort's keys are this table's, and the other can have the key it is
                     // joined by under the same name.
                     let own: Vec<String> = entering[i].columns.iter().map(|(column, _)| self.name(column)).collect();
+                    // Numbered as they stand, where the order they are in is said by columns that a
+                    // row of the other table alone does not have.
+                    let numbered = self.numbered_where_they_stand(plan, entering, i);
+                    let left_side = numbered.iter().fold(left_side, |side, (name, _)| format!("{side}, {from}.{name}"));
+                    let left = numbered.map_or(from.clone(), |(name, number)| format!("(SELECT *, {number} AS {name} FROM {from}) {from}"));
                     format!(
-                        "SELECT {left_side}, {right}.* {} ({}) FROM {from} {kind} {joined} ON {}{}",
+                        "SELECT {left_side}, {right}.* {} ({}) FROM {left} {kind} {joined} ON {}{}",
                         self.exclude,
                         dropped.join(", "),
                         on.join(" AND "),
@@ -1732,6 +1739,52 @@ impl Dialect {
             })
             .collect();
         format!("create_sort_key({})", keys.join(", "))
+    }
+
+    /// The column that numbers the rows the step at `i` is handed, as they stand, and what numbers
+    /// them. `None` where it does not.
+    fn numbered_where_they_stand(&self, plan: &Plan, entering: &[Schema], i: usize) -> Option<(String, String)> {
+        let (name, _) = super::places_begun(i).into_iter().find(|(_, of)| *of == super::Rows::Handed)?;
+        let (keys, missing_first) = super::stood(plan, entering, i, i, None)?;
+        let keys: Vec<String> =
+            keys.iter().map(|k| window_key(&self.name(&k.column.text), k.descending, k.missing_first.unwrap_or(missing_first))).collect();
+        Some((self.name(&name), format!("ROW_NUMBER() OVER (ORDER BY {})", keys.join(", "))))
+    }
+
+    /// The places of the rows the step at `i` is handed and of those it adds, as the two halves of a
+    /// `UNION ALL` hold them after their other columns. **Each row has those of its own half and none
+    /// in the other's**, so in the order of the places one half stands behind the other.
+    fn places_apart(&self, plan: &Plan, entering: &[Schema], i: usize) -> (String, String) {
+        let (mut handed, mut added) = (String::new(), String::new());
+        let begun = super::places_begun(i);
+        let mut hold = |name: &str, first: String, second: String| {
+            let held = |value: String| if value == name { format!(", {name}") } else { format!(", {value} AS {name}") };
+            handed += &held(first);
+            added += &held(second);
+        };
+        let none = || "NULL".to_string();
+        for name in super::host_places(i + 1) {
+            let (own, of) = (self.name(&name), begun.iter().find(|(begun, _)| *begun == name).map(|(_, of)| *of));
+            match (of, &plan.steps[i]) {
+                (None, _) => hold(&own, own.clone(), none()),
+                (Some(super::Rows::Handed), _) => {
+                    let number = self.numbered_where_they_stand(plan, entering, i).map_or_else(none, |(_, number)| number);
+                    hold(&own, number, none())
+                }
+                (Some(super::Rows::Table), _) => hold(&own, none(), own.clone()),
+                // The combinations in the order of the columns they are made of, each group's together.
+                (Some(super::Rows::Added), Step::AddCombinations { names, by, .. }) => {
+                    let keys: Vec<String> = by
+                        .iter()
+                        .map(|n| format!("{GRID}0.{}", self.name(&n.text)))
+                        .chain(names.iter().enumerate().map(|(k, n)| format!("{GRID}{k}.{}", self.name(&n.text))))
+                        .collect();
+                    hold(&own, none(), format!("ROW_NUMBER() OVER (ORDER BY {})", settled(&keys)))
+                }
+                (Some(super::Rows::Added), _) => {}
+            }
+        }
+        (handed, added)
     }
 
     /// The order a step that moved its rows puts them back in, as the clause

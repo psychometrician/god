@@ -335,6 +335,10 @@ pub(crate) fn expr(e: &Expr) -> String {
             ),
             None => format!("{}()", kind.word()),
         },
+        // An argument given by its name, to a function that the grammar does not have.
+        Expr::Call { name, args, .. } if name.starts_with(crate::habits::GIVEN_BY_NAME) && args.len() == 1 => {
+            format!("{} = {}", name.trim_start_matches(crate::habits::GIVEN_BY_NAME), argument(&args[0]))
+        }
         Expr::Call { name, args, .. } => {
             format!("{name}({})", args.iter().map(argument).collect::<Vec<_>>().join(", "))
         }

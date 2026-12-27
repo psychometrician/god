@@ -54,6 +54,11 @@ function (verb::Verb)(plan::Pipeline)
     source, step = getfield(plan, :source), verb.step
     if verb.brings !== nothing
         name, table = verb.brings
+        # Another table without a name is `other_table`, as the table a pipeline starts from is `table`.
+        if name === nothing
+            name = nameless(origins, table)
+            step = replace(step, NO_NAME => name; count = 1)
+        end
         known = get(origins, name, nothing)
         if known === nothing
             tables, origins = [tables; name => as_built(table)], merge(origins, Dict{String, Any}(name => table))
@@ -94,13 +99,33 @@ function name_at_the_top(table)
     return nothing
 end
 
-"""A second table, with the name it goes by in the sentence."""
-function other_table(other, seat)
+"""
+A second table, with the name it goes by in the sentence, or `nothing` where it has none.
+
+The pipeline that it joins settles what a table without a name is called.
+"""
+function second_table(other, seat)
     connected(other) && return getfield(other, :source), table_there(other)
     other isa Pipeline && throw(GodError(
-        "`$seat` needs another table, and this is a pipeline. Run it first: `$seat(collect(...))`"))
-    is_table(other) || throw(GodError("`$seat` needs another table, and this is $(handed(other))"))
-    return something(name_at_the_top(other), "other"), other
+        "`$seat` takes a table, and this is a pipeline. `collect(...)` around it runs it and gives its table"))
+    if !is_table(other)
+        told = "`$seat` needs another table, and this is $(handed(other))"
+        throw(GodError(other isa AbstractString && Base.isidentifier(other) ?
+            "$told. Write the name of a table with no quotes round it: `$other`" : told))
+    end
+    return name_at_the_top(other), other
+end
+
+const NO_NAME = "other_table"
+
+"""What a sentence calls another table that has no name: `other_table`, or the name it has already."""
+function nameless(known, table)
+    name, count = NO_NAME, 1
+    while haskey(known, name) && !one_table(known[name], table)
+        count += 1
+        name = "$(NO_NAME)_$count"
+    end
+    return name
 end
 
 # Under `language`, a refusal gives its examples in the words of the host.
@@ -191,8 +216,14 @@ end
 
 # **`others` is every argument that a verb does not have**, so that `sort(col.revenue, rev = true)`
 # is told god's word for it, and not that Julia found no such method.
-keep(condition::Piece; others...) =
-    isempty(others) ? Verb("keep", "keep where $(condition.text)", condition.brings) : misfit("keep", (), others)
+#
+# **A `keep` with a `by` goes on to the engine**, which writes the reader's own question into the steps
+# that ask it: `keep(col.revenue == largest(col.revenue), by = col.region)`.
+function keep(condition::Piece; others...)
+    rest = [name => value for (name, value) in others if name !== :by]
+    isempty(rest) || misfit("keep", (), rest, (condition,))
+    return Verb("keep", "keep where $(condition.text)$(grouping(get(others, :by, nothing)))", condition.brings)
+end
 # **`:region == "West"` is `false` before god sees it**, and a sentence that kept no row
 # would answer with an empty table and not say why. Nobody writes the plain word there.
 keep(condition::Bool) = throw(GodError(
@@ -218,6 +249,7 @@ function pick(names...; others...)
     close() = isempty(listed) || (push!(parts, "[$(join(listed, ", "))]"); empty!(listed))
     for each in names
         if each isa Where
+            only_chooses(each, "pick")
             close()
             push!(parts, "where $(each.condition.text)")
         elseif each isa AllBut
@@ -231,29 +263,34 @@ function pick(names...; others...)
     return Verb("pick", "pick " * join(parts, ", "))
 end
 
-add(across...; by = nothing, values...) = Verb("add", "add $(made(across, values, "add"))$(grouping(by))")
-
-function summarize(across...; by = nothing, values...)
-    if !isempty(across) && all(each -> each isa Piece && each.column !== nothing, across)
-        kept = ["[$(name_of(each, "summarize"))]" for each in across]
-        isempty(values) || push!(kept, assignments(values, "summarize"))
-        return Verb("summarize", "summarize $(join(kept, ", "))$(grouping(by))")
-    end
-    return Verb("summarize", "summarize $(made(across, values, "summarize"))$(grouping(by))")
+"""Refuse `pick(where(starts_with(name, "q"), value * 2))`, whose `value * 2` would be passed over without a word."""
+function only_chooses(rule::Where, verb)
+    rule.value === nothing && rule.name === nothing && return
+    throw(GodError("in `$verb` a `where` only chooses the columns, so it takes the question alone: " *
+                   "$verb(where($(in_julia(rule.condition)))). To make something of each of them, the verb is `add`"))
 end
 
-function made(across, values, verb)
+add(across...; by = nothing, values...) = Verb("add", "add $(made(across, values, "add", by))$(grouping(by))")
+summarize(across...; by = nothing, values...) = Verb("summarize", "summarize $(made(across, values, "summarize", by))$(grouping(by))")
+
+"""
+What a step makes, one after another.
+
+**A value with no name goes on to the engine as it is**, and so does a `where` that says nothing to
+make: the engine shows the reader's own line with what is missing in it,
+`summarize(average_price = average(col.price))`.
+"""
+function made(across, values, verb, by)
+    pairs = [rule for rule in across if rule isa Pair]
+    isempty(pairs) || throw(GodError(from_dataframes(pairs, verb, by)))
     parts = String[]
     for rule in across
-        rule isa Pair && throw(GodError(from_dataframes(rule, verb)))
         is_table(rule) && throw(GodError(
             "`$verb` is written with its parentheses, after the table and `|>`: `sales |> $verb(margin = col.revenue - col.cost)`"))
-        rule isa Where || throw(GodError(
-            "`$verb` takes named columns, and `where(...)` for a pattern and what to make of each column that matches"))
-        rule.value === nothing && throw(GodError(
-            "`$verb where ...` has to say what to make of each column: where(starts_with(name, \"q\"), value * 2)"))
-        push!(parts, "where $(rule.condition.text) as $(rule.value.text)" *
-                     (rule.name === nothing ? "" : " name \"$(rule.name)\""))
+        # `combine(orders, nrow)` is how DataFrames.jl counts rows.
+        push!(parts, rule isa Where ? "where $(rule.condition.text)" * (rule.value === nothing ? "" : " as $(rule.value.text)") *
+                                      (rule.name === nothing ? "" : " name \"$(rule.name)\"") :
+                     argument(rule))
     end
     (isempty(values) && !isempty(parts)) || push!(parts, assignments(values, verb))
     return join(parts, ", ")
@@ -346,11 +383,11 @@ end
 function Base.join(other::Union{AbstractDataFrame, Pipeline}, more...; by = nothing, unmatched = "this", others...)
     isempty(more) || by_name("join", other, more)
     isempty(others) || misfit("join", (:by, :unmatched), others)
-    name, table = other_table(other, "join")
+    name, table = second_table(other, "join")
     keys = join_keys(by)
     unmatched isa AbstractString || throw(GodError(
         "`join(unmatched=)` takes \"this\", \"none\" or \"both\", saying whose unmatched rows survive, and this is $(handed(unmatched))"))
-    return Verb("join", "join $name$(isempty(keys) ? "" : " by $keys")$(unmatched == "this" ? "" : " unmatched \"$unmatched\"")",
+    return Verb("join", "join $(something(name, NO_NAME))$(isempty(keys) ? "" : " by $keys")$(unmatched == "this" ? "" : " unmatched \"$unmatched\"")",
                 (name, table))
 end
 
@@ -382,16 +419,16 @@ end
 function matching(other, more...; by = nothing, others...)
     isempty(more) || by_name("matching", other, more)
     isempty(others) || misfit("matching", (:by,), others)
-    name, table = other_table(other, "matching")
+    name, table = second_table(other, "matching")
     keys = join_keys(by)
-    return Piece("matching($name$(isempty(keys) ? "" : ", by $keys"))"; brings = (name, table))
+    return Piece("matching($(something(name, NO_NAME))$(isempty(keys) ? "" : ", by $keys"))"; brings = (name, table))
 end
 
 function add_rows(other, more...; others...)
     isempty(more) || throw(GodError("`add_rows` takes one table. Another is a step of its own: add_rows(first) |> add_rows(second)"))
     isempty(others) || misfit("add_rows", (), others)
-    name, table = other_table(other, "add_rows")
-    return Verb("add_rows", "add_rows $name", (name, table))
+    name, table = second_table(other, "add_rows")
+    return Verb("add_rows", "add_rows $(something(name, NO_NAME))", (name, table))
 end
 
 function add_combinations(names...; by = nothing, others...)
@@ -406,19 +443,58 @@ end
 
 listed(names, verb) = join((name_of(each, verb) for each in names), ", ")
 
-for verb in ("drop_duplicates", "drop_missing")
-    @eval function $(Symbol(verb))(columns...; others...)
-        isempty(others) || misfit($verb, (), others)
-        return Verb($verb, isempty(columns) ? $verb : $verb * " [$(listed(columns, $verb))]")
+"""
+What was given to a step that takes columns by name, where it is a `where` or an `all_but`, as the engine
+reads it, and `nothing` where each of them is a name. The engine answers with the reader's columns, or with
+the step that asks the question of each. A regular expression is the question it asks of a name.
+"""
+function asked_among(names, verb)
+    for each in names
+        asked = each isa Regex ? question_of(each) : nothing
+        asked === nothing || return "where $(asked.text)"
+        each isa Where && return "where $(each.condition.text)" * (each.value === nothing ? "" : " as $(each.value.text)")
+        each isa AllBut && verb == "drop_missing" && return "all_but [$(join(each.names, ", "))]"
+        # `dropmissing(orders, Not(:region))` is how DataFrames.jl says it.
+        if verb == "drop_missing" && nameof(typeof(each)) === :InvertedIndex
+            left = each.skip isa Union{AbstractVector, Tuple} ? each.skip : (each.skip,)
+            all(one -> one isa Union{Symbol, AbstractString}, left) && return "all_but [$(join((bracket(String(one)) for one in left), ", "))]"
+        end
     end
+    return nothing
+end
+
+function drop_missing(columns...; others...)
+    isempty(others) || misfit("drop_missing", (), others)
+    asked = asked_among(columns, "drop_missing")
+    asked === nothing || return Verb("drop_missing", "drop_missing $asked")
+    return Verb("drop_missing", isempty(columns) ? "drop_missing" : "drop_missing [$(listed(columns, "drop_missing"))]")
+end
+
+# **Which row of each set stays goes on to the engine**: DataFrames.jl's `keep = :last` asks for the last of each.
+function drop_duplicates(columns...; others...)
+    rest = [name => value for (name, value) in others if name !== :keep]
+    isempty(rest) || misfit("drop_duplicates", (), rest)
+    kept = get(others, :keep, nothing)
+    said = kept isa Union{Symbol, AbstractString} ? String(kept) : ""
+    kept === nothing || said in ("first", "last", "nonduplicates") || throw(GodError(
+        "`drop_duplicates(keep=)` is DataFrames.jl's word, which takes :first, :last or :nonduplicates, and this is $(handed(kept))"))
+    which = isempty(said) ? "" : said == "nonduplicates" ? " keep no" : " keep \"$said\""
+    asked = asked_among(columns, "drop_duplicates")
+    asked === nothing || return Verb("drop_duplicates", "drop_duplicates $asked")
+    return Verb("drop_duplicates", "drop_duplicates$(isempty(columns) ? "" : " [$(listed(columns, "drop_duplicates"))]")$which")
 end
 
 function fill_missing(columns...; values...)
+    # The engine tells the line, with the value beside the column where one was given, `fill_missing(col.price, 0)`.
     if !isempty(columns)
-        given = first(columns)
-        name = given isa Piece ? something(given.column, "column") : given isa AbstractString ? String(given) : "column"
-        example = Base.isidentifier(name) ? name : "var$(repr(name))"
-        throw(GodError("`fill_missing` takes each column with the value to put in its holes: `fill_missing($example = 0)`"))
+        asked = asked_among(columns, "fill_missing")
+        if asked !== nothing
+            beside = length(columns) == 2 && !(columns[2] isa Marker) && !occursin(" as ", asked) ? ", $(written(columns[2]))" : ""
+            return Verb("fill_missing", "fill_missing $asked$beside")
+        end
+        each_one = [one for each in columns for one in (each isa Union{AbstractVector, Tuple} ? each : (each,))]
+        given = join((argument(one) for one in each_one), ", ")
+        return Verb("fill_missing", "fill_missing $given" * (isempty(values) ? "" : ", " * assignments(values, "fill_missing")))
     end
     return Verb("fill_missing", "fill_missing $(assignments(values, "fill_missing"))")
 end
@@ -455,8 +531,7 @@ function lengthen(names...; name = nothing, value = nothing, others...)
     elseif length(names) > 1 && any(each -> each isa AllBut, names)
         throw(GodError("write the columns inside `all_but()`, all of them: lengthen(all_but(col.id, col.region))"))
     elseif chosen isa Where
-        chosen.value === nothing || throw(GodError(
-            "`where` here only chooses the columns, so it takes the question alone: lengthen(where(starts_with(name, \"q\")))"))
+        only_chooses(chosen, "lengthen")
         selector = "where $(chosen.condition.text)"
     else
         selector = chosen isa AllBut ? "all_but [$(join(chosen.names, ", "))]" : "[$(listed(names, "lengthen"))]"
@@ -476,7 +551,7 @@ Base.widen(name::Piece, value = nothing; by = nothing, missing = nothing, giving
     widened(name, value, by, missing, giving, others)
 
 function widened(name, value, by, missing, giving, others)
-    isempty(others) || misfit("widen", (:name, :value, :by, :missing, :giving), others)
+    isempty(others) || misfit("widen", (:name, :value, :by, :missing, :giving), others, (name, value))
     said = String[]
     name === nothing || push!(said, "name $(naming(name))")
     value === nothing || push!(said, "value $(written(value))")
@@ -500,8 +575,10 @@ where(condition; value = nothing, name = nothing) = where(condition, value; name
 
 function where(condition, value; name = nothing)
     condition isa Piece || throw(GodError("`where` takes a question about a column's name, like starts_with(name, \"q\")"))
-    value === nothing || value isa Piece || throw(GodError(
+    # A written value goes in as it does everywhere: `where(kind == "number", 0)`.
+    value isa Union{Function, AbstractArray, Tuple, AbstractDict, Marker} && throw(GodError(
         "`where` takes what to make of each column second, with `value` standing for it: where(starts_with(name, \"q\"), value * 2)"))
+    value === nothing || value isa Piece || (value = Piece(written(value)))
     name === nothing || (name isa AbstractString && !('"' in name)) || throw(GodError(
         "`name` says what to call each answer, in quotes, with `{name}` for the column's own name: name = \"{name}_average\""))
     return Where(condition, value, name)

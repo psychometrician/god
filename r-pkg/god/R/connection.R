@@ -90,14 +90,31 @@ god_check_connection <- function(connection, dialect) {
   god_stop(sprintf(
     "god runs on DuckDB, Spark and Databricks, and this connection is to %s.%s",
     if (nzchar(database)) database else "something else",
-    if (grepl("SQL Server|PostgreSQL|MySQL|MariaDB|SQLite", database)) {
-      "\n  DuckDB can attach that database: attach it to a DuckDB connection, and give `use_engine` that connection"
+    if (any(can <- vapply(names(god_attached_as), grepl, NA, database))) {
+      sprintf("\n  DuckDB can attach that database: ATTACH '%s' AS store (TYPE %s, READ_ONLY)\n  Run that on a connection to DuckDB, and give `use_engine` that connection",
+              if (database == "SQLite") "shop.db" else "...", god_attached_as[can][[1L]])
     } else if (nzchar(database)) {
       "\n  Read the rows you need into a data frame, and use god on that"
     } else {
       "\n  If it is to Spark or Databricks, say so: use_engine(connection, dialect = \"spark\")"
     }
   ), call. = FALSE)
+}
+
+# What DuckDB calls the kinds of database that it can attach.
+god_attached_as <- c("SQL Server" = "mssql", PostgreSQL = "postgres", MySQL = "mysql", MariaDB = "mysql", SQLite = "sqlite")
+
+# A plain name that the connection holds, with its schema in front.
+#
+# **The line to write said `schema.visits`, and no schema has that name** (2026-12-26). DuckDB
+# keeps a table in `main` where nobody says otherwise, and a newcomer has never been told it.
+god_in_its_schema <- function(name) {
+  now <- tryCatch(DBI::dbGetQuery(.god$given, "SELECT current_schema() AS now")[[1L]], error = function(e) NULL)
+  for (schema in unique(c(now, "main"))) {
+    full <- paste0(schema, ".", name)
+    if (grepl("^[A-Za-z_][A-Za-z0-9_]*$", schema) && god_is_there(god_in_engine(full))) return(full)
+  }
+  paste0("schema.", name)
 }
 
 # The database a connection is to, in the name people call it, or "" where the
@@ -131,7 +148,14 @@ god_is_frame <- function(held) is.data.frame(held) || inherits(held, "ArrowTabul
 # own conversion, and Python reads one as a pandas table. It is made where a
 # pipeline first takes a table in, so nothing after that has a second kind of
 # table to know about.
-god_as_frame <- function(held) if (inherits(held, "ArrowTabular")) as.data.frame(held) else held
+#
+# **A column whose name is missing is called `NA`, as R prints it** (2026-12-26). Two names given
+# to three columns leave one so, and it came back with the values of another column.
+god_as_frame <- function(held) {
+  if (inherits(held, "ArrowTabular")) held <- as.data.frame(held)
+  if (is.data.frame(held) && anyNA(names(held))) names(held)[is.na(names(held))] <- "NA"
+  held
+}
 
 # An Arrow object whose rows are not read yet, told in god's words with the fix, or
 # NULL for anything else. `who` is what the reader calls it, as a message shows it.

@@ -146,7 +146,7 @@ function resolve(sentence, tables::Dict{String, Any}, called)
     sources = String.(split(ask(["--needs"], sentence), '\n'; keepempty = false))
     for (name, table) in tables
         connected(table) && throw(name_in_parts(name, table))
-        is_table(table) || throw(GodError("`$name` is not a table."))
+        is_table(table) || throw(GodError("`$name` is not a table. A table is a data frame, or one that `god_table` opens."))
     end
     passed = sort!(collect(keys(tables)))
     for (place, source) in enumerate(sources)
@@ -161,7 +161,7 @@ function resolve(sentence, tables::Dict{String, Any}, called)
             found !== nothing && is_table(found) && !('.' in source) && throw(GodError(
                 "`$source` is a table here and a table in the connection, so it could mean either.\n" *
                 "  For the one here, pass it by name: $called(pipeline; $source = $source)\n" *
-                "  For the one in the connection, write its schema in front, as in `schema.$source`"))
+                "  For the one in the connection, write its schema in front: `$(in_its_schema(source))`"))
             tables[source] = there
         elseif found !== nothing && !is_table(found)
             throw(GodError(

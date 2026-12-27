@@ -9,19 +9,19 @@ rename(.data, ...)
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
-\item{...}{`new = old` pairs, or one rule.}
+\item{...}{\code{new = old} pairs, or one rule.}
 }
 \value{
 A pipeline.
 }
 \description{
 The new name goes first, the way it does everywhere else in the grammar and
-the way assignment reads: `rename(margin = profit)`.
+the way assignment reads: \code{rename(margin = profit)}.
 }
 \details{
-A rule renames many at once, with `name` standing for each column's old
-name: `rename(lower(name))` for every column, or
-`rename(where(starts_with(name, "q"), join_text("old_", name)))` for some.
+A rule renames many at once, with \code{name} standing for each column's old
+name: \code{rename(lower(name))} for every column, or
+\code{rename(where(starts_with(name, "q"), join_text("old_", name)))} for some.
 }
 \examples{
 sales <- data.frame(

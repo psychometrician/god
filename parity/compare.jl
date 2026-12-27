@@ -24,10 +24,22 @@ said(v::Bool) = string(v)
 rows(answer) = [join(map(said, values(row)), '\r') for row in eachrow(answer)]
 
 """
-Whether two answers hold the same rows, and only list rows that tie in another order: `only_ties`
-in `spark.py` says what is asked and why.
+Whether the rows come back in an order that the engine chooses: `ends_unsorted` in `spark.py` says when
+and why.
 """
-only_ties(there, here, upside_down) = sort(rows(there)) == sort(rows(here)) && !isequal(upside_down(), here)
+function ends_unsorted(sentence)
+    brought = ("join", "add_rows", "add_combinations")
+    steps = [step[1] for step in eachmatch(r"\bthen\s+(\w+)", sentence)]
+    last_of = findlast(in((brought..., "sort", "summarize", "widen", "drop_duplicates", "lengthen")), steps)
+    return last_of !== nothing && steps[last_of] in brought
+end
+
+"""
+Whether two answers hold the same rows, in an order that the sentence leaves open: `only_order` in
+`spark.py` says what is asked and why.
+"""
+only_order(sentence, there, here, upside_down) =
+    sort(rows(there)) == sort(rows(here)) && (ends_unsorted(sentence) || !isequal(upside_down(), here))
 
 """
 One sentence, there and here: `:agreed`, `:refused`, `:alike` or `:disagreed`. `named` writes it
@@ -47,7 +59,7 @@ function compare_one(sentence, tables; holed = false, named = identity)
     there isa String && here isa String && holed && return :alike
     if there isa DataFrame && here isa DataFrame && names(there) == names(here)
         rows(there) == rows(here) && return :agreed
-        if only_ties(there, here, () -> here_with(table -> table[reverse(axes(table, 1)), :]))
+        if only_order(sentence, there, here, () -> here_with(table -> table[reverse(axes(table, 1)), :]))
             println("  tied   ", first(join(split(sentence), ' '), 90))
             return :agreed
         end

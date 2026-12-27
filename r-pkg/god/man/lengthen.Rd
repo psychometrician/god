@@ -9,24 +9,25 @@ lengthen(.data, ..., name, value)
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
-\item{...}{The columns that become rows. `all_but(id)` names the ones to
-leave where they are, and `where(starts_with(name, "q"))` chooses them by
-the shape of their name — the same three ways `pick` chooses columns.}
+\item{...}{The columns that become rows. \code{all_but(id)} names the ones to
+leave where they are, and \code{where(starts_with(name, "q"))} chooses them by
+the shape of their name — the same three ways \code{pick} chooses columns.}
 
 \item{name}{What the new column of names is called. A bare name, or the shape
 of the old names in quotes when they hold more than one thing:
-`name = "\{question\}_\{year\}"`. Writing `\{value\}` for a piece says that
+\code{name = "\\{question\\}_\\{year\\}"}. Writing \verb{\\\{value\\\}} for a piece says that
 piece picks which value column a row belongs to.}
 
 \item{value}{What the new column of values is called. Left out, the two are
-called `name` and `value`, which are the grammar's own words for them.}
+called \code{name} and \code{value}, which are the grammar's own words for them.}
 }
 \value{
 A pipeline.
 }
 \description{
-The table grows taller, which is what the name says. Direction goes in the
-name because nobody could ever remember which of `melt` and `cast` did this.
+The table gets longer: each row becomes several, one for each of the columns
+you name. The name says which way it goes, because nobody could ever remember
+which of \code{melt} and \code{cast} did this.
 }
 \examples{
 answers <- data.frame(

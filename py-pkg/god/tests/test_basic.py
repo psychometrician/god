@@ -16,6 +16,8 @@ import doctest
 import importlib
 import pathlib
 import inspect
+import linecache
+import re
 import shutil
 import sys
 import tempfile
@@ -469,6 +471,28 @@ for _name, _made in (("pandas", lambda t: t), ("polars", lambda t: importlib.imp
           [list(god.collect(plan).id) == list(range(_n)) for plan in (
               rides_held >> god.add(usual=god.average(god.col.id), by=god.col.zone), rides_held >> god.join(zones_held, by=god.col.zone),
               rides_held >> god.keep(god.matching(zones_held, by=god.col.zone)))], [True] * 3)
+# **Rows that a step adds stand behind them** (2026-12-27): the other table's in its order, and new
+# combinations smallest first. A `sort` holds past the step that takes its column away.
+_col, _ids = god.col, list(range(_n))
+rides["day"] = [i * 31 % 40 for i in range(_n)]
+_far = pd.concat([zones, pd.DataFrame({"zone": [f"far {i}" for i in range(300)], "size": range(900, 600, -1)})])
+_both = god.collect(rides >> god.join(_far, by=_col.zone, unmatched="both"))
+check("a join that keeps both tables puts the other table's rows behind this table's",
+      [list(_both.id[:_n]) == _ids, _both.id[_n:].isna().sum(), list(_both["size"][_n:]) == list(range(900, 600, -1))], [True, 300, True])
+_late = pd.DataFrame({"id": range(_n + 300, _n, -1), "zone": [str(i) for i in range(300)], "day": 7})
+check("added rows stand behind the others, and stay there",
+      list(god.collect(rides >> god.add_rows(_late) >> god.add(usual=god.average(_col.id), by=_col.zone)).id) == _ids + list(_late.id), True)
+_seats = pd.DataFrame({"id": range(1, 7), "hall": [3, 1, 3, 2, 1, 2], "row": [2, 2, 1, 1, 3, 3]})
+_seats = god.collect(_seats >> god.add_combinations(_col.hall, _col.row))
+check("and so do new combinations, smallest first", [list(_seats.id[:6]), list(_seats.hall), list(_seats.row)],
+      [list(range(1, 7)), [3, 1, 3, 2, 1, 2, 1, 2, 3], [2, 2, 1, 1, 3, 3, 1, 2, 3]])
+_few, _many = rides[:12], pd.concat([zones, pd.DataFrame({"zone": [f"far {i}" for i in range(50_000)], "size": 1})])
+check("a sort holds when its column goes", list(god.collect(_few >> god.sort(_col.day) >> god.pick(_col.id, _col.zone) >> god.join(_many, by=_col.zone)).id),
+      list(_few.sort_values("day", kind="stable").id))
+# A row of a group finds one row of another table, and that row's place is not the group's own.
+_busiest = god.collect(rides >> god.summarize(trips=god.row_count(), by=[_col.zone, _col.day]) >> god.join(zones, by=_col.zone)
+                       >> god.sort(_col.trips, desc=True) >> god.take(1, by=_col.day))
+check("a grouped take after a group and a join keeps one row of each", sorted(_busiest.day), list(range(40)))
 
 # **A long answer comes in any order, and each row is written where it goes** (2026-12-26). Past
 # 122,880 rows DuckDB works a table out in parts, so pandas' own answers are what these are held to.
@@ -799,7 +823,7 @@ check_error("a quantifier outside a keep is told to name the columns, not to kee
 check_error(
     "a quantifier under ~ is pointed at the other quantifier",
     lambda: collect(sales >> keep(~where_any(starts_with(name, "r"), value > 1))),
-    "Say it the other way round, with `every` and the test turned",
+    "Say it the other way round, with `where_every` and the test turned: `>> keep(where_every(starts_with(name, \"r\"), ~(value > 1)))`",
 )
 # Round 2: written bare beside `&`, the quantifier took the `and` into its own
 # test and answered, where R wrote it as a group and the grammar refused.
@@ -906,20 +930,20 @@ for _label, _thunk, _told, _paste in [
      'largest(where(is_in(name, "v", "w")))', lambda: _patchy >> add(m=god.largest(where(is_in(name, "v", "w"))))),
     ("pandas' named aggregates", lambda: _patchy >> summarize(m=("v", "mean")), "summarize(m=average(col.v))",
      lambda: _patchy >> summarize(m=average(col.v))),
-    ("is_null", lambda: _patchy >> keep(col.w.is_null()), "is_missing(col.w)", lambda: _patchy >> keep(is_missing(col.w))),
-    ("n_unique", lambda: _patchy >> summarize(n=col.g.n_unique()), "unique_count(col.g)", None),
-    ("unique", lambda: _patchy >> summarize(n=col.g.unique()), "unique_count(col.g)", None),
-    ("mod", lambda: _patchy >> add(m=col.v.mod(7)), "remainder(col.v, 7)", lambda: _patchy >> add(m=god.remainder(col.v, 7))),
-    ("mode", lambda: _patchy >> summarize(m=col.g.mode()),
+    ("is_null", lambda: collect(_patchy >> keep(col.w.is_null())), "is_missing(col.w)", lambda: _patchy >> keep(is_missing(col.w))),
+    ("n_unique", lambda: collect(_patchy >> summarize(n=col.g.n_unique())), "unique_count(col.g)", None),
+    ("unique", lambda: collect(_patchy >> summarize(n=col.g.unique())), "unique_count(col.g)", None),
+    ("mod", lambda: collect(_patchy >> add(m=col.v.mod(7))), "remainder(col.v, 7)", lambda: _patchy >> add(m=god.remainder(col.v, 7))),
+    ("mode", lambda: collect(_patchy >> summarize(m=col.g.mode())),
      "`>> summarize(rows = row_count(), by = col.g) >> sort(col.rows, desc = True) >> take(1)`",
      lambda: _patchy >> summarize(rows=row_count(), by=col.g) >> sort(col.rows, desc=True) >> take(1)),
     ("np.fmod", lambda: collect(_patchy >> add(m=np.fmod(col.v, 7))), "remainder(col.v, 7)", None),
-    ("fill_null", lambda: _patchy >> add(w=col.w.fill_null(0)), "fill_missing(w = 0)", None),
-    ("over", lambda: _patchy >> add(m=average(col.v).over("g")), "by = col.g", None),
+    ("fill_null", lambda: collect(_patchy >> add(w=col.w.fill_null(0))), "fill_missing(w = 0)", None),
+    ("over", lambda: collect(_patchy >> add(m=average(col.v).over("g"))), "by = col.g", None),
     ("alias", lambda: _patchy >> add(col.v.alias("price")), "add(price = col.v)", None),
-    ("startswith", lambda: _patchy >> keep(col.g.startswith("a")), 'starts_with(col.g, "a")', None),
+    ("startswith", lambda: collect(_patchy >> keep(col.g.startswith("a"))), 'starts_with(col.g, "a")', None),
     ("map", lambda: _patchy >> add(s=col.g.map({"a": 1, "b": 2})), 'look_up(col.g, "a", 1, "b", 2, otherwise = None)', None),
-    ("diff", lambda: _patchy >> sort(col.v) >> add(d=col.v.diff()), "col.v - previous(col.v)",
+    ("diff", lambda: collect(_patchy >> sort(col.v) >> add(d=col.v.diff())), "col.v - previous(col.v)",
      lambda: _patchy >> sort(col.v) >> add(d=col.v - god.previous(col.v))),
     ("text put together with +", lambda: collect(_patchy >> add(s=col.g + "-" + col.k)), 'join_text(col.g, "-", col.k)',
      lambda: _patchy >> add(s=god.join_text(col.g, "-", col.k))),
@@ -993,7 +1017,7 @@ check_error("a list of names is told the names, and `*`", lambda: _parts >> pick
             "`pick(col.q1, col.q2)`, or `pick(*names)` for a list you keep as `names`")
 check_error("a function of names is told the rule", lambda: _parts >> god.rename(columns=str.upper), "rename(upper(name))")
 check_error("and so is one on its own", lambda: _parts >> god.rename(str.lower), "rename(lower(name))")
-check_error("a method on `name` is told the word around it", lambda: _parts >> god.rename(god.name.lower()), "`lower(name)`")
+check_error("a method on `name` is told the word around it", lambda: collect(_parts >> god.rename(god.name.lower())), "`lower(name)`")
 check("a rule renames every column", list(collect(_parts >> god.rename(god.upper(god.name))).columns),
       ["ID", "REGION", "Q1", "Q2", "NOTES"])
 check("and the ones a question chooses",
@@ -1055,7 +1079,7 @@ check("a percentile is pandas' own quantile, for each group",
       list(collect(_waits >> summarize(p=god.percentile(col.wait, 90), by=col.ward) >> sort(col.ward))["p"].fillna(-1)),
       [_waits.wait[:3].quantile(0.9), 9, -1])
 check_error("pandas' .quantile() is told percentile, with its share in a hundred",
-            lambda: col.wait.quantile(0.25), "`percentile(col.wait, 25)`")
+            lambda: collect(_waits >> summarize(q=col.wait.quantile(0.25))), "`percentile(col.wait, 25)`")
 check_error("and so is np.percentile, which counts to a hundred already",
             lambda: god.run("waits then summarize [p] as np.percentile([wait], 25)", waits=_waits), "`percentile([wait], 25)`")
 _seen_at = pd.DataFrame({"id": [1, 2, 3], "us": ["1/2/2026", "01/15/2026 2:30 PM", None],
@@ -1115,6 +1139,9 @@ print("\nwhat is passed by name is a table, and is read")
 check_error("a misspelled argument to show_as is not taken for a table",
             lambda: show_as(sales >> take(1), ass="sql"),
             "`ass` is not a table. Apart from `as_`")
+check_error("and what a table is, is said where no argument of god's is meant",
+            lambda: god.run("sales then take 1", sales=[1, 2]),
+            "`sales` is not a table. A table is a data frame, or one that `god_table` opens.")
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     god.run("sales then take 1", slaes=sales)
@@ -1624,15 +1651,17 @@ check("an argument written so is read by the engine, and answers",
       god.collect(mods >> god.add(w=god.round_below(god.col.n / 2)))["w"].tolist(), (mods["n"] // 2).tolist())
 # pandas' methods written on a column (2026-12-04), which were Python's
 # AttributeError: each is told the grammar's word, with the reader's own
-# column and values. A name pandas does not have stays Python's own error.
-check_error("pandas' .mean() is told average", lambda: god.col.revenue.mean(),
-            "The grammar's word for it is `average`: `average(col.revenue)`")
-check_error("pandas' .round() is told round_to with the reader's places", lambda: god.col.revenue.round(1),
+# column and values, when the pipeline runs. A name pandas does not have stays
+# Python's own error.
+_method = lambda value: lambda: god.collect(sales >> god.add(m=value))  # noqa: E731
+check_error("pandas' .mean() is told average", _method(god.col.revenue.mean()),
+            "the grammar's word for it is `average`: `average(col.revenue)`")
+check_error("pandas' .round() is told round_to with the reader's places", _method(god.col.revenue.round(1)),
             "`round_to(col.revenue, 1)`")
-check_error("pandas' .fillna() is told fill_missing with the reader's value", lambda: god.col.cost.fillna(0),
-            "`fill_missing(cost = 0)`")
-check_error("pandas' .shift(-2) is told following, two rows on", lambda: god.col.cost.shift(-2), "`following(col.cost, 2)`")
-check_error("pandas' .astype(str) is told to_text", lambda: god.col.cost.astype(str), "`to_text(col.cost)`")
+check_error("pandas' .fillna() is told fill_missing with the reader's value",
+            lambda: god.collect(sales >> god.add(cost=god.col.cost.fillna(0))), "`>> fill_missing(cost = 0)`")
+check_error("pandas' .shift(-2) is told following, two rows on", _method(god.col.cost.shift(-2)), "following(col.cost, 2)")
+check_error("pandas' .astype(str) is told to_text", _method(god.col.cost.astype(str)), "`to_text(col.cost)`")
 check_error("pandas' .str is told the words for text", lambda: god.col.region.str, "`lower(col.region)`")
 check("a name pandas does not have is still Python's own", hasattr(god.col.region, "foo"), False)
 check("and .str answers hasattr with no, as before", hasattr(god.col.region, "str"), False)
@@ -1641,10 +1670,10 @@ check_error("pd.to_datetime is told god's own", lambda: pd.to_datetime(god.col.a
 # A column given to `fill_missing` without its value (2026-12-05) was
 # Python's own TypeError, "takes 0 positional arguments".
 check_error("fill_missing without a value is told its shape, with the reader's column",
-            lambda: god.fill_missing(god.col.n),
+            lambda: god.collect(words >> god.fill_missing(god.col.n)),
             "`fill_missing` takes each column with the value to put in its holes: `fill_missing(n = 0)`")
 try:
-    god.fill_missing(god.col.n)
+    god.collect(words >> god.fill_missing(god.col.n))
 except Exception as caught:
     check("and is a GodError, so one except catches it", isinstance(caught, god.GodError), True)
 # A refusal asking for a sort names a column the table has (2026-12-05).
@@ -2401,16 +2430,19 @@ check("starts with, ends with and contains put their word between the two",
 check_error("a rename the other way round is told its order",
             lambda: collect(sales >> rename(revenue = col.earned)),
             "takes the new name first and then the old one: `earned = col.revenue`")
-for _question, _thunk, _told in [
-    ("starts", lambda: col.region.starts("W"), '`starts_with(col.region, "W")`'),
-    ("ends", lambda: col["unit cost"].ends("W"), "`ends_with(col['unit cost'], \"W\")`"),
-    ("contains", lambda: col.region.contains(col.product), "`contains(col.region, col.product)`"),
-    ("is_in", lambda: col.region.is_in(["West", "East"]), '`is_in(col.region, "West", "East")`'),
-    ("is_missing", lambda: ~col.cost.is_missing(), "`is_missing(col.cost)`"),
-    ("starts", lambda: where(name.starts("q")), '`starts_with(name, "q")`'),
+_priced = sales.rename(columns={"revenue": "unit cost"})
+for _step, _told in [
+    (lambda: keep(col.region.starts("W")), 'this question about text is written `starts_with(col.region, "W")`'),
+    (lambda: keep(col["unit cost"].ends("W")), """this question about text is written `ends_with(col["unit cost"], "W")`"""),
+    (lambda: keep(col.region.contains(col.product)),
+     "`contains` is a function with the column in it, not a method of the column: `contains(col.region, col.product)`"),
+    (lambda: keep(col.region.is_in(["West", "East"])),
+     '`is_in` is a function with the column in it, not a method of the column: `is_in(col.region, "West", "East")`'),
+    (lambda: keep(~col.cost.is_missing()),
+     "`is_missing` is a function with the column in it, not a method of the column: `is_missing(col.cost)`"),
+    (lambda: pick(where(name.starts("q"))), 'this question about text is written `starts_with(name, "q")`'),
 ]:
-    check_error(f"{_told} written as a method is shown the function", _thunk,
-                f"`{_question}` is a function with the column in it, not a method of the column: {_told}")
+    check_error(f"a method is shown the function: {_told[-34:]}", lambda: collect(_priced >> _step()), _told)
 check_error("is_in with nothing to look for says so", lambda: is_in(col.region),
             "`is_in` needs at least one value to look for: is_in(col.region, \"West\", \"East\")")
 check("True becomes yes", written(sales >> keep(col.region == True)), "([region] is yes)")
@@ -2515,8 +2547,8 @@ check_error("a pattern matching nothing makes nothing",
             lambda: collect(survey >> add(where(starts_with(name, "zzz"), value * 2))),
             "no column's name matches")
 check_error("where has to say what to make of each column",
-            lambda: survey >> add(where(starts_with(name, "q"))),
-            "what to make of each column")
+            lambda: collect(survey >> add(where(starts_with(name, "q")))),
+            '`add` has to say what to make of each column, where `value` is the column in hand: `add(where(starts_with(name, "q"), value * 2))`')
 
 print("\nchoosing columns by the shape of their name")
 
@@ -2646,10 +2678,10 @@ check_error("row_number without a sort says what to write",
             "nothing has said what that order is")
 check_error("a window cannot choose the rows it is computed over",
             lambda: collect(ranked >> keep(rank(col.score) <= 2)),
-            "cannot be what chooses them")
+            "Make it a column first: `>> add(place = rank(col.score)) >> keep(col.place <= 2)`")
 check_error("a window in a summarize is refused in its own words",
             lambda: collect(ranked >> summarize(p = rank(col.score), by = col.heat)),
-            "nowhere to go")
+            "`rank` gives one value for each row, and `summarize` keeps one row for each group")
 
 print("\na filtering join reads a second table from inside a condition")
 
@@ -2679,7 +2711,7 @@ check("an anti join writes the sentence R writes",
 
 check_error("matching cannot be half of a bigger question",
             lambda: collect(sales >> keep(matching(catalog, by = col.product) & (col.revenue > 100))),
-            "its own step")
+            "Ask the two one after the other: `>> keep(matching(catalog, by = col.product)) >> keep(col.revenue > 100)`")
 check_error("matching needs a table rather than a value",
             lambda: keep(matching("catalog")), "needs another table")
 
@@ -2691,7 +2723,182 @@ check_error("a plan cannot be subscripted",
             lambda: (sales >> take(1))["revenue"], "`[...]` asks the plan")
 check_error("a plan does not iterate", lambda: list(sales >> take(1)), "no rows to go through")
 
-print("\nafter a join, the rows are in the order the engine matched them")
+print("\nthe line a refusal gives, pasted and run")
+
+# **A line that runs and answers another question is worse than no line** (2026-12-27). Each call here is
+# one that pandas answers. It is refused, the refusal's own line is put where the reader's words were, and
+# the rows are held to what pandas gives for what was asked. R's suite asks its own.
+_asked_of = {"orders": pd.DataFrame({"id": range(1, 7), "customer": ["Ana", "Ben", "Ana", "Ana", "Ben", "Cem"], "price": [10, 40, None, 50, 30, 60],
+                                     "day": pd.to_datetime("2026-01-30") + pd.to_timedelta([0, 3, 9, 20, 40, 41], "D")}),
+             "vip": pd.DataFrame({"customer": ["Ana", "Zoe"], "level": [20, 90]}), "wanted": ["Ana", "Cem"], "pd": pd,
+             **{_word: getattr(god, _word) for _word in god.__all__}}
+
+
+def _answer_to(line):
+    """What the line answers, with its source kept as a notebook keeps a cell's."""
+    _kept = f"<{line}>"
+    linecache.cache[_kept] = (len(line), None, [line + "\n"], _kept)
+    return collect(eval(compile(line, _kept, "eval"), dict(_asked_of))).reset_index(drop=True)
+
+
+def _said_of(act):
+    """What a refusal says, or nothing where there is none."""
+    try:
+        act()
+    except god.GodError as refusal:
+        return str(refusal)
+    return ""
+
+
+def _pasted(asked, starts, whole, right):
+    try:
+        said = f"it was accepted: {_answer_to(asked)}"
+    except god.GodError as refusal:
+        said = str(refusal).strip().split("\n")[0]
+    given = re.findall("`([^`]*)`", said) + [re.split(": |write ", said)[-1]]
+    mended = whole.replace("{}", next((each for each in given if each.startswith(starts)), "nothing"))
+    try:
+        pd.testing.assert_frame_equal(_answer_to(mended), right.reset_index(drop=True), check_dtype=False)
+        apart = ""
+    except Exception as problem:
+        apart = f"{said}\n{mended}\n{problem}"
+    check(f"pasted: {asked}", apart, "")
+
+
+_o, _v = _asked_of["orders"], _asked_of["vip"]
+_mean = _o.price.mean()
+for _case in (
+    # The table's own column, where a sentence names it.
+    ("orders >> keep(orders.price > 30)", "keep(", "orders >> {}", _o[_o.price > 30]),
+    ('orders >> keep((orders.price > 10) & (col.customer == "Ana"))', "keep(", "orders >> {}", _o[(_o.price > 10) & (_o.customer == "Ana")]),
+    ('orders >> keep((col.customer == "Ana") | (orders["price"] > 30))', "keep(", "orders >> {}", _o[(_o.customer == "Ana") | (_o.price > 30)]),
+    ('orders >> keep(orders.day > pd.Timestamp("2026-02-05"))', "keep(", "orders >> {}", _o[_o.day > "2026-02-05"]),
+    ("orders >> keep(~orders.price.isna())", "is_missing(", "orders >> keep(~{})", _o[_o.price.notna()]),
+    ("orders >> add(double = orders.price * 2)", "add(", "orders >> {}", _o.assign(double=_o.price * 2)),
+    ("orders >> summarize(m = average(orders.price), by = col.customer)", "summarize(", "orders >> {}", _o.groupby("customer", as_index=False).agg(m=("price", "mean"))),
+    ("orders >> summarize(m = orders.price.mean(), by = orders.customer)", "average(", "orders >> summarize(m = {}, by = col.customer)", _o.groupby("customer", as_index=False).agg(m=("price", "mean"))),
+    ("orders >> sort(orders.price)", "col.", "orders >> sort({})", _o.sort_values("price", kind="stable")),
+    # A question about many rows.
+    ("orders >> keep(orders.price > orders.price.mean()) >> pick(col.id)", ">> add", "orders {} >> pick(col.id)", _o[_o.price > _mean][["id"]]),
+    ("orders >> keep(col.price == col.price.max()) >> pick(col.id)", ">> add", "orders {} >> pick(col.id)", _o[_o.price == _o.price.max()][["id"]]),
+    ("orders >> keep(col.price > average(col.price), by = col.customer) >> pick(col.id)", ">> add", "orders {} >> pick(col.id)", _o[_o.price > _o.groupby("customer").price.transform("mean")][["id"]]),
+    # Several values, and another table.
+    ("orders >> keep(orders.customer.isin(wanted))", "is_in(", "orders >> keep({})", _o[_o.customer.isin(["Ana", "Cem"])]),
+    ("orders >> keep(col.customer == wanted)", "keep(", "orders >> {}", _o[_o.customer.isin(["Ana", "Cem"])]),
+    ("orders >> keep(col.customer == vip.customer)", "keep(", "orders >> {}", _o[_o.customer.isin(_v.customer)]),
+    ('orders >> keep(col.customer != vip["customer"])', "keep(", "orders >> {}", _o[~_o.customer.isin(_v.customer)]),
+    ("orders >> keep(col.price > vip.level)", ">> join", "orders {}", _o.merge(_v, how="left", on="customer").query("price > level")),
+    ("orders >> add(level = vip.level)", ">> join", "orders {}", _o.merge(_v, how="left", on="customer")),
+    ("orders >> join(vip, col.customer)", "join(", "orders >> {}", _o.merge(_v, how="left", on="customer")),
+    # What stands behind `.str` and `.dt`, with everything that was given it (2026-12-27).
+    *((f"orders >> add(x = {_asks})", _starts, "orders >> add(x = {})", _o.assign(x=_right)) for _asks, _starts, _right in (
+        ("col.customer.str[0]", "first_characters(", _o.customer.str[0]),
+        ("col.customer.str[0:2]", "first_characters(", _o.customer.str[0:2]),
+        ("col.customer.str[1:]", "characters_from(", _o.customer.str[1:]),
+        ("col.customer.str[-2:]", "last_characters(", _o.customer.str[-2:]),
+        ("col.customer.str.slice(1, 3)", "characters_from(", _o.customer.str.slice(1, 3)),
+        ('col.customer.str.split("n").str[0]', "split_text(", _o.customer.str.split("n").str[0]),
+        ('col.customer.str.split("n", expand=True)[0]', "split_text(", _o.customer.str.split("n", expand=True)[0]),
+        ('col.customer.str.replace("n", "m", regex=False)', "replace_text(", _o.customer.str.replace("n", "m", regex=False)),
+        ('col.customer.str.removeprefix("A")', "when(", _o.customer.str.removeprefix("A")),
+        ("col.customer.str.upper().str.len()", "characters(", _o.customer.str.len()),
+        ("col.id.astype(str).str.zfill(3)", "last_characters(", _o.id.astype(str).str.zfill(3)),
+        ('col.customer.str.cat(col.id.astype(str), sep="-")', "join_text(", _o.customer.str.cat(_o.id.astype(str), sep="-")),
+        ("col.day.dt.month", "month(", _o.day.dt.month),
+        ("col.day.dt.normalize()", "to_date(", _o.day.dt.normalize()),
+        ('col.day.dt.strftime("%Y-%m")', "first_characters(", _o.day.dt.strftime("%Y-%m")),
+        ('col.day.dt.strftime("%d/%m/%Y")', "join_text(", _o.day.dt.strftime("%d/%m/%Y")),
+        ("col.day.dt.dayofyear", "days_between(", _o.day.dt.dayofyear),
+        ('col.price.combine_first(col.id)', "first_present(", _o.price.combine_first(_o.id)),
+    )),
+    # A group in pandas' own places, and an answer that pandas names in quotes.
+    ('orders >> add(x = col.price.groupby("customer").transform("mean"))', ">> add", "orders {}", _o.assign(x=_o.groupby("customer").price.transform("mean"))),
+    ('orders.groupby("customer") >> summarize(n = row_count())', "orders >>", "{}", _o.groupby("customer", as_index=False).agg(n=("id", "size"))),
+    ('orders >> summarize(m = ("price", "max"), by = "customer")', "summarize(", "orders >> {}", _o.groupby("customer", as_index=False).agg(m=("price", "max"))),
+    ('orders >> summarize(price = ["min", "max"], by = col.customer)', "summarize(", "orders >> {}", _o.groupby("customer", as_index=False).agg(smallest_price=("price", "min"), largest_price=("price", "max"))),
+    ('orders >> summarize(col.price.agg(["min", "max"]), by = col.customer)', ">> summarize", "orders {}", _o.groupby("customer", as_index=False).agg(smallest_price=("price", "min"), largest_price=("price", "max"))),
+    # Arguments of pandas' and polars' own.
+    ('orders >> sort([col.customer, col.price], ascending=[True, False])', "sort(", "orders >> {}", _o.sort_values(["customer", "price"], ascending=[True, False])),
+    ('orders >> fill_missing(col.price, method="ffill")', ">> sort", "orders {}", _o.assign(price=_o.price.ffill())),
+    # A name, a text and a kept row.
+    ('orders >> rename(name.replace("pr", "Pr"))', "replace_text(", "orders >> rename({})", _o.rename(columns=lambda each: each.replace("pr", "Pr"))),
+    ('orders >> add(s = col.customer.replace({"Ana": "A"}))', "look_up(", "orders >> add(s = {})", _o.assign(s=_o.customer.replace({"Ana": "A"}))),
+    ('orders >> drop_duplicates("customer", keep = "last")', ">> sort", "orders {} >> sort(col.id)", _o.drop_duplicates("customer", keep="last")),
+    ("orders >> summarize(s = col.price[col.customer == \"Ana\"].sum())", "total(", "orders >> summarize(s = {})", pd.DataFrame({"s": [_o.price[_o.customer == "Ana"].sum()]})),
+    # Columns that a question chooses, where a step takes them by name (2026-12-27).
+    ('orders >> drop_missing(where(kind == "number"))', "keep(", "orders >> {}", _o.dropna(subset=["id", "price"])),
+    ('orders >> drop_missing(where(starts_with(name, "pr")))', "keep(", "orders >> {}", _o.dropna(subset=["price"])),
+    ("orders >> pick(col.id, col.price) >> drop_missing(all_but(col.id))", "drop_missing(", "orders >> pick(col.id, col.price) >> {}", _o[["id", "price"]].dropna()),
+    ('orders >> fill_missing(where(kind == "number", 5))', "add(", "orders >> {}", _o.fillna({"price": 5})),
+    ('orders >> fill_missing(where(kind == "number"), 5)', "add(", "orders >> {}", _o.fillna({"price": 5})),
+    ('orders >> drop_duplicates(where(name == "customer"))', "pick(", "orders >> {}", _o[["customer"]].drop_duplicates()),
+    # A column and what goes in its holes, side by side, and one value for all of a kind.
+    ("orders >> fill_missing(col.price, 5)", "fill_missing(", "orders >> {}", _o.fillna({"price": 5})),
+    ('orders >> fill_missing("price", 5)', "fill_missing(", "orders >> {}", _o.fillna({"price": 5})),
+    ("orders >> fill_missing([col.id, col.price], 5)", "fill_missing(", "orders >> {}", _o.fillna({"price": 5})),
+    ("orders >> fill_missing(5)", "add(", "orders >> {}", _o.fillna({"price": 5})),
+):
+    _pasted(*_case)
+check("a written value in a where goes in as it does everywhere", _answer_to('orders >> pick(col.id, col.price) >> add(where(name == "price", 0))').price.tolist(), [0] * len(_o))
+
+# Where no step does it, the message says where a `where` goes. The engine says the same in the text form.
+for _line, _seat in (('orders >> sort(where(kind == "text"))', "sort"), ('orders >> summarize(n = row_count(), by = where(kind == "text"))', "by"),
+                     ('orders >> summarize(n = row_count(), by = [col.customer, where(kind == "text")])', "by"), ('orders >> add(r = rank(where(kind == "number")))', "rank")):
+    check_error(f"a where in {_line}", (lambda line: lambda: _answer_to(line))(_line),
+                f"`{_seat}` takes columns by name, one after another. A `where` chooses columns in `pick`, `add`, `summarize`, `keep`, `rename` and `lengthen`")
+check_error("and in the text form", lambda: god.run('orders then summarize [n] as row_count() by where kind is "text"', orders=_o),
+            "`by` takes columns by name, one after another. A `where` chooses columns in `pick`, `add`, `summarize`, `keep`, `rename` and `lengthen`")
+# The second part of a `where` was passed over without a word.
+for _line in ('orders >> pick(where(starts_with(name, "pr"), value * 2))', 'orders >> pick(col.id, where(starts_with(name, "pr"), name = "{name}_2"))'):
+    check_error(f"a pick that asks for more than columns: {_line}", (lambda line: lambda: _answer_to(line))(_line),
+                'in `pick` a `where` only chooses the columns, so it takes the question alone: pick(where(starts_with(name, "pr"))). To make something of each of them, the verb is `add`')
+
+# **A step after a dot, as pandas and polars write one** (2026-12-27).
+dear = _o >> keep(col.price > 20)
+for _word, _said in (("sort", "a step goes after `>>`, and not after a dot: `dear >> sort(...)`"),
+                     ("rename", "`dear >> rename(...)`"),
+                     ("sort_values", "a step goes after `>>`, and not after a dot. god's word for `.sort_values` is `sort`: `dear >> sort(...)`"),
+                     ("fillna", "god's word for `.fillna` is `fill_missing`"),
+                     ("with_columns", "god's word for `.with_columns` is `add`"),
+                     ("groupby", "The groups go in the step that works on them: `dear >> summarize(rows = row_count(), by = col.group)`"),
+                     ("columns", "`collect(pipeline).columns` asks the table it makes"),
+                     ("collect", "`collect(dear)` runs it and gives the table")):
+    check_error(f"a pipeline's .{_word}", (lambda word: lambda: getattr(dear, word))(_word), _said)
+check_error("a dot after a verb is read before the `>>`", lambda: _o >> keep(col.price > 20).sort(col.price),
+            "a step goes after `>>`, and not after a dot: `>> keep(...) >> sort(...)`")
+check_error("and pandas' method there", lambda: _o >> keep(col.price > 20).sort_values("price"), "`>> keep(...) >> sort(...)`")
+check_error("and the question for the table", lambda: _o >> keep(col.price > 20).collect(), "The whole pipeline goes inside `collect`: `collect(table >> keep(...))`")
+check_error("and what a table has", lambda: (keep(col.price > 20)).shape, "`keep(...)` is a step of a pipeline and holds no table, so it has no `.shape`")
+check("a verb still answers hasattr with no", [hasattr(keep(col.price > 20), each) for each in ("sort", "shape", "_repr_html_")], [False] * 3)
+# The words are the ones that the engine tells in the text form.
+from god.verbs import _THEIR_STEPS, _VERBS  # noqa: E402
+
+for _word, _ours in _THEIR_STEPS.items():
+    check_error(f"the engine's word for {_word} is the same", (lambda word: lambda: god.run(f"orders then {word} [price]", orders=_o))(_word),
+                f"`{_word}` is not one of the verbs. The grammar's word for it is `{_ours}`")
+check("and every verb is one of them", sorted(_VERBS), sorted(line.split("\t")[1] for line in _program.ask(_engine._binary(), ["--vocabulary"], "")[0].splitlines() if line.startswith("verb\t")))
+
+# A computed value where a column's name goes: the step before it, and then the name (2026-12-27).
+_asks_orders = lambda line: lambda: _answer_to(line)  # noqa: E731
+check_error("a computed key is told the step that makes it", _asks_orders("orders >> summarize(sold = total(col.price), by = year(col.day))"),
+            "`by` names a column, and `year(col.day)` is a computed value. Make it a column in a step before this one: add(key = year(col.day)), and then by = col.key")
+check_error("in a sort too", _asks_orders("orders >> sort(col.price / 2)"), "add(key = col.price / 2), and then sort(col.key)")
+check_error("and a question", _asks_orders('orders >> summarize(n = row_count(), by = col.customer == "Ana")'), 'add(key = col.customer == "Ana"), and then by = col.key')
+check_error("a method of pandas' is not put in the line, because it is told where it stands", _asks_orders("orders >> summarize(n = row_count(), by = col.day.dt.year)"),
+            "Make it a column first with `add`, then name it here")
+check_error("a method of a text that no word answers is told the words for a text", _asks_orders("orders >> add(x = col.customer.str.isdigit())"),
+            "a column has no method called `str.isdigit`. For a text the grammar has: lower, upper, trim")
+check("and not every function", "standard_deviation" in _said_of(_asks_orders("orders >> add(x = col.customer.str.isdigit())")), False)
+check_error("a pattern is not shown as itself", _asks_orders('orders >> add(x = col.customer.str.replace("[A-Z]+", "", regex=True))'), "a pattern cannot stand there")
+try:
+    import polars as _polars_column
+
+    _asked_of["pl"] = _polars_column
+    check_error("polars' own column is told god's", _asks_orders('orders >> keep(pl.col("price") > 3)'), "this is polars' column, which only polars reads. god's is written `col.price`")
+except ImportError:
+    print("  note: polars is not installed, so its own column was not tried")
+
+print("\nafter a join, the words that read the rows' order wait for a sort")
 
 # The R suite's checks, on the same sentences: `take` after a join waits for a
 # sort, and rows that tie on a sort stay where the table has them (2026-12-26).
@@ -2864,7 +3071,7 @@ check_error("stacking two kinds of column is refused",
             "two kinds of thing in one column")
 check_error("a step after a widen that declares nothing is refused",
             lambda: collect(answers >> lengthen(col.q1, col.q2, col.q3) >> widen() >> take(1)),
-            "giving [q1, q2, q3]")
+            "`giving = [col.q1, col.q2, col.q3]`")
 check_error("lengthen needs the columns that become rows",
             lambda: lengthen(), "lengthen(col.q1")
 
@@ -2931,6 +3138,31 @@ odd = pd.DataFrame({"region": ["West", "East"], "z": [1 + 0j, 2 + 0j]})
 check_error("a table DuckDB cannot take is named, in god's words",
             lambda: god.run("priced then join odd by [region]", priced=priced, odd=odd),
             "DuckDB could not take the table `odd`: its column `z` holds complex numbers")
+
+# **A kind that only pandas has** (2026-12-27). `.dt.to_period("M")` is how a pandas reader takes the
+# month of a date, and `pd.cut` how they make bands. A sentence that leaves such a column alone gives it
+# back as it was, and one that uses it is told the line that makes it text.
+_paid = pd.DataFrame({"id": [1, 2, 3, 4], "price": [30, 10, 20, 40], "who": ["Ana", "Ben", "Ana", "Cem"],
+                      "day": pd.to_datetime(["2026-01-05", "2026-02-06", "2026-02-07", "2026-03-01"])})
+_paid = _paid.assign(month=_paid.day.dt.to_period("M"), band=pd.cut(_paid.price, [0, 15, 45]), width=pd.arrays.IntervalArray.from_breaks([0, 1, 2, 3, 4]))
+_kept = collect(_paid >> keep(col.price > 10) >> sort(col.price) >> add(half=col.price / 2))
+check("a period, a band and an interval come back as they were",
+      ([str(m) for m in _kept.month], [str(b) for b in _kept.band], [str(w) for w in _kept.width], _kept.month.dtype == _paid.month.dtype, _kept.width.dtype == _paid.width.dtype),
+      (["2026-02", "2026-01", "2026-03"], ["(15, 45]"] * 3, ["(2, 3]", "(0, 1]", "(3, 4]"], True, True))
+_people = pd.DataFrame({"who": ["Ana", "Dan"]})
+_met = collect(_people >> join(_paid[["who", "month", "width"]], by=col.who))
+check("and where a joined row has no partner, they are missing",
+      ([None if pd.isna(m) else str(m) for m in _met.month], [bool(pd.isna(w)) for w in _met.width]), (["2026-01", "2026-02", None], [False, False, True]))
+for _name, _kind in (("month", "periods"), ("band", "intervals"), ("width", "intervals")):
+    payments = _paid.copy()
+    _said = _message_of(lambda: collect(payments >> summarize(n=row_count(), by=col[_name])))
+    check(f"a {_name} that is used is told how to be text", _said,
+          f"DuckDB could not take the table `payments`: its column `{_name}` holds {_kind}, a kind that only pandas has. A sentence "
+          f'can carry it along, and to use it, make it text first: `payments["{_name}"] = payments["{_name}"].astype(str)`')
+    exec(_said.split("`")[-2])
+    check(f"and that line makes a {_name} that answers", int(collect(payments >> summarize(n=row_count(), by=col[_name])).n.sum()), 4)
+check("and where the table has no name, the line says whose it is",
+      _message_of(lambda: collect(_paid.head(3) >> sort(col.month))).endswith('`your_data["month"] = your_data["month"].astype(str)`'), True)
 check("and the next run answers",
       len(god.run("priced then take 1", priced=priced)), 1)
 # A whole table, or a column of one, is named in a message, never printed in it.
@@ -2939,7 +3171,7 @@ check_error("a whole table handed to upper is told the column it takes",
             "`upper` names a column, and this is a whole table. A column of it is written `col.name`")
 check_error("a column of a table, as its values, is told its own name",
             lambda: collect(priced >> add(x = god.lower(priced["region"]))),
-            "Name the column instead: `col.region`")
+            """`priced["region"]` is a whole column of values. Name the column alone: `col.region`""")
 check_error("a whole table where a value goes is named, not printed",
             lambda: collect(priced >> add(x = priced)),
             "god writes a value here, and this is a whole table")
@@ -3000,7 +3232,7 @@ check_error("a list in parentheses after by is the reader's names",
 check_error("collect handed a table says what it runs",
             lambda: collect(priced), "`collect` runs a god pipeline, and this is a whole table")
 check_error("a list where one value goes is named by its length",
-            lambda: collect(priced >> add(x = ["West", "East"])), "this is a list of 2")
+            lambda: collect(priced >> add(x = ["West", "East"])), '`["West", "East"]` is 2 values, and this place takes one')
 check_error("col takes a column's name as text",
             lambda: col[priced], "`col[...]` takes a column's name, as text, and this is a whole table")
 check_error("sort's missing takes last or first, asked as text",
@@ -3227,9 +3459,9 @@ check_error("a name after all_but is told both ways",
 # `<god.verbs._AllBut object at 0x...>`, where the reader wrote `all_but`.
 check("all_but where one column goes is shown as the reader wrote it, in each verb",
       [_message_of(lambda: sales >> verb(all_but(col.revenue)))
-       for verb in (god.drop_duplicates, sort, god.drop_missing)],
+       for verb in (god.drop_duplicates, sort)],
       [f"`{verb}` names a column, and `all_but(col.revenue)` is not a column name"
-       for verb in ("drop_duplicates", "sort", "drop_missing")])
+       for verb in ("drop_duplicates", "sort")])
 check("and where is shown as the reader wrote it",
       repr(where(starts_with(name, "q"), value * 10)), 'where(starts_with(name, "q"), value * 10)')
 # 2026-12-06: a pipeline where a column goes was run, to print its rows into
@@ -3245,7 +3477,7 @@ check_error("a verb needs a table", lambda: 3 >> take(1), "works on a table")
 check_error("a table in groups is told where the groups go",
             lambda: sales.groupby(["region", "product"]) >> summarize(n = row_count()),
             "`summarize` works on a table, and this is a table in groups. The groups go in the step that works on them, "
-            "as `by`: `sales >> summarize(orders = row_count(), by = [col.region, col.product])`")
+            "as `by`: `sales >> summarize(n = row_count(), by = [col.region, col.product])`")
 check_error("and one group is not in a list", lambda: sales.groupby("region") >> take(1), "by = col.region)`")
 check_error("a column where a table goes is named", lambda: sales >> join(col.region),
             "`join` needs another table, and this is `col.region`")
@@ -3257,7 +3489,7 @@ check("columns named in drop_duplicates are written into the sentence",
 check("and with none, the sentence is as it was", god.drop_duplicates()._write(), "drop_duplicates")
 check_error("and the grammar refuses them in its own words, naming both sentences",
             lambda: collect(sales >> god.drop_duplicates(col.region)),
-            "`pick(col.region) >> drop_duplicates()`")
+            "`>> sort(col.when) >> take(1, by = col.region)`. For those values alone, once each: `>> pick(col.region) >> drop_duplicates()`")
 # 2026-12-06: a list of them in a column's place was written as its columns,
 # where `pick` and `sort` refuse a list and R refuses `c(region, product)`:
 # the two bindings wrote different sentences for one pipeline.
@@ -3271,7 +3503,7 @@ check("pandas' subset= is written as the same columns",
       god.drop_duplicates(subset=[col.region, col.product])._write(), "drop_duplicates [region, product]")
 check_error("so the grammar's own refusal speaks for it too",
             lambda: collect(sales >> god.drop_duplicates(subset=[col.region])),
-            "`pick(col.region) >> drop_duplicates()`")
+            "`>> pick(col.region) >> drop_duplicates()`")
 # 2026-12-06: pandas' own list of names, an `Index`, was refused as a column
 # of a table's values.
 check("and pandas' own list of names is read as names, in its order",
@@ -3279,11 +3511,13 @@ check("and pandas' own list of names is read as names, in its order",
        god.drop_duplicates(subset=sales.columns[:2])._write()],
       ["drop_duplicates [product, region]", "drop_duplicates [region, product]"])
 check_error("and a column of values as subset= is told to name the column",
-            lambda: god.drop_duplicates(subset=sales.region), "Name the column instead: `col.region`")
-check_error("and pandas' keep= is refused by name",
-            lambda: god.drop_duplicates(keep="first"),
-            "`drop_duplicates` takes no argument called `keep`. It keeps one row of each set of rows that "
-            "are the same in every column: `drop_duplicates()`")
+            lambda: god.drop_duplicates(subset=sales.region), "Name the column alone: `god.col.region`")
+check_error("and pandas' keep= with no columns is told that it makes no difference",
+            lambda: collect(sales >> god.drop_duplicates(keep="first")),
+            "the rows of each set are the same in every column, so it makes no difference which of them stays: `>> drop_duplicates()`")
+check_error("and a keep= that pandas has not is refused",
+            lambda: god.drop_duplicates(keep="best"),
+            '`drop_duplicates(keep=)` is pandas\' word, which takes "first", "last" or False, and this is the text "best"')
 check_error("as is ignore_index=", lambda: god.drop_duplicates(ignore_index=True),
             "`drop_duplicates` takes no argument called `ignore_index`")
 # 2026-12-06: with columns named, `keep="first"` asks for one whole row of
@@ -3292,19 +3526,20 @@ check_error("as is ignore_index=", lambda: god.drop_duplicates(ignore_index=True
 # speaks instead.
 check_error("keep= beside columns lets the grammar's refusal name the sentence that answers",
             lambda: collect(sales >> god.drop_duplicates(subset=[col.region], keep="first")),
-            "To keep whole rows, one per group: `sort(col.when) >> take(1, by = col.region)`")
-check_error("and so does keep='last' beside a column given one at a time",
+            "To keep the first whole row for each `col.region`, by the column that holds the order: `>> sort(col.when) >> take(1, by = col.region)`")
+check_error("and keep='last' beside a column given one at a time is told the other end",
             lambda: collect(sales >> god.drop_duplicates(col.region, keep="last")),
-            "`pick(col.region) >> drop_duplicates()`")
+            "To keep the last whole row for each `col.region`, by the column that holds the order: `>> sort(col.when) >> take_last(1, by = col.region)`")
 check("and no argument beside columns is told the plain verb",
       "`drop_duplicates()`" in _message_of(lambda: god.drop_duplicates(subset=[col.region], ignore_index=True)),
       False)
-# keep=False drops every copy, which nothing in the grammar does.
-check("keep=False is told that nothing in the grammar drops every copy, with columns or without",
-      [_message_of(lambda: god.drop_duplicates(keep=False)),
-       _message_of(lambda: god.drop_duplicates(subset=[col.region], keep=False))],
-      ["pandas' `keep=False` drops every row that has a copy, keeping none of them. "
-       "Nothing in the grammar does that"] * 2)
+# keep=False drops every copy, which is a count of each and a question about it.
+check_error("keep=False is told to count the rows of each, and keep the ones that stand alone",
+            lambda: collect(sales >> god.drop_duplicates(subset=[col.region], keep=False)),
+            "`>> add(rows = row_count(), by = col.region) >> keep(col.rows == 1)`")
+check_error("and with no columns it counts by all of them",
+            lambda: collect(sales[["region", "product"]] >> god.drop_duplicates(keep=False)),
+            "`>> add(rows = row_count(), by = [col.region, col.product]) >> keep(col.rows == 1)`")
 check_error("a text value holding a double quote is refused, with the way round",
             lambda: keep(col.note == 'say "hi"'),
             "a text value cannot hold a double quote, because the grammar ends a text value at the first "
@@ -4070,7 +4305,21 @@ check_error("DuckDB 1.5.5 is told of, with what to run",
             lambda: _check_duckdb("1.5.5"),
             "god needs DuckDB 2.0 or later, and this Python has 1.5.5. Run `pip install --upgrade duckdb`")
 check_error("a plain name the connection holds is not read as a file",
-            lambda: god.god_table("clients"), 'write its schema in front, as in god_table("schema.clients")')
+            lambda: god.god_table("clients"), 'write its schema in front: god_table("main.clients")')
+_con.execute("CREATE SCHEMA apart")
+_con.execute("CREATE TABLE apart.parcels AS SELECT 1 AS id")
+_con.execute("SET search_path = 'main,apart'")
+check_error("where the schema is neither the one in use nor `main`, the word stands for it",
+            lambda: god.god_table("parcels"), 'write its schema in front: god_table("schema.parcels")')
+_con.execute("RESET search_path")
+_con.execute("USE far.shop")
+check_error("and the schema in use is the one that is named",
+            lambda: god.god_table("orders"), 'write its schema in front: god_table("shop.orders")')
+_con.execute("USE memory.main")
+clients = pd.DataFrame({"id": [1]})
+check_error("a sentence over a name in both places says the same",
+            lambda: god.run("clients then take 1"), "For the one in the connection, write its schema in front: `main.clients`")
+del clients
 check_error("and `text` is for a file",
             lambda: god.god_table("far.shop.orders", text="region"), "Leave `text` out")
 
@@ -4202,9 +4451,11 @@ if hasattr(os, "fork"):
           _apart("print(rows(), flush=True)\nchild = os.fork()\nif child == 0:\n    signal.alarm(20)\n    print(rows(), flush=True)\n"
                  "else:\n    print('ended with', os.waitpid(child, 0)[1], flush=True)\n"), ["2", "2", "ended with 0"])
 
-# DuckDB's error for Ctrl-C is a fault like any other, and Python has a kind of its own for it.
+# DuckDB's error for Ctrl-C is a fault like any other, and Python has a kind of its own for it. It
+# looks for one between its pieces of work, so each row here has 500 partners: with 200,000 one
+# piece took a minute, and so did the test (2026-12-26).
 check("Ctrl-C stops a sentence with Python's own KeyboardInterrupt, and the next one answers",
-      _apart("import _thread\nlong = pd.DataFrame({'k': [1] * 200_000})\nthreading.Timer(1, _thread.interrupt_main).start()\n"
+      _apart("import _thread\nlong = pd.DataFrame({'k': range(4_000_000)}) % 8_000\nthreading.Timer(0.3, _thread.interrupt_main).start()\n"
              "try: god.collect(long >> god.join(long.assign(v=1), by=col.k) >> god.summarize(n=god.total(col.v)))\n"
              "except KeyboardInterrupt: print('stopped')\nprint(rows())\n"), ["stopped", "2"])
 
@@ -4440,6 +4691,17 @@ with _tempfile.TemporaryDirectory() as _nowhere:
         god.tables._TIMEOUT = 1
         check_error("a fetch that never answers gives up, in god's words",
                     lambda: god.god_table("anything"), "could not be fetched")
+        # The book's own table is said to be the book's, once: a reader's `orders.csv` lies elsewhere.
+        (Path(_nowhere) / "web").mkdir()
+        (Path(_nowhere) / "web" / "orders.csv").write_text("id\n1\n")
+        god.tables.GOD_BOOK_DATA_URL = (Path(_nowhere) / "web").as_uri() + "/"
+        with warnings.catch_warnings(record=True) as _said:
+            warnings.simplefilter("always")
+            _twice = [len(god.god_table("orders")), len(god.god_table("orders"))]
+        check("a table that came from the book's website is said to be the book's, once",
+              [_twice, [str(each.message) for each in _said], {each.category.__name__ for each in _said}],
+              [[1, 1], ["note: there is no `data/orders.csv` here, so this is the table `orders` from the book's website"],
+               {"GodNote"}])
         god.tables.GOD_BOOK_DATA_URL = f"http://127.0.0.1:{_server.server_address[1]}/"
         check_error("and a name the book does not publish is told apart",
                     lambda: god.god_table("slaes"), "the book publishes no table by that name")

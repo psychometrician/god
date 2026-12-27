@@ -11,7 +11,7 @@ often arrive in the other shape, because the shape that is easy to type into is
 rarely the shape that is easy to ask questions of.
 
 Two verbs turn a table one way and back, and the names say which. `lengthen`
-makes it taller and `widen` makes it wider. The names `melt` and `cast` do not
+makes it longer and `widen` makes it wider. The names `melt` and `cast` do not
 say which way each one turns a table, and a verb whose direction is not in its
 name has to be looked up every time. `lengthen` comes first in this part,
 because it is the direction data usually needs on arrival. `widen` is the way

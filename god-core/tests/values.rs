@@ -424,7 +424,7 @@ fn between_needs_all_three_to_be_the_same_kind_of_thing() {
 fn between_takes_exactly_three() {
     let conn = messy();
     let message = refusal(&conn, "people", "people then keep where between([n], 1)");
-    assert!(message.contains("3 columns"), "the message does not say what it wants: {message}");
+    assert!(message.contains("3 values: the value, the low end, and the high end"), "the message does not say what it wants: {message}");
 }
 
 // -- dates, and looking along the rows --------------------------------------

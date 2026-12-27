@@ -64,7 +64,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
 
 import own_duckdb  # noqa: E402
-from spark import CORPUS, FIXTURES, TABLES, as_rows, only_ties, sentences  # noqa: E402
+from spark import CORPUS, FIXTURES, TABLES, as_rows, only_order, sentences  # noqa: E402
 
 # A column of every kind a reader is likely to meet, and text whose order depends
 # on whose rules it is put in. `Banana` and `apple` are the two that tell.
@@ -492,8 +492,8 @@ def ask(there: Place, part: int, of: int) -> int:
             list(got.columns) == list(here.columns) and rows(got) == rows(here)
         ):
             counts["agreed"] += 1
-        elif not isinstance(got, str) and not isinstance(here, str) and list(got.columns) == list(here.columns) and only_ties(
-            rows(got), rows(here), lambda: rows(asked(sentence, **{name: held.iloc[::-1] for name, held in tables.items()}))
+        elif not isinstance(got, str) and not isinstance(here, str) and list(got.columns) == list(here.columns) and only_order(
+            sentence, rows(got), rows(here), lambda: rows(asked(sentence, **{name: held.iloc[::-1] for name, held in tables.items()}))
         ):
             counts["agreed"] += 1
             print(f"  tied   {' '.join(sentence.split())[:90]}")

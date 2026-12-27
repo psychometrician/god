@@ -1858,3 +1858,58 @@ sales                                   region:text  product:text  revenue:numbe
 └ pick [region, product, cost]          region  product  cost
                                         -revenue  -ordered_on
 ---
+sales then join products by [product] unmatched "both"
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+└ join products by [product] unmatched "both"
+                                        region  =product  revenue  cost  ordered_on  +maker:text
+    └ products                          =product  maker:text
+      matched on product · maker crosses over
+    every row of both tables is kept
+    rows may multiply — one for each time products repeats a key
+---
+sales then pick [product] then add [maker] as "none" then add_rows products then add [n] as row_count() by [product]
+sales                                  region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ pick [product]                       product
+│                                      -region  -revenue  -cost  -ordered_on
+├ add [maker] as "none"                product  +maker:text
+├ add_rows products                    product  maker
+│   └ products                         product:text  maker:text
+│     the same columns · its rows are added underneath
+│   more rows — however many products has
+└ add [n] as row_count() by [product]  product  maker  +n:number
+---
+sales then pick [revenue, product, region] then add_combinations [product, region]
+sales                                 region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ pick [revenue, product, region]     revenue  product  region
+│                                     -cost  -ordered_on
+└ add_combinations [product, region]  revenue  product  region
+    more rows — one per absent combination, missing everywhere else
+---
+sales then sort [revenue] descending, [cost] then pick [region, product] then join products by [product] unmatched "none"
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [revenue] descending, [cost]     region  product  revenue  cost  ordered_on
+├ pick [region, product]                region  product
+│                                       -revenue  -cost  -ordered_on
+└ join products by [product] unmatched "none"
+                                        region  =product  +maker:text
+    └ products                          =product  maker:text
+      matched on product · maker crosses over
+    only the rows that matched
+    rows may multiply — one for each time products repeats a key
+---
+sales then summarize [t] as total([revenue]) by [region, product] then join products by [product] unmatched "none" then sort [t] then take 1 by [region]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ summarize [t] as total([revenue]) by [region, product]
+│                                       region  product  +t:number
+│                                       -revenue  -cost  -ordered_on
+│   one row per group
+├ join products by [product] unmatched "none"
+│                                       region  =product  t  +maker:text
+│   └ products                          =product  maker:text
+│     matched on product · maker crosses over
+│   only the rows that matched
+│   rows may multiply — one for each time products repeats a key
+├ sort [t]                              region  product  t  maker
+└ take 1 by [region]                    region  product  t  maker
+    at most 1 row per group
+---

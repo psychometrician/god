@@ -21,15 +21,14 @@ from __future__ import annotations
 
 import difflib
 import inspect
-import keyword
 import numbers
 import os
 import re
 import sys
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
-from .columns import _argument, _bare, _each, _refuse_python_compared, _refuse_python_is
-from .columns import _Columns, _Marker, _in_python, _spelled_name, is_lazy_frame
+from .columns import _argument, _bare, _each, _refuse_polars, _refuse_python_compared, _refuse_python_is
+from .columns import _Columns, _Marker, _column_of_data, _in_python, _spelled_name, asked_of_col, is_lazy_frame
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -99,6 +98,18 @@ class Pipeline:
     def __getattr__(self, name):
         if name.startswith("_") or name in Pipeline.__slots__:
             raise AttributeError(name)
+        # **polars' `.collect()` and Spark's `.toPandas()` ask for the answer itself** (2026-12-26),
+        # and were told `collect(pipeline).collect`, which the answer has not got.
+        called = _name_in_caller(self, "pipeline")
+        answer = f"collect({called})"
+        step = _step_after_a_dot(name)
+        if step is not None:
+            raise _NotYetATable(f"a step goes after `>>`, and not after a dot{step[0]}: `{called} >> {step[1]}`")
+        if name in _ASKS_FOR_IT:
+            raise _NotYetATable(f"a pipeline is a plan for a table, and nothing has run yet. `{answer}` runs it and gives the table")
+        if name in _ASKS_FOR_POLARS:
+            raise _NotYetATable("a pipeline is a plan for a table, and nothing has run yet. "
+                                f"`{answer}` runs it and gives a pandas table, and `pl.from_pandas({answer})` a polars one")
         raise self._not_yet(
             f"`.{name}` asks the plan for what the table has",
             f"`collect(pipeline).{name}` asks the table it makes",
@@ -198,6 +209,37 @@ class Pipeline:
         display({"text/plain": repr(frame), "text/html": _as_html(frame)}, raw=True)
 
 
+# **A step written after a dot** (2026-12-27), as pandas and polars write one: their method, and god's
+# verb for it. The engine keeps the same words for the text form, and a test holds these to them.
+_THEIR_STEPS = {
+    "query": "keep", "filter": "keep", "select": "pick", "assign": "add", "with_columns": "add", "sort_values": "sort",
+    "agg": "summarize", "aggregate": "summarize", "unique": "drop_duplicates", "head": "take", "limit": "take",
+    "tail": "take_last", "merge": "join", "append": "add_rows", "vstack": "add_rows", "melt": "lengthen", "unpivot": "lengthen",
+    "pivot": "widen", "pivot_table": "widen", "fillna": "fill_missing", "fill_null": "fill_missing", "dropna": "drop_missing",
+    "drop_nulls": "drop_missing",
+}
+
+
+def _step_after_a_dot(name: str):
+    """What to say of `pipeline.sort_values`, and the step it is: `None` for a word that is no step."""
+    if name in ("groupby", "group_by"):
+        return ". The groups go in the step that works on them", "summarize(rows = row_count(), by = col.group)"
+    if name in _VERBS:
+        return "", f"{name}(...)"
+    if name in _THEIR_STEPS:
+        return f". god's word for `.{name}` is `{_THEIR_STEPS[name]}`", f"{_THEIR_STEPS[name]}(...)"
+    return None
+
+
+_VERBS = ("keep", "pick", "add", "summarize", "sort", "take", "take_last", "join", "add_rows", "drop_duplicates", "rename",
+          "drop_missing", "fill_missing", "add_combinations", "lengthen", "widen")
+
+
+# The words other libraries' plans are run with.
+_ASKS_FOR_IT = ("collect", "to_pandas", "toPandas", "df", "execute", "compute", "run", "show", "display", "print", "fetch")
+_ASKS_FOR_POLARS = ("to_polars", "pl")
+
+
 def _as_html(frame) -> str:
     """A pandas table as a notebook shows it, without pandas' row numbers."""
     return frame.to_html(index=False, border=0, classes="table")
@@ -239,9 +281,14 @@ class _Verb:
         self._brings = brings
 
     def _apply(self, pipeline: Pipeline) -> Pipeline:
-        out = pipeline._then(self._write())
+        step = self._write()
         if self._brings is not None:
             name, frame = self._brings
+            if name is None:
+                name = _nameless(pipeline.origins, frame)
+                step = step.replace("other_table", name, 1)
+        out = pipeline._then(step)
+        if self._brings is not None:
             from .run import _refuse_index
 
             _refuse_index(name, frame)
@@ -266,6 +313,21 @@ class _Verb:
         """
         return self._apply(_open(other, self._name))
 
+    def __getattr__(self, name):
+        """`orders >> keep(...).sort(...)`: Python reads the dot first, so the second step is asked of the first
+        one, and was told that a `_Verb` has no attribute `sort` (2026-12-27)."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        this = f"{self._name}(...)"
+        if name in _ASKS_FOR_IT + _ASKS_FOR_POLARS:
+            raise _NotYetATable(f"`.{name}` is asked of the step `{this}` alone. The whole pipeline goes inside `collect`: "
+                                f"`collect(table >> {this})`")
+        step = _step_after_a_dot(name)
+        if step is not None:
+            raise _NotYetATable(f"a step goes after `>>`, and not after a dot{step[0]}: `>> {this} >> {step[1]}`")
+        raise _NotYetATable(f"`{this}` is a step of a pipeline and holds no table, so it has no `.{name}`. The table is what "
+                            f"`collect(table >> {this})` gives")
+
     def __repr__(self) -> str:
         return f"god verb: {self._name}"
 
@@ -280,14 +342,44 @@ def _one_table(this, that) -> bool:
 
 def _other(other, verb: str):
     """The second table of a verb, and what the sentence calls it: the reader's
-    own name for a frame, and the name in parts for a table in the connection."""
+    own name for a frame, and the name in parts for a table in the connection.
+
+    **One without a name is `other_table`** (2026-12-26), as the table a pipeline starts from is
+    `table`. Its name is None here, and the pipeline it joins settles it (`_nameless`)."""
     from .connection import _Connected
 
     if isinstance(other, _Connected):
         return other.source, other.table
     if not _is_frame(other):
-        raise GodError(f"`{verb}` needs another table, and this is {handed(other)}")
-    return _name_in_caller(other), other
+        raise GodError(_not_another(other, verb))
+    return _name_in_caller(other, None), other
+
+
+def _nameless(tables: dict, frame) -> str:
+    """What a sentence calls another table that has no name: `other_table`, or the name it has already."""
+    name, count = "other_table", 1
+    while name in tables and not _one_table(tables[name], frame):
+        count += 1
+        name = f"other_table_{count}"
+    return name
+
+
+def _not_another(other, verb: str) -> str:
+    """What stands where a second table goes, and what makes a table of it."""
+    if isinstance(other, Pipeline):
+        # **A pipeline is a plan, and the other table has to be one.** The word that makes it a
+        # table is said, where the message named a class of god's.
+        from .line import handed_as
+
+        said = handed_as(other, any_piece=True)
+        if said is None or len(said) > 60:
+            return f"`{verb}` takes a table, and this is a pipeline. `collect(...)` around it runs it and gives its table"
+        return f"`{verb}` takes a table, and `{said}` is a pipeline. `collect({said})` runs it and gives its table"
+    told = f"`{verb}` needs another table, and this is {handed(other)}"
+    if isinstance(other, str) and other.isidentifier():
+        return f"{told}. Write the name of a table with no quotes round it: `{other}`"
+    rows = isinstance(other, (list, tuple)) and other and all(isinstance(row, (dict, list, tuple)) for row in other)
+    return f"{told}. `pd.DataFrame(...)` makes a table of it" if rows or (isinstance(other, dict) and other) else told
 
 
 def _open(table, verb: str) -> Pipeline:
@@ -309,11 +401,14 @@ def _open(table, verb: str) -> Pipeline:
 
     if not _is_frame(table):
         groups = _in_groups(table)
+        if groups is None:
+            raise GodError(f"`{verb}` works on a table, and this is {handed(table)}")
+        from .line import said_of_groups
+
+        step = said_of_groups(groups) or f"sales >> summarize(orders = row_count(), by = {groups})"
         raise GodError(
-            f"`{verb}` works on a table, and this is {handed(table)}"
-            if groups is None else
             f"`{verb}` works on a table, and this is a table in groups. The groups go in the step that works on "
-            f"them, as `by`: `sales >> summarize(orders = row_count(), by = {groups})`"
+            f"them, as `by`: `{step}`"
         )
 
     named = _name_in_caller(table, None)
@@ -428,9 +523,7 @@ def keep(condition):
         _refuse_python_compared(condition, "keep")
         return _Verb("keep", lambda: f"keep where {_value(condition)}")
     if not isinstance(condition, Expr):
-        raise GodError(
-            "`keep` takes a question about a row, like col.region == \"West\""
-        )
+        raise GodError(_not_a_question(condition))
     # Nor one Python's `and` or `or` read past it (round 22's finding 2).
     _refuse_python_is(condition, "keep")
     # A condition can name a table, which no other expression does:
@@ -438,6 +531,29 @@ def keep(condition):
     # mentioning it, so the table travels with the verb the same way `join`'s
     # does.
     return _Verb("keep", lambda: f"keep where {condition}", brings=condition._brings)
+
+
+def _not_a_question(value) -> str:
+    """What `keep` was handed where a question goes.
+
+    **pandas' `orders[orders.price > 5]` is the habit** (2026-12-26): the comparison is worked out
+    before the pipeline begins, and arrives as a column of yes and no."""
+    _refuse_polars(value)
+    if _column_of_data(value):
+        from .line import said_of_column
+
+        name = getattr(value, "name", None)
+        asks = f"{_spelled_name(name)} ...), with the rest of the question where the dots are" \
+            if isinstance(name, str) and name else 'col.region == "West")'
+        asks, _, where = asks.partition("),")
+        return said_of_column(value) or (
+            "`keep` takes a question about a row, and this is a whole column of values. A sentence names the "
+            f"column instead: `keep({asks.removesuffix(')')})`{',' + where if where else ''}"
+        )
+    asked = asked_of_col(value)
+    if asked is not None:
+        return f"`keep` takes a question about a row, and this is a function. What it asks is written `keep({asked})`"
+    return f'`keep` takes a question about a row, like col.region == "West", and this is {handed(value)}'
 
 
 def pick(*names):
@@ -481,6 +597,7 @@ def pick(*names):
 
     for n in names:
         if isinstance(n, _Where):
+            _only_chooses(n, "pick")
             close()
             parts.append(f"where {n.condition}")
         elif isinstance(n, _AllBut):
@@ -522,7 +639,7 @@ def add(*across, by=None, **values):
     2   West      150      300
     """
     grouping = _grouping(by)
-    written = _made(across, values, "add")
+    written = _made(across, values, "add", by)
     return _Verb("add", lambda: f"add {written}{grouping}")
 
 
@@ -555,40 +672,35 @@ def summarize(*across, by=None, **values):
     # was refused here, in words of Python's own, where R writes `[revenue]`
     # into the sentence and the grammar answers with a wrap that fits the
     # column, and with `add ... by` for a reader who wanted every row.
-    if across and all(isinstance(a, Expr) and a._column is not None for a in across):
-        kept = [f"[{name_of(a, 'summarize')}]" for a in across]
-        if values:
-            kept.append(_assignments(values, "summarize"))
-        grouping = _grouping(by)
-        written = ", ".join(kept)
-        return _Verb("summarize", lambda: f"summarize {written}{grouping}")
     grouping = _grouping(by)
-    written = _made(across, values, "summarize")
+    written = _made(across, values, "summarize", by)
     return _Verb("summarize", lambda: f"summarize {written}{grouping}")
 
 
-def _made(across, values: dict, verb: str) -> str:
+def _made(across, values: dict, verb: str, by=None) -> str:
     """What a verb makes: each `where(...)`, and then the named values.
 
     The two stand beside each other in any number (2026-12-22). A call's unnamed
     arguments come first in Python, so the rules come before the names.
+
+    **A value with no name goes on to the engine as it is** (2026-12-26), and so does a `where` that
+    says nothing to make: the engine shows the reader's own line with a name in it,
+    `summarize(average_price = average(col.price))`, as it does for R.
     """
     parts = []
     for rule in across:
-        if not isinstance(rule, _Where):
-            raise GodError(
-                f"`{verb}` takes named columns, and `where(...)` for a pattern "
-                "and what to make of each column that matches"
-            )
-        if rule.value is None:
-            raise GodError(
-                f"`{verb} where ...` has to say what to make of each column: "
-                'where(starts_with(name, "q"), value * 2)'
-            )
-        named = "" if rule.name is None else f' name "{rule.name}"'
-        parts.append(f"where {rule.condition} as {rule.value}{named}")
+        if isinstance(rule, _Where):
+            made = "" if rule.value is None else f" as {rule.value}"
+            named = "" if rule.name is None else f' name "{rule.name}"'
+            parts.append(f"where {rule.condition}{made}{named}")
+        elif isinstance(rule, dict):
+            from .habits import aggregated_all
+
+            parts.append(aggregated_all(rule, verb))
+        else:
+            parts.append(_bare(rule._text) if isinstance(rule, Expr) else _value(rule))
     if values or not parts:
-        parts.append(_assignments(values, verb))
+        parts.append(_assignments(values, verb, by))
     return ", ".join(parts)
 
 
@@ -761,7 +873,7 @@ def join(other, *, by=None, unmatched="this"):
     def write():
         matched = f" by {keys}" if keys else ""
         survivors = "" if unmatched == "this" else f' unmatched "{unmatched}"'
-        return f"join {name}{matched}{survivors}"
+        return f"join {name or 'other_table'}{matched}{survivors}"
 
     return _Verb("join", write, brings=(name, other))
 
@@ -853,7 +965,7 @@ def matching(other, *, by=None):
     name, other = _other(other, "matching")
     keys = _join_keys(by)
     written = f", by {keys}" if keys else ""
-    return Expr(f"matching({name}{written})", brings=(name, other))
+    return Expr(f"matching({name or 'other_table'}{written})", brings=(name, other))
 
 
 def add_rows(other):
@@ -878,7 +990,7 @@ def add_rows(other):
     3  North       80
     """
     name, other = _other(other, "add_rows")
-    return _Verb("add_rows", lambda: f"add_rows {name}", brings=(name, other))
+    return _Verb("add_rows", lambda: f"add_rows {name or 'other_table'}", brings=(name, other))
 
 
 def add_combinations(*names, by=None):
@@ -990,19 +1102,15 @@ def drop_duplicates(*columns, **given):
     # as `pick` and `sort` refuse one and R refuses `c(region, product)`.
     # pandas' own list of names, `subset=df.columns[:2]`, is a list too.
     #
-    # **`keep=` is refused only where no columns are named** (2026-12-06).
-    # With columns, `keep="first"` asks for one whole row of each group, and
-    # was told `drop_duplicates()`, which answers a different table: the
-    # grammar's refusal of the columns names the sentence that does it.
-    # `keep=False` keeps no copy of any row that has one, which nothing in
-    # the grammar does, and is told so.
+    # **`keep=` goes on to the engine with the columns** (2026-12-26). `keep="last"` was told the
+    # sentence that keeps the first row of each, which runs and gives another table. `keep=False`,
+    # which keeps no row that has a copy, was told that nothing here does it, and a count of the
+    # rows does.
     subset = given.pop("subset", None)
     kept = given.pop("keep", _UNGIVEN)
-    if kept is False:
-        raise GodError(
-            "pandas' `keep=False` drops every row that has a copy, keeping none of them. "
-            "Nothing in the grammar does that"
-        )
+    if kept is not _UNGIVEN and kept is not False and kept not in ("first", "last", "any", "none"):
+        raise GodError(f'`drop_duplicates(keep=)` is pandas\' word, which takes "first", "last" or False, and this is {handed(kept)}')
+    which = "" if kept is _UNGIVEN or kept == "any" else " keep no" if kept in (False, "none") else f' keep "{kept}"'
     named = bool(columns) or subset is not None
     if given:
         told = f"`drop_duplicates` takes no argument called `{next(iter(given))}`"
@@ -1017,14 +1125,12 @@ def drop_duplicates(*columns, **given):
     if subset is not None:
         columns = (*columns, *_names_given(subset))
     if not columns:
-        if kept is not _UNGIVEN:
-            raise GodError(
-                "`drop_duplicates` takes no argument called `keep`. It keeps one row of each set "
-                "of rows that are the same in every column: `drop_duplicates()`"
-            )
-        return _Verb("drop_duplicates", lambda: "drop_duplicates")
+        return _Verb("drop_duplicates", lambda: f"drop_duplicates{which}")
+    asked = _asked_among(columns, "drop_duplicates")
+    if asked is not None:
+        return _Verb("drop_duplicates", lambda: f"drop_duplicates {asked}")
     listed = ", ".join(name_of(c, "drop_duplicates") for c in columns)
-    return _Verb("drop_duplicates", lambda: f"drop_duplicates [{listed}]")
+    return _Verb("drop_duplicates", lambda: f"drop_duplicates [{listed}]{which}")
 
 
 def rename(*rule, **pairs):
@@ -1105,6 +1211,18 @@ def _renaming(rule, pairs):
     return _Verb("rename", lambda: f"rename as {one}")
 
 
+def _asked_among(names, verb: str):
+    """What was given to a step that takes columns by name, where it is a `where` or an `all_but`, as the
+    engine reads it (2026-12-27). The engine answers with the reader's columns, or with the step that asks
+    the question of each. `None` where each of them is a name."""
+    for each in names:
+        if isinstance(each, _Where):
+            return f"where {each.condition}" + ("" if each.value is None else f" as {each.value}")
+        if isinstance(each, _AllBut) and verb == "drop_missing":
+            return f"all_but [{', '.join(each.names)}]"
+    return None
+
+
 def drop_missing(*names):
     """Drop rows with missing values. With no columns named, every column.
 
@@ -1120,6 +1238,9 @@ def drop_missing(*names):
     """
     if not names:
         return _Verb("drop_missing", lambda: "drop_missing")
+    asked = _asked_among(names, "drop_missing")
+    if asked is not None:
+        return _Verb("drop_missing", lambda: f"drop_missing {asked}")
     listed = ", ".join(name_of(n, "drop_missing") for n in names)
     return _Verb("drop_missing", lambda: f"drop_missing [{listed}]")
 
@@ -1138,19 +1259,42 @@ def fill_missing(*columns, **values):
     0  Widget    100.0
     1  Gadget      0.0
     """
+    # **pandas' `fillna(method="ffill")` and polars' `fill_null(strategy="forward")`** (2026-12-27) carry a
+    # value down or up, and go on as the call they stand for, as R's `fill(price, .direction = "down")` does.
+    way = values.get("method", values.get("strategy"))
+    way = {"pad": "down", "forward": "down", "ffill": "down",
+           "backfill": "up", "backward": "up", "bfill": "up"}.get(way if isinstance(way, str) else None)
+    if way is not None and len(values) == 1:
+        named = [each if isinstance(each, str) else getattr(each, "_column", None) for each in columns]
+        if columns and all(named):
+            carried = ", ".join(f'[{piece(each)}] as fill([{piece(each)}], direction = "{way}")' for each in named)
+            return _Verb("fill_missing", lambda: f"fill_missing {carried}")
+        turn = ", desc = True" if way == "up" else ""
+        raise GodError(
+            "`fill_missing` fills each hole from its own row. To carry a value over the holes, name the column, and `latest` "
+            f"does it in `add`, after a `sort`: `>> sort(col.day{turn}) >> add(price = latest(col.price))`"
+        )
     # **A column given without its value** (2026-12-05), `fill_missing(col.revenue)`,
     # was Python's own `TypeError`, "takes 0 positional arguments". It is told
-    # the shape, with the reader's column, as R's `fill_missing(revenue)` is.
+    # the shape, with the reader's column, as R's `fill_missing(revenue)` is. The engine says it
+    # since 2026-12-27, with the value beside the column where one was given, `fill_missing(col.price, 0)`,
+    # and with the `add` that fills every column for pandas' `fillna(0)`.
     if columns:
         given = columns[0]
-        name = given if isinstance(given, str) else getattr(given, "_column", None)
-        if name is None:
-            example = "fill_missing(column = 0)"
-        elif name.isidentifier() and not keyword.iskeyword(name):
-            example = f"fill_missing({name} = 0)"
-        else:
-            example = f"fill_missing(**{{{name!r}: 0}})"
-        raise GodError(f"`fill_missing` takes each column with the value to put in its holes: `{example}`")
+        # pandas' `fillna({"price": 0})`.
+        if isinstance(given, dict) and given:
+            from .habits import _pairs
+
+            raise GodError("`fill_missing` takes each column's name in front of the value to put in its holes, and not a "
+                           f"dictionary: {_pairs(given, 'fill_missing')}")
+        asked = _asked_among(columns, "fill_missing")
+        if asked is not None:
+            beside = f", {_value(columns[1])}" if len(columns) == 2 and columns[0].value is None and not isinstance(columns[1], _Marker) else ""
+            return _Verb("fill_missing", lambda: f"fill_missing {asked}{beside}")
+        each_one = [one for each in columns for one in (each if isinstance(each, (list, tuple)) else [each])]
+        given = ", ".join(_bare(one._text) if isinstance(one, Expr) else _value(one) for one in each_one)
+        named = f", {_assignments(values, 'fill_missing')}" if values else ""
+        return _Verb("fill_missing", lambda: f"fill_missing {given}{named}")
     written = _assignments(values, "fill_missing")
     return _Verb("fill_missing", lambda: f"fill_missing {written}")
 
@@ -1355,6 +1499,16 @@ class _Where(_Marker):
         return f"where({', '.join(parts)})"
 
 
+def _only_chooses(rule, verb: str) -> None:
+    """Refuse `pick(where(starts_with(name, "q"), value * 2))` (2026-12-27): the columns came out as they
+    went in, and nothing said that the `value * 2` was passed over."""
+    if rule.value is None and rule.name is None:
+        return
+    asked = _in_python(rule.condition._text) or 'starts_with(name, "q")'
+    raise GodError(f"in `{verb}` a `where` only chooses the columns, so it takes the question alone: {verb}(where({asked})). "
+                   "To make something of each of them, the verb is `add`")
+
+
 def where_any(condition, test):
     """Keep the rows where **any** of the matched columns answers yes.
 
@@ -1429,7 +1583,7 @@ def where(condition, value=None, name=None):
     ``value`` standing for the column being worked on::
 
         survey >> add(where(starts_with(name, "q"), value * 2))
-        survey >> summarize(where(ends_with(name, "_score"), average(value))))
+        survey >> summarize(where(ends_with(name, "_score"), average(value)))
 
     The matched columns keep their names, because `add` already means make or
     replace. ``name`` gives each answer another, with ``{name}`` for the
@@ -1474,11 +1628,15 @@ def where(condition, value=None, name=None):
             "`where` takes a question about a column's name, "
             'like starts_with(name, "q")'
         )
+    # **A written value goes in as it does everywhere** (2026-12-27): `where(kind == "number", 0)` was
+    # refused here and answered in R.
     if value is not None and not isinstance(value, Expr):
-        raise GodError(
-            "`where` takes what to make of each column second, "
-            "with `value` standing for it: where(starts_with(name, \"q\"), value * 2)"
-        )
+        if callable(value) or isinstance(value, (list, tuple, set, dict, _Marker)):
+            raise GodError(
+                "`where` takes what to make of each column second, "
+                "with `value` standing for it: where(starts_with(name, \"q\"), value * 2)"
+            )
+        value = Expr(_value(value))
     if name is not None and (not isinstance(name, str) or '"' in name):
         raise GodError(
             "`name` says what to call each answer, in quotes, with `{name}` for "
@@ -2092,10 +2250,9 @@ def when(*pairs, otherwise=None):
     Left without an `otherwise`, a row that matched nothing is missing, which is
     what SQL and dplyr both do.
 
-    **It is not spelled with Python's own conditional**, and the reason is
-    mechanical rather than stylistic. ``"A" if col.score >= 90 else "B"`` calls
-    `__bool__` on the expression, picks a branch while the pipeline is still
-    being built, and throws the condition away without raising anything.
+    **It is not spelled with Python's own conditional.** ``"A" if col.score >= 90 else "B"``
+    asks the question once, for one yes or no, and a column has an answer on every row. god
+    refuses it and shows the same choice with ``when``.
 
     Examples
     --------
@@ -3006,7 +3163,7 @@ def row_count():
 # -- building the sentence ---------------------------------------------------
 
 
-def _assignments(values: dict, verb: str) -> str:
+def _assignments(values: dict, verb: str, by=None) -> str:
     if not values:
         raise GodError(f"`{verb}` needs at least one column")
     parts = []
@@ -3015,18 +3172,26 @@ def _assignments(values: dict, verb: str) -> str:
         if verb == "summarize" and not isinstance(value, Expr):
             # pandas' `agg(sold=("revenue", "sum"))` (2026-12-22), which was
             # told of a list of two.
-            from .habits import aggregated
+            from .habits import _aggregate_of, aggregated, aggregated_all
+            from .line import ask_again
 
-            told = aggregated(name, value)
+            told = aggregated(values, by)
             if told is not None:
                 raise GodError(told)
+            # And `{"price": ["mean", "max"]}` with its name in front, `price=["mean", "max"]`.
+            if isinstance(value, list) and value and all(isinstance(each, str) and _aggregate_of(each, "") for each in value):
+                parts.append(aggregated_all({name: value}, verb))
+                continue
+            # `m=orders.price.mean()` hands over one number for the whole table.
+            if isinstance(value, numbers.Number):
+                ask_again()
         written = value._text if isinstance(value, Expr) else _value(value)
         parts.append(f"[{piece(name)}] as {written}")
     return ", ".join(parts)
 
 
 def lengthen(*names, name=None, value=None):
-    """Turn columns into rows. The table grows taller, which is what the name says.
+    """Turn columns into rows. The table grows longer, which is what the name says.
 
     The columns are chosen the three ways `pick` chooses them::
 
@@ -3066,11 +3231,7 @@ def lengthen(*names, name=None, value=None):
         )
 
     if len(names) == 1 and isinstance(names[0], _Where):
-        if names[0].value is not None:
-            raise GodError(
-                "`where` here only chooses the columns, so it takes the question "
-                'alone: lengthen(where(starts_with(name, "q")))'
-            )
+        _only_chooses(names[0], "lengthen")
         selector = f"where {names[0].condition}"
     elif any(isinstance(n, _Where) for n in names):
         raise GodError(

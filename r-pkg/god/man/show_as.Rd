@@ -9,16 +9,17 @@ show_as(pipeline, as = "dplyr", ...)
 \arguments{
 \item{pipeline}{The pipeline, as text.}
 
-\item{as}{Which language. `"sql"`, `"spark"`, `"dplyr"`, `"pandas"`,
-`"polars"`, `"pyspark"`, or `"god"` itself. An unknown name is refused and
-the message lists the real ones, so this list going stale costs nothing.}
+\item{as}{Which language. \code{"sql"}, \code{"spark"}, \code{"dplyr"}, \code{"pandas"},
+\code{"polars"}, \code{"pyspark"}, or \code{"god"} itself. An unknown name is refused, and
+the message lists the real ones, so trust the message if this list is out of
+date.}
 
 \item{...}{Tables, named, if the one at the head is not in scope.}
 }
 \value{
 The code, as one text. It is shown as code when a line ends in it,
-  and saving it in a name shows nothing. `print` shows it inside a function
-  or a loop.
+and saving it in a name shows nothing. \code{print} shows it inside a function
+or a loop.
 }
 \description{
 A small vocabulary covers most of what people do and never all of it, so the

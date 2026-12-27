@@ -12,13 +12,13 @@ sort(.data, ..., desc = FALSE, missing = "last")
 \item{...}{Columns to order by. The first decides, and each one after it
 breaks the ties the ones before it leave.}
 
-\item{desc}{What runs largest first. `TRUE` for a sort by one column. In a
+\item{desc}{What runs largest first. \code{TRUE} for a sort by one column. In a
 sort by several, the column to turn round, by name, or a few of them in
-`c()`: `sort(region, revenue, desc = revenue)`. Every other column runs
-smallest first, which is what `sort` does when nothing is said.}
+\code{c()}: \code{sort(region, revenue, desc = revenue)}. Every other column runs
+smallest first, which is what \code{sort} does when nothing is said.}
 
-\item{missing}{Where the rows with no value go: `"last"`, the default, or
-`"first"`. It applies to the whole sort rather than to one key, because
+\item{missing}{Where the rows with no value go: \code{"last"}, the default, or
+\code{"first"}. It applies to the whole sort rather than to one key, because
 one of the targets can only say it that way.}
 }
 \value{

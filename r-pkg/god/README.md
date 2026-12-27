@@ -58,7 +58,7 @@ install.packages("god",
 ```
 
 On Windows, and on macOS with R from CRAN, that is all. An R that builds packages from source, as
-Homebrew's and most on Linux do, also needs [Rust](https://rustup.rs/).
+Homebrew's and most on Linux do, also needs a C compiler and [Rust](https://rustup.rs/).
 
 In Python 3.11 or later, from PyPI, where the name is longer because `god` was taken:
 
@@ -182,8 +182,8 @@ it says: "there is no column called `reveune`. Did you mean `revenue`?"
 
 ## Every word answers for itself
 
-`?keep` in R and `help(keep)` in Python open a page with an example you can run, and every verb has
-one.
+`?keep` in R and `help(keep)` in Python open a page with an example you can run, and every verb and
+function has one.
 
 ## More
 

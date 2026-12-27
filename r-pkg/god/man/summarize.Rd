@@ -10,9 +10,9 @@ summarize(.data, ..., by)
 \item{.data}{A table, or a pipeline.}
 
 \item{...}{Named columns, each one an aggregation:
-`margin = total(margin)`. `where()` gives one answer for every column a
-question chooses, leaving out the ones in `by`:
-`where(kind == "number", average(value), name = "\{name\}_average")`.}
+\code{margin = total(margin)}. \code{where()} gives one answer for every column a
+question chooses, leaving out the ones in \code{by}:
+\code{where(kind == "number", average(value), name = "\\{name\\}_average")}.}
 
 \item{by}{Columns to group by. Without it the whole table is one group.}
 }

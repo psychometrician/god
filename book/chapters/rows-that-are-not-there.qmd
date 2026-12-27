@@ -176,7 +176,8 @@ appears nowhere in the table, so no crossing can produce it.
 The same rule settles what happens to a hole. A missing value is not a
 category, so it makes no combinations, and nothing is lost by that: the rows
 that were already there are handed on untouched. This verb never looks at
-the holes.
+the holes. The old rows come first, in the order they were in, and the new ones
+follow them.
 
 ## Inside a group
 
@@ -315,7 +316,7 @@ before the grammar sees it, and the message says that a column is written
 
 `add_rows` stacks another table underneath this one; `add_combinations` works
 on this table's own values and uses nothing outside it. Both make the table
-taller, which is why they share a first word, and only one of them needs a
+longer, which is why they share a first word, and only one of them needs a
 second table to do it.
 
 That ends the part on a table's shape. The next part, [Looking along the

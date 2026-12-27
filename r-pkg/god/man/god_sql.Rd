@@ -9,7 +9,7 @@ god_sql(pipeline, columns)
 \arguments{
 \item{pipeline}{The pipeline, as text.}
 
-\item{columns}{The table's columns, as `name:type` separated by commas.}
+\item{columns}{The table's columns, as \code{name:type} separated by commas.}
 }
 \value{
 The query, as text.

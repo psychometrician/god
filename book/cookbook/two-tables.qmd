@@ -88,9 +88,9 @@ sales |>
 Every sale is still here, and each one now carries a `maker`. The two
 Sprocket rows have a missing maker. `products` has no row for Sprocket, so
 the join had no maker to add. It kept the two rows anyway. A join keeps every
-row of this table unless you set `unmatched`. A join returns its rows in the
-order the engine matched them, and that order differs between engines. The
-`sort` sets one order.
+row of this table unless you set `unmatched`. It also leaves them in the order they
+were in. A table in a database has no order of its own, so the `sort` at the end sets
+one that is the same everywhere.
 
 **One verb away.** Only the sales that found a maker: add
 `unmatched = "none"` to the join. Every column of both tables: leave out the

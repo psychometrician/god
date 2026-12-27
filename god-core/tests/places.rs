@@ -332,6 +332,56 @@ fn made_up() -> Vec<String> {
     sentences
 }
 
+/// Sentences of one step from each of these lists, in this order, as many as the grammar accepts: a
+/// table made of groups, another table's rows, a `sort` and a step that reads what it said. Put
+/// together at random, four such steps hardly ever stand in a row.
+fn built() -> Vec<String> {
+    const SHAPES: &[&str] = &[
+        "",
+        "summarize [n] as row_count(), [fare] as total([fare]), [id] as smallest([id]) by [zone, day]",
+        "pick [zone, day] then drop_duplicates then add [fare] as [day] * 2, [id] as [day] + 1",
+        "add [trip] as [id] then lengthen [fare, id] as name [what], value [fare]",
+        "widen name [day], value total([fare]) by [zone, id] giving [0, 1, 2] then rename [day] as \"0\", [fare] as \"1\"",
+    ];
+    const OTHERS: &[&str] = &[
+        "",
+        "join zones by [zone]",
+        "join zones by [zone] unmatched \"none\"",
+        "join zones by [zone] unmatched \"both\"",
+        "add_rows more",
+        "add_combinations [zone, day]",
+        "keep where not matching(zones, by [zone])",
+    ];
+    const SORTS: &[&str] = &["", "sort [fare] descending", "sort [day] missing first"];
+    const READS: &[&str] = &[
+        "take 3",
+        "take_last 4",
+        "take 1 by [day]",
+        "take 2 by [zone]",
+        "take_last 1 by [day]",
+        "take 2 by [day] with ties",
+        "summarize [f] as first([fare]), [l] as last([zone]) by [day]",
+        "summarize [all] as join_rows([zone], \",\") by [day]",
+        "add [before] as previous([fare]) by [zone]",
+        "add [nth] as row_number() by [day]",
+        "add [all] as total([fare]) by [day]",
+        "add [placed] as rank([fare]) by [day]",
+    ];
+    let mut sentences = Vec::new();
+    for shape in SHAPES {
+        for other in OTHERS {
+            for sort in SORTS {
+                for read in READS {
+                    let steps: Vec<&str> = ["trips", shape, other, sort, read].into_iter().filter(|step| !step.is_empty()).collect();
+                    sentences.push(steps.join(" then "));
+                }
+            }
+        }
+    }
+    sentences.retain(|sentence| compile_for_host(sentence, &trips(), &others(), "sql", None).is_ok());
+    sentences
+}
+
 /// **Rows that arrive in any order give the answer they give in their own**, wherever the query says
 /// so, and it says so of most sentences.
 ///
@@ -354,7 +404,7 @@ fn rows_may_arrive_in_any_order() {
             .expect("the rows mixed");
 
         let (mut asked, mut by_place, mut by_query, mut long) = (0, 0, 0, 0);
-        for sentence in made_up().into_iter().step_by(one_of) {
+        for sentence in made_up().into_iter().chain(built()).step_by(one_of) {
             asked += 1;
             let order = written(&sentence, &host(true)).1.order;
             match order {
@@ -369,7 +419,7 @@ fn rows_may_arrive_in_any_order() {
             assert!(answer == expected, "{sentence}\n{}\n{} rows and {}, first apart at {first:?}", written(&sentence, &host(true)).0, answer.len(), expected.len());
             long += usize::from(answer.len() > 2_048);
         }
-        assert!(asked > 700 / one_of && by_place > 60 / one_of && by_query > 350 / one_of, "{asked} sentences, {by_place} put in order by place, {by_query} by the query");
+        assert!(asked > 1_400 / one_of && by_place > 60 / one_of && by_query > 900 / one_of, "{asked} sentences, {by_place} put in order by place, {by_query} by the query");
         assert!(one_of == 1 || long > 30, "{long} answers of more than one block");
     }
 }
@@ -483,10 +533,9 @@ fn what_the_arrival_decides_is_said() {
         "take 5",
         "keep where [fare] > 1 then take 5 then summarize [n] as row_count() by [zone]",
         "add_rows more",
-        "add_rows more then sort [day]",
-        "join zones by [zone] unmatched \"both\"",
-        "sort [id] then pick [zone] then join zones by [zone]",
-        "sort [id] then pick [zone] then sort [zone]",
+        "sort [id] then add_rows more then keep where [fare] > 1",
+        "add_rows more then add_rows trips then sort [day]",
+        "join zones by [zone] then rename [b] as [borough], [s] as [size] then join zones by [zone] then sort [day]",
     ] {
         assert_eq!(order(steps), None, "{steps}");
     }
@@ -501,6 +550,14 @@ fn what_the_arrival_decides_is_said() {
         "sort [fare] then take 5",
         "summarize [n] as row_count()",
         "add_rows more then summarize [n] as row_count() by [day]",
+        "add_rows more then sort [day]",
+        "add_rows more then add [usual] as average([fare]) by [zone]",
+        "join zones by [zone] unmatched \"both\"",
+        "sort [id] then join zones by [zone] unmatched \"both\" then sort [day] then take_last 2 by [zone]",
+        "add_combinations [zone, day]",
+        "add_combinations [zone, day] then take 5",
+        "sort [id] then pick [zone] then join zones by [zone]",
+        "sort [id] then pick [zone] then sort [zone]",
         "sort [day] then take 2 by [zone]",
         "sort [day] then join zones by [zone]",
         "sort [fare] descending then take 2 by [zone] then sort [zone]",
@@ -626,6 +683,227 @@ fn a_join_keeps_the_order_of_its_rows() {
     assert!(placed.windows(2).all(|w| (w[0].1, absent(w[0].2)) < (w[1].1, absent(w[1].2))), "as the two tables have them");
     let sorted = whole("sort [fare] descending then join zones by [zone]");
     assert!(sorted.windows(2).all(|w| (-w[0].0, w[0].1, absent(w[0].2)) < (-w[1].0, w[1].1, absent(w[1].2))), "as the sort left them");
+}
+
+/// The rows of a query written by hand, each as [`rows`] writes one.
+fn by_hand(conn: &Connection, query: &str) -> Vec<String> {
+    let mut asked = conn.prepare(query).unwrap_or_else(|e| panic!("{e}\n{query}"));
+    let mut answer = asked.query([]).unwrap_or_else(|e| panic!("{e}\n{query}"));
+    let mut found = Vec::new();
+    while let Some(row) = answer.next().expect("a row") {
+        let width = row.as_ref().column_count();
+        found.push((0..width).map(|at| format!("{:?}", row.get_ref(at).expect("a value").to_owned())).collect::<Vec<_>>().join(" "));
+    }
+    found
+}
+
+/// The rows of a sentence in the order the host leaves them, with nothing of its own given back.
+fn whole_rows(conn: &Connection, sentence: &str) -> Vec<String> {
+    let host = Host { any_order: true, ..Host::default() };
+    let (found, _) = rows(conn, sentence, &host, Goes::Read);
+    found.into_iter().map(|row| row.split_once(' ').map_or(String::new(), |(_, said)| said.to_string())).collect()
+}
+
+/// **A step that adds rows leaves those it was handed where they stood, and puts its own behind
+/// them**: the other table's as that has them, and combinations the smallest first. So does every
+/// step after it that moves the rows. Each answer is held to a query that says its whole order.
+#[test]
+fn rows_that_a_step_adds_stand_behind_the_others() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    tables(&conn, 9_000);
+    conn.execute_batch(
+        "SET threads = 4;
+         CREATE TABLE t AS SELECT * FROM held_trips ORDER BY hash(id + 7); DROP TABLE held_trips; ALTER TABLE t RENAME TO held_trips;
+         CREATE TABLE z AS SELECT zone, borough, size, place, \"number of zone\", \"number of borough\" FROM held_zones
+             UNION ALL SELECT 'zone ' || i, 'b' || i, i, 9 + i, 0, 0 FROM range(5000) r(i); DROP TABLE held_zones; ALTER TABLE z RENAME TO held_zones;",
+    )
+    .expect("the rows mixed");
+    // The two tables' rows, with the half each is in and where it stands there.
+    let joined = "SELECT t.id, coalesce(t.zone, z.zone) AS zone, t.fare, t.day, z.borough, z.size, t.place AS p, z.place AS q FROM held_trips t FULL JOIN held_zones z ON t.zone = z.zone";
+    let added = "SELECT id, zone, fare, day, 0 AS half, place FROM held_trips UNION ALL SELECT id, zone, fare, day, 1, place FROM held_more";
+    let few = "SELECT id, zone, fare, day, place FROM held_trips WHERE id < 15";
+    let made = format!("SELECT NULL::BIGINT AS id, zone, NULL::DOUBLE AS fare, day, 1 AS half, NULL AS place FROM (SELECT DISTINCT zone FROM ({few}) WHERE zone IS NOT NULL) CROSS JOIN (SELECT DISTINCT day FROM ({few})) WHERE (zone, day) NOT IN (SELECT (zone, day) FROM ({few}) WHERE zone IS NOT NULL)");
+    let crossed = format!("SELECT id, zone, fare, day, 0 AS half, place FROM ({few}) UNION ALL {made}");
+    for (steps, query) in [
+        ("join zones by [zone] unmatched \"both\"", format!("SELECT * EXCLUDE (p, q) FROM ({joined}) ORDER BY p NULLS LAST, q NULLS LAST")),
+        (
+            "join zones by [zone] unmatched \"both\" then add [all] as total([fare]) by [day]",
+            format!("SELECT * EXCLUDE (p, q), sum(fare) OVER (PARTITION BY day) FROM ({joined}) ORDER BY p NULLS LAST, q NULLS LAST"),
+        ),
+        (
+            "sort [fare] descending missing first then join zones by [zone] unmatched \"both\" then add [all] as total([size]) by [day]",
+            format!("SELECT * EXCLUDE (p, q), sum(size) OVER (PARTITION BY day) FROM ({joined}) ORDER BY p IS NULL, fare DESC NULLS FIRST, p NULLS LAST, q NULLS LAST"),
+        ),
+        (
+            "join zones by [zone] unmatched \"both\" then sort [day] then take 3 by [zone]",
+            format!("SELECT * EXCLUDE (p, q) FROM ({joined}) QUALIFY row_number() OVER (PARTITION BY zone ORDER BY day NULLS LAST, p NULLS LAST, q NULLS LAST) <= 3 ORDER BY day NULLS LAST, p NULLS LAST, q NULLS LAST"),
+        ),
+        ("join zones by [zone] unmatched \"both\" then drop_missing", format!("SELECT * EXCLUDE (p, q) FROM ({joined}) WHERE id IS NOT NULL AND zone IS NOT NULL AND fare IS NOT NULL AND day IS NOT NULL AND borough IS NOT NULL ORDER BY p, q")),
+        ("add_rows more then add [all] as total([fare]) by [zone]", format!("SELECT * EXCLUDE (half, place), sum(fare) OVER (PARTITION BY zone) FROM ({added}) ORDER BY half, place")),
+        (
+            "sort [fare] then add_rows more then keep where matching(zones, by [zone])",
+            format!("SELECT * EXCLUDE (half, place) FROM ({added}) WHERE zone IN (SELECT zone FROM held_zones) ORDER BY half, CASE half WHEN 0 THEN fare END NULLS LAST, place"),
+        ),
+        ("add_rows more then sort [day]", format!("SELECT * EXCLUDE (half, place) FROM ({added}) ORDER BY day, half, place")),
+        ("keep where [id] < 15 then add_combinations [zone, day]", format!("SELECT * EXCLUDE (half, place) FROM ({crossed}) ORDER BY half, place, zone, day")),
+        (
+            "keep where [id] < 15 then sort [fare] then add_combinations [zone, day] then add [n] as row_count() by [zone]",
+            format!("SELECT * EXCLUDE (half, place), count(*) OVER (PARTITION BY zone) FROM ({crossed}) ORDER BY half, CASE half WHEN 0 THEN fare END NULLS LAST, place, zone, day"),
+        ),
+        (
+            "summarize [n] as row_count() by [zone] then join zones by [zone] unmatched \"both\" then add [all] as total([n])",
+            "SELECT coalesce(g.zone, z.zone), n, borough, size, sum(n) OVER () FROM (SELECT zone, count(*) AS n FROM held_trips GROUP BY zone) g FULL JOIN held_zones z ON g.zone = z.zone ORDER BY n IS NULL, g.zone NULLS LAST, z.place NULLS LAST".to_string(),
+        ),
+        (
+            "join zones by [zone] unmatched \"both\" then pick [id, zone, fare, day] then add_rows more then sort [day] descending",
+            format!("SELECT * EXCLUDE (half, p, q) FROM (SELECT id, zone, fare, day, 0 AS half, p, q FROM ({joined}) UNION ALL SELECT id, zone, fare, day, 1, place, NULL FROM held_more) ORDER BY day DESC NULLS LAST, half, p NULLS LAST, q NULLS LAST"),
+        ),
+    ] {
+        let sentence = format!("trips then {steps}");
+        let (found, wanted) = (whole_rows(&conn, &sentence), by_hand(&conn, &query));
+        let first = found.iter().zip(&wanted).position(|(a, b)| a != b);
+        assert!(found == wanted, "{sentence}\n{} rows and {}, first apart at {first:?}: {:?} and {:?}\n{}", found.len(), wanted.len(), first.map(|at| &found[at]), first.map(|at| &wanted[at]), written(&sentence, &Host { any_order: true, ..Host::default() }).0);
+    }
+}
+
+/// **A `sort` holds past the step that takes its column away**: the rows are numbered there, where a
+/// later step has to say again where they stood. Each answer is held to a query that says its whole
+/// order, with the columns that are gone.
+#[test]
+fn an_order_outlives_the_column_it_is_said_by() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    tables(&conn, 9_000);
+    conn.execute_batch(
+        "SET threads = 4;
+         CREATE TABLE t AS SELECT * FROM held_trips ORDER BY hash(id + 7); DROP TABLE held_trips; ALTER TABLE t RENAME TO held_trips;
+         CREATE TABLE z AS SELECT * FROM held_zones UNION ALL SELECT 'zone ' || i, 'b' || i, i, 9 + i, 0, 0 FROM range(50000) r(i);
+         DROP TABLE held_zones; ALTER TABLE z RENAME TO held_zones;",
+    )
+    .expect("the rows mixed");
+    let beside = "held_trips t LEFT JOIN held_zones z ON t.zone = z.zone";
+    for (steps, query) in [
+        ("sort [fare] then pick [id, zone] then join zones by [zone]", format!("SELECT id, t.zone, borough, size FROM {beside} ORDER BY fare NULLS LAST, t.place, z.place NULLS LAST")),
+        ("sort [fare] descending then pick all_but [fare] then join zones by [zone]", format!("SELECT id, t.zone, day, borough, size FROM {beside} ORDER BY fare DESC NULLS LAST, t.place, z.place NULLS LAST")),
+        (
+            "sort [fare] then pick [id, zone] then join zones by [zone] unmatched \"both\"",
+            "SELECT id, coalesce(t.zone, z.zone), borough, size FROM held_trips t FULL JOIN held_zones z ON t.zone = z.zone ORDER BY t.place IS NULL, fare NULLS LAST, t.place, z.place NULLS LAST".to_string(),
+        ),
+        ("sort [fare] then pick [id, day] then sort [day] descending", "SELECT id, day FROM held_trips ORDER BY day DESC, fare NULLS LAST, place".to_string()),
+        ("sort [day] then add [day] as [day] * -1 then sort [zone] missing first", "SELECT id, zone, fare, day * -1 FROM held_trips ORDER BY zone NULLS FIRST, day, place".to_string()),
+        ("sort [zone] then fill_missing [zone] as \"none\" then sort [day]", "SELECT id, coalesce(zone, 'none'), fare, day FROM held_trips ORDER BY day, zone NULLS LAST, place".to_string()),
+        (
+            "sort [fare] then pick [id, zone, day] then add [n] as row_count() by [zone] then sort [day]",
+            "SELECT id, zone, day, count(*) OVER (PARTITION BY zone) FROM held_trips ORDER BY day, fare NULLS LAST, place".to_string(),
+        ),
+        (
+            "sort [fare] then add [fare] as [fare] / total([fare]) by [day] then join zones by [zone]",
+            format!("SELECT id, t.zone, f, day, borough, size FROM (SELECT *, fare / sum(fare) OVER (PARTITION BY day) AS f FROM held_trips) t LEFT JOIN held_zones z ON t.zone = z.zone ORDER BY fare NULLS LAST, t.place, z.place NULLS LAST"),
+        ),
+        (
+            "summarize [n] as row_count() by [zone, day] then pick [zone, n] then join zones by [zone]",
+            "SELECT g.zone, n, borough, size FROM (SELECT zone, day, count(*) AS n FROM held_trips GROUP BY ALL) g LEFT JOIN held_zones z ON g.zone = z.zone ORDER BY g.zone NULLS LAST, day, z.place NULLS LAST".to_string(),
+        ),
+        // Two sorts, and the column of each goes.
+        (
+            "sort [fare] then pick [id, zone, day] then sort [day] then pick [id, zone] then join zones by [zone]",
+            format!("SELECT id, t.zone, borough, size FROM {beside} ORDER BY day, fare NULLS LAST, t.place, z.place NULLS LAST"),
+        ),
+        (
+            "sort [fare] then pick [id, zone, day] then add_rows other then sort [day] then take 4 by [zone]",
+            "SELECT id, zone, day FROM (SELECT id, zone, day, 0 AS half, fare, place FROM held_trips UNION ALL SELECT id, zone, day, 1, 0, place FROM held_more)
+             QUALIFY row_number() OVER (PARTITION BY zone ORDER BY day, half, fare NULLS LAST, place) <= 4 ORDER BY day, half, fare NULLS LAST, place".to_string(),
+        ),
+    ] {
+        // A table with the columns the first `pick` leaves.
+        let sentence = format!("trips then {steps}").replace("add_rows other", "add_rows less");
+        let others = Tables::new([
+            ("zones", Schema::new([("zone", Type::Text), ("borough", Type::Text), ("size", Type::Number)])),
+            ("less", Schema::new([("id", Type::Number), ("zone", Type::Text), ("day", Type::Number)])),
+        ]);
+        let host = Host { any_order: true, ..Host::default() };
+        let done = compile_for_host(&sentence, &trips(), &others, "sql", Some(&host)).unwrap_or_else(|d| panic!("refused: {sentence}\n{}", d.message));
+        let handed = done.handed.expect("handed");
+        assert_ne!(handed.order, None, "{sentence}");
+        for (table, columns) in &handed.read {
+            let held = if table == "less" { "more" } else { table };
+            let numbers = handed.numbered.iter().filter(|(numbered, _)| numbered == table).map(|(_, name)| format!("place AS \"{name}\""));
+            let columns: Vec<String> = columns.iter().map(|column| format!("\"{column}\"")).chain(numbers).collect();
+            conn.execute_batch(&format!("CREATE OR REPLACE TEMP VIEW {table} AS SELECT {} FROM held_{held}", columns.join(", "))).expect("a view");
+        }
+        let mut found = by_hand(&conn, &done.text);
+        let wanted = by_hand(&conn, &query);
+        // Rows the host puts in order itself come with their places first.
+        assert_eq!(handed.order, Some(Order::Query), "{sentence}");
+        found.truncate(wanted.len() + 1);
+        let first = found.iter().zip(&wanted).position(|(a, b)| a != b);
+        assert!(found == wanted, "{sentence}\n{} rows and {}, first apart at {first:?}: {:?} and {:?}\n{}", found.len(), wanted.len(), first.map(|at| &found[at]), first.map(|at| &wanted[at]), done.text);
+    }
+}
+
+/// A sentence with every order in it said whole: each `sort` by all the columns there are, and one
+/// before a `take` that has none. Two rows that still tie are the same row twice, so what the
+/// sentence answers no longer depends on which of two comes first. `None` where the grammar then
+/// refuses it.
+fn every_order_said(sentence: &str) -> Option<String> {
+    let mut steps = sentence.split(" then ");
+    let mut said = steps.next()?.to_string();
+    let columns = |so_far: &str| god_core::columns_after(&format!("{so_far} then keep where 1 is 1"), &trips(), &others()).ok();
+    for step in steps {
+        let sorted = said.rsplit(" then ").next().is_some_and(|last| last.starts_with("sort "));
+        if let Some(keys) = step.strip_prefix("sort ") {
+            let (keys, first) = keys.strip_suffix(" missing first").map_or((keys, ""), |keys| (keys, " missing first"));
+            let rest: Vec<String> = columns(&said)?.iter().map(|c| format!("[{c}]")).filter(|c| !keys.contains(c.as_str())).collect();
+            said += &format!(" then sort {}{first}", std::iter::once(keys.to_string()).chain(rest).collect::<Vec<_>>().join(", "));
+            continue;
+        }
+        if step.strip_prefix("take ").is_some_and(|count| count.parse::<u32>().is_ok()) && !sorted {
+            let all: Vec<String> = columns(&said)?.iter().map(|c| format!("[{c}]")).collect();
+            said += &format!(" then sort {}", all.join(", "));
+        }
+        said += &format!(" then {step}");
+    }
+    compile_for_host(&said, &trips(), &others(), "sql", None).is_ok().then_some(said)
+}
+
+/// **A host's query answers with the rows that a database's does.** It has ways of its own to get
+/// there, a group taken by its places, a group's answer joined back, a `sort` left out, and two
+/// queries with the same fault in them agree.
+#[test]
+fn a_hosts_query_answers_as_a_databases_does() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    tables(&conn, 400);
+    let mut compared = 0;
+    for sentence in made_up().iter().chain(&built()).filter_map(|sentence| every_order_said(sentence)) {
+        let mut found = whole_rows(&conn, &sentence);
+        let plain = compile_for_host(&sentence, &trips(), &others(), "sql", None).expect("legal").text;
+        if found.iter().any(|row| row.contains("illegal: ")) {
+            continue;
+        }
+        conn.execute_batch(
+            "CREATE OR REPLACE TEMP VIEW trips AS SELECT id, zone, fare, day FROM held_trips;
+             CREATE OR REPLACE TEMP VIEW zones AS SELECT zone, borough, size FROM held_zones;
+             CREATE OR REPLACE TEMP VIEW more AS SELECT id, zone, fare, day FROM held_more;",
+        )
+        .expect("views");
+        let mut wanted = by_hand(&conn, &plain);
+        found.sort();
+        wanted.sort();
+        let first = found.iter().zip(&wanted).position(|(a, b)| a != b);
+        assert!(found == wanted, "{sentence}\n{} rows and {}, first apart at {first:?}\n{}\n\n{plain}", found.len(), wanted.len(), written(&sentence, &Host { any_order: true, ..Host::default() }).0);
+        compared += 1;
+    }
+    assert!(compared > 1_200, "{compared} sentences");
+}
+
+/// Two groups joined to one row of a table share that row's place, so it tells no two rows apart.
+#[test]
+fn one_place_of_another_table_is_many_rows() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    tables(&conn, 400);
+    let sentence = "trips then summarize [n] as row_count() by [zone, day] then join zones by [zone] then sort [n], [borough] then take 1 by [day]";
+    assert_eq!(whole_rows(&conn, sentence).len(), 3);
+    assert!(!written(sentence, &host(true)).0.contains("arg_min("));
+    assert!(written("trips then sort [fare] then take 1 by [day]", &host(true)).0.contains("arg_min("));
 }
 
 /// A step that says the order again does not read the one its rows arrive in, so a `sort`

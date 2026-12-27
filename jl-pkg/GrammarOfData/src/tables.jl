@@ -65,16 +65,28 @@ function god_table(name; text = ())
     # A plain name the connection holds could mean either.
     in_connection(name) isa There && throw(GodError(
         "god: `$name` is a table in the connection, and a name without a dot is a file, so it could mean either.\n" *
-        "  For the one in the connection, write its schema in front, as in god_table(\"schema.$name\")\n" *
+        "  For the one in the connection, write its schema in front: god_table(\"$(in_its_schema(name))\")\n" *
         "  For the file, call use_engine() first"))
     path = beside(name)
     path === nothing || return read_csv(name, path, kept)
     fetched = fetch_table(name)
-    try
-        return read_csv(name, fetched, kept)
+    table = try
+        read_csv(name, fetched, kept)
     finally
         rm(fetched; force = true)
     end
+    note_fetched(name)
+    return table
+end
+
+# **A table of the book's is said to be one**, once in a session for each. Somebody with an
+# `orders.csv` beside the script got the book's `orders`, and nothing said that it was not theirs.
+const SAID_FETCHED = Set{String}()
+
+function note_fetched(name)
+    name in SAID_FETCHED && return
+    push!(SAID_FETCHED, name)
+    note("note: there is no `data/$name.csv` here, so this is the table `$name` from the book's website")
 end
 
 """`god_table("shop.orders")`: the table of that name in the connection in use."""

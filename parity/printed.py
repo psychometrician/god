@@ -52,9 +52,11 @@ a number. And rows were compared as a set, which hid printed dplyr handing back
 groups in the order it first saw them. **Order is compared wherever the query
 settles it**, measured rather than declared: the query is run again on the
 fixture's rows shuffled, and if its answer comes back in the same order every
-time, the order belongs to the sentence and the printing has to match it. **A
-query that has lost its order is taken at its word here**, and `ordered.py` is
-the check that does not.
+time, the order belongs to the sentence and the printing has to match it. A
+sentence that ends in a `join`, an `add_rows` or an `add_combinations` with no
+`sort` after it settles none, whatever the shuffled rows come back as: DuckDB
+hands out a window's groups in one order every time. **A query that has lost its
+order is taken at its word here**, and `ordered.py` is the check that does not.
 
 **Printed pandas runs twice on each fixture since 2026-12-21**, once on the
 tables as `read_csv` makes them and once with every column of one of pandas'
@@ -76,6 +78,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
+sys.path.insert(0, str(Path(__file__).parent))
+
+from spark import ends_unsorted  # noqa: E402
 
 CORPUS = Path(__file__).parent / "corpus.god"
 # **Two fixtures, the same three tables each.** The second is the first with a
@@ -439,7 +444,7 @@ def main() -> int:
                     refused += 1
                     print(f"  refused by the query on this data {n}. {' '.join(sentence.split())[:48]}")
                 continue
-            wanted[n] = (answer, settled(query, frames, answer))
+            wanted[n] = (answer, not ends_unsorted(sentence) and settled(query, frames, answer))
 
         found = targets(frames)
         if not reported_skips:

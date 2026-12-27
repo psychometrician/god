@@ -551,29 +551,32 @@ chapter. `in`, `is`, `not` and most of the others are part of a condition. The
 the [Combining conditions](../chapters/combining-conditions.qmd) chapter joins
 several.
 
-## Help pages for each verb
+## A help page for every word
 
-You do not have to come back here. Each verb has a help page in your own R, Python
-or Julia session, and every one carries an example you can paste.
+You do not have to come back here. Each verb and each function has a help page in
+your own R, Python or Julia session, and every one carries an example you can paste.
 
 ```r
 ?keep
-?add_combinations
+?average
 ```
 
 ```python
 help(god.keep)
-help(god.add_combinations)
+help(god.average)
 ```
 
 ```julia
 ?keep
-?add_combinations
+?average
 ```
 
-R and Python show the same example in the two spellings, down to the same table and
-the same numbers. That is this book's claim stated one word at a time. Julia's pages
-have a small table of their own. All of them are run rather than written. The suite
+In R, the functions share a page with others of their kind, so `?average` opens "One
+answer from many rows". `?god` lists all of those pages.
+
+For a verb, R and Python show the same example in the two spellings, down to the same
+table and the same numbers. That is this book's claim stated one word at a time. Julia's
+pages have a small table of their own. All of them are run rather than written. The suite
 of tests for each language executes the example on every help page. A page that no
 longer matches the engine fails a build rather than misleading the reader who went
 looking.

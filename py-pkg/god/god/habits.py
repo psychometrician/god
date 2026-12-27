@@ -14,8 +14,8 @@ import difflib
 import inspect
 import keyword
 
-from .columns import Expr, GodError, _date_order_of, _in_python, _in_python_value, _spelled_name
-from .verbs import _ordered
+from .columns import Expr, GodError, _date_order_of, _in_python, _in_python_value, _spelled_name, piece
+from .verbs import _name_in_caller, _ordered
 
 
 class Misfit(GodError, TypeError):
@@ -79,7 +79,7 @@ _SURVIVORS = {
     "inner": 'Keeping only the rows with a partner is unmatched="none"',
     "outer": 'Keeping every row of both tables is unmatched="both"',
     "full": 'Keeping every row of both tables is unmatched="both"',
-    "right": "Keeping every row of the other table is this join with the two tables the other way round",
+    "right": "Keeping every row of the other table is the same join, starting from the other table",
     "semi": "Keeping the rows with a partner, and no column of the other table, is `keep(matching(other, by=...))`",
     "anti": "Keeping the rows with no partner is `keep(~matching(other, by=...))`",
     "cross": "Every row beside every row of another table is a join god does not have",
@@ -101,6 +101,9 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
     def of(*words):
         return next((given[w] for w in words if w in given), None)
 
+    # `sort([col.customer, col.price], ascending=[True, False])`: the columns in a list of their own.
+    if verb == "sort" and len(positional) == 1 and isinstance(positional[0], (list, tuple)):
+        positional = tuple(positional[0])
     first = _column(positional[0]) if positional and isinstance(positional[0], (str, Expr)) else None
     if verb in ("sort", "rank"):
         keys = [_column(k) for k in positional if isinstance(k, (str, Expr))]
@@ -108,15 +111,16 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
             tell("by", f"Its columns go in unnamed: sort({_listed(given['by'])})")
             by = given["by"]
             keys = keys or [_column(k) for k in (by if isinstance(by, (list, tuple)) else [by])]
-        keys = keys or ["col.revenue"]
         turned = given.get("descending", given.get("reverse", None))
         if turned is None and "ascending" in given:
             up = given["ascending"]
             turned = [not u for u in up] if isinstance(up, (list, tuple)) else not up
         # One answer for every column, or a list with one for each.
-        turned = list(turned) if isinstance(turned, (list, tuple)) else [bool(turned)] * len(keys)
+        turned = list(turned) if isinstance(turned, (list, tuple)) else [bool(turned)] * max(len(keys), 1)
         if not any(turned):
             tell(("ascending", "descending", "reverse"), f"Smallest first is what `{verb}` does with nothing said")
+        elif not keys:
+            tell(("ascending", "descending", "reverse"), "Largest first is `desc=True`, beside the column")
         else:
             turned = turned if len(turned) == len(keys) else [True] * len(keys)
             tell(("ascending", "descending", "reverse"), f"Largest first is `desc`: {_ordered(keys, turned, verb)}")
@@ -142,9 +146,13 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
         tell(("columns", "on"), f"The column the new names come from is `name`: name={_column(of('columns', 'on'))}")
         tell("values", f"What fills the cells is `value`: value={_column(of('values'))}")
         tell("index", f"The columns that say which rows go together are `by`: by={_column(of('index'))}")
-        tell(("aggfunc", "aggregate_function"), "What to do with several values in one cell goes in `value`: value=average(col.mark)")
-        tell("fill_value", f"What an empty cell holds is `missing`, and `giving` names the columns it makes: "
-                           f"missing={_shown(of('fill_value'))}, giving=[col.q1, col.q2]")
+        # Named by the reader's own `values`, or by `value` where they wrote god's.
+        cells = _column(of("values")) if "values" in given else "col.value"
+        made = of("aggfunc", "aggregate_function")
+        made = _aggregate_of(made if isinstance(made, str) or callable(made) else "mean", cells) or f"average({cells})"
+        tell(("aggfunc", "aggregate_function"), f"What to do with several values in one cell goes in `value`: value={made}")
+        tell("fill_value", f"What an empty cell holds is missing={_shown(of('fill_value'))}. It needs `giving` beside it, "
+                           "with the names of the columns that `widen` makes")
     elif verb in ("pick", "drop_missing"):
         word = next((w for w in ("columns", "subset", "items", "axis", "how") if w in given), None)
         if word in ("columns", "subset", "items"):
@@ -156,7 +164,7 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
     elif verb in ("take", "take_last"):
         tell(("with_ties", "keep"), "Rows level with the last one are `ties`: ties=True")
     elif verb == "add_combinations":
-        tell("fill_value", "The new rows are filled in the next step: fill_missing(revenue=0)")
+        tell("fill_value", "Fill the new rows in the next step, with `fill_missing`")
     elif verb in ("to_date", "to_datetime"):
         order = _date_order_of(of("format"), of("dayfirst", "day_first") is True)
         if "format" in given or order:
@@ -192,8 +200,9 @@ def _by_name(verb: str, args: tuple) -> str:
         return ""
     named = [f"by={_column(columns[0] if len(columns) == 1 else columns)}"] if columns else []
     named += [f"{k}={_shown(v)}" for k, v in rest]
-    # A table has no name here, so the other one is called what the signature calls it.
-    what, first = ("a number of rows", _shown(first)) if verb.startswith("take") else ("the other table", "other")
+    # A table with no name is called what the signature calls it.
+    what, first = ("a number of rows", _shown(first)) if verb.startswith("take") else \
+        ("the other table", _name_in_caller(first, None) or "other")
     return f"`{verb}` takes {what}, and anything after it by name: {verb}({', '.join([first, *named])})"
 
 
@@ -208,10 +217,19 @@ _THEIRS = {"sort": ("ascending", "descending", "reverse"), "join": ("how", "suff
            "widen": ("columns", "values", "aggfunc"), "lengthen": ("id_vars", "value_vars", "var_name", "value_name")}
 
 
-def misfit(function, args: tuple, kwargs: dict) -> str | None:
+def misfit(function, args: tuple, kwargs: dict):
     """Why the arguments do not fit the function, in god's words. None where
-    they do, and the `TypeError` came from somewhere else."""
+    they do, and the `TypeError` came from somewhere else.
+
+    **A `keep` with a `by` goes on to the engine** (2026-12-26), as a verb of its own that no
+    sentence allows: the engine shows the step that makes the group's answer a column, and the
+    question asked of it."""
     name = function.__name__
+    if name == "keep" and len(args) == 1 and isinstance(args[0], Expr) and set(kwargs) == {"by"}:
+        from .verbs import _Verb, _grouping
+
+        grouping = _grouping(kwargs["by"])
+        return _Verb("keep", lambda: f"keep where {args[0]._text}{grouping}", brings=args[0]._brings)
     signature = inspect.signature(function)
     try:
         signature.bind(*args, **kwargs)
@@ -293,23 +311,66 @@ _AGGREGATES = {
 }
 
 
-def aggregated(name: str, value) -> str | None:
+def _aggregate_of(word, column: str) -> str | None:
+    """pandas' word for an aggregate, `"mean"` or `np.mean`, called on a column as god writes it."""
+    word = word if isinstance(word, str) else getattr(word, "__name__", "")
+    if word in ("size", "count", "len"):
+        return "row_count()"
+    return f"{_AGGREGATES[word]}({column})" if word in _AGGREGATES else None
+
+
+def aggregated_all(given: dict, verb: str) -> str:
+    """pandas' `agg({"price": "mean", "n": ["sum", "max"]})`, as the engine is handed it: values
+    with no name, which it shows with one each. A dictionary of values is told where a name goes."""
+    parts = []
+    for column, words in given.items():
+        for word in words if isinstance(words, (list, tuple)) else [words]:
+            made = None if isinstance(word, Expr) or not isinstance(column, str) else _aggregate_of(word, f"[{piece(column)}]")
+            if made is None:
+                raise GodError(f"`{verb}` takes each new column's name in front of its value, and not a dictionary: {_pairs(given, verb)}")
+            parts.append(made)
+    if verb != "summarize" or not parts:
+        raise GodError(f"`{verb}` takes each new column's name in front of its value, and not a dictionary: {_pairs(given, verb)}")
+    return ", ".join(parts)
+
+
+def _pairs(given: dict, verb: str) -> str:
+    """A dictionary's names and values, as the verb takes them."""
+    said = []
+    for name, value in given.items():
+        if not isinstance(name, str):
+            return f"{verb}(margin=col.revenue - col.cost)"
+        shown = _shown(value)
+        said.append(f"{name}={shown}" if name.isidentifier() and not keyword.iskeyword(name) else f"**{{{name!r}: {shown}}}")
+    return f"{verb}({', '.join(said)})"
+
+
+def aggregated(values: dict, by) -> str | None:
     """pandas' `agg(most=("revenue", "max"))` and `agg(revenue="max")`, as god
-    writes each, or None where the value is neither. The second is a text value
-    to god, which `summarize` refuses whatever it says."""
-    if isinstance(value, tuple) and len(value) == 2 and all(isinstance(v, str) for v in value):
-        column, word = value
-    elif isinstance(value, str):
-        column, word = name, value
-    else:
+    writes each, or None where no value is either. The second is a text value
+    to god, which `summarize` refuses whatever it says.
+
+    **The whole step is written** (2026-12-27), with each value beside it and its `by`:
+    `summarize(n="count", by="customer")` was shown with no `by`, which counts the whole table."""
+    said, counts, found = [], None, False
+    for name, value in values.items():
+        made = None
+        if isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], str) and (isinstance(value[1], str) or callable(value[1])):
+            made = _aggregate_of(value[1], _spelled_name(value[0]))
+            if value[1] == "count" and counts is None:
+                counts = value[0]
+        elif isinstance(value, str):
+            made = _aggregate_of(value, _spelled_name(name))
+        found |= made is not None
+        said.append(f"{name}={made or _shown(value)}")
+    if not found:
         return None
-    if word in ("size", "count"):
-        said = "row_count()"
-    elif word in _AGGREGATES:
-        said = f"{_AGGREGATES[word]}({_spelled_name(column)})"
-    else:
-        return None
-    return f"pandas names an aggregate in quotes, and god calls it as a function: summarize({name}={said})"
+    if by is not None:
+        said.append(f"by={_column(by)}")
+    # pandas' `count` leaves out the missing values, and a count of rows does not.
+    beside = f". `count` leaves out the rows where `{counts}` is missing, which is total(to_number(~is_missing({_spelled_name(counts)})))" \
+        if counts is not None else ""
+    return f"pandas names an aggregate in quotes, and god calls it as a function: summarize({', '.join(said)}){beside}"
 
 
 def renamed(pairs: dict) -> str:

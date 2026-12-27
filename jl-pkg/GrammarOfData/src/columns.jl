@@ -77,14 +77,39 @@ function spelled(name::AbstractString)
     return Base.isidentifier(bare) ? "col.$bare" : "col[$(repr(String(bare)))]"
 end
 
+# A question that has words of its own in the text form and is a call here: `[code] starts with "a"`,
+# `[price] is not missing`, `[shop] is in {"a", "b"}`. What stands in quotes is passed over.
+const ASKED = Regex(
+    raw"""(?(DEFINE)(?<held>\((?:[^()"]|"[^"]*"|(?&held))*\))(?<part>"[^"]*"|\[(?:"[^"]*"|[^\]"]*)\]|[\w.]*(?&held)|[\w.]+))""" *
+    raw"""(?:"[^"]*"(*SKIP)(*F)|(?<left>(?&part)) (?:(?<how>starts with|ends with|contains) (?<right>(?&part))|""" *
+    raw"""is (?<not>not )?(?:(?<gone>missing)|in \{(?<set>(?:"[^"]*"|[^}"])*)\})))""")
+
+# One call in a pair of parentheses of its own, turned by a `!` or not: `(starts_with(name, "a"))`.
+const ONE_CALL = r"\"[^\"]*\"(*SKIP)(*F)|(?<![\w.])\(((?:not |!)?[\w.]+(?<held>\((?:[^()\"]|\"[^\"]*\"|(?&held))*\)))\)"
+
+function as_a_call(question)
+    asked = match(ASKED, question)
+    asked[:how] === nothing || return "$(replace(asked[:how], ' ' => '_'))($(asked[:left]), $(asked[:right]))"
+    said = asked[:gone] === nothing ? "is_in($(asked[:left]), $(asked[:set]))" : "is_missing($(asked[:left]))"
+    return asked[:not] === nothing ? said : "!$said"
+end
+
 """An expression as its reader wrote it, near enough to be known again in a message."""
 function in_julia(piece::Piece)
-    said = replace(bare(piece.text), r"\"[^\"]*\"|\[(?:\"[^\"]*\"|[^\]\"]*)\]| is not | is |\bnot |\band\b|\bor\b" => part ->
+    asked = replace(bare(piece.text), ASKED => as_a_call)
+    while (once = replace(asked, ONE_CALL => s"\1")) != asked
+        asked = once
+    end
+    said = replace(asked, r"\"[^\"]*\"|\[(?:\"[^\"]*\"|[^\]\"]*)\]| is not | is |\bnot |\band\b|\bor\b" => part ->
         startswith(part, '"') ? part :
         startswith(part, '[') ? spelled(part[2:prevind(part, end)]) :
         part == " is not " ? " != " : part == " is " ? " == " : part == "not " ? "!" : part == "and" ? "&" : "|")
     return replace(said, "== in {" => "is in {")
 end
+
+"""Whether every function in an expression is one of god's, so that a line with it runs."""
+all_ours(text) = all(called -> Symbol(called[1]) in names(@__MODULE__),
+                     eachmatch(r"([\w.]+)\(", replace(text, r"\"[^\"]*\"|\[[^\]]*\]" => "")))
 
 # -- building -----------------------------------------------------------------------
 
@@ -99,6 +124,21 @@ operand(value) = value isa Piece ? grouped(value.text) : written(value)
 
 """One argument of a function, without the pair of parentheses its operator put around it."""
 argument(value) = value isa Piece ? bare(value.text) : written(value)
+
+"""
+A function of Julia's, or another package's, by its own name and with everything that the reader gave it.
+
+The engine tells god's word for it, and only what it is handed can stand in the line it shows:
+`round(col.price, digits = 1)` is told `round_to(col.price, 1)`.
+"""
+foreign(word, given...; named...) =
+    Piece("$word($(join([map(carried, given)...; ["$name = $(carried(value))" for (name, value) in named]...], ", ")))")
+
+"""What such a function was given, as the grammar writes it: a list as `c(...)`, and the dots for what no sentence can hold."""
+carried(value) = "\"...\""
+carried(value::Union{Piece, Real, AbstractString, AbstractChar, Missing, Nothing, Date, DateTime}) = argument(value)
+carried(value::Symbol) = written(String(value))
+carried(values::Union{AbstractVector, Tuple, AbstractSet}) = "c($(join(map(carried, in_order(values)), ", ")))"
 
 """
 `text` without its outer pair of parentheses, where one pair holds the whole of it.
@@ -135,7 +175,7 @@ end
 grouped(text::AbstractString) = startswith(text, r"any |every ") ? "($text)" : text
 
 for (symbol, word) in ((:(==), "is"), (:(!=), "is not"), (:<, "<"), (:<=, "<="), (:>, ">"), (:>=, ">="),
-                       (:&, "and"), (:|, "or"), (:+, "+"), (:-, "-"), (:/, "/"))
+                       (:&, "and"), (:|, "or"), (:+, "+"), (:-, "-"), (:*, "*"), (:/, "/"))
     @eval Base.$symbol(left::Piece, right::Piece) = infix(left, $word, right)
     @eval Base.$symbol(left::Piece, right) = infix(left, $word, right)
     @eval Base.$symbol(left, right::Piece) = infix(left, $word, right)
@@ -146,13 +186,6 @@ for (symbol, word) in ((:(==), "is"), (:(!=), "is not"), (:<, "<"), (:<=, "<="),
 end
 Base.:(==)(left::Piece, right::WeakRef) = infix(left, "is", right)
 Base.:(==)(left::WeakRef, right::Piece) = infix(left, "is", right)
-
-# **Julia joins two texts with `*`**, and the grammar's `*` is for numbers alone.
-Base.:*(left::Piece, right::Piece) = infix(left, "*", right)
-Base.:*(left::Piece, right) = (refuse_joined(right); infix(left, "*", right))
-Base.:*(left, right::Piece) = (refuse_joined(left); infix(left, "*", right))
-refuse_joined(value) = value isa Union{AbstractString, AbstractChar} && throw(GodError(
-    "Julia joins texts with `*`, and god's word for it is `join_text`: join_text(col.first, \" \", col.last)"))
 
 Base.:!(piece::Piece) = piece.negation === nothing ?
     Piece("(not $(grouped(piece.text)))"; piece.brings) : Piece(piece.negation; piece.brings)
@@ -267,6 +300,8 @@ written(value::Union{Period, Dates.CompoundPeriod}) = throw(GodError(
 written(::Columns) = throw(GodError("god writes a value here, and this is $BARE_COL"))
 
 function written(value)
+    # `summarize(orders = nrow)` hands the function over, and the engine says god's word for it.
+    value isa Function && Base.isidentifier(String(nameof(value))) && return "$(nameof(value))()"
     data = data_named(value)
     data === nothing || throw(GodError("god writes a value here, and this is $data"))
     value isa Union{AbstractArray, Tuple, AbstractSet} && throw(GodError(
@@ -347,7 +382,7 @@ function name_of(value, seat::AbstractString)
     value isa Columns && throw(GodError("`$seat` names a column, and this is $BARE_COL"))
     value isa Symbol && throw(GodError(
         "`$seat` names a column, and in god a column is written `$(spelled(String(value)))` rather than `:$value`"))
-    value isa Pair && throw(GodError(from_dataframes(value, seat)))
+    value isa Pair && throw(GodError(from_dataframes([value], seat)))
     # `sales |> pick` with no parentheses hands the verb the whole table.
     is_table(value) && throw(GodError(
         "`$seat` names a column, and this is a whole table. A verb is written with its parentheses, after the table " *
@@ -370,12 +405,22 @@ function name_of(value, seat::AbstractString)
             occursin(r"\b(name|kind)\b", replace(value.text, r"\[[^\]]*\]|\"[^\"]*\"" => "")) && throw(GodError(
                 "a question about the columns goes inside `where`: `$seat(where($(in_julia(value))))`"))
         end
+        # `by = year(col.day)` is a column first.
+        seat in ("sort", "by", "rank") && all_ours(value.text) && throw(GodError(
+            "`$seat` names a column, and `$(in_julia(value))` is a computed value. Make it a column in a step before this one: " *
+            "add(key = $(in_julia(value))), and then $(seat == "by" ? "by = col.key" : "$seat(col.key)")"))
         throw(GodError("`$seat` names a column, and `$(in_julia(value))` is a computed value. " *
                        "Make it a column first with `add`, then name it here"))
     end
     value isa Verb && throw(GodError(
         "`$seat` names a column, and this is the verb `$(value.name)`, a step of a pipeline. " *
         "A step goes after `|>`, and a column is written `col.region`"))
+    # No step does it for a `where` here, and the message says where one goes.
+    value isa Where && throw(GodError(
+        "`$seat` takes columns by name, one after another. A `where` chooses columns in `pick`, `add`, `summarize`, " *
+        "`keep`, `rename` and `lengthen`"))
     value isa Marker && throw(GodError("`$seat` names a column, and `$(shortened(repr(value)))` is not a column name"))
+    chosen = told_of_a_choice(value, seat)
+    chosen === nothing || throw(GodError("`$seat` names a column, and `$(first(chosen))` is not a column name. $(last(chosen))"))
     throw(GodError("`$seat` names a column, and `$(shortened(repr(value)))` is $(typeof(value)), not a column name"))
 end

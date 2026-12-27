@@ -9,15 +9,15 @@ add(.data, ..., by)
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
-\item{...}{Named columns: `margin = revenue - cost`. `where()` gives one
-value to every column a question chooses, `value` standing for each:
-`where(kind == "number", value * 2)`. With `name = "\{name\}_doubled"` it
-makes new columns and keeps the old. Inside `total`, `average`,
-`smallest` or `largest`, `where()` reads across the columns of a row:
-`score = total(where(starts_with(name, "q")))`.}
+\item{...}{Named columns: \code{margin = revenue - cost}. \code{where()} gives one
+value to every column a question chooses, \code{value} standing for each:
+\code{where(kind == "number", value * 2)}. With \code{name = "\\{name\\}_doubled"} it
+makes new columns and keeps the old. Inside \code{total}, \code{average},
+\code{smallest} or \code{largest}, \code{where()} reads across the columns of a row:
+\code{score = total(where(starts_with(name, "q")))}.}
 
 \item{by}{Columns to group by. An aggregate is then broadcast back over each
-group rather than collapsing it: `add(share = revenue / total(revenue), by = product)`.}
+group rather than collapsing it: \code{add(share = revenue / total(revenue), by = product)}.}
 }
 \value{
 A pipeline.

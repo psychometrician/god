@@ -9,7 +9,7 @@ fill_missing(.data, ...)
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
-\item{...}{`column = value` pairs.}
+\item{...}{\code{column = value} pairs.}
 }
 \value{
 A pipeline.

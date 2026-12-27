@@ -9,11 +9,11 @@ pick(.data, ...)
 \arguments{
 \item{.data}{A table, or a pipeline.}
 
-\item{...}{Column names. Wrap them in `all_but()` to name the ones to drop
-instead: `pick(all_but(cost))`. The two go together, and the answer holds
-them in the order written: `pick(revenue, all_but(revenue))` puts
-`revenue` first. `where()` asks about a column's name or what it holds:
-`pick(where(starts_with(name, "q")))`.}
+\item{...}{Column names. Wrap them in \code{all_but()} to name the ones to drop
+instead: \code{pick(all_but(cost))}. The two go together, and the answer holds
+them in the order written: \code{pick(revenue, all_but(revenue))} puts
+\code{revenue} first. \code{where()} asks about a column's name or what it holds:
+\code{pick(where(starts_with(name, "q")))}.}
 }
 \value{
 A pipeline.

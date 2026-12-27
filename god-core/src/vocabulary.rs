@@ -97,7 +97,7 @@ impl Arity {
         let count = |n: usize| match n {
             0 => "no columns".to_string(),
             1 => "one column".to_string(),
-            n => format!("{n} columns"),
+            n => format!("{n} values"),
         };
         // **`Between` says "at most", not "n or m".** Its second argument is not
         // a column — it is how far `previous` looks — so counting columns to
@@ -108,6 +108,31 @@ impl Arity {
             Arity::Between(_, high) => format!("at most {}", count(high)),
         }
     }
+}
+
+/// What a function that takes several values takes, each in its place, for a refusal that
+/// has to say how many. The names a language gives them are its own.
+pub fn takes(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "percentile" => "the column, and a share out of 100",
+        "join_rows" => "the column, and the text to put between its values",
+        "first_present" => "the values to look in, in order",
+        "join_text" => "the texts to join, in order",
+        "to_date" | "to_datetime" => "the text, and which part of the date comes first where that is not the year",
+        "replace_text" => "the text, what to look for, and what to put there",
+        "split_text" => "the text, what to cut it on, and which piece",
+        "between" => "the value, the low end, and the high end",
+        "remainder" => "the number, and what to divide it by",
+        "round_to" => "the number, and how many places after the point",
+        "power" => "the number, and how many times to multiply it by itself",
+        "log" => "the number, and the base",
+        "days_between" => "the date it starts, and the date it ends",
+        "days_after" => "the date, and how many days",
+        "first_characters" | "last_characters" => "the text, and how many characters",
+        "characters_from" => "the text, where to start, and how many characters",
+        "previous" | "following" => "the column, and how many rows away",
+        _ => return None,
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -504,6 +529,25 @@ pub const FUNCTIONS: &[Function] = &[
 
 pub fn lookup(name: &str) -> Option<&'static Function> {
     FUNCTIONS.iter().find(|f| f.name == name)
+}
+
+pub fn is_function(name: &str) -> bool {
+    lookup(name).is_some()
+}
+
+/// Whether a function takes no value at all, as `row_count()` does.
+pub fn takes_nothing(name: &str) -> bool {
+    accepts(name, 0)
+}
+
+/// Whether a function takes this many values.
+pub fn accepts(name: &str, given: usize) -> bool {
+    matches!(lookup(name), Some(f) if f.arity.accepts(given))
+}
+
+/// Whether a word is the grammar's own, of any kind.
+pub fn is_ours(word: &str) -> bool {
+    lookup(word).is_some() || VERBS.contains(&word) || GRAMMAR_WORDS.contains(&word)
 }
 
 pub fn is_aggregate(name: &str) -> bool {

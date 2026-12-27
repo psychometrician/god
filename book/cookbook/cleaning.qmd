@@ -210,7 +210,9 @@ place of `fill_missing`. Their revenue is then left out of every total, so
 choose this on purpose. Take the value from another column: `first_present`,
 which reads across the columns in the order you name them. Fill a hole with
 the last value above it: `latest`, after a `sort`. All three are in the
-[Missing values](../chapters/missing-values.qmd) chapter.
+[Missing values](../chapters/missing-values.qmd) chapter. To fill the holes of
+every column at once, use `add where`, in the
+[One value per column](../chapters/one-value-per-column.qmd) chapter.
 
 ## Does a row appear twice? {#repeated-rows}
 

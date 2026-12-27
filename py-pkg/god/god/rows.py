@@ -76,6 +76,9 @@ def _own(frame, joined: bool = False, objects: bool = True) -> list[bool]:
     **Python objects are how pandas 2 keeps text**, so there a column of them comes back too, once
     `_only_text` has seen what is in it. ``objects`` says not to count on that.
 
+    **A period and an interval are kinds DuckDB cannot read at all**, so one that a sentence leaves
+    alone is taken from the table, and never sent (2026-12-27).
+
     A ``joined`` table's row can be one with no partner, where its columns hold nothing. pandas has
     another kind for a whole number or a truth then, so the query answers with those.
 
@@ -88,7 +91,7 @@ def _own(frame, joined: bool = False, objects: bool = True) -> list[bool]:
     kinds = _WITH_A_HOLE if joined else _OWN
     if objects and _text_kept() == "objects":
         kinds = kinds | {"object"}
-    return [str(kind) in kinds or isinstance(kind, pandas.CategoricalDtype)
+    return [str(kind) in kinds or isinstance(kind, (pandas.CategoricalDtype, pandas.PeriodDtype, pandas.IntervalDtype))
             or isinstance(kind, pandas.StringDtype) and kind.na_value is not pandas.NA for kind in frame.dtypes]
 
 
@@ -204,7 +207,7 @@ def _in_numbers(column, numbers: dict, name: str):
     kinds = "iufMb"
     if type(column).__module__.startswith("polars"):
         values = None if column.null_count() else column.to_numpy()
-    elif column.dtype.kind == "M" and getattr(column.dt, "tz", None) is not None:
+    elif column.dtype.kind == "M" and _in_zone(column.dtype):
         values = column.dt.tz_convert(None).to_numpy()
     elif column.dtype.kind in kinds:
         # A kind that may hold nothing gives Python's own numbers before pandas 2.2, unless told.
@@ -215,6 +218,12 @@ def _in_numbers(column, numbers: dict, name: str):
         values = numbers[name] and numbers[name][0].to_numpy()
     # Where one is missing, pandas' own numbers come as Python's.
     return values if values is not None and values.dtype.kind in kinds else None
+
+
+def _in_zone(kind) -> bool:
+    """Whether a kind of time has a zone. It is asked of the kind and not of the column: Arrow's
+    kind of a day has none, and pandas stops where a column of it is asked."""
+    return getattr(getattr(kind, "pyarrow_dtype", kind), "tz", None) is not None
 
 
 def _numbered(given: dict, keys: dict, known: dict) -> dict:
@@ -269,8 +278,9 @@ def _look(column):
     some = column.iloc[(numpy.arange(_LOOK) * 0.6180339887498949 % 1 * len(column)).astype("int64")]
     try:
         return pandas.factorize(some)[0].astype("int64") + 1
-    # A value that is a list is one that pandas cannot tell from another.
-    except TypeError:
+    # A value that is a list is one that pandas cannot tell from another. Arrow's own lists, its
+    # structs and some of its dictionaries raise the other two.
+    except (TypeError, ValueError, NotImplementedError):
         return numpy.zeros(_LOOK, dtype="int64")
 
 

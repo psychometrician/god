@@ -76,6 +76,11 @@ pub(crate) fn answering<T>(answer: &Schema, work: impl FnOnce() -> T) -> T {
     done
 }
 
+/// The names of the columns the sentence answers with, in their order.
+pub(crate) fn answer_names() -> Vec<String> {
+    ANSWER.with_borrow(|answer| answer.iter().flat_map(Schema::names).collect())
+}
+
 /// The columns of the answer that could come back as another kind, which is none
 /// outside [`keeping_kinds`]. A `widen` that names its columns from the data is a pivot,
 /// which no database is handed.

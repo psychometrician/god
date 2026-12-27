@@ -5,49 +5,102 @@
 
 # -- Julia's functions --------------------------------------------------------------
 
-# **Julia's own function goes into the sentence by its own name**, and the engine answers with
-# god's: `maximum(col.revenue)` is told `largest(col.revenue)`. What several languages call each
-# of god's words is written down once, in the engine, and the example has the reader's column in it.
+# **Julia's own function goes into the sentence by its own name, with everything it was given**, and
+# the engine answers with god's: `maximum(col.revenue)` is told `largest(col.revenue)`. What several
+# languages call each of god's words is written down once, in the engine, and the example has the
+# reader's column in it. `mean(skipmissing(col.cost))` goes the same way, one inside the other.
 for (home, words) in (
-        Base => (:sum, :maximum, :minimum, :count, :unique, :cumsum, :log2, :log10, :uppercase, :lowercase,
-                 :strip, :length, :isnothing),
-        Statistics => (:mean, :std, :var), Dates => (:dayofweek, :quarterofyear)), word in words
-    @eval $home.$word(column::Piece; how...) = called($(String(word)), column)
+        Base => (:sum, :maximum, :minimum, :count, :unique, :cumsum, :diff, :argmax, :argmin, :extrema, :sign, :log2, :log10,
+                 :float, :uppercase, :lowercase, :titlecase, :uppercasefirst, :strip, :lstrip, :rstrip, :split, :length,
+                 :isnothing, :isnan, :skipmissing),
+        Statistics => (:mean, :std, :var),
+        Dates => (:dayofweek, :dayname, :dayabbr, :monthname, :monthabbr, :quarterofyear, :dayofyear, :week, :minute, :second)),
+    word in words
+    @eval $home.$word(column::Piece; how...) = foreign($(String(word)), column; how...)
+end
+# `count(ismissing, col.price)` asks first, and then counts.
+for (home, words) in (Base => (:sum, :maximum, :minimum, :count, :any, :all), Statistics => (:mean,)), word in words
+    @eval $home.$word(ask::Function, column::Piece; how...) = $word(ask(column); how...)
+end
+Base.any(question::Piece) = foreign("any", question)
+Base.all(question::Piece) = foreign("all", question)
+# These two make a text of whatever they are given, and a column has none.
+for word in (:lpad, :rpad)
+    @eval Base.$word(column::Piece, width::Integer, with::Union{AbstractChar, AbstractString} = ' ') =
+        foreign($(String(word)), column, width, string(with))
 end
 for (home, words) in (Base => (:split, :startswith, :endswith), Statistics => (:quantile,)), word in words
-    @eval $home.$word(column::Piece, second; how...) = called($(String(word)), column, second)
+    @eval $home.$word(column::Piece, second; how...) = foreign($(String(word)), column, second; how...)
 end
 for word in (:max, :min, :rem, :div)
-    @eval Base.$word(left::Piece, right::Piece) = called($(String(word)), left, right)
-    @eval Base.$word(left::Piece, right) = called($(String(word)), left, right)
-    @eval Base.$word(left, right::Piece) = called($(String(word)), left, right)
+    @eval Base.$word(left::Piece, right::Piece) = foreign($(String(word)), left, right)
+    @eval Base.$word(left::Piece, right) = foreign($(String(word)), left, right)
+    @eval Base.$word(left, right::Piece) = foreign($(String(word)), left, right)
 end
 # What Julia answers for `missing` needs a line of its own beside those.
 for word in (:max, :min)
-    @eval Base.$word(left::Piece, right::Missing) = called($(String(word)), left, right)
-    @eval Base.$word(left::Missing, right::Piece) = called($(String(word)), left, right)
+    @eval Base.$word(left::Piece, right::Missing) = foreign($(String(word)), left, right)
+    @eval Base.$word(left::Missing, right::Piece) = foreign($(String(word)), left, right)
 end
-Base.occursin(text::Union{AbstractString, AbstractChar}, column::Piece) = called("occursin", string(text), column)
-Base.round(column::Piece; digits = 0, how...) = called("round", column, digits)
+Base.occursin(text::Union{AbstractString, AbstractChar}, column::Piece) = foreign("occursin", string(text), column)
+# A pattern goes on as the text it is made of, and the engine says which of god's tests asks the same.
+Base.occursin(pattern::Regex, column::Piece) = of_a_pattern(column, pattern)
+Base.contains(column::Piece, pattern::Regex) = of_a_pattern(column, pattern)
+Base.match(pattern::Regex, column::Piece) = of_a_pattern(column, pattern)
+Base.startswith(column::Piece, pattern::Regex) = of_a_pattern(column, pattern, each -> "^" * chopprefix(each, "^"))
+Base.endswith(column::Piece, pattern::Regex) = of_a_pattern(column, pattern, each -> chopsuffix(each, "\$") * "\$")
+function of_a_pattern(column, pattern, held = identity)
+    # `r"ab"i` reads capital and small letters alike.
+    alike = pattern.compile_options & Base.PCRE.CASELESS != 0
+    text = join((held(each) for each in split(alike ? lowercase(pattern.pattern) : pattern.pattern, '|')), '|')
+    return foreign("Regex", alike ? lower(column) : column, text)
+end
+Base.clamp(column::Piece, low, high) = foreign("clamp", column, low, high)
+Base.first(column::Piece, count::Integer) = foreign("first", column, count)
+Base.last(column::Piece, count::Integer) = foreign("last", column, count)
+Base.SubString(column::Piece, places::Integer...) = foreign("SubString", column, places...)
+# The characters to take off, one or several. Julia's own `strip` takes a function in front of a text,
+# so a text in the second place needs a line of its own.
+Base.strip(column::Piece, off::Union{AbstractChar, AbstractVector{<:AbstractChar}, AbstractSet{<:AbstractChar}}) =
+    foreign("strip", column, join(off isa AbstractChar ? (off,) : in_order(off)))
+Base.strip(column::Piece, off::AbstractString) = foreign("strip", column, off)
+Base.round(column::Piece; digits = 0, how...) = foreign("round", column, digits; how...)
 for word in (:floor, :ceil, :trunc)
-    @eval Base.$word(column::Piece; how...) = called($(String(word)), column)
+    @eval Base.$word(column::Piece; how...) = foreign($(String(word)), column; how...)
 end
 # `floor(Int, x)`: a number here is one kind, so there is nothing to choose.
 for word in (:round, :floor, :ceil, :trunc)
     @eval Base.$word(::Type{<:Real}, column::Piece; how...) = $word(column; how...)
 end
-Base.replace(column::Piece, pairs::Pair...; how...) =
-    length(pairs) == 1 && all(each -> each isa AbstractString, only(pairs)) ?
-        called("replace", column, only(pairs)...) : called("replace", column)
-Base.coalesce(column::Piece, others...) = called("coalesce", column, others...)
-Base.ifelse(question::Piece, yes, no) = called("ifelse", question, yes, no)
-Base.parse(::Type{<:Real}, column::Piece; how...) = called("parse", column)
-Base.tryparse(::Type{<:Real}, column::Piece; how...) = called("parse", column)
-for word in (:Date, :DateTime)
-    @eval Dates.$word(column::Piece) = called($(String(word)), column)
-    @eval Dates.$word(column::Piece, pattern::AbstractString; how...) = called($(String(word)), column, pattern)
+# **`replace` has two meanings in Julia**: a part of a text, or a whole value of a column.
+function Base.replace(column::Piece, pairs::Pair...; how...)
+    texts = !isempty(pairs) && all(pair -> pair.first isa AbstractString && pair.second isa AbstractString, pairs)
+    # A name is a text, so only the first can be meant.
+    column.text in ("name", "kind") && texts && length(pairs) == 1 && return foreign("replace", column, only(pairs)...; how...)
+    shown = shown_value(column)
+    of_part = foldl((inside, pair) -> "replace_text($inside, $(shown_value(pair.first)), $(shown_value(pair.second)))", pairs; init = shown)
+    of_whole = "look_up($shown, $(join((shown_value(each) for pair in pairs for each in pair), ", ")), otherwise = $shown)"
+    any(pair -> pair.first === missing, pairs) && throw(GodError(
+        "a hole is filled with `first_present`: `first_present($shown, $(shown_value(last(pairs[findfirst(pair -> pair.first === missing, pairs)]))))`"))
+    throw(GodError(texts ? "a part of a text is changed by `$of_part`, and a whole value by `$of_whole`" :
+        isempty(pairs) ? "a part of a text is changed by `replace_text($shown, \"old\", \"new\")`" : "a whole value is changed by `$of_whole`"))
+end
+Base.coalesce(column::Piece, others...) = foreign("coalesce", column, others...)
+Base.ifelse(question::Piece, yes, no) = foreign("ifelse", question, yes, no)
+Base.parse(::Type{<:Real}, column::Piece; how...) = foreign("parse", column)
+Base.tryparse(::Type{<:Real}, column::Piece; how...) = foreign("parse", column)
+for word in (:Date, :DateTime, :format)
+    word === :format || @eval Dates.$word(column::Piece) = foreign($(String(word)), column)
+    @eval Dates.$word(column::Piece, pattern::AbstractString; how...) = foreign($(String(word)), column, pattern)
     # A `DateFormat` keeps the text it was made from only in how it is shown.
-    @eval Dates.$word(column::Piece, pattern::DateFormat) = called($(String(word)), column, split(repr(pattern), '"')[2])
+    @eval Dates.$word(column::Piece, pattern::DateFormat) = foreign($(String(word)), column, split(repr(pattern), '"')[2])
+end
+
+# **`col.price[col.customer == "Ana"]` is some of a column's values**, and `col.price[1]` one of its ends.
+function Base.getindex(column::Piece, which)
+    # `split(col.code, "-")[2]` is one piece of a text, and its place is the last thing that `split_text` takes.
+    which isa Integer && startswith(column.text, "split(") && return Piece("$(chop(column.text)), $which)")
+    return foreign("some_of", column, which)
 end
 
 Base.:(//)(left::Piece, right::Union{Piece, Number}) = a_fraction(left, right)
@@ -55,18 +108,24 @@ Base.:(//)(left::Number, right::Piece) = a_fraction(left, right)
 a_fraction(left, right) = throw(GodError(
     "`//` makes a fraction in Julia, and god has one kind of number, which `/` divides: $(shown_value(left)) / $(shown_value(right))"))
 
-Base.skipmissing(column::Piece) = throw(GodError(
-    "god's answers pass over the missing values without being told, so the column goes in alone: average($(shown_value(column)))"))
-
-Base.iterate(::Piece, _...) = throw(GodError(
-    "a column of a pipeline has no values to go through: it is a part of a sentence, and the values are in the table. " *
-    "One answer from all of them is `total(col.revenue)`, `average(col.revenue)` or another of god's words"))
+# How many there are is not known here either, so a list made from them asks for the first one.
+Base.IteratorSize(::Type{Piece}) = Base.SizeUnknown()
+function Base.iterate(column::Piece, _...)
+    shown = column.column === nothing ? "col.revenue" : shown_value(column)
+    throw(GodError(
+        "a column of a pipeline has no values to go through: it is a part of a sentence, and the values are in the table. " *
+        "`$shown + 1` works on every row, and one answer from all of them is `total($shown)`, `average($shown)` or another of god's words"))
+end
 
 # `sales |> unique(col.region)` and `sales |> filter(col.revenue > 100)` hand the rows to an
 # expression, and Julia would say that it is not callable.
+# `isequal(col.region, "West")` is Julia's question for a value that may be missing.
+Base.isequal(column::Piece, value::Union{AbstractString, Number, Date, DateTime}) = throw(GodError(
+    "whether two values are the same is asked with `==`: `$(in_julia(column)) == $(shown_value(value))`"))
+
 (piece::Piece)(_...) = throw(GodError(
     "`$(in_julia(piece))` is a part of a step and not a step. A step is a verb with its parts inside, as in " *
-    "`sales |> keep(col.revenue > 100)` or `sales |> drop_duplicates(col.region)`"))
+    "`sales |> keep(col.revenue > 100)` or `sales |> pick(col.region)`"))
 
 # Python's pipe. The method is on the right side alone: with one on the left too, a step of
 # god's before a plot of gog's would be ambiguous between the two packages, and neither
@@ -88,23 +147,80 @@ const GODS_WORD = Dict(
     "sum" => "total", "mean" => "average", "median" => "median", "maximum" => "largest", "minimum" => "smallest",
     "std" => "standard_deviation", "length" => "row_count", "nrow" => "row_count", "first" => "first", "last" => "last")
 
+"""God's word for a function that DataFrames.jl was given, or `nothing`. `mean ∘ skipmissing` is `average` alone."""
+function gods_word(how)
+    how isa ComposedFunction && how.inner === skipmissing && return gods_word(how.outer)
+    how isa ComposedFunction && (how.outer, how.inner) === (length, unique) && return "unique_count"
+    return how isa Function ? get(GODS_WORD, String(nameof(how)), nothing) : nothing
+end
+
 plain_name(value) = value isa Piece ? something(value.column, "column") : value isa Union{Symbol, AbstractString} ? String(value) : "column"
 
-"""`:revenue => sum => :total`, the way DataFrames.jl writes a step, in god's words."""
-function from_dataframes(pair::Pair, verb)
-    verb in ("add", "summarize", "rename") || return "`$verb` names a column, and in god a column is written `col.revenue`"
+"""What DataFrames.jl chooses columns with, `Not(:cost)`, `Between(:q1, :q3)`, `r"^q"` or `:`, and god's way to say it."""
+function told_of_a_choice(value, seat)
+    kind = nameof(typeof(value))
+    if kind === :InvertedIndex
+        left = value.skip
+        named = left isa Union{AbstractVector, Tuple} ? collect(Any, left) : Any[left]
+        plain = !isempty(named) && all(each -> each isa Union{Symbol, AbstractString}, named)
+        shown = plain ? join((spelled(String(each)) for each in named), ", ") : "col.a, col.b"
+        return "Not($(join(map(repr, named), ", ")))", "god's word for every column but these is `all_but`: $seat(all_but($shown))"
+    elseif kind === :Between
+        return "Between($(repr(value.first)), $(repr(value.last)))",
+            "A run of columns has no word here, because it depends on the order the columns stand in. Write each one"
+    elseif kind in (:Colon, :All, :Cols)
+        return kind === :Colon ? ":" : "$kind(...)", "god's word for all the others is `all_but`: pick(col.region, all_but(col.region)) puts `region` first"
+    elseif value isa Regex
+        seat in ("pick", "lengthen") || return repr(value), "The grammar reads no patterns, and `$seat` takes columns by name, one " *
+            "after another. A `where` chooses columns in `pick`, `add`, `summarize`, `keep`, `rename` and `lengthen`"
+        question = question_of(value)
+        asked = question === nothing ? "starts_with(name, \"...\")" : in_julia(question)
+        return repr(value), "The grammar reads no patterns. A column's name is asked how it starts, how it ends or what it contains: " *
+            "$seat(where($asked))"
+    end
+    return nothing
+end
+
+"""The question that a plain regular expression asks of a column's name, `r"^q"`, and `nothing` where there is more in it."""
+function question_of(pattern::Regex)
+    parts = match(r"\A(\^?)([\w ]+)(\$?)\z", pattern.pattern)
+    parts === nothing && return nothing
+    begins, said, ends = !isempty(parts[1]), String(parts[2]), !isempty(parts[3])
+    return begins && ends ? name == said : begins ? starts_with(name, said) : ends ? ends_with(name, said) : contains(name, said)
+end
+
+"""`:price => ByRow(>(20))`, a question of DataFrames.jl's, in god's words."""
+function asked_of_a_pair(pair::Pair)
+    column, how = spelled(plain_name(pair.first)), pair.second
+    nameof(typeof(how)) === :ByRow && (how = how.fun)
+    how === ismissing && return "is_missing($column)"
+    how isa ComposedFunction && how.outer === (!) && how.inner === ismissing && return "!is_missing($column)"
+    sign = how isa Base.Fix2 ? get(Dict(:isequal => "=="), nameof(how.f), String(nameof(how.f))) : ""
+    sign == "in" && return "is_in($column, $(shown_value(how.x)))"
+    return sign in (">", "<", ">=", "<=", "==", "!=") ? "$column $sign $(shown_value(how.x))" : "$column == ..."
+end
+
+"""`:revenue => sum => :total`, and every other pair beside it, the way DataFrames.jl writes a step, in god's words."""
+function from_dataframes(pairs, verb, by = nothing)
+    verb in ("add", "summarize", "rename") ||
+        return "`$verb` names a column, and in god a column is written `$(shown_column(plain_name(first(pairs).first)))`"
+    renames = verb == "rename" || all(pair -> pair.second isa Union{Symbol, AbstractString}, pairs)
+    parts = [renames ? "$(plain_name(pair.second)) = $(spelled(plain_name(pair.first)))" : from_a_pair(pair) for pair in pairs]
+    renames && return "`$verb` takes `new = old` pairs: rename($(join(parts, ", ")))"
+    by === nothing || push!(parts, "by = $(shown_column(by))")
+    return "`$verb` takes each new column by its name, with `=`: $verb($(join(parts, ", ")))"
+end
+
+"""One pair as god writes it, `total = total(col.revenue)`, with the dots for a function that god has no word for."""
+function from_a_pair(pair::Pair)
+    # `nrow => :n` counts the rows, and names no column.
+    pair.first isa Function && return "$(plain_name(pair.second)) = $(gods_word(pair.first) == "row_count" ? "row_count()" : "...")"
     column, rest = plain_name(pair.first), pair.second
     how, target = rest isa Pair ? (rest.first, rest.second) : (rest, nothing)
-    if verb == "rename" || !(how isa Function)
-        how isa Union{Symbol, AbstractString} &&
-            return "`$verb` takes `new = old` pairs: rename($(plain_name(how)) = $(spelled(column)))"
-        return "`$verb` takes named columns: $verb(total = total(col.revenue))"
-    end
-    said = String(nameof(how))
-    word = get(GODS_WORD, said, nothing)
-    named = target isa Union{Symbol, AbstractString} ? String(target) : "$(column)_$(something(word, "new"))"
-    answer = word == "row_count" ? "row_count()" : "$(something(word, "..."))($(spelled(column)))"
-    return "`$verb` takes each new column by its name, with `=`: $verb($named = $answer)"
+    how isa Union{Symbol, AbstractString} && return "$(plain_name(how)) = $(spelled(column))"
+    word = gods_word(how)
+    named = target isa Union{Symbol, AbstractString} ? String(target) : word == "row_count" ? "rows" : "$(something(word, "new"))_$column"
+    return "$named = $(word == "row_count" ? "row_count()" : word === nothing ? "..." : "$word($(spelled(column)))")"
 end
 
 # -- an argument by another library's name ------------------------------------------------
@@ -126,7 +242,7 @@ const SURVIVORS = Dict(
     "left" => "The rows of this table all stay, which is what `join` does with nothing said",
     "inner" => "Keeping only the rows with a partner is unmatched = \"none\"",
     "outer" => "Keeping every row of both tables is unmatched = \"both\"",
-    "right" => "Keeping every row of the other table is this join with the two tables the other way round",
+    "right" => "Keeping every row of the other table is the same join, starting from the other table",
     "semi" => "Keeping the rows with a partner, and no column of the other table, is `keep(matching(other, by = ...))`",
     "anti" => "Keeping the rows with no partner is `keep(!matching(other, by = ...))`")
 
@@ -155,9 +271,12 @@ function gods_argument(verb, said::Symbol, value, columns)
         said === :value_name && return "The column of values is `value`: value = $(shown_column(value))"
         said in (:id_vars, :id) && return "The columns that stay go in `all_but`: lengthen(all_but($(one_by_one(value))))"
     elseif verb == "widen"
-        said === :fill && return "What an empty cell holds is `missing`, and `giving` names the columns it makes: " *
-            "missing = $(shown_value(value)), giving = [col.q1, col.q2]"
-        said === :combine && return "What to do with several values in one cell goes in `value`: value = average(col.mark)"
+        said === :fill && return "What an empty cell holds is missing = $(shown_value(value)). It needs `giving` beside it, " *
+            "with the names of the columns that `widen` makes"
+        # The cells are the second column, `widen(col.subject, col.mark, combine = maximum)`.
+        said === :combine && return "What to do with several values in one cell goes in `value`: value = " *
+            (gods_word(value) == "row_count" ? "row_count()" :
+             "$(something(gods_word(value), "average"))($(length(named) > 1 ? named[2] : "col.value"))")
         said in (:names_from, :names) && return "The column that the new names come from is `name`: name = $(shown_column(value))"
         said in (:values_from, :values) && return "What fills the cells is `value`: value = $(shown_column(value))"
     elseif verb in ("take", "take_last")
@@ -167,18 +286,21 @@ function gods_argument(verb, said::Symbol, value, columns)
     elseif verb == "keep"
         asked = value isa Union{AbstractVector, Tuple, AbstractSet} ?
             "is_in($(spelled(String(said))), $(shown_value(collect(value))))" : "$(spelled(String(said))) == $(shown_value(value))"
-        return "One `=` names an argument, and `==` asks whether two values are the same: keep($asked)"
+        # With a question before it, both go into one.
+        both = isempty(columns) ? asked : "($(in_julia(first(columns)))) & ($asked)"
+        return "One `=` names an argument, and `==` asks whether two values are the same: keep($both)"
     end
     return nothing
 end
 
 """An argument that a verb does not take: what god calls it, or what the verb does take."""
 function misfit(verb, takes, given, columns = ())
-    said, value = first(pairs(given))
+    said, value = first(given isa AbstractVector ? given : pairs(given))
     told = gods_argument(verb, said, value, columns)
     if told === nothing
         near = findfirst(each -> edits(String(each), String(said)) <= 2, takes)
         told = near !== nothing ? "Did you mean `$(takes[near])`?" :
+            verb == "add_rows" ? "It takes the other table and nothing more" :
             isempty(takes) ? "It takes its columns one after another" : "It takes $(join(("`$each`" for each in takes), ", "))"
     end
     throw(GodError("`$verb` takes no argument called `$said`. $told"))
@@ -194,7 +316,7 @@ function by_name(verb, given, more)
     keys = [each for each in more if !(each isa Bool || says_whose(each))]
     named = isempty(keys) ? String[] : ["by = $(shown_column(keys))"]
     append!(named, (each isa Bool ? "ties = $each" : "unmatched = $(repr(each))" for each in more if each isa Bool || says_whose(each)))
-    what, shown = is_table(given) ? ("the other table", "other") : ("a number of rows", shown_value(given))
+    what, shown = is_table(given) ? ("the other table", something(name_at_the_top(given), "other")) : ("a number of rows", shown_value(given))
     throw(GodError("`$verb` takes $what, and anything after it by name: $verb($shown, $(join(named, ", ")))"))
 end
 
@@ -206,6 +328,12 @@ const DATAFRAMES = Dict(
     :transform! => "add", :combine => "summarize", :dropmissing => "drop_missing", :dropmissing! => "drop_missing",
     :unique! => "drop_duplicates", :sort! => "sort", :stack => "lengthen", :unstack => "widen", :leftjoin => "join",
     :innerjoin => "join", :outerjoin => "join", :rightjoin => "join", :append! => "add_rows")
+
+# Its joins, which take two tables at once.
+const JOINS = Dict(
+    :leftjoin => "sales |> join(other, by = col.id)", :innerjoin => "sales |> join(other, by = col.id, unmatched = \"none\")",
+    :outerjoin => "sales |> join(other, by = col.id, unmatched = \"both\")", :rightjoin => "other |> join(sales, by = col.id)",
+    :semijoin => "sales |> keep(matching(other, by = col.id))", :antijoin => "sales |> keep(!matching(other, by = col.id))")
 
 """
 What follows Julia's own "no method matching" where a function was handed a column of god's.
@@ -219,9 +347,20 @@ function hint_method(io::IO, problem, _, named)
     f, given = problem.f, problem.args
     given isa Tuple || return
     f isa AbstractString && return hint_text(io, given)
+    # `sales |> first(3)`: Julia's own `first(3)` is 3, so a number is the step.
+    f isa Integer && length(given) == 1 && is_table(only(given)) && return print(io, "\n\nThis step is the number $f. ",
+        "The first $f rows of a table are `sales |> take($f)`, and the last ones `sales |> take_last($f)` after a `sort`")
     f isa Union{Function, Type} || return hint_covered(io, f)
     f === Base.join && !isempty(intersect((:by, :unmatched), map(first, collect(named)))) && return hint_join(io, given)
     word = nameof(f)
+    f === DataFrames.nrow && isempty(given) && return print(io, "\n\nHow many rows there are is `row_count()`: `sales |> summarize(orders = row_count())`")
+    if haskey(JOINS, word) && length(given) == 1 && is_table(only(given))
+        return print(io, "\n\n`$word` works on two DataFrames, and god's step for it is `$(replace(JOINS[word], "other" => something(name_at_the_top(only(given)), "other")))`")
+    end
+    if word === :rename && length(given) == 1 && only(given) isa Function
+        rule = get(Dict(:lowercase => "lower", :uppercase => "upper", :strip => "trim"), nameof(only(given)), nothing)
+        return print(io, "\n\nA rule for every name makes the new one from the old, `name`: `rename($(something(rule, "lower"))(name))`")
+    end
     ours = haskey(DATAFRAMES, word) || haskey(SIGNATURES, word) || word === :groupby
     any(each -> each isa Union{Piece, Marker}, given) ||
         ours && !isempty(given) && all(each -> each isa Union{Symbol, Pair}, given) || return
@@ -233,11 +372,18 @@ function hint_method(io::IO, problem, _, named)
               "`sales |> summarize(orders = row_count(), by = $(shown_column([each for each in given if !is_table(each)])))`")
     elseif haskey(DATAFRAMES, word)
         verb = DATAFRAMES[word]
+        # `combine(:revenue => sum => :total)` has all that the step needs.
+        made = [verb == "keep" ? asked_of_a_pair(each) : from_a_pair(each) for each in given if each isa Pair]
+        verb == "keep" && !isempty(made) && length(made) == length(given) && (columns = [length(made) == 1 ? only(made) : join(("($each)" for each in made), " & ")])
         print(io, "`$word` works on a DataFrame, and god's step for it is `$verb`: `sales |> $verb(",
-              verb in ("pick", "keep", "sort", "drop_missing", "drop_duplicates") ? join(columns, ", ") : "...", ")`")
+              verb in ("pick", "keep", "sort", "drop_missing", "drop_duplicates") ? join(columns, ", ") :
+              verb in ("add", "summarize") && !isempty(made) && length(made) == length(given) ? join(made, ", ") : "...", ")`")
     elseif haskey(SIGNATURES, word) && all(each -> each isa Symbol, given)
         print(io, "In god a column is written `$(columns[1])` rather than `:$(given[1])`: `sales |> $word($(join(columns, ", ")))`")
+    elseif word === :rename && !isempty(given) && all(each -> each isa Pair, given)
+        print(io, from_dataframes(given, "rename"))
     elseif haskey(SIGNATURES, word) && :by in map(first, collect(named))
+        # Julia says here what kind of value `by` was given, and not which.
         print(io, "The groups go in the step, beside the answer: ",
               "`summarize(answer = $word($(join(columns, ", "))), by = col.region)`")
     elseif haskey(SIGNATURES, word)

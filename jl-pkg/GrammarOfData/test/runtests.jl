@@ -174,20 +174,36 @@ end
             (() -> pick([col.a, col.b])) => "`pick(col.a, col.b)`",
             (() -> pick(-col.a)) => "`pick(all_but(col.a))`",
             (() -> summarize(:revenue => sum => :sold)) => "summarize(sold = total(col.revenue))",
+            (() -> summarize(:revenue => sum => :sold, :cost => mean, nrow => :n, by = :region)) =>
+                "summarize(sold = total(col.revenue), average_cost = average(col.cost), n = row_count(), by = col.region)",
+            (() -> summarize(:revenue => mean ∘ skipmissing => :usual, :region => (length ∘ unique) => :places)) =>
+                "summarize(usual = average(col.revenue), places = unique_count(col.region))",
+            (() -> pick(:region => :area)) => "a column is written `col.region`",
+            (() -> pick(Not(:region))) => "`Not(:region)` is not a column name. god's word for every column but these is `all_but`: pick(all_but(col.region))",
+            (() -> pick(Not([:region, :cost]))) => "pick(all_but(col.region, col.cost))",
+            (() -> pick(Between(:region, :cost))) => "A run of columns has no word here", (() -> pick(col.region, :)) => "puts `region` first",
+            (() -> pick(r"^re")) => "pick(where(starts_with(name, \"re\")))", (() -> summarize(n = row_count(), by = r"^re")) => "`by` takes columns by name, one after another",
+            (() -> keep(isequal(col.region, "West"))) => "asked with `==`: `col.region == \"West\"`",
+            (() -> collect(sales |> summarize(orders = nrow))) => "`row_count()`",
             (() -> join(products, by = :product => :name)) => "by = col.product == col.name",
             (() -> sort(col.a, col.b, desc = true)) => "sort(col.a, col.b, desc = col.b)",
             (() -> sort(-col.a)) => "sort(col.a, desc = true)",
-            (() -> skipmissing(col.cost)) => "average(col.cost)", (() -> col.a // 7) => "col.a / 7",
+            (() -> col.a // 7) => "col.a / 7", (() -> [each for each in col.cost]) => "`total(col.cost)`",
             (() -> sales |> unique(col.region)) => "`unique(col.region)` is a part of a step",
-            (() -> col.first * " ") => "`join_text`", (() -> col.day + Day(3)) => "`days_after(to_date(col.day), 3)`",
+            (() -> col.day + Day(3)) => "`days_after(to_date(col.day), 3)`",
             (() -> add(x = "no. $(col.revenue)")) => "`join_text(\"no. \", col.revenue)`",
             (() -> take(2.5)) => "a whole number of rows",
             (() -> nrow(sales |> take(1))) => "`nrow(collect(pipeline))`",
             (() -> keep(col.a > 1, col.b > 1)) => "keep((col.a > 1) & (col.b > 1))",
             (() -> keep(sales, col.a > 1)) => "`sales |> keep(col.a > 1)`", (() -> take(sales, 2)) => "`sales |> take(2)`",
             (() -> take(2, col.region)) => "take(2, by = col.region)",
-            (() -> join(products, [col.product, col.region], "none")) => "join(other, by = [col.product, col.region], unmatched = \"none\")",
-            (() -> sales |> join(sales |> take(1))) => "`join(collect(...))`",
+            (() -> join(products, [col.product, col.region], "none")) => "join(products, by = [col.product, col.region], unmatched = \"none\")",
+            (() -> join(copy(products), col.product)) => "join(other, by = col.product)",
+            (() -> sales |> join(sales |> take(1))) => "`join` takes a table, and this is a pipeline. `collect(...)` around it runs it and gives its table",
+            (() -> sales |> keep(matching(sales |> take(1), by = col.product))) => "`matching` takes a table, and this is a pipeline",
+            (() -> sales |> add_rows("products")) => "Write the name of a table with no quotes round it: `products`",
+            (() -> run("sales then take 1"; sales = [1, 2])) => "`sales` is not a table. A table is a data frame, or one that `god_table` opens.",
+            (() -> drop_duplicates(col.region, keep = :best)) => "takes :first, :last or :nonduplicates, and this is the name `:best`",
             (() -> collect(sales |> keep(col.regoin == "West"))) => "region")
         @test occursin(words, told(act))
     end
@@ -199,18 +215,98 @@ end
             quantile(col.revenue, 0.9) => "`percentile(col.revenue, 90)`", unique(col.region) => "`unique_count(col.region)`",
             uppercase(col.region) => "`upper(col.region)`", lowercase(col.region) => "`lower(col.region)`",
             strip(col.region) => "`trim(col.region)`", split(col.region, ".") => "`split_text(col.region, \".\", 1)`",
-            replace(col.region, "West" => "W") => "`replace_text(col.region, \"West\", \"W\")`",
             startswith(col.region, "W") => "`starts_with(col.region, \"W\")`", occursin("es", col.region) => "`contains(col.region, \"es\")`",
             coalesce(col.cost, col.revenue, 0) => "`first_present(col.cost, col.revenue, 0)`",
             ifelse(col.revenue > 1, "a", "b") => "`when(col.revenue > 1, \"a\", otherwise = \"b\")`",
             isnothing(col.cost) => "`is_missing(col.cost)`", round(col.revenue / 7, digits = 1) => "`round_to(col.revenue / 7, 1)`",
             floor(Int, col.revenue / 7) => "`round_below(col.revenue / 7)`", ceil(col.revenue / 7) => "`round_above(col.revenue / 7)`",
             col.revenue % 7 => "`remainder(col.revenue, 7)`", 7 ÷ col.revenue => "`round_below(7 / col.revenue)`",
-            max(col.revenue, 0) => "`when(col.revenue > 0, col.revenue, otherwise = 0)`", parse(Int, col.region) => "`to_number(col.region)`",
-            Date(col.region, dateformat"d/m/y") => "`to_date(col.region, \"day first\")`", dayofweek(col.region) => "`weekday(col.region)`",
-            quarterofyear(col.region) => "`round_above(month(col.region) / 3)`")
+            max(col.revenue, 0) => "`when(col.revenue < 0, 0, otherwise = col.revenue)`", parse(Int, col.region) => "`to_number(col.region)`",
+            Date(col.region, dateformat"d/m/y") => "`to_date(col.region, \"day first\")`",
+            dayofweek(col.region) => "the grammar's word for it is `weekday`. `weekday` reads part of a date, and this is text. Convert it first: `to_date(col.region)`")
         @test occursin(words, told(() -> collect(sales |> add(x = piece))))
     end
+    # And with everything that the reader gave it, since the line that it is told runs as it stands.
+    texts = DataFrame(id = 1:3, code = ["ab-12", "cd-34", "ab-56"], price = [10.26, missing, 30.5], day = Date(2026, 1, 5):Day(1):Date(2026, 1, 7))
+    for (piece, words) in (
+            mean(skipmissing(col.price)) => "`average(col.price)`", maximum(skipmissing(col.price)) => "`largest(col.price)`",
+            first(col.code, 2) => "`first_characters(col.code, 2)`", last(col.code, 2) => "`last_characters(col.code, 2)`",
+            first(col.price, 2) => "For the first 2 rows, a step of its own: `|> take(2)`", SubString(col.code, 4, 5) => "`characters_from(col.code, 4, 2)`",
+            strip(col.code, 'a') => "`replace_text(col.code, \"a\", \"\")`", strip(col.code, ['a', 'b']) => "`replace_text(replace_text(col.code, \"a\", \"\"), \"b\", \"\")`",
+            lstrip(col.code) => "`trim(col.code)`. It takes the spaces off both ends", split(col.code, "-")[2] => "`split_text(col.code, \"-\", 2)`",
+            col.code * "/" * col.code => "`join_text(col.code, \"/\", col.code)`", col.code * '/' => "`join_text(col.code, \"/\")`",
+            clamp(col.price, 12, 20) => "`when(col.price < 12, 12, col.price > 20, 20, otherwise = col.price)`", clamp(col.price, 12, missing) => "`when(col.price < 12, 12, otherwise = col.price)`",
+            mean(col.price[col.code == "ab-12"]) => "`average(when(col.code == \"ab-12\", col.price))`", col.price[1] => "`first(col.price)`",
+            floor(col.price, digits = 1) => "The example leaves out `digits`", std(col.price, corrected = false) => "The example leaves out `corrected`",
+            quantile(col.price, [0.1, 0.9]) => "`percentile(col.price, 10)`. Each share is a column of its own",
+            Dates.format(col.day, "yyyy-mm") => "`first_characters(to_text(col.day), 7)`", Dates.format(col.day, dateformat"yyyy-mm-dd") => "`to_text(col.day)`",
+            count(col.price > 20) => "`total(to_number(col.price > 20))`", count(ismissing, col.price) => "`total(to_number(is_missing(col.price)))`",
+            any(col.price > 20) => "`total(to_number(col.price > 20)) > 0`", all(ismissing, col.price) => "`total(to_number(!is_missing(col.price))) == 0`",
+            contains(col.code, r"^ab") => "`starts_with(col.code, \"ab\")`", occursin(r"-12$", col.code) => "`ends_with(col.code, \"-12\")`",
+            startswith(col.code, r"a|c") => "`starts_with(col.code, \"a\") | starts_with(col.code, \"c\")`",
+            occursin(r"^AB"i, col.code) => "`starts_with(lower(col.code), \"ab\")`", match(r"[0-9]+", col.code) => "A test that needs a pattern is made in R, Python or Julia",
+            Dates.monthname(col.day) => "`month(col.day)`", dayofweek(col.day) => "`weekday(col.day)`",
+            quarterofyear(col.day) => "`round_above(month(col.day) / 3)`", isnan(col.price) => "`is_missing(col.price)`", argmax(col.price) => "`|> sort(col.price, desc = true) |> take(1)`",
+            # Said with the words the grammar has, since 2026-12-27.
+            titlecase(col.code) => "`join_text(upper(first_characters(col.code, 1)), lower(characters_from(col.code, 2)))`",
+            uppercasefirst(col.code) => "`join_text(upper(first_characters(col.code, 1)), characters_from(col.code, 2))`",
+            lpad(col.id, 3, '0') => "`last_characters(join_text(\"00\", to_text(col.id)), 3)`", rpad(col.code, 7) => "`first_characters(join_text(col.code, \"      \"), 7)`",
+            Dates.week(col.day) => "`days_after(col.day, 1 - weekday(col.day))`. It is the Monday of that week",
+            Dates.dayofyear(col.day) => "`days_between(to_date(join_text(to_text(year(col.day)), \"-01-01\")), col.day) + 1`",
+            Dates.format(col.day, "dd/mm/yyyy") => "`join_text(characters_from(to_text(col.day), 9, 2), \"/\", characters_from(to_text(col.day), 6, 2), \"/\", first_characters(to_text(col.day), 4))`")
+        @test occursin(words, told(() -> collect(texts |> add(x = piece))))
+    end
+    @test occursin("`col.price - previous(col.price)`", told(() -> collect(texts |> sort(col.id) |> add(x = diff(col.price)))))
+    for (act, words) in (
+            (() -> replace(col.code, "-" => "/")) => "a part of a text is changed by `replace_text(col.code, \"-\", \"/\")`, and a whole value by `look_up(col.code, \"-\", \"/\", otherwise = col.code)`",
+            (() -> replace(col.code, "ab" => "x", "cd" => "y")) => "`replace_text(replace_text(col.code, \"ab\", \"x\"), \"cd\", \"y\")`",
+            (() -> replace(col.price, 1 => 2)) => "a whole value is changed by `look_up(col.price, 1, 2, otherwise = col.price)`",
+            (() -> replace(col.price, missing => 0)) => "a hole is filled with `first_present`: `first_present(col.price, 0)`",
+            (() -> collect(texts |> rename(replace(name, "code" => "word")))) => "`replace_text(name, \"code\", \"word\")`",
+            # What stands in a step without a name, or without all that it needs, is the engine's to mend.
+            (() -> collect(texts |> summarize(average(col.price), by = col.code))) => "`summarize(average_price = average(col.price), by = col.code)`",
+            (() -> collect(texts |> summarize(nrow, by = col.code))) => "`summarize(rows = row_count(), by = col.code)`",
+            (() -> collect(texts |> summarize(where(kind == "number")))) => "`summarize(where(kind == \"number\", average(value)))`",
+            (() -> collect(texts |> keep(col.price == largest(col.price), by = col.code))) => "add(largest_price = largest(col.price), by = col.code) |> keep(col.price == col.largest_price)",
+            (() -> collect(texts |> fill_missing(price = average(col.price)))) => "add(average_price = average(col.price)) |> fill_missing(price = col.average_price)",
+            (() -> collect(texts |> drop_duplicates(col.code, keep = :last))) => "`|> sort(col.day) |> take_last(1, by = col.code)`",
+            (() -> collect(texts |> drop_duplicates(col.code, keep = :nonduplicates))) => "`|> add(rows = row_count(), by = col.code) |> keep(col.rows == 1)`",
+            (() -> collect(texts |> take(1, by = col.code))) => "sort(col.day)",
+            # A computed value where a column's name goes: the step before it, and then the name.
+            (() -> texts |> summarize(n = row_count(), by = characters(col.code))) => "`by` names a column, and `characters(col.code)` is a computed value. Make it a column in a step before this one: add(key = characters(col.code)), and then by = col.key",
+            (() -> texts |> sort(col.price * 2)) => "add(key = col.price * 2), and then sort(col.key)",
+            (() -> texts |> sort(lowercase(col.code))) => "Make it a column first with `add`, then name it here",
+            # A question is shown as the call that asks it.
+            (() -> texts |> summarize(n = row_count(), by = starts_with(col.code, "ab"))) => "add(key = starts_with(col.code, \"ab\")), and then by = col.key",
+            (() -> texts |> sort(!is_missing(col.price))) => "add(key = !is_missing(col.price)), and then sort(col.key)",
+            (() -> texts |> sort(is_in(lower(col.code), "a (b(c))", "c is missing"))) => "add(key = is_in(lower(col.code), \"a (b(c))\", \"c is missing\")), and then sort(col.key)",
+            (() -> texts |> summarize(n = row_count(), by = (col.code == "x") & !contains(col.code, "y is z"))) =>
+                "add(key = (col.code == \"x\") & !contains(col.code, \"y is z\")), and then by = col.key",
+            # Columns that a question chooses, where a step takes them by name.
+            (() -> collect(texts |> drop_missing(where(kind == "number")))) => "`keep(where_every(kind == \"number\", !is_missing(value)))`",
+            (() -> collect(texts |> drop_missing(r"^pr"))) => "`keep(where_every(starts_with(name, \"pr\"), !is_missing(value)))`",
+            (() -> collect(texts |> drop_missing(Not(:id)))) => "`drop_missing(col.code, col.price, col.day)`",
+            (() -> collect(texts |> fill_missing(where(kind == "number", 5)))) => "`add(where(kind == \"number\", first_present(value, 5)))`",
+            (() -> collect(texts |> fill_missing(where(kind == "number"), 5))) => "`add(where(kind == \"number\", first_present(value, 5)))`",
+            (() -> collect(texts |> drop_duplicates(where(name == "code")))) => "`pick(where(name == \"code\")) |> drop_duplicates()`",
+            # A column and what goes in its holes, side by side, and one value for all of a kind.
+            (() -> collect(texts |> fill_missing(col.price, 5))) => "`fill_missing(price = 5)`",
+            (() -> collect(texts |> fill_missing(5))) => "`fill_missing(id = 5)`. To fill every column that holds numbers: `add(where(kind == \"number\", first_present(value, 5)))`",
+            (() -> texts |> sort(where(kind == "text"))) =>
+                "`sort` takes columns by name, one after another. A `where` chooses columns in `pick`, `add`, `summarize`, `keep`, `rename` and `lengthen`",
+            (() -> texts |> summarize(n = row_count(), by = [col.code, where(kind == "text")])) => "`by` takes columns by name, one after another",
+            (() -> texts |> pick(where(starts_with(name, "pr"), value * 2))) =>
+                "in `pick` a `where` only chooses the columns, so it takes the question alone: pick(where(starts_with(name, \"pr\"))). To make something of each of them, the verb is `add`")
+        @test occursin(words, told(act))
+    end
+    # A written value in a `where` goes in as it does everywhere.
+    @test collect(texts |> add(where(name == "price", 0))).price == [0, 0, 0]
+    # Another table with no name is `other_table`, and each one keeps a name of its own.
+    many = Dict(:a => DataFrame(id = [1, 2], a = ["x", "y"]), :b => DataFrame(id = [2, 3], b = ["p", "q"]))
+    joined = texts |> join(many[:a], by = col.id) |> join(many[:b], by = col.id) |> keep(!matching(many[:a], by = col.id))
+    @test written(joined) == "texts\n  then join other_table by [id]\n  then join other_table_2 by [id]\n  then keep where (not matching(other_table, by [id]))" ||
+        written(joined) == "table\n  then join other_table by [id]\n  then join other_table_2 by [id]\n  then keep where (not matching(other_table, by [id]))"
+    @test isequal(collect(joined |> pick(col.id, col.a, col.b)), DataFrame(id = [3], a = [missing], b = ["q"]))
     # An argument that DataFrames.jl has by another name.
     for (act, words) in (
             (() -> sort(col.a, rev = true)) => "sort(col.a, desc = true)",
@@ -222,8 +318,12 @@ end
             (() -> matching(products, on = [:product, :region])) => "by = [col.product, col.region]",
             (() -> join(products, by = col.product, makeunique = true)) => "rename(new_name = col.old_name)",
             (() -> lengthen(col.a, variable_name = :what)) => "name = col.what",
-            (() -> widen(col.a, col.b, fill = 0)) => "missing = 0, giving = [col.q1, col.q2]",
+            (() -> widen(col.a, col.b, fill = 0)) => "What an empty cell holds is missing = 0. It needs `giving` beside it",
+            (() -> widen(col.a, col.b, combine = maximum)) => "value = largest(col.b)", (() -> widen(col.a, col.b, combine = nrow)) => "value = row_count()",
+            (() -> join(products, by = col.product, how = :right)) => "is the same join, starting from the other table",
             (() -> keep(region = "West")) => "keep(col.region == \"West\")",
+            (() -> keep(col.price > 5, region = "West")) => "keep((col.price > 5) & (col.region == \"West\"))",
+            (() -> add_rows(texts, by = col.id)) => "`add_rows` takes no argument called `by`. It takes the other table and nothing more",
             (() -> pick(area = col.region)) => "rename(area = col.region)",
             (() -> take(2, tie = true)) => "Did you mean `ties`?", (() -> take(2, silly = 1)) => "It takes `by`, `ties`")
         @test occursin(words, told(act))
@@ -233,16 +333,26 @@ end
             (() -> sales |> select(:region)) => "`sales |> pick(col.region)`",
             (() -> sales |> subset(col.revenue > 100)) => "`sales |> keep(col.revenue > 100)`",
             (() -> sales |> groupby(:region)) => "summarize(orders = row_count(), by = col.region)",
+            (() -> sales |> subset(:revenue => ByRow(>(100)))) => "`sales |> keep(col.revenue > 100)`",
+            (() -> sales |> subset(:cost => ByRow(!ismissing), :region => ByRow(in(["West", "East"])))) =>
+                "`sales |> keep((!is_missing(col.cost)) & (is_in(col.region, [\"West\", \"East\"])))`",
+            (() -> sales |> leftjoin(copy(products), on = :product)) => "`sales |> join(other, by = col.id)`",
+            (() -> sales |> antijoin(copy(products), on = :product)) => "`sales |> keep(!matching(other, by = col.id))`",
+            (() -> sales |> first(3)) => "The first 3 rows of a table are `sales |> take(3)`",
+            (() -> sales |> rename(uppercase)) => "`rename(upper(name))`", (() -> sales |> summarize(n = nrow())) => "`row_count()`",
+            (() -> sales |> combine(:revenue => sum => :sold)) => "`sales |> summarize(sold = total(col.revenue))`",
+            (() -> sales |> rename(:revenue => :sold, :cost => :paid)) => "`rename` takes `new = old` pairs: rename(sold = col.revenue, paid = col.cost)",
             (() -> sort(:revenue, rev = true)) => "`sales |> sort(col.revenue)`",
             (() -> total(col.revenue, by = col.region)) => "summarize(answer = total(col.revenue), by = col.region)",
             (() -> round_to(col.revenue, digits = 2)) => "`round_to(column, places)`",
-            (() -> exp(col.revenue)) => "`exp` works on values")
+            (() -> exp(col.revenue)) => "`exp` works on values", (() -> collect(sales |> add(x = week(col.revenue)))) => "reads part of a date",
+            (() -> firstdayofmonth(col.revenue)) => "`firstdayofmonth` works on values")
         @test occursin(words, try act(); "nothing" catch problem; sprint(showerror, problem) end)
     end
     # The engine writes its examples the way Julia does, and in the text form for a sentence in it.
     @test occursin("`==`, `>`, `<`, or `is_in(...)`", told(() -> collect(sales |> keep(col.revenue))))
     @test occursin("`is`, `>`, `<`, or `is in {...}`", told(() -> run("sales then keep where [revenue]")))
-    @test occursin("`|> sort(col.when, desc = true) |> take(2, by = col.region)`",
+    @test occursin("`|> sort(col.when) |> take(2, by = col.region)`. That starts from the earliest, and `sort(col.when, desc = true)` from the latest",
                    told(() -> collect(sales |> take(2, by = col.region))))
     chained = try (1 < col.a < 3) catch problem; sprint(showerror, problem) end
     @test occursin("keep((col.revenue > 100) & (col.revenue < 300))", chained)
@@ -416,6 +526,21 @@ end
     for plan in (rides |> add(usual = average(col.id), by = col.zone), rides |> join(zones, by = col.zone), rides |> keep(matching(zones, by = col.zone)))
         @test collect(plan).id == 1:n
     end
+    # Rows that a step adds stand behind them: the other table's in its order, and new combinations
+    # smallest first. A `sort` holds past the step that takes its column away.
+    rides.day = mod.((1:n) .* 31, 40)
+    far(some, size) = vcat(zones, DataFrame(zone = string.("far ", 1:some), size = size))
+    both = collect(rides |> join(far(300, 900:-1:601), by = col.zone, unmatched = "both"))
+    @test isequal(both.id, [1:n; fill(missing, 300)]) && both.size[n + 1:end] == 900:-1:601
+    late = DataFrame(id = n + 300:-1:n + 1, zone = string.(1:300), day = 7)
+    @test collect(rides |> add_rows(late) |> add(usual = average(col.id), by = col.zone)).id == [1:n; late.id]
+    seats = collect(DataFrame(id = 1:6, hall = [3, 1, 3, 2, 1, 2], row = [2, 2, 1, 1, 3, 3]) |> add_combinations(col.hall, col.row))
+    @test isequal(seats.id, [1:6; fill(missing, 3)]) && seats.hall == [3, 1, 3, 2, 1, 2, 1, 2, 3] && seats.row == [2, 2, 1, 1, 3, 3, 1, 2, 3]
+    few = rides[1:12, :]
+    @test collect(few |> sort(col.day) |> pick(col.id, col.zone) |> join(far(50_000, 1), by = col.zone)).id == few.id[sortperm(few.day)]
+    # A row of a group finds one row of another table, and that row's place is not the group's own.
+    busiest = collect(rides |> summarize(trips = row_count(), by = [col.zone, col.day]) |> join(zones, by = col.zone) |> sort(col.trips, desc = true) |> take(1, by = col.day))
+    @test Base.sort(busiest.day) == 0:39
     # A long table is read on every core, and its rows stand as they did, those that tie too.
     n = 400_000
     rides = DataFrame(id = mod.((1:n) .* 7919, n), zone = string.("z", mod.((1:n) .* 31, 501)), fare = mod.(1:n, 97) ./ 4)
@@ -581,6 +706,10 @@ end
         @test occursin("is not a table name", told(() -> god_table("data/survey.csv")))
         @test occursin("takes one table name", told(() -> god_table(:survey)))
     end
+    # The book's own table is said to be the book's, once: a reader's `orders.csv` lies elsewhere.
+    empty!(G.SAID_FETCHED)
+    @test_logs (:info, "note: there is no `data/orders.csv` here, so this is the table `orders` from the book's website") G.note_fetched("orders")
+    @test_logs G.note_fetched("orders")
 end
 
 # **A table in the connection starts a sentence as a `DataFrame` does.** The suites of R and Python
@@ -626,7 +755,7 @@ end
     @test occursin("Write `far.shop.orders` in place of `o`", told(() -> run("o then take 1"; o = orders)))
     @test collect(clients |> take(1)).place == run("clients then take 1"; clients).place == ["here"]
     @test run("people then take 1").who == ["Bo"] && run("only_there then keep where [paid]").place == ["there"]
-    @test occursin("is a table here and a table in the connection", told(() -> run("clients then take 1")))
+    @test occursin("For the one in the connection, write its schema in front: `main.clients`", told(() -> run("clients then take 1")))
     @test occursin("no such table here or in the connection, which said: Catalog Error: Table with name nowhere does not exist.\n", told(() -> run("nowhere then take 1")))
     mixed = "only_there then join people by [customer]"
     @test occursin("brought = run(\"only_there then ...\")\n  To put `people` in the connection: DuckDB.load!(connection, people, \"people\")", told(() -> run(mixed)))
@@ -649,7 +778,7 @@ end
     @test occursin("could not read `far.shop.nowhere`. It said: Catalog Error: Table with name nowhere does not exist!", told(() -> god_table("far.shop.nowhere")))
     @test occursin("god cannot write one of the parts", told(() -> god_table("far.shop.order-lines")))
     @test occursin("not a file name", told(() -> god_table("sales.csv"))) && occursin("It is not a path", told(() -> god_table("../sales")))
-    @test occursin("write its schema in front, as in god_table(\"schema.clients\")", told(() -> god_table("clients")))
+    @test occursin("write its schema in front: god_table(\"main.clients\")", told(() -> god_table("clients")))
     @test occursin("Leave `text` out", told(() -> god_table("far.shop.orders"; text = "region")))
 
     # What SQL Server and MySQL need of a query. No server is here, so a connection is said to hold one.
@@ -706,7 +835,7 @@ end
     use_engine()
     # And another database is refused, with the way there.
     ODBC.API.getinfostring(::Nothing, _) = throw(BoundsError())
-    @test occursin("this connection is to SQL Server.\n  DuckDB can attach that database", told(() -> use_engine(ODBC.Connection("Driver={ODBC Driver 18 for SQL Server}"))))
+    @test occursin("this connection is to SQL Server.\n  DuckDB can attach that database: ATTACH '...' AS store (TYPE mssql, READ_ONLY)\n  Run that on a connection to DuckDB", told(() -> use_engine(ODBC.Connection("Driver={ODBC Driver 18 for SQL Server}"))))
     @test occursin("something else.\n  If it is to Spark or Databricks, say so", told(() -> use_engine(ODBC.Connection("Driver=Mine"))))
 
     # **DuckDB's package ends the session where a closed connection is asked**, so it is not asked.

@@ -28,11 +28,20 @@ as_text <- function(answer) {
   })
 }
 
-# Whether two answers hold the same rows, and only list rows that tie in another order: `only_ties` in
-# `spark.py` says what is asked and why.
-only_ties <- function(there, here, upside_down) {
+# Whether the rows come back in an order that the engine chooses, and whether two answers hold the same
+# rows in an order that the sentence leaves open: `ends_unsorted` and `only_order` in `spark.py` say
+# what is asked and why.
+ends_unsorted <- function(sentence) {
+  brought <- c("join", "add_rows", "add_combinations")
+  steps <- regmatches(sentence, gregexpr("\\bthen\\s+\\K\\w+", sentence, perl = TRUE))[[1L]]
+  last <- utils::tail(steps[steps %in% c(brought, "sort", "summarize", "widen", "drop_duplicates", "lengthen")], 1L)
+  length(last) == 1L && last %in% brought
+}
+
+only_order <- function(sentence, there, here, upside_down) {
   rows <- function(answer) if (is.data.frame(answer)) do.call(paste, c(unname(as_text(answer)), sep = "\r"))
-  identical(base::sort(rows(there)), base::sort(rows(here))) && !identical(rows(upside_down()), rows(here))
+  identical(base::sort(rows(there)), base::sort(rows(here))) &&
+    (ends_unsorted(sentence) || !identical(rows(upside_down()), rows(here)))
 }
 
 # One sentence, there and here: "agreed", "refused", "alike" or "disagreed".
@@ -47,7 +56,7 @@ compare_one <- function(sentence, tables, holed = FALSE, named = identity) {
   if (is.data.frame(there) && is.data.frame(here) &&
       identical(names(there), names(here)) && identical(as_text(there), as_text(here))) return("agreed")
   turned <- function() do.call(ask, c(list(sentence), lapply(tables[god:::god_needs(sentence)], function(table) table[rev(seq_len(nrow(table))), , drop = FALSE])))
-  if (is.data.frame(there) && is.data.frame(here) && identical(names(there), names(here)) && only_ties(there, here, turned)) {
+  if (is.data.frame(there) && is.data.frame(here) && identical(names(there), names(here)) && only_order(sentence, there, here, turned)) {
     cat("  tied  ", substr(gsub("[[:space:]]+", " ", sentence), 1, 90), "\n")
     return("agreed")
   }

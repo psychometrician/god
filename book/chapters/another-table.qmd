@@ -241,6 +241,9 @@ happens to a row that found no match. So that is what the argument is called.
 There is no `"other"`, and that is not an omission. A right join is this join
 with the tables swapped, so it adds no meaning and gets no word.
 
+A join leaves this table's rows in the order they were in. With `"both"`, the rows that
+only the other table has come after all of them.
+
 ::: {.panel-tabset}
 
 ### run
@@ -280,10 +283,9 @@ sales |>
 :::
 
 The examples above sort before they take, and the sort is not decoration. A
-join can make several rows from one, and nothing says which of them comes first.
-A table in a database has no order of its own to go back to either. So
-`take` straight after a join is refused, because "the first three rows" could
-be a different three in each place:
+table in a database has no order of its own, so there the rows of a join come back
+in an order that the database chooses. So `take` straight after a join is refused,
+because "the first three rows" could be a different three in each place:
 
 ::: {.panel-tabset}
 

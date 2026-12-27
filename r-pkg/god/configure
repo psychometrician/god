@@ -366,8 +366,14 @@ if [ -z "${FOUND}" ]; then
     failed)
       say "god's engine did not build. Cargo's own words are above."
       say ""
-      say "If they name a Rust version, update Rust with \`rustup update\` and"
-      say "install again. Otherwise, please report it, with the lines above:"
+      say "If they name a Rust version, update Rust with \`rustup update\`, then"
+      say "install this package again."
+      say ""
+      say "If they say \`cc\`, \`clang\` or \`xcrun\`, this computer has no C compiler,"
+      say "which Rust needs too. On a Mac, run \`xcode-select --install\`. On Debian"
+      say "or Ubuntu, install \`build-essential\`. Then install this package again."
+      say ""
+      say "Otherwise, please report it, with the lines above:"
       say "  https://github.com/psychometrician/god/issues"
       ;;
     *)
@@ -376,7 +382,9 @@ if [ -z "${FOUND}" ]; then
         say "and no Rust was found, on PATH or in ~/.cargo/bin."
         say ""
         say "Install Rust from https://rustup.rs/, then install this package"
-        say "again. Nothing else is needed."
+        say "again. Rust also needs a C compiler. A Mac gets one with"
+        say "\`xcode-select --install\`, and Debian or Ubuntu with"
+        say "\`build-essential\`."
       else
         say "This package carries neither god's engine nor the Rust sources to"
         say "build one, so it cannot be installed."
@@ -394,8 +402,8 @@ if [ -z "${FOUND}" ]; then
     say "  cargo build --release -p god-cli"
   fi
   say ""
-  say "Installing without an engine would produce a package that cannot"
-  say "answer a pipeline, which is the failure this check exists to make loud."
+  say "Without its engine the package could answer nothing, so the installation"
+  say "stops here."
   say "----------------------------------------------------------------"
   exit 1
 fi

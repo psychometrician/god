@@ -11,19 +11,19 @@ join(.data, other, ..., by, unmatched = "this")
 
 \item{other}{The other table.}
 
-\item{...}{Nothing. `by` and `unmatched` are given by name, and an argument of another
+\item{...}{Nothing. \code{by} and \code{unmatched} are given by name, and an argument of another
 package's is refused here in god's words.}
 
 \item{by}{The columns that say which rows correspond. Left out, the columns
 both tables share are used, and god says which it chose. Where the two
-tables name a key differently, write both with `==` between them and this
-table's first: `by = customer_id == id`. The answer keeps this table's
-name. Several keys go in a `c()`, and the two forms mix:
-`by = c(region, customer_id == id)`.}
+tables name a key differently, write both with \code{==} between them and this
+table's first: \code{by = customer_id == id}. The answer keeps this table's
+name. Several keys go in a \code{c()}, and the two forms mix:
+\code{by = c(region, customer_id == id)}.}
 
-\item{unmatched}{Whose unmatched rows survive: `"this"` keeps this table's
-and is the default, `"none"` keeps neither, `"both"` keeps both. There is
-no `"other"`, because that is this join with the tables the other way
+\item{unmatched}{Whose unmatched rows survive: \code{"this"} keeps this table's
+and is the default, \code{"none"} keeps neither, \code{"both"} keeps both. There is
+no \code{"other"}, because that is this join with the tables the other way
 round.}
 }
 \value{
