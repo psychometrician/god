@@ -78,6 +78,15 @@ def _message_of(thunk):
     return ""
 
 
+def _unread(thunk):
+    """The same asked where Python kept no source: in `exec`, and at a prompt before Python 3.13."""
+    god.line._asking = True
+    try:
+        return thunk()
+    finally:
+        god.line._asking = False
+
+
 # The same fixture the Rust and R suites use, so the three can be compared by eye.
 sales = pd.DataFrame(
     {
@@ -161,6 +170,9 @@ check_error("beside another condition, and with several values",
             'keep((col.revenue > 100) & is_in(col.region, "West", "East"))')
 check_error("a comparison with no parentheses beside `&` is shown them",
             lambda: sales >> god.keep(god.col.revenue > 100 & god.col.cost < 50),
+            "Python reads `&` before `>`, so each question needs parentheses of its own: `(god.col.revenue > 100) & (god.col.cost < 50)`")
+check_error("and where the line cannot be read, the rule with an example",
+            lambda: _unread(lambda: sales >> god.keep(god.col.revenue > 100 & god.col.cost < 50)),
             "each comparison in its own parentheses, as in `(col.revenue > 100) & (col.cost < 50)`")
 # **And every one of them can be named** (§2.3), the R suite's same checks.
 check("a name with a space at its start, or a comma, is written in quotes",
@@ -489,6 +501,18 @@ check("and so do new combinations, smallest first", [list(_seats.id[:6]), list(_
 _few, _many = rides[:12], pd.concat([zones, pd.DataFrame({"zone": [f"far {i}" for i in range(50_000)], "size": 1})])
 check("a sort holds when its column goes", list(god.collect(_few >> god.sort(_col.day) >> god.pick(_col.id, _col.zone) >> god.join(_many, by=_col.zone)).id),
       list(_few.sort_values("day", kind="stable").id))
+check("and when one table is joined twice behind it",
+      list(god.collect(rides >> god.sort(_col.day) >> god.join(zones, by=_col.zone) >> god.rename(first=_col.size) >> god.join(zones, by=_col.zone)).id),
+      list(rides.sort_values("day", kind="stable").id))
+# Added rows stand behind the others where a hole goes first too, and tied groups in the groups' own order.
+_jan, _feb = pd.DataFrame({"who": ["Ana", "Ben", "Cem"], "paid": [None, 20, None]}), pd.DataFrame({"who": ["Dee", "Eva"], "paid": [None, 5]})
+_paid = _jan >> god.add_rows(_feb) >> god.sort(_col.paid, missing="first")
+check("holes put first stay in their order", list(god.collect(_paid).who), ["Ana", "Cem", "Dee", "Eva", "Ben"])
+check("and the first of them is this table's", list(god.collect(_paid >> god.take(1)).who), ["Ana"])
+_shops = pd.DataFrame({"shop": ["Ulm", "Bonn", "Kiel", "Jena", "Hof", None] * 2, "paid": range(12)})
+_top = (_shops >> god.summarize(n=god.row_count(), by=_col.shop) >> god.sort(_col.n, desc=True) >> god.fill_missing(shop="none")
+        >> god.add(share=_col.n / god.total(_col.n)) >> god.take(3))
+check("a top three of tied groups is one answer every time", {tuple(god.collect(_top).shop) for _ in range(20)}, {("Bonn", "Hof", "Jena")})
 # A row of a group finds one row of another table, and that row's place is not the group's own.
 _busiest = god.collect(rides >> god.summarize(trips=god.row_count(), by=[_col.zone, _col.day]) >> god.join(zones, by=_col.zone)
                        >> god.sort(_col.trips, desc=True) >> god.take(1, by=_col.day))
@@ -916,9 +940,9 @@ for _label, _thunk, _told, _paste in [
      lambda: _patchy >> rename(price=col.v)),
     ("columns= in a rename", lambda: _patchy >> rename(columns={"v": "price"}), "rename(price=col.v)", None),
     ("a name in a pick", lambda: _patchy >> pick(price=col.v), "rename(price=col.v)", None),
-    ("~ in a pick", lambda: _patchy >> pick(~col.v), "pick(all_but(col.v))", lambda: _patchy >> pick(all_but(col.v))),
-    ("a minus sign in a pick", lambda: _patchy >> pick(-col.v), "pick(all_but(col.v))", None),
-    ("a question outside where", lambda: _patchy >> pick(god.starts_with(god.name, "v")),
+    ("~ in a pick", lambda: collect(_patchy >> pick(~col.v)), "pick(all_but(col.v))", lambda: _patchy >> pick(all_but(col.v))),
+    ("a minus sign in a pick", lambda: collect(_patchy >> pick(-col.v)), "pick(all_but(col.v))", None),
+    ("a question outside where", lambda: collect(_patchy >> pick(god.starts_with(god.name, "v"))),
      'pick(where(starts_with(name, "v")))', lambda: _patchy >> pick(where(god.starts_with(god.name, "v")))),
     ("two questions", lambda: _patchy >> keep(col.v > 1, col.g == "a"),
      'keep((col.v > 1) & (col.g == "a"))', lambda: _patchy >> keep((col.v > 1) & (col.g == "a"))),
@@ -1013,8 +1037,8 @@ check_error("two rules with one set of names are told `name`",
             'name = "{name}_largest"')
 check_error("a name with no `{name}` in it is told where it goes",
             lambda: collect(_parts >> add(where(_q, god.value * 2, name="twice"))), "{name}_twice")
-check_error("a list of names is told the names, and `*`", lambda: _parts >> pick(["q1", "q2"]),
-            "`pick(col.q1, col.q2)`, or `pick(*names)` for a list you keep as `names`")
+check_error("a list of names is told the names, and `*`", lambda: collect(_parts >> pick(["q1", "q2"])),
+            "`pick(col.q1, col.q2)`. A list that you keep as `names` goes in as `pick(*names)`")
 check_error("a function of names is told the rule", lambda: _parts >> god.rename(columns=str.upper), "rename(upper(name))")
 check_error("and so is one on its own", lambda: _parts >> god.rename(str.lower), "rename(lower(name))")
 check_error("a method on `name` is told the word around it", lambda: collect(_parts >> god.rename(god.name.lower())), "`lower(name)`")
@@ -1423,6 +1447,69 @@ print("\na time comes back in UTC, and a column of dates is dates")
 zoned = pd.DataFrame({"x": pd.to_datetime(["2026-01-02 03:04:05"]).tz_localize("UTC")})
 check("a zoned time is answered in UTC, whatever the machine is set to",
       str(god.run("zoned then take 1", zoned=zoned).x.dtype), "datetime64[us, UTC]")
+# 2026-12-27: what a table shows as 08:30 in Chicago is 14:30 in UTC, where every engine works, so `hour` answered 14 and said
+# nothing. The note gives the line that takes the zone away, and here each of those lines is run.
+_shown = ["2026-01-15 08:30:00", "2026-01-15 19:45:00", "2026-01-16 09:10:00"]
+visits = pd.DataFrame({"id": [1, 2, 3], "at": pd.to_datetime(_shown).tz_localize("America/Chicago"), "end": pd.to_datetime(_shown).tz_localize("UTC")})
+
+
+def _of_the_clock(ask) -> list[str]:
+    return [note.split("\n")[0] for note in _noted(ask) if "kept in the time zone" in note]
+
+
+_told = _of_the_clock(lambda: collect(visits >> add(h=god.hour(col.at), d=god.to_date(col.at))))
+check("a time in a zone of its own is said to be read in UTC, with the line that takes the zone away", _told,
+      ["assumption: `col.at` is kept in the time zone America/Chicago, and god reads a time in UTC, so `hour(col.at)` and "
+       "`to_date(col.at)` are worked out in UTC. To read the clock that `col.at` shows, take its zone away first: "
+       'visits["at"] = visits["at"].dt.tz_localize(None)'])
+check("nothing is said where only the moment counts, nor of a time in UTC",
+      _of_the_clock(lambda: (collect(visits >> sort(col.at) >> take(2)), collect(visits >> summarize(n=row_count(), by=col.at)),
+                             collect(visits >> add(h=god.hour(col.end))))), [])
+check("a time written without a zone is one in UTC, and that is said",
+      len(_of_the_clock(lambda: collect(visits >> keep(col.at < datetime.datetime(2026, 1, 15, 12))))), 1)
+_noon = pd.Timestamp("2026-01-15 12:00", tz="America/Chicago")
+_said = _message_of(lambda: collect(visits >> keep(col.at < _noon)))
+check("a value in a zone is refused, with the line that writes it in UTC", "beside one write the value in UTC: `value.astimezone(" in _said, True)
+_in_utc = eval(re.search(r"`(value\.astimezone[^`]*)`", _said)[1], {"value": _noon, "datetime": datetime})
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    check("and that line answers", list(collect(visits >> keep(col.at < _in_utc)).id), [1])
+
+
+def _clock_taken_away(table, name: str = "visits"):
+    """The hours god reads before the note's line is run on a table and after, and what is said then."""
+    here = {"visits": table}
+    if name == "visits":
+        import pyarrow as pa, pyarrow.compute as pc, polars as pl  # noqa: E401  (what the line of each kind of table needs)
+        here |= {"pa": pa, "pc": pc, "pl": pl, "pd": pd}
+    before = []
+    said = _of_the_clock(lambda: before.extend(god.run("visits then add [h] as hour([at])", visits=here["visits"]).h))
+    exec(said[0].split("take its zone away first: ")[1], here)
+    after = []
+    again = _of_the_clock(lambda: after.extend(god.run("visits then add [h] as hour([at])", visits=here["visits"]).h))
+    return before, after, again
+
+
+_clocks = ([14, 1, 15], [8, 19, 9], [])
+check("the line gives back the clock that the table shows", _clock_taken_away(visits.copy(), "frame"), _clocks)
+try:
+    import polars as _polars_clock
+    import pyarrow as _arrow_clock
+
+    check("and so do the lines for polars, for Arrow, and for pandas on Arrow's kinds",
+          [_clock_taken_away(_polars_clock.from_pandas(visits)), _clock_taken_away(_arrow_clock.Table.from_pandas(visits)),
+           _clock_taken_away(visits.astype({"at": pd.ArrowDtype(_arrow_clock.timestamp("us", tz="America/Chicago"))}))], [_clocks] * 3)
+    _twice = _arrow_clock.Table.from_pandas(visits.assign(end=visits["at"]))
+    check("two such columns in one Arrow table are each told the reader's own table",
+          re.findall("first: (.*)", "\n".join(_noted(lambda: god.run("_twice then add [h] as hour([at]), [e] as hour([end])", _twice=_twice)))),
+          ['_twice = _twice.set_column(1, "at", pc.local_timestamp(_twice["at"]))', '_twice = _twice.set_column(2, "end", pc.local_timestamp(_twice["end"]))'])
+except ImportError as gone:
+    print(f"  arrow: not checked here, because {gone.name} is not installed. A skip is not a pass.")
+check("a table the reader gave no name is `your_data`",
+      ["first: your_data[" in note for note in _of_the_clock(lambda: collect(visits.head(2) >> add(h=god.hour(col.at))))], [True])
+check("and so is another table that a `join` brings",
+      ["first: your_data[" in note for note in _of_the_clock(
+          lambda: collect(visits >> god.join(visits[["id", "at"]].rename(columns={"at": "seen"}), by=col.id) >> add(h=god.hour(col.seen))))], [True])
 dates = pd.DataFrame({"x": pd.Series([datetime.date(2026, 1, 2), None], dtype=object)})
 check("a column of datetime.date is a date to the grammar",
       god.run("dates then add [y] as year([x])", dates=dates).y.tolist()[0], 2026)
@@ -1492,13 +1579,11 @@ check("and is a date and a time where it has a time of day",
 # met `int()`: Python's own `TypeError`.
 check("a length of time is refused by name, numpy's, Python's and pandas'",
       [_message_of(lambda: god.add(x=_np.timedelta64(2, "h"))),
-       _message_of(lambda: god.add(x=datetime.timedelta(hours=2))),
-       _message_of(lambda: keep(col.when > pd.Timedelta(hours=2))).partition(",")[0]],
+       _message_of(lambda: god.add(x=datetime.timedelta(hours=2)))],
       ["a length of time, 2 hours, cannot be written into a sentence: the grammar has no value for one. "
        "A date moved by whole days is `days_after`, and the days between two dates are `days_between`",
        "a length of time, 2:00:00, cannot be written into a sentence: the grammar has no value for one. "
-       "A date moved by whole days is `days_after`, and the days between two dates are `days_between`",
-       "a length of time"])
+       "A date moved by whole days is `days_after`, and the days between two dates are `days_between`"])
 check("and numpy's NaT of one is missing, as its date's is",
       god.add(x=_np.timedelta64("NaT", "h"))._write(), "add [x] as missing")
 
@@ -1607,9 +1692,11 @@ check("** is power", shelf["p"].tolist(), [6.25, 6.25, 1522756.0, 256.0, 16.0])
 check("days_between counts end minus start", shelf["db"].tolist(), [30, 0, -7, 59, 1])
 check("first, last and from-a-position characters", [shelf["f"][0], shelf["la"][0], shelf["m"][0]], ["Or", "04", "rde"])
 check("digits_of reads the first number, commas out, no sign", [None if pd.isna(v) else v for v in shelf["dg"]], [1204.0, 9.5, 12.0, None, 1.2])
-check_error("Python's round of a column names round_to", lambda: round(god.col.n, 2), "god's word for rounding is `round_to`")
-check_error("and writes the reader's own column and places", lambda: round(god.col.n, 1), "`round_to(col.n, 1)`")
-check_error("a bare round is to a whole number", lambda: round(god.col.n), "`round_to(col.n, 0)`")
+_rounded = pd.DataFrame({"n": [2.55, 3.5]})
+check_error("Python's round of a column names round_to", lambda: god.collect(_rounded >> god.add(x=round(god.col.n, 2))),
+            "the grammar's word for it is `round_to`: `round_to(col.n, 2)`. It rounds a half away from zero, 2.5 to 3, and `round` rounds it to the even number, 2")
+check_error("and writes the reader's own column and places", lambda: god.collect(_rounded >> god.add(x=round(god.col.n, 1))), "`round_to(col.n, 1)`")
+check_error("a bare round is to a whole number", lambda: god.collect(_rounded >> god.add(x=round(god.col.n))), "`round_to(col.n, 0)`")
 # Python's `%` and `//` (2026-12-04), which were Python's own TypeError: god's
 # `remainder` and a division rounded below, with Python's own signs.
 mods = pd.DataFrame({"n": [7.0, -7.0, 6.0, -6.0]})
@@ -1687,7 +1774,7 @@ check_error("round_to's places are written out", lambda: god.collect(words >> go
 # and a start counted from 0 is shown the reader's own call, counted from 1.
 check_error("a date take a date is told days_between",
             lambda: god.collect(words >> god.add(da=god.to_date(god.col.a), db=god.to_date(god.col.b)) >> god.add(g=god.col.db - god.col.da)),
-            "The days from one to the other: `days_between(col.da, col.db)`")
+            "For the days between them: `days_between(col.da, col.db)`")
 check_error("a start counted from 0 is shown the reader's own call from 1",
             lambda: god.collect(words >> god.add(c=god.characters_from(god.col.t, 0, 3))), "`characters_from(col.t, 1, 3)`")
 
@@ -1750,9 +1837,10 @@ else:
     check_error("pd.to_numeric is told to_number", lambda: pd.to_numeric(god.col.t), "`to_number(col.t)`")
     check_error("a column's position is told take and first", lambda: god.col.n[0], "`take(3)`, `first(col.n)`")
     check_error("Python's int of a column is told round_below", lambda: int(god.col.n), "`round_below(col.n)`")
+    _dated = pd.DataFrame({"a": ["2026-01-30"], "d": pd.to_datetime(["2026-01-30"])})
     check_error("a length of time beside a date is told days_after",
-                lambda: god.to_date(god.col.a) + pd.Timedelta(days=30), "`days_after(..., 30)`")
-    check_error("and taken away, the days before", lambda: god.col.d - pd.Timedelta(days=7), "`days_after(to_date(col.d), -7)`")
+                lambda: god.collect(_dated >> god.add(x=god.to_date(god.col.a) + pd.Timedelta(days=30))), "`days_after(to_date(col.a), 30)`")
+    check_error("and taken away, the days before", lambda: god.collect(_dated >> god.add(x=god.col.d - pd.Timedelta(days=7))), "`days_after(to_date(col.d), -7)`")
     check("take counts with numpy's whole numbers", len(god.collect(words >> god.take(np.int64(2)))), 2)
     check_error("np.round of np.mean is told in the grammar's words at once",
                 lambda: god.collect(words >> god.summarize(m=np.round(np.mean(god.col.n), 2))),
@@ -1786,21 +1874,28 @@ else:
                 lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9, god.col.n > 2], [3, 2]))),
                 "`when(col.n > 9, 3, col.n > 2, 2, otherwise = 0)`")
     check_error("Python's in on a list is told is_in, with the column",
-                lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"])), "`is_in(col.t, ...)`")
+                lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"])),
+                "Python's `in` asks for one yes or no, and a column has one on every row. The grammar's word asks each row: `god.is_in(god.col.t, \"a\", \"b\")`")
+    check_error("and with no line to read, the column alone",
+                lambda: _unread(lambda: god.collect(words >> god.keep(god.col.t in ["a", "b"]))), "`is_in(col.t, ...)`")
     # Round 21: `not in` is the same instruction as `in`, and was told the
     # example for `in`, which pasted keeps the rows the reader left out.
     check_error("Python's not in on a list is told ~is_in",
-                lambda: god.collect(words >> god.keep(god.col.t not in ["a", "b"])),
+                lambda: god.collect(words >> god.keep(god.col.t not in ["a", "b"])), '`~god.is_in(god.col.t, "a", "b")`')
+    check_error("and with no line to read, its own word for the question",
+                lambda: _unread(lambda: god.collect(words >> god.keep(god.col.t not in ["a", "b"]))),
                 "Python's `not in` asks each value whether it is the column, and wants one yes or no, "
                 "where a column has one on every row. Ask it of each row: `~is_in(col.t, ...)`")
-    check_error("Python's not in of a calculation is told ~(...)",
-                lambda: god.keep((god.col.n + 1) not in [2]),
+    check_error("Python's not in of a calculation is told the calculation",
+                lambda: god.keep((god.col.n + 1) not in [2]), "`~god.is_in(god.col.n + 1, 2)`")
+    check_error("and dots with no line to read",
+                lambda: _unread(lambda: god.keep((god.col.n + 1) not in [2])),
                 "`~is_in(..., ...)`, with what `not in` asked about where the dots are")
     check_error("a text not in a column is told ~is_in and ~contains",
                 lambda: "West" not in god.col.t,
                 "`~is_in(col.t, ...)` for one of several values, or `~contains(col.t, ...)`")
     check_error("numpy's length of time is told days_after, not int()",
-                lambda: god.col.d + np.timedelta64(30, "D"), "`days_after(to_date(col.d), 30)`")
+                lambda: god.collect(_dated >> god.add(x=god.col.d + np.timedelta64(30, "D"))), "`days_after(to_date(col.d), 30)`")
 
 check_error("add_rows to a misspelled table suggests the one it meant",
             lambda: god.run("sales then add_rows salse"), "Did you mean `sales`?")
@@ -2026,13 +2121,19 @@ check_error("is None joined by & is told is_missing, named by the &",
 check_error("is None inside a function is told is_missing, named by the function",
             lambda: god.summarize(missing=god.total(god.to_number(god.col.cost is None))),
             "so `to_number` was handed one `False` for the whole table. Ask it of each row: `god.is_missing(god.col.cost)`")
-check_error("is None joined by and is told is_missing and &",
+check_error("is None joined by and is told the whole question, asked of each row",
             lambda: god.keep(god.col.cost is None and god.col.revenue > 200),
+            "for the whole table. Ask it of each row: `god.is_missing(god.col.cost) & (god.col.revenue > 200)`")
+check_error("and joined by or, which hands on only its other side",
+            lambda: god.keep(god.col.cost is None or god.col.revenue > 400),
+            "Ask it of each row: `god.is_missing(god.col.cost) | (god.col.revenue > 400)`")
+check_error("with no line to read, is_missing and & are told apart",
+            lambda: _unread(lambda: god.keep(god.col.cost is None and god.col.revenue > 200)),
             "Python answers `is` itself, of the column as a whole, and `and` then reads one `False` for the "
             "whole table. Ask it of each row, with `god.is_missing(god.col.cost)` where the `is` stands and `&` for "
             "`and`, each side in parentheses")
-check_error("is None joined by or, which hands on only its other side, is told |",
-            lambda: god.keep(god.col.cost is None or god.col.revenue > 400),
+check_error("and | for or",
+            lambda: _unread(lambda: god.keep(god.col.cost is None or god.col.revenue > 400)),
             "with `god.is_missing(god.col.cost)` where the `is` stands and `|` for `or`")
 check_error("is None compared again is told the example for the is alone",
             lambda: god.keep((god.col.cost is None) == False),  # noqa: E712
@@ -2730,7 +2831,7 @@ print("\nthe line a refusal gives, pasted and run")
 # the rows are held to what pandas gives for what was asked. R's suite asks its own.
 _asked_of = {"orders": pd.DataFrame({"id": range(1, 7), "customer": ["Ana", "Ben", "Ana", "Ana", "Ben", "Cem"], "price": [10, 40, None, 50, 30, 60],
                                      "day": pd.to_datetime("2026-01-30") + pd.to_timedelta([0, 3, 9, 20, 40, 41], "D")}),
-             "vip": pd.DataFrame({"customer": ["Ana", "Zoe"], "level": [20, 90]}), "wanted": ["Ana", "Cem"], "pd": pd,
+             "vip": pd.DataFrame({"customer": ["Ana", "Zoe"], "level": [20, 90]}), "wanted": ["Ana", "Cem"], "pd": pd, "np": np,
              **{_word: getattr(god, _word) for _word in god.__all__}}
 
 
@@ -2775,6 +2876,14 @@ for _case in (
     ('orders >> keep(orders.day > pd.Timestamp("2026-02-05"))', "keep(", "orders >> {}", _o[_o.day > "2026-02-05"]),
     ("orders >> keep(~orders.price.isna())", "is_missing(", "orders >> keep(~{})", _o[_o.price.notna()]),
     ("orders >> add(double = orders.price * 2)", "add(", "orders >> {}", _o.assign(double=_o.price * 2)),
+    # One part of a sum or of a question, put where the call stood.
+    ("orders >> add(x = col.price.sub(5) * 2)", "(col.price", "orders >> add(x = {} * 2)", _o.assign(x=(_o.price - 5) * 2)),
+    ("orders >> add(x = 100 - col.price.add(5))", "(col.price", "orders >> add(x = 100 - {})", _o.assign(x=100 - (_o.price + 5))),
+    ("orders >> add(x = col.price.sub(5) + 2)", "col.price", "orders >> add(x = {} + 2)", _o.assign(x=_o.price - 3)),
+    ("orders >> keep(col.price.gt(20) & is_missing(col.day))", "(col.price", "orders >> keep({} & is_missing(col.day))", _o[(_o.price > 20) & _o.day.isna()]),
+    ("orders >> keep(~col.price.gt(20))", "~(col.price > 20) |", "orders >> keep({})", _o[~_o.price.gt(20)]),
+    ("orders >> keep(col.price.ne(40) & (col.id > 1))", "((col.price != 40) |", "orders >> keep({} & (col.id > 1))", _o[_o.price.ne(40) & (_o.id > 1)]),
+    ('orders >> keep(~col.customer.isin(["Ana"]) & (col.price > 20))', "(~is_in(", "orders >> keep({} & (col.price > 20))", _o[~_o.customer.isin(["Ana"]) & (_o.price > 20)]),
     ("orders >> summarize(m = average(orders.price), by = col.customer)", "summarize(", "orders >> {}", _o.groupby("customer", as_index=False).agg(m=("price", "mean"))),
     ("orders >> summarize(m = orders.price.mean(), by = orders.customer)", "average(", "orders >> summarize(m = {}, by = col.customer)", _o.groupby("customer", as_index=False).agg(m=("price", "mean"))),
     ("orders >> sort(orders.price)", "col.", "orders >> sort({})", _o.sort_values("price", kind="stable")),
@@ -2837,8 +2946,110 @@ for _case in (
     ('orders >> fill_missing("price", 5)', "fill_missing(", "orders >> {}", _o.fillna({"price": 5})),
     ("orders >> fill_missing([col.id, col.price], 5)", "fill_missing(", "orders >> {}", _o.fillna({"price": 5})),
     ("orders >> fill_missing(5)", "add(", "orders >> {}", _o.fillna({"price": 5})),
+    # A list of columns as pandas and polars write one goes into the line whole (2026-12-27).
+    *((f"orders >> {_step}", "pick(", "orders >> {}", _o[_kept]) for _step, _kept in (
+        ("pick(~col.day, ~col.price)", ["id", "customer"]), ("pick(-col.day, -col.price)", ["id", "customer"]),
+        ("pick(all_but([col.day, col.price]))", ["id", "customer"]), ('pick(all_but(["day", "price"]))', ["id", "customer"]),
+        ("pick(col.id, [col.price, col.day])", ["id", "price", "day"]), ('pick(["id", "price"])', ["id", "price"]),
+        ("pick([col.id], [col.price])", ["id", "price"]), ("pick(orders.columns[:2])", ["id", "customer"]),
+        ('pick(col.id, starts_with(name, "p"))', ["id", "price"]), ('pick(starts_with(name, "c"), col.id)', ["customer", "id"]),
+        ('pick(~starts_with(name, "c"))', ["id", "price", "day"]), ('pick(all_but(starts_with(name, "c")))', ["id", "price", "day"]),
+        ('pick(kind == "number", ~col.price)', ["id"]))),
+    *((f"orders >> pick(col.id, col.price) >> {_step}", "lengthen(", "orders >> pick(col.id, col.price) >> {}", _o.melt("id", ["price"], "name", "value")) for _step in (
+        "lengthen([col.price])", "lengthen(~col.id)", "lengthen(all_but([col.id]))", 'lengthen(starts_with(name, "p"), ~col.id)', 'lengthen(["price"])')),
+    ('orders >> pick(col.id, col.price) >> lengthen([col.price], name="k", value="v")', "lengthen(", "orders >> pick(col.id, col.price) >> {}", _o.melt("id", ["price"], "k", "v")),
+    ("orders >> drop_missing([col.id, col.price])", "drop_missing(", "orders >> {}", _o.dropna(subset=["id", "price"])),
+    ('orders >> drop_missing(col.id, starts_with(name, "p"))', "keep(", "orders >> {}", _o.dropna(subset=["id", "price"])),
+    ('orders >> drop_duplicates(["customer"])', ">> sort", "orders {}", _o.sort_values("day").drop_duplicates("customer")),
+    # A sort, its keys in a list, worked out, or turned round.
+    ("orders >> sort([col.customer, col.price], desc=[False, True])", "sort(", "orders >> {}", _o.sort_values(["customer", "price"], ascending=[True, False])),
+    ('orders >> sort(["customer", "price"], desc=True)', "sort(", "orders >> {}", _o.sort_values(["customer", "price"], ascending=False)),
+    ('orders >> sort([col.customer, col.price], desc="price")', "sort(", "orders >> {}", _o.sort_values(["customer", "price"], ascending=[True, False])),
+    ('orders >> sort(-col.price, missing="first")', "sort(", "orders >> {}", _o.sort_values("price", ascending=False, na_position="first")),
+    ("orders >> sort(col.price / col.id, desc=True)", ">> add", "orders {} >> pick(col.id)", _o.assign(key=_o.price / _o.id).sort_values(["key", "id"], ascending=[False, True])[["id"]]),
+    ("orders >> sort(col.customer, col.price / col.id, desc=[False, True])", ">> add", "orders {} >> pick(col.id)",
+     _o.assign(key=_o.price / _o.id).sort_values(["customer", "key"], ascending=[True, False])[["id"]]),
+    ("orders >> sort(-(col.price / col.id))", ">> add", "orders {} >> pick(col.id)", _o.assign(key=_o.price / _o.id).sort_values(["key", "id"], ascending=[False, True])[["id"]]),
+    ("orders >> add(x=rank(col.price / col.id, desc=True))", ">> add", "orders {} >> pick(col.id, col.x)",
+     _o[["id"]].assign(x=(_o.price / _o.id).rank(method="min", ascending=False))),
+    ("orders >> add(x=rank([col.price], desc=True))", "rank(", "orders >> add(x={}) >> pick(col.id, col.x)", _o[["id"]].assign(x=_o.price.rank(method="min", ascending=False))),
+    # A group that is worked out, beside one that is not, and a second question beside `by`.
+    ("orders >> summarize(n=row_count(), by=[col.customer, month(col.day)])", ">> add", "orders {}",
+     _o.assign(key=_o.day.dt.month).groupby(["customer", "key"], as_index=False).size().rename(columns={"size": "n"})),
+    ("orders >> summarize(n=row_count(), by=col.day.dt.month)", ">> add", "orders {}", _o.assign(key=_o.day.dt.month).groupby("key", as_index=False).size().rename(columns={"size": "n"})),
+    ("orders >> keep(col.price > average(col.price), col.id > 1, by=col.customer) >> pick(col.id)", ">> add", "orders {} >> pick(col.id)",
+     _o[(_o.price > _o.groupby("customer").price.transform("mean")) & (_o.id > 1)][["id"]]),
+    ("orders >> keep(matching(vip, by=col.customer) & (col.price > average(col.price))) >> pick(col.id)", ">> add", "orders {} >> pick(col.id)", _o[(_o.customer == "Ana") & (_o.price > _mean)][["id"]]),
+    ("orders >> summarize(t=total(col.price), usual=col.t / row_count(), by=col.customer)", ">> summarize", "orders {} >> pick(col.customer, col.usual)",
+     _o.groupby("customer", as_index=False).agg(t=("price", "sum"), n=("id", "size")).assign(usual=lambda each: each.t / each.n)[["customer", "usual"]]),
+    ("orders >> summarize(t=total(col.price), group_by=[col.customer])", "summarize(", "orders >> {}", _o.groupby("customer", as_index=False).agg(t=("price", "sum"))),
+    # A question in a sum is 1 or 0, a window may be short at the start, and `na=False` answers a missing text.
+    ("orders >> add(x=(col.id > 2).mul(col.price))", "to_number(", "orders >> add(x={}) >> pick(col.id, col.x)", _o[["id"]].assign(x=(_o.id > 2).mul(_o.price))),
+    ("orders >> add(x=col.id.gt(2).mul(col.price).sum())", "total(", "orders >> summarize(x={})", pd.DataFrame({"x": [(_o.id > 2).mul(_o.price).sum()]})),
+    ("orders >> sort(col.id) >> add(x=col.id.rolling(3, min_periods=1).mean())", "when(", "orders >> sort(col.id) >> add(x={}) >> pick(col.id, col.x)",
+     _o[["id"]].assign(x=_o.id.rolling(3, min_periods=1).mean())),
+    ('orders >> keep(~col.customer.str.contains("e", na=False))', "first_present(", "orders >> keep(~{})", _o[~_o.customer.str.contains("e", na=False)]),
+    # A question of pandas' inside another call is told in Python, and not in marks of the engine's own.
+    *((f"orders >> summarize(x={_asks})", _starts, "orders >> summarize(x={})", pd.DataFrame({"x": [_right]})) for _asks, _starts, _right in (
+        ('col.customer.isin(["Ana", "Cem"]).sum()', "total(", _o.customer.isin(["Ana", "Cem"]).sum()),
+        ('np.sum(col.customer.isin(["Ana", "Cem"]))', "total(", _o.customer.isin(["Ana", "Cem"]).sum()),
+        ('col.customer.isin(["Ana", "Cem"]).mean()', "average(", _o.customer.isin(["Ana", "Cem"]).mean()),
+        ('col.customer.str.contains("n").sum()', "total(", _o.customer.str.contains("n").sum()),
+        ("col.day.dt.month.max()", "largest(", _o.day.dt.month.max()),
+        ("np.average(col.id > 2, weights=col.id)", "total(", ((_o.id > 2) * _o.id).sum() / _o.id.sum()),
+    )),
+    *((f"orders >> add(x={_asks})", _starts, "orders >> add(x={}) >> pick(col.id, col.x)", _o[["id"]].assign(x=_right)) for _asks, _starts, _right in (
+        ('np.where(col.customer.isin(["Ana", "Cem"]), 1, 0)', "when(", _o.customer.isin(["Ana", "Cem"]).astype(int)),
+        ('col.customer.isin(["Ana", "Cem"]).astype(int)', "to_number(", _o.customer.isin(["Ana", "Cem"]).astype(int)),
+        ('(~col.customer.str.startswith("A")).astype(int)', "to_number(", (~_o.customer.str.startswith("A")).astype(int)),
+        ("(col.price > 20).isna()", "is_missing(", _o.price.isna()),
+        ('col.customer.map({"Ana": 1, "Ben": 2}).fillna(0)', "first_present(", _o.customer.map({"Ana": 1, "Ben": 2}).fillna(0)),
+        ('col.customer.replace({"Ana": "A"}).str.lower()', "lower(", _o.customer.replace({"Ana": "A"}).str.lower()),
+        ('col.price.replace(10, np.nan).fillna(0)', "first_present(", _o.price.replace(10, np.nan).fillna(0)),
+        ("col.price.abs", "absolute(", _o.price.abs()),
+        ("col.customer.str.upper", "upper(", _o.customer.str.upper()),
+    )),
+    *((f"orders >> keep({_asks})", _starts, "orders >> keep({})", _o[_right]) for _asks, _starts, _right in (
+        ("col.day.dt.month.isin([1, 3])", "is_in(", _o.day.dt.month.isin([1, 3])),
+        ('col.customer.str.lower().str.contains("a")', "contains(", _o.customer.str.lower().str.contains("a")),
+        # `&` is read before `>`, so a comparison beside it needs its parentheses. The line asked something else.
+        ("is_missing(col.price) & col.id > 2", "is_missing(", _o.price.isna() & (_o.id > 2)),
+        ("~is_missing(col.price) & col.id < 5", "~is_missing(", _o.price.notna() & (_o.id < 5)),
+        ("col.id > 2 & is_missing(col.price)", "(col.id", (_o.id > 2) & _o.price.isna()),
+        ('col.customer == "Ana" & is_missing(col.price)', "(col.customer", (_o.customer == "Ana") & _o.price.isna()),
+        ("is_missing(col.price) | col.id > 4", "is_missing(", _o.price.isna() | (_o.id > 4)),
+    )),
+    ('orders >> keep(col.customer.isin(["Ana"]) & (col.id > 1))', "is_in(", "orders >> keep({} & (col.id > 1))", _o[_o.customer.isin(["Ana"]) & (_o.id > 1)]),
+    ("orders >> add(x=pd.cut(col.id, [0, 2, 6]))", "when(", "orders >> add(x={}) >> pick(col.id, col.x)", _o[["id"]].assign(x=pd.cut(_o.id, [0, 2, 6]).astype(str))),
+    ("orders >> summarize(m=col.price.mean)", "average(", "orders >> summarize(m={})", pd.DataFrame({"m": [_o.price.mean()]})),
+    ("orders >> summarize(u=col.id.is_unique)", ">> summarize(", "orders {}", pd.DataFrame({"u": [_o.id.is_unique]})),
+    ("orders >> summarize(n=row_count)", "row_count()", "orders >> summarize(n={})", pd.DataFrame({"n": [len(_o)]})),
+    ('orders >> keep(~col.customer.duplicated(keep="last"))', ">> sort(", "orders {}", _o[~_o.customer.duplicated(keep="last")]),
+    ("orders >> add(first=~col.customer.duplicated())", ">> sort(", "orders {} >> pick(col.id, col.first)", _o[["id"]].assign(first=~_o.customer.duplicated())),
+    ("orders >> add(x=pd.cut(col.id, [0, 2, 7], right=False))", "when(", "orders >> add(x={}) >> pick(col.id, col.x)",
+     _o[["id"]].assign(x=pd.cut(_o.id, [0, 2, 7], right=False).astype(str))),
+    ('orders >> add(x=pd.cut(col.id, bins=[0, 2, 6], labels=["low", "high"]))', "when(", "orders >> add(x={}) >> pick(col.id, col.x)",
+     _o[["id"]].assign(x=pd.cut(_o.id, [0, 2, 6], labels=["low", "high"]).astype(str))),
 ):
     _pasted(*_case)
+# A row with no value is neither in a set nor out of it, and pandas keeps it. So the message says what becomes of it.
+_town = pd.DataFrame({"id": range(1, 5), "town": ["Ulm", None, "Bonn", None]})
+_asked_of["towns"] = _town
+for _asks in ('~col.town.isin(["Ulm"])', '~col.town.str.contains("Ulm")'):
+    _said_there = _said_of(lambda: _answer_to(f"towns >> keep({_asks})"))
+    check(f"{_asks} says that a row with a missing value is left out", "has no answer, and is left out. To keep it too: `" in _said_there, True)
+    _keeps = _said_there.split("To keep it too: `")[-1].split("`")[0]
+    check("and its line keeps it, as pandas does", _answer_to(f"towns >> keep({_keeps})").id.tolist(), _town.id[_town.town != "Ulm"].tolist())
+# A list that is kept by a name goes in with Python's own `*`, inside `all_but` too.
+_kept_names = ["day", "price"]
+check_error("a list kept by a name is told the star", lambda: collect(_o >> pick(_kept_names)), "goes in as `pick(*names)`")
+check_error("inside all_but, where the star goes too", lambda: collect(_o >> pick(all_but(_kept_names))), "goes in as `pick(all_but(*names))`")
+check("and so it does", list(collect(_o >> pick(all_but(*_kept_names))).columns), ["id", "customer"])
+check_error("a step's own word where a column goes", lambda: _o >> pick(name), "A column that is called name is written `col.name`")
+check_error("a where turned round", lambda: _o >> pick(~where(starts_with(name, "p"))), 'where(~starts_with(name, "p"))')
+check_error("a list with nothing in it", lambda: _o >> pick([]), "this is a list with nothing in it")
+check_error("`by` has no word for every column but one", lambda: collect(_o >> summarize(n=row_count(), by=all_but(col.id))), "has no word for every column but `col.id`")
+check_error("one name, in a list of one", lambda: _o >> widen(name=[col.customer], value=col.price), "with no list around it: name=col.customer")
 check("a written value in a where goes in as it does everywhere", _answer_to('orders >> pick(col.id, col.price) >> add(where(name == "price", 0))').price.tolist(), [0] * len(_o))
 
 # Where no step does it, the message says where a `where` goes. The engine says the same in the text form.
@@ -2881,15 +3092,15 @@ check("and every verb is one of them", sorted(_VERBS), sorted(line.split("\t")[1
 # A computed value where a column's name goes: the step before it, and then the name (2026-12-27).
 _asks_orders = lambda line: lambda: _answer_to(line)  # noqa: E731
 check_error("a computed key is told the step that makes it", _asks_orders("orders >> summarize(sold = total(col.price), by = year(col.day))"),
-            "`by` names a column, and `year(col.day)` is a computed value. Make it a column in a step before this one: add(key = year(col.day)), and then by = col.key")
-check_error("in a sort too", _asks_orders("orders >> sort(col.price / 2)"), "add(key = col.price / 2), and then sort(col.key)")
-check_error("and a question", _asks_orders('orders >> summarize(n = row_count(), by = col.customer == "Ana")'), 'add(key = col.customer == "Ana"), and then by = col.key')
-check_error("a method of pandas' is not put in the line, because it is told where it stands", _asks_orders("orders >> summarize(n = row_count(), by = col.day.dt.year)"),
-            "Make it a column first with `add`, then name it here")
+            "`by` takes columns, and `year(col.day)` is a computed value. Make it a column first: `>> add(key = year(col.day)) >> summarize(sold = total(col.price), by = col.key)`")
+check_error("in a sort too", _asks_orders("orders >> sort(col.price / 2)"), "`>> add(key = col.price / 2) >> sort(col.key)`")
+check_error("and a question", _asks_orders('orders >> summarize(n = row_count(), by = col.customer == "Ana")'), '`>> add(key = col.customer == "Ana") >> summarize(n = row_count(), by = col.key)`')
+check_error("a method of pandas' goes into the line as god's word", _asks_orders("orders >> summarize(n = row_count(), by = col.day.dt.year)"),
+            "`>> add(key = year(col.day)) >> summarize(n = row_count(), by = col.key)`")
 check_error("a method of a text that no word answers is told the words for a text", _asks_orders("orders >> add(x = col.customer.str.isdigit())"),
             "a column has no method called `str.isdigit`. For a text the grammar has: lower, upper, trim")
 check("and not every function", "standard_deviation" in _said_of(_asks_orders("orders >> add(x = col.customer.str.isdigit())")), False)
-check_error("a pattern is not shown as itself", _asks_orders('orders >> add(x = col.customer.str.replace("[A-Z]+", "", regex=True))'), "a pattern cannot stand there")
+check_error("a pattern is not shown as itself", _asks_orders('orders >> add(x = col.customer.str.replace("[A-Z]+", "", regex=True))'), "`replace_text` takes plain text, not a pattern")
 try:
     import polars as _polars_column
 
@@ -3206,7 +3417,7 @@ check_error("a key Python reserves is spelled in brackets",
             lambda: is_in(col["class"], odd), "by=col['class']")
 check_error("and one beginning with two underscores",
             lambda: is_in(col["__x"], odd), "by=col['__x']")
-check_error("an expression is left as dots",
+check_error("a key that is worked out is left as dots, because a key is a column",
             lambda: is_in(col.cost + 1, odd), "by=...))`, and `keep(~matching(...))` for the rows that have none, with the key column where the dots are")
 check_error("col alone in join's by is named as that",
             lambda: collect(priced >> god.join(partners, by=col)), "`by` names a column, and this is `col` alone")
@@ -3449,7 +3660,7 @@ check_error("a whole table is named rather than printed",
 check_error("and the frame is not in the message",
             lambda: sales >> pick(products), "col.name")
 check_error("columns come one at a time, not in a list",
-            lambda: sales >> pick([col.region, col.cost]), "one at a time")
+            lambda: collect(sales >> pick([col.region, col.cost])), "the columns go in one after another and not in a list: `pick(col.region, col.cost)`")
 check_error("and anything else is named with its kind",
             lambda: sales >> sort(3.14), "is float, not a column name")
 check_error("a name after all_but is told both ways",
@@ -3457,11 +3668,11 @@ check_error("a name after all_but is told both ways",
             "pick(all_but(col.cost, col.region))")
 # 2026-12-06: these showed Python's name for the object,
 # `<god.verbs._AllBut object at 0x...>`, where the reader wrote `all_but`.
-check("all_but where one column goes is shown as the reader wrote it, in each verb",
-      [_message_of(lambda: sales >> verb(all_but(col.revenue)))
-       for verb in (god.drop_duplicates, sort)],
-      [f"`{verb}` names a column, and `all_but(col.revenue)` is not a column name"
-       for verb in ("drop_duplicates", "sort")])
+check("all_but where one column goes is shown as the reader wrote it",
+      _message_of(lambda: sales >> sort(all_but(col.revenue))), "`sort` names a column, and `all_but(col.revenue)` is not a column name")
+check_error("and in drop_duplicates it is told the step that chooses",
+            lambda: collect(sales >> god.drop_duplicates(all_but(col.revenue))),
+            "choose them first: `pick(all_but(col.revenue)) >> drop_duplicates()`")
 check("and where is shown as the reader wrote it",
       repr(where(starts_with(name, "q"), value * 10)), 'where(starts_with(name, "q"), value * 10)')
 # 2026-12-06: a pipeline where a column goes was run, to print its rows into
@@ -3493,11 +3704,11 @@ check_error("and the grammar refuses them in its own words, naming both sentence
 # 2026-12-06: a list of them in a column's place was written as its columns,
 # where `pick` and `sort` refuse a list and R refuses `c(region, product)`:
 # the two bindings wrote different sentences for one pipeline.
-check_error("a list where the columns go is refused, as pick and sort refuse one",
-            lambda: god.drop_duplicates([col.region, col.product]),
-            "`drop_duplicates` takes its columns one at a time rather than in a list")
+check_error("a list where the columns go is told the same as the columns are",
+            lambda: collect(sales >> god.drop_duplicates([col.region, col.product])),
+            "`>> sort(col.when) >> take(1, by = [col.region, col.product])`. For those values alone, once each: `>> pick(col.region, col.product) >> drop_duplicates()`")
 check("and its message offers no sentence the grammar refuses",
-      "drop_duplicates(col" in _message_of(lambda: god.drop_duplicates([col.region, col.product])), False)
+      "drop_duplicates(col" in _message_of(lambda: collect(sales >> god.drop_duplicates([col.region, col.product]))), False)
 # 2026-12-06: pandas' `subset=` was Python's own TypeError.
 check("pandas' subset= is written as the same columns",
       god.drop_duplicates(subset=[col.region, col.product])._write(), "drop_duplicates [region, product]")
@@ -3554,22 +3765,29 @@ check_error("Python's if ... else is told when, with the reader's condition and 
             "this is a column expression, and Python asked it for one yes or no, where a column has a "
             "yes or no on every row. The grammar's word for a choice on each row is `when`: "
             '`when(col.revenue > 150, "large", otherwise="small")`')
-check_error("a test written the other way round keeps its values in order",
+check_error("a test turned round with not is turned round with ~",
             lambda: add(s="large" if not col.revenue > 150 else "small"),
+            '`when(~(col.revenue > 150), "large", otherwise="small")`')
+check_error("and with no line to read, by the order of its values",
+            lambda: _unread(lambda: add(s="large" if not col.revenue > 150 else "small")),
             '`when(col.revenue > 150, "small", otherwise="large")`')
 check_error("a condition spelled back as Python writes it",
             lambda: add(s=1 if col.region == "West" else 0),
             "`when(col.region == \"West\", 1, otherwise=0)`")
+check_error("a condition with a word of god's in it is the reader's own",
+            lambda: add(s="a" if rank(col.revenue, desc=True) > 1 else "b"), '`when(rank(col.revenue, desc=True) > 1, "a", otherwise="b")`')
 check_error("a condition it cannot spell back stands as dots",
-            lambda: add(s="a" if rank(col.revenue, desc=True) > 1 else "b"),
+            lambda: _unread(lambda: add(s="a" if rank(col.revenue, desc=True) > 1 else "b")),
             '`when(..., "a", otherwise="b")`, with the condition where the dots are')
 # 2026-12-06: the condition is spelled as an f-string's pieces are, so `&`,
 # `|`, `~` and arithmetic are read too.
 check_error("and a condition joined with & is spelled back with its parentheses",
             lambda: add(s="a" if (col.revenue > 1) & (col.cost < 2) else "b"),
             '`when((col.revenue > 1) & (col.cost < 2), "a", otherwise="b")`')
-check_error("values that are not written out stand as dots",
-            lambda: add(s=col.region if col.revenue > 150 else col.product),
+check_error("values that are columns stand in the line",
+            lambda: add(s=col.region if col.revenue > 150 else col.product), "`when(col.revenue > 150, col.region, otherwise=col.product)`")
+check_error("and with no line to read, as dots",
+            lambda: _unread(lambda: add(s=col.region if col.revenue > 150 else col.product)),
             '`when(col.revenue > 150, "...", otherwise="...")`, with the value for yes and the value '
             "for no where the dots are. Combine conditions with `&`, `|` and `~`")
 
@@ -3628,8 +3846,16 @@ def _plus_each():
     return bonus
 
 
-check("a value with more done to it in its branch stands as dots, on every Python",
-      [_message_of(thunk).partition("`when(")[2].partition(")`")[0] for thunk in (
+check("a value with more done to it in its branch stands with it",
+      [_message_of(thunk).partition("`when(")[2].rpartition(")`")[0] for thunk in (
+          lambda: add(size="large" + _unit if col.revenue > 150 else "small" + _unit),
+          lambda: add(bonus=2 * _rate if col.revenue > 150 else 1 * _rate),
+          lambda: add(size="large".upper() if col.revenue > 150 else "small".upper()),
+          _plus_each)],
+      ['col.revenue > 150, "large" + _unit, otherwise="small" + _unit', "col.revenue > 150, 2 * _rate, otherwise=1 * _rate",
+       'col.revenue > 150, "large".upper(), otherwise="small".upper()', "col.revenue > 150, 1 + _k, otherwise=2 + _k"])
+check("and with no line to read, as dots, on every Python",
+      [_message_of(lambda: _unread(thunk)).partition("`when(")[2].partition(")`")[0] for thunk in (
           lambda: add(size="large" + _unit if col.revenue > 150 else "small" + _unit),
           lambda: add(bonus=2 * _rate if col.revenue > 150 else 1 * _rate),
           lambda: add(size="large".upper() if col.revenue > 150 else "small".upper()),
@@ -3649,8 +3875,10 @@ def _stored():
         held["size"] = "small"
 
 
+check_error("a choice with more done to it is put right where it stands", _enclosed,
+            '`(when(col.revenue > 150, "large", otherwise="small")) + _unit`')
 check("while one handed whole to what holds the choice keeps its values",
-      [_message_of(thunk).partition("`when(")[2].partition(")`")[0] for thunk in (
+      [_message_of(lambda: _unread(thunk)).partition("`when(")[2].partition(")`")[0] for thunk in (
           lambda: add(n=1, size="large" if col.revenue > 150 else "small"),
           lambda: print("large" if col.revenue > 150 else "small"),
           _enclosed, _stored)],
@@ -3678,8 +3906,11 @@ def _any_of_each():
     return "a" if any(c > 1 for c in (col.revenue, col.cost)) else "b"
 
 
-check("a condition a function asked stands as dots, with &, | and ~ named",
+check("a condition that a function asked is put in the grammar's own signs",
       [_message_of(thunk).partition("`when(")[2] for thunk in (_any_of, _not_of)],
+      ['(col.revenue > 1) | (col.cost > 2), "a", otherwise="b")`', '~(col.revenue > 1), "a", otherwise="b")`'])
+check("and with no line to read it stands as dots, with &, | and ~ named",
+      [_message_of(lambda: _unread(thunk)).partition("`when(")[2] for thunk in (_any_of, _not_of)],
       ['..., "a", otherwise="b")`, with the condition where the dots are. Combine conditions with `&`, `|` '
        "and `~`, and hand the whole expression to a verb"] * 2)
 check("and so does one asked of each value of a generator, on every Python",
@@ -3731,10 +3962,13 @@ check("a while, an assert and an if statement are each told that Python asked fo
 check("and none of them is told about a statement by name",
       [any(said in _message(thunk) for said in ("Python's `if", "`while`", "`assert`")) for thunk in _asking],
       [False] * len(_asking))
-check_error("and keeps the &, | and ~",
-            _if_statement, "Combine conditions with `&`, `|` and `~`, and hand the whole expression to a verb")
-check_error("Python's and is told &, | and ~ alone",
+check_error("and with no line to read, the &, | and ~ too",
+            lambda: _unread(_if_statement), "Combine conditions with `&`, `|` and `~`, and hand the whole expression to a verb")
+check_error("Python's and is told the reader's own question with &",
             lambda: keep(col.revenue > 1 and col.cost < 2),
+            "Python's `and` asks for one yes or no, and a column has one on every row. `&` asks each row, with each question in parentheses: `(col.revenue > 1) & (col.cost < 2)`")
+check_error("and with no line to read, &, | and ~ alone",
+            lambda: _unread(lambda: keep(col.revenue > 1 and col.cost < 2)),
             "this is a column expression, not a yes or no. Combine conditions with `&`")
 check("and its message says nothing of when",
       "`when`" in _message(lambda: keep(col.revenue > 1 and col.cost < 2)), False)

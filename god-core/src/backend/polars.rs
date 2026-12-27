@@ -201,6 +201,12 @@ impl Backend for Polars {
                         if let Some(keys) = last_sort(plan, i) {
                             calls.push(restored(keys, last_missing_first(plan, i), by, &entering[i]));
                         }
+                        // polars puts the groups' columns in front, and the query leaves each where it was.
+                        let columns = &entering[i].columns;
+                        if by.iter().zip(columns).any(|(key, (column, _))| key.text != *column) {
+                            let order: Vec<String> = columns.iter().map(|(column, _)| text(column)).collect();
+                            calls.push(format!("select([{}])", order.join(", ")));
+                        }
                     }
                 }
 

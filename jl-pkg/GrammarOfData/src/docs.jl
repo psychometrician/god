@@ -25,11 +25,11 @@ const SIGNATURES = Dict{Symbol, String}()
 
 for (word, signature, said, example, table) in (
     # The verbs.
-    (:keep, "keep(question)", "Keep the rows where the answer to a question is yes.\n\nTwo questions are joined with `&` or `|`, each in its own parentheses, and `!` turns one round.",
+    (:keep, "keep(question)", "Keep the rows where the answer to a question is yes.\n\nTwo questions are joined with `&` or `|`, each in its own parentheses, and `!` turns one round.\n\nA row stays only where the answer is yes. A comparison with `missing` has no answer, so `keep(!is_in(col.region, \"West\"))` leaves out a row with no region as well. To keep that row too, ask for it: `keep(!is_in(col.region, \"West\") | is_missing(col.region))`.",
      "sales |> keep((col.region == \"West\") & (col.revenue > 100))", SALES),
     (:pick, "pick(columns...)", "Keep these columns and leave the rest out.\n\n`all_but` names the ones to leave out instead, and `where` chooses columns by their names or by what they hold.",
      "sales |> pick(col.region, col.revenue)\nsales |> pick(all_but(col.cost))", SALES),
-    (:add, "add(; new = value, ..., by = nothing)", "Add a column, or replace one that is there.\n\nEvery value is worked out from the table as it comes in, so a column made here can be used from the next step on. With `by`, an answer such as `total` is worked out for each group.",
+    (:add, "add(; new = value, ..., by = nothing)", "Add a column, or replace one that is there.\n\nEvery value is worked out from the table as it comes in, so a column made here can be used from the next step on. Where a column is replaced, the other values of the step read it as it was before. With `by`, an answer such as `total` is worked out for each group.",
      "sales |> add(margin = col.revenue - col.cost)\nsales |> add(share = col.revenue / total(col.revenue), by = col.region)", SALES),
     (:summarize, "summarize(; new = answer, ..., by = nothing)", "Make one row from many: one for each group in `by`, or one for the whole table.",
      "sales |> summarize(sold = total(col.revenue), orders = row_count(), by = col.region)", SALES),
@@ -39,7 +39,7 @@ for (word, signature, said, example, table) in (
      "sales |> sort(col.revenue, desc = true) |> take(1, by = col.region)", SALES),
     (:take_last, "take_last(n; by = nothing, ties = false)", "Keep the last `n` rows, or the last `n` of each group. It needs a `sort` before it.",
      "sales |> sort(col.revenue) |> take_last(2)", SALES),
-    (:(Base.join), "join(other; by = nothing, unmatched = \"this\")", "Add the columns of another table.\n\n`by` names the columns that say which rows belong together. Where the two tables name one differently, write both with `==` and this table's first: `by = col.customer_id == col.id`.\n\n`unmatched` says whose rows stay when they have no partner: \"this\" table's, \"none\", or \"both\".\n\nJulia's own `join` goes on joining texts.",
+    (:(Base.join), "join(other; by = nothing, unmatched = \"this\")", "Add the columns of another table.\n\n`by` names the columns that say which rows belong together. Where the two tables name one differently, write both with `==` and this table's first: `by = col.customer_id == col.id`. A row whose key is missing has no partner, also where the other table has a missing key.\n\n`unmatched` says whose rows stay when they have no partner: \"this\" table's, \"none\", or \"both\".\n\nJulia's own `join` goes on joining texts.",
      "makers = DataFrame(product = [\"Widget\", \"Gadget\"], maker = [\"Acme\", \"Globex\"])\nsales |> join(makers, by = col.product)", SALES),
     (:add_rows, "add_rows(other)", "Put the rows of another table under this one's. Both need the same columns.",
      "late = DataFrame(region = [\"North\"], product = [\"Widget\"], revenue = [80], cost = [30])\nsales |> add_rows(late)", SALES),
@@ -68,7 +68,7 @@ for (word, signature, said, example, table) in (
     (:name, "name", "Each column's own name, inside `where` and in a rule of `rename`.", "survey |> pick(where(starts_with(name, \"q\")))", SURVEY),
     (:value, "value", "The column being worked on, inside `where`.", "survey |> add(where(starts_with(name, \"q\"), value * 10))", SURVEY),
     (:kind, "kind", "What each column holds, inside `where`: \"number\", \"text\", \"date\" or \"truth\".", "survey |> pick(where(kind == \"number\"))", SURVEY),
-    (:matching, "matching(other; by = nothing)", "Whether a row has a partner in another table. `!matching(...)` keeps the rows that have none.",
+    (:matching, "matching(other; by = nothing)", "Whether a row has a partner in another table. `!matching(...)` keeps the rows that have none. A row whose key is missing has no partner.",
      "stocked = DataFrame(product = [\"Widget\"])\nsales |> keep(matching(stocked, by = col.product))", SALES),
     (:descending, "descending(column)", "The word of the text form for largest first. In Julia it is the `desc` of `sort` and `rank`.", "sales |> sort(col.revenue, desc = true)", SALES),
     # One answer from many rows.
@@ -97,7 +97,7 @@ for (word, signature, said, example, table) in (
     (:look_up, "look_up(column, value, answer, ...; otherwise)", "Each value turned into the answer beside it. `otherwise` says what becomes of the rest.", "sales |> add(short = look_up(col.region, \"West\", \"W\", \"East\", \"E\", otherwise = col.region))", SALES),
     (:first_present, "first_present(columns...)", "The first of these that is not missing, from left to right.", "sales |> add(cost = first_present(col.cost, 0))", SALES),
     (:is_missing, "is_missing(column)", "Whether a value is missing. `!is_missing(...)` asks whether there is one.", "sales |> keep(!is_missing(col.cost))", SALES),
-    (:is_in, "is_in(column, values...)", "Whether a value is one of several. A list works too, and so does Julia's own `in`.", "sales |> keep(is_in(col.region, \"West\", \"North\"))\nsales |> keep(col.region in [\"West\", \"North\"])", SALES),
+    (:is_in, "is_in(column, values...)", "Whether a value is one of several. A list works too, and so does Julia's own `in`.\n\nA missing value is neither in the set nor out of it, so `keep(!is_in(...))` leaves its row out. To keep it too: `keep(!is_in(col.region, \"West\") | is_missing(col.region))`.", "sales |> keep(is_in(col.region, \"West\", \"North\"))\nsales |> keep(col.region in [\"West\", \"North\"])", SALES),
     (:between, "between(column, low, high)", "Whether a value is from `low` to `high`, with both ends counted.", "sales |> keep(between(col.revenue, 110, 150))", SALES),
     # Numbers.
     (:round_to, "round_to(column, places)", "A number rounded to so many places. A half goes away from zero, so 2.5 is 3, where Julia's `round` gives 2.", "sales |> add(third = round_to(col.revenue / 3, 1))", SALES),

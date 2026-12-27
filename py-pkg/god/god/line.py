@@ -53,7 +53,7 @@ class Line:
     """The line Python was working out when god refused: the call or the operator it had reached
     (`here`), the verb around that (`whole`), and the pipeline that the verb ends (`pipe`)."""
 
-    __slots__ = ("frame", "source", "starts", "here", "whole", "pipe")
+    __slots__ = ("frame", "source", "starts", "here", "whole", "pipe", "above")
 
     def __init__(self, frame, source: str, here, whole, pipe):
         self.frame, self.here, self.whole, self.pipe = frame, here, whole, pipe
@@ -223,11 +223,13 @@ def _read() -> Line | None:
     except (SyntaxError, ValueError):
         return None
     above = {below: node for node in ast.walk(tree) for below in ast.iter_child_nodes(node)}
-    at = next((node for node in above if isinstance(node, (ast.Call, ast.Compare, ast.BinOp, ast.UnaryOp))
+    kinds = ast.Call, ast.Compare, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Attribute, ast.Subscript, ast.Name
+    at = next((node for node in above if isinstance(node, kinds)
                and (node.lineno, node.end_lineno, node.col_offset, node.end_col_offset) == place), None)
     if at is None:
         return None
     line = Line(frame, source, at, at, None)
+    line.above = above
     node, verb = at, None
     while isinstance(node, (ast.expr, ast.keyword)):
         if isinstance(node, ast.Call) and _of_god(line.held(node.func)):
@@ -272,6 +274,310 @@ def _spelled(line: Line, name: str) -> str:
     function = line.whole.func if isinstance(line.whole, ast.Call) else None
     of = f"{line.text(function.value)}." if isinstance(function, ast.Attribute) and _of_god(line.held(function)) else ""
     return of + _spelled_name(name)
+
+
+# How tightly Python holds what an operator joins, so that a piece of a line has parentheses where it needs them.
+_ANY_LOOSER, _COMPARED, _EITHER, _BOTH, _SUM, _PRODUCT, _SIGN, _WHOLE = range(8)
+_SIGNED = {
+    ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.And: "&", ast.Or: "|",
+    ast.BitAnd: "&", ast.BitOr: "|",
+}
+
+
+class _EveryRow:
+    """The reader's line with each thing that Python asks of one value put in the words that ask it of every row.
+
+    `keep(col.price > 100 and col.shop in shops)` is `(col.price > 100) & is_in(col.shop, shops)`. Only what
+    reads a column is changed: `limit or 10` is the reader's own, and stays."""
+
+    def __init__(self, line: Line):
+        self.line = line
+        named = next((node for node in ast.walk(line.whole) if isinstance(node, ast.Attribute) and line.held(node) is col), None)
+        # `god.col.price` in a program that writes `god.keep`.
+        self.of = "" if named is None else f"{line.text(named.value)}."
+
+    def reads(self, node) -> bool:
+        """Whether a piece of the line reads a column of the pipeline."""
+        return any(isinstance(node, (ast.Name, ast.Attribute)) and (self.line.held(node) is col or isinstance(self.line.held(node), Expr))
+                   for node in ast.walk(node))
+
+    def text(self, node) -> tuple[str, int]:
+        """A piece of the line, put right, with how tightly it holds together."""
+        put = self.put(node)
+        if put is not None:
+            return put
+        swaps = {}
+
+        def gather(above):
+            for each in ast.iter_child_nodes(above):
+                inner = self.put(each) if isinstance(each, ast.expr) else None
+                if inner is None:
+                    gather(each)
+                else:
+                    swaps[each] = inner[0]
+
+        gather(node)
+        text = self.line.text(node, swaps)
+        if text is None:
+            raise _Unread
+        if isinstance(node, ast.BinOp):
+            holds = {ast.BitAnd: _BOTH, ast.BitOr: _EITHER, ast.Add: _SUM, ast.Sub: _SUM}.get(type(node.op), _PRODUCT)
+        else:
+            holds = {ast.Compare: _COMPARED, ast.UnaryOp: _SIGN, ast.IfExp: _ANY_LOOSER, ast.Lambda: _ANY_LOOSER}.get(type(node), _WHOLE)
+        return text, holds
+
+    def held(self, node, tight: int = _SIGN) -> str:
+        text, holds = self.text(node)
+        return text if holds >= tight else f"({text})"
+
+    def joined(self, sign: str, parts) -> tuple[str, int]:
+        holds, told = _BOTH if sign == "&" else _EITHER, []
+        for text, inner in map(self.text, parts):
+            told.append(text if inner >= _SIGN or inner == holds else f"({text})")
+        return f" {sign} ".join(told), holds
+
+    def put(self, node) -> tuple[str, int] | None:
+        """What stands in the grammar for a piece that asks one value, or None where it stays as it is."""
+        if not isinstance(node, (ast.BoolOp, ast.UnaryOp, ast.Compare, ast.IfExp, ast.Call)) or not self.reads(node):
+            return None
+        if isinstance(node, ast.BoolOp):
+            return self.either(node) or self.joined(_SIGNED[type(node.op)], node.values)
+        if isinstance(node, ast.UnaryOp):
+            return (f"~{self.held(node.operand)}", _SIGN) if isinstance(node.op, ast.Not) else None
+        if isinstance(node, ast.IfExp):
+            return self.chosen(node) if self.reads(node.test) else None
+        if isinstance(node, ast.Call):
+            return self.asked_of_one(node)
+        return self.compared(node)
+
+    def asked_of_one(self, node) -> tuple[str, int] | None:
+        """`any([...])`, `all([...])`, `bool(...)` and `operator.not_(...)`, each of which asks for one yes or no."""
+        asks = self.line.held(node.func)
+        if not any(asks is each for each in (any, all, bool, operator.truth, operator.not_)):
+            return None
+        given = node.args[0] if len(node.args) == 1 else None
+        if asks is bool or asks is operator.truth:
+            return None if given is None else self.text(given)
+        if asks is operator.not_:
+            return None if given is None else (f"~{self.held(given)}", _SIGN)
+        listed = given.elts if isinstance(given, (ast.List, ast.Tuple)) else []
+        if not listed:
+            # `any(c > 1 for c in ...)` has no words of its own here, and asked again it is refused again.
+            raise _Unread
+        return self.joined("|" if asks is any else "&", listed) if len(listed) > 1 else self.text(listed[0])
+
+    def plain(self, node) -> bool:
+        """Whether a piece of the line is a text or a number, written out or held by a name of the reader's."""
+        value = node.value if isinstance(node, ast.Constant) else self.line.held(node)
+        return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+    def either(self, node) -> tuple[str, int] | None:
+        """`col.shop == "Ulm" or "Bonn"`, a question about a set of values, and `col.price or 0`, the first value there is."""
+        first, *rest = node.values
+        if not isinstance(node.op, ast.Or) or not all(map(self.plain, rest)):
+            return None
+        values = ", ".join(self.text(each)[0] for each in rest)
+        if isinstance(first, ast.Compare) and len(first.ops) == 1 and isinstance(first.ops[0], (ast.Eq, ast.NotEq)) and self.plain(first.comparators[0]):
+            asks = f"{self.of}is_in({self.text(first.left)[0]}, {self.text(first.comparators[0])[0]}, {values})"
+            return (asks, _WHOLE) if isinstance(first.ops[0], ast.Eq) else (f"~{asks}", _SIGN)
+        if isinstance(first, (ast.Compare, ast.BoolOp, ast.UnaryOp)):
+            return None
+        return f"{self.of}first_present({self.text(first)[0]}, {values})", _WHOLE
+
+    def stated(self, node) -> str:
+        """An `if` statement as the choice it makes: each branch gives one name its value, or returns it, or the
+        values stand as dots."""
+        def value(block):
+            step = block[0] if len(block) == 1 else None
+            if isinstance(step, ast.Assign) and len(step.targets) == 1:
+                return ast.dump(step.targets[0]), step.value
+            return ("return", step.value) if isinstance(step, ast.Return) and step.value is not None else None
+
+        pairs, given, left = [], [], node
+        while True:
+            pairs.append(left.test)
+            given.append(value(left.body))
+            if len(left.orelse) != 1 or not isinstance(left.orelse[0], ast.If):
+                break
+            left = left.orelse[0]
+        given.append(value(left.orelse))
+        if None in given or len({where for where, _ in given}) != 1:
+            return f'{self.of}when({self.text(node.test)[0]}, "...", otherwise="...")`, with the value for yes and the value for no where the dots are'
+        values = [self.text(each)[0] for _, each in given]
+        asked = [f"{self.text(test)[0]}, {put}" for test, put in zip(pairs, values)]
+        return f"{self.of}when({', '.join(asked)}, otherwise={values[-1]})`"
+
+    def chosen(self, node) -> tuple[str, int]:
+        pairs, left = [], node
+        while isinstance(left, ast.IfExp) and self.reads(left.test):
+            pairs += [self.text(left.test)[0], self.text(left.body)[0]]
+            left = left.orelse
+        return f"{self.of}when({', '.join(pairs)}, otherwise={self.text(left)[0]})", _WHOLE
+
+    def compared(self, node) -> tuple[str, int] | None:
+        left, asked, right = node.left, node.ops[0], node.comparators[0]
+        if len(node.ops) == 1:
+            none = isinstance(right, ast.Constant) and right.value is None
+            if isinstance(asked, (ast.Is, ast.IsNot)) and none:
+                asks = f"{self.of}is_missing({self.text(left)[0]})"
+            elif isinstance(asked, (ast.In, ast.NotIn)):
+                asks = self.one_of(left, right)
+            else:
+                return self.pieces(node) if self.unheld(left) or self.unheld(right) else None
+            return (f"~{asks}", _SIGN) if isinstance(asked, (ast.IsNot, ast.NotIn)) else (asks, _WHOLE)
+        ends = [type(op) for op in node.ops]
+        # `col.price > 100 == True`: the answer of the question alone.
+        last = node.comparators[-1]
+        if len(ends) == 2 and ends[1] in (ast.Eq, ast.Is, ast.NotEq, ast.IsNot) and isinstance(last, ast.Constant) and isinstance(last.value, bool) \
+                and ends[0] in _SIGNED and not self.unheld(left) and not self.unheld(right):
+            asks = f"{self.held(left, _EITHER)} {_SIGNED[ends[0]]} {self.held(right, _EITHER)}"
+            return (asks, _COMPARED) if last.value == (ends[1] in (ast.Eq, ast.Is)) else (f"~({asks})", _SIGN)
+        if len(ends) == 2 and self.reads(right) and ends[0] is ends[1] and ends[0] in (ast.LtE, ast.GtE) and not self.unheld(right):
+            low, high = (left, node.comparators[1]) if ends[0] is ast.LtE else (node.comparators[1], left)
+            return f"{self.of}between({self.text(right)[0]}, {self.text(low)[0]}, {self.text(high)[0]})", _WHOLE
+        return self.pieces(node)
+
+    def one_of(self, asked, among) -> str:
+        """`col.shop in ["Ulm", "Hof"]`, `col.shop in shops`, and `"Ulm" in col.shop`, which looks for a piece of text."""
+        if self.reads(among):
+            return f"{self.of}contains({self.text(among)[0]}, {self.text(asked)[0]})"
+        if isinstance(among, (ast.List, ast.Tuple, ast.Set)):
+            values = ", ".join(self.text(each)[0] for each in among.elts)
+        else:
+            values = self.text(among)[0]
+        return f"{self.of}is_in({self.text(asked)[0]}, {values})"
+
+    def unheld(self, node) -> bool:
+        """Whether `100 & col.cost` stands between two comparisons with no parentheses of its own, where Python reads it first."""
+        if not isinstance(node, ast.BinOp) or not isinstance(node.op, (ast.BitAnd, ast.BitOr)):
+            return False
+        start, end = self.line.place(node)
+        return not (self.line.source[:start].rstrip().endswith(b"(") and self.line.source[end:].lstrip().startswith(b")"))
+
+    def pieces(self, node) -> tuple[str, int]:
+        """`col.price > 100 & col.cost < 200` and `5 < col.price < 200` as the questions that each is, joined."""
+        def apart(side):
+            if not self.unheld(side):
+                return [side], []
+            pieces, signs = apart(side.left)
+            return [*pieces, side.right], [*signs, _SIGNED[type(side.op)]]
+
+        asks, signs, last = [], [], len(node.ops)
+        for place, operand in enumerate([node.left, *node.comparators]):
+            pieces, between = apart(operand)
+            if place:
+                if type(node.ops[place - 1]) not in _SIGNED:
+                    raise _Unread
+                asks.append(f"({self.held(start, _EITHER)} {_SIGNED[type(node.ops[place - 1])]} {self.held(pieces[0], _EITHER)})")
+            rest = pieces[1:] if place else pieces
+            if place < last:
+                start = rest[-1] if rest else pieces[0]
+                rest = rest[:-1]
+            asks += [self.held(each) for each in rest]
+            # The one in the middle of `5 < col.price < 200` ends a question and starts the next.
+            signs += between or (["&"] if 0 < place < last else [])
+        out = asks[0] + "".join(f" {sign} {ask}" for sign, ask in zip(signs, asks[1:]))
+        return out, _EITHER if "|" in signs else _BOTH
+
+
+_CHOICE = "this is a column expression, and Python asked it for one yes or no, where a column has a yes or no on every row. " \
+          "The grammar's word for a choice on each row is `when`"
+
+
+def holes_asked() -> str | None:
+    """The reader's own condition with `is_missing(col.cost)` where it has `col.cost is None`, which Python answers itself."""
+    line = None if _asking else _read()
+    if line is None:
+        return None
+    here = line.here
+    inside = [*here.args, *(word.value for word in here.keywords)] if isinstance(here, ast.Call) else [here]
+    asks = next((each for each in inside if any(
+        isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.Is, ast.IsNot)) for node in ast.walk(each))), None)
+    try:
+        text = None if asks is None else _EveryRow(line).text(asks)[0]
+    except _Unread:
+        return None
+    return text if text and "is_missing(" in text and len(text) <= 240 else None
+
+
+def said_of_every_row() -> str | None:
+    """What is said where Python asked a column for one yes or no, with the reader's own line put right, or None where
+    the line does not show what asked."""
+    line = None if _asking else _read()
+    if line is None:
+        return None
+    here, whole, lead = line.here, line.whole, None
+    if isinstance(whole, ast.Call) and _of_god(line.held(whole.func)):
+        inside = [*whole.args, *(word.value for word in whole.keywords)]
+        whole = next((each for each in inside if here in ast.walk(each)), None)
+    up, below = here, None
+    while lead is None and isinstance(up, ast.expr):
+        if isinstance(up, ast.IfExp) and up.test is below:
+            lead = _CHOICE
+        elif up is whole:
+            break
+        up, below = line.above.get(up), up
+    if lead is None and isinstance(up, ast.expr):
+        up, below = line.above.get(up), up
+    if lead is None and isinstance(up, ast.If) and up.test is below:
+        try:
+            return f"{_CHOICE}: `{_EveryRow(line).stated(up)}"
+        except _Unread:
+            return None
+    if lead is None and isinstance(here, ast.BoolOp):
+        word, sign = ("and", "&") if isinstance(here.op, ast.And) else ("or", "|")
+        lead = f"Python's `{word}` asks for one yes or no, and a column has one on every row. `{sign}` asks each row, with each question in parentheses"
+        put = _EveryRow(line).either(here)
+        if put is not None:
+            lead = "Python's `or` asks for one yes or no, and a column has one on every row. " + \
+                   ("The grammar's word for the first value that is there is `first_present`" if "first_present(" in put[0] else
+                    "Whether a value is one of several is asked with `is_in`")
+    elif lead is None and isinstance(here, ast.UnaryOp) and isinstance(here.op, ast.Not):
+        lead = "Python's `not` asks for one yes or no, and a column has one on every row. `~` asks each row"
+    elif lead is None and isinstance(here, ast.Compare) and isinstance(here.ops[0], (ast.In, ast.NotIn)):
+        word = "in" if isinstance(here.ops[0], ast.In) else "not in"
+        lead = f"Python's `{word}` asks for one yes or no, and a column has one on every row. The grammar's word asks each row"
+    elif lead is None and isinstance(here, ast.Compare) and len(here.ops) > 1:
+        row = _EveryRow(line)
+        sign = next((_SIGNED[type(each.op)] for each in [here.left, *here.comparators] if row.unheld(each)), None)
+        lead = f"Python reads `{sign}` before `{_SIGNED.get(type(here.ops[0]), '==')}`, so each question needs parentheses of its own" if sign else \
+               "Python joins two comparisons with `and`, which asks for one yes or no, and a column has one on every row. To ask each row"
+    elif lead is None and isinstance(here, ast.Call) and isinstance(here.func, ast.Name) and line.held(here.func) in (any, all):
+        sign = "|" if line.held(here.func) is any else "&"
+        lead = f"Python's `{here.func.id}` asks for one yes or no, and a column has one on every row. `{sign}` asks each row"
+    elif lead is None and isinstance(here, ast.Call) and line.held(here.func) is bool:
+        lead = "Python's `bool` asks for one yes or no, and a column has one on every row. A question about each row stands by itself"
+    if lead is None or whole is None:
+        return None
+    try:
+        text = _EveryRow(line).text(whole)[0]
+    except _Unread:
+        return None
+    return f"{lead}: `{text}`" if len(text) <= 240 and text != line.text(whole) else None
+
+
+def asked_behind() -> str | None:
+    """The method that the reader asks of what `col[...]` answers: `sum` in `col[["jan", "feb"]].sum(axis=1)`."""
+    line = None if _asking else _read()
+    if line is None or not isinstance(line.here, ast.Subscript):
+        return None
+    up = line.above.get(line.here)
+    return up.attr if isinstance(up, ast.Attribute) else None
+
+
+def called_by_python() -> tuple[str, list] | None:
+    """The function of Python's own that a column was handed to, and what it was handed: `max` in `max(col.price, 10)`
+    and `sqrt` in `math.sqrt(col.price)`. None where the line does not show it."""
+    line = None if _asking else _read()
+    if line is None or not isinstance(line.here, ast.Call) or line.here.keywords:
+        return None
+    function = line.held(line.here.func)
+    if getattr(function, "__module__", None) not in ("builtins", "math") or not isinstance(getattr(function, "__name__", None), str):
+        return None
+    try:
+        return function.__name__, [line.worked_out(each, {}) for each in line.here.args]
+    except (_Unread, GodError):
+        return None
 
 
 def said_of_column(value, seat: str | None = None) -> str | None:

@@ -10,6 +10,10 @@ sales = DataFrame(region = ["West", "East", "West"], revenue = [100, 120, 150])
 sales |> summarize(total = total(col.revenue), by = col.region)
 run("sales then summarize [total] as total([revenue]) by [region]")
 ```
+
+If you know a word of DataFrames.jl, pandas, polars, dplyr or SQL, the page
+[The verb you know](https://psychometrician.github.io/god-book/appendices/d-the-verb-you-know.html)
+says what god calls it.
 """
 module GrammarOfData
 

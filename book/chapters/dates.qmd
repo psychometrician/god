@@ -191,6 +191,20 @@ a clock of twelve hours is read with its `AM` or `PM`. A time zone is not read,
 except for `Z` or `UTC` at the end, so text that names another one is refused
 rather than moved to a different hour.
 
+## A time that has a time zone
+
+A column of times in your session can have a time zone, and god reads every time in UTC,
+the world's standard time. So 08:30 in New York has the hour 13. A note tells you when a
+sentence asks for a part of such a time, or compares it with a time that you wrote.
+
+The note shows the line that takes the time zone away. After that line, god reads the clock
+that your table shows, and 08:30 has the hour 8. The chapters [Writing it in
+R](../languages/r.qmd), [Writing it in Python](../languages/python.qmd) and [Writing it in
+Julia](../languages/julia.qmd) each have a section on time zones that shows this line.
+
+Two times stand in the same order on every clock. So `sort` needs no such line, and there is
+no note.
+
 ## Month first and day first
 
 Both conversions expect the year first, as in `2026-01-15`. Files from a

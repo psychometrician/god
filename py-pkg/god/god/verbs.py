@@ -28,7 +28,7 @@ import sys
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
 from .columns import _argument, _bare, _each, _refuse_polars, _refuse_python_compared, _refuse_python_is
-from .columns import _Columns, _Marker, _column_of_data, _in_python, _spelled_name, asked_of_col, is_lazy_frame
+from .columns import _Columns, _Marker, _column_of_data, _in_python, _spelled_name, asked_of_col, is_lazy_frame, no_parentheses
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -504,6 +504,11 @@ def keep(condition):
     `col.region == "West"`. Comparisons joined by `&` need parentheses, because
     `&` binds more tightly than `==` in Python, and negation is `~`.
 
+    A row stays only where the answer is yes. A comparison with a missing value
+    has no answer, so ``keep(~is_in(col.region, "West"))`` leaves out a row with
+    no region as well. To keep that row too, ask for it:
+    ``keep(~is_in(col.region, "West") | is_missing(col.region))``.
+
     Examples
     --------
     >>> import pandas as pd
@@ -553,6 +558,9 @@ def _not_a_question(value) -> str:
     asked = asked_of_col(value)
     if asked is not None:
         return f"`keep` takes a question about a row, and this is a function. What it asks is written `keep({asked})`"
+    alone = no_parentheses(value)
+    if alone is not None:
+        return alone
     return f'`keep` takes a question about a row, like col.region == "West", and this is {handed(value)}'
 
 
@@ -586,6 +594,9 @@ def pick(*names):
     if not names:
         raise GodError("`pick` needs at least one column")
 
+    whole = _whole_list(names, "pick")
+    if whole is not None:
+        return _Verb("pick", lambda: f"pick {whole}")
     # Each part in the order it was written, with names side by side as one list:
     # `pick(col.date, all_but(col.date))` puts `date` first (2026-12-22).
     parts, listed = [], []
@@ -614,7 +625,8 @@ def add(*across, by=None, **values):
     """Add or replace a column.
 
     A column made in one step is not there yet for the rest of that same step;
-    every value is computed from the table as it arrives. Use two steps.
+    every value is computed from the table as it arrives. Use two steps. Where a
+    column is replaced, the other values of the step read it as it was before.
 
     One value can be applied to every column whose name matches, which is
     dplyr's `across`::
@@ -749,7 +761,12 @@ def sort(*keys, desc=False, missing="last"):
             f"with no value go, and this is {handed(missing)}"
         )
 
-    _no_minus(keys, "sort")
+    # A key that is worked out, and keys in a list, are the engine's to put right, with the way each of them runs.
+    apart = _keys_apart(keys, desc)
+    if apart is not None:
+        first = " missing first" if missing == "first" else ""
+        return _Verb("sort", lambda: f"sort {apart}{first}")
+    _no_minus(keys, "sort", missing)
     names = [name_of(key, "sort") for key in keys]
     line = ", ".join(
         f"[{name}] descending" if down else f"[{name}]" for name, down in zip(names, _turned(desc, names, "sort"))
@@ -836,7 +853,8 @@ def join(other, *, by=None, unmatched="this"):
     Where the two tables name a key differently, write both with ``==`` between
     them and this table's first: ``by=col.customer_id == col.id``. The answer
     keeps this table's name. Several keys go in a list, and the two forms mix:
-    ``by=[col.region, col.customer_id == col.id]``.
+    ``by=[col.region, col.customer_id == col.id]``. A row whose key is missing
+    has no partner, also where the other table has a missing key.
 
     `unmatched` says whose unmatched rows survive: ``"this"`` keeps this table's
     and is the default, ``"none"`` keeps neither, ``"both"`` keeps both. There is
@@ -942,7 +960,8 @@ def matching(other, *, by=None):
 
     `by` works exactly as it does on `join`, down to the form for a key the two
     tables name differently: ``by=col.product == col.item``. Left out, the
-    columns both tables share are used and god says which it chose.
+    columns both tables share are used and god says which it chose. A row whose
+    key is missing has no partner, so ``~matching(...)`` keeps it.
 
     It cannot multiply rows, which is the one thing `join` cannot promise: a row
     either has a partner or it does not, however many it has.
@@ -1036,8 +1055,11 @@ def add_combinations(*names, by=None):
             "a table: add_combinations(col.region, col.product). To put the rows of another table "
             "underneath this one's, the verb is `add_rows`"
         )
-    listed = ", ".join(name_of(n, "add_combinations") for n in names)
     grouping = _grouping(by)
+    whole = _whole_list(names, "add_combinations", by_name=True)
+    if whole is not None:
+        return _Verb("add_combinations", lambda: f"add_combinations {whole}{grouping}")
+    listed = ", ".join(name_of(n, "add_combinations") for n in names)
     return _Verb("add_combinations", lambda: f"add_combinations [{listed}]{grouping}")
 
 
@@ -1047,19 +1069,131 @@ _UNGIVEN = object()
 
 
 def _names_given(subset) -> list:
-    """The columns pandas' `subset=` names: one column, or a list of them,
-    which may be pandas' own list of names, an `Index`. Anything else is
+    """The columns pandas' `subset=` names: one column, or a list of them. Anything else is
     handed on whole, for `name_of` to say what it is."""
-    if isinstance(subset, (str, Expr)):
-        return [subset]
-    if isinstance(subset, (set, frozenset)):
-        return _each(subset)
-    if isinstance(subset, (list, tuple)):
-        return list(subset)
+    listed = _in_a_list(subset)
+    return [subset] if listed is None else listed
+
+
+def _in_a_list(value):
+    """The parts of what holds several columns: a list, a set, or pandas' own list of names, an `Index`.
+    None for anything else."""
+    if isinstance(value, (set, frozenset)):
+        return _each(value)
+    if isinstance(value, (list, tuple)):
+        return list(value)
     pandas = sys.modules.get("pandas")
-    if pandas is not None and isinstance(subset, pandas.Index) and not isinstance(subset, pandas.MultiIndex):
-        return list(subset)
-    return [subset]
+    if pandas is not None and isinstance(value, pandas.Index) and not isinstance(value, pandas.MultiIndex):
+        return list(value)
+    return None
+
+
+def _taken_away(value):
+    """The column in `~col.day` and `-col.day`, which leave it out in polars' selectors and in dplyr."""
+    left_out = re.fullmatch(r"-\[([^\[\]]*)\]|\(not \[([^\[\]]*)\]\)", value._text) if isinstance(value, Expr) else None
+    return None if left_out is None else left_out.group(1) or left_out.group(2)
+
+
+def _asks_of_columns(value) -> bool:
+    """Whether an expression asks about a column's name or what it holds, `starts_with(name, "q")`."""
+    return isinstance(value, Expr) and value._column is None and value._text not in ("name", "kind", "value") and \
+        re.search(r"\b(name|kind)\b", re.sub(r'\[[^\]]*\]|"[^"]*"', "", value._text)) is not None
+
+
+def _whole_list(parts, verb: str, by_name: bool = False):
+    """**A list of columns as pandas and polars write one, for the engine** (2026-12-27), or None where every part is god's own.
+
+    `pick(~col.day, ~col.cost)`, `pick(col.id, [col.price, col.cost])` and `lengthen(col.q1, starts_with(name, "q"))` are
+    refused with a line that has every part in it. Each part was refused where it stood, with a line for it alone, so
+    `pick(all_but(col.day))` was told, which keeps the `cost` that was to go.
+
+    What the engine reads for each part: `-[day]`, `([price], [cost])` for a list, and a question with no `where` around it.
+    `by_name` is for a verb that takes no `where` and no `all_but`."""
+    theirs = False
+
+    def part(one):
+        nonlocal theirs
+        listed = _in_a_list(one)
+        if listed:
+            theirs = True
+            return f"({', '.join(part(each) for each in listed)})"
+        away = _taken_away(one)
+        if away is not None:
+            theirs = True
+            return f"-[{away}]"
+        if _asks_of_columns(one):
+            theirs = True
+            return one._text if one._text.startswith("(") else f"({one._text})"
+        if isinstance(one, _Where):
+            _only_chooses(one, verb)
+            theirs = theirs or by_name
+            return f"({one.condition})" if by_name else f"where {one.condition}"
+        if isinstance(one, _AllBut):
+            if one.given is None:
+                theirs = theirs or by_name
+                return f"{'-' if by_name else 'all_but '}[{', '.join(one.names)}]"
+            theirs = True
+            inside = [part(each) for each in one.given]
+            if any(_asks_of_columns(each) or isinstance(each, _Where) for each in one.given):
+                # `all_but(starts_with(name, "q"))` takes away the ones that a question chooses.
+                return ", ".join(f"-{each}" if each[0] in "[(" else f"-({each.removeprefix('where ')})" for each in inside)
+            return f"all_but ({', '.join(inside)})"
+        return f"[{name_of(one, verb)}]"
+
+    said = [part(each) for each in parts]
+    # Two ways of choosing stand side by side in a `pick` alone.
+    mixed = verb == "lengthen" and len(parts) > 1 and any(isinstance(each, (_Where, _AllBut)) for each in parts)
+    return ", ".join(said) if theirs or mixed else None
+
+
+def _worked_out(value) -> bool:
+    """Whether a key is a value, `year(col.day)` or `col.price / col.cost`, and no column's name."""
+    return isinstance(value, Expr) and value._column is None and value._text not in ("name", "kind", "value") and not _asks_of_columns(value)
+
+
+def _key(one, where: str) -> str:
+    """A key as the engine reads it: `[shop]`, `([shop], [day])` for a list, `year([day])` for a value."""
+    listed = _in_a_list(one)
+    if listed:
+        return f"({', '.join(_key(each, where) for each in listed)})"
+    if where == "by":
+        # Every column but these, which `by` has no word for.
+        but = one.names if isinstance(one, _AllBut) else [_taken_away(one)] if _taken_away(one) else []
+        if but:
+            return f"all_but [{', '.join(but)}]"
+    return _bare(one._text) if _worked_out(one) else f"[{name_of(one, where)}]"
+
+
+def _keys_apart(keys, desc):
+    """The keys of a `sort`, where some are worked out or stand in a list, with the way each of them runs. None where each is
+    a column's name."""
+    each = [(one, listed is not None) for key in keys for listed in [_in_a_list(key)] for one in (listed or [key])]
+    turned, marked = [], []
+    for one, _ in each:
+        text = one._text if isinstance(one, Expr) else ""
+        down = text.startswith("-[") and _taken_away(one) is not None or text.startswith("-(") and _bare(text[1:]) != text[1:]
+        turned.append(Expr(text[1:]) if down and text.startswith("-(") else _taken_away(one) if down else one)
+        marked.append(down)
+    if not any(listed or _worked_out(one) for one, (_, listed) in zip(turned, each)):
+        return None
+    texts = [one._text if isinstance(one, Expr) else f"[{piece(one)}]" if isinstance(one, str) else "" for one in turned]
+    named = _in_a_list(desc)
+    named = [desc] if named is None else named
+    asked = [one._text if isinstance(one, Expr) else f"[{piece(one)}]" if isinstance(one, str) else one for one in named]
+    if isinstance(desc, bool):
+        down = [desc] * len(each)
+    elif len(named) == len(each) and all(isinstance(one, bool) for one in named):
+        down = list(named)
+    elif all(_bare(one) in map(_bare, texts) if isinstance(one, str) else False for one in asked):
+        down = [_bare(text) in map(_bare, asked) for text in texts]
+    else:
+        if not any(_worked_out(one) for one in turned):
+            _turned(desc, [name_of(one, "sort") for one in turned], "sort")
+        raise GodError(f"`sort(desc=)` takes True, or the names of the columns that run largest first, and this is {handed(desc)}")
+    return ", ".join(
+        f"{f'({said})' if listed and said.startswith('[') else said}{' descending' if turn or minus else ''}"
+        for said, (_, listed), turn, minus in zip([_key(one, "sort") for one in turned], each, down, marked)
+    )
 
 
 def drop_duplicates(*columns, **given):
@@ -1120,15 +1254,13 @@ def drop_duplicates(*columns, **given):
                 "`drop_duplicates()`"
             )
         raise GodError(told)
-    if any(isinstance(each, (list, tuple, set, frozenset)) for each in columns):
-        raise GodError("`drop_duplicates` takes its columns one at a time rather than in a list")
     if subset is not None:
         columns = (*columns, *_names_given(subset))
     if not columns:
         return _Verb("drop_duplicates", lambda: f"drop_duplicates{which}")
-    asked = _asked_among(columns, "drop_duplicates")
-    if asked is not None:
-        return _Verb("drop_duplicates", lambda: f"drop_duplicates {asked}")
+    whole = _whole_list(columns, "drop_duplicates", by_name=True)
+    if whole is not None:
+        return _Verb("drop_duplicates", lambda: f"drop_duplicates {whole}{which}")
     listed = ", ".join(name_of(c, "drop_duplicates") for c in columns)
     return _Verb("drop_duplicates", lambda: f"drop_duplicates [{listed}]{which}")
 
@@ -1211,15 +1343,12 @@ def _renaming(rule, pairs):
     return _Verb("rename", lambda: f"rename as {one}")
 
 
-def _asked_among(names, verb: str):
-    """What was given to a step that takes columns by name, where it is a `where` or an `all_but`, as the
-    engine reads it (2026-12-27). The engine answers with the reader's columns, or with the step that asks
-    the question of each. `None` where each of them is a name."""
+def _asked_among(names):
+    """The `where` that `fill_missing` was given (2026-12-27), as the engine reads it. The engine answers with
+    the step that asks the question of each column. `None` where each of them is a name."""
     for each in names:
         if isinstance(each, _Where):
             return f"where {each.condition}" + ("" if each.value is None else f" as {each.value}")
-        if isinstance(each, _AllBut) and verb == "drop_missing":
-            return f"all_but [{', '.join(each.names)}]"
     return None
 
 
@@ -1238,9 +1367,9 @@ def drop_missing(*names):
     """
     if not names:
         return _Verb("drop_missing", lambda: "drop_missing")
-    asked = _asked_among(names, "drop_missing")
-    if asked is not None:
-        return _Verb("drop_missing", lambda: f"drop_missing {asked}")
+    whole = _whole_list(names, "drop_missing", by_name=True)
+    if whole is not None:
+        return _Verb("drop_missing", lambda: f"drop_missing {whole}")
     listed = ", ".join(name_of(n, "drop_missing") for n in names)
     return _Verb("drop_missing", lambda: f"drop_missing [{listed}]")
 
@@ -1287,7 +1416,7 @@ def fill_missing(*columns, **values):
 
             raise GodError("`fill_missing` takes each column's name in front of the value to put in its holes, and not a "
                            f"dictionary: {_pairs(given, 'fill_missing')}")
-        asked = _asked_among(columns, "fill_missing")
+        asked = _asked_among(columns)
         if asked is not None:
             beside = f", {_value(columns[1])}" if len(columns) == 2 and columns[0].value is None and not isinstance(columns[1], _Marker) else ""
             return _Verb("fill_missing", lambda: f"fill_missing {asked}{beside}")
@@ -1309,7 +1438,7 @@ def fill_missing(*columns, **values):
 # One column needs no name, so there it is `desc=True`.
 
 
-def _ordered(columns: list, down: list, verb: str = "sort") -> str:
+def _ordered(columns: list, down: list, verb: str = "sort", missing: str = "last") -> str:
     """`sort` or `rank` over these columns, as a reader writes it. `down` says
     which of them run largest first."""
     turned = [c for c, d in zip(columns, down) if d]
@@ -1317,10 +1446,12 @@ def _ordered(columns: list, down: list, verb: str = "sort") -> str:
     if turned:
         named = "True" if len(columns) == 1 else turned[0] if len(turned) == 1 else f"[{', '.join(turned)}]"
         parts.append(f"desc={named}")
+    if missing == "first":
+        parts.append('missing="first"')
     return f"{verb}({', '.join(parts)})"
 
 
-def _no_minus(keys, verb: str) -> None:
+def _no_minus(keys, verb: str, missing: str = "last") -> None:
     """**A minus sign in front of a column**, pandas' and data.table's way round
     (2026-12-05), was told it is a computed value to make a column first, which
     sorts the right way only for numbers."""
@@ -1335,7 +1466,7 @@ def _no_minus(keys, verb: str) -> None:
     if any(down):
         raise GodError(
             f"`{verb}` names a column, and a minus sign in front of it does not turn the order "
-            f"round. Largest first is `desc`: {_ordered(columns, down, verb)}"
+            f"round. Largest first is `desc`: {_ordered(columns, down, verb, missing)}"
         )
 
 
@@ -1497,6 +1628,11 @@ class _Where(_Marker):
         if self.name is not None:
             parts.append(f'name="{self.name}"')
         return f"where({', '.join(parts)})"
+
+    def __invert__(self):
+        # polars' `~cs.starts_with("q")` (2026-12-27), which Python answered with its own `TypeError`.
+        asked = _in_python((~self.condition)._text) or '~starts_with(name, "q")'
+        raise GodError(f"`~` turns a question round, and goes in front of the question: where({asked})")
 
 
 def _only_chooses(rule, verb: str) -> None:
@@ -2099,7 +2235,9 @@ def is_in(column, *values):
     """Whether a value is one of several: ``is_in(col.region, "West", "East")``.
 
     A list, a tuple or a set held in a variable works too: ``is_in(col.region,
-    wanted)``. ``~is_in(...)`` keeps the rest.
+    wanted)``. ``~is_in(...)`` keeps the rest, but for the rows with a missing
+    value, which is neither in the set nor out of it. To keep those too:
+    ``keep(~is_in(col.region, "West") | is_missing(col.region))``.
 
     Examples
     --------
@@ -2124,7 +2262,9 @@ def is_in(column, *values):
         # first** (found by a review): `col.class` is not Python, and
         # `matching` takes a table, which a pipeline is not until it runs.
         if _is_frame(value) or is_lazy_frame(value) or isinstance(value, Pipeline):
-            key, dots = column._spelled("the key column") if isinstance(column, Expr) else ("...", ", with the key column where the dots are")
+            # A key that is worked out has to be a column first, in both tables.
+            named = isinstance(column, Expr) and column._column is not None
+            key, dots = column._spelled("the key column") if named else ("...", ", with the key column where the dots are")
             from .connection import _Connected
 
             other, what = (("collect(other)", "a pipeline")
@@ -2874,7 +3014,18 @@ def rank(column, *, desc=False):
     1   East      120      2
     2   West      150      1
     """
+    listed = _in_a_list(column)
+    if listed is not None:
+        one = ""
+        if len(listed) == 1:
+            named = _spelled_name(name_of(listed[0], "rank"))
+            one = f", with no list around it: {_ordered([named], [desc is not False], 'rank')}"
+        raise GodError(f"`rank` goes by one column{one or f', and this is a list of {len(listed)}'}")
     _no_minus([column], "rank")
+    if _worked_out(column):
+        # The engine makes a column of it first, and the way it runs goes with it.
+        turned = desc is True or isinstance(desc, Expr) and desc._text == column._text
+        return Expr(f"rank({_bare(column._text)}{' descending' if turned else ''})")
     name = name_of(column, "rank")
     down = " descending" if _turned(desc, [name], "rank")[0] else ""
     return Expr(f"rank([{name}]{down})")
@@ -2904,13 +3055,20 @@ def row_number():
 
 
 class _AllBut(_Marker):
-    __slots__ = ("names",)
+    __slots__ = ("names", "given")
 
-    def __init__(self, names):
+    def __init__(self, names, given=None):
         self.names = names
+        # What it was handed, where a part of it is a list or a question. The verb around it says the rest.
+        self.given = given
 
     def __repr__(self) -> str:
-        return f"all_but({', '.join(_spelled_name(n) for n in self.names)})"
+        return f"all_but({', '.join(_spelled_name(n) for n in self.names) or '...'})"
+
+    def __invert__(self):
+        named = ", ".join(_spelled_name(n) for n in self.names)
+        raise GodError(f"every column but these, turned round, is these: `{named}`" if named else
+                       "`all_but` is every column but the ones in it, so what is left without it is their names")
 
 
 def all_but(*columns):
@@ -2930,7 +3088,9 @@ def all_but(*columns):
     """
     if not columns:
         raise GodError("`all_but` needs at least one column")
-    return _AllBut([name_of(c, "pick") for c in columns])
+    if any(_in_a_list(c) or isinstance(c, _Where) or _asks_of_columns(c) or _taken_away(c) is not None for c in columns):
+        return _AllBut([], columns)
+    return _AllBut([name_of(c, "all_but") for c in columns])
 
 
 # -- the functions -----------------------------------------------------------
@@ -3185,6 +3345,11 @@ def _assignments(values: dict, verb: str, by=None) -> str:
             # `m=orders.price.mean()` hands over one number for the whole table.
             if isinstance(value, numbers.Number):
                 ask_again()
+        groups = _in_a_list(value) if name in ("group_by", "groupby", "partition_by", "over") else None
+        if groups:
+            # pandas' and polars' word for the groups, which the engine tells `by`.
+            parts.append(f"[{piece(name)}] as c({', '.join(_key(each, 'by') for each in groups)})")
+            continue
         written = value._text if isinstance(value, Expr) else _value(value)
         parts.append(f"[{piece(name)}] as {written}")
     return ", ".join(parts)
@@ -3230,25 +3395,12 @@ def lengthen(*names, name=None, value=None):
             "leave instead"
         )
 
-    if len(names) == 1 and isinstance(names[0], _Where):
-        _only_chooses(names[0], "lengthen")
+    selector = _whole_list(names, "lengthen")
+    if selector is None and isinstance(names[0], _Where):
         selector = f"where {names[0].condition}"
-    elif any(isinstance(n, _Where) for n in names):
-        raise GodError(
-            "`where` chooses the columns on its own, so nothing goes beside it: "
-            'lengthen(where(starts_with(name, "q")))'
-        )
-    else:
-        inverted = len(names) == 1 and isinstance(names[0], _AllBut)
-        if inverted:
-            chosen = names[0].names
-        else:
-            if any(isinstance(n, _AllBut) for n in names):
-                raise GodError(
-                    "write the columns inside `all_but()`, all of them: "
-                    "lengthen(all_but(col.id, col.region))"
-                )
-            chosen = [name_of(n, "lengthen") for n in names]
+    elif selector is None:
+        inverted = isinstance(names[0], _AllBut)
+        chosen = names[0].names if inverted else [name_of(n, "lengthen") for n in names]
         selector = f"{'all_but ' if inverted else ''}[{', '.join(chosen)}]"
 
     said = _naming(name, value, value_is_expression=False)
@@ -3330,6 +3482,9 @@ def _grouping(by) -> str:
     columns = by if isinstance(by, (list, tuple)) else [by]
     if not columns:
         return ""
+    # A key that is worked out, `year(col.day)`, is the engine's to make a column of, with every other key beside it.
+    if any(_worked_out(c) or _in_a_list(c) or isinstance(c, _AllBut) for c in columns):
+        return f" by {', '.join(_key(c, 'by') for c in columns)}"
     names = ", ".join(name_of(c, "by") for c in columns)
     return f" by [{names}]"
 

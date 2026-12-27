@@ -87,9 +87,9 @@ limits <- list(low = 120, high = 250)
 sales |> keep(revenue > limits$low & revenue < limits$high)
 ```
 
-A `Date` is written into the sentence as `to_date("2026-01-15")`, a `POSIXct`
-as `to_datetime("2026-01-15 14:30:00")` in UTC, and a value that is missing as
-`missing`.
+A `Date` is written into the sentence as `to_date("2026-01-15")`. A `POSIXct` is
+written in UTC, as `to_datetime("2026-01-15 14:30:00Z")`, where the `Z` stands for
+UTC. A value that is missing is written as `missing`.
 
 The table comes first. A name the table has is always its column, even when
 your session holds a value by the same name, so give your value a name that no
@@ -505,6 +505,35 @@ A table in a database is opened by its name, as in `god_table("shop.orders")`, o
 sentence does not change. The part [Your own data](../parts/your-own-data.qmd) shows how to connect
 to each kind of database, and the [Somewhere else](../chapters/somewhere-else.qmd) chapter shows what
 happens there.
+
+## Times and time zones
+
+R keeps a date and its time of day in a `POSIXct`, which always has a time zone. It is your
+computer's own, unless you name another. god reads a time in UTC, the world's standard time,
+and gives it back in UTC. So the hour of 08:30 in New York is 13, and a note tells you so:
+
+```{r}
+#| message: true
+visits <- data.frame(id = 1:2)
+visits$arrived <- as.POSIXct(c("2026-01-15 08:30", "2026-01-15 19:45"),
+                             tz = "America/New_York")
+visits |> add(h = hour(arrived))
+```
+
+The second visit was in the evening of January 15, and in UTC it is January 16 already. So
+`day` and `to_date` give the note too.
+
+The note ends with the line that takes the time zone away. After that line, god reads the
+clock that your table shows:
+
+```{r}
+visits$arrived <- as.POSIXct(as.POSIXlt(visits$arrived), tz = "UTC")
+visits |> add(h = hour(arrived))
+```
+
+There is no note where the clock makes no difference, as in `sort(arrived)` or in
+`largest(arrived)`. A `POSIXct` that you compare the column with needs no line either,
+because both are moved to UTC.
 
 ## Refusals and notes
 

@@ -21,10 +21,11 @@ questions are joined with \code{&} or \code{|}, and \code{!} turns one round.
 becomes of the rest.
 \item \code{first_present(columns...)}: the first of these that is not missing, from left to right.
 \item \code{is_missing(column)}: whether a value is missing.
-\item \code{is_in(column, values...)}: whether a value is one of several.
+\item \code{is_in(column, values...)}: whether a value is one of several. A missing value is neither in the set nor out of it, so
+\code{keep(!is_in(region, "West"))} leaves its row out, and \code{keep(!is_in(region, "West") | is_missing(region))} keeps it.
 \item \code{between(column, low, high)}: whether a value is from \code{low} to \code{high}, with both ends counted.
-\item \code{matching(other, by)}: whether a row has a partner in another table. \code{!matching(...)} keeps the rows with none. It
-stands alone in its \code{\link[=keep]{keep()}}.
+\item \code{matching(other, by)}: whether a row has a partner in another table. \code{!matching(...)} keeps the rows with none, and a
+row whose key is missing has none. It stands alone in its \code{\link[=keep]{keep()}}.
 }
 }
 \examples{

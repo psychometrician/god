@@ -23,9 +23,12 @@
 //! two: the brackets delimit a sub-expression, and a name written in front of
 //! them applies that name to what is inside.
 
+mod lists;
+
 use crate::diagnostic::{nearest, Diagnostic};
 use crate::plan::*;
 use crate::vocabulary::{self, FLOW_WORD};
+use lists::Listed;
 
 pub fn parse(source: &str) -> Result<Plan, Diagnostic> {
     let tokens = lex(source)?;
@@ -271,7 +274,8 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             '(' => theirs.push(match out.as_slice() {
                 // Behind a dot the word is another library's, whatever it says: `np.median(`.
                 [.., Token { tok: Tok::Dot, .. }, Token { tok: Tok::Word(_), .. }] => true,
-                [.., Token { tok: Tok::Word(w), .. }] => !vocabulary::is_ours(w),
+                // `names(sort(table(shop), decreasing = TRUE))`: a verb's name inside another library's call is that library's.
+                [.., Token { tok: Tok::Word(w), .. }] => !vocabulary::is_ours(w) || (vocabulary::VERBS.contains(&w.as_str()) && theirs.last() == Some(&true)),
                 _ => false,
             }),
             ')' => {
@@ -479,6 +483,13 @@ fn says_what(word: &str, name: &Name) -> String {
 /// of a name no reader can write. The checker knows which columns it reaches, so the refusal is
 /// the checker's.
 pub(crate) const NOTHING_MADE: &str = " nothing";
+
+/// What is said of a `drop_missing` that asks its question of the columns, with the step that does it.
+fn columns_with_a_value(question: &str) -> String {
+    format!(
+        "`drop_missing` takes columns by name. To look in every column that a `where` chooses, keep the rows with a value in each: `keep where every {question} as not (value is missing)`"
+    )
+}
 
 struct Parser<'a> {
     tokens: Vec<Token>,
@@ -966,6 +977,15 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    /// The columns in the `by` of a step, which is the last thing in it, or the steps that say the same where one of
+    /// them is a computed value.
+    fn by_of_a_step(&mut self, why: &str, fallback: &str) -> Result<Vec<Name>, Diagnostic> {
+        match self.a_column_first("by") {
+            Some(refusal) => Err(refusal),
+            None => self.columns_after(why, fallback),
+        }
+    }
+
     /// The names a reader wrote where a column goes, read without moving:
     /// bare or in quotes, joined by `,` or held in parentheses, with the span
     /// from the first token to the last. A word of the grammar ends them, so
@@ -1147,9 +1167,7 @@ impl<'a> Parser<'a> {
         };
         let question = crate::check::written(&asked);
         let message = match verb {
-            "drop_missing" => format!(
-                "`drop_missing` takes columns by name. To look in every column that a `where` chooses, keep the rows with a value in each: `keep where every {question} as not (value is missing)`"
-            ),
+            "drop_missing" => columns_with_a_value(&question),
             "fill_missing" => {
                 // `fill_missing(where(kind == "number", 0))`, and with the value beside the `where`.
                 let beside = self.at_word("as") || matches!(self.peek(), Some(Tok::Comma));
@@ -1738,6 +1756,11 @@ impl<'a> Parser<'a> {
             ));
         };
 
+        // `drop missing` and `take last 3` (2026-12-27): the words are the grammar's, and one of them is `drop_missing`.
+        if let Some((whole, joined)) = self.two_words_for_one(&word, |w| vocabulary::VERBS.contains(&w)) {
+            let step = self.step_with(whole, &joined).unwrap_or_else(|| joined.clone());
+            return Err(Diagnostic::illegal(format!("`{}` is one word here: `{step}`", joined.replacen('_', " ", 1)), whole));
+        }
         if !vocabulary::VERBS.contains(&word.as_str()) {
             if let Some(ours) = crate::habits::told_a_verb(&word) {
                 return Err(Diagnostic::illegal(format!("`{word}` is not one of the verbs. {ours}"), start));
@@ -1824,6 +1847,10 @@ impl<'a> Parser<'a> {
                             self.peek_span(),
                         ));
                     }
+                }
+
+                if let Some(Listed::Refused(refusal)) = self.listed_elsewhere("pick", start) {
+                    return Err(refusal);
                 }
 
                 // `pick where …` chooses by the shape of a name instead of by
@@ -1986,6 +2013,15 @@ impl<'a> Parser<'a> {
                 let mut of = Vec::new();
                 let mut kept = None;
                 let mut span = start;
+                let columns = self.peek_span();
+                match self.listed_elsewhere("drop_duplicates", start) {
+                    Some(Listed::Refused(refusal)) => return Err(refusal),
+                    Some(Listed::Columns { names, .. }) => {
+                        of = names;
+                        span = columns.to(self.tokens[self.at - 1].span);
+                    }
+                    None => {}
+                }
                 if self.at_word("where") {
                     return Err(self.columns_by_a_question("drop_duplicates", start));
                 }
@@ -2029,6 +2065,13 @@ impl<'a> Parser<'a> {
                 // (2026-12-06), which the example replaces: it was under
                 // whatever came next, a `then` or the end of the sentence.
                 let but = self.peek_span();
+                match self.listed_elsewhere("drop_missing", start) {
+                    Some(Listed::Refused(refusal)) => return Err(refusal),
+                    Some(Listed::Columns { names, all_but }) => {
+                        return Ok(Step::DropMissing { names, all_but, span: start.to(self.tokens[self.at - 1].span) });
+                    }
+                    None => {}
+                }
                 if self.at_word("where") {
                     return Err(self.columns_by_a_question("drop_missing", start));
                 }
@@ -2104,6 +2147,9 @@ impl<'a> Parser<'a> {
                     }
                 }
 
+                if let Some(Listed::Refused(refusal)) = self.listed_elsewhere("add_combinations", start) {
+                    return Err(refusal);
+                }
                 let names = self.expect_columns(
                     "`add_combinations` needs the columns whose combinations to make, in brackets: `add_combinations [a, b]`",
                 )?;
@@ -2112,7 +2158,7 @@ impl<'a> Parser<'a> {
                 // correspond — and here it decides where the crossing happens.
                 // Without it the whole table is one group.
                 let by = if self.eat_word("by") {
-                    self.columns_after(
+                    self.by_of_a_step(
                         "`by` needs the columns to make the combinations inside, in brackets",
                         "`by` needs the columns to make the combinations inside, in brackets: `by [store]`",
                     )?
@@ -2233,7 +2279,7 @@ impl<'a> Parser<'a> {
                 }
 
                 let by = if self.eat_word("by") {
-                    self.columns_after(
+                    self.by_of_a_step(
                         "`by` needs the columns that say which rows go together, in brackets",
                         "`by` needs the columns that say which rows go together, in brackets: `by [product]`",
                     )?
@@ -2285,6 +2331,9 @@ impl<'a> Parser<'a> {
                         None => "`sort` does not take the word `by`. Write `sort [column]`, and `descending` after it to run the other way".to_string(),
                     };
                     return Err(Diagnostic::illegal(message, by));
+                }
+                if let Some(refusal) = self.a_column_first("sort") {
+                    return Err(refusal);
                 }
                 let mut keys = Vec::new();
                 // **`all_but` chooses columns, and `sort` names the ones it
@@ -2491,7 +2540,7 @@ impl<'a> Parser<'a> {
             "take" | "take_last" => match self.next() {
                 Some(Token { tok: Tok::Whole(n), span }) if n >= 0 => {
                     let by = if self.eat_word("by") {
-                        self.columns_after(
+                        self.by_of_a_step(
                             "`by` needs the columns that say which rows go together, in brackets",
                             "`by` needs the columns that say which rows go together, in brackets: `by [id]`",
                         )?
@@ -2537,6 +2586,9 @@ impl<'a> Parser<'a> {
             },
 
             "lengthen" => {
+                if let Some(Listed::Refused(refusal)) = self.listed_elsewhere("lengthen", start) {
+                    return Err(refusal);
+                }
                 // **The columns are chosen exactly the way `pick` chooses
                 // them**, which is why the commonest reshaping of all — every
                 // column except the identifier — is `all_but [id]` and cost
@@ -2664,7 +2716,7 @@ impl<'a> Parser<'a> {
                         if !by.is_empty() {
                             return Err(Diagnostic::illegal("`by` is already here once", at));
                         }
-                        by = self.columns_after(
+                        by = self.by_of_a_step(
                             "`by` needs the columns that say which rows go together, in brackets",
                             // `[id]`, as `widen`'s note writes it where no column
                             // is left to name: `[student]` was the manual's own
@@ -3454,6 +3506,14 @@ impl<'a> Parser<'a> {
 
         // A name in front of a group applies that name to what is inside.
         if !matches!(self.peek(), Some(Tok::OpenParen)) {
+            // `row count()` and `unique count([shop])`.
+            self.at -= 1;
+            let one = self.two_words_for_one(&word, |w| vocabulary::is_ours(w));
+            self.at += 1;
+            if let Some((whole, joined)) = one {
+                let step = self.step_with(whole, &joined).map(|step| format!(": `{step}`")).unwrap_or_else(|| format!(": `{joined}(...)`"));
+                return Err(Diagnostic::illegal(format!("`{}` is one word here{step}", joined.replacen('_', " ", 1)), whole));
+            }
             let suggestion = nearest(&word, vocabulary::FUNCTIONS.iter().map(|f| f.name))
                 .map(|s| format!(" Did you mean `{s}(...)`?"))
                 .unwrap_or_default();
@@ -3677,6 +3737,13 @@ impl<'a> Parser<'a> {
         let open = self.at;
         self.at += 1;
 
+        // **`rank([price] / [list])` was told `rank([price])`** (2026-12-27): the value that it goes by is worked out, so it
+        // is a column first, as one that a `sort` goes by is.
+        if kind == Window::Rank {
+            if let Some(refusal) = self.rank_of_a_value(span, open) {
+                return Err(refusal);
+            }
+        }
         let key = if kind == Window::Rank {
             // A column written as text is the reader's column, in quotes.
             if let Some(Tok::Text(text)) = self.peek() {
@@ -3707,6 +3774,16 @@ impl<'a> Parser<'a> {
             // to close it.
             if !matches!(self.peek(), Some(Tok::CloseParen)) && !self.step_ends_here() {
                 let call = self.call_through(span, open);
+                // `row_number(desc([price]))`, which was told `rank([when])` (2026-12-27).
+                let from = self.at;
+                let value = self.expression().ok().filter(|_| matches!(self.peek(), Some(Tok::CloseParen)));
+                self.at = from;
+                if let Some(way) = value.and_then(|value| crate::habits::turned_round(&value)) {
+                    return Err(Diagnostic::illegal(
+                        format!("`row_number()` takes nothing, because it numbers the rows in the order they are already in. To number by a column, `rank({way})` says what it goes by"),
+                        call,
+                    ));
+                }
                 // **Several columns are an order, and an order is a sort**:
                 // `row_number([revenue], [cost])` was told `rank([when])`,
                 // which dropped both, and `rank` ranks by one column.

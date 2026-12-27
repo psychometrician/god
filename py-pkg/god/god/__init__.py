@@ -22,6 +22,9 @@ a pandas frame; there is no god table type to convert to and no session to open.
 
 Where there is no language to bind into, such as a database cell or a
 configuration file, the same grammar is written as text and `run` executes it.
+
+If you know a word of pandas, polars, dplyr or SQL, this page says what god calls it:
+https://psychometrician.github.io/god-book/appendices/d-the-verb-you-know.html
 """
 
 from .columns import Expr, col

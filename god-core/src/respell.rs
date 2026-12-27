@@ -134,6 +134,11 @@ fn example(text: &str, language: Language) -> Option<String> {
     if let Some(argument) = clause(text, language) {
         return Some(argument);
     }
+    // **Brackets around the whole of an example stay** (2026-12-27): the value stands inside another one, which needs them.
+    if let Some(inside) = in_brackets(text) {
+        let spelled = example(inside, language)?;
+        return Some(if in_brackets(&spelled).is_some() { spelled } else { format!("({spelled})") });
+    }
     // **A gap the reader fills, `...`, is carried through** (2026-12-08):
     // `then fill_missing [question] as ...` stayed in the text form beside
     // an example respelled in the same sentence. Each gap is read as a piece
@@ -173,6 +178,25 @@ fn clause(text: &str, language: Language) -> Option<String> {
     let start = spelled.find(&format!(", {word} = "))? + 2;
     let end = spelled.rfind(after)?;
     spelled.get(start..end).map(str::to_string)
+}
+
+/// What stands inside brackets that hold the whole of a text, and `None` for `([a] - 1) * ([b] - 1)`.
+fn in_brackets(text: &str) -> Option<&str> {
+    let inside = text.strip_prefix('(')?.strip_suffix(')')?;
+    let (mut open, mut quoted, mut named, mut skip) = (0, false, false, false);
+    for c in inside.chars() {
+        match c {
+            _ if skip => skip = false,
+            '\\' if quoted => skip = true,
+            '"' if !named => quoted = !quoted,
+            '[' | ']' if !quoted => named = c == '[',
+            '(' if !quoted && !named => open += 1,
+            ')' if !quoted && !named && open == 0 => return None,
+            ')' if !quoted && !named => open -= 1,
+            _ => {}
+        }
+    }
+    Some(inside)
 }
 
 /// How many gaps, `...`, stand outside a piece of text in quotes, or `None`
@@ -415,6 +439,20 @@ mod tests {
         let said = "as `total([revenue]) by [region]` does";
         assert_eq!(message(said, Language::R), said);
         assert_eq!(message(said, Language::Python), said);
+    }
+
+    #[test]
+    fn brackets_around_the_whole_of_an_example_stay() {
+        for (said, r, python) in [
+            ("`([price] - 5)`", "`(price - 5)`", "`(col.price - 5)`"),
+            ("`([a] - 1) * ([b] - 1)`", "`(a - 1) * (b - 1)`", "`(col.a - 1) * (col.b - 1)`"),
+            ("`([a (b)] - 1)`", "`` (`a (b)` - 1) ``", "`(col[\"a (b)\"] - 1)`"),
+            ("`([shop] is \")\")`", "`(shop == \")\")`", "`(col.shop == \")\")`"),
+            ("`([a] is missing or [b] is 1)`", "`(is_missing(a) | b == 1)`", "`(is_missing(col.a) | (col.b == 1))`"),
+        ] {
+            assert_eq!(message(said, Language::R), r);
+            assert_eq!(message(said, Language::Python), python);
+        }
     }
 
     #[test]

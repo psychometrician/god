@@ -170,7 +170,7 @@ fn follow(step: &Step, leaving: Option<&Schema>, columns: &mut [Option<String>])
 }
 
 /// Whether a step hands its rows back in an order of its own, or the engine's.
-fn settles_an_order(step: &Step) -> bool {
+pub(crate) fn settles_an_order(step: &Step) -> bool {
     matches!(
         step,
         Step::Sort { .. }
@@ -203,6 +203,8 @@ pub(crate) struct Host {
     pub(crate) places: Vec<Places>,
     /// Whether the host puts the answer in the order of the places, so that the query need not.
     pub(crate) orders: bool,
+    /// Each table whose rows the host numbers, and what it calls the column of numbers there.
+    pub(crate) numbered: Vec<(String, String)>,
 }
 
 /// A column of places, and the first and the last step that receive it: a row of the answer to a
@@ -256,6 +258,19 @@ pub(crate) fn host_places(at: usize) -> Vec<String> {
 /// Whether a column is the one that holds each row's place in the first table.
 pub(crate) fn is_the_place(column: &str) -> bool {
     HOST.with_borrow(|host| host.as_ref().is_some_and(|host| host.places.first().is_some_and(|p| p.from == 0 && p.name == column)))
+}
+
+/// What the host calls the column of numbers in this table, where it numbers its rows.
+pub(crate) fn number_in(table: &str) -> Option<String> {
+    HOST.with_borrow(|host| host.as_ref()?.numbered.iter().find(|(held, _)| held == table).map(|(_, name)| name.clone()))
+}
+
+/// Whether the step at `at` brings the rows of a table that has come in before. It is numbered once, so
+/// its places are carried under another name than the host's.
+pub(crate) fn comes_again(plan: &Plan, at: usize) -> bool {
+    let (Step::Join { other, .. } | Step::AddRows { other, .. }) = &plan.steps[at] else { return false };
+    let held = number_in(&other.text);
+    held.is_some() && !places_begun(at).iter().any(|(name, of)| *of == Rows::Table && Some(name) == held.as_ref())
 }
 
 /// The columns of places that begin with the step at `at`, each with the rows it numbers.
@@ -324,7 +339,7 @@ pub(crate) fn stood(plan: &Plan, entering: &[Schema], before: usize, at: usize, 
     }
     // The first table's among them, or those of the tables joined to the groups.
     let places = places_in_order(at);
-    found.extend(places.iter().map(|name| place_key(name)));
+    found.extend(places.iter().map(|name| held_place(name)));
     (grouped || !places.is_empty()).then_some((found, end.unwrap_or(false)))
 }
 
@@ -338,9 +353,13 @@ pub(crate) fn ties_settled(plan: &Plan, entering: &[Schema], at: usize) -> Vec<S
     behind(plan, entering, at, at)
 }
 
-/// The order the rows were in before the `sort` at `sort`, for those the step at `at` receives.
+/// The order the rows were in before the `sort` at `sort`, for those the step at `at` receives. Or the
+/// number they were given since, as they stood after it.
 fn behind(plan: &Plan, entering: &[Schema], sort: usize, at: usize) -> Vec<SortKey> {
     let Step::Sort { keys: own, missing_first, .. } = &plan.steps[sort] else { return Vec::new() };
+    if (sort + 1..at).any(numbered_its_rows) {
+        return places_in_order(at).iter().map(|name| held_place(name)).collect();
+    }
     let mut said: std::collections::HashSet<String> = own.iter().map(|k| k.column.text.clone()).collect();
     let (mut keys, _) = stood(plan, entering, sort, at, Some(*missing_first)).unwrap_or_default();
     keys.retain(|k| said.insert(k.column.text.clone()));
@@ -359,7 +378,7 @@ pub(crate) fn still_settled(plan: &Plan, entering: &[Schema], at: usize) -> Vec<
 /// order or moves the rows and has to put them back. True of a step that does neither.
 ///
 /// A column that a group or the last `sort` ordered by is held on to past the step that takes it
-/// away ([`Numbered`]). One that only settled a tie is not.
+/// away ([`Numbered`]). Where one that only settled a tie goes, the rows are numbered as they stand.
 pub(crate) fn says_the_order(plan: &Plan, entering: &[Schema], at: usize) -> bool {
     let step = &plan.steps[at];
     if !moves_the_rows(step) && reads_the_order(step) == 0 {
@@ -406,15 +425,15 @@ fn in_their_places(plan: &Plan, step: usize, at: usize) -> Option<(Vec<SortKey>,
     if orders || !stand_in_places(plan, step) {
         return None;
     }
-    let keys: Vec<SortKey> = host_places(at).iter().map(|name| place_key(name)).collect();
+    let keys: Vec<SortKey> = host_places(at).iter().map(|name| held_place(name)).collect();
     (!keys.is_empty()).then_some((keys, false))
 }
 
-/// Whether a step hands the rows back in another order than the first table's, with no `sort`
-/// to say which: what [`in_their_places`] puts right.
-pub(crate) fn leaves_its_places(plan: &Plan) -> bool {
-    let sort = plan.steps.iter().position(|s| matches!(s, Step::Sort { .. })).unwrap_or(plan.steps.len());
-    plan.steps[..sort].iter().any(|s| moves_the_rows(s) || matches!(s, Step::Join { .. }))
+/// Whether one of these steps hands the rows back in another order than the first table's, with no
+/// `sort` to say which: what [`in_their_places`] puts right.
+pub(crate) fn leaves_its_places(steps: &[Step]) -> bool {
+    let sort = steps.iter().position(|s| matches!(s, Step::Sort { .. })).unwrap_or(steps.len());
+    steps[..sort].iter().any(|s| moves_the_rows(s) || matches!(s, Step::Join { .. }))
 }
 
 /// The order a `join`, an `add_rows` or an `add_combinations` puts its rows back in, where a host
@@ -438,11 +457,11 @@ pub(crate) fn joined_in_order(plan: &Plan, entering: &[Schema], at: usize) -> Op
         return in_their_places(plan, at, at + 1);
     }
     if numbered_its_rows(at) {
-        return Some((places_in_order(at + 1).iter().map(|name| place_key(name)).collect(), false));
+        return Some((places_in_order(at + 1).iter().map(|name| held_place(name)).collect(), false));
     }
     let (mut keys, missing_first) = stood(plan, entering, at, at, None).filter(|_| brought_places(at))?;
     // The other table's places come after those the rows had already.
-    keys.extend(host_places(at + 1).iter().filter(|name| !host_places(at).contains(name)).map(|name| place_key(name)));
+    keys.extend(host_places(at + 1).iter().filter(|name| !host_places(at).contains(name)).map(|name| held_place(name)));
     Some((keys, missing_first))
 }
 
@@ -810,6 +829,13 @@ pub(crate) fn place_key(column: &str) -> SortKey {
     SortKey::new(Name { text: column.to_string(), span: Span::new(0, 0) }, false)
 }
 
+/// A column of places as a sort key. **A row that has none in it stands behind every row that has**, and
+/// no `sort` changes that (2026-12-27): rows that `add_rows` had added came before those they tied with
+/// in a `sort ... missing first`, whose word is about the columns it names.
+fn held_place(column: &str) -> SortKey {
+    SortKey { missing_first: Some(false), ..place_key(column) }
+}
+
 /// How many times a step says the order its rows are in.
 ///
 /// Windows of one step share one `OVER`, which the SQL standard has an engine
@@ -819,7 +845,7 @@ pub(crate) fn place_key(column: &str) -> SortKey {
 /// hand them back, settles the second by every column and shows no tie broken
 /// two ways, so it counts once; a plain `take` says nothing. A `keep` says it
 /// where it asks another table, to put back the rows that moved.
-fn reads_the_order(step: &Step) -> usize {
+pub(crate) fn reads_the_order(step: &Step) -> usize {
     let along = |e: &Expr| {
         let mut found = false;
         e.walk(&mut |x| {

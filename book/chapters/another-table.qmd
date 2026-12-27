@@ -77,7 +77,8 @@ sales |>
 The Sprocket rows come back with `maker` missing. `sales` sold a product that
 `products` does not list, so there was no row to bring columns from. The rows
 themselves stay: a join keeps this table's rows whether or not they matched,
-unless you set `unmatched`, shown below.
+unless you set `unmatched`, shown below. A row whose product is missing has no
+match either, even where `products` has a missing product too.
 
 Leave `by` out and god matches on the column names both tables share, then
 prints the choice back as a note beside the answer, the way the chapter [The

@@ -465,3 +465,9 @@ sales then pick [revenue, product, region] then add_combinations [product, regio
 sales then sort [revenue] descending, [cost] then pick [region, product] then join products by [product] unmatched "none"
 ---
 sales then summarize [t] as total([revenue]) by [region, product] then join products by [product] unmatched "none" then sort [t] then take 1 by [region]
+---
+sales then sort [revenue] descending, [product] then take 1 by [product]
+---
+sales then sort [revenue], [region] then take_last 1 by [product] then pick [region, product, revenue]
+---
+sales then rename [unit cost] as [cost] then drop_missing [unit cost] then sort [unit cost], [ordered_on]

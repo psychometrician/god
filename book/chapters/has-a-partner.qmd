@@ -84,7 +84,8 @@ sales |> keep(matching(stocked, by = col.product))
 
 Nothing was added. The columns are the ones `sales` started with, and only the
 rows changed, which is why this is not spelled `join`. Negate it and you get
-exactly the rows the first one dropped.
+exactly the rows the first one dropped. A row whose product is missing has no
+partner, so it is one of those.
 
 ::: {.panel-tabset}
 

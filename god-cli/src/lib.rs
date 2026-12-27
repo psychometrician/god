@@ -6,6 +6,8 @@
 
 use std::io::Read;
 
+use god_core::carried::Origin;
+use god_core::clock::Clock;
 use god_core::places::{Handed, Host, Order};
 use god_core::{backend, Held, Schema, Type};
 
@@ -40,6 +42,12 @@ Options
                        the same descriptions, read from a file, one per line.
                        A table wide enough to pass the command line's limit
                        arrives this way.
+    --clock <table>,<column>,<zone>,<line>
+                       a column of times that its table keeps in a zone other
+                       than UTC, with the host's line that takes the zone away.
+                       Where the pipeline asks such a column's clock, for its
+                       hour or its day, a note says that the grammar reads it
+                       in UTC, and gives the line.
     --exact-text       the tables are in a database that may call `West` and
                        `west` one value, as SQL Server does. The query is
                        written so that DuckDB compares the text, exactly. It
@@ -258,6 +266,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     let mut places = false;
     let mut any_order = false;
     let mut sorted = false;
+    let mut clocks: Vec<(Clock, String)> = Vec::new();
     let mut exactly = false;
     let mut kinds = false;
     let mut wide = false;
@@ -290,6 +299,15 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
             "--places" => places = true,
             "--any-order" => any_order = true,
             "--sorted" => sorted = true,
+            // A column of times that its table keeps in a zone other than UTC: see `god_core::clock`.
+            "--clock" => {
+                let said = "`--clock` needs a table, its column, the column's time zone and how the host takes the zone away, with commas between them";
+                let value = args.next().ok_or_else(|| Failure::Usage(said.into()))?;
+                let pieces: Vec<&str> = value.splitn(4, ',').collect();
+                let [table, column, zone, without] = pieces.as_slice() else { return Err(Failure::Usage(said.into())) };
+                let origin = Origin { table: decode(table), column: decode(column) };
+                clocks.push((Clock { origin, zone: decode(zone) }, without.to_string()));
+            }
             "--exact-text" => exactly = true,
             "--exact-kinds" => kinds = true,
             "--wide" => wide = true,
@@ -490,7 +508,8 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     // sentence that will not parse only on purpose, as Python's does for
     // `drop_duplicates` given columns, so that the grammar refuses it in its
     // own words; those words are the reader's to copy.
-    let said = |mut d: god_core::Diagnostic| {
+    let said = |d: god_core::Diagnostic| {
+        let mut d = god_core::check::beside_its_columns(d, &schema);
         if let Some(language) = language {
             d.message = god_core::respell::message(&d.message, language);
         }
@@ -552,6 +571,19 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     // `--wide` and `--sorted` ask a second time about a sentence whose notes were said the first.
     for note in compiled.assumptions.iter().filter(|_| !wide && !sorted) {
         *notes += &(said(note.clone()) + "\n");
+    }
+    if !clocks.is_empty() && !wide && !sorted {
+        let kept: Vec<Clock> = clocks.iter().map(|(clock, _)| clock.clone()).collect();
+        let read = god_core::respell::speaking(language, || god_core::clocks_read(&pipeline, &schema, &others, &kept));
+        for (mut note, clock) in read.map_err(|d| Failure::Refused(said(d)))? {
+            if let Some(language) = language {
+                note.message = god_core::respell::message(&note.message, language);
+            }
+            // The host's own line is in its language already, with whatever stands in its names.
+            let without = clocks.iter().find(|(held, _)| *held == clock).map_or("", |(_, without)| without);
+            note.message += &format!(": {without}");
+            *notes += &(note.render(&pipeline) + "\n");
+        }
     }
 
     let mut out = compiled.handed.as_ref().map(for_the_host).unwrap_or_default();

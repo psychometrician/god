@@ -931,7 +931,32 @@ columns_args <- function(tables, source, own = FALSE) {
   }
   # What a database needs of its query, in the engine's own flags.
   needs <- lapply(tables, function(table) if (god_is_there(table)) table$needs)
-  c(args, unique(unlist(needs, use.names = FALSE)))
+  c(args, unique(unlist(needs, use.names = FALSE)), god_clocks(tables))
+}
+
+# Each column of times that a table keeps in a zone other than UTC, as `--clock` takes it: the table, the column, its zone, and
+# the line that takes the zone away.
+#
+# **A time made with no zone has the session's** (2026-12-27). `as.POSIXct("2026-01-15 08:30")` is 14:30 in UTC to a reader in
+# Chicago, so `hour` said 14 of it, and nothing said why. The engine says so where a sentence reads such a clock.
+god_clocks <- function(tables) {
+  args <- character()
+  for (name in names(tables)) {
+    table <- tables[[name]]
+    if (god_is_there(table)) next
+    for (j in which(vapply(table, inherits, logical(1), "POSIXct"))) {
+      zone <- attr(table[[j]], "tzone")[1L]
+      # `TZ` first, as R itself reads it: `Sys.timezone()` goes on saying the first zone that it found.
+      if (is.null(zone) || is.na(zone) || !nzchar(zone)) zone <- Sys.getenv("TZ")
+      if (!nzchar(zone)) zone <- Sys.timezone()
+      if (is.na(zone) || zone %in% c("UTC", "GMT", "Etc/UTC", "Etc/GMT", "UCT", "Zulu")) next
+      called <- .god$own_name[[name]]
+      whose <- paste0(god_r_name(if (is.null(called)) "your_data" else called), "$", god_r_name(names(table)[[j]]))
+      said <- c(god_column_name(c(name, names(table)[[j]], zone)), sprintf('%s <- as.POSIXct(as.POSIXlt(%s), tz = "UTC")', whose, whose))
+      args <- c(args, "--clock", paste(said, collapse = ","))
+    }
+  }
+  args
 }
 
 # The one place a process is started.
@@ -974,6 +999,11 @@ god_ask <- function(binary, args, pipeline) {
   if (status != 0 && !is.na(spoken) &&
       any(grepl("`--language` is not an option", messages, fixed = TRUE))) {
     return(god_ask(binary, args[-c(spoken, spoken + 1L)], pipeline))
+  }
+  # One from before `--clock` has no note on a time's zone.
+  if (status != 0 && any(grepl("`--clock` is not an option", messages, fixed = TRUE))) {
+    at <- which(args == "--clock")
+    return(god_ask(binary, args[-c(at, at + 1L)], pipeline))
   }
   # And one from before `--places` answers with the whole table.
   if (status != 0 && any(grepl("`--places` is not an option", messages, fixed = TRUE))) {
@@ -1126,10 +1156,20 @@ god_held_advice <- function(messages) {
       "read from the session. Give the value a name no column has"
     ), name))
   }
+  # A step that takes its columns by name alone has no question to ask.
+  if (identical(.god$held[[name]], "many") && any(grepl("^ *[0-9]+ \\|.* (by|sort) \\[", messages))) {
+    return(advice(
+      "\n`%s` is a value your session holds, with several names in it, and this place takes the names themselves. The text form can take them from `%s`: %s",
+      name, name, god_names_in_text(name, if (any(grepl("^ *[0-9]+ \\|.* by \\[", messages))) "by" else "sort")
+    ))
+  }
   if (identical(.god$held[[name]], "many")) {
+    step <- unlist(regmatches(messages, regexec("^ *[0-9]+ \\|\\s+then ([a-z_]+)", messages)))
+    line <- if ("drop_missing" %in% step) "keep(where_every(is_in(name, %s), !is_missing(value)))"
+            else if ("lengthen" %in% step) "lengthen(where(is_in(name, %s)))" else "pick(where(is_in(name, %s)))"
     return(advice(paste0(
       "\n`%s` is a value your session holds, with several names in it. To choose the columns they name, ",
-      "ask whether each column's name is one of them: pick(where(is_in(name, %s)))"
+      "ask whether each column's name is one of them: ", line
     ), name, name))
   }
   advice(paste0(

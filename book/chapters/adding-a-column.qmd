@@ -168,6 +168,11 @@ new column goes after all of them. The doubled `revenue` exists only in the
 sentence's answer. The `sales` your session holds is unchanged, the way every
 verb leaves its table.
 
+Another value in the same step reads the old column too. In
+`add [revenue] as [revenue] * 2, [margin] as [revenue] - [cost]`, the margin
+comes from the revenue before it was doubled. A note tells you so, and shows
+the two steps that read the new one.
+
 ## `remainder`: what is left after dividing
 
 Everything so far was written with the four arithmetic signs. One operation

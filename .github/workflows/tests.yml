@@ -128,13 +128,19 @@ jobs:
       - name: The Python suite, and the harnesses inside it
         run: python3 py-pkg/god/tests/test_basic.py
 
-      # The package takes pandas 2.0 and later, and pandas 2 keeps text as Python's own objects,
-      # which go to DuckDB and come back another way than pandas 3's.
-      - name: The Python suite again, on pandas 2
+      # The package takes Python 3.11 and pandas 2.0, and anything later. pandas 2 keeps text as Python's own
+      # objects, which go to DuckDB and come back another way than pandas 3's. And a message that shows the reader's own
+      # line put right is made from the steps that Python takes for it, which are not the same ones in 3.11.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        id: oldest
+        with:
+          python-version: "3.11"
+          update-environment: false
+      - name: The Python suite again, on the oldest Python and pandas 2
         run: |
-          python3 -m venv "$RUNNER_TEMP/pandas2"
-          "$RUNNER_TEMP/pandas2/bin/pip" install --quiet "pandas<3" duckdb polars pyarrow
-          "$RUNNER_TEMP/pandas2/bin/python" py-pkg/god/tests/test_basic.py
+          "${{ steps.oldest.outputs.python-path }}" -m venv "$RUNNER_TEMP/oldest"
+          "$RUNNER_TEMP/oldest/bin/pip" install --quiet "pandas<3" duckdb polars pyarrow
+          "$RUNNER_TEMP/oldest/bin/python" py-pkg/god/tests/test_basic.py
 
       - name: Parity, four witnesses per sentence
         run: |

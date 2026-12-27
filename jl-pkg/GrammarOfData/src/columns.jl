@@ -33,7 +33,11 @@ end
 
 struct AllBut <: Marker
     names::Vector{String}
+    # What it was handed, where a part of it is a list or a question. The verb around it says the rest.
+    given::Union{Nothing, Tuple}
 end
+
+AllBut(names) = AllBut(names, nothing)
 
 # -- naming a column ---------------------------------------------------------------
 
@@ -60,6 +64,13 @@ column_piece(name::AbstractString) = Piece("[$(bracket(name))]"; column = String
 Base.getproperty(::Columns, name::Symbol) = column_piece(String(name))
 Base.getproperty(::Columns, name::AbstractString) = column_piece(name)
 Base.getindex(::Columns, name::Union{AbstractString, Symbol}) = column_piece(String(name))
+# Several names in the brackets are DataFrames.jl's way to choose columns, or to work across them.
+function Base.getindex(::Columns, names::Union{AbstractVector{<:Union{AbstractString, Symbol}}, Tuple{Vararg{Union{AbstractString, Symbol}}}})
+    each = map(String, collect(names))
+    throw(GodError("`col[...]` takes the name of one column, and this is $(length(each)). Name each one, as in " *
+        "`pick($(join(map(spelled, each), ", ")))`. An answer across them on each row takes `where`: " *
+        "`total(where(is_in(name, $(join(map(repr, each), ", ")))))`"))
+end
 Base.show(io::IO, ::Columns) = print(io, "col: write col.name for a column")
 
 """
@@ -107,14 +118,10 @@ function in_julia(piece::Piece)
     return replace(said, "== in {" => "is in {")
 end
 
-"""Whether every function in an expression is one of god's, so that a line with it runs."""
-all_ours(text) = all(called -> Symbol(called[1]) in names(@__MODULE__),
-                     eachmatch(r"([\w.]+)\(", replace(text, r"\"[^\"]*\"|\[[^\]]*\]" => "")))
-
 # -- building -----------------------------------------------------------------------
 
 function infix(left, word, right)
-    refuse_length(left, word, right)
+    left, right = as_a_length(left), as_a_length(right)
     pair = word == "is" && left isa Piece && right isa Piece && left.column !== nothing && right.column !== nothing ?
         (left.column, right.column) : nothing
     return Piece("($(operand(left)) $word $(operand(right)))"; pair)
@@ -228,7 +235,14 @@ Base.hash(piece::Piece, seed::UInt) = hash(piece.text, hash(:god_piece, seed))
 Base.show(io::IO, piece::Piece) = print(io, "god expression: ", piece.text)
 Base.show(io::IO, rule::Where) = print(io, "where(", in_julia(rule.condition),
     rule.value === nothing ? "" : ", " * in_julia(rule.value), rule.name === nothing ? "" : ", name = \"$(rule.name)\"", ")")
-Base.show(io::IO, rule::AllBut) = print(io, "all_but(", join(map(spelled, rule.names), ", "), ")")
+Base.show(io::IO, rule::AllBut) = print(io, "all_but(", isempty(rule.names) ? "..." : join(map(spelled, rule.names), ", "), ")")
+
+# DataFrames.jl turns its own choice of columns round with `Not`, and polars with `~`.
+Base.:!(rule::Where) = throw(GodError(
+    "`!` turns a question round, and goes in front of the question: where($(in_julia(!rule.condition)))"))
+Base.:!(rule::AllBut) = throw(GodError(isempty(rule.names) ?
+    "`all_but` is every column but the ones in it, so what is left without it is their names" :
+    "every column but these, turned round, is these: `$(join(map(spelled, rule.names), ", "))`"))
 
 # -- text Julia made of a column ---------------------------------------------------
 
@@ -299,7 +313,20 @@ written(value::Union{Period, Dates.CompoundPeriod}) = throw(GodError(
     "for one. A date moved by whole days is `days_after`, and the days between two dates are `days_between`"))
 written(::Columns) = throw(GodError("god writes a value here, and this is $BARE_COL"))
 
+"""
+What `summarize(n = row_count)` is told, a word of god's own that was handed over without its parentheses, or nothing
+for anything else. It was answered here, and refused in R and in Python (2026-12-27).
+"""
+function no_parentheses(value)
+    (value isa Function && parentmodule(value) === @__MODULE__) || return nothing
+    word = String(nameof(value))
+    return hasmethod(value, Tuple{}) ? "`$word` is a function, so it is written with its parentheses: `$word()`" :
+           "`$word` is a function, and what it works on goes in its parentheses: `$word(...)`"
+end
+
 function written(value)
+    alone = no_parentheses(value)
+    alone === nothing || throw(GodError(alone))
     # `summarize(orders = nrow)` hands the function over, and the engine says god's word for it.
     value isa Function && Base.isidentifier(String(nameof(value))) && return "$(nameof(value))()"
     data = data_named(value)
@@ -309,7 +336,8 @@ function written(value)
         "To ask whether a column holds one of several values, write `is_in(col.name, ...)`"))
     nameof(typeof(value)) === :ZonedDateTime && throw(GodError(
         "a date and a time in a time zone, $value, cannot be written into a sentence: the grammar's " *
-        "times have no zone. Write it on the column's own clock, without one"))
+        "times have no zone. god reads a column that has a zone in UTC, so beside one write the value in UTC: " *
+        "`DateTime(value, UTC)`. Beside a column that has none, write it on that column's clock"))
     throw(GodError("god does not know how to write `$(shortened(repr(value)))` in a pipeline"))
 end
 
@@ -328,19 +356,9 @@ function plain_digits(number::Float64, count::Int)
     return isempty(rest) ? "$sign$whole" : "$sign$whole.$rest"
 end
 
-"""`col.day + Day(30)` is Julia's way to move a date, and is told the grammar's."""
-function refuse_length(left, word, right)
-    word in ("+", "-") || return
-    date, moved = left isa Period ? (right, left) : (left, right)
-    (moved isa Period && date isa Piece) || return
-    on = date.column === nothing ? "..." : "to_date($(spelled(date.column)))"
-    days = moved isa Union{Day, Week} ? Dates.value(convert(Day, moved)) : nothing
-    days === nothing && throw(GodError(
-        "a length of time is not a value god writes, and `days_after` counts whole days: `days_after($on, 1)`"))
-    count = word == "-" ? -days : days
-    throw(GodError("a length of time is not a value god writes. The date so many days " *
-                   "$(count < 0 ? "before" : "on"): `days_after($on, $count)`"))
-end
+"""`col.day + Day(30)` goes on as the call that it is, and the engine says what the grammar has for it."""
+as_a_length(value) = value
+as_a_length(value::Period) = Piece("$(nameof(typeof(value)))($(Dates.value(value)))")
 
 # -- what was given, for a message --------------------------------------------------
 
@@ -390,25 +408,16 @@ function name_of(value, seat::AbstractString)
     data = data_named(value)
     data === nothing || throw(GodError("`$seat` names a column, and this is $data"))
     if value isa Union{AbstractArray, Tuple, AbstractSet}
+        # Every list of columns has gone to the engine by now, and one column goes in here.
+        isempty(value) && throw(GodError("`$seat` needs the name of a column, and this is a list with nothing in it"))
         shown = [each isa Piece ? in_julia(each) : each isa AbstractString ? spelled(each) : "" for each in value]
-        listed = isempty(shown) || "" in shown || value isa AbstractSet ? "col.a, col.b" : join(shown, ", ")
-        kept = seat in ("pick", "lengthen", "drop_missing") ?
-            ", or `$seat(names...)` for a list you keep as `names`" : ""
-        throw(GodError("`$seat` takes its columns one at a time rather than in a list: `$seat($listed)`$kept"))
+        one = length(shown) == 1 && !isempty(only(shown)) ? ", with no list around it: `$(seat in ("name", "value") ? "$seat = " : "")$(only(shown))`" : ""
+        throw(GodError("`$seat` takes one column$(isempty(one) ? ", and this is a list of $(length(value))" : one)"))
     end
     if value isa Piece
-        if seat in ("pick", "lengthen")
-            out = match(r"^-\[([^\[\]]*)\]$|^\(not \[([^\[\]]*)\]\)$", value.text)
-            out === nothing || throw(GodError(
-                "`$seat` names the columns it wants. god's word for every column but these is " *
-                "`all_but`: `$seat(all_but($(spelled(something(out[1], out[2])))))`"))
-            occursin(r"\b(name|kind)\b", replace(value.text, r"\[[^\]]*\]|\"[^\"]*\"" => "")) && throw(GodError(
-                "a question about the columns goes inside `where`: `$seat(where($(in_julia(value))))`"))
-        end
-        # `by = year(col.day)` is a column first.
-        seat in ("sort", "by", "rank") && all_ours(value.text) && throw(GodError(
-            "`$seat` names a column, and `$(in_julia(value))` is a computed value. Make it a column in a step before this one: " *
-            "add(key = $(in_julia(value))), and then $(seat == "by" ? "by = col.key" : "$seat(col.key)")"))
+        value.text in ("name", "kind", "value") && throw(GodError(
+            "`$seat` names a column, and `$(value.text)` alone is a word that goes inside `where`. " *
+            "A column that is called $(value.text) is written `col.$(value.text)`"))
         throw(GodError("`$seat` names a column, and `$(in_julia(value))` is a computed value. " *
                        "Make it a column first with `add`, then name it here"))
     end

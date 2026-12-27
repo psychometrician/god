@@ -1474,8 +1474,12 @@ impl Dialect {
                     // which is the same column it always was: for a same-named
                     // key the two halves are one word, and for a pair the value
                     // is already here under this table's name.
-                    let dropped: Vec<String> =
+                    let mut dropped: Vec<String> =
                         by.iter().map(|k| self.name(&k.other.text)).collect();
+                    // A table that has come in before is numbered once, and its places are told apart
+                    // from those it brought then by a name of their own.
+                    let again = super::number_in(&other.text).filter(|_| super::comes_again(plan, i)).map(|held| self.name(&held));
+                    dropped.extend(again.clone());
                     let kind = match unmatched {
                         Unmatched::This => "LEFT JOIN",
                         Unmatched::None => "JOIN",
@@ -1527,8 +1531,11 @@ impl Dialect {
                     let numbered = self.numbered_where_they_stand(plan, entering, i);
                     let left_side = numbered.iter().fold(left_side, |side, (name, _)| format!("{side}, {from}.{name}"));
                     let left = numbered.map_or(from.clone(), |(name, number)| format!("(SELECT *, {number} AS {name} FROM {from}) {from}"));
+                    let of_table = |(name, of): &(String, super::Rows)| (*of == super::Rows::Table).then(|| self.name(name));
+                    let begun = super::places_begun(i).iter().find_map(of_table);
+                    let brought = again.zip(begun).map_or_else(String::new, |(held, name)| format!(", {right}.{held} AS {name}"));
                     format!(
-                        "SELECT {left_side}, {right}.* {} ({}) FROM {left} {kind} {joined} ON {}{}",
+                        "SELECT {left_side}, {right}.* {} ({}){brought} FROM {left} {kind} {joined} ON {}{}",
                         self.exclude,
                         dropped.join(", "),
                         on.join(" AND "),
@@ -1771,7 +1778,9 @@ impl Dialect {
                     let number = self.numbered_where_they_stand(plan, entering, i).map_or_else(none, |(_, number)| number);
                     hold(&own, number, none())
                 }
-                (Some(super::Rows::Table), _) => hold(&own, none(), own.clone()),
+                (Some(super::Rows::Table), Step::AddRows { other, .. }) => {
+                    hold(&own, none(), super::number_in(&other.text).map_or(own.clone(), |held| self.name(&held)))
+                }
                 // The combinations in the order of the columns they are made of, each group's together.
                 (Some(super::Rows::Added), Step::AddCombinations { names, by, .. }) => {
                     let keys: Vec<String> = by
@@ -1781,7 +1790,7 @@ impl Dialect {
                         .collect();
                     hold(&own, none(), format!("ROW_NUMBER() OVER (ORDER BY {})", settled(&keys)))
                 }
-                (Some(super::Rows::Added), _) => {}
+                (Some(super::Rows::Added | super::Rows::Table), _) => {}
             }
         }
         (handed, added)

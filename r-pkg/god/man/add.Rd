@@ -23,7 +23,8 @@ group rather than collapsing it: \code{add(share = revenue / total(revenue), by 
 A pipeline.
 }
 \description{
-Add or replace a column
+Every value is worked out from the table as it comes in. So a column made here can be used from the next step on, and
+where a column is replaced, the other values of the same step read it as it was before.
 }
 \examples{
 sales <- data.frame(

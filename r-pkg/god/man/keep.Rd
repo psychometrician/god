@@ -18,7 +18,9 @@ these, is refused here in god's words.}
 A pipeline. Print it, or \code{collect()} it, to get a table.
 }
 \description{
-Keep the rows where a condition holds
+A row stays only where the answer is yes. A comparison with a missing value has no answer, so
+\code{keep(!is_in(region, "West"))} leaves out a row with no region as well. To keep that row too, ask for it:
+\code{keep(!is_in(region, "West") | is_missing(region))}.
 }
 \examples{
 sales <- data.frame(

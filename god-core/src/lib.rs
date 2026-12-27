@@ -39,6 +39,7 @@
 pub mod backend;
 pub mod carried;
 pub mod check;
+pub mod clock;
 pub mod diagnostic;
 pub mod draw;
 mod habits;
@@ -114,14 +115,10 @@ pub fn compile_for_host(
         let suggestion = diagnostic::nearest(backend_name, backend::names())
             .map(|s| format!(" Did you mean `{s}`?"))
             .unwrap_or_default();
-        return Err(Diagnostic {
-            kind: diagnostic::Kind::Illegal,
-            message: format!(
-                "there is no backend called `{backend_name}`.{suggestion} There is: {}",
-                backend::names().join(", ")
-            ),
-            span: None,
-        });
+        return Err(Diagnostic::of_no_part(format!(
+            "there is no backend called `{backend_name}`.{suggestion} There is: {}",
+            backend::names().join(", ")
+        )));
     };
 
     // **Asked after the checker and before anything is written.** A sentence the
@@ -150,9 +147,10 @@ pub fn compile_for_host(
         Some(answer) => backend::sql::columns_of(&backend.render(&asked.checked.plan, &asked.checked.entering), answer),
         None => whole(&asked.checked),
     };
+    let numbered = asked.host.numbered.clone();
     let text = backend::numbered_by_the_host(asked.host, write);
     let named = backend::sql::names_said(&text);
-    let numbered: Vec<(String, String)> = asked.numbered.into_iter().filter(|(_, name)| named.contains(name)).collect();
+    let numbered: Vec<(String, String)> = numbered.into_iter().filter(|(_, name)| named.contains(name)).collect();
     // Where the query answers with places, what it reads is what it names. Where it answers with
     // whole rows, a column can also reach the answer through a `*`.
     let answered: std::collections::HashSet<String> =
@@ -222,6 +220,17 @@ pub fn carried_through(
     Ok(carried::carried(&check::check_tables(&parse::parse(source)?, schema, others)?, schema))
 }
 
+/// Where the pipeline reads the clock of a time that its table keeps in a zone of its own: a note for each such column.
+/// See [`clock`].
+pub fn clocks_read(
+    source: &str,
+    schema: &Schema,
+    others: &check::Tables,
+    clocks: &[clock::Clock],
+) -> Result<Vec<(Diagnostic, clock::Clock)>, Diagnostic> {
+    Ok(clock::read(&check::check_tables(&parse::parse(source)?, schema, others)?, schema, others, clocks))
+}
+
 /// Read a pipeline and draw what it does to the table, without running it.
 ///
 /// **The only failure here is a sentence that cannot be read at all.** Where the
@@ -244,14 +253,10 @@ pub fn draw_tables(
             let suggestion = diagnostic::nearest(other, draw::ways().to_vec())
                 .map(|s| format!(" Did you mean `{s}`?"))
                 .unwrap_or_default();
-            Err(Diagnostic {
-                kind: diagnostic::Kind::Illegal,
-                message: format!(
-                    "there is no way of drawing called `{other}`.{suggestion} There is: {}",
-                    draw::ways().join(", ")
-                ),
-                span: None,
-            })
+            Err(Diagnostic::of_no_part(format!(
+                "there is no way of drawing called `{other}`.{suggestion} There is: {}",
+                draw::ways().join(", ")
+            )))
         }
     }
 }

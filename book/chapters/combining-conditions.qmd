@@ -305,9 +305,9 @@ whether that was 100. The answer to the question is neither yes nor no, and
 `keep` keeps only the rows where it is yes.
 
 This is true of every comparison, and it is easy to miss. `[revenue] > 200`
-leaves Gadget out, and so does `not ([revenue] > 200)`. A row can be absent from
-a question and from its opposite, so the two answers together can hold fewer
-rows than the table.
+leaves Gadget out, and so does `not ([revenue] > 200)`. `is not in` leaves it
+out too. A row can be absent from a question and from its opposite, so the two
+answers together can hold fewer rows than the table.
 
 If you want those rows, ask for them. `is missing` is a question whose answer is
 always yes or no:

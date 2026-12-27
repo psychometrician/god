@@ -302,6 +302,7 @@ goal is that you can still write a sentence a year after the last one.
 | Path | Owns | |
 |---|---|---|
 | `god-core/src/parse.rs` | Text to a plan | ✅ |
+| `god-core/src/parse/lists.rs` | A list of columns as another library writes it, and the line that says it in the grammar's words | ✅ |
 | `god-core/src/plan.rs` | What a pipeline means, and where each piece was written | ✅ |
 | `god-core/src/check.rs` | Validation and diagnostics. The largest file | ✅ |
 | `god-core/src/vocabulary.rs` | Every word, in one place. Tests enumerate it | ✅ |
@@ -310,6 +311,7 @@ goal is that you can still write a sentence a year after the last one.
 | `god-core/src/carried.rs` | Which columns of an answer are a table's own, untouched, so a binding can give a category its order back | ✅ |
 | `god-core/src/places.rs` | An answer said as places in the reader's own table, so that only what a sentence made has to come back | ✅ |
 | `god-core/src/keys.rs` | Which columns of a table a query only groups, sorts or joins by, so a binding can hand over numbers for them | ✅ |
+| `god-core/src/clock.rs` | Where a pipeline reads the clock of a time that its table keeps in a time zone, for the note that says so | ✅ |
 | `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
 | `god-core/src/habits.rs` | What another library writes for the same thing, and the line of the grammar that answers it | ✅ |
 | `god-cli/src/lib.rs` | Text and options in, backend text out. Both of the next two are made of it | ✅ |

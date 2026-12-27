@@ -6,6 +6,106 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The line to write instead is the reader's own, put right
+
+- **A message that gives a line gives the whole of what was written.** Some lines left out a part, and then answered with other
+  rows or other numbers. The suites of all three languages paste these lines, run them, and hold the rows to the right answer:
+
+  | written | the line left out |
+  |---|---|
+  | `pick(-day, -cost)`, `lengthen(-id, -shop)` | every column but the first |
+  | `sort(price / cost, desc = TRUE)`, `sort(shop, price / cost)` | `desc`, and the other columns |
+  | `sort(shop, desc(price), missing = "first")` | `missing` |
+  | `summarize(n = row_count(), by = c(shop, year(day)))` | `shop` |
+  | `keep(price > average(price), cost > 5, by = shop)` | the `by` |
+  | `pick(contains("o"), id)`, `lengthen(c(price, cost), name = "k", value = "v")` | `id`, and the two names |
+  | `add(across(price, round, 1))` | the 1 |
+  | `.rolling(2, min_periods=1)` in Python | the option |
+  | `(col.price > 8).mul(col.cost)` in Python | the parentheses |
+  | `col.price.sub(5) * 2` in Python, `IQR(price) / 2` in R, `dayofyear(col.day) * 2` in Julia | the parentheses that its place needs |
+
+- **`pick(all_but(c(day, cost)))` is told `pick(all_but(day, cost))`.** The line was `pick(day, cost)`, which keeps the two
+  columns that were to go.
+- **`summarize(t = total(price), avg = t / row_count(), by = shop)` is told a line that counts the rows.** In the two steps it
+  was told, `row_count()` counted the shops.
+- **A run of columns in R, `jan:mar`, is written out.** `add(m = rowMeans(across(jan:mar), na.rm = TRUE))` was told
+  `average(where(kind == "number"))`, which takes in an `age` that stands beside the months.
+- **`duplicated()` is told a line that asks which row comes first.** `add(first = !duplicated(customer))` was told to count the rows of
+  each customer, which says no for every row of a customer who comes twice. It is told to `sort`, and then `row_number() == 1` with
+  a `by`. `fromLast = TRUE` in R, and `keep="last"` and `keep=False` in Python, have lines of their own. `sum(duplicated(id))`, `any(duplicated(id))` and
+  pandas' `.is_unique` are told `row_count() - unique_count(id)` and its like.
+- **`as.integer(price)` in R is told `round_below(price)`**, and the message says where the two differ. `replace(price, is.na(price), 0)`
+  is told how to fill the holes, and `unique(shop)` how to get the shops. Each had a line with another meaning.
+- **In Python, a comparison beside `&` with no parentheses is told where they go.** `keep(is_missing(col.cost) & col.price > 200)`
+  is told `is_missing(col.cost) & (col.price > 200)`. The line asked another question.
+- **In Python, a question of pandas or polars inside another call is told in Python.** `np.where(col.shop.isin(["a", "c"]), 1, 0)` is
+  told `when(is_in(col.shop, "a", "c"), 1, otherwise = 0)`. The line had marks of the engine's own in it.
+- **In Python, what the language works out before god can see it is told the reader's own line, put right.** `and`, `or`, `not`,
+  `5 < col.price < 20`, `col.shop in shops`, `"big" if col.price > 100 else "small"`, `col.price or 0`, `max(col.price, 10)`, `float(col.n)` and
+  `round(col.price / 3, 1)` each show the sentence with god's word in it. They had one general message. What stands behind `.map({...})` or
+  `.replace({...})`, such as `.fillna(0)`, is in the line too.
+- **`price == "10"` is told `price == 10`**, `price %in% c("1", "2")` is told `is_in(price, 1, 2)`, and `fill_missing(price = "none")` and a `when` with
+  answers of two kinds are told the line that makes them one kind.
+- **`IQR(price) / 2` is told `(percentile(price, 75) - percentile(price, 25))`.** The line had no parentheses, so where the call stood only the second
+  percentile was halved. A line has them now wherever the rest of the sum or of the question needs them, in the reader's language: `(col.price > 5)` beside `&` in
+  Python and Julia, and `price > 5` in R. A test puts 73,000 lines where their call stood, once with parentheses around them and once without, and holds the two to
+  one query.
+- **`complete.cases(price, cost)`, `is.element(shop, wanted)` and `diff(range(price))` in R have lines**, and `keep(complete.cases(.))` is told `drop_missing()`.
+- **A function without its parentheses is told them.** `summarize(n = row_count)`, `add(u = lower)`, and `col.price.mean` in Python said that there is no
+  such column, or showed an object of Python's. Julia answered `row_count` without them, and refuses it now, as R and Python do.
+- **A length of time is told in days.** `day + months(1)` is told that the grammar counts days, with the line for 30 of them. `due - day > 5`,
+  `pd.Timedelta(days=30)`, `mean(due - day)` and `(end - start) / pd.Timedelta(days=1)` get whole lines. The time of day is left out, and
+  the message says so.
+- **The operators and the functions of other packages in R are told god's word**: `%like%`, `%between%`, `%chin%`, `%||%`, `%m+%` and others.
+  `pick(all_of(wanted))` keeps the name `wanted` in its line, and `by = all_of(wanted)` is told the columns that it holds.
+- **`cut` is told the names that R gives the bands, or the names that pandas gives them.** `right = FALSE`, `Inf`, and values in no band are in the line.
+- **A mode of a computed value, and a `rank` that numbers ties, are told the steps that make them.**
+- **A question that leaves out the rows with a missing value says so.** `!grepl("a", shop)` in R, and `~col.shop.isin(...)` and `~col.shop.str.contains(...)` in
+  Python, keep such a row, and the grammar's words do not. So do `col.price.ne(5)` and `~col.price.gt(5)` in pandas and `!isequal(col.price, 5)` in Julia.
+  The message gives the line that keeps it. The pages of `keep` and `is_in` say it for `!shop %in% wanted`, which is answered.
+- **`max(limit, 15)` in R, where neither is a column, is told to let R answer it first.** The line was `largest(20)`.
+- In Julia, `col[["jan", "feb"]]`, `Int(...)`, `Day(col.n)`, `floor(col.day, Month)`, `yearmonth` and others have an answer, and `&&` and `? :` show the
+  question with `&` or with `when`.
+- `drop missing [price]` in the text form is told `drop_missing [price]`.
+- `?god` in R, `help(god)` in Python and `?GrammarOfData` in Julia lead to "The verb you know" in the book.
+- **A line is given only after the engine has answered it.** One that would be refused is not shown. A test asks 831 names of other
+  libraries, two at a time, and the corpus with a word out of place, and holds the engine to an end and to a message of a readable length.
+
+### What god passed over, it says or refuses
+
+- **`NULL` is refused in R.** `add(profit = price - cost, cost = NULL)` kept `cost` and said nothing. The message shows
+  `pick(all_but(cost))`. 0.2.3 refused it too, in other words.
+- **`group_by = shop` in place of `by = shop` is told the `by`.** In a `summarize` it is refused. In an `add` it makes a column called `group_by`, over the
+  whole table, and a note says so.
+- **A column that is remade and read again in one `add` gives a note.** In `add(name = trim(name), n = characters(name))`, `n` counts
+  the letters of the name as it was. The note shows the two steps that read the new one. The rule is the same as before, and the pages of `add` state it.
+- **A time in a time zone of its own gives a note where a sentence reads its clock.** god works in UTC, so the hour of 08:30 in New York
+  is 13. The note names the zone and ends with the line that takes it away, for a table in R, in pandas, in polars, in Arrow and in Julia. After
+  that line, the hour is 8. No answer changes. The chapter "Dates" and the three chapters on the languages have a section on it.
+- **R writes a time that it holds with a `Z`**, `to_datetime("2026-01-15 14:30:00Z")`, because it is a time in UTC.
+- A row whose key is missing has no partner in a `join` and in a `matching`. The help pages and the book say so.
+
+### Orders that were still not settled
+
+- **`take(5)` in the middle of a sentence takes the first five.** `orders |> keep(matching(vip, by = customer)) |> take(5) |> summarize(spent = total(price))` added up
+  five other rows wherever `vip` was the longer table. So did `add(share = price / total(price)) |> take(5) |> summarize(...)` in a long table, on some runs.
+- **`sort(paid, missing = "first")` after `add_rows` leaves tied rows where they were**, this table's first and the added ones behind. The added rows came first.
+- **A top three of groups that tie is the same on every run.** After a `summarize`, a `sort` with ties and a step that writes over the column of the
+  groups, the rows that `take(3)` gave could change from one run to the next.
+- **Three more were found and settled**: the order of a `sort` after a `join` where its column goes later, rows that a step moved before an `add_rows`, and
+  the order after a second `join` to the same table.
+- The engine's tests build sentences by chance, follow each row by hand from step to step, and hold the query to it. Half of them have a second table that is longer than
+  the first, where DuckDB turns a join around. 2,400 run with the others, and more than 400,000 have been tried.
+
+### Printed code
+
+- Printed dplyr puts a name with a space between backticks in `drop_na()`. Printed polars leaves the columns where they were after a `take` with a `by`.
+- The parity corpus gains three sentences on both.
+- The tables of the appendix "The same sentence in six dialects" fit on the page. The last language was cut off.
+- The R package names a C compiler in its `SystemRequirements`, beside Rust.
+- The tests on GitHub run the Python suite once more on Python 3.11 with pandas 2, the oldest that the package takes. It passes on 3.11 to 3.14, with pandas 2 and with
+  pandas 3.1, pyarrow 27 and polars 2.2.
+
 ### The line that a refusal gives answers what was asked
 
 - **A message that gives a line to write instead gives one that answers the same question.** Some of them ran and answered another
@@ -258,9 +358,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **A row stays where your table has it until a sentence sorts, and rows that tie on a `sort` stay in the order they
   were in.** An average added by group, a `matching` and a `join` could each hand the rows back in the engine's own order,
   which was not always the same in R and in Python, and two rows with one value could change places from one run to the
-  next. A `join` keeps the order of the table it adds to, also after a `sort`. A `join` with `unmatched "both"` still has no
-  order, and so does a table in a database. `take` straight after a `join` is still refused. Two orders can still change from
-  run to run in a long table: tied rows of a `sort` after `add_rows`, and of a second `sort` where the first one's column is gone.
+  next. A `join` keeps the order of the table it adds to, also after a `sort`. A table in a database has no order of its own.
+  `take` straight after a `join` is still refused.
 - **A `sort` that no later step reads is left out of the query.** `sort` and then `take ... by` sorted the whole table and
   then each group again.
 - **A sentence asked again over the same columns is not compiled again** in the same session. A note it makes is still said

@@ -19,7 +19,7 @@ because it is generated from the sentence it describes.
 # Ask the engine for one sentence in one language.
 spoken <- function(pipeline, language) {
   text <- show_as(pipeline, language, sales = sales)
-  gsub("\n", " ", trimws(paste(text, collapse = " ")))
+  gsub("[ \n]+", " ", trimws(paste(text, collapse = " ")))
 }
 
 # A cell written as HTML rather than as markdown, because of what a markdown
@@ -27,11 +27,24 @@ spoken <- function(pipeline, language) {
 # so it cannot be read as a column separator, and pandoc leaves an entity alone
 # inside a code span, so every dplyr row came out reading
 # `sales &#124;> filter(...)`. Writing the cell as HTML keeps the pipe a pipe.
+#
+# A long call has no space in it, so it may go on to a new line after a parenthesis and before the
+# next call of a chain. Without that, the last column does not fit on the page. Quarto would take
+# each cell apart to style it, and that leaves a gap at the `<wbr>`.
 code <- function(x) {
   x <- gsub("&", "&amp;", x, fixed = TRUE)
   x <- gsub("<", "&lt;", x, fixed = TRUE)
   x <- gsub(">", "&gt;", x, fixed = TRUE)
+  x <- gsub("([(]|\\[(?=\"))", "\\1<wbr>", x, perl = TRUE)
+  x <- gsub("([])])([.][a-z])", "\\1<wbr>\\2", x)
   paste0("<code>", x, "</code>")
+}
+two_languages <- function(...) {
+  knitr::kable(
+    data.frame(god = code(sub("^sales then ", "", sentences)), ..., check.names = FALSE, row.names = NULL),
+    format = "html", escape = FALSE,
+    table.attr = 'class="table table-sm table-striped small" data-quarto-disable-processing="true"'
+  )
 }
 
 sentences <- c(
@@ -54,40 +67,25 @@ sentences <- c(
 ```{r}
 #| echo: false
 short <- function(x, n = 60) ifelse(nchar(x) > n, paste0(substr(x, 1, n - 1), "…"), x)
-knitr::kable(
-  data.frame(
-    god    = code(sub("^sales then ", "", sentences)),
-    dplyr  = code(short(vapply(sentences, spoken, "", "dplyr"))),
-    pandas = code(short(vapply(sentences, spoken, "", "pandas"))),
-    check.names = FALSE, row.names = NULL
-  ),
-  format = "html", escape = FALSE
+two_languages(
+  dplyr  = code(short(vapply(sentences, spoken, "", "dplyr"))),
+  pandas = code(short(vapply(sentences, spoken, "", "pandas")))
 )
 ```
 
 ```{r}
 #| echo: false
-knitr::kable(
-  data.frame(
-    god     = code(sub("^sales then ", "", sentences)),
-    polars  = code(short(vapply(sentences, spoken, "", "polars"))),
-    pyspark = code(short(vapply(sentences, spoken, "", "pyspark"))),
-    check.names = FALSE, row.names = NULL
-  ),
-  format = "html", escape = FALSE
+two_languages(
+  polars  = code(short(vapply(sentences, spoken, "", "polars"))),
+  pyspark = code(short(vapply(sentences, spoken, "", "pyspark")))
 )
 ```
 
 ```{r}
 #| echo: false
-knitr::kable(
-  data.frame(
-    god   = code(sub("^sales then ", "", sentences)),
-    sql   = code(short(vapply(sentences, spoken, "", "sql"))),
-    spark = code(short(vapply(sentences, spoken, "", "spark"))),
-    check.names = FALSE, row.names = NULL
-  ),
-  format = "html", escape = FALSE
+two_languages(
+  sql   = code(short(vapply(sentences, spoken, "", "sql"))),
+  spark = code(short(vapply(sentences, spoken, "", "spark")))
 )
 ```
 

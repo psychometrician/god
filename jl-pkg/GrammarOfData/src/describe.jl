@@ -16,11 +16,13 @@ struct Held
     rows::Int
     categories::Dict{Symbol, AbstractVector}    # as the reader has them, with their order
     refused::Dict{Symbol, String}               # what a column holds that DuckDB's package cannot read
+    zones::Dict{Symbol, Pair{String, String}}   # the zone of a column's times where it is not UTC, and how to make them plain ones
 end
 
-function Held(names::Vector{Symbol}, columns::Vector{AbstractVector}, categories = Dict{Symbol, AbstractVector}(), refused = Dict{Symbol, String}())
+function Held(names::Vector{Symbol}, columns::Vector{AbstractVector}, categories = Dict{Symbol, AbstractVector}(), refused = Dict{Symbol, String}(),
+              zones = Dict{Symbol, Pair{String, String}}())
     Held(names, columns, Dict(name => i for (i, name) in enumerate(names)),
-         isempty(columns) ? 0 : length(first(columns)), categories, refused)
+         isempty(columns) ? 0 : length(first(columns)), categories, refused, zones)
 end
 
 Base.getindex(held::Held, name::Symbol) = held.columns[held.place[name]]
@@ -40,16 +42,41 @@ function hold(table)
     columns = AbstractVector[]
     refused = Dict{Symbol, String}()
     categories = Dict{Symbol, AbstractVector}()
+    zones = Dict{Symbol, Pair{String, String}}()
     for each in Tables.columnnames(read)
         given = Tables.getcolumn(read, each)
+        zone = zone_of(given)
+        zone === nothing || (zones[Symbol(each)] = zone => (Missing <: eltype(given) ? "passmissing(DateTime)" : "DateTime"))
         # A column may say its order itself, over plain text, as gog's own tables do.
         (category(given) === nothing && !hasproperty(given, :levels)) || (categories[Symbol(each)] = given)
         column = plain(given)
         column isa String && (refused[Symbol(each)] = column)
         push!(columns, column isa String ? given : column)
     end
-    return Held(names, columns, categories, refused)
+    return Held(names, columns, categories, refused, zones)
 end
+
+"""
+The name of the first zone in a column of times that is not UTC, or `nothing`.
+
+**god works with a time in UTC, and the hour of 08:30 in Chicago is 14 there** (2026-12-27). The
+engine says so where a sentence reads such a clock.
+"""
+function zone_of(column::AbstractVector)
+    kind = nonmissingtype(eltype(column))
+    isconcretetype(kind) && nameof(kind) === :ZonedDateTime || return nothing
+    before = nothing
+    for moment in skipmissing(column)
+        zone = parentmodule(kind).timezone(moment)
+        zone == before && continue
+        string(zone) in ("UTC", "GMT", "Etc/UTC", "Etc/GMT", "UCT", "Zulu") || return string(zone)
+        before = zone
+    end
+    return nothing
+end
+
+zones_of(held::Held) = Base.sort!(collect(held.zones); by = first)
+zones_of(_) = ()
 
 const TAKEN = Union{Bool, Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64,
                     Float32, Float64, String, Date, DateTime, Time}
@@ -164,7 +191,13 @@ function columns_args(tables::Dict{String}, sources::Vector{String}; comes_back 
         name == first(sources) || append!(args, ["--columns", name * "=" * columns_of(tables[name], comes_back)])
     end
     # What a database needs of its query, in the engine's own flags.
-    return append!(args, sort!(unique(flag for table in values(tables) if table isa There for flag in table.needs)))
+    append!(args, sort!(unique(flag for table in values(tables) if table isa There for flag in table.needs)))
+    for table in sort!(collect(keys(tables))), (column, (zone, plainly)) in zones_of(tables[table])
+        name = Base.isidentifier(column) ? String(column) : "var$(repr(String(column)))"
+        whose = "$(table == "table" || startswith(table, NO_NAME) ? "your_data" : table).$name"
+        append!(args, ["--clock", join([column_name(table), column_name(column), column_name(zone), "$whose = $plainly.($whose)"], ",")])
+    end
+    return args
 end
 
 """

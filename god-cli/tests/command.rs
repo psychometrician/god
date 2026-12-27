@@ -471,3 +471,35 @@ fn a_whole_number_is_worked_out_in_64_bits_where_32_would_not_hold_it() {
     let said = |extra: &[&str]| err(&god(&[&columns[..], extra, &[assumed]].concat()));
     assert!(!said(&[]).is_empty() && said(&["--wide"]).is_empty(), "{}", said(&["--wide"]));
 }
+
+/// A time that its table keeps in a zone of its own is read in UTC, and a sentence that asks its clock says so, once, with the
+/// host's own line for taking the zone away.
+#[test]
+fn a_clock_of_its_own_is_said_with_the_hosts_line() {
+    let columns = ["--columns", "id:number,left%20at:timestamp,end:timestamp"];
+    let line = r#"visits["left at"] = visits["left at"].dt.tz_localize(None)"#;
+    let clock = format!("visits,left%20at,America/Chicago,{line}");
+    let asked = |extra: &[&str], sentence: &str| {
+        let o = god(&[&columns[..], &["--clock", &clock], extra, &[sentence]].concat());
+        assert_eq!(o.status.code(), Some(0), "stderr: {}", err(&o));
+        err(&o)
+    };
+    let hour = "visits then add [h] as hour([left at])";
+    let said = asked(&["--language", "python"], hour);
+    assert!(
+        said.starts_with(&format!(
+            "assumption: `col[\"left at\"]` is kept in the time zone America/Chicago, and god reads a time in UTC, so `hour(col[\"left at\"])` is \
+             worked out in UTC. To read the clock that `col[\"left at\"]` shows, take its zone away first: {line}\n"
+        )),
+        "{said}"
+    );
+    assert!(asked(&["--language", "r"], hour).contains("so `` hour(`left at`) `` is worked out in UTC"));
+    assert_eq!(asked(&[], "visits then sort [left at] then add [h] as hour([end])"), "");
+    // It was said the first time.
+    assert_eq!(asked(&["--wide"], hour), "");
+
+    // What is missing from it is asked for, and nothing runs.
+    let short = god(&[&columns[..], &["--clock", "visits,at", hour]].concat());
+    assert_ne!(short.status.code(), Some(0));
+    assert!(out(&short).is_empty() && err(&short).contains("`--clock` needs a table, its column, the column's time zone"), "{}", err(&short));
+}

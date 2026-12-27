@@ -35,6 +35,9 @@ Every word has a page: \code{?average} opens the one that has \code{average}.
 \section{More}{
 
 The manual shows every word in R and in Python: \url{https://psychometrician.github.io/god-book/}.
+If you know a word of dplyr, tidyr, pandas or SQL, its page
+\href{https://psychometrician.github.io/god-book/appendices/d-the-verb-you-know.html}{The verb you know} says what god calls it.
+
 \code{\link[=god_table]{god_table()}} opens a table by its name, \code{\link[=use_engine]{use_engine()}} connects a database, and \code{\link[=show_as]{show_as()}} writes a
 sentence as dplyr, pandas, polars or SQL.
 }

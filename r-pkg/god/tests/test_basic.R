@@ -295,6 +295,16 @@ local({
   few <- rides[1:12, ]
   many <- rbind(zones, data.frame(zone = paste("far", 1:50000), size = 1L))
   check("a sort holds when its column goes", collect(few |> sort(day) |> pick(id, zone) |> join(many, by = zone))$id, few$id[base::order(few$day)])
+  check("and when one table is joined twice behind it",
+        collect(rides |> sort(day) |> join(zones, by = zone) |> rename(first = size) |> join(zones, by = zone))$id, base::order(rides$day))
+  # Added rows stand behind the others where a hole goes first too, and tied groups in the groups' own order.
+  jan <- data.frame(who = c("Ana", "Ben", "Cem"), paid = c(NA, 20, NA))
+  feb <- data.frame(who = c("Dee", "Eva"), paid = c(NA, 5))
+  check("holes put first stay in their order", collect(jan |> add_rows(feb) |> sort(paid, missing = "first"))$who, c("Ana", "Cem", "Dee", "Eva", "Ben"))
+  check("and the first of them is this table's", collect(jan |> add_rows(feb) |> sort(paid, missing = "first") |> take(1))$who, "Ana")
+  shops <- data.frame(shop = rep(c("Ulm", "Bonn", "Kiel", "Jena", "Hof", NA), 2L), paid = 1:12)
+  top <- shops |> summarize(n = row_count(), by = shop) |> sort(n, desc = TRUE) |> fill_missing(shop = "none") |> add(share = n / total(n)) |> take(3)
+  check("a top three of tied groups is one answer every time", unique(replicate(20L, toString(collect(top)$shop))), "Bonn, Hof, Jena")
   # A row of a group finds one row of another table, and that row's place is not the group's own.
   busiest <- collect(rides |> summarize(trips = row_count(), by = c(zone, day)) |> join(zones, by = zone) |> sort(trips, desc = TRUE) |> take(1, by = day))
   check("a grouped take after a group and a join keeps one row of each", base::sort(busiest$day), 0:39)
@@ -880,6 +890,50 @@ local({
   check("nor of the row names R makes itself",
         unlist(lapply(made, function(table) noted(table |> take(1)))), character())
 })
+# 2026-12-27: a time that a table shows as 08:30 in Chicago is 14:30 in UTC, where every engine works, so `hour` answered 14 and
+# said nothing. The note gives the line that takes the zone away, and here that line is run.
+local({
+  noted <- function(answered) {
+    said <- character()
+    withCallingHandlers({ if (inherits(answered, "god_pipeline")) collect(answered) },
+                        message = function(m) { said <<- c(said, conditionMessage(m)); invokeRestart("muffleMessage") })
+    grep("kept in the time zone", unlist(strsplit(said, "\n")), value = TRUE)
+  }
+  shown <- c("2026-01-15 08:30:00", "2026-01-15 19:45:00", "2026-01-16 09:10:00")
+  visits <- data.frame(id = 1:3, at = as.POSIXct(shown, tz = "America/Chicago"), end = as.POSIXct(shown, tz = "UTC"))
+  told <- noted(visits |> add(h = hour(at), d = to_date(at)))
+  check("a time in a zone of its own is said to be read in UTC, with the line that takes the zone away", told,
+        paste0("assumption: `at` is kept in the time zone America/Chicago, and god reads a time in UTC, so `hour(at)` and `to_date(at)` are ",
+               "worked out in UTC. To read the clock that `at` shows, take its zone away first: ",
+               'visits$at <- as.POSIXct(as.POSIXlt(visits$at), tz = "UTC")'))
+  check("the answer is in UTC until then", suppressMessages(collect(visits |> add(h = hour(at))))$h, c(14, 1, 15))
+  check("nothing is said where only the moment counts, nor of a time in UTC",
+        c(noted(visits |> sort(at) |> take(2)), noted(visits |> summarize(n = row_count(), by = at)), noted(visits |> add(h = hour(end)))),
+        character())
+  noon <- as.POSIXct("2026-01-15 12:00", tz = "America/Chicago")
+  check("nor beside a time that R holds, which is a moment too", list(noted(visits |> keep(at < noon)), collect(visits |> keep(at < noon))$id),
+        list(character(), 1))
+  check("a time written without a zone is one in UTC, and that is said", length(noted(visits |> keep(at < to_datetime("2026-01-15 12:00")))), 1L)
+  eval(parse(text = sub(".*take its zone away first: ", "", told)))
+  answer <- collect(visits |> add(h = hour(at), t = to_text(at)))
+  check("the line gives back the clock that the table shows", list(answer$h, answer$t, noted(visits |> add(h = hour(at)))),
+        list(c(8, 19, 9), shown, character()))
+
+  # A time made with no zone has the session's.
+  before <- Sys.getenv("TZ", NA)
+  on.exit(if (is.na(before)) Sys.unsetenv("TZ") else Sys.setenv(TZ = before))
+  Sys.setenv(TZ = "Asia/Seoul")
+  made <- data.frame(`came at` = as.POSIXct(shown), check.names = FALSE)
+  told <- noted(made |> add(h = hour(`came at`)))
+  check("the session's zone is the one of a time made without any", grepl("in the time zone Asia/Seoul", told, fixed = TRUE), TRUE)
+  eval(parse(text = sub(".*take its zone away first: ", "", told)))
+  check("and its line runs with a name that needs backticks", collect(made |> add(h = hour(`came at`)))$h, c(8, 19, 9))
+  check("a table with no name of its own is `your_data`",
+        grepl("first: your_data$at <-", noted(data.frame(at = as.POSIXct(shown)) |> add(h = hour(at))), fixed = TRUE), TRUE)
+  check("and so is another table that a `join` brings",
+        grepl("first: your_data$seen <-", noted(visits |> join(data.frame(id = 1:2, seen = as.POSIXct(shown[1:2])), by = id) |> add(h = hour(seen))),
+              fixed = TRUE), TRUE)
+})
 local({
   # An engine built before `--language` refuses the flag, and is asked again
   # without it (2026-12-08). The verbs answer, and a refusal still arrives in
@@ -1374,12 +1428,15 @@ check_error("and what to do with .groups",
             sales |> summarize(sold = sum(revenue), .groups = "drop"), "`total(revenue)`. Take `.groups` out too")
 # A computed value where a column's name goes: the step before it, and then the name (2026-12-27).
 check_error("a computed key is told the step that makes it",
-            sales |> summarize(sold = total(revenue), by = lower(region)),
-            "`by` names a column, and `lower(region)` is a computed value. Make it a column in a step before this one: add(key = lower(region)), and then by = key")
-check_error("in a sort too", sales |> sort(revenue / cost), "add(key = revenue / cost), and then sort(key)")
-check_error("and a question", sales |> summarize(n = row_count(), by = region == "West"), "add(key = region == \"West\"), and then by = key")
-check_error("another package's function is not put in the line, because it is told where it stands",
-            sales |> summarize(n = row_count(), by = substr(region, 1, 1)), "Make it a column first with `add`, then name it here")
+            collect(sales |> summarize(sold = total(revenue), by = lower(region))),
+            "`by` takes columns, and `lower(region)` is a computed value. Make it a column first: `|> add(key = lower(region)) |> summarize(sold = total(revenue), by = key)`")
+check_error("in a sort too", collect(sales |> sort(revenue / cost)), "`|> add(key = revenue / cost) |> sort(key)`")
+check_error("and a question", collect(sales |> summarize(n = row_count(), by = region == "West")),
+            "`|> add(key = region == \"West\") |> summarize(n = row_count(), by = key)`")
+check_error("another package's function goes into the line as god's",
+            collect(sales |> summarize(n = row_count(), by = substr(region, 1, 1))), "`|> add(key = characters_from(region, 1, 1)) |> summarize(n = row_count(), by = key)`")
+check_error("and one that god has no word for is not shown", collect(sales |> summarize(n = row_count(), by = cor(revenue, cost))),
+            "Make it a column first with an `add`, and name that here")
 check_error("`mutate(a, .by = b)` with no such column is told the column first",
             sales |> summarize(sold = total(revnue), .by = region), "there is no column called `revnue`")
 for (dotted in c(".keep", ".before", ".after", ".groups")) {
@@ -1406,7 +1463,7 @@ for (case in list(
   list("a minus sign before a question", quote(patches |> pick(-starts_with("v"))),
        "pick(where(!starts_with(name, \"v\")))", quote(patches |> pick(where(!starts_with(name, "v"))))),
   list("a c() of columns", quote(patches |> pick(c(g, v))), "pick(g, v)", quote(patches |> pick(g, v))),
-  list("a run of columns", quote(patches |> pick(g:v)), "Write each one", NULL),
+  list("a run of columns", quote(patches |> pick(g:v)), "Write each column", NULL),
   list("a new name in a pick", quote(patches |> pick(price = v)), "rename(price = v)", quote(patches |> rename(price = v))),
   list("a minus sign in lengthen", quote(patches |> pick(g, v, w) |> lengthen(-g)), "lengthen(all_but(g))",
        quote(patches |> pick(g, v, w) |> lengthen(all_but(g)))),
@@ -1551,7 +1608,7 @@ check("and it answers",
 stamp <- as.POSIXct("2026-01-15 10:00:00", tz = "UTC")
 check("a date with a time of day is written as to_datetime",
       format(eval(bquote(dated |> keep(on > .(stamp))))),
-      "dated\n  then keep where ([on] > to_datetime(\"2026-01-15 10:00:00\"))")
+      "dated\n  then keep where ([on] > to_datetime(\"2026-01-15 10:00:00Z\"))")
 check("a function's argument keeps no parentheses of its operator's",
       format(wide |> add(w = round_below(revenue / 7), s = when(revenue > 1, "big", otherwise = "small"))),
       "wide\n  then add [w] as round_below([revenue] / 7), [s] as when([revenue] > 1, \"big\", otherwise \"small\")")
@@ -1589,9 +1646,9 @@ check_error("and it is the engine's to tell, with the reader's column",
 check_error("dplyr's .keep_all is told the steps that keep one whole row of each",
             collect(wide |> drop_duplicates(region, .keep_all = TRUE)),
             "To keep the first whole row for each `region`, by the column that holds the order: `|> sort(when) |> take(1, by = region)`")
-check_error("and a vector of columns is told it is not a column's name",
-            wide |> drop_duplicates(c(region, q1)),
-            "`drop_duplicates` names a column, and `c(region, q1)` is not a column name")
+check_error("and a vector of columns is told the same, with each of them",
+            collect(wide |> drop_duplicates(c(region, q1))),
+            "`|> sort(when) |> take(1, by = c(region, q1))`. For those values alone, once each: `|> pick(region, q1) |> drop_duplicates()`")
 check_error("a bare column in summarize is told add ... by",
             collect(wide |> summarize(revenue, t = total(revenue), by = region)),
             "the verb is `add`: `add(t = total(revenue), by = region)`")
@@ -1703,7 +1760,7 @@ cat("\npercentiles, and dates in text (2026-12-22)\n")
   check("a time R holds is compared by its moment", collect(seen |> keep(to_datetime(iso) > noon))$id, 2L)
   noon <- as.POSIXct("2026-01-15 07:00:00.25", tz = "America/New_York")
   check("and on another clock it is the same moment, in UTC", format(seen |> keep(to_datetime(iso) > noon)),
-        "seen\n  then keep where (to_datetime([iso]) > to_datetime(\"2026-01-15 12:00:00.25\"))")
+        "seen\n  then keep where (to_datetime([iso]) > to_datetime(\"2026-01-15 12:00:00.25Z\"))")
   check_error("lubridate's mdy is told the order in words", collect(seen |> add(d = mdy(us))),
               "`to_date(us, \"month first\")`")
   check_error("a date beside text shows the text made a date", collect(seen |> add(d = to_date(iso)) |> keep(d > "2026-01-01")),
@@ -1784,7 +1841,9 @@ cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
               collect(parts |> summarize(across(q1, mean, .names = "{.col}_mean"))),
               "summarize(where(name == \"q1\", average(value), name = \"{name}_mean\"))")
   check_error("everything() after a name is told all_but", parts |> pick(q1, everything()), "pick(q1, all_but(q1))")
-  check_error("and in front of one", parts |> pick(everything(), q1), "pick(all_but(q1), q1)")
+  check_error("and in front of one", parts |> pick(everything(), q1), "`pick(all_but(q1), q1)`. It puts `q1` last")
+  check_error("and in front of a question", parts |> pick(everything(), starts_with("q")),
+              "pick(where(!starts_with(name, \"q\")), where(starts_with(name, \"q\")))")
   check_error("and alone is told that it does nothing", parts |> pick(everything()), "Leave the step out")
   check_error(".before is told how to move the column it makes",
               parts |> add(gap = q2 - q1, .before = q1), "pick(gap, all_but(gap)) puts it first")
@@ -1792,7 +1851,18 @@ cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
               parts |> pick(q1, .before = q2), "pick(q1, all_but(q1)) puts it first")
   wanted <- c("q1", "q2")
   check_error("all_of is told the question about a name", parts |> pick(all_of(wanted)), "pick(where(is_in(name, wanted)))")
+  check_error("beside a name, and turned round", parts |> pick(id, -any_of(wanted)), "pick(id, where(!is_in(name, wanted)))")
   check_error("and so is the list on its own", collect(parts |> pick(wanted)), "pick(where(is_in(name, wanted)))")
+  check_error("in the reader's own verb", collect(parts |> lengthen(wanted)), "lengthen(where(is_in(name, wanted)))")
+  check_error("and where a step takes names alone, the text form",
+              collect(parts |> summarize(n = row_count(), by = wanted)),
+              "run(sprintf(\"sales then summarize [n] as row_count() by [%s]\", toString(wanted)))")
+  check_error("with the names it holds, where dplyr's word stands", parts |> summarize(n = row_count(), by = all_of(wanted)),
+              "`by` takes each column by its name, and `all_of(wanted)` stands for the ones that `wanted` holds: q1, q2. The text form can take them from `wanted`")
+  check_error("each in brackets of its own in a sort", collect(parts |> sort(wanted)), "run(paste(\"sales then sort\", toString(sprintf(\"[%s]\", wanted))))")
+  check("and the text form does",
+        list(names(run(sprintf("parts then summarize [n] as row_count() by [%s]", toString(wanted)))), nrow(run(paste("parts then sort", toString(sprintf("[%s]", wanted)))))),
+        list(c("q1", "q2", "n"), nrow(parts)))
   check("which reads it", names(collect(parts |> pick(where(is_in(name, wanted))))), wanted)
   check_error("a function of names is told the rule", parts |> rename(toupper), "rename(upper(name))")
   check("a rule renames every column", names(collect(parts |> rename(upper(name)))),
@@ -2487,7 +2557,7 @@ check_error("ifelse is told when, with the reader's own three", collect(words |>
 check_error("the grammar's own positional function still refuses a name", collect(words |> add(j = join_text(t, sep = "-"))),
             "`join_text` takes its arguments by position, and was given `sep` by name")
 check_error("a date take a date is told days_between", collect(words |> add(da = to_date(a), db = to_date(b)) |> add(g = db - da)),
-            "The days from one to the other: `days_between(da, db)`")
+            "For the days between them: `days_between(da, db)`")
 check_error("a start counted from 0 is shown the reader's own call from 1", collect(words |> add(c = characters_from(t, 0, 3))),
             "`characters_from(t, 1, 3)`")
 # Round 20's question 17: R counts seconds beside a date and a time, and
@@ -2643,6 +2713,19 @@ local({
   one <- "orders |> sort(day) |> add(x = {}) |> pick(id, x)"
 
   # A question about many rows.
+  # One part of a sum, put where the call stood.
+  pasted("orders |> summarize(x = IQR(price, na.rm = TRUE) / 2)", "(percentile(", "orders |> summarize(x = {} / 2)",
+         data.frame(x = IQR(orders$price, na.rm = TRUE) / 2))
+  pasted("orders |> summarize(x = diff(range(price, na.rm = TRUE)) / 2)", "(largest(", "orders |> summarize(x = {} / 2)",
+         data.frame(x = diff(range(orders$price, na.rm = TRUE)) / 2))
+  pasted("orders |> add(x = yday(day) * 2) |> pick(id, x)", "(days_between(", "orders |> add(x = {} * 2) |> pick(id, x)",
+         data.frame(id = orders$id, x = (as.POSIXlt(orders$day)$yday + 1) * 2))
+  pasted("orders |> keep(complete.cases(price, list)) |> pick(id)", "!is_missing(", "orders |> keep({}) |> pick(id)",
+         data.frame(id = orders$id[complete.cases(orders$price, orders$list)]))
+  pasted("orders |> keep(is.element(customer, c(\"Ana\", \"Cem\"))) |> pick(id)", "is_in(", "orders |> keep({}) |> pick(id)",
+         data.frame(id = orders$id[is.element(orders$customer, c("Ana", "Cem"))]))
+  for (asked in c("orders |> keep(complete.cases(.))", "orders |> keep(complete.cases(orders))"))
+    pasted(asked, "|> drop_missing()", "orders {}", orders[complete.cases(orders), ])
   pasted("orders |> keep(price > mean(price, na.rm = TRUE)) |> pick(id)", "|> add", "orders {} |> pick(id)",
          orders[filled(orders$price > average(orders$price)), "id", drop = FALSE])
   pasted("orders |> keep(price > mean(price, na.rm = TRUE), .by = customer) |> pick(id)", "|> add", "orders {} |> pick(id)",
@@ -2660,6 +2743,135 @@ local({
          data.frame(customer = c("Ana", "Ben", "Cem"), price = c(30, 35, 60), list = c(89 / 3, 45, 70)))
   pasted("orders |> add(across(c(price, list), ~ round(.x / 7, 1))) |> pick(id, price, list)", "add(", "orders |> {} |> pick(id, price, list)",
          data.frame(id = orders$id, price = round(orders$price / 7, 1), list = round(orders$list / 7, 1)))
+  # A list of columns as dplyr and tidyr write one goes into the line whole (2026-12-27).
+  for (case in list(
+    list("pick(-day, -list)", c("id", "customer", "price", "code")), list("pick(!day, !list)", c("id", "customer", "price", "code")),
+    list("pick(-c(day, list))", c("id", "customer", "price", "code")), list("pick(all_but(c(day, list)))", c("id", "customer", "price", "code")),
+    list("pick(-day, -c(list, code))", c("id", "customer", "price")), list("pick(id, c(price, list))", c("id", "price", "list")),
+    list("pick(c(id, price), list)", c("id", "price", "list")), list("pick(id, starts_with(\"c\"))", c("id", "customer", "code")),
+    list("pick(id, starts_with(\"c\"), -code)", c("id", "customer")), list("pick(id, day:list)", c("id", "day", "price", "list")),
+    list("pick(-(day:code))", c("id", "customer")), list("pick(id, contains(\"i\"))", c("id", "price", "list")),
+    list("pick(id, where(is.numeric))", c("id", "price", "list")), list("pick(id, all_of(c(\"price\", \"list\")))", c("id", "price", "list")),
+    list("pick(c(\"id\", \"price\"))", c("id", "price")), list("pick(everything(), -code)", setdiff(names(orders), "code"))
+  )) pasted(paste("orders |>", case[[1L]]), "pick(", "orders |> {}", orders[case[[2L]]])
+  long <- data.frame(id = rep(orders$id, each = 2L), name = rep(c("list", "price"), 6L), value = c(rbind(orders$list, orders$price)))
+  for (step in c("lengthen(-id)", "lengthen(c(price, list))", "lengthen(price:list)", "lengthen(!id)", "lengthen(price, starts_with(\"l\"))", "lengthen(all_but(c(id)))")) {
+    pasted(paste("orders |> pick(id, price, list) |>", step), "lengthen(", "orders |> pick(id, price, list) |> {}", long)
+  }
+  pasted("orders |> pick(id, price, list) |> lengthen(c(price, list), name = \"what\", value = \"much\")", "lengthen(", "orders |> pick(id, price, list) |> {}",
+         stats::setNames(long, c("id", "what", "much")))
+  for (step in c("drop_missing(c(price, list))", "drop_missing(price, c(list))", "drop_missing(price:list)")) {
+    pasted(paste("orders |>", step), "drop_missing(", "orders |> {}", orders[!is.na(orders$price) & !is.na(orders$list), ])
+  }
+  # And a sort, its keys worked out, in a `c()`, or turned round. Its place says the order of each row.
+  placed <- function(...) data.frame(id = orders$id, x = match(seq_len(6L), base::order(...)))
+  apart <- orders$price / orders$list
+  for (case in list(
+    list("sort(price / list)", "|> add", placed(apart)), list("sort(price / list, desc = TRUE)", "|> add", placed(-apart)),
+    list("sort(-(price / list))", "|> add", placed(-apart)), list("sort(price / list, missing = \"first\")", "|> add", placed(apart, na.last = FALSE)),
+    list("sort(customer, price / list, desc = c(FALSE, TRUE))", "|> add", placed(orders$customer, -apart)),
+    list("sort(customer, desc(price / list))", "|> add", placed(orders$customer, -apart)),
+    list("sort(c(customer, price))", "sort(", placed(orders$customer, orders$price)),
+    list("sort(c(customer, price), desc = c(FALSE, TRUE))", "sort(", placed(orders$customer, -orders$price)),
+    list("sort(customer, desc(price), missing = \"first\")", "sort(", placed(orders$customer, -orders$price, na.last = FALSE)),
+    list("sort(month(day), price)", "|> add", placed(as.POSIXlt(orders$day)$mon, orders$price))
+  )) pasted(paste("orders |>", case[[1L]], "|> add(x = row_number()) |> pick(id, x)"), case[[2L]],
+            sprintf("orders %s{} |> add(x = row_number()) |> pick(id, x)", if (startsWith(case[[2L]], "|>")) "" else "|> "), case[[3L]])
+  # A group that is worked out, beside one that is not; a second question beside `by`; a value read where it is made.
+  months <- data.frame(customer = c("Ana", "Ana", "Ben", "Ben", "Cem"), key = c(1, 2, 2, 3, 3), n = c(1, 2, 1, 1, 1))
+  pasted("orders |> summarize(n = row_count(), by = c(customer, month(day)))", "|> add", "orders {}", months)
+  pasted("orders |> summarize(n = row_count(), by = c(month(day), customer)) |> pick(customer, key, n)", "|> add", "orders {} |> pick(customer, key, n)", months)
+  pasted("orders |> summarize(n = row_count(), by = month(day))", "|> add", "orders {}", data.frame(key = c(1, 2, 3), n = c(1, 3, 2)))
+  pasted("orders |> keep(price > average(price), list > 50, by = customer) |> pick(id)", "|> add", "orders {} |> pick(id)", data.frame(id = 4L))
+  pasted("orders |> keep(matching(vip, by = customer) & price > average(price)) |> pick(id)", "|> add", "orders {} |> pick(id)", data.frame(id = 4L))
+  pasted("orders |> take(3, desc(price)) |> pick(id)", "sort(", "orders |> {} |> pick(id)", data.frame(id = c(2L, 4L, 6L)))
+  pasted("orders |> summarize(t = total(price), usual = t / row_count(), by = customer)", "|> summarize", "orders {} |> pick(customer, t, usual)",
+         data.frame(customer = c("Ana", "Ben", "Cem"), t = c(60, 70, 60), usual = c(20, 35, 60)))
+  pasted("orders |> summarize(t = total(price), group_by = customer)", "summarize(", "orders |> {}", data.frame(customer = c("Ana", "Ben", "Cem"), t = c(60, 70, 60)))
+  pasted("orders |> add(x = min_rank(desc(price - list))) |> pick(id, x)", "|> add", "orders {} |> pick(id, x)", each(rank(list <- orders$list - orders$price, ties.method = "min", na.last = "keep")))
+  pasted("orders |> add(x = replace(price, is.na(price), 0)) |> pick(id, x)", "first_present(", "orders |> add(x = {}) |> pick(id, x)", each(ifelse(is.na(orders$price), 0, orders$price)))
+  pasted("orders |> add(x = replace(price, price > 45, 45)) |> pick(id, x)", "when(", "orders |> add(x = {}) |> pick(id, x)", each(pmin(orders$price, 45)))
+  pasted("orders |> add(x = rowMeans(across(price:list), na.rm = TRUE)) |> pick(id, x)", "average(", "orders |> add(x = {}) |> pick(id, x)", each(rowMeans(orders[c("price", "list")], na.rm = TRUE)))
+  pasted("orders |> summarize(x = weighted.mean(list > 20, id, na.rm = TRUE))", "total(", "orders |> summarize(x = {})", data.frame(x = 15 / 16))
+  pasted("orders |> add(x = as.integer(list / 7)) |> pick(id, x)", "round_below(", "orders |> add(x = {}) |> pick(id, x)", each(as.integer(orders$list / 7)))
+  pasted("orders |> sort(day) |> add(gap = as.numeric(day - lag(day)), by = customer) |> pick(id, gap)", "|> add", "orders |> sort(day) {} |> pick(id, gap)",
+         data.frame(id = orders$id, gap = c(NA, NA, 9, 11, 37, NA)))
+  # Which of the rows alike comes first or last, and how many repeat one before them.
+  pasted("orders |> keep(!duplicated(customer)) |> pick(id)", "|> sort", "orders {} |> pick(id)", orders[!duplicated(orders$customer), "id", drop = FALSE])
+  pasted("orders |> keep(!duplicated(customer, fromLast = TRUE)) |> pick(id)", "|> sort", "orders {} |> pick(id)",
+         orders[!duplicated(orders$customer, fromLast = TRUE), "id", drop = FALSE])
+  pasted("orders |> keep(!duplicated(customer) & list > 20) |> pick(id)", "|> sort", "orders {} |> pick(id)",
+         orders[!duplicated(orders$customer) & filled(orders$list > 20), "id", drop = FALSE])
+  pasted("orders |> add(x = duplicated(customer), m = mean(list, na.rm = TRUE)) |> pick(id, x, m)", "|> sort", "orders {} |> pick(id, x, m)",
+         data.frame(id = orders$id, x = duplicated(orders$customer), m = average(orders$list)))
+  pasted("orders |> summarize(n = sum(duplicated(customer)), again = any(duplicated(customer)))", "|> summarize", "orders {}",
+         data.frame(n = sum(duplicated(orders$customer)), again = any(duplicated(orders$customer))))
+  check_error("a function with no parentheses is not a column that is missing", collect(orders |> summarize(n = row_count)),
+              "there is no column called `row_count`. `row_count` is a function, so it is written with its parentheses: `row_count()`")
+  # A name that needs backticks keeps them, in the package's own lines and in the engine's.
+  odd <- data.frame(id = 1:2, `Price (EUR)` = c(4, 2), `unit-cost` = c(3, 1), check.names = FALSE)
+  for (case in list(c("pick(-`Price (EUR)`, -id)", "pick(all_but(`Price (EUR)`, id))"), c("sort(id, desc(`Price (EUR)`))", "sort(id, `Price (EUR)`, desc = `Price (EUR)`)"),
+                    c("lengthen(c(`Price (EUR)`, `unit-cost`))", "lengthen(`Price (EUR)`, `unit-cost`)"), c("add(x = mean(`unit-cost`))", "average(`unit-cost`)"))) {
+    check_error(paste("backticks stay in the line for", case[[1L]]), collect(eval(parse(text = paste("odd |>", case[[1L]])))), case[[2L]])
+  }
+  # Other packages' operators, and magrittr's pipe inside a sentence.
+  for (case in list(
+    list("customer %like% \"An\"", grepl("An", orders$customer)), list("code %like% \"^ab\"", startsWith(orders$code, "ab")),
+    list("customer %ilike% \"AN\"", grepl("an", tolower(orders$customer))), list("list %between% c(20, 60)", filled(orders$list >= 20 & orders$list <= 60)),
+    list("customer %chin% c(\"Ana\", \"Cem\")", orders$customer %in% named), list("customer %nin% c(\"Ana\", \"Cem\")", !orders$customer %in% named)
+  )) pasted(sprintf("orders |> keep(%s) |> pick(id)", case[[1L]]), "keep(", "orders |> {} |> pick(id)", orders[case[[2L]], "id", drop = FALSE])
+  pasted("orders |> add(x = price %||% 0) |> pick(id, x)", "add(", "orders |> {} |> pick(id, x)", each(ifelse(is.na(orders$price), 0, orders$price)))
+  check("a pipe inside a sentence is the call it stands for", collect(orders |> add(x = price %>% round_to(0)))$x, orders$price)
+  check_error("an operator that nobody has is told the grammar's own", collect(orders |> keep(price %my% 2)), "the grammar has no operator `%my%`. It has `+`, `-`")
+  # Two dates, and a date and a length of time.
+  trips <- data.frame(id = 1:4, sent = as.Date("2026-01-30") + c(0, 3, 9, NA), due = as.Date("2026-02-04") + c(0, 10, 2, 5),
+                      at = as.POSIXct("2026-01-30 22:15:00", tz = "UTC") + c(0, 90000, 400000, NA),
+                      end = as.POSIXct("2026-02-02 03:00:00", tz = "UTC") + c(0, 500000, 400000, 0))
+  apart <- as.numeric(trips$due - trips$sent)
+  nights <- as.numeric(as.Date(trips$end) - as.Date(trips$at))
+  for (case in list(
+    list("due - sent", "days_between(", apart), list("as.numeric(due - sent)", "days_between(", apart), list("difftime(due, sent, units = \"days\")", "days_between(", apart),
+    list("end - at", "days_between(", nights), list("as.numeric(end - at, units = \"days\")", "days_between(", nights), list("(due - sent) / 7", "days_between(", apart / 7),
+    list("sent + 30", "days_after(", trips$sent + 30), list("sent + days(30)", "days_after(", trips$sent + 30), list("sent - weeks(2)", "days_after(", trips$sent - 14),
+    list("sent + days(id)", "days_after(", trips$sent + trips$id), list("sent + months(1)", "days_after(", trips$sent + 30),
+    list("sent %m+% months(1)", "days_after(", trips$sent + 30), list("at + days(30)", "days_after(", as.Date(trips$at) + 30),
+    list("ifelse(due - sent > 5, \"late\", \"in time\")", "when(", ifelse(filled(apart > 5), "late", "in time")),
+    list("floor_date(at, \"month\")", "days_after(", as.Date(format(trips$at, "%Y-%m-01")))
+  )) pasted(sprintf("trips |> add(x = %s) |> pick(id, x)", case[[1L]]), case[[2L]], "trips |> add(x = {}) |> pick(id, x)", data.frame(id = trips$id, x = case[[3L]]))
+  for (case in c("due - sent > 5", "due - sent > days(5)", "as.numeric(due - sent) > 5")) {
+    pasted(sprintf("trips |> keep(%s) |> pick(id)", case), "days_between(", if (startsWith(case, "as")) "trips |> keep({} > 5) |> pick(id)" else "trips |> keep({}) |> pick(id)",
+           trips[filled(apart > 5), "id", drop = FALSE])
+  }
+  pasted("trips |> add(x = abs(sent - due)) |> pick(id, x)", "days_between(", "trips |> add(x = abs({})) |> pick(id, x)", data.frame(id = trips$id, x = abs(apart)))
+  pasted("trips |> summarize(x = mean(due - sent, na.rm = TRUE))", "average(", "trips |> summarize(x = {})", data.frame(x = average(apart)))
+  pasted("trips |> summarize(x = max(due) - min(sent, na.rm = TRUE))", "summarize(", "trips |> {}", data.frame(x = as.numeric(max(trips$due) - min(trips$sent, na.rm = TRUE))))
+  check_error("a length in hours is said to have no word", collect(trips |> keep(end - at > as.difftime(12, units = "hours"))), "days_between(to_date(at), to_date(end))")
+  check_error("and what day it is is R's to answer, all of it at once", collect(trips |> keep(sent > Sys.Date() - 30)),
+              "so let R answer `Sys.Date() - 30` first and use the name: answer <- Sys.Date() - 30, then `keep(sent > answer)`")
+  # Two kinds where one is wanted.
+  notes <- data.frame(id = c("1", "4"), note = c("a", "b"))
+  pasted("orders |> keep(id == \"4\") |> pick(id)", "id ==", "orders |> keep({}) |> pick(id)", data.frame(id = 4L))
+  pasted("orders |> add(x = when(price > 35, price, otherwise = \"low\")) |> pick(id, x)", "when(", "orders |> add(x = {}) |> pick(id, x)",
+         each(ifelse(filled(orders$price > 35), as.character(orders$price), "low")))
+  pasted("orders |> fill_missing(price = \"none\") |> pick(id, price)", "|> add", "orders {} |> pick(id, price)",
+         data.frame(id = orders$id, price = ifelse(is.na(orders$price), "none", as.character(orders$price))))
+  pasted("orders |> join(notes, by = id) |> pick(id, note)", "|> add", "orders {} |> pick(id, note)",
+         data.frame(id = as.character(orders$id), note = c("a", NA, NA, "b", NA, NA)))
+  # A number for each row, by a place in the order of a column.
+  pasted("orders |> add(x = rank(price, ties.method = \"first\")) |> pick(id, x)", "|> sort", "orders {} |> pick(id, x)", each(rank(orders$price, ties.method = "first", na.last = TRUE)))
+  pasted("orders |> add(x = rank(-price, ties.method = \"min\")) |> pick(id, x)", "add(", "orders |> {} |> pick(id, x)", each(rank(-orders$price, ties.method = "min", na.last = "keep")))
+  pasted("orders |> sort(id) |> add(x = 1:length(customer)) |> pick(id, x)", "row_number(", "orders |> sort(id) |> add(x = {}) |> pick(id, x)", each(1:6))
+  # What a line has to say beside itself.
+  gone <- data.frame(shop = c("Ulm", "Bonn", NA, "Kiel", "Ulm"))
+  for (case in list(c("sum(!shop %in% c(\"Ulm\", \"Bonn\"))", "total(to_number("), c("mean(shop %in% \"Ulm\")", "average(to_number("), c("sum(shop != \"Ulm\")", "total(to_number("))) {
+    said <- tryCatch(collect(eval(parse(text = sprintf("gone |> summarize(n = %s)", case[[1L]])), here)), error = conditionMessage)
+    check(paste("a row with no value is said not to be counted in", case[[1L]]),
+          c(grepl(case[[2L]], said, fixed = TRUE), grepl("A row where the value is missing has no answer, and is not counted", said, fixed = TRUE)), c(TRUE, TRUE))
+  }
+  # `NULL` is nothing in R, and was passed over.
+  check_error("a value that is NULL is refused", collect(orders |> add(x = first_present(price, NULL))), "A value that is missing is `NA`")
+  check_error("and a comparison with it is told its question", collect(orders |> keep(price != NULL)), "`is_missing` asks for the rows with no value: `keep(!is_missing(price))`")
+  check_error("a second otherwise is refused", collect(orders |> add(x = when(price > 5, "a", otherwise = "b", otherwise = "c"))), "`when` was given `otherwise` twice")
   # One row of each, and a value with no name.
   pasted("orders |> drop_duplicates(customer, .keep_all = TRUE) |> pick(id)", "|> sort", "orders {} |> pick(id)", data.frame(id = c(1L, 2L, 6L)))
   pasted("orders |> sort(day) |> drop_duplicates(customer, fromLast = TRUE) |> pick(id)", "|> take_last", "orders |> sort(day) {} |> pick(id)",
@@ -2815,6 +3027,10 @@ local({
   check_error("a call that reads nothing from the table is R's to answer", collect(orders |> keep(day > Sys.Date())),
               "so let R answer `Sys.Date()` first and use the name: answer <- Sys.Date(), then `keep(day > answer)`")
   check_error("a whole column is not the engine's memory", collect(orders |> keep(price > max(vip$level))), "so let R answer `max(vip$level)` first")
+  # `max(limit, 15)` was told `largest(20)`, a word over the rows of a table, with `15` left out (2026-12-27).
+  limit <- 20
+  check_error("nor is an answer from values alone a word over the rows", collect(orders |> keep(price > max(limit, 15))),
+              "so let R answer `max(limit, 15)` first and use the name: answer <- max(limit, 15), then `keep(price > answer)`")
   # A word with the name of its package in front is the word.
   check("a package's name in front of one of god's words", collect(orders |> add(z = god::round_to(price / 7, 1)))$z, c(0.4, 0.1, 0.3))
   check_error("and in front of another's", collect(orders |> summarize(s = stats::sd(price))), "standard_deviation(price)")

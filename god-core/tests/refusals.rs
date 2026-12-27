@@ -193,7 +193,6 @@ fn another_librarys_function_keeps_the_rest_of_the_readers_call() {
     for (written, word, example) in [
         ("maximum([revenue])", "largest", "largest([revenue])"),
         ("minimum([revenue])", "smallest", "smallest([revenue])"),
-        ("unique([region])", "unique_count", "unique_count([region])"),
         ("nrow()", "row_count", "row_count()"),
     ] {
         let called = &written[..written.find('(').unwrap()];
@@ -204,6 +203,11 @@ fn another_librarys_function_keeps_the_rest_of_the_readers_call() {
         let pasted = format!("sales then summarize [x] as {example}");
         assert!(compile(&pasted, &sales(), "sql").is_ok(), "the example was refused: {pasted}");
     }
+    // Which values there are is a step, and how many is a word.
+    assert_refused(
+        "sales then summarize [x] as unique([region])",
+        "there is no function called `unique`. Each value once is a step of its own, `drop_duplicates`: `then pick [region] then drop_duplicates`. How many there are is `unique_count([region])`",
+    );
     for (written, word, example) in [
         ("mod([revenue], [cost])", "remainder", "remainder([revenue], [cost])"),
         ("uppercase([region])", "upper", "upper([region])"),
@@ -227,7 +231,7 @@ fn another_librarys_function_keeps_the_rest_of_the_readers_call() {
     // A pattern of R's is not a text, so it is not carried as one.
     assert_refused(
         r#"sales then add [x] as gsub("[aeiou]", "", [region])"#,
-        "there is no function called `gsub`; the grammar's word for it is `replace_text`: `replace_text([region], \"...\", \"\")`. `replace_text` reads text as itself, so a pattern cannot stand there",
+        "there is no function called `gsub`; the grammar's word for it is `replace_text`: `replace_text([region], \"...\", \"\")`. `replace_text` takes plain text, not a pattern",
     );
     // `split` gives every piece, and the word one of them.
     assert_refused(
@@ -243,7 +247,7 @@ fn a_function_said_in_several_words_shows_them() {
         ("mode([region])", "there is no function called `mode`. The value that comes most often is found in three steps, and the first counts the rows of each: `then summarize [rows] as row_count() by [region] then sort [rows] descending then take 1`"),
         ("trunc([revenue])", "there is no function called `trunc`. The grammar says it with the words it has: `when([revenue] < 0, round_above([revenue]), otherwise round_below([revenue]))`"),
         ("fld([revenue], 7)", "there is no function called `fld`. The grammar says it with the words it has: `round_below([revenue] / 7)`"),
-        ("div([revenue] + [cost], 7)", "there is no function called `div` (`÷` in Julia). The grammar says it with the words it has: `round_below(([revenue] + [cost]) / 7)`. It goes down below zero too: -3.5 becomes -4, where `div` gives -3"),
+        ("div([revenue] + [cost], 7)", "there is no function called `div` (`÷` in Julia). The grammar says it with the words it has: `round_below(([revenue] + [cost]) / 7)`. It always goes down: -3.5 becomes -4, and `div` gives -3"),
         ("rem([revenue], 7)", "there is no function called `rem` (`%` in Julia); the grammar's word for it is `remainder`: `remainder([revenue], 7)`. Below zero the two differ: with -7 and 3 it answers 2, and the other -1"),
         ("quarterofyear([ordered_on])", "there is no function called `quarterofyear`. The grammar says it with the words it has: `round_above(month([ordered_on]) / 3)`"),
         ("max([revenue], 0)", "there is no function called `max`. Across the columns of each row, the grammar writes it out: `when([revenue] < 0, 0, otherwise [revenue])`"),
@@ -341,7 +345,7 @@ fn totalling_text_is_refused() {
 fn comparing_two_different_kinds_of_thing_is_refused() {
     assert_refused(
         r#"sales then keep where [region] is 3"#,
-        "this compares text with a number, which can never match. Convert one of them first",
+        "this compares text with a number, which can never match. The other side is text, so the number goes in quotes: `[region] is \"3\"`",
     );
 }
 
@@ -611,7 +615,7 @@ fn a_rename_the_other_way_round_is_told_its_order() {
 fn a_set_holding_the_wrong_kind_of_value_is_refused() {
     assert_refused(
         r#"sales then keep where [region] is in {1, 2}"#,
-        "this set holds a number while the column is text, so nothing in it could ever match. Write the values as text instead",
+        "this set holds a number while the column is text, so nothing in it could ever match. Write the values as text instead: `[region] is in {\"1\", \"2\"}`",
     );
 }
 
@@ -1155,11 +1159,11 @@ fn round_eighteen_examples_answer_where_their_carets_point() {
     }
     assert_refused(
         "sales then add [x] as [ordered_on] - [ordered_on]",
-        "`-` works on numbers, and these are two dates, which hold none. The days from one to the other: `days_between([ordered_on], [ordered_on])`",
+        "`-` works on numbers, and these are two dates, not numbers. For the days between them: `days_between([ordered_on], [ordered_on])`",
     );
     assert_refused(
         "sales then add [x] as [ordered_on] + 30",
-        "`+` works on numbers, and this is a date, which holds none. The date so many days on: `days_after([ordered_on], 30)`",
+        "`+` works on numbers, and this is a date, not a number. The date so many days on: `days_after([ordered_on], 30)`",
     );
     // A date times a number has no word, and keeps its parts.
     assert!(refusal("sales then add [x] as [ordered_on] * 2").contains("`year([ordered_on])`, `month([ordered_on])` or `day([ordered_on])`"));
@@ -1367,7 +1371,7 @@ fn a_count_beside_a_date_and_a_time_says_it_counts_days() {
     }
     for sentence in ["sales then add [x] as [shipped] - [at]", "sales then add [x] as [at] - [ordered_on]"] {
         let m = told(sentence);
-        assert!(m.contains("The calendar days from one to the other, with the time of day dropped: `days_between("), "{sentence}\n  {m}");
+        assert!(m.contains("For the calendar days between them, with the time of day dropped: `days_between("), "{sentence}\n  {m}");
     }
     for sentence in ["sales then add [x] as [ordered_on] + 30", "sales then add [x] as [ordered_on] - [revenue] - [cost]", "sales then add [x] as [ordered_on] - [ordered_on]"] {
         let m = told(sentence);
@@ -1448,6 +1452,7 @@ fn a_question_written_as_a_function_is_shown_where_its_word_goes() {
         ("is_in([region], c(\"West\", \"East\"))", "[region] is in {\"West\", \"East\"}"),
         ("is_missing([revenue])", "[revenue] is missing"),
         ("ends_with([product], [region])", "[product] ends with [region]"),
+        ("ends_with([product], c(\"t\", \"r\"))", "[product] ends with \"t\" or [product] ends with \"r\""),
     ] {
         let told = refusal(&format!("sales then keep where {asked}"));
         assert!(told.contains(&format!("is written `{shown}`")), "{asked}\n  {told}");
@@ -1457,7 +1462,7 @@ fn a_question_written_as_a_function_is_shown_where_its_word_goes() {
     }
     // A value that is not there leaves a gap, and so does a pattern, since these
     // words read text as itself.
-    for asked in ["ends_with([product])", "str_ends([product], \"t$\")", "ends_with([product], c(\"t\", \"r\"))"] {
+    for asked in ["ends_with([product])", "str_ends([product], \"t$\")"] {
         assert!(refusal(&format!("sales then keep where {asked}")).contains("`[product] ends with \"...\"`"), "{asked}");
     }
 }

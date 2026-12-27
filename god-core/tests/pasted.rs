@@ -32,6 +32,26 @@ fn orders() -> Connection {
     conn
 }
 
+/// Dates and times, with a hole in two of them.
+fn trips(conn: &Connection) -> Schema {
+    conn.execute_batch(
+        "CREATE TABLE trips (id DOUBLE, n DOUBLE, day DATE, due DATE, began TIMESTAMP, until TIMESTAMP);
+         INSERT INTO trips VALUES
+             (1, 2, '2026-01-30', '2026-02-07', '2026-01-30 23:10:00', '2026-02-02 01:05:00'),
+             (2, 5, '2026-02-27', '2026-03-01', '2026-02-27 06:00:00', '2026-02-27 18:00:00'),
+             (3, 0, '2026-05-05', NULL, NULL, '2026-05-06 00:00:00');",
+    )
+    .expect("the table of trips");
+    Schema::new([
+        ("id", Type::Number),
+        ("n", Type::Number),
+        ("day", Type::Date),
+        ("due", Type::Date),
+        ("began", Type::Timestamp),
+        ("until", Type::Timestamp),
+    ])
+}
+
 fn schema() -> Schema {
     Schema::new([
         ("id", Type::Number),
@@ -212,7 +232,10 @@ fn another_librarys_call_keeps_its_arguments() {
         (".mask([price], [price] > 20, 0)", "CASE WHEN price > 20 THEN 0 ELSE price END".to_string()),
         ("rolling_mean([list], 2)", "CASE WHEN count(list) OVER two = 2 THEN avg(list) OVER two END".to_string()),
         (".mean(.rolling([list], window = 2))", "CASE WHEN count(list) OVER two = 2 THEN avg(list) OVER two END".to_string()),
-        ("duplicated([customer])", "count(*) OVER (PARTITION BY customer) > 1".to_string()),
+        ("duplicated([customer])", "row_number() OVER (PARTITION BY customer ORDER BY id) > 1".to_string()),
+        ("not duplicated([customer])", "row_number() OVER (PARTITION BY customer ORDER BY id) = 1".to_string()),
+        (r#".duplicated([customer], keep = "last")"#, "row_number() OVER (PARTITION BY customer ORDER BY id DESC) > 1".to_string()),
+        (".is_duplicated([customer])", "count(*) OVER (PARTITION BY customer) > 1".to_string()),
     ] {
         let two = "WINDOW two AS (ORDER BY id ROWS 1 PRECEDING)";
         followed(&conn, &format!("orders then sort [id] then add [x] as {called}"), called, &format!("SELECT {sql} AS x FROM orders {two} ORDER BY id"));
@@ -293,7 +316,7 @@ fn a_word_of_another_library_is_said_in_the_grammars_own() {
     for (called, says) in [
         ("cumany([price] > 35)", "running_total(when([price] > 35, 1, otherwise 0)) > 0"),
         ("sapply([price], [mine])", "`sapply` runs a function on each value, and god runs none"),
-        (r#".str.replace([code], "[A-Z]+", "", regex = yes)"#, "a pattern cannot stand there"),
+        (r#".str.replace([code], "[A-Z]+", "", regex = yes)"#, r#"`replace_text([code], "...", "")`. `replace_text` takes plain text, not a pattern"#),
         (r#"format([day], "%d %B %Y")"#, "The grammar has no names of its own for a month"),
         (".str.isdigit([code])", "For a text the grammar has: lower, upper, trim"),
         (".dt.isocalendar([day])", "For a date the grammar has: year, month, day"),
@@ -387,11 +410,11 @@ fn a_call_that_does_more_says_what_is_left_out() {
     for (called, said) in [
         ("mean([price], trim = 0.1)", "The example leaves out `0.1`, because `average` takes nothing like it"),
         ("round([price], [id])", "The number there is written out, so `[id]` cannot stand in its place"),
-        (r#"gsub("[aeiou]", "", [customer])"#, "`replace_text` reads text as itself, so a pattern cannot stand there"),
-        (r#"sub("-", "", [code])"#, "It changes the text wherever it stands, where `sub` changes only the first"),
-        (r#"ifelse([price] > 35, "big", "small")"#, "`when` gives the `otherwise`, and `ifelse` gives a missing one"),
-        ("pmax([price], [list])", "It passes over a missing value, where `pmax` gives a missing answer"),
-        ("dense_rank([price])", "the places after them are passed over, where `dense_rank` goes on with the next"),
+        (r#"gsub("[aeiou]", "", [customer])"#, "`replace_text` takes plain text, not a pattern"),
+        (r#"sub("-", "", [code])"#, "It changes every match. `sub` changes only the first"),
+        (r#"ifelse([price] > 35, "big", "small")"#, "`when` gives the `otherwise` value, and `ifelse` gives a missing one"),
+        ("pmax([price], [list])", "It passes over a missing value, and `pmax` gives a missing answer"),
+        ("dense_rank([price])", "the places after them are passed over. `dense_rank` goes on with the next place"),
         (r#"difftime([day], [day], units = "hours")"#, "It counts days, and yours counts in `hours`"),
         (r#"dateadd("month", 1, [day])"#, "It counts days, and yours counts in `month`"),
         ("lag([price], order_by = [day])", "It reads the rows in the order they are in, so `sort [day]` goes before it"),
@@ -402,6 +425,82 @@ fn a_call_that_does_more_says_what_is_left_out() {
         let message = refusal(&format!("orders then add [x] as {called}"));
         assert!(message.contains(said), "{called}\n{message}");
     }
+}
+
+/// **A line for one part has the brackets that its place needs** (2026-12-27), and none where it needs none.
+#[test]
+fn a_part_of_a_sum_keeps_its_brackets() {
+    use god_core::respell::{speaking, spoken};
+    use god_core::spelling::Language;
+    let conn = orders();
+    for (whole, called, sql) in [
+        (".sub([price], 5) * 2", ".sub([price], 5)", "(price - 5) * 2"),
+        ("100 - .sub([price], 5)", ".sub([price], 5)", "100 - (price - 5)"),
+        (".add([price], 5) / 2", ".add([price], 5)", "(price + 5) / 2"),
+        ("-.sub([price], 5)", ".sub([price], 5)", "-(price - 5)"),
+        (".sub([price], 5) + 2", ".sub([price], 5)", "(price - 5) + 2"),
+        (".mul([price], 5) * 2", ".mul([price], 5)", "(price * 5) * 2"),
+        ("yday([day]) * 2", "yday([day])", "dayofyear(day) * 2"),
+        ("round_to(.sub([price], 5), 1)", ".sub([price], 5)", "price - 5"),
+    ] {
+        followed(&conn, &format!("orders then add [x] as {whole}"), called, &format!("SELECT {sql} AS x FROM orders"));
+    }
+    for (whole, called, sql) in [
+        ("IQR([price]) / 2", "IQR([price])", "(quantile_cont(price, 0.75) - quantile_cont(price, 0.25)) / 2"),
+        ("2 * range([price])", "range([price])", "2 * (max(price) - min(price))"),
+    ] {
+        followed(&conn, &format!("orders then summarize [x] as {whole}"), called, &format!("SELECT {sql} AS x FROM orders"));
+    }
+    // Python and Julia read `&` before `>`, and R after it.
+    let said = |language, sentence: &str| line(&speaking(language, || match language {
+        Some(_) => spoken(&refusal(sentence)),
+        None => refusal(sentence),
+    }));
+    let both = "orders then keep where .gt([price], 5) and [list] is missing";
+    assert_eq!(said(None, both), "[price] > 5");
+    assert_eq!(said(Some(Language::R), both), "price > 5");
+    assert_eq!(said(Some(Language::Python), both), "(col.price > 5)");
+    assert_eq!(said(Some(Language::Julia), both), "(col.price > 5)");
+    assert_eq!(said(Some(Language::Python), "orders then keep where .gt([price], 5)"), "col.price > 5");
+    // The line that keeps the rows with a missing value holds an `or`.
+    let wanted = "orders then keep where not .isin([shop], c(\"a\")) and [price] > 5";
+    assert!(refusal(wanted).ends_with("To keep it too: `(not ([shop] is in {\"a\"}) or [shop] is missing)`"), "{}", refusal(wanted));
+    assert!(refusal(&wanted.replace(" and [price] > 5", "")).ends_with("`not ([shop] is in {\"a\"}) or [shop] is missing`"));
+    // pandas keeps a row with no price in these two, and leaves it out in the others.
+    for (asked, kept) in [("not .gt([price], 5)", "not ([price] > 5) or [price] is missing"), (".ne([price], 5)", "[price] is not 5 or [price] is missing")] {
+        assert!(refusal(&format!("orders then keep where {asked}")).ends_with(&format!("To keep it too: `{kept}`")), "{asked}");
+    }
+    assert!(said(Some(Language::Python), "orders then keep where .ne([price], 5) and [id] > 1").starts_with("(col.price != 5)"));
+    for asked in ["not .ne([price], 5)", ".gt([price], 5)", ".eq([price], 5)", "[id] > 1 and .le([price], 5)"] {
+        assert!(!refusal(&format!("orders then keep where {asked}")).contains("To keep it too"), "{asked}");
+    }
+    assert_eq!(said(Some(Language::Python), "orders then add [x] as .sub([price], 5) * 2"), "(col.price - 5)");
+}
+
+/// What base R has a function for and dplyr has none (2026-12-27).
+#[test]
+fn base_rs_own_questions_and_ends() {
+    let conn = orders();
+    for (sentence, told) in [
+        ("orders then keep where complete.cases([price], [list])", "[price] is not missing and [list] is not missing"),
+        ("orders then keep where is.element([shop], c(\"a\", \"c\"))", "[shop] is in {\"a\", \"c\"}"),
+    ] {
+        assert_eq!(line(&refusal(sentence)), told);
+    }
+    assert_eq!(line(&refusal("orders then keep where complete.cases()")), "then drop_missing");
+    assert_eq!(line(&refusal("orders then keep where complete.cases() and [price] > 15")), "then drop_missing then keep where [price] > 15");
+    let called = "diff(range([price]))";
+    followed(&conn, &format!("orders then summarize [x] as {called}"), called, "SELECT max(price) - min(price) AS x FROM orders");
+    followed(&conn, &format!("orders then summarize [x] as {called} / 2"), called, "SELECT (max(price) - min(price)) / 2 AS x FROM orders");
+}
+
+/// One part of a question, and then the whole of it, where two parts are another library's (2026-12-27).
+#[test]
+fn a_part_is_shown_alone_where_another_stands_beside_it() {
+    let said = refusal("d then keep where any([price] is missing) and any([customer] is missing)");
+    assert!(said.contains("`any` is not needed here: `[price] is missing`. The whole of it: `then keep where [price] is missing and [customer] is missing`"), "{said}");
+    let said = refusal("d then keep where any([price] is missing, [day] is missing) and [id] > 1");
+    assert!(said.contains(": `([price] is missing or [day] is missing) and [id] > 1`"), "{said}");
 }
 
 /// **`any` and `all` as R, Python and Julia have them**: several questions are joined with
@@ -530,10 +629,52 @@ fn a_step_in_another_librarys_words_takes_one_refusal() {
         // The order that a word needs is told with it.
         ("add [x] as cumsum([price])", "SELECT id, CASE WHEN price IS NOT NULL THEN sum(price) OVER (ORDER BY day) END AS x FROM orders"),
         ("add [x] as lag([price], 2) by [customer]", "SELECT id, lag(price, 2) OVER (PARTITION BY customer ORDER BY day) AS x FROM orders"),
+        // Two questions of one kind, and each of them is a part of the line.
+        ("keep where any(is.na([price])) and any(is.na([list]))", "SELECT * FROM orders WHERE price IS NULL AND list IS NULL"),
+        ("keep where any([price] > 35) and all([list] > 50) and [id] > 1", "SELECT * FROM orders WHERE price > 35 AND list > 50 AND id > 1"),
         // One row of each, and the rows that have another like them.
         ("keep where not duplicated([customer])", "SELECT * FROM orders QUALIFY row_number() OVER (PARTITION BY customer ORDER BY day) = 1"),
         ("keep where duplicated([customer]) and [price] > 35", "SELECT * FROM orders WHERE customer IN ('Ana', 'Ben') AND price > 35"),
         ("keep where .is_unique([customer])", "SELECT * FROM orders WHERE customer = 'Cem'"),
+        // `duplicated` asks which of them comes first, and `keep = "last"` which comes last.
+        (r#"keep where not .duplicated([customer], keep = "last")"#, "SELECT * FROM orders QUALIFY row_number() OVER (PARTITION BY customer ORDER BY day DESC) = 1"),
+        ("keep where not duplicated([customer], fromLast = yes)", "SELECT * FROM orders QUALIFY row_number() OVER (PARTITION BY customer ORDER BY day DESC) = 1"),
+        ("keep where .is_last_distinct([customer])", "SELECT * FROM orders QUALIFY row_number() OVER (PARTITION BY customer ORDER BY day DESC) = 1"),
+        ("keep where not .duplicated([customer], keep = no)", "SELECT * FROM orders WHERE customer = 'Cem'"),
+        (
+            "keep where not duplicated([customer]) and [price] > 35",
+            "SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY customer ORDER BY day) AS place FROM orders) WHERE place = 1 AND price > 35",
+        ),
+        (
+            r#"keep where not .duplicated([customer], keep = "last") and [price] > 35"#,
+            "SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY customer) - row_number() OVER (PARTITION BY customer ORDER BY day) AS place FROM orders) WHERE place = 0 AND price > 35",
+        ),
+        ("add [first] as not duplicated([customer])", "SELECT id, row_number() OVER (PARTITION BY customer ORDER BY day) = 1 AS first FROM orders"),
+        ("add [again] as duplicated([customer])", "SELECT id, row_number() OVER (PARTITION BY customer ORDER BY day) > 1 AS again FROM orders"),
+        (r#"add [again] as .duplicated([customer], keep = "last")"#, "SELECT id, row_number() OVER (PARTITION BY customer ORDER BY day DESC) > 1 AS again FROM orders"),
+        ("add [again] as .duplicated([customer], keep = no)", "SELECT id, count(*) OVER (PARTITION BY customer) > 1 AS again FROM orders"),
+        ("add [again] as duplicated([shop]) by [customer]", "SELECT id, row_number() OVER (PARTITION BY customer, shop ORDER BY day) > 1 AS again FROM orders"),
+        // What stands beside it is worked out over all the rows, as it was asked.
+        (
+            "add [m] as mean([price]), [again] as duplicated([customer]), [top] as max([price])",
+            "SELECT id, avg(price) OVER () AS m, row_number() OVER (PARTITION BY customer ORDER BY day) > 1 AS again, max(price) OVER () AS top FROM orders",
+        ),
+        // How many repeat, asked of the whole table or of each group.
+        ("summarize [n] as sum(duplicated([customer]))", "SELECT count(*) - count(DISTINCT customer) AS n FROM orders"),
+        ("summarize [n] as total(duplicated([customer])), [m] as mean([price]) by [shop]", "SELECT shop, count(*) - count(DISTINCT customer) AS n, avg(price) AS m FROM orders GROUP BY shop"),
+        ("summarize [n] as mean(duplicated([customer]))", "SELECT (count(*) - count(DISTINCT customer)) / count(*) AS n FROM orders"),
+        (
+            "summarize [n] as sum(duplicated([customer])), [some] as any(duplicated([customer])), [shops] as any(duplicated([shop]))",
+            "SELECT count(*) - count(DISTINCT customer) AS n, count(*) > count(DISTINCT customer) AS some, count(*) > count(DISTINCT shop) AS shops FROM orders",
+        ),
+        ("summarize [some] as anyDuplicated([customer]) > 0", "SELECT count(*) > count(DISTINCT customer) AS some FROM orders"),
+        (
+            "keep where not duplicated(data.frame([customer], [shop]))",
+            "SELECT * FROM orders QUALIFY row_number() OVER (PARTITION BY customer, shop ORDER BY day) = 1",
+        ),
+        ("summarize [some] as any(duplicated([customer]))", "SELECT count(*) > count(DISTINCT customer) AS some FROM orders"),
+        ("summarize [own] as .is_unique([id]), [one] as .is_unique([customer])", "SELECT count(*) = count(DISTINCT id) AS own, count(*) = count(DISTINCT customer) AS one FROM orders"),
+        ("add [n] as sum(duplicated([customer]))", "SELECT id, count(*) OVER () - (SELECT count(DISTINCT customer) FROM orders) AS n FROM orders"),
         (
             "summarize [top] as some_of([customer], which.max([price])), [n] as n() by [shop]",
             "SELECT shop, arg_max(customer, price) AS top, count(*) AS n FROM orders GROUP BY shop",
@@ -953,4 +1094,290 @@ fn a_column_named_twice_is_told_how_to_have_two() {
     let query = answers(&mended(sentence, "", &line(&refusal(sentence)))).expect("answers");
     assert_eq!(rows(&conn, &format!("SELECT net::VARCHAR FROM ({query}) ORDER BY id")), rows(&conn, "SELECT price::VARCHAR FROM orders ORDER BY id"));
     assert_eq!(rows(&conn, &format!("SELECT gross::VARCHAR FROM ({query}) ORDER BY id")), rows(&conn, "SELECT price::VARCHAR FROM orders ORDER BY id"));
+}
+
+/// The names of a query's columns, in their order.
+fn columns_of(conn: &Connection, query: &str) -> String {
+    rows(conn, &format!("SELECT column_name FROM (DESCRIBE {query})")).join(" ")
+}
+
+/// The reader's sentence with the line in place of its last step, as SQL.
+fn last_step_mended(sentence: &str) -> String {
+    let message = refusal(sentence);
+    let mended = format!("{} then {}", &sentence[..sentence.rfind(" then ").expect("a step")], line(&message).trim_start_matches("then "));
+    answers(&mended).unwrap_or_else(|d| panic!("{sentence}\n  {message}\n  became {mended}\n  {}", d.message))
+}
+
+/// **A line holds every part of the list that it answers** (2026-12-27). Each part was told where it stood, so
+/// `pick(-day, -list)` was told `pick(all_but(day))`, which keeps `list`. Beside each is what dplyr's `select` gives.
+#[test]
+fn a_line_holds_every_part_of_a_list() {
+    let conn = orders();
+    for (step, kept) in [
+        ("pick -[day], -[list]", "id customer shop price code"),
+        ("pick not [day], not [list]", "id customer shop price code"),
+        ("pick -([day, list])", "id customer shop price code"),
+        ("pick all_but ([day, list])", "id customer shop price code"),
+        ("pick ([price, list])", "price list"),
+        ("pick [id], ([price, list])", "id price list"),
+        ("pick ([price, list]), [id]", "price list id"),
+        (r#"pick [id], name starts with "c""#, "id customer code"),
+        (r#"pick name starts with "c", [id]"#, "customer code id"),
+        (r#"pick name starts with "c", -[code]"#, "customer"),
+        (r#"pick -(name starts with "c")"#, "id shop day price list"),
+        (r#"pick name starts with "c", name ends with "t""#, "customer code list"),
+        (r#"pick [id], kind is "number", -[price]"#, "id list"),
+        ("pick run ([shop, day, price])", "shop day price"),
+        ("pick -run ([shop, day, price])", "id customer list code"),
+        ("pick [price], everything", "price id customer shop day list code"),
+        ("pick everything, -[day]", "id customer shop price list code"),
+        ("pick everything, [price]", "id customer shop day list code price"),
+        // `pick` keeps what it names, so there is nothing to leave out.
+        (r#"pick [id], -(name starts with "c")"#, "id"),
+    ] {
+        let sentence = format!("orders then {step}");
+        assert_eq!(columns_of(&conn, &last_step_mended(&sentence)), kept, "{step}: {}", refusal(&sentence));
+    }
+    let long = |name: &str, value: &str| format!("SELECT id, 'price' AS {name}, price AS {value} FROM orders UNION ALL SELECT id, 'list', list FROM orders");
+    for (step, sql) in [
+        ("lengthen ([price, list])", long("name", "value")),
+        ("lengthen [price], ([list])", long("name", "value")),
+        ("lengthen -[id], -[customer], -[shop], -[day], -[code]", long("name", "value")),
+        ("lengthen all_but ([id, customer, shop, day, code])", long("name", "value")),
+        (r#"lengthen [price], name starts with "l""#, long("name", "value")),
+        (r#"lengthen kind is "number", -[id]"#, long("name", "value")),
+        (r#"lengthen ([price, list]) as name "what", value [much]"#, long("what", "much")),
+        ("drop_missing ([price, list])", "SELECT * FROM orders WHERE price IS NOT NULL AND list IS NOT NULL".to_string()),
+        ("drop_missing [price], ([list])", "SELECT * FROM orders WHERE price IS NOT NULL AND list IS NOT NULL".to_string()),
+        (r#"drop_missing [price], name starts with "l""#, "SELECT * FROM orders WHERE price IS NOT NULL AND list IS NOT NULL".to_string()),
+        ("drop_missing -[price]", "SELECT * FROM orders WHERE list IS NOT NULL".to_string()),
+        ("add_combinations ([customer, shop])", "SELECT customer, shop, id FROM (FROM (SELECT DISTINCT customer FROM orders) CROSS JOIN (SELECT DISTINCT shop FROM orders)) LEFT JOIN orders USING (customer, shop)".to_string()),
+        ("drop_duplicates ([customer], [shop])", "SELECT * FROM orders WHERE id IN (SELECT arg_min(id, day) FROM orders GROUP BY customer, shop)".to_string()),
+        ("drop_duplicates -[id], -[day], -[price], -[list], -[code]", "SELECT DISTINCT customer, shop FROM orders".to_string()),
+    ] {
+        step_followed(&conn, &format!("orders then {step}"), &sql);
+    }
+}
+
+/// **A key that is worked out is a column first, and every other key stays** (2026-12-27): `by = c(shop, month(day))` was told
+/// to group by the month alone, and `sort(price / list, desc = TRUE)` to put the smallest first.
+#[test]
+fn a_computed_key_keeps_the_keys_beside_it() {
+    let conn = orders();
+    for (step, order) in [
+        ("sort [price] / [list]", "price / list NULLS LAST"),
+        ("sort [price] / [list] descending", "price / list DESC NULLS LAST"),
+        ("sort [price] / [list] missing first", "price / list NULLS FIRST"),
+        ("sort [customer], [price] / [list] descending missing first", "customer NULLS FIRST, price / list DESC NULLS FIRST, id"),
+        ("sort [shop] descending, month([day]), [price]", "shop DESC, month(day), price NULLS LAST"),
+        ("sort ([shop]) descending, ([price])", "shop DESC, price NULLS LAST"),
+    ] {
+        let query = last_step_mended(&format!("orders then {step}"));
+        assert_eq!(rows(&conn, &format!("SELECT id::VARCHAR FROM ({query})")), rows(&conn, &format!("SELECT id::VARCHAR FROM orders ORDER BY {order}")), "{step}");
+    }
+    for (sentence, sql) in [
+        ("orders then summarize [n] as row_count() by [shop], month([day])", "SELECT shop, count(*) AS n FROM orders GROUP BY shop, month(day)"),
+        ("orders then summarize [n] as row_count() by month([day])", "SELECT count(*) AS n FROM orders GROUP BY month(day)"),
+        ("orders then summarize [n] as row_count() by month([day]), weekday([day]), [shop]", "SELECT shop, count(*) AS n FROM orders GROUP BY month(day), isodow(day), shop"),
+        ("orders then add [t] as total([price]) by [shop], month([day])", "SELECT id, sum(price) OVER (PARTITION BY shop, month(day)) AS t FROM orders"),
+        ("orders then sort [price] then take 1 by month([day])", "SELECT arg_min(id, price) AS id FROM orders GROUP BY month(day)"),
+        ("orders then summarize [n] as row_count() by .dt.month([day]), [shop]", "SELECT shop, count(*) AS n FROM orders GROUP BY month(day), shop"),
+        ("orders then add [r] as rank([price] - [list] descending)", "SELECT id, CASE WHEN price - list IS NOT NULL THEN rank() OVER (ORDER BY price - list DESC NULLS LAST) END AS r FROM orders"),
+        ("orders then add [r] as min_rank([list] - [price])", "SELECT id, CASE WHEN list - price IS NOT NULL THEN rank() OVER (ORDER BY list - price NULLS LAST) END AS r FROM orders"),
+    ] {
+        step_followed(&conn, sentence, sql);
+    }
+    for (step, but) in [("summarize [n] as row_count() by -[shop]", "`[shop]`"), ("take 1 by [day], all_but [shop, code]", "`[shop]` and `[code]`")] {
+        assert!(refusal(&format!("orders then {step}")).contains(&format!("has no word for every column but {but}")), "{step}");
+    }
+}
+
+/// **One refusal for what one step cannot hold** (2026-12-27): a value made in the step that reads it, a question beside a
+/// group's answer, and a `matching` beside one. The line kept a part of each, and ran.
+#[test]
+fn a_line_keeps_every_question_and_every_value() {
+    let conn = orders();
+    for (sentence, sql) in [
+        ("orders then summarize [t] as total([price]), [avg] as [t] / row_count() by [shop]", "SELECT shop, sum(price) AS t, sum(price) / count(*) AS avg FROM orders GROUP BY shop"),
+        ("orders then summarize [hi] as largest([price]), [gap] as [hi] - smallest([price]) by [shop]", "SELECT shop, max(price) AS hi, max(price) - min(price) AS gap FROM orders GROUP BY shop"),
+        ("orders then summarize [a] as total([price]), [b] as [a] / 2, [c] as [b] + unique_count([customer]) by [shop]", "SELECT shop, sum(price) AS a, sum(price) / 2 AS b, sum(price) / 2 + count(DISTINCT customer) AS c FROM orders GROUP BY shop"),
+        ("orders then add [t] as total([price]), [avg] as [t] / row_count() by [shop]", "SELECT id, sum(price) OVER w AS t, sum(price) OVER w / count(*) OVER w AS avg FROM orders WINDOW w AS (PARTITION BY shop)"),
+        ("orders then add [t] as [price] * 2, [share] as [t] / total([t]) by [shop]", "SELECT id, price * 2 AS t, price / sum(price) OVER (PARTITION BY shop) AS share FROM orders"),
+        ("orders then keep where [price] > average([price]) and [list] > 60 by [shop]", "SELECT * FROM (FROM orders QUALIFY price > avg(price) OVER (PARTITION BY shop)) WHERE list > 60"),
+        ("orders then keep where matching(vip, by [customer]) and [price] > average([price])", "SELECT * FROM orders WHERE customer = 'Ana' AND price > (SELECT avg(price) FROM orders)"),
+        ("orders then keep where [price] > average([price]) and not matching(vip, by [customer])", "SELECT * FROM orders WHERE customer <> 'Ana' AND price > (SELECT avg(price) FROM orders)"),
+        ("orders then summarize [t] as total([price]), [group_by] as [shop]", "SELECT shop, sum(price) AS t FROM orders GROUP BY shop"),
+        ("orders then summarize [t] as total([price]), [group_by] as c([shop], [customer])", "SELECT shop, customer, sum(price) AS t FROM orders GROUP BY shop, customer"),
+        ("orders then sort [day] then add [gap] as [day] - previous([day])", "SELECT id, day - lag(day) OVER (ORDER BY day) AS gap FROM orders"),
+        ("orders then sort [day] then add [gap] as as.numeric([day] - lag([day])) by [shop]", "SELECT id, day - lag(day) OVER (PARTITION BY shop ORDER BY day) AS gap FROM orders"),
+        ("orders then summarize [shops] as unique([shop])", "SELECT DISTINCT shop FROM orders"),
+    ] {
+        step_followed(&conn, sentence, sql);
+    }
+}
+
+/// **A question is 1 or 0 in a sum, and stays in its own parentheses** (2026-12-27): pandas' `(price > 35).mul(list)` was told
+/// `price > 35 * list`, which asks another question of each row.
+#[test]
+fn a_question_in_a_sum_stays_a_question() {
+    let conn = orders();
+    for (called, sql) in [
+        (".mul(([price] > 35), [list])", "(price > 35)::INT * list"),
+        (".mul([list], ([price] > 35))", "(price > 35)::INT * list"),
+        (".add([list], ([price] > 35))", "(price > 35)::INT + list"),
+        (".mul(.gt([price], 35), [list])", "(price > 35)::INT * list"),
+        (".mul((([price] > 35) or ([list] > 20)), [id])", "(price > 35 OR list > 20)::INT * id"),
+        (".sum(.mul(([price] > 35), [list]))", "sum((price > 35)::INT * list) OVER ()"),
+        ("weighted.mean(([price] > 35), [id])", "sum((price > 35)::INT * id) OVER () / sum(CASE WHEN price IS NOT NULL THEN id END) OVER ()"),
+        ("replace([price], is.na([price]), 0)", "coalesce(price, 0)"),
+        ("replace([price], [price] > 35, 35)", "CASE WHEN price > 35 THEN 35 ELSE price END"),
+        ("as.integer([price] / 7)", "CASE WHEN price < 0 THEN ceil(price / 7) ELSE floor(price / 7) END"),
+        ("max(unique([list]))", "max(list) OVER ()"),
+    ] {
+        let sentence = format!("orders then add [x] as {called}");
+        if ["then ", "add "].iter().any(|step| line(&refusal(&sentence)).starts_with(step)) {
+            step_followed(&conn, &sentence, &format!("SELECT id, {sql} AS x FROM orders"));
+        } else {
+            followed(&conn, &sentence, called, &format!("SELECT {sql} AS x FROM orders ORDER BY id"));
+        }
+    }
+}
+
+/// **A comparison beside a question, with no parentheses of its own** (2026-12-27). Python and Julia read `&` before `>`, so
+/// `price > 20 & list < 60` arrives as `price > (20 & list) < 60`, and each half was told a question that was not asked.
+#[test]
+fn a_comparison_beside_a_question_is_told_its_parentheses() {
+    let conn = orders();
+    for (asked, sql) in [
+        ("[price] > (20 and [list] < 60)", "price > 20 AND list < 60"),
+        ("[price] > (45 or [customer] is \"Cem\")", "price > 45 OR customer = 'Cem'"),
+        ("([price] is missing and [list]) > 20", "price IS NULL AND list > 20"),
+        ("([customer] is \"Ana\" or [price] is missing and [list]) > 20", "customer = 'Ana' OR (price IS NULL AND list > 20)"),
+        ("[price] > ([id] and not ([list] is missing))", "price > id AND list IS NOT NULL"),
+        // What is left beside the sign is no question either.
+        ("[price] > (20 and [list])", "price > 20 AND list > 20"),
+        (r#"[customer] is ("Ana" or "Cem")"#, "customer IN ('Ana', 'Cem')"),
+    ] {
+        followed(&conn, &format!("orders then sort [id] then add [x] as {asked}"), asked, &format!("SELECT {sql} AS x FROM orders ORDER BY id"));
+    }
+    assert!(refusal("orders then keep where [price] > (20 and [list] < 60)").starts_with("`and` is read before `>`, so each comparison needs its own parentheses"));
+}
+
+/// **Two kinds that do not meet are told the line that makes them one** (2026-12-27), where they were told to convert one.
+#[test]
+fn two_kinds_are_told_the_line_that_makes_them_one() {
+    let conn = orders();
+    for (called, sql) in [
+        (r#"[price] is "10""#, "price = 10"),
+        ("[code] is 3", "code = '3'"),
+        (r#"[price] is in {"10", "40"}"#, "price IN (10, 40)"),
+        (r#"when([price] > 35, [price], otherwise "low")"#, "CASE WHEN price > 35 THEN price::INT::VARCHAR ELSE 'low' END"),
+        (r#"when([price] > 35, "high", otherwise 0)"#, "CASE WHEN price > 35 THEN 'high' ELSE '0' END"),
+        (r#"first_present([price], "none")"#, "coalesce(price::INT::VARCHAR, 'none')"),
+    ] {
+        followed(&conn, &format!("orders then sort [id] then add [x] as {called}"), called, &format!("SELECT {sql} AS x FROM orders ORDER BY id"));
+    }
+    step_followed(&conn, r#"orders then fill_missing [price] as "none""#, "SELECT * REPLACE (coalesce(price::INT::VARCHAR, 'none') AS price) FROM orders");
+}
+
+/// **A length of time beside a date is a number of days** (2026-12-27), and so is what stands between two dates. A date and a
+/// time was told `days_after([at], 30)`, which was refused when it was pasted.
+#[test]
+fn a_length_of_time_is_told_in_days() {
+    let conn = orders();
+    let trips = trips(&conn);
+    let asked = |sentence: &str| compile_tables(sentence, &trips, &others(), "sql").map(|compiled| compiled.text);
+    let told = |sentence: &str| asked(sentence).expect_err(sentence).message;
+    for (called, sql) in [
+        ("[day] + days(30)", "day + 30"),
+        ("days(3) + [day]", "day + 3"),
+        ("[day] - weeks(2)", "day - 14"),
+        ("[day] + days([n])", "day + n::INT"),
+        ("[day] + pd.Timedelta(days = 30)", "day + 30"),
+        ("[day] + [n] * pd.Timedelta(days = 1)", "day + n::INT"),
+        ("[began] + days(30)", "began::DATE + 30"),
+        ("[began] + 7", "began::DATE + 7"),
+        // A month has no fixed number of days, and the message says so.
+        ("[day] + months(1)", "day + 30"),
+        ("[day] - years(1)", "day - 365"),
+        ("[due] - [day]", "due - day"),
+        ("[due] - [day] > 5", "due - day > 5"),
+        ("[due] - [day] > days(5)", "due - day > 5"),
+        ("([until] - [began]) / pd.Timedelta(days = 1)", "until::DATE - began::DATE"),
+        ("mean([due] - [day])", "avg(due - day) OVER ()"),
+        (r#"ifelse([due] - [day] > 5, "late", "on time")"#, "CASE WHEN due - day > 5 THEN 'late' ELSE 'on time' END"),
+        (".dt.days([due] - [day])", "due - day"),
+        (".dt.total_seconds([until] - [began])", "until::DATE - began::DATE"),
+        (r#".dt.to_period([day], "M")"#, "date_trunc('month', day)::DATE"),
+        ("yearmonth([day])", "date_trunc('month', day)::DATE"),
+        (r#"floor([day], "month")"#, "date_trunc('month', day)::DATE"),
+        ("firstdayofweek([day])", "date_trunc('week', day)::DATE"),
+        (r#"floor_date([day], "quarter")"#, "date_trunc('quarter', day)::DATE"),
+    ] {
+        let sentence = format!("trips then sort [id] then add [x] as {called}");
+        let message = told(&sentence);
+        let mended = mended(&sentence, called, &line(&message));
+        let query = asked(&mended).unwrap_or_else(|d| panic!("{sentence}\n  {message}\n  became {mended}\n  {}", d.message));
+        let shown = |from: &str| rows(&conn, &format!("SELECT x::VARCHAR FROM ({from})"));
+        assert_eq!(shown(&query), shown(&format!("SELECT {sql} AS x FROM trips ORDER BY id")), "{sentence}\n  {message}\n  became {mended}");
+    }
+    for (called, says) in [
+        ("[day] + months(1)", "a month has 28 to 31 of them"),
+        ("[began] + days(30)", "with the time of day left out"),
+        ("[until] - [began]", "For the calendar days between them, with the time of day dropped"),
+        (".dt.total_seconds([until] - [began])", "It counts whole days, and the grammar has no word for less"),
+        ("[began] + hours(2)", "The grammar counts time in whole days"),
+    ] {
+        let message = told(&format!("trips then add [x] as {called}"));
+        assert!(message.contains(says), "{called}: {message}");
+    }
+}
+
+/// **The rows numbered in the order of a column, and the value that comes most often** (2026-12-27), each in its steps.
+#[test]
+fn a_rank_that_numbers_ties_and_a_mode_are_steps() {
+    let conn = orders();
+    for (sentence, sql) in [
+        (r#"orders then add [x] as .rank([price], method = "first")"#, "SELECT id, row_number() OVER (ORDER BY price NULLS LAST, id) AS x FROM orders"),
+        (r#"orders then add [x] as .rank([price], method = "first", ascending = no)"#, "SELECT id, row_number() OVER (ORDER BY price DESC NULLS LAST, id) AS x FROM orders"),
+        ("orders then summarize [x] as mode([customer])", "SELECT 'Ana' AS customer, 3 AS rows"),
+        ("orders then summarize [x] as mode([customer]) by [shop]", "SELECT * FROM (VALUES ('a', 'Ana', 2), ('b', 'Ana', 1)) AS t(shop, customer, rows)"),
+        // A value that is no column is made one first.
+        ("orders then summarize [x] as mode(first_characters([customer], 1))", "SELECT 'A' AS x, 3 AS rows"),
+        ("orders then add [x] as mode(first_characters([customer], 1))", "SELECT 'A' AS x, 3 AS rows"),
+    ] {
+        step_followed(&conn, sentence, sql);
+    }
+}
+
+/// **pandas' `rolling(3, min_periods = 1)` answers from the first row** (2026-12-27). Its option was passed over, so the first
+/// rows were missing. A hole in the middle of the table is missing here, and never what the rows so far come to.
+#[test]
+fn a_window_that_may_be_short_answers_from_the_first_row() {
+    let conn = orders();
+    let along = "OVER (PARTITION BY true ORDER BY id";
+    for (called, short) in [("sum", "sum(price)"), ("mean", "avg(price)")] {
+        let called = format!(".{called}(.rolling([price], 2, min_periods = 1))");
+        let sql = format!("SELECT CASE WHEN id = 1 THEN {short} {along}) WHEN count(price) {along} ROWS 1 PRECEDING) = 2 THEN {short} {along} ROWS 1 PRECEDING) END AS x FROM orders ORDER BY id");
+        followed(&conn, &format!("orders then sort [id] then add [x] as {called}"), &called, &sql);
+    }
+    for (called, option) in [(".sum(.rolling([price], 3, center = yes))", "center"), (r#".sum(.rolling([price], 3, closed = "left"))"#, "closed"), (".sum(.rolling([price], 3, min_periods = 2))", "min_periods")] {
+        let message = refusal(&format!("orders then sort [id] then add [x] as {called}"));
+        assert!(message.contains("`rolling(total([price]), 3)`") && message.contains(&format!("leaves out `{option}`")), "{message}");
+    }
+}
+
+/// **A column remade and read again in one step** (2026-12-27) is read as it was, and a note says so with the steps that read
+/// the new one. The answer is the one that the rule gives.
+#[test]
+fn a_column_remade_and_read_again_is_noted() {
+    let noted = |sentence: &str| {
+        compile_tables(sentence, &schema(), &others(), "sql").expect("answers").assumptions.iter().map(|n| n.message.clone()).collect::<Vec<_>>().join("\n")
+    };
+    let said = noted("orders then add [price] as first_present([price], 0), [twice] as [price] * 2");
+    assert!(said.contains("`then add [price] as first_present([price], 0) then add [twice] as [price] * 2`"), "{said}");
+    // Two columns that change places read the table as it arrives, and that is what was meant.
+    assert_eq!(noted("orders then add [price] as [list], [list] as [price]"), "");
+    let grouped = noted("orders then add [share] as [price] / total([price]), [group_by] as [shop]");
+    assert!(grouped.contains("`add [share] as [price] / total([price]) by [shop]`"), "{grouped}");
 }

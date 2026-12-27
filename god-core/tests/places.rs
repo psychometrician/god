@@ -134,11 +134,30 @@ fn an_answer_of_other_rows_is_answered_whole() {
     ] {
         assert_eq!(told(&format!("trips then {step}")), "whole", "{step}");
     }
-    // A table joined to itself would bring its places twice.
+    // A table joined to itself brings its places twice, and the host has one number for each row of it.
     let itself = Tables::new([("trips", trips())]);
     let done = compile_for_host("trips then pick [id] then join trips by [id]", &trips(), &itself, "sql", Some(&host(true))).expect("legal");
     let handed = done.handed.expect("handed");
-    assert_eq!((handed.columns, handed.numbered, handed.order), (None, vec![], None));
+    assert_eq!((handed.columns, handed.numbered, handed.order), (None, vec![("trips".to_string(), "__god_from".to_string())], Some(Order::Query)));
+}
+
+/// **A table that comes in twice is numbered once**, and the query tells its places apart by a name for
+/// each time: airports by the code a flight left from, and by the one it went to.
+#[test]
+fn a_table_that_comes_in_twice_is_numbered_once() {
+    let twice = "trips then sort [fare] then join zones by [zone] then rename [b] as [borough], [s] as [size] then join zones by [zone]";
+    let (text, handed) = written(twice, &host(true));
+    let number = |table: &str, name: &str| (table.to_string(), name.to_string());
+    assert_eq!(handed.numbered, [number("trips", "__god_from"), number("zones", "__god_from_1")]);
+    assert_eq!(handed.order, Some(Order::Query));
+    assert!(text.contains(r#""zones".* EXCLUDE ("zone", "__god_from_1"), "zones"."__god_from_1" AS "__god_from_2" FROM"#), "{text}");
+    assert_eq!(text.matches("ORDER BY").count(), 1, "said once, at the end: {text}");
+    // Rows added twice, and a table's own rows once more.
+    for steps in ["add_rows more then add_rows more then sort [day]", "add_rows trips then sort [day]"] {
+        let (text, handed) = written(&format!("trips then {steps}"), &host(true));
+        assert_eq!(handed.order, Some(Order::Query), "{steps}");
+        assert!(text.contains(" AS \"__god_from_"), "{text}");
+    }
 }
 
 /// Every column the query says or answers with is handed over, and no other.
@@ -534,8 +553,6 @@ fn what_the_arrival_decides_is_said() {
         "keep where [fare] > 1 then take 5 then summarize [n] as row_count() by [zone]",
         "add_rows more",
         "sort [id] then add_rows more then keep where [fare] > 1",
-        "add_rows more then add_rows trips then sort [day]",
-        "join zones by [zone] then rename [b] as [borough], [s] as [size] then join zones by [zone] then sort [day]",
     ] {
         assert_eq!(order(steps), None, "{steps}");
     }
@@ -551,6 +568,8 @@ fn what_the_arrival_decides_is_said() {
         "summarize [n] as row_count()",
         "add_rows more then summarize [n] as row_count() by [day]",
         "add_rows more then sort [day]",
+        "add_rows more then add_rows trips then sort [day]",
+        "join zones by [zone] then rename [b] as [borough], [s] as [size] then join zones by [zone]",
         "add_rows more then add [usual] as average([fare]) by [zone]",
         "join zones by [zone] unmatched \"both\"",
         "sort [id] then join zones by [zone] unmatched \"both\" then sort [day] then take_last 2 by [zone]",
@@ -803,6 +822,15 @@ fn an_order_outlives_the_column_it_is_said_by() {
             "summarize [n] as row_count() by [zone, day] then pick [zone, n] then join zones by [zone]",
             "SELECT g.zone, n, borough, size FROM (SELECT zone, day, count(*) AS n FROM held_trips GROUP BY ALL) g LEFT JOIN held_zones z ON g.zone = z.zone ORDER BY g.zone NULLS LAST, day, z.place NULLS LAST".to_string(),
         ),
+        // The last `sort`'s own column goes first, and the one that settles its ties after it.
+        (
+            "sort [fare] then sort [day] descending then add [day] as 2 - [day] then pick [id, zone] then add [n] as row_count() by [zone]",
+            "SELECT id, zone, count(*) OVER (PARTITION BY zone) FROM held_trips ORDER BY day DESC, fare NULLS LAST, place".to_string(),
+        ),
+        (
+            "sort [fare] then sort [day] then fill_missing [day] as 9 then add [fare] as [fare] * 2 then keep where [id] > 5 then keep where matching(zones, by [zone])",
+            "SELECT id, zone, fare * 2, day FROM held_trips WHERE id > 5 AND zone IN (SELECT zone FROM held_zones) ORDER BY day, fare NULLS LAST, place".to_string(),
+        ),
         // Two sorts, and the column of each goes.
         (
             "sort [fare] then pick [id, zone, day] then sort [day] then pick [id, zone] then join zones by [zone]",
@@ -837,6 +865,42 @@ fn an_order_outlives_the_column_it_is_said_by() {
         found.truncate(wanted.len() + 1);
         let first = found.iter().zip(&wanted).position(|(a, b)| a != b);
         assert!(found == wanted, "{sentence}\n{} rows and {}, first apart at {first:?}: {:?} and {:?}\n{}", found.len(), wanted.len(), first.map(|at| &found[at]), first.map(|at| &wanted[at]), done.text);
+    }
+}
+
+/// **A `take` takes the rows that stood first, whatever a later step makes of them.** A step before it
+/// has moved the rows, a question asked of a longer table or a value of a whole group, and a group or a
+/// reshape behind it needs no order of its own. Each answer is held to a query that takes them by their
+/// places. A table handed over as it stands, and the two largest a third of a million rows.
+#[test]
+fn a_take_before_a_group_takes_the_rows_that_stood_first() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    let there = "zone IN (SELECT zone FROM held_zones)";
+    let summed = |rows: &str| format!("SELECT sum(id) FROM ({rows})");
+    for (rows, steps, query) in [
+        (300, "keep where matching(zones, by [zone]) then take 5 then summarize [t] as total([id])", summed(&format!("SELECT * FROM held_trips WHERE {there} ORDER BY place LIMIT 5"))),
+        (300, "keep where not matching(zones, by [zone]) then take 5 then summarize [t] as total([id])", summed(&format!("SELECT * FROM held_trips WHERE ({there}) IS NOT TRUE ORDER BY place LIMIT 5"))),
+        (
+            300,
+            "keep where matching(zones, by [zone]) then take 5 then drop_duplicates",
+            format!("SELECT id, zone, fare, day FROM (SELECT * FROM held_trips WHERE {there} ORDER BY place LIMIT 5) ORDER BY id"),
+        ),
+        (
+            300,
+            "keep where matching(zones, by [zone]) then take 5 then pick [id, day] then lengthen [day] as name [what], value [n] then pick [id]",
+            format!("SELECT id FROM (SELECT * FROM held_trips WHERE {there} ORDER BY place LIMIT 5) ORDER BY id"),
+        ),
+        (300_000, "add [share] as [fare] / total([fare]) then take 5 then summarize [t] as total([id])", summed("SELECT * FROM held_trips ORDER BY place LIMIT 5")),
+        (300_000, "add [m] as average([fare]) by [zone, day] then take 900 then summarize [t] as total([id])", summed("SELECT * FROM held_trips ORDER BY place LIMIT 900")),
+    ] {
+        conn.execute_batch("DROP TABLE IF EXISTS held_trips CASCADE; DROP TABLE IF EXISTS held_zones CASCADE; DROP TABLE IF EXISTS held_more CASCADE; DROP MACRO IF EXISTS word; DROP MACRO IF EXISTS numbered; SET threads = 4")
+            .expect("nothing there");
+        tables(&conn, rows);
+        conn.execute_batch("INSERT INTO held_zones BY NAME SELECT 'zone ' || i AS zone, 'none' AS borough, i AS size, 9 + i AS place FROM range(5000) r(i)").expect("more zones");
+        let sentence = format!("trips then {steps}");
+        for _ in 0..3 {
+            assert_eq!(whole_rows(&conn, &sentence), by_hand(&conn, &query), "{sentence}\n{}", written(&sentence, &Host { any_order: true, ..Host::default() }).0);
+        }
     }
 }
 
@@ -893,6 +957,452 @@ fn a_hosts_query_answers_as_a_databases_does() {
         compared += 1;
     }
     assert!(compared > 1_200, "{compared} sentences");
+}
+
+/// A table as its rows, and what the grammar's steps do to them, a row at a time. **There is no query
+/// in it**, so it says where a row stands without asking one: of rows that tie, the one that stood
+/// first, and behind them all a row that a step added.
+#[derive(Clone)]
+struct Plain {
+    columns: Vec<&'static str>,
+    rows: Vec<Vec<Value>>,
+    /// What the last `sort` went by.
+    keys: Vec<(&'static str, bool)>,
+    missing_first: bool,
+}
+
+/// Of two values that are there, which is the smaller.
+fn compared(a: &Value, b: &Value) -> std::cmp::Ordering {
+    let number = |held: &Value| match held {
+        Value::Int(n) => f64::from(*n),
+        Value::BigInt(n) => *n as f64,
+        Value::Double(n) => *n,
+        other => panic!("{other:?} is no number"),
+    };
+    match (a, b) {
+        (Value::Text(a), Value::Text(b)) => a.cmp(b),
+        _ => number(a).total_cmp(&number(b)),
+    }
+}
+
+fn different(values: impl Iterator<Item = Value>) -> Vec<Value> {
+    let mut found: Vec<Value> = Vec::new();
+    values.for_each(|value| if value != Value::Null && !found.contains(&value) { found.push(value) });
+    found.sort_by(compared);
+    found
+}
+
+impl Plain {
+    /// The columns of a table that a host holds, its rows as they stand.
+    fn held(conn: &Connection, table: &str, columns: &[&'static str]) -> Plain {
+        let mut asked = conn.prepare(&format!("SELECT {} FROM held_{table} ORDER BY place", columns.join(", "))).expect("a query");
+        let mut answer = asked.query([]).expect("rows");
+        let mut rows = Vec::new();
+        while let Some(row) = answer.next().expect("a row") {
+            rows.push((0..columns.len()).map(|at| row.get_ref(at).expect("a value").to_owned()).collect());
+        }
+        Plain { columns: columns.to_vec(), rows, keys: Vec::new(), missing_first: false }
+    }
+
+    fn at(&self, column: &str) -> usize {
+        self.columns.iter().position(|held| *held == column).unwrap_or_else(|| panic!("no {column} among {:?}", self.columns))
+    }
+
+    /// The values a row has in these columns.
+    fn of(&self, row: &[Value], columns: &[&str]) -> Vec<Value> {
+        columns.iter().map(|column| row[self.at(column)].clone()).collect()
+    }
+
+    fn by_keys(&self, a: &[Value], b: &[Value]) -> std::cmp::Ordering {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        let (missing, there) = if self.missing_first { (Less, Greater) } else { (Greater, Less) };
+        self.keys.iter().fold(Equal, |so_far, (column, down)| {
+            so_far.then_with(|| match (&a[self.at(column)], &b[self.at(column)]) {
+                (Value::Null, Value::Null) => Equal,
+                (Value::Null, _) => missing,
+                (_, Value::Null) => there,
+                (a, b) if *down => compared(b, a),
+                (a, b) => compared(a, b),
+            })
+        })
+    }
+
+    /// Rows that tie stay as they stood, which is what Rust's own sort promises.
+    fn sort(&mut self, keys: &[(&'static str, bool)], missing_first: bool) {
+        (self.keys, self.missing_first) = (keys.to_vec(), missing_first);
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.sort_by(|a, b| self.by_keys(a, b));
+        self.rows = rows;
+    }
+
+    fn sort_by_all(&mut self) {
+        let keys: Vec<(&'static str, bool)> = self.columns.iter().map(|column| (*column, false)).collect();
+        self.sort(&keys, false);
+    }
+
+    /// Each row with every partner it has, as the other table has them, and with `both` the rows of
+    /// that table that are nobody's partner.
+    fn join(&mut self, other: &Plain, key: &str, unmatched: &str) {
+        let more: Vec<&'static str> = other.columns.iter().filter(|column| **column != key).copied().collect();
+        let (mine, theirs) = (self.at(key), other.at(key));
+        let mut taken = vec![false; other.rows.len()];
+        let mut rows = Vec::new();
+        for row in &self.rows {
+            let partners: Vec<usize> = (0..other.rows.len()).filter(|i| row[mine] != Value::Null && other.rows[*i][theirs] == row[mine]).collect();
+            for i in &partners {
+                taken[*i] = true;
+                rows.push(row.iter().cloned().chain(other.of(&other.rows[*i], &more)).collect());
+            }
+            if partners.is_empty() && unmatched != "none" {
+                rows.push(row.iter().cloned().chain(more.iter().map(|_| Value::Null)).collect());
+            }
+        }
+        for (_, row) in taken.iter().zip(&other.rows).filter(|(taken, _)| unmatched == "both" && !**taken) {
+            let own = |column: &&'static str| if *column == key { row[theirs].clone() } else { Value::Null };
+            rows.push(self.columns.iter().map(own).chain(other.of(row, &more)).collect());
+        }
+        self.columns.extend(more);
+        self.rows = rows;
+    }
+
+    /// The combinations of what two columns hold that no row has, the smallest first.
+    fn add_combinations(&mut self, first: &str, second: &str) {
+        let held = |column: &str| different(self.rows.iter().map(|row| row[self.at(column)].clone()));
+        let mut added = Vec::new();
+        for a in held(first) {
+            for b in held(second) {
+                if !self.rows.iter().any(|row| row[self.at(first)] == a && row[self.at(second)] == b) {
+                    let own = |column: &&'static str| if *column == first { a.clone() } else if *column == second { b.clone() } else { Value::Null };
+                    added.push(self.columns.iter().map(own).collect());
+                }
+            }
+        }
+        self.rows.extend(added);
+    }
+
+    /// The rows of each group, by number.
+    fn groups(&self, by: &[&str]) -> Vec<Vec<usize>> {
+        let mut found: Vec<(Vec<Value>, Vec<usize>)> = Vec::new();
+        for (i, row) in self.rows.iter().enumerate() {
+            let group = self.of(row, by);
+            match found.iter_mut().find(|(held, _)| *held == group) {
+                Some((_, rows)) => rows.push(i),
+                None => found.push((group, vec![i])),
+            }
+        }
+        found.into_iter().map(|(_, rows)| rows).collect()
+    }
+
+    fn keep_rows(&mut self, keeps: impl Fn(&Plain, usize) -> bool) {
+        let kept: Vec<Vec<Value>> = (0..self.rows.len()).filter(|i| keeps(self, *i)).map(|i| self.rows[i].clone()).collect();
+        self.rows = kept;
+    }
+
+    fn take(&mut self, count: usize, by: &[&str], last: bool, ties: bool) {
+        let mut kept = vec![false; self.rows.len()];
+        for group in self.groups(by) {
+            for (at, i) in group.iter().enumerate() {
+                let ahead = |j: &&usize| {
+                    let way = self.by_keys(&self.rows[**j], &self.rows[*i]);
+                    if last { way.is_gt() } else { way.is_lt() }
+                };
+                let before = if ties { group.iter().filter(ahead).count() } else if last { group.len() - 1 - at } else { at };
+                kept[*i] = before < count;
+            }
+        }
+        self.keep_rows(|_, i| kept[i]);
+    }
+
+    /// Give a column its values, where it stands or after the others.
+    fn add(&mut self, name: &'static str, values: Vec<Value>) {
+        match self.columns.iter().position(|held| *held == name) {
+            Some(at) => self.rows.iter_mut().zip(values).for_each(|(row, value)| row[at] = value),
+            None => {
+                self.rows.iter_mut().zip(values).for_each(|(row, value)| row.push(value));
+                self.columns.push(name);
+            }
+        }
+    }
+
+    /// A value for each row out of its group: the rows of the group, and which of them this is.
+    fn beside(&self, by: &[&str], value: impl Fn(&[usize], usize) -> Value) -> Vec<Value> {
+        let mut values = vec![Value::Null; self.rows.len()];
+        for group in self.groups(by) {
+            group.iter().enumerate().for_each(|(at, i)| values[*i] = value(&group, at));
+        }
+        values
+    }
+
+    fn each(&self, column: &str, value: impl Fn(&Value) -> Value) -> Vec<Value> {
+        self.rows.iter().map(|row| value(&row[self.at(column)])).collect()
+    }
+
+    /// A row for each group, in the order of the columns that make it, missing last.
+    fn summarize(&mut self, by: &[&'static str], values: &[(&'static str, &'static str, &'static str)]) {
+        let groups = self.groups(by);
+        let made = groups.iter().map(|group| {
+            let value = |(_, word, of): &(&str, &str, &str)| match *word {
+                "row_count" => Value::BigInt(group.len() as i64),
+                "first" => self.rows[group[0]][self.at(of)].clone(),
+                "last" => self.rows[group[group.len() - 1]][self.at(of)].clone(),
+                "largest" => different(group.iter().map(|i| self.rows[*i][self.at(of)].clone())).pop().unwrap_or(Value::Null),
+                other => panic!("{other}"),
+            };
+            self.of(&self.rows[group[0]], by).into_iter().chain(values.iter().map(value)).collect()
+        });
+        self.rows = made.collect();
+        self.columns = by.iter().copied().chain(values.iter().map(|(name, _, _)| *name)).collect();
+        let keys: Vec<(&'static str, bool)> = by.iter().map(|column| (*column, false)).collect();
+        self.sort(&keys, false);
+    }
+
+    fn pick(&mut self, columns: &[&'static str]) {
+        self.rows = self.rows.iter().map(|row| self.of(row, columns)).collect();
+        self.columns = columns.to_vec();
+    }
+
+    fn said(&self) -> Vec<String> {
+        self.rows.iter().map(|row| row.iter().map(|value| format!("{value:?}")).collect::<Vec<_>>().join(" ")).collect()
+    }
+}
+
+/// A step, which can say itself in the text form and do itself to a [`Plain`] table.
+#[derive(Clone, Copy)]
+enum Does {
+    Sort(&'static [(&'static str, bool)], bool),
+    AddRows,
+    /// Its own rows once more, and a join to them.
+    Doubled,
+    JoinItself,
+    Join(&'static str),
+    Combinations,
+    /// How many, of which groups, from the end, with ties.
+    Take(usize, &'static [&'static str], bool, bool),
+    Previous(&'static [&'static str]),
+    Nth(&'static [&'static str]),
+    Of(&'static [&'static str]),
+    Matching(bool),
+    Past(&'static str, i32),
+    Pick(&'static [&'static str]),
+    Fill,
+    Upper,
+    Turn,
+    Rename(&'static str, &'static str),
+    DropMissing,
+    DropDuplicates,
+    Lengthen,
+    Summarize(&'static [&'static str], &'static [(&'static str, &'static str, &'static str)]),
+}
+
+impl Does {
+    fn said(&self) -> String {
+        let listed = |columns: &[&str]| columns.iter().map(|column| format!("[{column}]")).collect::<Vec<_>>().join(", ");
+        let by = |columns: &[&str]| if columns.is_empty() { String::new() } else { format!(" by {}", if columns.len() == 1 { listed(columns) } else { format!("[{}]", columns.join(", ")) }) };
+        match self {
+            Does::Sort(keys, missing_first) => {
+                let keys: Vec<String> = keys.iter().map(|(column, down)| format!("[{column}]{}", if *down { " descending" } else { "" })).collect();
+                format!("sort {}{}", keys.join(", "), if *missing_first { " missing first" } else { "" })
+            }
+            Does::AddRows => "add_rows more".into(),
+            Does::Doubled => "add_rows trips".into(),
+            Does::JoinItself => "join trips by [id]".into(),
+            Does::Lengthen => "lengthen [fare, day] as name [what], value [n]".into(),
+            Does::Join("this") => "join zones by [zone]".into(),
+            Does::Join(unmatched) => format!("join zones by [zone] unmatched \"{unmatched}\""),
+            Does::Combinations => "add_combinations [zone, day]".into(),
+            Does::Take(count, groups, last, ties) => format!("take{} {count}{}{}", if *last { "_last" } else { "" }, by(groups), if *ties { " with ties" } else { "" }),
+            Does::Previous(groups) => format!("add [before] as previous([id]){}", by(groups)),
+            Does::Nth(groups) => format!("add [nth] as row_number(){}", by(groups)),
+            Does::Of(groups) => format!("add [of] as row_count(){}", by(groups)),
+            Does::Matching(wanted) => format!("keep where {}matching(zones, by [zone])", if *wanted { "" } else { "not " }),
+            Does::Past(column, number) => format!("keep where [{column}] > {number}"),
+            Does::Pick(columns) => format!("pick [{}]", columns.join(", ")),
+            Does::Fill => "fill_missing [zone] as \"none\"".into(),
+            Does::Upper => "add [zone] as upper([zone])".into(),
+            Does::Turn => "add [day] as 2 - [day]".into(),
+            Does::Rename(new, old) => format!("rename [{new}] as [{old}]"),
+            Does::DropMissing => "drop_missing [zone]".into(),
+            Does::DropDuplicates => "drop_duplicates".into(),
+            Does::Summarize(groups, values) => {
+                let values: Vec<String> = values.iter().map(|(name, word, of)| format!("[{name}] as {word}({})", if of.is_empty() { String::new() } else { format!("[{of}]") })).collect();
+                format!("summarize {}{}", values.join(", "), by(groups))
+            }
+        }
+    }
+
+    fn done(&self, t: &mut Plain, [whole, zones, more]: [&Plain; 3]) {
+        match self {
+            Does::Doubled => t.rows.extend(whole.rows.iter().map(|row| whole.of(row, &t.columns))),
+            Does::JoinItself => t.join(whole, "id", "this"),
+            Does::Lengthen => {
+                let kept: Vec<&'static str> = t.columns.iter().filter(|column| !["fare", "day"].contains(column)).copied().collect();
+                let each = |row: &Vec<Value>| ["fare", "day"].map(|what| t.of(row, &kept).into_iter().chain([Value::Text(what.into()), row[t.at(what)].clone()]).collect::<Vec<Value>>());
+                t.rows = t.rows.iter().flat_map(each).collect();
+                t.columns = kept.into_iter().chain(["what", "n"]).collect();
+                t.sort_by_all();
+            }
+            Does::Sort(keys, missing_first) => t.sort(keys, *missing_first),
+            Does::AddRows => t.rows.extend(more.rows.iter().map(|row| more.of(row, &t.columns))),
+            Does::Join(unmatched) => t.join(zones, "zone", unmatched),
+            Does::Combinations => t.add_combinations("zone", "day"),
+            Does::Take(count, by, last, ties) => t.take(*count, by, *last, *ties),
+            Does::Previous(by) => {
+                let id = t.at("id");
+                t.add("before", t.beside(by, |group, at| if at == 0 { Value::Null } else { t.rows[group[at - 1]][id].clone() }));
+            }
+            Does::Nth(by) => t.add("nth", t.beside(by, |_, at| Value::BigInt(at as i64 + 1))),
+            Does::Of(by) => t.add("of", t.beside(by, |group, _| Value::BigInt(group.len() as i64))),
+            Does::Matching(wanted) => t.keep_rows(|t, i| zones.rows.iter().any(|zone| zone[0] == t.rows[i][t.at("zone")]) == *wanted),
+            Does::Past(column, number) => t.keep_rows(|t, i| {
+                let held = &t.rows[i][t.at(column)];
+                *held != Value::Null && compared(held, &Value::Int(*number)).is_gt()
+            }),
+            Does::Pick(columns) => t.pick(columns),
+            Does::Fill => t.add("zone", t.each("zone", |held| if *held == Value::Null { Value::Text("none".into()) } else { held.clone() })),
+            Does::Upper => t.add("zone", t.each("zone", |held| if let Value::Text(said) = held { Value::Text(said.to_uppercase()) } else { held.clone() })),
+            Does::Turn => t.add("day", t.each("day", |held| if let Value::Int(day) = held { Value::Int(2 - day) } else { held.clone() })),
+            Does::Rename(new, old) => {
+                let at = t.at(old);
+                t.columns[at] = new;
+                t.keys.iter_mut().filter(|(column, _)| column == old).for_each(|(column, _)| *column = new);
+            }
+            Does::DropMissing => t.keep_rows(|t, i| t.rows[i][t.at("zone")] != Value::Null),
+            Does::DropDuplicates => {
+                let firsts: Vec<usize> = t.groups(&t.columns).iter().map(|group| group[0]).collect();
+                t.keep_rows(|_, i| firsts.contains(&i));
+                t.sort_by_all();
+            }
+            Does::Summarize(by, values) => t.summarize(by, values),
+        }
+    }
+}
+
+/// **A row stands where the steps leave it, whatever a query does to find it.** Each sentence is worked
+/// out a row at a time beside its query, over rows that arrive in no order: rows that a step adds, a
+/// `sort` in which some rows tie, a step that takes away the column an order was said by, and one that
+/// reads which row comes first.
+#[test]
+fn a_row_stands_where_the_steps_leave_it() {
+    use Does::*;
+    const STEPS: &[Does] = &[
+        Sort(&[("zone", false)], false),
+        Sort(&[("zone", false)], true),
+        Sort(&[("fare", true)], false),
+        Sort(&[("fare", false)], true),
+        Sort(&[("day", true)], false),
+        Sort(&[("day", false), ("zone", true)], true),
+        Sort(&[("n", true)], false),
+        Sort(&[("n", false)], true),
+        AddRows,
+        Doubled,
+        JoinItself,
+        Join("this"),
+        Join("none"),
+        Join("both"),
+        Combinations,
+        Take(3, &[], false, false),
+        Take(4, &[], true, false),
+        Take(2, &["zone"], false, false),
+        Take(1, &["day"], false, false),
+        Take(1, &["day"], true, false),
+        Take(3, &[], false, true),
+        Take(1, &["zone"], true, true),
+        Previous(&["day"]),
+        Previous(&[]),
+        Nth(&["zone"]),
+        Of(&["day"]),
+        Of(&[]),
+        Matching(true),
+        Matching(false),
+        Past("id", 20),
+        Past("day", 0),
+        Pick(&["id", "day"]),
+        Pick(&["id", "zone", "day"]),
+        Pick(&["zone", "day"]),
+        Pick(&["id"]),
+        Lengthen,
+        Fill,
+        Upper,
+        Turn,
+        Rename("area", "zone"),
+        Rename("zone", "area"),
+        DropMissing,
+        DropDuplicates,
+        Summarize(&["zone", "day"], &[("n", "row_count", ""), ("id", "largest", "id")]),
+        Summarize(&["zone"], &[("n", "row_count", ""), ("id", "first", "id"), ("day", "largest", "day")]),
+        Summarize(&["day"], &[("id", "last", "id"), ("n", "row_count", "")]),
+    ];
+    let given = |name: &str| std::env::var(name).ok().and_then(|held| held.parse::<u64>().ok());
+    let (seed, tried) = (given("GOD_SEED").unwrap_or(20261227), given("GOD_TRIED").unwrap_or(2_400));
+    const HANDS: u64 = 4;
+    let search = |hand: u64| {
+        let mut state = seed * HANDS + hand;
+        let mut next = |below: usize| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((state >> 33) as usize) % below
+        };
+        // Rows that arrive as they stand, and in no order at all.
+        let (stands, mixed) = (Connection::open_in_memory().expect("a database"), Connection::open_in_memory().expect("a database"));
+        for conn in [&stands, &mixed] {
+            tables(conn, 60);
+        }
+        stands.execute_batch("SET threads = 1").expect("one thread");
+        mixed
+            .execute_batch("SET threads = 2; CREATE TABLE t AS SELECT * FROM held_trips ORDER BY hash(id + 7); DROP TABLE held_trips; ALTER TABLE t RENAME TO held_trips;")
+            .expect("the rows mixed");
+        // **DuckDB begins with the shorter of two tables**, and where that is the reader's own, its rows come back in
+        // another order. So half of the search has other tables that are longer, in zones that no trip has.
+        if hand % 2 == 1 {
+            for conn in [&stands, &mixed] {
+                conn.execute_batch("INSERT INTO held_zones BY NAME SELECT 'zone ' || lpad(i::text, 3, '0') AS zone, 'none' AS borough, i AS size, 100 + i AS place FROM range(120) r(i)")
+                    .expect("more zones");
+            }
+        }
+        let own = ["id", "zone", "fare", "day"];
+        let (whole, zones, more) = (Plain::held(&stands, "trips", &own), Plain::held(&stands, "zones", &["zone", "borough", "size"]), Plain::held(&stands, "more", &own));
+        let legal = |sentence: &str| compile_for_host(sentence, &trips(), &others(), "sql", None).is_ok();
+        let same_kind = |said: String| said.replace("BigInt(", "Int(").replace(".0)", ")").replace("Double(", "Int(");
+        let (mut heard, mut apart) = (std::collections::BTreeSet::new(), Vec::new());
+        for _ in 0..tried / HANDS {
+            let (mut sentence, mut t) = ("trips".to_string(), whole.clone());
+            for _ in 0..3 + next(4) {
+                // One of the steps that can stand here. Of a row that is there twice, nobody can say which
+                // of the two has a partner, and a `lengthen` puts such two together.
+                // Rows that a `lengthen` leaves alike in every column are the engine's to put in order.
+                let told_apart = |step: &Does| {
+                    if !matches!(step, Lengthen) {
+                        return true;
+                    }
+                    let mut after = t.clone();
+                    step.done(&mut after, [&whole, &zones, &more]);
+                    after.groups(&after.columns).len() == after.rows.len()
+                };
+                let step = (0..40).map(|_| STEPS[next(STEPS.len())]).find(|step| legal(&format!("{sentence} then {}", step.said())) && told_apart(step));
+                let Some(step) = step else { break };
+                sentence = format!("{sentence} then {}", step.said());
+                step.done(&mut t, [&whole, &zones, &more]);
+                heard.insert(step.said());
+            }
+            let ordered = written(&sentence, &Host { any_order: true, ..Host::default() }).1.order.is_some();
+            let found: Vec<String> = whole_rows(if ordered { &mixed } else { &stands }, &sentence).into_iter().map(same_kind).collect();
+            let wanted: Vec<String> = t.said().into_iter().map(same_kind).collect();
+            if found != wanted {
+                let at = found.iter().zip(&wanted).position(|(a, b)| a != b);
+                apart.push(format!("{sentence}\n  {} rows and {}, first apart at {at:?}: {:?} and {:?}", found.len(), wanted.len(), at.map(|at| &found[at]), at.map(|at| &wanted[at])));
+            }
+        }
+        (heard, apart)
+    };
+    let found: Vec<(std::collections::BTreeSet<String>, Vec<String>)> = std::thread::scope(|scope| {
+        let hands: Vec<_> = (0..HANDS).map(|hand| scope.spawn(move || search(hand))).collect();
+        hands.into_iter().map(|hand| hand.join().expect("a hand")).collect()
+    });
+    let unheard: Vec<String> = STEPS.iter().map(Does::said).filter(|step| !found.iter().any(|(heard, _)| heard.contains(step))).collect();
+    assert!(unheard.is_empty(), "no sentence was made with {unheard:?}");
+    let mut apart: Vec<String> = found.into_iter().flat_map(|(_, apart)| apart).collect();
+    // The shortest sentences say most.
+    apart.sort_by_key(|said| said.matches(" then ").count());
+    assert!(apart.is_empty(), "{} of {tried} sentences:\n{}", apart.len(), apart.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 /// Two groups joined to one row of a table share that row's place, so it tells no two rows apart.

@@ -58,19 +58,31 @@ pub struct Diagnostic {
     /// A message nothing ever compares against is a message that drifts.
     pub message: String,
     pub span: Option<Span>,
+    /// Whether the message's line has been put where it goes and tried. The refusal of a step put into the
+    /// grammar's words has its caret under the first of those words, which may be another place.
+    pub(crate) tried: bool,
 }
 
 impl Diagnostic {
+    fn new(kind: Kind, message: impl Into<String>, span: Option<Span>) -> Self {
+        Diagnostic { kind, message: message.into(), span, tried: false }
+    }
+
     pub fn illegal(message: impl Into<String>, span: Span) -> Self {
-        Diagnostic { kind: Kind::Illegal, message: message.into(), span: Some(span) }
+        Diagnostic::new(Kind::Illegal, message, Some(span))
     }
 
     pub fn unsupported(message: impl Into<String>, span: Span) -> Self {
-        Diagnostic { kind: Kind::Unsupported, message: message.into(), span: Some(span) }
+        Diagnostic::new(Kind::Unsupported, message, Some(span))
     }
 
     pub fn assumption(message: impl Into<String>, span: Span) -> Self {
-        Diagnostic { kind: Kind::Assumption, message: message.into(), span: Some(span) }
+        Diagnostic::new(Kind::Assumption, message, Some(span))
+    }
+
+    /// A refusal of something that the sentence does not hold, a backend's name.
+    pub(crate) fn of_no_part(message: impl Into<String>) -> Self {
+        Diagnostic::new(Kind::Illegal, message, None)
     }
 
     /// The message with the offending text quoted underneath it.

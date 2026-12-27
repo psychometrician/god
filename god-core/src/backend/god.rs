@@ -277,6 +277,13 @@ pub(crate) fn expr(e: &Expr) -> String {
         Expr::Truth { value, .. } => if *value { "yes" } else { "no" }.to_string(),
         Expr::Missing { .. } => "missing".to_string(),
 
+        // A number below zero is written the way a reader writes one.
+        Expr::Arithmetic { op: Arith::Subtract, left, right, .. }
+            if matches!((&**left, &**right), (Expr::Whole { value: 0, .. }, Expr::Whole { value: 1.., .. }))
+                || matches!((&**left, &**right), (Expr::Whole { value: 0, .. }, Expr::Decimal { value, .. }) if *value > 0.0) =>
+        {
+            format!("-{}", expr(right))
+        }
         Expr::Arithmetic { op, left, right, .. } => {
             format!("({} {} {})", expr(left), op, expr(right))
         }
@@ -399,7 +406,7 @@ fn argument(e: &Expr) -> String {
         | Expr::Not { .. }
         | Expr::In { .. }
         | Expr::IsMissing { .. }
-        | Expr::TextTest { .. } => written[1..written.len() - 1].to_string(),
+        | Expr::TextTest { .. } if written.starts_with('(') => written[1..written.len() - 1].to_string(),
         _ => written,
     }
 }

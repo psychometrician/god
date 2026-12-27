@@ -511,3 +511,9 @@ sales |> pick(col.revenue, col.product, col.region) |> add_combinations(col.prod
 sales |> sort(col.revenue, col.cost, desc = col.revenue) |> pick(col.region, col.product) |> join(products, by = col.product, unmatched = "none")
 ---
 sales |> summarize(t = total(col.revenue), by = [col.region, col.product]) |> join(products, by = col.product, unmatched = "none") |> sort(col.t) |> take(1, by = col.region)
+---
+sales |> sort(col.revenue, col.product, desc = col.revenue) |> take(1, by = col.product)
+---
+sales |> sort(col.revenue, col.region) |> take_last(1, by = col.product) |> pick(col.region, col.product, col.revenue)
+---
+sales |> rename(var"unit cost" = col.cost) |> drop_missing(col["unit cost"]) |> sort(col["unit cost"], col.ordered_on)

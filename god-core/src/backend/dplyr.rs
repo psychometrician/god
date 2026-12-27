@@ -203,8 +203,7 @@ impl Backend for Dplyr {
                     if names.is_empty() {
                         "drop_na()".to_string()
                     } else {
-                        let listed: Vec<String> =
-                            names.iter().map(|n| n.text.clone()).collect();
+                        let listed: Vec<String> = names.iter().map(|n| name(&n.text)).collect();
                         format!("drop_na({})", listed.join(", "))
                     }
                 }

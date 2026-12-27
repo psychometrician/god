@@ -19,7 +19,8 @@ both tables share are used, and god says which it chose. Where the two
 tables name a key differently, write both with \code{==} between them and this
 table's first: \code{by = customer_id == id}. The answer keeps this table's
 name. Several keys go in a \code{c()}, and the two forms mix:
-\code{by = c(region, customer_id == id)}.}
+\code{by = c(region, customer_id == id)}. A row whose key is missing has no
+partner, also where the other table has a missing key.}
 
 \item{unmatched}{Whose unmatched rows survive: \code{"this"} keeps this table's
 and is the default, \code{"none"} keeps neither, \code{"both"} keeps both. There is

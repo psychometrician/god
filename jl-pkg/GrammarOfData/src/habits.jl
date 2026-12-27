@@ -14,7 +14,8 @@ for (home, words) in (
                  :float, :uppercase, :lowercase, :titlecase, :uppercasefirst, :strip, :lstrip, :rstrip, :split, :length,
                  :isnothing, :isnan, :skipmissing),
         Statistics => (:mean, :std, :var),
-        Dates => (:dayofweek, :dayname, :dayabbr, :monthname, :monthabbr, :quarterofyear, :dayofyear, :week, :minute, :second)),
+        Dates => (:dayofweek, :dayname, :dayabbr, :monthname, :monthabbr, :quarterofyear, :dayofyear, :week, :minute, :second,
+                  :yearmonth, :firstdayofmonth, :firstdayofweek, :Day, :Week, :Month, :Quarter, :Year, :Hour, :Minute, :Second)),
     word in words
     @eval $home.$word(column::Piece; how...) = foreign($(String(word)), column; how...)
 end
@@ -68,6 +69,14 @@ Base.round(column::Piece; digits = 0, how...) = foreign("round", column, digits;
 for word in (:floor, :ceil, :trunc)
     @eval Base.$word(column::Piece; how...) = foreign($(String(word)), column; how...)
 end
+# `floor(col.day, Month)`: the day on which its month begins.
+Base.floor(column::Piece, unit::Type{<:Period}) = foreign("floor", column, lowercase(String(nameof(unit))))
+# The days from one date to another, `Dates.value(col.sent - col.ordered)`, are a number here already.
+Dates.value(column::Piece) = foreign("Dates.value", column)
+Dates.days(column::Piece) = foreign("Dates.days", column)
+# A number here is one kind, and a text becomes one by a word of its own.
+Base.Int64(column::Piece) = foreign("Int", column)
+Base.Float64(column::Piece) = foreign("Float64", column)
 # `floor(Int, x)`: a number here is one kind, so there is nothing to choose.
 for word in (:round, :floor, :ceil, :trunc)
     @eval Base.$word(::Type{<:Real}, column::Piece; how...) = $word(column; how...)
@@ -117,12 +126,12 @@ function Base.iterate(column::Piece, _...)
         "`$shown + 1` works on every row, and one answer from all of them is `total($shown)`, `average($shown)` or another of god's words"))
 end
 
+# `isequal(col.region, "West")` is Julia's question for a value that may be missing.
+Base.isequal(column::Piece, value::Union{AbstractString, Number, Date, DateTime}) = foreign("isequal", column, value)
+Base.isequal(column::Piece, value::Missing) = foreign("isequal", column, value)
+
 # `sales |> unique(col.region)` and `sales |> filter(col.revenue > 100)` hand the rows to an
 # expression, and Julia would say that it is not callable.
-# `isequal(col.region, "West")` is Julia's question for a value that may be missing.
-Base.isequal(column::Piece, value::Union{AbstractString, Number, Date, DateTime}) = throw(GodError(
-    "whether two values are the same is asked with `==`: `$(in_julia(column)) == $(shown_value(value))`"))
-
 (piece::Piece)(_...) = throw(GodError(
     "`$(in_julia(piece))` is a part of a step and not a step. A step is a verb with its parts inside, as in " *
     "`sales |> keep(col.revenue > 100)` or `sales |> pick(col.region)`"))
@@ -133,12 +142,25 @@ Base.isequal(column::Piece, value::Union{AbstractString, Number, Date, DateTime}
 Base.:>>(::Any, verb::Verb) = throw(GodError(
     "in Julia the pipe is `|>`, and `>>` is Python's: `sales |> $(verb.name)(...)`"))
 
-"""Julia's `&&`, `||`, `? :`, `if` and `1 < x < 3` ask for a plain true or false, and are Julia's to refuse."""
+"""
+Julia's `&&`, `||`, `? :`, `if` and `1 < x < 3` ask for a plain true or false, and are Julia's to refuse.
+
+Julia hands over the first question alone, so the lines have that one and dots for the rest.
+"""
 function hint_and(io::IO, problem)
     problem isa TypeError && problem.expected === Bool && problem.got isa Piece || return
-    print(io, "\n\ngod joins two questions with `&` and `|`, each question in its own parentheses: ",
-          "keep((col.revenue > 100) & (col.revenue < 300)). ",
-          "An answer that depends on a question is `when(col.revenue > 100, \"large\", otherwise = \"small\")`.")
+    asked = problem.got
+    # `col.price > 100 & col.cost < 200` arrives as `col.price > (100 & col.cost)`.
+    apart = match(r"^\((\[[^\]]*\]|[\w.]+) (<=?|>=?|is not|is) \((\[[^\]]*\]|[\w.]+|\"[^\"]*\") (and|or) (.*)\)\)$", asked.text)
+    if apart !== nothing
+        joins = apart[4] == "and" ? "&" : "|"
+        first = in_julia(Piece("$(apart[1]) $(apart[2]) $(apart[3])"))
+        return print(io, "\n\n`$joins` is read before `$(in_julia(Piece(" $(apart[2]) ")) |> strip)`, so each question needs its own parentheses: ",
+                     "keep(($first) $joins ($(in_julia(Piece(apart[5]))) ...))")
+    end
+    said = in_julia(asked)
+    print(io, "\n\ngod joins two questions with `&` and `|`, each question in its own parentheses: keep(($said) & (...)). ",
+          "An answer that depends on a question is `when($said, \"large\", otherwise = \"small\")`.")
 end
 
 # -- DataFrames.jl's `source => function => target` ------------------------------------
@@ -167,7 +189,7 @@ function told_of_a_choice(value, seat)
         return "Not($(join(map(repr, named), ", ")))", "god's word for every column but these is `all_but`: $seat(all_but($shown))"
     elseif kind === :Between
         return "Between($(repr(value.first)), $(repr(value.last)))",
-            "A run of columns has no word here, because it depends on the order the columns stand in. Write each one"
+            "The grammar has no way to say \"from this column to that one\". Write each column"
     elseif kind in (:Colon, :All, :Cols)
         return kind === :Colon ? ":" : "$kind(...)", "god's word for all the others is `all_but`: pick(col.region, all_but(col.region)) puts `region` first"
     elseif value isa Regex
@@ -350,6 +372,10 @@ function hint_method(io::IO, problem, _, named)
     # `sales |> first(3)`: Julia's own `first(3)` is 3, so a number is the step.
     f isa Integer && length(given) == 1 && is_table(only(given)) && return print(io, "\n\nThis step is the number $f. ",
         "The first $f rows of a table are `sales |> take($f)`, and the last ones `sales |> take_last($f)` after a `sort`")
+    # The names stand in Julia's order by now, so no line is made of them.
+    f isa AbstractVector{<:Union{AbstractString, Symbol}} && length(given) == 1 && is_table(only(given)) && return print(io,
+        "\n\nThis step is a list of names, which Julia's own `sort` puts in order. A column is written with `col`, and the first ",
+        "one decides first: `sales |> sort(col.region, col.revenue)`")
     f isa Union{Function, Type} || return hint_covered(io, f)
     f === Base.join && !isempty(intersect((:by, :unmatched), map(first, collect(named)))) && return hint_join(io, given)
     word = nameof(f)

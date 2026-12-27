@@ -1194,10 +1194,10 @@ sales                                   region:text  product:text  revenue:numbe
     at most 2 rows
 ---
 sales then fill_missing [cost] as -1 then pick [region, cost]
-sales                             region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ fill_missing [cost] as (0 - 1)  region  product  revenue  cost  ordered_on
-└ pick [region, cost]             region  cost
-                                  -product  -revenue  -ordered_on
+sales                        region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ fill_missing [cost] as -1  region  product  revenue  cost  ordered_on
+└ pick [region, cost]        region  cost
+                             -product  -revenue  -ordered_on
 ---
 sales then add [d] as to_date(missing) then pick [region, d] then take 2
 sales                          region:text  product:text  revenue:number  cost:number  ordered_on:date
@@ -1339,7 +1339,7 @@ sales                                   region:text  product:text  revenue:numbe
 ---
 sales then add [r] as round_to([revenue] / 7, 2), [h] as round_to([revenue], -2), [a] as absolute([cost] - [revenue]) then pick [revenue, cost, r, h, a]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ add [r] as round_to([revenue] / 7, 2), [h] as round_to([revenue], 0 - 2), [a] as absolute([cost] - [revenue])
+├ add [r] as round_to([revenue] / 7, 2), [h] as round_to([revenue], -2), [a] as absolute([cost] - [revenue])
 │                                       region  product  revenue  cost  ordered_on  +r:number  +h:number  +a:number
 └ pick [revenue, cost, r, h, a]         revenue  cost  r  h  a
                                         -region  -product  -ordered_on
@@ -1371,7 +1371,7 @@ sales then add [d] as to_date([ordered_on]) then add [n] as round_below([cost] /
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ add [d] as to_date([ordered_on])      region  product  revenue  cost  ordered_on  +d:date
 ├ add [n] as round_below([cost] / 50)   region  product  revenue  cost  ordered_on  d  +n:number
-├ add [e] as days_after([d], [n]), [b] as days_after([d], 0 - 1)
+├ add [e] as days_after([d], [n]), [b] as days_after([d], -1)
 │                                       region  product  revenue  cost  ordered_on  d  n  +e:date
 │                                       +b:date
 └ pick [d, n, e, b]                     d  n  e  b
@@ -1417,7 +1417,7 @@ sales                                   region:text  product:text  revenue:numbe
 ---
 sales then add [l] as log([revenue], 3), [r] as power([revenue], -1) then pick [revenue, l, r]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ add [l] as log([revenue], 3), [r] as power([revenue], 0 - 1)
+├ add [l] as log([revenue], 3), [r] as power([revenue], -1)
 │                                       region  product  revenue  cost  ordered_on  +l:number  +r:number
 └ pick [revenue, l, r]                  revenue  l  r
                                         -region  -product  -cost  -ordered_on
@@ -1432,7 +1432,7 @@ sales                                   region:text  product:text  revenue:numbe
 ---
 sales then add [m] as remainder([cost] - [revenue], 7), [w] as round_below(([cost] - [revenue]) / 7), [n] as remainder([revenue], -7) then pick [revenue, cost, m, w, n]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ add [m] as remainder([cost] - [revenue], 7), [w] as round_below(([cost] - [revenue]) / 7), [n] as remainder([revenue], 0 - 7)
+├ add [m] as remainder([cost] - [revenue], 7), [w] as round_below(([cost] - [revenue]) / 7), [n] as remainder([revenue], -7)
 │                                       region  product  revenue  cost  ordered_on  +m:number  +w:number  +n:number
 └ pick [revenue, cost, m, w, n]         revenue  cost  m  w  n
                                         -region  -product  -ordered_on
@@ -1581,7 +1581,7 @@ sales                                   region:text  product:text  revenue:numbe
 sales then add [over] as [revenue] - 100 then add [each] as [cost] / [over], [left] as remainder([cost], [over]), [inverse] as power([over], -1) then pick [revenue, over, each, left, inverse]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
 ├ add [over] as ([revenue] - 100)       region  product  revenue  cost  ordered_on  +over:number
-├ add [each] as ([cost] / [over]), [left] as remainder([cost], [over]), [inverse] as power([over], 0 - 1)
+├ add [each] as ([cost] / [over]), [left] as remainder([cost], [over]), [inverse] as power([over], -1)
 │                                       region  product  revenue  cost  ordered_on  over  +each:number  +left:number
 │                                       +inverse:number
 └ pick [revenue, over, each, left, inverse]
@@ -1912,4 +1912,25 @@ sales                                   region:text  product:text  revenue:numbe
 ├ sort [t]                              region  product  t  maker
 └ take 1 by [region]                    region  product  t  maker
     at most 1 row per group
+---
+sales then sort [revenue] descending, [product] then take 1 by [product]
+sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [revenue] descending, [product]  region  product  revenue  cost  ordered_on
+└ take 1 by [product]                   region  product  revenue  cost  ordered_on
+    at most 1 row per group
+---
+sales then sort [revenue], [region] then take_last 1 by [product] then pick [region, product, revenue]
+sales                              region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ sort [revenue], [region]         region  product  revenue  cost  ordered_on
+├ take_last 1 by [product]         region  product  revenue  cost  ordered_on
+│   at most 1 row per group, from the far end
+└ pick [region, product, revenue]  region  product  revenue
+                                   -cost  -ordered_on
+---
+sales then rename [unit cost] as [cost] then drop_missing [unit cost] then sort [unit cost], [ordered_on]
+sales                             region:text  product:text  revenue:number  cost:number  ordered_on:date
+├ rename [unit cost] as [cost]    region  product  revenue  +unit cost:number  ordered_on
+│                                 -cost
+├ drop_missing [unit cost]        region  product  revenue  unit cost  ordered_on
+└ sort [unit cost], [ordered_on]  region  product  revenue  unit cost  ordered_on
 ---

@@ -365,7 +365,7 @@ fn a_key_of_a_different_kind_in_each_table_is_refused() {
     };
     assert_eq!(
         message,
-        "`[id]` is text here and a number in `products`, so the two can never match. Convert one of them first"
+        "`[id]` is text here and a number in `products`, so the two can never match. Make `[id]` a number first: `then add [id] as to_number([id]) then join products by [id]`"
     );
 }
 

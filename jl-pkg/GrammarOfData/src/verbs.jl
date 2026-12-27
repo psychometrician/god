@@ -230,13 +230,16 @@ keep(condition::Bool) = throw(GodError(
     "`keep` takes a question about a row, and Julia answered this one itself, `$condition`, before the pipeline ran. " *
     "Write a column as `col.region` and compare it with `==`: keep(col.region == \"West\"). " *
     "For a cell with nothing in it, write keep(is_missing(col.region))"))
-keep(condition) = throw(GodError("`keep` takes a question about a row, like col.region == \"West\"" *
-                                 (is_table(condition) ? ", written in its parentheses after the table and `|>`" : "")))
+keep(condition) = throw(GodError(something(no_parentheses(condition),
+    "`keep` takes a question about a row, like col.region == \"West\"" *
+    (is_table(condition) ? ", written in its parentheses after the table and `|>`" : ""))))
 keep(; others...) = isempty(others) ?
     throw(GodError("`keep` takes a question about a row, like col.region == \"West\"")) : misfit("keep", (), others)
-function keep(questions...; _...)
+function keep(questions...; others...)
     is_table(first(questions)) && throw(GodError(
         "`keep` is a step, and goes after the table and `|>`: `sales |> keep($(shown_value(questions[2])))`"))
+    # Two questions beside a `by` go on as one, and the engine has the steps that ask them.
+    collect(keys(others)) == [:by] && all(each -> each isa Piece, questions) && return keep(reduce(&, questions); others...)
     asked = [shown_value(each) for each in questions]
     joined = "..." in asked ? "(col.region == \"West\") & (col.revenue > 100)" : join(("($each)" for each in asked), " & ")
     throw(GodError("`keep` takes one question. Two are joined with `&`, each in its own parentheses: keep($joined)"))
@@ -245,6 +248,8 @@ end
 function pick(names...; others...)
     isempty(others) || misfit("pick", (), others)
     isempty(names) && throw(GodError("`pick` needs at least one column"))
+    whole = whole_list(names, "pick")
+    whole === nothing || return Verb("pick", "pick $whole")
     parts, listed = String[], String[]
     close() = isempty(listed) || (push!(parts, "[$(join(listed, ", "))]"); empty!(listed))
     for each in names
@@ -261,6 +266,120 @@ function pick(names...; others...)
     end
     close()
     return Verb("pick", "pick " * join(parts, ", "))
+end
+
+"""
+**A list of columns as DataFrames.jl, pandas and dplyr write one, for the engine**, or `nothing` where every part is god's own.
+
+`pick(!col.day, !col.cost)`, `pick(col.id, [col.price, col.cost])` and `lengthen(col.q1, starts_with(name, "q"))` are refused
+with a line that has every part in it, where a line for one part alone would run and answer another question.
+
+What the engine reads for each part: `-[day]`, `([price], [cost])` for a list, and a question with no `where` around it.
+`by_name` is for a verb that takes no `where` and no `all_but`.
+"""
+function whole_list(parts, verb; by_name = false)
+    theirs = false
+    function part(one; listed = false)
+        if in_a_list(one) && !isempty(one)
+            theirs = true
+            return "($(join((part(each; listed = true) for each in in_order(one)), ", ")))"
+        end
+        # A name in a list is as often `:region`, and the line has it as god writes it.
+        listed && one isa Symbol && return "[$(bracket(String(one)))]"
+        away = taken_away(one)
+        if away !== nothing
+            theirs = true
+            return length(away) == 1 ? "-[$(only(away))]" : "-($(join(("[$each]" for each in away), ", ")))"
+        end
+        asked = one isa Regex ? question_of(one) : asks_of_columns(one) ? one : nothing
+        if asked !== nothing
+            theirs = true
+            return startswith(asked.text, '(') ? asked.text : "($(asked.text))"
+        end
+        if one isa Where
+            only_chooses(one, verb)
+            theirs |= by_name
+            return by_name ? "($(one.condition.text))" : "where $(one.condition.text)"
+        elseif one isa AllBut
+            if one.given === nothing
+                theirs |= by_name
+                return "$(by_name ? "-" : "all_but ")[$(join(one.names, ", "))]"
+            end
+            theirs = true
+            inside = [part(each; listed = true) for each in one.given]
+            # `all_but(starts_with(name, "q"))` takes away the ones that a question chooses.
+            any(each -> asks_of_columns(each) || each isa Union{Where, Regex}, one.given) && return join(
+                (startswith(each, r"[\[(]") ? "-$each" : "-($(chopprefix(each, "where ")))" for each in inside), ", ")
+            return "all_but ($(join(inside, ", ")))"
+        end
+        return "[$(name_of(one, verb))]"
+    end
+    said = [part(each) for each in parts]
+    # Two ways of choosing stand side by side in a `pick` alone.
+    mixed = verb == "lengthen" && length(parts) > 1 && any(each -> each isa Marker, parts)
+    return theirs || mixed ? join(said, ", ") : nothing
+end
+
+in_a_list(value) = value isa Union{AbstractVector, Tuple, AbstractSet} && data_named(value) === nothing
+
+"""The columns that `!col.day`, `-col.day` and DataFrames.jl's `Not(:day)` leave out, or `nothing`."""
+function taken_away(value)
+    if nameof(typeof(value)) === :InvertedIndex
+        left = value.skip isa Union{AbstractVector, Tuple} ? value.skip : (value.skip,)
+        return !isempty(left) && all(each -> each isa Union{Symbol, AbstractString}, left) ? [bracket(String(each)) for each in left] : nothing
+    end
+    out = value isa Piece ? match(r"^-\[([^\[\]]*)\]$|^\(not \[([^\[\]]*)\]\)$", value.text) : nothing
+    return out === nothing ? nothing : [String(something(out[1], out[2]))]
+end
+
+"""Whether an expression asks about a column's name or what it holds, `starts_with(name, "q")`."""
+asks_of_columns(value) = value isa Piece && value.column === nothing && !(value.text in ("name", "kind", "value")) &&
+    occursin(r"\b(name|kind)\b", replace(value.text, r"\[[^\]]*\]|\"[^\"]*\"" => ""))
+
+"""Whether a key is a value, `year(col.day)` or `col.price / col.cost`, and no column's name."""
+worked_out(value) = value isa Piece && value.column === nothing && !(value.text in ("name", "kind", "value")) && !asks_of_columns(value)
+
+"""A key as the engine reads it: `[shop]`, `([shop], [day])` for a list, `year([day])` for a value."""
+function key_of(one, seat)
+    in_a_list(one) && !isempty(one) && return "($(join((key_of(each, seat) for each in in_order(one)), ", ")))"
+    if seat == "by"
+        # Every column but these, which `by` has no word for.
+        but = one isa AllBut ? one.names : something(taken_away(one), String[])
+        isempty(but) || return "all_but [$(join(but, ", "))]"
+    end
+    return worked_out(one) ? bare(one.text) : "[$(name_of(one, seat))]"
+end
+
+"""
+The keys of a `sort`, where some are worked out or stand in a list, with the way each of them runs.
+`nothing` where each is a column's name.
+"""
+function keys_apart(keys, desc)
+    each = [(one, in_a_list(key) && !isempty(key)) for key in keys for one in (in_a_list(key) && !isempty(key) ? in_order(key) : (key,))]
+    turned_round = map(each) do (one, _)
+        text = one isa Piece ? one.text : ""
+        startswith(text, "-[") && taken_away(one) !== nothing && return (column_piece(only(taken_away(one))), true)
+        startswith(text, "-(") && bare(text[2:end]) != text[2:end] && return (Piece(text[2:end]), true)
+        return (one, false)
+    end
+    keyed, marked = first.(turned_round), last.(turned_round)
+    any(last, each) || any(worked_out, keyed) || return nothing
+    say(one) = one isa Piece ? bare(one.text) : one isa Union{AbstractString, Symbol} ? "[$(bracket(String(one)))]" : ""
+    texts, named = map(say, keyed), in_a_list(desc) ? in_order(desc) : Any[desc]
+    down = if desc isa Bool
+        fill(desc, length(each))
+    elseif length(named) == length(each) && all(one -> one isa Bool, named)
+        named
+    elseif all(one -> say(one) in texts, named)
+        asked = map(say, named)
+        [text in asked for text in texts]
+    else
+        any(worked_out, keyed) || turned(desc, [name_of(one, "sort") for one in keyed], "sort")
+        throw(GodError("`sort(desc=)` takes true, or the names of the columns that run largest first, and this is $(handed(desc))"))
+    end
+    return join((let said = key_of(one, "sort")
+                    (listed && startswith(said, '[') ? "($said)" : said) * (run || minus ? " descending" : "")
+                end for (one, (_, listed), run, minus) in zip(keyed, each, down, marked)), ", ")
 end
 
 """Refuse `pick(where(starts_with(name, "q"), value * 2))`, whose `value * 2` would be passed over without a word."""
@@ -298,13 +417,21 @@ end
 
 function assignments(values, verb)
     isempty(values) && throw(GodError("`$verb` needs at least one column"))
-    return join(("[$(bracket(String(name)))] as $(written(value))" for (name, value) in pairs(values)), ", ")
+    return join(("[$(bracket(String(name)))] as $(value_of(name, value))" for (name, value) in pairs(values)), ", ")
 end
+
+# pandas' and polars' word for the groups, which the engine tells `by`.
+value_of(name, value) = name in (:group_by, :groupby, :partition_by, :over) && in_a_list(value) && !isempty(value) ?
+    "c($(join((key_of(each, "by") for each in in_order(value)), ", ")))" : written(value)
 
 function grouping(by)
     by === nothing && return ""
     columns = by isa Union{AbstractVector, Tuple} ? by : (by,)
-    return isempty(columns) ? "" : " by [$(join((name_of(each, "by") for each in columns), ", "))]"
+    isempty(columns) && return ""
+    # A key that is worked out, `year(col.day)`, is the engine's to make a column of, with every other key beside it.
+    any(each -> worked_out(each) || each isa AllBut || in_a_list(each) || taken_away(each) !== nothing, columns) &&
+        return " by $(join((key_of(each, "by") for each in columns), ", "))"
+    return " by [$(join((name_of(each, "by") for each in columns), ", "))]"
 end
 
 function Base.sort(key::Union{Piece, Marker}, more...; desc = false, missing = "last", others...)
@@ -312,27 +439,36 @@ function Base.sort(key::Union{Piece, Marker}, more...; desc = false, missing = "
     missing isa AbstractString && missing in ("last", "first") || throw(GodError(
         "`sort(missing=)` takes \"last\" or \"first\", saying where the rows with no value go, and this is $(handed(missing))"))
     keys = (key, more...)
-    no_minus(keys, "sort")
+    # A key that is worked out, and keys in a list, are the engine's to put right, with the way each of them runs.
+    apart = keys_apart(keys, desc)
+    apart === nothing || return Verb("sort", "sort $apart$(missing == "first" ? " missing first" : "")")
+    no_minus(keys, "sort", missing)
     names = [name_of(each, "sort") for each in keys]
     line = join((down ? "[$name] descending" : "[$name]" for (name, down) in zip(names, turned(desc, names, "sort"))), ", ")
     return Verb("sort", "sort $line$(missing == "first" ? " missing first" : "")")
 end
 
-"""A call in the reader's own spelling, for the messages about an order."""
-function ordered(columns, down, verb = "sort")
-    largest = columns[down]
-    isempty(largest) && return "$verb($(join(columns, ", ")))"
-    named = length(columns) == 1 ? "true" : length(largest) == 1 ? only(largest) : "[$(join(largest, ", "))]"
-    return "$verb($(join(columns, ", ")), desc = $named)"
+# `sort([col.shop, col.price])`, which Julia's own `sort` would put in order as a list of two.
+Base.sort(keys::AbstractVector{<:Union{Piece, Marker}}; desc = false, missing = "last", others...) = begin
+    isempty(others) || misfit("sort", (:desc, :missing), others, Tuple(keys))
+    Verb("sort", "sort $(keys_apart((keys,), desc))$(missing == "first" ? " missing first" : "")")
 end
 
-function no_minus(keys, verb)
+"""A call in the reader's own spelling, for the messages about an order."""
+function ordered(columns, down, verb = "sort", missing = "last")
+    largest, first_ones = columns[down], missing == "first" ? ", missing = \"first\"" : ""
+    isempty(largest) && return "$verb($(join(columns, ", "))$first_ones)"
+    named = length(columns) == 1 ? "true" : length(largest) == 1 ? only(largest) : "[$(join(largest, ", "))]"
+    return "$verb($(join(columns, ", ")), desc = $named$first_ones)"
+end
+
+function no_minus(keys, verb, missing = "last")
     minus = [each isa Piece ? match(r"^-\[([^\[\]]*)\]$", each.text) : nothing for each in keys]
     all(isnothing, minus) && return
     shown = [m !== nothing ? spelled(m[1]) : each isa Piece && each.column !== nothing ? spelled(each.column) : "..."
              for (m, each) in zip(minus, keys)]
     throw(GodError("`$verb` names a column, and a minus sign in front of it does not turn the order round. " *
-                   "Largest first is `desc`: $(ordered(shown, minus .!== nothing, verb))"))
+                   "Largest first is `desc`: $(ordered(shown, minus .!== nothing, verb, missing))"))
 end
 
 """Which of the columns run largest first, by what `desc` was given."""
@@ -438,35 +574,30 @@ function add_combinations(names...; by = nothing, others...)
     any(is_table, names) && throw(GodError(
         "`add_combinations` works on this table's own values, so it takes columns rather than a table: " *
         "add_combinations(col.region, col.product). To put the rows of another table underneath this one's, the verb is `add_rows`"))
+    whole = whole_list(names, "add_combinations"; by_name = true)
+    whole === nothing || return Verb("add_combinations", "add_combinations $whole$(grouping(by))")
     return Verb("add_combinations", "add_combinations [$(listed(names, "add_combinations"))]$(grouping(by))")
 end
 
 listed(names, verb) = join((name_of(each, verb) for each in names), ", ")
 
 """
-What was given to a step that takes columns by name, where it is a `where` or an `all_but`, as the engine
-reads it, and `nothing` where each of them is a name. The engine answers with the reader's columns, or with
-the step that asks the question of each. A regular expression is the question it asks of a name.
+The `where` that `fill_missing` was given, as the engine reads it, and `nothing` where each of them is a name. The engine
+answers with the step that asks the question of each column. A regular expression is the question it asks of a name.
 """
-function asked_among(names, verb)
+function asked_among(names)
     for each in names
         asked = each isa Regex ? question_of(each) : nothing
         asked === nothing || return "where $(asked.text)"
         each isa Where && return "where $(each.condition.text)" * (each.value === nothing ? "" : " as $(each.value.text)")
-        each isa AllBut && verb == "drop_missing" && return "all_but [$(join(each.names, ", "))]"
-        # `dropmissing(orders, Not(:region))` is how DataFrames.jl says it.
-        if verb == "drop_missing" && nameof(typeof(each)) === :InvertedIndex
-            left = each.skip isa Union{AbstractVector, Tuple} ? each.skip : (each.skip,)
-            all(one -> one isa Union{Symbol, AbstractString}, left) && return "all_but [$(join((bracket(String(one)) for one in left), ", "))]"
-        end
     end
     return nothing
 end
 
 function drop_missing(columns...; others...)
     isempty(others) || misfit("drop_missing", (), others)
-    asked = asked_among(columns, "drop_missing")
-    asked === nothing || return Verb("drop_missing", "drop_missing $asked")
+    whole = whole_list(columns, "drop_missing"; by_name = true)
+    whole === nothing || return Verb("drop_missing", "drop_missing $whole")
     return Verb("drop_missing", isempty(columns) ? "drop_missing" : "drop_missing [$(listed(columns, "drop_missing"))]")
 end
 
@@ -479,15 +610,15 @@ function drop_duplicates(columns...; others...)
     kept === nothing || said in ("first", "last", "nonduplicates") || throw(GodError(
         "`drop_duplicates(keep=)` is DataFrames.jl's word, which takes :first, :last or :nonduplicates, and this is $(handed(kept))"))
     which = isempty(said) ? "" : said == "nonduplicates" ? " keep no" : " keep \"$said\""
-    asked = asked_among(columns, "drop_duplicates")
-    asked === nothing || return Verb("drop_duplicates", "drop_duplicates $asked")
+    whole = whole_list(columns, "drop_duplicates"; by_name = true)
+    whole === nothing || return Verb("drop_duplicates", "drop_duplicates $whole$which")
     return Verb("drop_duplicates", "drop_duplicates$(isempty(columns) ? "" : " [$(listed(columns, "drop_duplicates"))]")$which")
 end
 
 function fill_missing(columns...; values...)
     # The engine tells the line, with the value beside the column where one was given, `fill_missing(col.price, 0)`.
     if !isempty(columns)
-        asked = asked_among(columns, "fill_missing")
+        asked = asked_among(columns)
         if asked !== nothing
             beside = length(columns) == 2 && !(columns[2] isa Marker) && !occursin(" as ", asked) ? ", $(written(columns[2]))" : ""
             return Verb("fill_missing", "fill_missing $asked$beside")
@@ -526,15 +657,10 @@ function lengthen(names...; name = nothing, value = nothing, others...)
         "`lengthen` needs the columns that become rows: lengthen(col.q1, col.q2, col.q3). " *
         "all_but(col.id) names the ones to leave instead"))
     chosen = first(names)
-    if length(names) > 1 && any(each -> each isa Where, names)
-        throw(GodError("`where` chooses the columns on its own, so nothing goes beside it: lengthen(where(starts_with(name, \"q\")))"))
-    elseif length(names) > 1 && any(each -> each isa AllBut, names)
-        throw(GodError("write the columns inside `all_but()`, all of them: lengthen(all_but(col.id, col.region))"))
-    elseif chosen isa Where
-        only_chooses(chosen, "lengthen")
-        selector = "where $(chosen.condition.text)"
-    else
-        selector = chosen isa AllBut ? "all_but [$(join(chosen.names, ", "))]" : "[$(listed(names, "lengthen"))]"
+    selector = whole_list(names, "lengthen")
+    if selector === nothing
+        selector = chosen isa Where ? "where $(chosen.condition.text)" :
+            chosen isa AllBut ? "all_but [$(join(chosen.names, ", "))]" : "[$(listed(names, "lengthen"))]"
     end
     said = String[]
     name === nothing || push!(said, "name $(naming(name))")
@@ -549,6 +675,9 @@ Base.widen(; name = nothing, value = nothing, by = nothing, missing = nothing, g
     widened(name, value, by, missing, giving, others)
 Base.widen(name::Piece, value = nothing; by = nothing, missing = nothing, giving = nothing, others...) =
     widened(name, value, by, missing, giving, others)
+
+# A list of one where `name` takes a column.
+Base.widen(names::AbstractVector{<:Piece}, more...; others...) = name_of(names, "name")
 
 function widened(name, value, by, missing, giving, others)
     isempty(others) || misfit("widen", (:name, :value, :by, :missing, :giving), others, (name, value))
@@ -598,7 +727,9 @@ end
 
 function all_but(columns...)
     isempty(columns) && throw(GodError("`all_but` needs at least one column"))
-    return AllBut([name_of(each, "pick") for each in columns])
+    any(each -> in_a_list(each) || each isa Union{Where, Regex} || asks_of_columns(each) || taken_away(each) !== nothing, columns) &&
+        return AllBut(String[], columns)
+    return AllBut([name_of(each, "all_but") for each in columns])
 end
 
 function descending(column = nothing)
@@ -666,9 +797,15 @@ Base.log(base::Number, column::Piece) = called("log", column, base)
 function LinearAlgebra.rank(column::Piece; desc = false, others...)
     isempty(others) || misfit("rank", (:desc,), others, (column,))
     no_minus((column,), "rank")
+    # The engine makes a column of it first, and the way it runs goes with it.
+    worked_out(column) && return Piece("rank($(bare(column.text))$(desc === true || desc isa Piece && isequal(desc, column) ? " descending" : ""))")
     name = name_of(column, "rank")
     return Piece("rank([$name]$(only(turned(desc, [name], "rank")) ? " descending" : ""))")
 end
+
+LinearAlgebra.rank(columns::AbstractVector{<:Piece}; desc = false, others...) = throw(GodError("`rank` goes by one column" *
+    (length(columns) == 1 && only(columns).column !== nothing ?
+        ", with no list around it: $(ordered([spelled(only(columns).column)], [desc !== false], "rank"))" : ", and this is a list of $(length(columns))")))
 
 function join_rows(column, separator)
     separator isa AbstractString || throw(GodError(

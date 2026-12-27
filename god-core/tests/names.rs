@@ -83,11 +83,12 @@ fn printed_dplyr_backticks_every_name_it_writes() {
         "products",
         Schema::new([("a]b", Type::Text), ("maker", Type::Text)]),
     )]);
-    let sentence = r#"sales then rename ["gross, before"] as [" revenue"] then fill_missing ["price (USD, net)"] as 0 then join products by ["a]b"]"#;
+    let sentence = r#"sales then drop_missing [" revenue"] then rename ["gross, before"] as [" revenue"] then fill_missing ["price (USD, net)"] as 0 then join products by ["a]b"]"#;
     let text = god_core::compile_tables(sentence, &odd(), &others, "dplyr")
         .unwrap_or_else(|d| panic!("refused: {}", d.message))
         .text;
     for written in [
+        "drop_na(` revenue`)",
         "rename(`gross, before` = ` revenue`)",
         "`price (USD, net)` = coalesce(`price (USD, net)`, 0)",
         "join_by(`a]b`)",

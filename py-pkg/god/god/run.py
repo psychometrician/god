@@ -315,8 +315,12 @@ def _arrow_as_pandas(tables: dict) -> dict:
         return tables
     import pandas
 
-    return tables | {name: frame.to_pandas(types_mapper=pandas.ArrowDtype, ignore_metadata=True)
-                     for name, frame in held.items()}
+    made = {}
+    for name, frame in held.items():
+        made[name] = frame.to_pandas(types_mapper=pandas.ArrowDtype, ignore_metadata=True)
+        # What the reader calls it, for a line about their own table.
+        made[name].attrs["_god_arrow"] = _called_here(name, frame)
+    return tables | made
 
 
 def _wide_where_it_stops(sql: str, ask, wider):
@@ -772,7 +776,45 @@ def _columns_args(tables: dict, source: str, reads=None, own=None) -> list[str]:
     from .connection import _There
 
     # What a database needs of its query, in the engine's own flags.
-    return args + sorted({flag for table in tables.values() if isinstance(table, _There) for flag in table.needs})
+    args += sorted({flag for table in tables.values() if isinstance(table, _There) for flag in table.needs})
+    return args + _clocks(tables) if any(":timestamp" in said for said in args if said is not None) else args
+
+
+# What takes a column of times out of its zone, with the clock it shows kept.
+_WITHOUT_A_ZONE = {
+    "pandas": "{table}[{column}] = {table}[{column}].dt.tz_localize(None)",
+    # A column on Arrow's kinds: pandas 2 takes the zone away from it there and leaves the hours in UTC.
+    "pandas on Arrow": "{table}[{column}] = pd.to_datetime({table}[{column}]).dt.tz_localize(None)",
+    "polars": "{table} = {table}.with_columns(pl.col({column}).dt.replace_time_zone(None))",
+    "pyarrow": "{table} = {table}.set_column({place}, {column}, pc.local_timestamp({table}[{column}]))",
+}
+
+
+def _clocks(tables: dict) -> list[str]:
+    """Each column of times that a table keeps in a zone other than UTC, as ``--clock`` takes it: the
+    table, the column, its zone, and the line that takes the zone away (2026-12-27).
+
+    **god works with a time in UTC, and the hour of 08:30 in Chicago is 14 there.** The engine says so
+    where a sentence reads such a clock, and what the reader does about it is a line in their own library.
+    """
+    args = []
+    for name, frame in tables.items():
+        library = type(frame).__module__.partition(".")[0]
+        if library not in _WITHOUT_A_ZONE:
+            continue
+        kinds = frame.dtypes if library == "pandas" else frame.schema.dtypes()
+        # An Arrow table is read as a pandas one, and the reader's own is the one to change.
+        arrow = frame.attrs.get("_god_arrow") if library == "pandas" else None
+        for place, (column, kind) in enumerate(zip(frame.columns, kinds)):
+            zone = getattr(getattr(kind, "pyarrow_dtype", kind), "tz", None) or getattr(kind, "time_zone", None)
+            if zone is None or str(zone) in ("UTC", "GMT", "Etc/UTC", "Etc/GMT", "UCT", "Zulu", "+00:00"):
+                continue
+            called = _called_here(name, frame) if arrow is None else arrow
+            held = "pyarrow" if arrow is not None else "pandas on Arrow" if hasattr(kind, "pyarrow_dtype") else library
+            quoted = repr(column) if not isinstance(column, str) or '"' in column or "\\" in column else f'"{column}"'
+            without = _WITHOUT_A_ZONE[held].format(table=called, column=quoted, place=place)
+            args += ["--clock", ",".join([*map(_column_name, (name, str(column), str(zone))), without])]
+    return args
 
 
 def _refuse_index(name: str | None, frame) -> None:
@@ -977,6 +1019,12 @@ def _level_spelled(name, place, names=()) -> str:
     return repr(name)
 
 
+def _called_here(name: str, table) -> str:
+    """What a line about a table of the reader's calls it: their own name for it, or what the
+    sentence says, which made one up where it had none."""
+    return _held_as(table) or ("your_data" if name == "table" or name.startswith("other_table") else name)
+
+
 def _held_as(table) -> str | None:
     """The reader's own name for this very table, at the first line outside
     god, or None where none holds it."""
@@ -1125,6 +1173,9 @@ def _call(args: list[str], pipeline: str) -> str:
     if status != 0 and "--language" in args and "`--language` is not an option" in said:
         at = args.index("--language")
         return _call(args[:at] + args[at + 2:], pipeline)
+    # One from before `--clock` has no note on a time's zone.
+    if status != 0 and "`--clock` is not an option" in said:
+        return _call([arg for before, arg in zip([None, *args], args) if "--clock" not in (before, arg)], pipeline)
     # And one from before `--places` answers with the whole table.
     if status != 0 and "`--places` is not an option" in said:
         plain = [re.sub(r"(:[a-z-]+)[+](?=,|$)", r"\1", arg) if before == "--columns" else arg

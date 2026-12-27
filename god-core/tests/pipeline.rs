@@ -2057,7 +2057,8 @@ fn a_hole_in_a_set_is_told_to_ask_about_holes_apart() {
         Err(d) => d.message,
     };
     for (sentence, example) in [
-        ("sales then keep where [revenue] is in {100, missing}", "([revenue] is in {100} or [revenue] is missing)"),
+        ("sales then keep where [revenue] is in {100, missing}", "[revenue] is in {100} or [revenue] is missing"),
+        ("sales then keep where [cost] > 1 and [revenue] is in {100, missing}", "([revenue] is in {100} or [revenue] is missing)"),
         ("sales then keep where [revenue] is in {to_number(missing)}", "[revenue] is missing"),
         ("sales then keep where [revenue] is not in {missing}", "[revenue] is not missing"),
         ("sales then keep where [revenue] is not in {100, missing}", "not ([revenue] is in {100} or [revenue] is missing)"),
@@ -2202,14 +2203,15 @@ fn round_sixteen_refuses_a_column_in_a_set_and_the_printers_follow_the_query() {
     // A set holds values written out: the example asks each row apart.
     let set = "a set holds values written out, and `[cost]` is read from the table. Compare against it on its own: ";
     for (sentence, example) in [
-        ("sales then keep where [revenue] is in {[cost], 100}", "`([revenue] is in {100} or [revenue] is [cost])`"),
+        ("sales then keep where [revenue] is in {[cost], 100}", "`[revenue] is in {100} or [revenue] is [cost]`"),
+        ("sales then keep where [revenue] is in {[cost], 100} and [region] is \"East\"", "`([revenue] is in {100} or [revenue] is [cost])`"),
         ("sales then keep where [revenue] is not in {[cost], 100}", "`not ([revenue] is in {100} or [revenue] is [cost])`"),
         ("sales then keep where [revenue] is in {[cost]}", "`[revenue] is [cost]`"),
         ("sales then keep where [revenue] is not in {[cost]}", "`[revenue] is not [cost]`"),
     ] {
         assert_eq!(refused(sentence).message, format!("{set}{example}"), "{sentence}");
     }
-    assert!(refused("sales then keep where 100 is in {[revenue], [cost]}").message.ends_with("`(100 is [revenue] or 100 is [cost])`"));
+    assert!(refused("sales then keep where 100 is in {[revenue], [cost]}").message.ends_with("`100 is [revenue] or 100 is [cost]`"));
     assert!(compile(r#"sales then keep where [revenue] is in {to_number("100"), 500}"#, &wide, "sql").is_ok());
 
     // A bare column's caret takes in its brackets, wherever it is; a name in
@@ -3181,6 +3183,11 @@ fn a_printed_take_keeps_the_rows_where_another_step_reads_their_order() {
     // A name R cannot read bare is in backticks where the order is read once too.
     let alone = compile("sales then sort [k] then take 1 by [the region]", &schema, "dplyr").expect("legal").text;
     assert!(alone.contains("slice_head(n = 1, by = c(`the region`))"), "{alone}");
+    // polars puts the columns it groups by first, so a group that stands further on is put back.
+    for (take, asked) in [("take 1 by [k]", ".head(1)"), ("take_last 1 by [k]", ".tail(1)")] {
+        let alone = compile(&format!("sales then sort [place] then {take}"), &schema, "polars").expect("legal").text;
+        assert!(alone.contains(asked) && alone.ends_with(".select([\"the region\", \"k\", \"place\"]))"), "{alone}");
+    }
 }
 
 /// **Another library's way of saying it is told what to write** (2026-12-22):

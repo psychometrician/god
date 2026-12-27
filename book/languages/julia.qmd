@@ -563,6 +563,17 @@ DuckDB does the work for a table in your session. In Julia it uses as many of yo
 computer's cores as Julia does, and Julia starts with one. So start it with
 `julia -t auto` when your tables are large.
 
+## Times and time zones
+
+A `DateTime` has no time zone, and god reads it as it is. A `ZonedDateTime`, from the package
+TimeZones.jl, has one. god reads such a time in UTC, the world's standard time, and gives it
+back in UTC, as a `DateTime`. So the hour of 08:30 in New York is 13, and a note tells you so.
+
+The note ends with the line that takes the time zone away. For a column `arrived` of the table
+`visits`, it is `visits.arrived = DateTime.(visits.arrived)`. After that line, god reads the
+clock that your table shows. There is no note where the clock makes no difference, as in
+`sort(col.arrived)` or in `largest(col.arrived)`.
+
 ## DuckDB's own library
 
 DuckDB downloads a part of itself for each kind of database it can read, and a line

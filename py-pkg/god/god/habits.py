@@ -225,11 +225,15 @@ def misfit(function, args: tuple, kwargs: dict):
     sentence allows: the engine shows the step that makes the group's answer a column, and the
     question asked of it."""
     name = function.__name__
-    if name == "keep" and len(args) == 1 and isinstance(args[0], Expr) and set(kwargs) == {"by"}:
+    if name == "keep" and args and all(isinstance(each, Expr) for each in args) and set(kwargs) == {"by"}:
         from .verbs import _Verb, _grouping
 
         grouping = _grouping(kwargs["by"])
-        return _Verb("keep", lambda: f"keep where {args[0]._text}{grouping}", brings=args[0]._brings)
+        # Two questions beside a `by` go on as one (2026-12-27).
+        asked = args[0]
+        for each in args[1:]:
+            asked = asked & each
+        return _Verb("keep", lambda: f"keep where {asked._text}{grouping}", brings=asked._brings)
     signature = inspect.signature(function)
     try:
         signature.bind(*args, **kwargs)

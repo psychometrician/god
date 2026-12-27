@@ -23,6 +23,8 @@ to a word plus a place to put it rather than to a verb alone.
 | `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `arrange()`, `desc()` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by()` + `summarise()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `count(x)`, `tally()` | `summarize` with `row_count()`, `by` the same column | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `pull(x)` | `collect`, and then R's own `$x` | [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd) |
 | `group_by()` + `mutate()`, `group_by()` + `filter()` | `add ... by`, and `keep` after it | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `slice_head(n)`, `slice_max()` | `take`, and `sort` then `take ... with ties` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `slice_max(by = )`, `slice_head(by = )` | `sort`, then `take ... by` | [The first of each group](../chapters/the-first-of-each-group.qmd) |
@@ -92,6 +94,7 @@ of it.
 | `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `groupby().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `value_counts()` | `summarize` with `row_count()`, then `sort` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `groupby().transform()`, `groupby().filter()` | `add ... by`, and `keep` after it | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `agg(["mean", "max"])` | two rules, each with a `name` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `sum(axis=1)`, `mean(axis=1)` | `total`, `average` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
@@ -153,6 +156,7 @@ so there is nothing for the method to read.
 | `.alias("x")` | the name in front of the value, as in every `add` and `summarize` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort(descending=True)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `value_counts()`, `group_by().len()` | `summarize` with `row_count()`, then `sort` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `over()` | `add ... by` | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `head(n)`, `limit(n)`, `top_k()` | `take`, `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by().head(n)` | `sort`, then `take ... by` | [The first of each group](../chapters/the-first-of-each-group.qmd) |
@@ -291,7 +295,7 @@ differently](../languages/julia.qmd#what-dataframes.jl-writes-differently).
 | `LAST_VALUE(x IGNORE NULLS) OVER` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `AVG() OVER (ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)` | `rolling(average(...), 7)`, missing until the window is full | [The total so far](../chapters/the-total-so-far.qmd) |
 
-One absence from all four tables is deliberate. There is no row for your
+One absence from all five tables is deliberate. There is no row for your
 tool's way of applying an arbitrary function to a column, because god has no
 word for it. The scalar vocabulary is closed, and the accurate translation of
 `apply` is the exit that the table in [Appendix E](e-coverage.qmd) names.

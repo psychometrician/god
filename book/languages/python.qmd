@@ -151,7 +151,7 @@ A `datetime.date` is written the way the grammar writes a day, as in
 `to_date("2026-01-01")`. A `datetime`, which holds a time of day too, is written
 as `to_datetime("2026-01-01 14:30:00")`. One that carries a time zone is
 refused, because the grammar's times have no zone, and the message shows how to
-write it without one. The [Dates](../chapters/dates.qmd) chapter shows how a
+write it in UTC. The [Dates](../chapters/dates.qmd) chapter shows how a
 column of text becomes a column of dates.
 
 ## Python's operators, in the grammar's words
@@ -295,7 +295,7 @@ functions = [
     ("np.percentile(col.revenue, 90)", "percentile"), ("col.date.dt.year", "year"),
     ("col.product.str.lower()", "lower"),
     ("np.where(col.revenue > 150, 'large', 'small')", "when"),
-    ("col.cost.fillna(0)", "fill_missing"),
+    ("col.cost.fillna(0)", "first_present"),
     ("col.revenue.shift()", "previous"), ("col.revenue.cumsum()", "running_total"),
 ]
 
@@ -559,6 +559,35 @@ A pipeline over Spark DataFrames runs on Spark and needs no connection, and `col
 returns a Spark DataFrame. The [Somewhere else](../chapters/somewhere-else.qmd)
 chapter shows both, and why one pipeline cannot mix a table there with a table
 here.
+
+## Times and time zones
+
+A column of times can have a time zone, in pandas, in polars and in an Arrow table. god reads
+a time in UTC, the world's standard time, and gives it back in UTC. So the hour of 08:30 in
+New York is 13, and a note tells you so:
+
+```{python}
+#| warning: true
+visits = pd.DataFrame({"id": [1, 2]})
+times = pd.to_datetime(["2026-01-15 08:30", "2026-01-15 19:45"])
+visits["arrived"] = times.tz_localize("America/New_York")
+collect(visits >> add(h = hour(col.arrived)))
+```
+
+The second visit was in the evening of January 15, and in UTC it is January 16 already. So
+`day` and `to_date` give the note too.
+
+The note ends with the line that takes the time zone away. After that line, god reads the
+clock that your table shows:
+
+```{python}
+visits["arrived"] = visits["arrived"].dt.tz_localize(None)
+collect(visits >> add(h = hour(col.arrived)))
+```
+
+For a polars DataFrame and for an Arrow table, the note shows the line that each of them
+needs. There is no note where the clock makes no difference, as in `sort(col.arrived)` or in
+`largest(col.arrived)`.
 
 ## Refusals and notes
 

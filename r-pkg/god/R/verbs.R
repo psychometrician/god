@@ -30,6 +30,10 @@ god_shadowed <- c(sort = "base::sort")
 
 #' Keep the rows where a condition holds
 #'
+#' A row stays only where the answer is yes. A comparison with a missing value has no answer, so
+#' `keep(!is_in(region, "West"))` leaves out a row with no region as well. To keep that row too, ask for it:
+#' `keep(!is_in(region, "West") | is_missing(region))`.
+#'
 #' @param .data A table, or a pipeline.
 #' @param condition A condition, written in R: `region == "West"`.
 #' @param ... Nothing. An argument of another package's, or a second one of
@@ -51,10 +55,14 @@ keep <- function(.data, condition, ...) {
   # question into the steps that ask it: `keep(revenue == largest(revenue), by = region)`.
   grouped <- names(given) %in% c("by", ".by")
   by <- if (any(grouped)) god_names(given[[which(grouped)[[1L]]]], "by") else character()
-  god_nothing_else(if (any(grouped)) given[!grouped] else given, "keep", substitute(condition))
+  # A second question beside a `by` goes on with the first (2026-12-27), so that the line has the group in it too.
+  rest <- if (any(grouped)) given[!grouped] else given
+  joined <- any(grouped) && length(rest) && !any(nzchar(names(rest))) && !missing(condition)
+  if (!joined) god_nothing_else(rest, "keep", substitute(condition))
   pipeline <- god_head(.data, substitute(.data), "keep")
   if (missing(condition)) god_stop("`keep` takes a question about each row: keep(region == \"West\")", call. = FALSE)
   condition <- substitute(condition)
+  if (joined) condition <- Reduce(function(a, b) call("&", a, b), c(list(condition), unname(rest)))
 
   # **A condition can name a table, which no other expression does.**
   # `keep(matching(products, by = id))` reads `products` without any verb
@@ -171,10 +179,12 @@ god_dplyr_across <- function(e) {
   }
   columns <- first(".cols", 1L)
   asked <- first(".fns", if (".cols" %in% given) 1L else 2L)
-  # `across(a, mean, na.rm = TRUE)` hands `na.rm` to each function.
-  more <- parts[nzchar(given) & !given %in% c(".cols", ".fns", ".names")]
-  question <- god_columns_asked(columns)
-  if (is.null(question)) question <- quote(starts_with(name, "q"))
+  # `across(a, mean, na.rm = TRUE)` hands `na.rm` to each function, and `across(a, round, 1)` the 1.
+  left <- parts[!nzchar(given)]
+  more <- c(left[-seq_len(2L - sum(c(".cols", ".fns") %in% given))], parts[nzchar(given) & !given %in% c(".cols", ".fns", ".names")])
+  if (is.null(names(more)) || !any(nzchar(names(more)))) names(more) <- NULL
+  question <- if (!is.null(columns)) god_columns_asked(columns)
+  if (is.null(question)) god_columns_unread("across", "where(starts_with(name, \"q\"), value * 2)", if (!is.null(columns)) list(columns))
   several <- is.call(asked) && identical(asked[[1L]], as.name("list")) && length(asked) > 1L
   asked <- if (several) as.list(asked)[-1L] else list(asked)
   labels <- if (is.null(names(asked))) rep("", length(asked)) else names(asked)
@@ -381,22 +391,12 @@ pick <- function(.data, ...) {
       ), call. = FALSE)
     }
   }
-  # `pick(customer, everything())` puts a column first, and `pick(everything())` chooses nothing.
-  # Asked by place, because an empty one, `pick(, price)`, cannot be handed to a function.
-  all_of_them <- vapply(seq_along(chosen), function(i) {
-    is.call(chosen[[i]]) && identical(god_unprefixed(chosen[[i]])[[1L]], as.name("everything"))
-  }, NA)
-  if (any(all_of_them)) {
-    named <- vapply(chosen[!all_of_them], god_shown, "")
-    god_stop(if (length(named)) {
-      sprintf("`everything()` is dplyr's word for all the other columns, and god's is `all_but`: pick(%s)",
-              paste(if (all_of_them[[1L]]) c(sprintf("all_but(%s)", paste(named, collapse = ", ")), named)
-                    else c(named, sprintf("all_but(%s)", paste(named, collapse = ", "))), collapse = ", "))
-    } else {
-      "`everything()` is every column, and a table keeps every column without a `pick`. Leave the step out"
-    }, call. = FALSE)
+  # `pick(everything())` chooses nothing.
+  if (length(chosen) == 1L && is.call(chosen[[1L]]) && identical(god_unprefixed(chosen[[1L]]), quote(everything()))) {
+    god_stop("`everything()` is every column, and a table keeps every column without a `pick`. Leave the step out", call. = FALSE)
   }
   god_columns_only(chosen, "pick")
+  if (!is.null(step <- god_listed_step(chosen, god_asked(pipeline, parent.frame(), "pick")))) return(step)
   chosen <- god_settle_questions(chosen, pipeline, parent.frame(), "pick")
 
   if (!length(chosen)) {
@@ -418,7 +418,7 @@ god_chosen <- function(chosen) {
   for (part in chosen) {
     word <- if (is.call(part) && is.symbol(part[[1L]])) as.character(part[[1L]]) else ""
     if (!word %in% c("where", "all_but")) {
-      names <- c(names, god_name(part, where = "pick"))
+      names <- c(names, god_name(part, where = "pick", beside = length(chosen) > 1L))
       next
     }
     inner <- as.list(part)[-1L]
@@ -439,6 +439,9 @@ god_chosen <- function(chosen) {
 }
 
 #' Add or replace a column
+#'
+#' Every value is worked out from the table as it comes in. So a column made here can be used from the next step on, and
+#' where a column is replaced, the other values of the same step read it as it was before.
 #'
 #' @param .data A table, or a pipeline.
 #' @param ... Named columns: `margin = revenue - cost`. `where()` gives one
@@ -552,7 +555,17 @@ sort <- function(.data, ..., desc = FALSE, missing = "last") {
     )
   }
 
-  god_no_marked_key(keys, "sort")
+  clause <- if (identical(missing, "first")) " missing first" else ""
+  # A key that is worked out, and keys in a `c()`, are the engine's to put right, with the way each of them runs.
+  given <- god_asked(pipeline, parent.frame(), "sort", unlist(lapply(keys, all.vars)))
+  given$set <- TRUE
+  apart <- god_keys_apart(keys, god_settle(desc, given))
+  if (!is.null(apart)) {
+    step <- god_step(pipeline, sprintf("sort %s%s", paste0(apart$text, ifelse(apart$down, " descending", ""), collapse = ", "), clause))
+    god_check(step)
+    return(step)
+  }
+  god_no_marked_key(keys, "sort", missing)
   columns <- vapply(keys, god_name, character(1), where = "sort")
   # A value the session holds stands in `desc` as it does everywhere: a name
   # the sort goes by is that column, and any other is what R holds.
@@ -567,7 +580,6 @@ sort <- function(.data, ..., desc = FALSE, missing = "last") {
   # bare sort already means, so spelling it would put a word into the sentence
   # the caller did not write — and the sentence is what the parity harness
   # compares.
-  clause <- if (identical(missing, "first")) " missing first" else ""
   god_step(
     pipeline,
     sprintf("sort %s%s", paste(written, collapse = ", "), clause)
@@ -680,7 +692,8 @@ take_last <- function(.data, n, ..., by, ties = FALSE) {
 #'   tables name a key differently, write both with `==` between them and this
 #'   table's first: `by = customer_id == id`. The answer keeps this table's
 #'   name. Several keys go in a `c()`, and the two forms mix:
-#'   `by = c(region, customer_id == id)`.
+#'   `by = c(region, customer_id == id)`. A row whose key is missing has no
+#'   partner, also where the other table has a missing key.
 #' @param unmatched Whose unmatched rows survive: `"this"` keeps this table's
 #'   and is the default, `"none"` keeps neither, `"both"` keeps both. There is
 #'   no `"other"`, because that is this join with the tables the other way
@@ -841,8 +854,10 @@ add_combinations <- function(.data, ..., by) {
       ), call. = FALSE)
     }
   }
-  names <- vapply(chosen, god_name, character(1), where = "add_combinations")
   grouping <- if (missing(by)) character() else god_names(substitute(by), "by")
+  step <- god_listed_step(chosen, god_asked(pipeline, parent.frame(), "add_combinations"), god_grouping(grouping), by_name = TRUE)
+  if (!is.null(step)) return(step)
+  names <- vapply(chosen, god_name, character(1), where = "add_combinations", beside = length(chosen) > 1L)
   god_step(
     pipeline,
     sprintf(
@@ -898,14 +913,15 @@ drop_duplicates <- function(.data, ...) {
     ), other[[1L]]), call. = FALSE)
   }
   yes <- function(name) isTRUE(chosen[[name]]) || identical(chosen[[name]], quote(T))
-  asked <- god_asked_among(chosen[!nzchar(given)], pipeline, parent.frame(), "drop_duplicates")
-  if (!is.null(asked)) return(god_step(pipeline, sprintf("drop_duplicates %s", asked)))
-  names <- c(vapply(chosen[!nzchar(given)], god_name, character(1), where = "drop_duplicates"),
-             if ("by" %in% given) god_names(chosen[["by"]], "by"))
+  bare <- chosen[!nzchar(given)]
   kept <- if ("keep" %in% given) sprintf(" keep %s", god_argument(chosen[["keep"]]))
           else if (yes("fromLast")) " keep \"last\""
           else if (yes(".keep_all") || "by" %in% given) " keep_all yes"
           else ""
+  step <- god_listed_step(bare, god_asked(pipeline, parent.frame(), "drop_duplicates"), kept, by_name = TRUE)
+  if (!is.null(step)) return(step)
+  names <- c(vapply(bare, god_name, character(1), where = "drop_duplicates", beside = length(bare) > 1L),
+             if ("by" %in% given) god_names(chosen[["by"]], "by"))
   god_step(pipeline, paste0("drop_duplicates", if (length(names)) sprintf(" [%s]", paste(names, collapse = ", ")), kept))
 }
 
@@ -996,9 +1012,9 @@ drop_missing <- function(.data, ...) {
   if (!length(chosen)) {
     return(god_step(pipeline, "drop_missing"))
   }
-  asked <- god_asked_among(chosen, pipeline, parent.frame(), "drop_missing")
-  if (!is.null(asked)) return(god_step(pipeline, sprintf("drop_missing %s", asked)))
-  names <- vapply(chosen, god_name, character(1), where = "drop_missing")
+  step <- god_listed_step(chosen, god_asked(pipeline, parent.frame(), "drop_missing"), by_name = TRUE)
+  if (!is.null(step)) return(step)
+  names <- vapply(chosen, god_name, character(1), where = "drop_missing", beside = length(chosen) > 1L)
   god_step(pipeline, sprintf("drop_missing [%s]", paste(names, collapse = ", ")))
 }
 
@@ -1034,6 +1050,12 @@ fill_missing <- function(.data, ...) {
     god_stop(sprintf("`fill_missing` takes each column's name in front of the value to put in its holes, and not a list: fill_missing(%s)",
                      paste(sprintf("%s = %s", vapply(names(held)[-1L], god_r_name, ""), vapply(held[-1L], god_shown, "")), collapse = ", ")),
              call. = FALSE)
+  }
+  # `fill_missing(c(price, cost), 0)`: one value for each of them.
+  each <- if (length(given) == 2L && length(bare) == 2L && is.call(given[[1L]]) && identical(god_called(given[[1L]]), "c") && is.null(names(given[[1L]]))) as.list(given[[1L]])[-1L]
+  if (length(each) && all(vapply(each, function(x) is.symbol(x) || is.character(x), NA)) && !is.null(given[[2L]])) {
+    line <- sprintf("fill_missing(%s)", paste(sprintf("%s = %s", vapply(each, function(x) god_r_name(as.character(x)), ""), god_shown(given[[2L]])), collapse = ", "))
+    god_stop(sprintf("`fill_missing` takes each column with the value to put in its holes: %s", god_coded(line)), call. = FALSE)
   }
   given <- god_settle_all(given, pipeline, parent.frame(), "fill_missing")
   god_step(pipeline, sprintf("fill_missing %s", god_filled(given)))
@@ -1099,6 +1121,16 @@ lengthen <- function(.data, ..., name, value) {
     )
   }
 
+  said <- god_naming(
+    if (base::missing(name)) NULL else substitute(name),
+    if (base::missing(value)) NULL else substitute(value),
+    "lengthen",
+    value_is_expression = FALSE
+  )
+  after <- if (nzchar(said)) sprintf(" as %s", said) else ""
+  step <- god_listed_step(chosen, god_asked(pipeline, parent.frame(), "lengthen"), after)
+  if (!is.null(step)) return(step)
+
   # The three ways of choosing columns are `pick`'s three, read by the same
   # code, so learning one is learning the other.
   first <- chosen[[1L]]
@@ -1129,7 +1161,7 @@ lengthen <- function(.data, ..., name, value) {
         god_stop("`all_but` needs at least one column", call. = FALSE)
       }
     }
-    names <- vapply(chosen, god_name, character(1), where = "lengthen")
+    names <- vapply(chosen, god_name, character(1), where = "lengthen", beside = length(chosen) > 1L)
     selector <- sprintf(
       "%s[%s]",
       if (inverted) "all_but " else "",
@@ -1137,16 +1169,7 @@ lengthen <- function(.data, ..., name, value) {
     )
   }
 
-  said <- god_naming(
-    if (base::missing(name)) NULL else substitute(name),
-    if (base::missing(value)) NULL else substitute(value),
-    "lengthen",
-    value_is_expression = FALSE
-  )
-  god_step(
-    pipeline,
-    sprintf("lengthen %s%s", selector, if (nzchar(said)) sprintf(" as %s", said) else "")
-  )
+  god_step(pipeline, sprintf("lengthen %s%s", selector, after))
 }
 
 #' Turn rows into columns
@@ -1198,7 +1221,7 @@ widen <- function(.data, name, value, by, missing, giving, ...) {
   out <- sprintf("widen%s", if (nzchar(said)) sprintf(" %s", said) else "")
 
   if (!base::missing(by)) {
-    out <- sprintf("%s by [%s]", out, paste(god_names(substitute(by), "by"), collapse = ", "))
+    out <- paste0(out, god_grouping(god_names(substitute(by), "by")))
   }
   if (!base::missing(missing)) {
     out <- sprintf("%s missing %s", out, god_expr(settled(substitute(missing))))
@@ -1382,6 +1405,13 @@ god_by_name <- function(verb, given, first) {
     "by"
   }
   if (any(vapply(given, is.numeric, logical(1)))) return("")
+  # `take(3, desc(price))`, as dplyr's `slice_max` and `top_n` are given what they go by.
+  down <- vapply(given, function(x) is.call(x) && god_called(x) %in% c("desc", "-") && length(x) == 2L, NA)
+  if (startsWith(verb, "take") && any(down)) {
+    keys <- lapply(given, function(x) if (is.call(x) && god_called(x) %in% c("desc", "-") && length(x) == 2L) x[[2L]] else x)
+    line <- sprintf("%s |> %s(%s)", god_ordered(vapply(keys, god_shown, ""), down), verb, paste(deparse(first), collapse = " "))
+    return(sprintf("`%s` takes a number of rows, and the order goes in a step before it: %s", verb, god_coded(line)))
+  }
   asked <- vapply(given, kind, "")
   if (sum(asked != "by") > length(unique(asked[asked != "by"]))) return("")
   if (!startsWith(verb, "take") && "ties" %in% asked) return("")
@@ -1424,7 +1454,23 @@ god_columns_in <- function(value) {
   if (is.call(value) && god_called(value) %in% c("c", "list", ".", "vars", "cols", "join_by")) {
     return(unlist(lapply(as.list(value)[-1L], god_columns_in)))
   }
+  if (is.symbol(value)) return(god_r_name(as.character(value)))
   paste(deparse(value), collapse = " ")
+}
+
+# `lengthen(cols = -id)` and `lengthen(cols = starts_with("q"))`: the columns with no name in front, and as god chooses them.
+god_columns_unnamed <- function(verb, value) {
+  value <- god_unprefixed(god_ungroup(value))
+  helper <- is.call(value) && !god_called(value) %in% c("list", ".", "vars", "cols") && !identical(god_called(value), "where")
+  plain <- function(x) is.symbol(x) || is.character(x)
+  inside <- if (is.call(value) && god_called(value) %in% c("-", "!") && length(value) == 2L) god_ungroup(value[[2L]])
+  listed <- if (is.call(inside) && identical(god_called(inside), "c")) as.list(inside)[-1L] else if (!is.null(inside)) list(inside)
+  run <- god_columns_run(value)
+  said <- if (!is.null(run)) paste(vapply(run, god_r_name, ""), collapse = ", ")
+          else if (length(listed) && all(vapply(listed, plain, NA))) sprintf("all_but(%s)", paste(vapply(listed, function(x) god_r_name(as.character(x)), ""), collapse = ", "))
+          else if (!helper || (identical(god_called(value), "c") && all(vapply(as.list(value)[-1L], plain, NA)))) paste(god_columns_in(value), collapse = ", ")
+          else if (!is.null(asked <- god_columns_asked(value))) sprintf("where(%s)", god_shown(asked))
+  sprintf("Its columns go in unnamed%s", if (is.null(said)) "" else sprintf(": %s(%s)", verb, said))
 }
 
 # Whose rows a join keeps, by the names other packages have for it.
@@ -1466,7 +1512,7 @@ god_other_argument <- function(verb, wrong, value, given) {
   told <- switch(
     paste(verb, wrong),
     "pick columns" = , "sort columns" = , "drop_missing cols" = , "lengthen cols" =
-      sprintf("Its columns go in unnamed: %s(%s)", verb, paste(god_columns_in(value), collapse = ", ")),
+      god_columns_unnamed(verb, value),
     "sort decreasing" = , "sort descending" = {
       down <- tryCatch(as.logical(eval(value, baseenv())), error = function(e) TRUE)
       if (!length(own)) "Largest first is `desc = TRUE`, beside the column"
@@ -1634,6 +1680,7 @@ god_head <- function(data, expr, verb) {
   if (inherits(data, "god_pipeline")) {
     # A table in the connection is a table until its first step.
     class(data) <- "god_pipeline"
+    .god$now <- god_asked(data, .god$here, verb)
     return(data)
   }
 
@@ -1649,12 +1696,15 @@ god_head <- function(data, expr, verb) {
   god_remember(name, expr)
   tables <- list(god_as_frame(data))
   names(tables) <- name
-  structure(
+  pipeline <- structure(
     # `tables` rather than one table, because `join` names a second one and the
     # grammar has to be told about every table a sentence reads.
     list(source = name, tables = tables, steps = character()),
     class = "god_pipeline"
   )
+  # The columns of this step, for a helper that names some of them by their place, `q1:q3`.
+  .god$now <- god_asked(pipeline, .god$here, verb)
+  pipeline
 }
 
 # The message a masked name owes when it is called on something that is not a
@@ -1703,6 +1753,9 @@ god_not_a_table <- function(data, expr, verb) {
 }
 
 god_step <- function(pipeline, text) {
+  # The text is worked out here, and what it holds may ask for the columns of this step.
+  force(text)
+  .god$now <- NULL
   pipeline[["steps"]] <- c(.subset2(pipeline, "steps"), text)
   if (length(own <- .god$own)) {
     .god$own <- NULL
@@ -1778,6 +1831,7 @@ god_grouping <- function(names) {
   if (!length(names)) {
     return("")
   }
+  if (inherits(names, "god_keys")) return(sprintf(" by %s", paste(names, collapse = ", ")))
   sprintf(" by [%s]", paste(names, collapse = ", "))
 }
 

@@ -30,6 +30,9 @@
 #'
 #' @section More:
 #' The manual shows every word in R and in Python: <https://psychometrician.github.io/god-book/>.
+#' If you know a word of dplyr, tidyr, pandas or SQL, its page
+#' [The verb you know](https://psychometrician.github.io/god-book/appendices/d-the-verb-you-know.html) says what god calls it.
+#'
 #' [god_table()] opens a table by its name, [use_engine()] connects a database, and [show_as()] writes a
 #' sentence as dplyr, pandas, polars or SQL.
 #'
@@ -146,10 +149,11 @@ NULL
 #'   becomes of the rest.
 #' * `first_present(columns...)`: the first of these that is not missing, from left to right.
 #' * `is_missing(column)`: whether a value is missing.
-#' * `is_in(column, values...)`: whether a value is one of several.
+#' * `is_in(column, values...)`: whether a value is one of several. A missing value is neither in the set nor out of it, so
+#'   `keep(!is_in(region, "West"))` leaves its row out, and `keep(!is_in(region, "West") | is_missing(region))` keeps it.
 #' * `between(column, low, high)`: whether a value is from `low` to `high`, with both ends counted.
-#' * `matching(other, by)`: whether a row has a partner in another table. `!matching(...)` keeps the rows with none. It
-#'   stands alone in its [keep()].
+#' * `matching(other, by)`: whether a row has a partner in another table. `!matching(...)` keeps the rows with none, and a
+#'   row whose key is missing has none. It stands alone in its [keep()].
 #'
 #' @name question_words
 #' @aliases when look_up first_present is_missing is_in between matching
