@@ -29,7 +29,7 @@ use crate::backend::{brought_places, keeps_the_order, numbered_by_the_host, says
 use crate::carried::{carried, followed, Origin};
 use crate::check::{Checked, Schema, Tables, Type};
 use crate::keys::Key;
-use crate::plan::{Name, Plan, Step, Unmatched};
+use crate::plan::{Expr, Name, Plan, Step, Unmatched};
 
 /// What a column of places is called, unless the reader has one called that.
 const FROM: &str = "__god_from";
@@ -55,6 +55,8 @@ pub struct Handed {
     /// Each column of the answer that is one of those, where the query holds it: its name, and
     /// whose it is.
     pub said: Vec<(String, Origin)>,
+    /// Those of no known kind that it names and never looks into. See [`only_named`].
+    pub named: Vec<Origin>,
     /// Each table whose rows the host numbers, from nought, and what the column of numbers is
     /// called.
     pub numbered: Vec<(String, String)>,
@@ -257,6 +259,56 @@ fn given_back<'h>(plan: &Plan, host: &'h Host) -> HashSet<(&'h str, &'h str)> {
         .iter()
         .filter(|(table, _)| times_joined(plan, table) == usize::from(*table != plan.source))
         .flat_map(|(table, columns)| columns.iter().map(|column| (table.as_str(), column.as_str())))
+        .collect()
+}
+
+/// The columns of no known kind whose values no step looks at.
+///
+/// A `pick` names every column it keeps, and what the answer holds of one comes out of the host's
+/// own table. So a host may hand anything over in the place of one, and a table with a column that
+/// DuckDB cannot be handed, such as Julia's lists, is a table to pick from like any other.
+pub(crate) fn only_named(checked: &Checked, input: &Schema, others: &Tables) -> Vec<Origin> {
+    let plan = &checked.plan;
+    let mut looked = HashSet::<Origin>::new();
+    let of_table = |table: &str, column: &str| Origin { table: table.to_string(), column: column.to_string() };
+    followed(checked, input, |i, held| {
+        let mut names: Vec<String> = Vec::new();
+        let inside = |value: &Expr, names: &mut Vec<String>, looked: &mut HashSet<Origin>| {
+            value.walk(&mut |e| match e {
+                Expr::Column(name) => names.push(name.text.clone()),
+                Expr::Window { key: Some(key), .. } => names.push(key.column.text.clone()),
+                Expr::Matching { other, by, .. } => {
+                    names.extend(by.iter().map(|key| key.this.text.clone()));
+                    looked.extend(by.iter().map(|key| of_table(&other.text, &key.other.text)));
+                }
+                _ => {}
+            });
+        };
+        match &plan.steps[i] {
+            Step::Pick { .. } | Step::Rename { .. } => {}
+            Step::Keep { condition, .. } => inside(condition, &mut names, &mut looked),
+            Step::Add { values, by, .. } => {
+                // `add [area] as [region]` is the column again, under a second name.
+                values.iter().filter(|v| !matches!(v.value, Expr::Column(_))).for_each(|v| inside(&v.value, &mut names, &mut looked));
+                names.extend(by.iter().map(|b| b.text.clone()));
+            }
+            Step::Sort { keys, .. } => names.extend(keys.iter().map(|key| key.column.text.clone())),
+            Step::Take { by, .. } => names.extend(by.iter().map(|b| b.text.clone())),
+            Step::Join { other, by, .. } => {
+                names.extend(by.iter().map(|key| key.this.text.clone()));
+                looked.extend(by.iter().map(|key| of_table(&other.text, &key.other.text)));
+            }
+            // Every other step looks into the columns it is handed, or makes a table without them.
+            _ => names.extend(held.iter().map(|(name, _)| name.clone())),
+        }
+        looked.extend(held.iter().filter(|(name, _)| names.contains(name)).flat_map(|(_, from)| from.iter().cloned()));
+    });
+    let described = |table: &String| if *table == plan.source { Some(input) } else { others.get(table) };
+    plan.tables()
+        .iter()
+        .filter_map(|table| Some((table, described(table)?)))
+        .flat_map(|(table, schema)| schema.columns.iter().filter(|(_, kind)| *kind == Type::Unknown).map(|(column, _)| of_table(table, column)))
+        .filter(|origin| !looked.contains(origin))
         .collect()
 }
 

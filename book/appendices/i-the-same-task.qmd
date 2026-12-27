@@ -165,7 +165,7 @@ not, on purpose. The [What this grammar does not do](e-coverage.qmd) appendix
 lists the gaps, such as regular expressions and arbitrary functions in a cell,
 each with its exit. What this page claims is narrower and more useful. The
 ordinary operations of most working days can all be said in one small
-vocabulary, and it reads the same in two languages.
+vocabulary, and it reads the same in three languages.
 
 The tables are the book's usual cast, described in the appendix [The book's
 tables](j-the-tables.qmd). `sales` is fifteen rows of orders.
@@ -306,7 +306,7 @@ answer
 ```
 
 Note how each library spells *count the rows*: `n()`, `size`, `pl.len()`, `.N`.
-god says `row_count()`, which is the same word in R and in Python.
+god says `row_count()`, which is the same word in R, in Python and in Julia.
 
 ## Turn rows into columns
 
@@ -2029,6 +2029,6 @@ cat(sprintf(
   .checked))
 ```
 
-Whichever of those five libraries you arrived with, the sentence you would
-write in god is the same sentence, in either language. It was checked against
-your own tool's answer before this page reached you.
+Whichever of those five libraries you arrived with, the sentence you would write
+in god is the same sentence, in every language. It was checked against your own
+tool's answer before this page reached you.

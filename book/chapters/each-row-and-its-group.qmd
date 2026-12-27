@@ -41,6 +41,16 @@ sales |>
   >> sort(col.region, col.product))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(usual = average(col.revenue), by = col.region) |>
+  keep(col.revenue > col.usual) |>
+  pick(col.region, col.product, col.revenue, col.usual) |>
+  sort(col.region, col.product)
+```
+
 :::
 
 *`sales then add [usual] as average([revenue]) by [region] then keep where [revenue] > [usual] then pick [region, product, revenue, usual] then sort [region], [product]`*
@@ -75,6 +85,13 @@ try:
     collect(sales >> keep(col.revenue > average(col.revenue)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(col.revenue > average(col.revenue)))
 ```
 
 :::
@@ -123,6 +140,15 @@ sales |>
   >> sort(col.region, col.date))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(orders = row_count(), by = col.region) |>
+  keep(col.orders >= 5) |>
+  sort(col.region, col.date)
+```
+
 :::
 
 *`sales then add [orders] as row_count() by [region] then keep where [orders] >= 5 then sort [region], [date]`*
@@ -167,6 +193,15 @@ sales |>
   >> sort(col.product, col.date))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(lowest = smallest(col.revenue), by = col.product) |>
+  keep(col.lowest >= 80) |>
+  sort(col.product, col.date)
+```
+
 :::
 
 *`sales then add [lowest] as smallest([revenue]) by [product] then keep where [lowest] >= 80 then sort [product], [date]`*
@@ -208,6 +243,12 @@ sales |> summarize(orders = row_count(), by = region) |> keep(orders >= 5)
 
 ```{python}
 sales >> summarize(orders = row_count(), by = col.region) >> keep(col.orders >= 5)
+```
+
+### Julia
+
+```{julia}
+sales |> summarize(orders = row_count(), by = col.region) |> keep(col.orders >= 5)
 ```
 
 :::

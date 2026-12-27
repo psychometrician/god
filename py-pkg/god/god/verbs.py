@@ -308,8 +308,12 @@ def _open(table, verb: str) -> Pipeline:
         return table
 
     if not _is_frame(table):
+        groups = _in_groups(table)
         raise GodError(
             f"`{verb}` works on a table, and this is {handed(table)}"
+            if groups is None else
+            f"`{verb}` works on a table, and this is a table in groups. The groups go in the step that works on "
+            f"them, as `by`: `sales >> summarize(orders = row_count(), by = {groups})`"
         )
 
     named = _name_in_caller(table, None)
@@ -320,6 +324,25 @@ def _open(table, verb: str) -> Pipeline:
     _refuse_index(named, table)
     name = named or "table"
     return Pipeline(name, {name: _as_built(table)}, origins={name: table})
+
+
+def _in_groups(table):
+    """The columns that pandas or polars grouped a table by, as `by` takes them, and None for anything else.
+
+    Both make the groups first and ask about them afterwards. A sentence names them in the step
+    that asks, so the message puts the reader's own columns there.
+    """
+    if type(table).__name__ not in ("DataFrameGroupBy", "GroupBy", "LazyGroupBy"):
+        return None
+    # Read from what the object holds: pandas answers `table.by` with a column of that name.
+    held = vars(table) if hasattr(table, "__dict__") else {}
+    keys = held.get("keys", held.get("by", ()))
+    names = [each for key in (keys if isinstance(keys, (list, tuple)) else [keys])
+             for each in (key if isinstance(key, (list, tuple)) else [key])]
+    if not names or not all(isinstance(name, str) for name in names):
+        return "col.region"
+    spelled = [_spelled_name(name) for name in names]
+    return spelled[0] if len(spelled) == 1 else f"[{', '.join(spelled)}]"
 
 
 def _as_built(frame):

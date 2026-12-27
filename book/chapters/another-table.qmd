@@ -18,6 +18,13 @@ overlap = god_table("overlap")
 codes = god_table("codes")
 ```
 
+```{julia}
+#| include: false
+managers = god_table("managers")
+overlap = god_table("overlap")
+codes = god_table("codes")
+```
+
 Each sale names its product, so where do you find its maker? In another table.
 `join` adds that table's columns to this one, matching rows by the columns
 that say which rows correspond. `products` holds a maker for each product it
@@ -52,6 +59,15 @@ sales |>
   >> join(products, by = col.product)
   >> pick(col.product, col.maker, col.revenue)
   >> sort(col.product, col.revenue))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  join(products, by = col.product) |>
+  pick(col.product, col.maker, col.revenue) |>
+  sort(col.product, col.revenue)
 ```
 
 :::
@@ -91,6 +107,12 @@ sales |> join(products) |> sort(revenue, desc = TRUE) |> take(2)
 
 ```{python}
 sales >> join(products) >> sort(col.revenue, desc = True) >> take(2)
+```
+
+### Julia
+
+```{julia}
+sales |> join(products) |> sort(col.revenue, desc = true) |> take(2)
 ```
 
 :::
@@ -140,6 +162,16 @@ sales |>
   >> take(3))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  join(managers, by = col.region == col.area) |>
+  pick(col.region, col.manager, col.revenue) |>
+  sort(col.revenue, desc = true) |>
+  take(3)
+```
+
 :::
 
 *`sales then join managers by [region] is [area]`*
@@ -149,9 +181,9 @@ arrive. The two hold the same value on every row that matched, so bringing
 both would be bringing one column twice. Keeping this table's name is what
 lets the rest of the sentence go on saying `region`.
 
-`is` here is the same word the grammar uses for equality everywhere else. R
-writes `==` and Python writes `==`: R has no `is` operator, and Python's `is`
-already means something else. That one word is the only difference.
+`is` here is the same word the grammar uses for equality everywhere else. R,
+Python and Julia write `==`: R and Julia have no `is` operator, and Python's
+`is` already means something else. That one word is the only difference.
 
 A key with one name and a key with two names can share one `by`, separated by
 commas: `by [product], [region] is [area]`.
@@ -185,6 +217,14 @@ sales |>
 (sales
   >> join(managers, by = col.region == col.area)
   >> summarize(total = total(col.revenue), by = col.manager))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  join(managers, by = col.region == col.area) |>
+  summarize(total = total(col.revenue), by = col.manager)
 ```
 
 :::
@@ -229,6 +269,14 @@ sales |>
   >> summarize(revenue = total(col.revenue), by = col.maker))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  join(products, unmatched = "none") |>
+  summarize(revenue = total(col.revenue), by = col.maker)
+```
+
 :::
 
 The examples above sort before they take, and the sort is not decoration. A
@@ -254,6 +302,13 @@ try:
     collect(sales >> join(managers, by = col.region == col.area) >> take(3))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> join(managers, by = col.region == col.area) |> take(3))
 ```
 
 :::
@@ -290,6 +345,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> join(overlap, by = col.product))
+```
+
 :::
 
 Two more refusals protect the key itself. The key must hold the same kind of
@@ -321,6 +383,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> join(codes, by = col.product))
+```
+
 :::
 
 And the key must exist on both sides. `maker` belongs to `products` alone,
@@ -346,11 +415,18 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> join(products, by = col.maker))
+```
+
 :::
 
-A whole table goes in a `join`, and never where a column belongs. The two languages
-refuse that mistake in different words. Python says what it was given. R looks for a
-column called `products`, and lists the columns there are:
+A whole table goes in a `join`, and never where a column belongs. The languages
+refuse that mistake in different words. Python and Julia say what they were
+given. R looks for a column called `products`, and lists the columns there are:
 
 ::: {.panel-tabset}
 
@@ -371,6 +447,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> pick(products))
+```
+
 :::
 
 A join is the step where it is hardest to say what the table will hold
@@ -388,6 +471,12 @@ show_steps(sales |> join(products, by = product))
 
 ```{python}
 show_steps(sales >> join(products, by = col.product))
+```
+
+### Julia
+
+```{julia}
+show_steps(sales |> join(products, by = col.product))
 ```
 
 :::

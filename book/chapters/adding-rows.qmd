@@ -16,6 +16,12 @@ more = god_table("more")
 late = god_table("late")
 ```
 
+```{julia}
+#| include: false
+more = god_table("more")
+late = god_table("late")
+```
+
 A late order arrives in a table of its own, so where do its rows go?
 `add_rows` stacks another table underneath this one. No rows are matched and
 no column is added; columns are lined up by name, so their order does not
@@ -53,6 +59,12 @@ sales |> add_rows(more) |> sort(date, desc = TRUE) |> take(3)
 sales >> add_rows(more) >> sort(col.date, desc = True) >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales |> add_rows(more) |> sort(col.date, desc = true) |> take(3)
+```
+
 :::
 
 *`sales then add_rows more then sort [date] descending then take 3`*
@@ -84,6 +96,12 @@ sales |> add_rows(sales) |> summarize(rows = row_count())
 
 ```{python}
 sales >> add_rows(sales) >> summarize(rows = row_count())
+```
+
+### Julia
+
+```{julia}
+sales |> add_rows(sales) |> summarize(rows = row_count())
 ```
 
 :::
@@ -120,6 +138,13 @@ try:
     collect(sales >> add_rows(late))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> add_rows(late))
 ```
 
 :::

@@ -33,6 +33,12 @@ survey |> add(where(starts_with(name, "q"), value * 10))
 survey >> add(where(starts_with(name, "q"), value * 10))
 ```
 
+### Julia
+
+```{julia}
+survey |> add(where(starts_with(name, "q"), value * 10))
+```
+
 :::
 
 *`survey then add where (name starts with "q") as (value * 10)`*
@@ -72,6 +78,13 @@ survey |>
   >> summarize(where(ends_with(name, "_score"), average(value)), by = col.region))
 ```
 
+### Julia
+
+```{julia}
+survey |>
+  summarize(where(ends_with(name, "_score"), average(value)), by = col.region)
+```
+
 :::
 
 The columns named in `by` are left out of the rule. They already say which
@@ -100,6 +113,13 @@ survey |>
 ```{python}
 (survey
   >> summarize(where(kind == "text", unique_count(value)), by = col.region))
+```
+
+### Julia
+
+```{julia}
+survey |>
+  summarize(where(kind == "text", unique_count(value)), by = col.region)
 ```
 
 :::
@@ -132,6 +152,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(survey |> summarize(where(starts_with(name, "q"), value * 2)))
+```
+
 :::
 
 `value` can stand anywhere a column can, inside a `when` too. That answers one
@@ -146,6 +173,11 @@ contacts <- god_table("contacts")
 ```
 
 ```{python}
+#| include: false
+contacts = god_table("contacts")
+```
+
+```{julia}
 #| include: false
 contacts = god_table("contacts")
 ```
@@ -179,6 +211,14 @@ contacts |>
     where(kind == "text", total(when(is_missing(value), 1, otherwise = 0)))))
 ```
 
+### Julia
+
+```{julia}
+contacts |>
+  summarize(
+ where(kind == "text", total(when(is_missing(value), 1, otherwise = 0))))
+```
+
 :::
 
 Two people have no mobile number, one has no landline, and nobody is missing a
@@ -202,6 +242,12 @@ show_as(survey |>
 
 ```{python}
 show_as(survey >> add(where(starts_with(name, "q"), value * 10)), "god")
+```
+
+### Julia
+
+```{julia}
+show_as(survey |> add(where(starts_with(name, "q"), value * 10)), "god")
 ```
 
 :::
@@ -251,6 +297,16 @@ sales |>
     by = col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(
+ where(kind == "number", smallest(value), name = "{name}_low"),
+ where(kind == "number", largest(value), name = "{name}_high"),
+ by = col.region)
+```
+
 :::
 
 *`sales then summarize where (kind is "number") as smallest(value) name "{name}_low", where (kind is "number") as largest(value) name "{name}_high" by [region]`*
@@ -292,6 +348,16 @@ sales |>
                name = "{name}_thousands"))
   >> pick(where(contains(name, "revenue") | contains(name, "cost")))
   >> take(3))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(where(is_in(name, "revenue", "cost"), value / 1000,
+            name = "{name}_thousands")) |>
+  pick(where(contains(name, "revenue") | contains(name, "cost"))) |>
+  take(3)
 ```
 
 :::
@@ -336,6 +402,15 @@ survey |>
   >> pick(col.name, col.score, col.best))
 ```
 
+### Julia
+
+```{julia}
+survey |>
+  add(score = total(where(starts_with(name, "q"))),
+      best = largest(where(starts_with(name, "q")))) |>
+  pick(col.name, col.score, col.best)
+```
+
 :::
 
 *`survey then add [score] as total(where name starts with "q"), [best] as largest(where name starts with "q") then pick [name, score, best]`*
@@ -372,6 +447,14 @@ contacts |>
 (contacts
   >> add(gaps = total(where(name != "name",
                             when(is_missing(value), 1, otherwise = 0)))))
+```
+
+### Julia
+
+```{julia}
+contacts |>
+  add(gaps = total(where(name != "name",
+                         when(is_missing(value), 1, otherwise = 0))))
 ```
 
 :::
@@ -414,6 +497,14 @@ survey |>
   >> pick(col.respondent, col.q1_score, col.q2_score))
 ```
 
+### Julia
+
+```{julia}
+survey |>
+    keep(where_any(starts_with(name, "q"), value < 3)) |>
+  pick(col.respondent, col.q1_score, col.q2_score)
+```
+
 :::
 
 *`survey then keep where any name starts with "q" as value < 3 then pick [respondent, q1_score, q2_score]`*
@@ -443,6 +534,12 @@ survey |> keep(where_every(starts_with(name, "q"), value > 2)) |> pick(responden
 
 ```{python}
 survey >> keep(where_every(starts_with(name, "q"), value > 2)) >> pick(col.respondent)
+```
+
+### Julia
+
+```{julia}
+survey |> keep(where_every(starts_with(name, "q"), value > 2)) |> pick(col.respondent)
 ```
 
 :::
@@ -477,12 +574,19 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(survey |> keep(where_any(starts_with(name, "z"), value > 2)))
+```
+
 :::
 
 The words are `any` and `every` in the text form, and `where_any` and
-`where_every` in both languages. `any` is a function R and Python both already
-have, so god leaves that name to them and spells the pair `where_any` and
-`where_every`.
+`where_every` in the three languages. `any` is a function that R, Python and
+Julia already have, so god leaves that name to them and spells the pair
+`where_any` and `where_every`.
 
 This chapter closes the part on choosing columns. The
 [cookbook](../parts/cookbook.qmd) comes next, and it is organized by the

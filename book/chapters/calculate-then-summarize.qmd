@@ -39,6 +39,15 @@ sales |>
   >> sort(col.usual, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(usual = average(col.margin), by = col.product) |>
+  sort(col.usual, desc = true)
+```
+
 :::
 
 *`sales then add [margin] as [revenue] - [cost] then summarize [usual] as average([margin]) by [product] then sort [usual] descending`*
@@ -67,6 +76,12 @@ sales |> add(margin = revenue - cost) |> take(4)
 
 ```{python}
 sales >> add(margin = col.revenue - col.cost) >> take(4)
+```
+
+### Julia
+
+```{julia}
+sales |> add(margin = col.revenue - col.cost) |> take(4)
 ```
 
 :::
@@ -107,6 +122,14 @@ sales |> summarize(usual = average(revenue - cost), by = product)
 (sales
   >> summarize(usual = average(col.revenue - col.cost),
                by = col.product))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(usual = average(col.revenue - col.cost),
+            by = col.product)
 ```
 
 :::
@@ -162,6 +185,17 @@ sales |>
   >> sort(col.total_margin, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost) |>
+  keep(col.margin >= 75) |>
+  summarize(orders = row_count(), total_margin = total(col.margin),
+            by = col.product) |>
+  sort(col.total_margin, desc = true)
+```
+
 :::
 
 *`sales then add [margin] as [revenue] - [cost] then keep where [margin] >= 75 then summarize [orders] as row_count(), [total_margin] as total([margin]) by [product] then sort [total_margin] descending`*
@@ -194,6 +228,15 @@ try:
       >> add(margin = col.revenue - col.cost))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+  keep(col.margin >= 75) |>
+  add(margin = col.revenue - col.cost))
 ```
 
 :::
@@ -242,6 +285,17 @@ gapminder |>
   >> summarize(billions = round_below(total(col.economy)),
                by = col.continent)
   >> sort(col.billions, desc = True))
+```
+
+### Julia
+
+```{julia}
+gapminder |>
+  keep(col.year == 2007) |>
+  add(economy = col.gdp * col.population / 1000000000) |>
+  summarize(billions = round_below(total(col.economy)),
+            by = col.continent) |>
+  sort(col.billions, desc = true)
 ```
 
 :::

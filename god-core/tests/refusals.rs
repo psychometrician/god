@@ -176,6 +176,83 @@ fn another_librarys_function_is_told_the_grammars_word() {
     }
 }
 
+/// `nrow(patches)` asks how long a table is, and R answers that before the sentence runs.
+#[test]
+fn a_question_about_a_whole_table_is_not_told_a_word_for_rows() {
+    assert_refused(
+        "sales then keep where [cost] > nrow([region])",
+        &format!("there is no function called `nrow`. The grammar has: {}", functions()),
+    );
+}
+
+/// **The words of Julia, SQL and the rest that the engine did not know** (2026-12-26),
+/// each with the reader's own columns and texts in the example, and each example
+/// answering where the reader's call was refused.
+#[test]
+fn another_librarys_function_keeps_the_rest_of_the_readers_call() {
+    for (written, word, example) in [
+        ("maximum([revenue])", "largest", "largest([revenue])"),
+        ("minimum([revenue])", "smallest", "smallest([revenue])"),
+        ("unique([region])", "unique_count", "unique_count([region])"),
+        ("nrow()", "row_count", "row_count()"),
+    ] {
+        let called = &written[..written.find('(').unwrap()];
+        assert_refused(
+            &format!("sales then summarize [x] as {written}"),
+            &format!("there is no function called `{called}`; the grammar's word for it is `{word}`: `{example}`"),
+        );
+        let pasted = format!("sales then summarize [x] as {example}");
+        assert!(compile(&pasted, &sales(), "sql").is_ok(), "the example was refused: {pasted}");
+    }
+    for (written, word, example) in [
+        ("mod([revenue], [cost])", "remainder", "remainder([revenue], [cost])"),
+        ("uppercase([region])", "upper", "upper([region])"),
+        ("toupper([region])", "upper", "upper([region])"),
+        ("lowercase([region])", "lower", "lower([region])"),
+        ("split([region], \".\")", "split_text", "split_text([region], \".\", 1)"),
+        ("split_part([region], \"-\", 2)", "split_text", "split_text([region], \"-\", 2)"),
+        ("replace([region], \"a.\", \"b\")", "replace_text", "replace_text([region], \"a.\", \"b\")"),
+        ("gsub(\"a\", \"b\", [region])", "replace_text", "replace_text([region], \"a\", \"b\")"),
+        ("coalesce([cost], [revenue], 0)", "first_present", "first_present([cost], [revenue], 0)"),
+        ("Date([region], \"d/m/yyyy\")", "to_date", "to_date([region], \"day first\")"),
+        ("parse([region])", "to_number", "to_number([region])"),
+    ] {
+        let called = &written[..written.find('(').unwrap()];
+        assert_refused(
+            &format!("sales then add [x] as {written}"),
+            &format!("there is no function called `{called}`; the grammar's word for it is `{word}`: `{example}`"),
+        );
+        let pasted = format!("sales then add [x] as {example}");
+        assert!(compile(&pasted, &sales(), "sql").is_ok(), "the example was refused: {pasted}");
+    }
+    // A pattern of R's is not a text, so it is not carried as one.
+    assert_refused(
+        r#"sales then add [x] as gsub("[aeiou]", "", [region])"#,
+        "there is no function called `gsub`; the grammar's word for it is `replace_text`: `replace_text([x], \"old\", \"new\")`",
+    );
+}
+
+/// **What takes more than one word, and where the two differ below zero** (2026-12-26).
+#[test]
+fn a_function_said_in_several_words_shows_them() {
+    for (written, told) in [
+        ("mode([region])", "there is no function called `mode`. The value that comes most often is found in three steps, and the first counts the rows of each: `then summarize [rows] as row_count() by [region] then sort [rows] descending then take 1`"),
+        ("trunc([revenue])", "there is no function called `trunc`. The grammar says it with the words it has: `when([revenue] < 0, round_above([revenue]), otherwise round_below([revenue]))`"),
+        ("fld([revenue], 7)", "there is no function called `fld`. The grammar says it with the words it has: `round_below([revenue] / 7)`"),
+        ("div([revenue] + [cost], 7)", "there is no function called `div` (`÷` in Julia). The grammar says it with the words it has: `round_below(([revenue] + [cost]) / 7)`, which goes down below zero too: -3.5 becomes -4, where `div` gives -3"),
+        ("rem([revenue], 7)", "there is no function called `rem` (`%` in Julia); the grammar's word for it is `remainder`: `remainder([revenue], 7)`. Below zero the two differ: with -7 and 3 it answers 2, and the other -1"),
+        ("quarterofyear([ordered_on])", "there is no function called `quarterofyear`. The grammar says it with the words it has: `round_above(month([ordered_on]) / 3)`"),
+        ("max([revenue], 0)", "there is no function called `max`. Across the columns of each row, the grammar writes it out: `when([revenue] > 0, [revenue], otherwise 0)`"),
+        ("dayofweek([ordered_on])", "there is no function called `dayofweek`; the grammar's word for it is `weekday`: `weekday([ordered_on])`. It counts from Monday, which is 1, to Sunday, which is 7"),
+    ] {
+        assert_refused(&format!("sales then add [x] as {written}"), told);
+    }
+    // The commonest value, by its three steps.
+    let steps = "sales then summarize [rows] as row_count() by [region] then sort [rows] descending then take 1";
+    assert!(compile(steps, &sales(), "sql").is_ok(), "the example was refused: {steps}");
+    assert_refused(r#"sales then keep where occursin("es", [region])"#, "this question about text is written `[region] contains \"es\"`");
+}
+
 /// **The reader's own number is carried where the libraries agree on it**
 /// (round 18's staging): `round([revenue], 1)` was shown `round_to([revenue],
 /// 2)`. A column in that place, and a `substr` past the first character, where

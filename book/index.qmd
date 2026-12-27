@@ -35,7 +35,7 @@ comment at column 0 inside a fence is a heading as far as that scan is
 concerned. Put the preamble first and the sidebar takes its first line as the
 title, the preface takes a number, and every chapter shifts by one. This page
 used to carry a chunk that computed nothing instead, because the preface
-showed no live example; the first pipeline below runs now, in both languages,
+showed no live example; the first pipeline below runs now, in every language,
 so the full preamble stopped being an extravagance and became the
 requirement. -->
 
@@ -47,10 +47,11 @@ Say it once. Run it anywhere.
 
 god is one data-manipulation engine written in
 [Rust](https://www.rust-lang.org/), callable from
-[R](https://www.r-project.org/) and [Python](https://www.python.org/). You write
-what you want to do to a table as a sentence, built from a small set of fixed
-words, and the same sentence works in both. Its vocabulary is plain everyday
-English. The way a sentence is built, with one verb for each step, comes from
+[R](https://www.r-project.org/), [Python](https://www.python.org/) and
+[Julia](https://julialang.org/). You write what you want to do to a table as a
+sentence, built from a small set of fixed words, and the same sentence works in
+all three. Its vocabulary is plain everyday English. The way a sentence is
+built, with one verb for each step, comes from
 [dplyr](https://dplyr.tidyverse.org/) and [tidyr](https://tidyr.tidyverse.org/),
 which are the tools that got this right.
 
@@ -58,7 +59,7 @@ Why not use dplyr and tidyr themselves? There are two reasons.
 
 The first is that they are made for R, and neither one is available in Python.
 When your work moves there, you have to learn new words and new rules for the
-same tasks. With god, you learn one set for both languages.
+same tasks. With god, you learn one set for R, Python and Julia.
 
 The second is that the words and their rules should be easy to remember. For
 that, they need three qualities. They do what you expect. They are consistent, so
@@ -81,10 +82,10 @@ column, group and summarize, sort the result, and take the first ten. Each step
 takes a table and returns a table, so you can read a sentence from top to bottom
 and stop anywhere.
 
-Most of what anyone does to a table is ordinary work of exactly that kind,
-plus a join and a reshape. god is for that work, every day, in whichever of
-the two languages you happen to be in. It is not for the exotic case, and the
-[What this grammar does not do](appendices/e-coverage.qmd) appendix says so.
+Most of what anyone does to a table is ordinary work of exactly that kind, plus
+a join and a reshape. god is for that work, every day, in whichever of the three
+languages you happen to be in. It is not for the exotic case, and the [What this
+grammar does not do](appendices/e-coverage.qmd) appendix says so.
 
 A sentence is also called a **pipeline**. The two words mean the same thing, and
 the second one comes from the way each step passes its table to the next. This
@@ -92,25 +93,27 @@ book says *sentence* for what you write and read. It says *pipeline* when it
 explains how god holds a sentence and runs it, and god's own messages use both
 words.
 
-god works on the table you already have: a data frame, a tibble or a data.table in R,
-a pandas or a polars table in Python, or an Arrow table in either. god reads your sentence,
-checks it, and passes the work to
+god works on the table you already have: a data frame, a tibble or a data.table
+in R, a pandas or a polars table in Python, a `DataFrame` in Julia, or an Arrow
+table in any of them. god reads your sentence, checks it, and passes the work to
 DuckDB, a free program that calculates answers from tables quickly. DuckDB is
-installed along with god and runs inside R or Python, on your own computer, so
-there is no database to set up. The answer comes back as an ordinary data frame,
-and your own table is not changed. The appendix [The machine
-underneath](appendices/h-the-machine-underneath.qmd) says why god uses it.
+installed along with god and runs inside R, Python or Julia, on your own
+computer, so there is no database to set up. The answer comes back as an
+ordinary data frame, and your own table is not changed. The appendix [The
+machine underneath](appendices/h-the-machine-underneath.qmd) says why god uses
+it.
 
-If your table is still in a file, such as a CSV or an Excel file, open it with R or Python
-first. If it is in a database, connect to that database first: Databricks, PostgreSQL,
-SQL Server, MySQL, SQLite or DuckDB. After that, the sentence is the same. The part [Your own
-data](parts/your-own-data.qmd) shows every step.
+If your table is still in a file, such as a CSV or an Excel file, open it with
+R, Python or Julia first. If it is in a database, connect to that database
+first: Databricks, PostgreSQL, SQL Server, MySQL, SQLite or DuckDB. After that,
+the sentence is the same. The part [Your own data](parts/your-own-data.qmd)
+shows every step.
 
-## One sentence, three ways
+## One sentence, four ways
 
 The main way to write a sentence in god is the **text form**: plain words, with
 `then` before each step. `run` takes the sentence and gives back the table. The
-sentence is exactly the same in R and in Python.
+sentence is exactly the same in R, in Python and in Julia.
 
 ```{r}
 run('sales
@@ -123,9 +126,9 @@ run('sales
        then take 10')
 ```
 
-To copy this into Python, write three single quotes in place of one, at the
-start of the sentence and at the end. That is how Python writes text of several
-lines, and nothing else changes.
+To copy this into Python or Julia, write three double quotes in the place of
+each single one, at the start of the sentence and at the end. That is how both
+write text of several lines, and nothing else changes.
 
 Read it aloud, and it says what it does. Keep the rows where the region is West.
 Add a margin column. For each product, total the margin and count the orders.
@@ -156,12 +159,25 @@ If you already write Python, it has a pipe spelling there too.
   >> take(10))
 ```
 
-Some names here have `col.` before them, and some do not. A column that god reads from the
-table has it, as in `col.revenue`. A name that you give to a column does not. So `add` makes
-`margin`, and every later step reads it as `col.margin`. The `summarize` line has
-both, a new `margin` on the left of `=` and the old one, `col.margin`, on the right. R needs no
-mark, so there both are plain names. If you know polars, its rule is the same:
-`margin = pl.col("revenue") - pl.col("cost")`.
+If you already write Julia, it has one too, with the same pipe as R.
+
+```{julia}
+sales |>
+  keep(col.region == "West") |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(margin = total(col.margin), orders = row_count(),
+            by = col.product) |>
+  sort(col.margin, desc = true) |>
+  take(10)
+```
+
+In Python and in Julia, some names have `col.` before them, and some do not. A
+column that god reads from the table has it, as in `col.revenue`. A name that
+you give to a column does not. So `add` makes `margin`, and every later step
+reads it as `col.margin`. The `summarize` line has both, a new `margin` on the
+left of `=` and the old one, `col.margin`, on the right. R needs no mark, so
+there both are plain names. If you know polars, its rule is the same: `margin =
+pl.col("revenue") - pl.col("cost")`.
 
 Why `>>` and not `|>`? Python has no `|>`, and a package cannot add a new symbol to Python.
 So god uses a symbol that Python already has. Python itself uses `>>` only between two whole
@@ -174,38 +190,40 @@ of the first line as the end of the sentence. A backslash, `\`, at the end of ea
 too, but it is easier to get wrong. A sentence on one line needs neither. The chapter
 [Writing it in Python](languages/python.qmd) says more about both.
 
-None of the three is an illustration. All three ran when this page was built,
-and the table under each is the answer that came back.
+None of the four is an illustration. All four ran when this page was built, and
+the table under each is the answer that came back.
 
-**A matter of taste.** Write whichever of the three you like, because all three
-are the same sentence and can do the same things. Both pipe spellings work by
-turning your code into the text form. god's engine reads that text, checks it, and
-writes the query that DuckDB runs. So anything you can write with a pipe, you can
-also write as text.
+**A matter of taste.** Write whichever of the four you like, because all four
+are the same sentence and can do the same things. The pipe spellings work by
+turning your code into the text form. god's engine reads that text, checks it,
+and writes the query that DuckDB runs. So anything you can write with a pipe,
+you can also write as text.
 
 **Start with `run`.** If this kind of work is new to you, it is the shortest
-thing to learn. The sentence is identical in both languages, and only the quotes
+thing to learn. The sentence is identical in every language, and only the quotes
 around a long one differ. And it is the one spelling that still means something
-where there is no R or Python at all. The pipe spellings are here for readers who
-already write dplyr or pandas and would rather keep writing that way. The section
-[Who the `run` tab is for](chapters/first-pipeline.qmd#who-the-run-tab-is-for)
-says more, and shows the quotes.
+where there is no R, Python or Julia at all. The pipe spellings are here for
+readers who already write dplyr, pandas or DataFrames.jl and would rather keep
+writing that way. The section [Who the `run` tab is
+for](chapters/first-pipeline.qmd#who-the-run-tab-is-for) says more, and shows
+the quotes.
 
 ## What happens to your sentence
 
 You can use god without knowing this. If you are curious, every sentence takes the
 same path to its answer.
 
-![From your sentence to the answer, for a table on your computer.](images/how-a-sentence-is-answered.svg){fig-alt="A
-sentence written with R's pipe, with Python's pipe or in run becomes the same text
-form. An arrow leads from it to god's engine, which checks the sentence and writes it as
-SQL. The next arrow leads to DuckDB, which runs the SQL on your table. The last arrow
-leads to the answer, which is a table."}
+![From your sentence to the answer, for a table on your
+computer.](images/how-a-sentence-is-answered.svg){fig-alt="A sentence written
+with R's pipe, Python's pipe or Julia's pipe, or in run, becomes the same text
+form. An arrow leads from it to god's engine, which checks the sentence and
+writes it as SQL. The next arrow leads to DuckDB, which runs the SQL on your
+table. The last arrow leads to the answer, which is a table."}
 
-R or Python first turns a pipe spelling into the text form. A sentence in `run` is in
-that form already. Next, god's engine checks the sentence and writes it as SQL, the
-language that databases read. Then DuckDB runs the SQL on your table, and the answer comes
-back as a table.
+R, Python or Julia first turns a pipe spelling into the text form. A sentence in
+`run` is in that form already. Next, god's engine checks the sentence and writes
+it as SQL, the language that databases read. Then DuckDB runs the SQL on your
+table, and the answer comes back as a table.
 
 The engine gets your sentence, and the names and kinds of your columns. It never gets
 your rows. So it finds a mistake, such as a column that is not there, before DuckDB
@@ -239,26 +257,37 @@ The install name and the import name differ, because `god` was taken on PyPI
 in 2016 by an unrelated package: you install `grammar-of-data`. Then
 `from god import *` adds the verbs, as `library(god)` does in R.
 
+In Julia, from its own package manager:
+
+```julia
+using Pkg
+Pkg.add("GrammarOfData")
+```
+
+`GrammarOfData` is what the letters of god stand for, because Julia writes the
+names of its packages out. Then `using GrammarOfData` adds the verbs.
+
 A word of god's can have the name of something else you use. In R, god's `sort`
 takes the place of R's own, which is still there as `base::sort`. In Python, god
-hides none of the built-in names. If you also load the tidyverse in R, load god after
-it, because dplyr and purrr use some of the same words. The chapters [Writing it in
-R](languages/r.qmd) and [Writing it in Python](languages/python.qmd) show what to do
-when another package, or a variable of yours, has the same name.
+hides none of the built-in names, and in Julia it hides none either. If you also
+load the tidyverse in R, load god after it, because dplyr and purrr use some of
+the same words. The chapters [Writing it in R](languages/r.qmd), [Writing it in
+Python](languages/python.qmd) and [Writing it in Julia](languages/julia.qmd)
+show what to do when another package, or a variable of yours, has the same name.
 
-Every example shown in both languages ran in both when this book was built,
+Every example ran in each language that it is shown in when this book was built,
 exactly as printed.
 
 ## The tables in the examples
 
-For your own work there is nothing to load: write the name of your table where an
-example says `sales`. This section is only for running the book's examples. An
-example needs its table in your session, so load the tables before you copy one.
-Every table in this book is published beside it. `god_table` reads one by name in
-either language, so the rows in your session are the rows every page here
-computed from. If you have a `data/sales.csv` of your own, `god_table` reads that
-one first. Here are the three that carry most pages, and the first five rows of
-the first one:
+For your own work there is nothing to load: write the name of your table where
+an example says `sales`. This section is only for running the book's examples.
+An example needs its table in your session, so load the tables before you copy
+one. Every table in this book is published beside it. `god_table` reads one by
+name in every language, so the rows in your session are the rows every page here
+computed from. If you have a `data/sales.csv` of your own, `god_table` reads
+that one first. Here are the three that carry most pages, and the first five
+rows of the first one:
 
 ::: {.panel-tabset}
 
@@ -282,6 +311,16 @@ survey = god_table("survey")
 sales >> take(5)
 ```
 
+### Julia
+
+```{julia}
+sales = god_table("sales")
+products = god_table("products")
+survey = god_table("survey")
+
+sales |> take(5)
+```
+
 :::
 
 *`sales then take 5`*
@@ -295,27 +334,26 @@ read a CSV file of your own the same way.
 
 ## How to read the examples
 
-Every example that manipulates data is written twice, once in R and once in
-Python, and the two sit in tabs above the same explanation. Click the one you
-write.
+An example that manipulates data is written once in each language, and the three
+sit in tabs above the same explanation. Click the one you write.
 
 Many tabsets carry one more tab, `run`, placed first. It holds the same sentence
-a third way: the grammar's own text form, inside `run`, a call that works in
-both languages. It is the sentence of the tabs beside it, in the grammar's own
-words, and the chunk runs like any other, so all three tabs answer with the same
-table. When the sentence takes several lines, Python needs three quotes around
-it where the tab has one.
+a fourth way: the grammar's own text form, inside `run`, a call that works in
+all three languages. It is the sentence of the tabs beside it, in the grammar's
+own words, and the chunk runs like any other, so all the tabs answer with the
+same table. The quotes in that tab are R's. In Python and in Julia, write three
+double quotes in the place of each one.
 
 The tabs are not illustrations of each other. Every tab is executed when the
-book is built, so a tab showing a table is a tab whose code ran, and the
-tables come back from the same engine. Suppose a sentence stopped meaning the
-same thing in the two languages, or the text form drifted from either. The
+book is built, so a tab showing a table is a tab whose code ran, and the tables
+come back from the same engine. Suppose a sentence stopped meaning the same
+thing in two of the languages, or the text form drifted from one of them. The
 tabs of that example would stop agreeing, which is the easiest place to notice
 it.
 
-The part [The two languages](parts/languages.qmd) is the exception, and
-deliberately so. It is about what each language does around the sentence, so
-its chapters on R and on Python are each written in one language.
+The part [The three languages](parts/languages.qmd) is the exception, and
+deliberately so. It is about what each language does around the sentence, so its
+chapters on R, on Python and on Julia are each written in one language.
 
 ## Who this book is for
 
@@ -370,7 +408,7 @@ you have its question:
 | How do I use god on my own file or database? | [Your own data](parts/your-own-data.qmd) |
 | Why build another tool for this? | [Why god exists](chapters/why-god-exists.qmd) |
 | Why is it *a* grammar, and what is the face on the cover? | [What the cover says](chapters/what-the-cover-says.qmd) |
-| What changes between R and Python? | [One sentence, three spellings](languages/three-spellings.qmd) |
+| What changes between R, Python and Julia? | [One sentence, four spellings](languages/three-spellings.qmd) |
 | Why does the grammar refuse what it refuses? | [The laws](chapters/design-laws.qmd) |
 | What can god not do? | [What this grammar does not do](appendices/e-coverage.qmd) |
 | How fast is it? | [Where the speed lives](appendices/g-where-the-speed-lives.qmd) |

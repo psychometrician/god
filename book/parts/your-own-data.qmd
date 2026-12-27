@@ -1,9 +1,9 @@
 # Your own data
 
-Every table so far came with this book. Yours is in a file, open in R or Python already, or
-in a database. A **session** lasts from the moment you start R or Python until you close it,
-and each new session has to open your table again. This part shows how to reach your
-data from each of those places, one step at a time.
+Every table so far came with this book. Yours is in a file, open in R, Python or Julia
+already, or in a database. A **session** lasts from the moment you start your language until
+you close it, and each new session has to open your table again. This part shows how to
+reach your data from each of those places, one step at a time.
 
 One fact holds the part together: the sentence does not change. What changes is the
 line before it, which gives your table a name. So most of these chapters ask one
@@ -15,7 +15,7 @@ You need only the chapter for the place where your data is:
 | Your data is in | The chapter |
 |---|---|
 | a CSV, Excel or Parquet file | [A file on your computer](../chapters/a-file-on-your-computer.qmd) |
-| R or Python already, as a data frame or another kind of table | [The table you already have](../chapters/the-table-you-already-have.qmd) |
+| R, Python or Julia already, as a data frame or another kind of table | [The table you already have](../chapters/the-table-you-already-have.qmd) |
 | Databricks | [Tables in Databricks](../chapters/tables-in-databricks.qmd) |
 | PostgreSQL | [Tables in PostgreSQL](../chapters/tables-in-postgresql.qmd) |
 | SQL Server, or a database in Azure SQL | [Tables in SQL Server](../chapters/tables-in-sql-server.qmd) |
@@ -28,10 +28,10 @@ Most databases read a language called **SQL**, and a question written in it is a
 god writes the query for you. Each chapter about one shows where to find them, how to keep
 the password out of your code, and what to do about the usual errors.
 
-If your database is not in the list, look for the package that connects R or Python to
-it. Such a package can bring a table to your computer as a data frame, and god reads
-that. The chapter [The table you already have](../chapters/the-table-you-already-have.qmd)
-begins there.
+If your database is not in the list, look for the package that connects your language to it.
+Such a package can bring a table to your computer as a data frame, and god reads that. The
+chapter [The table you already have](../chapters/the-table-you-already-have.qmd) begins
+there.
 
 If you have no data of your own yet, go on to the next part, [From words to
 sentences](sentences.qmd). The tables of this book are enough for it.

@@ -156,6 +156,8 @@ check_agreement <- function(dirs = "book") {
   qmds <- list.files(book, pattern = "[.]qmd$", recursive = TRUE, full.names = TRUE)
   qmds <- qmds[!grepl("/_", qmds, fixed = TRUE)]
 
+  if (julia) shared$god_julia_ready(qmds)
+
   compared <- 0L
   in_python <- 0L
   in_julia <- 0L

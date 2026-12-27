@@ -177,11 +177,11 @@ type interactively and the lazy style that lets the planner fuse steps
 differ by more than four times here. A table that showed only one of them
 would be marketing.
 
-god's two columns are one engine. They run the same sentences on the same
-DuckDB and give identical answers. On that day the R side handed its frame to DuckDB
-more cheaply than the Python side, and that was the whole difference. In the later
-record, of a million rows, the two are close on most tasks. What the grammar itself adds
-is the toll clocked live above, in either language.
+god's two columns are one engine. They run the same sentences on the same DuckDB
+and give identical answers. On that day the R side handed its frame to DuckDB
+more cheaply than the Python side, and that was the whole difference. In the
+later record, of a million rows, the two are close on most tasks. What the
+grammar itself adds is the toll clocked live above, in every language.
 
 And the number that matters most is not a time. Seven implementations, six
 operations, twenty million rows, identical answers, checked before the clock

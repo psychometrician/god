@@ -14,6 +14,11 @@ sittings <- god_table("sittings")
 sittings = god_table("sittings")
 ```
 
+```{julia}
+#| include: false
+sittings = god_table("sittings")
+```
+
 Which region sold no Sprockets? Ask the sales table what each region sold of
 each product, and the answer comes back looking complete.
 
@@ -38,6 +43,12 @@ sales |> summarize(sold = total(revenue), by = c(region, product))
 
 ```{python}
 sales >> summarize(sold = total(col.revenue), by = [col.region, col.product])
+```
+
+### Julia
+
+```{julia}
+sales |> summarize(sold = total(col.revenue), by = [col.region, col.product])
 ```
 
 :::
@@ -88,6 +99,14 @@ sales |>
   >> summarize(sold = total(col.revenue), by = [col.region, col.product]))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add_combinations(col.region, col.product) |>
+  summarize(sold = total(col.revenue), by = [col.region, col.product])
+```
+
 :::
 
 Twelve rows now, and North/Sprocket is one of them. It reads as missing rather
@@ -127,6 +146,16 @@ sales |>
   >> fill_missing(revenue = 0)
   >> summarize(sold = total(col.revenue), by = [col.region, col.product])
   >> keep(col.sold < 100))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add_combinations(col.region, col.product) |>
+  fill_missing(revenue = 0) |>
+  summarize(sold = total(col.revenue), by = [col.region, col.product]) |>
+  keep(col.sold < 100)
 ```
 
 :::
@@ -183,6 +212,12 @@ sittings |> add_combinations(student, question, by = school)
 sittings >> add_combinations(col.student, col.question, by = col.school)
 ```
 
+### Julia
+
+```{julia}
+sittings |> add_combinations(col.student, col.question, by = col.school)
+```
+
 :::
 
 *`sittings then add_combinations [student, question] by [school]`*
@@ -222,6 +257,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> add_combinations(col.region))
+```
+
 :::
 
 A column cannot be crossed and held fixed at once either, and the message
@@ -247,6 +289,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> add_combinations(col.region, col.product, by = col.region))
+```
+
 :::
 
 `add_rows`, from the part before this one, takes a table rather than columns, and
@@ -260,8 +309,9 @@ run('sales then add_combinations more')
 
 That message belongs to the text form. In R, a bare name in this position is a
 *column*, so R hands the grammar `add_combinations [more]`, and the reply says
-there is no column called `more`. In Python, a table here is refused before
-the grammar sees it, and the message says that a column is written `col.name`.
+there is no column called `more`. In Python and Julia, a table here is refused
+before the grammar sees it, and the message says that a column is written
+`col.name`.
 
 `add_rows` stacks another table underneath this one; `add_combinations` works
 on this table's own values and uses nothing outside it. Both make the table

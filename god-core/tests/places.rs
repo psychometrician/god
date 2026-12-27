@@ -63,6 +63,46 @@ fn an_answer_made_of_the_tables_own_rows_is_said_as_places() {
     assert_eq!(told("trips then pick [zone] then add [zone] as upper([zone]), [was] as [zone]"), "zone made; was <- trips.zone");
 }
 
+/// A column of a kind the grammar has no word for is one the host may be unable to hand over, so it
+/// is told where the query only names it.
+#[test]
+fn a_column_no_step_looks_into_is_only_named() {
+    let table = Schema::new([("id", Type::Number), ("tags", Type::Unknown), ("zone", Type::Text)]);
+    let all = |table: &str| (table.to_string(), ["id", "tags", "zone"].map(String::from).to_vec());
+    let host = Host { own: vec![all("t"), all("more")], any_order: true, ..Host::default() };
+    let others = Tables::new([("more", table.clone()), ("extra", Schema::new([("id", Type::Number), ("notes", Type::Unknown)]))]);
+    let named = |sentence: &str| {
+        let done = compile_for_host(sentence, &table, &others, "sql", Some(&host)).unwrap_or_else(|d| panic!("refused: {sentence}\n{}", d.message));
+        let handed = done.handed.expect("a host was described");
+        assert!(handed.read.iter().any(|(_, columns)| columns.contains(&"tags".to_string())), "{sentence}");
+        handed.named.into_iter().map(|own| format!("{}.{}", own.table, own.column)).collect::<Vec<_>>().join(" ")
+    };
+    for sentence in [
+        "t then pick [id, tags]",
+        "t then rename [labels] as [tags]",
+        "t then add [again] as [tags] then pick [id, again]",
+        "t then sort [id] then take 1 by [zone] then pick [tags]",
+        "t then keep where [id] > 1 then pick [tags, zone]",
+        // It is no column of the answer.
+        "t then pick [id, tags] then take 3 then pick [id]",
+    ] {
+        assert_eq!(named(sentence), "t.tags", "{sentence}");
+    }
+    for sentence in [
+        "t then keep where [tags] is missing then pick [id, tags]",
+        "t then add [none] as [tags] is missing then pick [id, tags, none]",
+        "t then drop_missing then pick [id, tags]",
+        "t then pick [id, tags] then drop_duplicates",
+        "t then summarize [n] as row_count() by [tags]",
+        "t then add_rows more then pick [id, tags]",
+        "t then lengthen [id] as name [what], value [much]",
+    ] {
+        assert_eq!(named(sentence), "", "{sentence}");
+    }
+    // One that the host cannot give back is held by the query, so its values are read.
+    assert_eq!(named("t then pick [id, tags] then join extra by [id]"), "t.tags");
+}
+
 /// A table joined on gives its own rows back too, and the query need not read what it is given.
 #[test]
 fn a_joined_tables_rows_are_places_in_it() {

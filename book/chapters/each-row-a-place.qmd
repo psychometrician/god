@@ -16,6 +16,12 @@ races = god_table("races")
 patchy = god_table("patchy")
 ```
 
+```{julia}
+#| include: false
+races = god_table("races")
+patchy = god_table("patchy")
+```
+
 Who came first, and what happens to second place when there is a tie? `rank`
 gives every row its place by some column. It is a value like any other, so it
 goes in `add`.
@@ -52,6 +58,12 @@ races |> add(place = rank(score)) |> sort(place)
 races >> add(place = rank(col.score)) >> sort(col.place)
 ```
 
+### Julia
+
+```{julia}
+races |> add(place = rank(col.score)) |> sort(col.place)
+```
+
 :::
 
 *`races then add [place] as rank([score]) then sort [place]`*
@@ -68,9 +80,9 @@ The alternative is just as common in other tools: numbering the *distinct
 values*. That gives 1, 2, 2, 3, and awards third place to the runner who came
 fourth.
 
-`descending` reverses it, and R and Python write `desc`. Each is the same word
-`sort` takes, because a column in an ordering position is one idea wherever it
-appears.
+`descending` reverses it, and R, Python and Julia write `desc`. Each is the same
+word `sort` takes, because a column in an ordering position is one idea wherever
+it appears.
 
 ::: {.panel-tabset}
 
@@ -93,6 +105,12 @@ races |> add(place = rank(score, desc = TRUE))
 
 ```{python}
 races >> add(place = rank(col.score, desc = True))
+```
+
+### Julia
+
+```{julia}
+races |> add(place = rank(col.score, desc = true))
 ```
 
 :::
@@ -127,6 +145,14 @@ races |>
   >> sort(col.heat, col.place))
 ```
 
+### Julia
+
+```{julia}
+races |>
+  add(place = rank(col.score, desc = true), by = col.heat) |>
+  sort(col.heat, col.place)
+```
+
 :::
 
 ## Numbering the rows instead
@@ -159,6 +185,12 @@ races |> sort(score, name) |> add(n = row_number()) |> sort(n)
 races >> sort(col.score, col.name) >> add(n = row_number()) >> sort(col.n)
 ```
 
+### Julia
+
+```{julia}
+races |> sort(col.score, col.name) |> add(n = row_number()) |> sort(col.n)
+```
+
 :::
 
 The two 20s tie, so the sort names `[name]` as well. Without it, the one that comes
@@ -185,6 +217,13 @@ try:
     collect(races >> add(n = row_number()))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(races |> add(n = row_number()))
 ```
 
 :::
@@ -232,6 +271,16 @@ sales |>
   >> pick(col.n, col.product, col.revenue))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  sort(col.date) |>
+  add(n = row_number()) |>
+  keep(remainder(col.n, 3) == 0) |>
+  pick(col.n, col.product, col.revenue)
+```
+
 :::
 
 ## When a value is missing
@@ -264,6 +313,14 @@ patchy |>
 (patchy
   >> sort(col.revenue)
   >> add(n = row_number(), place = rank(col.revenue)))
+```
+
+### Julia
+
+```{julia}
+patchy |>
+  sort(col.revenue) |>
+  add(n = row_number(), place = rank(col.revenue))
 ```
 
 :::
@@ -299,6 +356,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(races |> keep(rank(col.score, desc = true) <= 2))
+```
+
 :::
 
 Make the column first, then filter on it like any other column.
@@ -325,6 +389,12 @@ races |> add(place = rank(score, desc = TRUE)) |> keep(place <= 2)
 
 ```{python}
 races >> add(place = rank(col.score, desc = True)) >> keep(col.place <= 2)
+```
+
+### Julia
+
+```{julia}
+races |> add(place = rank(col.score, desc = true)) |> keep(col.place <= 2)
 ```
 
 :::
@@ -354,6 +424,12 @@ races |> sort(score, desc = TRUE) |> take(1, by = heat)
 
 ```{python}
 races >> sort(col.score, desc = True) >> take(1, by = col.heat)
+```
+
+### Julia
+
+```{julia}
+races |> sort(col.score, desc = true) |> take(1, by = col.heat)
 ```
 
 :::

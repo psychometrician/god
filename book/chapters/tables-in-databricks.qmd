@@ -4,9 +4,9 @@ title: "Tables in Databricks"
 
 {{< include ../_setup.qmd >}}
 
-Your tables are in Databricks, and you work in R or Python on your own computer. How do
-you get from one to the other? This chapter goes through it one step at a time, from
-the first installation to the first answer.
+Your tables are in Databricks, and you work in R, Python or Julia. How do you get from one
+to the other? This chapter goes through it one step at a time on your own computer, from the
+first installation to the first answer.
 
 You prepare four things once: the packages, the address of a warehouse, a token, and a file
 that keeps the last two. After that, a session starts with a few lines, and you write the
@@ -37,6 +37,19 @@ commands: Terminal on a Mac, and PowerShell on Windows.
 ```bash
 pip install databricks-sql-connector python-dotenv
 ```
+
+In Julia, `ODBC` is a package that connects to many kinds of database. `DotEnv` reads the
+file. Run this in Julia:
+
+```julia
+using Pkg
+Pkg.add(["ODBC", "DotEnv"])
+```
+
+`ODBC` also needs a **driver**, a separate program that makes the connection to one kind of
+database. The one for Databricks comes from Databricks. Open [Databricks' page of
+drivers](https://www.databricks.com/spark/odbc-drivers-download), choose your system, and
+run the installer that you get. R and Python need no driver.
 
 ## Find the address of a warehouse
 
@@ -74,10 +87,12 @@ tokens](https://docs.databricks.com/aws/en/dev-tools/auth/pat). Anyone who has y
 can read what you can read. If you lose it or share it by mistake, delete it on the same
 page and make another.
 
-Some companies do not allow tokens. Both packages can open your browser and sign you in
-there instead. In R, leave the token out of the file below. In Python, write
-`auth_type = "databricks-oauth"` in place of `access_token`. This way of signing in has not
-been tested with god.
+Some companies do not allow tokens. You can sign in through your browser there instead. In R,
+leave the token out of the file below. In Python, write `auth_type = "databricks-oauth"` in
+place of `access_token`. In Julia, the driver needs other words in the place of `AuthMech=3`
+below, and [Databricks' page about signing in with
+it](https://docs.databricks.com/aws/en/integrations/odbc/authentication) lists them. This way
+of signing in has not been tested with god.
 
 ## Keep them in a file
 
@@ -95,9 +110,9 @@ DATABRICKS_HTTP_PATH=/sql/1.0/warehouses/abc123def456
 DATABRICKS_TOKEN=dapi0123456789
 ```
 
-R and Python read the same file. Keep it out of any folder that you share or send to
+R, Python and Julia read the same file. Keep it out of any folder that you share or send to
 GitHub. This line says whether the file is where the next step looks for it. The answer
-should be `TRUE` in R and `True` in Python:
+should be yes, which is `TRUE` in R, `True` in Python and `true` in Julia:
 
 ::: {.panel-tabset}
 
@@ -116,11 +131,19 @@ import os
 os.path.exists(os.path.expanduser("~/databricks.env"))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+isfile(joinpath(homedir(), "databricks.env"))
+```
+
 :::
 
 If the answer is no, look at the file's name. Some editors add `.txt` to the end of it. On
 Windows, `~` can mean one folder in R and another in Python. So write the whole path here
-and in the next step, with `/` and not `\`: `"C:/Users/you/databricks.env"`.
+and in the next step, with `/` and not `\`: `"C:/Users/you/databricks.env"`. In Julia,
+`homedir()` is your home folder on every computer.
 
 ## Connect
 
@@ -160,10 +183,38 @@ warehouse = sql.connect(server_hostname = os.environ["DATABRICKS_HOST"],
 use_engine(warehouse, dialect = "spark")
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+using DotEnv, GrammarOfData, ODBC
+
+DotEnv.load!(joinpath(homedir(), "databricks.env"), override = true)
+
+driver = "/Library/databricks/databricksodbc/lib/libdatabricksodbc.dylib"
+warehouse = ODBC.Connection(
+  "Driver=$driver;Host=$(ENV["DATABRICKS_HOST"]);Port=443;" *
+  "HTTPPath=$(ENV["DATABRICKS_HTTP_PATH"]);" *
+  "SSL=1;ThriftTransport=2;AuthMech=3",
+  user = "token", password = ENV["DATABRICKS_TOKEN"])
+use_engine(warehouse, dialect = "spark")
+```
+
 :::
 
 If no error appears, you are connected. `brickster` finds the host and the token by their
 names in the file, so the R call does not mention them.
+
+The Julia call has the path of the driver on a Mac. On another system, write this after
+`driver =` in its place:
+
+| Your computer has | The driver |
+|---|---|
+| Windows | `"Databricks ODBC Driver"` |
+| Linux | `"/opt/databricks/databricksodbc/lib/64/libdatabricksodbc64.so"` |
+
+The words after that, from `Port` to `AuthMech`, are the driver's own. They ask for a secure
+connection and say that you sign in with a token, so copy them as they are.
 
 The first connection of the day can be slow. A warehouse stops when nobody uses it, and it
 has to start again.
@@ -195,6 +246,14 @@ trips = god_table("samples.nyctaxi.trips")
 trips
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+trips = god_table("samples.nyctaxi.trips")
+trips
+```
+
 :::
 
 It prints the name of the table and its six columns. No rows came, because god asks only
@@ -219,6 +278,13 @@ trips |> take(5)
 ```{python}
 #| eval: false
 trips >> take(5)
+```
+
+### Julia
+
+```{julia}
+#| eval: false
+trips |> take(5)
 ```
 
 :::
@@ -256,6 +322,17 @@ by_zip = collect(trips
 by_zip
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+by_zip = collect(trips |>
+  summarize(rides = row_count(), fare = average(col.fare_amount),
+            by = col.pickup_zip) |>
+  sort(col.rides, desc = true))
+by_zip
+```
+
 :::
 
 *`samples.nyctaxi.trips then summarize [rides] as row_count(), [fare] as
@@ -268,9 +345,9 @@ and eleven dollars.
 ## Go on with the answer
 
 `collect` brings the answer to your computer and gives it to you to keep. So `by_zip` is an
-ordinary data frame in R, and an ordinary pandas table in Python. You can draw it, save it,
-or start another sentence from it. Which zip codes have at least ten rides, and an average
-fare above 40 dollars?
+ordinary data frame in R, an ordinary pandas table in Python, and an ordinary `DataFrame` in
+Julia. You can draw it, save it, or start another sentence from it. Which zip codes have at
+least ten rides, and an average fare above 40 dollars?
 
 ::: {.panel-tabset}
 
@@ -286,6 +363,13 @@ by_zip |> keep(fare > 40 & rides >= 10)
 ```{python}
 #| eval: false
 by_zip >> keep((col.fare > 40) & (col.rides >= 10))
+```
+
+### Julia
+
+```{julia}
+#| eval: false
+by_zip |> keep((col.fare > 40) & (col.rides >= 10))
 ```
 
 :::
@@ -319,6 +403,14 @@ use_engine()
 warehouse.close()
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+use_engine()
+DBInterface.close!(warehouse)
+```
+
 :::
 
 The warehouse stops by itself when nobody has used it for a while. In your next session,
@@ -328,11 +420,12 @@ begin again at the section [Connect](#connect), and open your tables again with 
 
 | What the message says | What to do |
 |---|---|
-| `Invalid access token` | Part of the token is missing, or the number of days you chose has passed. Make a new one, write it in the file, and connect again. |
-| `cannot be opened for reading` in R, or `KeyError: 'DATABRICKS_HOST'` in Python | The file `databricks.env` was not found. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
+| `Invalid access token`, or `Unauthorized/Forbidden` in Julia | Part of the token is missing, or the number of days you chose has passed. Make a new one, write it in the file, and connect again. |
+| `cannot be opened for reading` in R, `KeyError: 'DATABRICKS_HOST'` in Python, or `No such file or directory` in Julia | The file `databricks.env` was not found. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
 | `Not Found`, or `SQL warehouse … does not exist` | The HTTP path is wrong. Copy it again from "Connection details". |
+| `Specified driver could not be loaded`, or `Can't open lib`, in Julia | The driver is not installed, or its path is not the one for your system. The section [Connect](#connect) has the paths. |
 | `TABLE_OR_VIEW_NOT_FOUND` | Check the three parts of the name in "Catalog". If they are right, ask the owner of the table to let you read it. |
-| `this connection is to Databricks, so say which SQL to write for it` | Add `dialect = "spark"` to `use_engine`. |
+| `so say which SQL to write for it` | Add `dialect = "spark"` to `use_engine`. |
 | `god cannot write one of the parts` | The name of the table, the schema or the catalog is of a kind god cannot write. The next paragraph says what to do. |
 | `Spark has to be told which columns a widen makes` | Name the new columns with `giving`, as the message shows. |
 
@@ -347,8 +440,9 @@ CREATE VIEW main.shop.order_lines AS SELECT * FROM main.shop.`order-lines`
 ```
 
 R has another package that connects to Databricks, called `odbc`. Choose `brickster` if you
-can. `odbc` needs a driver, a separate program that makes the connection. In a test on a Mac,
-a query that failed through `odbc` closed R, and all the work in the session was lost.
+can. `odbc` needs the driver that Julia needs. In a test on a Mac, a query that failed
+through `odbc` closed R, and all the work in the session was lost. In Julia, the queries
+that failed gave an error, and the session went on.
 
 ## Times are in UTC
 
@@ -370,14 +464,16 @@ Databricks, because a Spark table can hold more rows than one computer does. Cal
 `.toPandas()` on the answer to bring it to pandas.
 
 In an R notebook, connect with the package `sparklyr`, and give that connection to
-`use_engine` with `dialect = "spark"`.
+`use_engine` with `dialect = "spark"`. Databricks has no notebooks for Julia, so connect
+from your own computer.
 
 ## What has been tested
 
-In December 2026 the sentences of god's own tests ran on a Databricks SQL warehouse, from R
-and from Python, with the connections shown above. Every answer agreed with DuckDB's. A few
-sentences were refused there, as they are on Spark: a `widen`, which the [Rows into
-columns](rows-into-columns.qmd) chapter teaches, has to name its new columns with `giving`.
+In December 2026 the sentences of god's own tests ran on a Databricks SQL warehouse, from R,
+from Python and from Julia, with the connections shown above. The computer was a Mac. Every
+answer agreed with DuckDB's. A few sentences were refused there, as they are on Spark: a
+`widen`, which the [Rows into columns](rows-into-columns.qmd) chapter teaches, has to name
+its new columns with `giving`.
 
 A Databricks notebook has not been tested yet. Compare an answer or two with one you know
 before you rely on it.

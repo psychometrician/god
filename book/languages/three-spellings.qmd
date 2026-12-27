@@ -1,25 +1,27 @@
 ---
-title: "One sentence, three spellings"
+title: "One sentence, four spellings"
 ---
 
 {{< include ../_setup.qmd >}}
 
-You can write a sentence of god in R, in Python, or as text with neither around
-it. What changes between the three, and what stays the same?
+You can write a sentence of god in R, in Python, in Julia, or as text with none
+of them around it. What changes between the four, and what stays the same?
 
-## What changes between R and Python
+## What changes between R, Python and Julia
 
-god exists so that you can use one grammar of data in both languages. A sentence
-you learn in one is a sentence you can write in the other. So one rule decides
-every spelling in this book. The only difference between the two languages is
-how a column is written, apart from what the languages themselves force.
+god exists so that you can use one grammar of data in every language you work
+in. A sentence you learn in one is a sentence you can write in the others. So
+one rule decides every spelling in this book. The only difference between the
+languages is how a column is written, apart from what the languages themselves
+force.
 
-R writes a column as its name alone, `revenue`. Python writes `col.revenue`.
-Everything else that god chooses is the same in both: the verbs, the functions,
-the names of their arguments, and the order the arguments come in. So are the
-calls that go around a sentence, such as `collect`, which gives you its answer as
-a table. A question about a column is one of the functions, with the column
-first. The `run` tab holds the third spelling, the text form:
+R writes a column as its name alone, `revenue`. Python and Julia write
+`col.revenue`. Everything else that god chooses is the same in all three: the
+verbs, the functions, the names of their arguments, and the order the arguments
+come in. So are the calls that go around a sentence, such as `collect`, which
+gives you its answer as a table. A question about a column is one of the
+functions, with the column first. The `run` tab holds the fourth spelling, the
+text form:
 
 ::: {.panel-tabset}
 
@@ -44,28 +46,35 @@ sales |> keep(is_in(region, "West", "East") & contains(product, "dge"))
 sales >> keep(is_in(col.region, "West", "East") & contains(col.product, "dge"))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(is_in(col.region, "West", "East") & contains(col.product, "dge"))
+```
+
 :::
 
 What is left is each language's own syntax, and there is little of it:
 
-| | R | Python |
-|---|---|---|
-| The pipe | <code>&#124;&gt;</code> | `>>` |
-| Not | `!` | `~` |
-| Yes, no and missing | `TRUE`, `FALSE`, `NA` | `True`, `False`, `None` |
-| Several columns in one argument | `c(region, product)` | `[col.region, col.product]` |
-| Two comparisons joined | `revenue > 100 & cost < 50` | `(col.revenue > 100) & (col.cost < 50)` |
+| | R | Python | Julia |
+|---|---|---|---|
+| The pipe | <code>&#124;&gt;</code> | `>>` | <code>&#124;&gt;</code> |
+| Not | `!` | `~` | `!` |
+| Yes, no and missing | `TRUE`, `FALSE`, `NA` | `True`, `False`, `None` | `true`, `false`, `missing` |
+| Several columns in one argument | `c(region, product)` | `[col.region, col.product]` | `[col.region, col.product]` |
+| Two comparisons joined | `revenue > 100 & cost < 50` | `(col.revenue > 100) & (col.cost < 50)` | `(col.revenue > 100) & (col.cost < 50)` |
 
-Python needs the parentheses in the last row because its `&` binds more tightly
-than `>`. If you leave them out, god refuses the condition, and its message
-shows where they go.
+Python and Julia need the parentheses in the last row because their `&` binds
+more tightly than `>`. If you leave them out, the condition is refused, and the
+message shows where they go.
 
-## A sentence without R or Python
+## A sentence without a language around it
 
-The text form is data: words you can store, send and read back. That is the one reason to
-prefer it that is not about taste. Some places have no R or Python to run in: a database
-cell, a configuration file, a sentence that was stored or generated rather than typed. All
-of them can hold one of these, and it is the same grammar sitting there.
+The text form is data: words you can store, send and read back. That is the one
+reason to prefer it that is not about taste. Some places have no R, Python or
+Julia to run in: a database cell, a configuration file, a sentence that was
+stored or generated rather than typed. All of them can hold one of these, and it
+is the same grammar sitting there.
 
 ```
 sales
@@ -78,13 +87,13 @@ sales
   then take 10
 ```
 
-The preface writes this sentence in R and in Python too. Both versions produce
-this same sentence, which is why it can move between a script, a notebook and a
-warehouse without being rewritten.
+The preface writes this sentence in R, in Python and in Julia too. Every version
+produces this same sentence, which is why it can move between a script, a
+notebook and a warehouse without being rewritten.
 
-Where there is no R or Python, the sentence is still the sentence, but something
-has to run it for you. `god-cli` reads one and writes the query for your engine,
-which you then run where your data already is. The [What it
+Where there is none of the three, the sentence is still the sentence, but
+something has to run it for you. `god-cli` reads one and writes the query for
+your engine, which you then run where your data already is. The [What it
 wrote](../chapters/what-it-wrote.qmd) chapter shows how to ask for the query and
 how to run it.
 
@@ -96,7 +105,7 @@ in.
 
 You can call a column `sort`, or `total`, or even `then`, and nothing breaks.
 Each spelling has its own unambiguous answer: R looks names up in your data
-first, Python writes `col.sort`, and the text form puts it in brackets.
+first, Python and Julia write `col.sort`, and the text form puts it in brackets.
 
 In the text form, four delimiters each do exactly one job.
 
@@ -126,10 +135,10 @@ place.
 
 ## Words instead of symbols, where the languages disagree
 
-In R and in Python you write that language's own symbols, as the first table on
-this page shows. In the text form you write words. A symbol that means different
-things in different tools is not in it. A plain word that means one thing
-everywhere is.
+In R, in Python and in Julia you write that language's own symbols, as the first
+table on this page shows. In the text form you write words. A symbol that means
+different things in different tools is not in it. A plain word that means one
+thing everywhere is.
 
 | Instead of | Write |
 |---|---|
@@ -138,7 +147,7 @@ everywhere is.
 | `TRUE` / `True` / `true` | `yes` |
 | `FALSE` / `False` / `false` | `no` |
 | `NA` / `None` / `NULL` | `missing` |
-| `%in%` / `.isin()` / `IN` | `is in { … }`, or `is_in(…)` in R and Python |
+| `%in%` / `.isin()` / `IN` | `is in { … }`, or `is_in(…)` in R, Python and Julia |
 | `&` and `\|` | `and` and `or` |
 | `!` or `~` or `NOT` | `not` |
 

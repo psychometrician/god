@@ -11,8 +11,8 @@ cannot.
 The preface makes large claims, so the book holds itself to five rules you can
 check. A script checks every one of them each time the book is built.
 
-- **Both tabs are one sentence.** Every example is written twice, in R and
-  in Python, and both run when the book is built. Two tabs disagreeing on a page
+- **All the tabs are one sentence.** An example is written in R, in Python and in
+  Julia, and every tab runs when the book is built. Two tabs disagreeing on a page
   is a defect the build refuses to ship.
 - **Questions first.** A teaching chapter opens with a question about data,
   never with a feature. The verb arrives as an answer.
@@ -22,7 +22,7 @@ check. A script checks every one of them each time the book is built.
   by the same sentence in the grammar's own words, in italics. The gloss is
   not decoration: it is a sentence of god too, and the build parses every one.
 - **Refusals shown live.** What the grammar refuses is shown refusing, live, in
-  both languages, so you have read each error message before you meet it in your own work.
+  every language, so you have read each error message before you meet it in your own work.
 
 ## The state of this book
 

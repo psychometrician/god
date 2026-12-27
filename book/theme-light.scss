@@ -314,3 +314,16 @@ details.answer > summary {
 .cell-output-stderr > pre > code {
   background-color: transparent;
 }
+
+/* A table of data can be wider than the page, as `survey` is with its twelve
+ * columns, and it then scrolls inside its cell. A Mac hides the bar until
+ * somebody scrolls, so the table looked complete and its last columns were
+ * nowhere to be seen. A bar with a look of its own stays on the page, and a
+ * table that fits has none. */
+.cell-output-display::-webkit-scrollbar {
+  height: 8px;
+}
+.cell-output-display::-webkit-scrollbar-thumb {
+  background-color: $gray-400;
+  border-radius: 4px;
+}

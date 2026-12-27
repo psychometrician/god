@@ -35,13 +35,19 @@ sales |> summarize(revenue = total(revenue), by = product)
 sales >> summarize(revenue = total(col.revenue), by = col.product)
 ```
 
+### Julia
+
+```{julia}
+sales |> summarize(revenue = total(col.revenue), by = col.product)
+```
+
 :::
 
 *`sales then summarize [revenue] as total([revenue]) by [product]`*
 
 **One verb away.** Group by two things: `by = c(region, product)` in R, `by =
-[col.region, col.product]` in Python. Average instead of total: swap `total`
-for `average`. A count instead of a total: `row_count()`, which takes no
+[col.region, col.product]` in Python and Julia. Average instead of total: swap
+`total` for `average`. A count instead of a total: `row_count()`, which takes no
 column at all. An average kept to two decimal places:
 `round_to(average([revenue]), 2)`.
 
@@ -78,6 +84,15 @@ sales |>
   >> summarize(revenue = total(col.revenue), by = col.region)
   >> add(share = col.revenue / total(col.revenue))
   >> sort(col.share, desc = True))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  add(share = col.revenue / total(col.revenue)) |>
+  sort(col.share, desc = true)
 ```
 
 :::
@@ -117,6 +132,13 @@ sales |> summarize(products = unique_count(product), orders = row_count())
 ```{python}
 (sales
   >> summarize(products = unique_count(col.product), orders = row_count()))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(products = unique_count(col.product), orders = row_count())
 ```
 
 :::
@@ -159,12 +181,20 @@ sales |>
   >> summarize(margin = total(col.margin), by = col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(margin = total(col.margin), by = col.region)
+```
+
 :::
 
 *`sales then add [margin] as [revenue] - [cost] then summarize [margin] as total([margin]) by [region]`*
 
-**One verb away.** Only the larger margins in the totals: a `keep(margin >
-50)` between the two steps (`keep(col.margin > 50)` in Python), and nothing
+**One verb away.** Only the larger margins in the totals: a `keep(margin > 50)`
+between the two steps (`keep(col.margin > 50)` in Python and Julia), and nothing
 else moves.
 
 ## What this section refuses
@@ -188,6 +218,13 @@ try:
     collect(sales >> summarize(t = total(col.product), by = col.region))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> summarize(t = total(col.product), by = col.region))
 ```
 
 :::

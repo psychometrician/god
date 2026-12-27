@@ -27,6 +27,12 @@ sales |> rename(earned = revenue) |> take(3)
 sales >> rename(earned = col.revenue) >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales |> rename(earned = col.revenue) |> take(3)
+```
+
 :::
 
 *`sales then rename [earned] as [revenue] then take 3`*
@@ -36,8 +42,9 @@ same place. `sales` itself still says `revenue`, because every verb makes a new
 table.
 
 The new name goes first, and the old name follows it. The text form puts `as`
-between the two, and R and Python put `=`. In Python the new name has no `col.`
-before it, because you are giving a name and not reading a column.
+between the two, and R, Python and Julia put `=`. In Python and Julia the new
+name has no `col.` before it, because you are giving a name and not reading a
+column.
 
 If you know pandas, note the order. `rename(columns={"old": "new"})` puts the old
 name first.
@@ -74,6 +81,14 @@ sales |>
   >> pick(col.product, col.earned, col.spent))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  rename(earned = col.revenue, spent = col.cost) |>
+  pick(col.product, col.earned, col.spent)
+```
+
 :::
 
 *`sales then rename [earned] as [revenue], [spent] as [cost] then pick [product, earned, spent]`*
@@ -89,7 +104,7 @@ rule](shape-of-a-name.qmd#renaming-by-a-rule), in a later part, shows how.
 ## What travels with it
 
 - The new name goes first in every verb that makes a column. `summarize` and `add`
-  use the same order, with the same `as`, or `=` in R and Python.
+  use the same order, with the same `as`, or `=` in the three languages.
 - `rename` never removes a column. To choose which columns stay, use `pick`.
 
 ## What it refuses
@@ -114,6 +129,13 @@ try:
     collect(sales >> rename(region = col.revenue))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> rename(region = col.revenue))
 ```
 
 :::
@@ -143,6 +165,13 @@ try:
     collect(sales >> rename(revenue = col.earned))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> rename(revenue = col.earned))
 ```
 
 :::

@@ -281,3 +281,12 @@ details.answer > summary {
 .cell-output-stderr > pre > code {
   background-color: transparent;
 }
+
+/* The bar under a table that is wider than the page, as in the light theme. */
+.cell-output-display::-webkit-scrollbar {
+  height: 8px;
+}
+.cell-output-display::-webkit-scrollbar-thumb {
+  background-color: #4a545f;
+  border-radius: 4px;
+}

@@ -14,7 +14,7 @@ rows and does the work, and only the answer comes to your computer.
 
 ## Connect once
 
-`use_engine` gives god the connection. It is the same call in both languages.
+`use_engine` gives god the connection. It is the same call in R, in Python and in Julia.
 
 This page has to run on any computer, so its database is a small one that DuckDB
 makes in memory. It stands in for a database somewhere else. The code below makes
@@ -53,6 +53,22 @@ warehouse.execute("""
 use_engine(warehouse)
 ```
 
+### Julia
+
+```{julia}
+#| output: false
+using DuckDB
+warehouse = DBInterface.connect(DuckDB.DB)
+DBInterface.execute(warehouse, "CREATE SCHEMA shop")
+DuckDB.query(warehouse, """
+  CREATE TABLE shop.orders (region VARCHAR, revenue INTEGER);
+  INSERT INTO shop.orders VALUES ('West', 100), ('West', 250), ('East', 400);
+  CREATE TABLE shop.managers (region VARCHAR, manager VARCHAR);
+  INSERT INTO shop.managers VALUES ('West', 'Ada'), ('East', 'Grace')""")
+
+use_engine(warehouse)
+```
+
 :::
 
 With your own database, you write only two things: the call that connects, and
@@ -83,6 +99,13 @@ orders = god_table("shop.orders")
 orders
 ```
 
+### Julia
+
+```{julia}
+orders = god_table("shop.orders")
+orders
+```
+
 :::
 
 No rows came. god asked the database for the names of the columns and for the kind
@@ -109,13 +132,21 @@ orders |>
   >> sort(col.region))
 ```
 
+### Julia
+
+```{julia}
+orders |>
+  summarize(total = total(col.revenue), by = col.region) |>
+  sort(col.region)
+```
+
 :::
 
 *`shop.orders then summarize [total] as total([revenue]) by [region] then sort [region]`*
 
-The database added up the revenue, and two rows came back. The answer is an
-ordinary data frame in R and an ordinary pandas table in Python, so what you do
-with it next does not change either.
+The database added up the revenue, and two rows came back. The answer is an ordinary data
+frame in R, an ordinary pandas table in Python, and an ordinary `DataFrame` in Julia, so
+what you do with it next does not change either.
 
 Printing a sentence brings its whole answer. So end with `take` while you are
 looking at a large table. This one brings two rows:
@@ -136,6 +167,14 @@ orders |>
 (orders
   >> sort(col.revenue, desc=True)
   >> take(2))
+```
+
+### Julia
+
+```{julia}
+orders |>
+  sort(col.revenue, desc = true) |>
+  take(2)
 ```
 
 :::
@@ -170,6 +209,15 @@ managers = god_table("shop.managers")
   >> sort(col.revenue))
 ```
 
+### Julia
+
+```{julia}
+managers = god_table("shop.managers")
+orders |>
+  join(managers, by = col.region) |>
+  sort(col.revenue)
+```
+
 :::
 
 *`shop.orders then join shop.managers by [region] then sort [revenue]`*
@@ -188,6 +236,12 @@ run("shop.orders then join shop.managers by [region] then sort [revenue]")
 ### Python
 
 ```{python}
+run("shop.orders then join shop.managers by [region] then sort [revenue]")
+```
+
+### Julia
+
+```{julia}
 run("shop.orders then join shop.managers by [region] then sort [revenue]")
 ```
 
@@ -233,6 +287,18 @@ by_hour = collect(trips
 by_hour
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+by_hour = collect(trips |>
+  add(pickup_hour = hour(col.tpep_pickup_datetime)) |>
+  summarize(rides = row_count(), fare = average(col.fare_amount),
+            by = col.pickup_hour) |>
+  sort(col.rides, desc = true))
+by_hour
+```
+
 :::
 
 *`samples.nyctaxi.trips then add [pickup_hour] as hour([tpep_pickup_datetime]) then
@@ -275,6 +341,19 @@ customers = god_table("samples.tpch.customer")
   >> sort(col.spent, desc=True))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+orders = god_table("samples.tpch.orders")
+customers = god_table("samples.tpch.customer")
+
+orders |>
+  join(customers, by = col.o_custkey == col.c_custkey) |>
+  summarize(spent = total(col.o_totalprice), by = col.c_mktsegment) |>
+  sort(col.spent, desc = true)
+```
+
 :::
 
 *`samples.tpch.orders then join samples.tpch.customer by [o_custkey] is [c_custkey] then
@@ -315,6 +394,14 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+regions = DataFrame(region = ["West", "East"], country = ["USA", "Canada"])
+collect(orders |> join(regions, by = col.region))
+```
+
 :::
 
 Bring one of them to the other first. `collect` brings a table to your computer. Keep
@@ -337,6 +424,13 @@ west = collect(orders >> keep(col.region == "West"))
 west >> join(regions, by = col.region) >> sort(col.revenue)
 ```
 
+### Julia
+
+```{julia}
+west = collect(orders |> keep(col.region == "West"))
+west |> join(regions, by = col.region) |> sort(col.revenue)
+```
+
 :::
 
 The other way puts your table in the database. god never writes to a database, so
@@ -357,6 +451,12 @@ use_engine()
 ### Python
 
 ```{python}
+use_engine()
+```
+
+### Julia
+
+```{julia}
 use_engine()
 ```
 
@@ -422,6 +522,12 @@ orders |> keep(lower(region) == "west")
 orders >> keep(lower(col.region) == "west")
 ```
 
+### Julia
+
+```{julia}
+orders |> keep(lower(col.region) == "west")
+```
+
 :::
 
 *`shop.orders then keep where lower([region]) is "west"`*
@@ -457,6 +563,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+use_engine(warehouse, dialect = "spark")
+```
+
 :::
 
 ## A name in parts, in the query
@@ -477,6 +590,12 @@ show_as(orders |> sort(revenue, desc = TRUE) |> take(2), "spark")
 
 ```{python}
 show_as(orders >> sort(col.revenue, desc=True) >> take(2), "spark")
+```
+
+### Julia
+
+```{julia}
+show_as(orders |> sort(col.revenue, desc = true) |> take(2), "spark")
 ```
 
 :::
@@ -511,6 +630,13 @@ try:
     run('invoices then take 1')
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+run("invoices then take 1")
 ```
 
 :::

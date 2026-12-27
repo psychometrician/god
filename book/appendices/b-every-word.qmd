@@ -46,6 +46,7 @@ is `then` and one of these verbs.
 
 ```{r}
 #| echo: false
+#| output: asis
 paste0("`", vocabulary$word[vocabulary$kind == "verb"], "`", collapse = " · ") |>
   cat()
 ```
@@ -57,12 +58,13 @@ keeps the last few. Everything after those seven is a second table, a missing
 value, a change of shape, or the housekeeping pair that renames a column and
 drops repeated rows.
 
-The card below writes each verb once, as one step, in the text form and in both
-languages. Each step follows `sales`, with two exceptions: `lengthen` follows
+The card below writes each verb once, as one step, in the text form and in the three
+languages. Python and Julia write a step alike, except that Julia's `desc = true`
+has a small `t`. Each step follows `sales`, with two exceptions: `lengthen` follows
 `answers`, and `take_last` needs a `sort` before it, such as `sort [date]`.
 `products`, `more` and `answers` are in the appendix [The book's
-tables](j-the-tables.qmd). Most verbs take more than the card shows, such as a
-`by` or a name for a new column, and each verb's chapter shows the rest.
+tables](j-the-tables.qmd). Most verbs take more than the card shows, such as a `by`
+or a name for a new column, and each verb's chapter shows the rest.
 
 ```{r}
 #| echo: false
@@ -136,14 +138,32 @@ for (i in seq_len(nrow(card))) {
   }
 }
 
-knitr::kable(data.frame(
-  Verb = paste0("`", card$verb, "`"),
-  `What it does` = card$does,
-  `Text form` = paste0("`", card$text, "`"),
-  R = paste0("`", card$r, "`"),
-  Python = paste0("`", card$python, "`"),
-  check.names = FALSE
-))
+# Julia writes what Python writes, but for its `true`.
+card$julia <- gsub("True", "true", card$python, fixed = TRUE)
+lead <- ifelse(card$verb == "take_last", "sort(col.date) |> ", "")
+invisible(god_julia_run('more = god_table("more")'))
+wrote <- god_julia_writes(paste0(card$table, " |> ", lead, card$julia))
+wrote <- trimws(gsub("\\s+", " ", sub("(?s).*\\bthen ", "", wrote, perl = TRUE)))
+if (any(bare(wrote) != bare(card$text))) {
+  stop("the Julia spelling of ", card$verb[bare(wrote) != bare(card$text)][1], " writes ",
+       wrote[bare(wrote) != bare(card$text)][1])
+}
+
+# HTML cells, for the line break in the first column, and so that the longest name may go on to a
+# new line after its parenthesis. Without that, the last column does not fit on the page.
+# Quarto would take each cell apart to style it, and that leaves a gap at the `<wbr>`.
+code <- function(x) {
+  for (s in list(c("&", "&amp;"), c("<", "&lt;"), c(">", "&gt;"), c("combinations(", "combinations(<wbr>")))
+    x <- gsub(s[1], s[2], x, fixed = TRUE)
+  paste0("<code>", x, "</code>")
+}
+does <- gsub("`([^`]+)`", "<code>\\1</code>", card$does)
+knitr::kable(
+  data.frame(Verb = paste0(code(card$verb), "<br>", does), `Text form` = code(card$text),
+             R = code(card$r), `Python and Julia` = code(card$python), check.names = FALSE),
+  format = "html", escape = FALSE,
+  table.attr = 'class="table table-sm table-striped small" data-quarto-disable-processing="true"'
+)
 ```
 
 ```{python}
@@ -385,14 +405,45 @@ for row in r.functions.itertuples():
         raise AssertionError(f"the Python spelling of {row.word} writes {wrote}")
 ```
 
+```{julia}
+#| include: false
+# The same small table, for the same examples in Julia.
+page = DataFrame(
+    revenue = [100, 120, 300], quantity = [4, 2, 12], change = [-5, 3, 8],
+    product = ["Widget", "Gadget", "Doohickey"], typed = ["12", "7.5", "30"],
+    first_name = ["Ana", "Bo", "Cy"], last_name = ["Diaz", "Kim", "Okoye"],
+    code = ["AB-120", "AB-121", "CD-300"], price = ["\$9.50", "\$12", "\$1,204"],
+    written = ["2026-01-05", "2026-02-14", "2026-03-01"],
+    typed_date = ["1/5/2026", "2/14/2026", "3/1/2026"],
+    written_time = ["2026-01-05 14:30", "2026-02-14 09:05", "2026-03-01 18:00"],
+    ordered = ["2026-01-05", "2026-02-14", "2026-03-01"],
+    shipped = ["2026-01-09", "2026-02-15", "2026-03-08"],
+    started = ["2026-01-05 14:30", "2026-02-14 09:05", "2026-03-01 18:00"],
+    mobile = ["555-01", missing, "555-03"], landline = ["555-99", "555-02", missing],
+    reading = [10, missing, 12])
+```
+
+```{r}
+#| include: false
+# A function is written in Julia as it is in Python.
+wrote <- god_julia_writes(sprintf(
+  "page |> add(ordered = to_date(col.ordered), shipped = to_date(col.shipped), started = to_datetime(col.started)) |> sort(col.revenue) |> %s(x = %s)",
+  functions$step, functions$python))
+wrote <- trimws(sub("(?s).*\\bthen ", "", wrote, perl = TRUE))
+wanted <- paste0(functions$step, " [x] as ", functions$write)
+if (any(wrote != wanted)) {
+  stop("the Julia spelling of ", functions$word[wrote != wanted][1], " writes ", wrote[wrote != wanted][1])
+}
+```
+
 ## The aggregations: many rows, one value
 
 The **functions** come in three kinds, and the tables from here on sort them by what
 you want. Each table writes a column in brackets, as the text form does. R writes
-`[revenue]` as `revenue`, Python writes it as `col.revenue`, and the rest of the
-example is the same in all three. The column names are examples, and each one says
-what its column holds. **Elsewhere** gives the names you may know from R, Python or
-SQL. Some of those work a little differently, and the chapter says how.
+`[revenue]` as `revenue`, and Python and Julia write it as `col.revenue`. The rest
+of the example is the same everywhere. The column names are examples, and each one
+says what its column holds. **Elsewhere** gives the names you may know from R,
+Python or SQL. Some of those work a little differently, and the chapter says how.
 
 An **aggregation** reads many rows and gives one value. These go inside
 `summarize`, inside `add` (with or without a `by`), and in the `value` of `widen`.
@@ -465,13 +516,14 @@ shelf("window")
 
 ## The grammar words
 
-Not verbs and not functions. They connect the other words and say how the
-words on either side are related. The appendix [The two languages, side by
-side](a-two-languages.qmd) shows how R and Python write the ones they spell
+Not verbs and not functions. They connect the other words and say how the words on
+either side are related. The appendix [The three languages, side by
+side](a-two-languages.qmd) shows how R, Python and Julia write the ones they spell
 differently.
 
 ```{r}
 #| echo: false
+#| output: asis
 paste0("`", vocabulary$word[vocabulary$kind == "word"], "`", collapse = " · ") |>
   cat()
 ```
@@ -501,8 +553,8 @@ several.
 
 ## Help pages for each verb
 
-You do not have to come back here. Each verb has a help page in your own R or
-Python session, and every one carries an example you can paste.
+You do not have to come back here. Each verb has a help page in your own R, Python
+or Julia session, and every one carries an example you can paste.
 
 ```r
 ?keep
@@ -514,12 +566,17 @@ help(god.keep)
 help(god.add_combinations)
 ```
 
-The two show the same example in the two spellings, down to the same table and
-the same numbers. That is this book's claim stated one word at a time. They are
-run rather than written. The R suite executes the example on every help page,
-and the Python suite executes every one in every docstring. A page that no
-longer matches the engine fails a build rather than misleading the reader who
-went looking.
+```julia
+?keep
+?add_combinations
+```
+
+R and Python show the same example in the two spellings, down to the same table and
+the same numbers. That is this book's claim stated one word at a time. Julia's pages
+have a small table of their own. All of them are run rather than written. The suite
+of tests for each language executes the example on every help page. A page that no
+longer matches the engine fails a build rather than misleading the reader who went
+looking.
 
 One difference between those pages and these can surprise you. This book tells
 Python to print a whole number without its decimal point, so that the tabs

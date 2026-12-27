@@ -7,7 +7,7 @@
 """What one session holds, let go of. None of it means anything in the next one."""
 function forget()
     CONNECTION[] === nothing || DBInterface.close!(CONNECTION[])
-    CONNECTION[], ANY_ORDER[] = nothing, false
+    CONNECTION[], ANY_ORDER[], IN_USE[] = nothing, false, nothing
     foreach(empty!, (ANSWERED, LOADED, CHECKED))
 end
 

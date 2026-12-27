@@ -16,6 +16,12 @@ labels = god_table("labels")
 repeats = god_table("repeats")
 ```
 
+```{julia}
+#| include: false
+labels = god_table("labels")
+repeats = god_table("repeats")
+```
+
 What has to be repaired before a table can answer a question? Tables arrive with
 spaces around their text, numbers inside their text, holes (missing values),
 repeated rows and unclear column names. Every recipe here repairs one of those,
@@ -57,6 +63,15 @@ messy |>
   >> add(before = characters(col.raw))
   >> add(raw = trim(col.raw))
   >> add(after = characters(col.raw)))
+```
+
+### Julia
+
+```{julia}
+messy |>
+  add(before = characters(col.raw)) |>
+  add(raw = trim(col.raw)) |>
+  add(after = characters(col.raw))
 ```
 
 :::
@@ -108,6 +123,12 @@ labels |> add(amount = digits_of(label))
 
 ```{python}
 labels >> add(amount = digits_of(col.label))
+```
+
+### Julia
+
+```{julia}
+labels |> add(amount = digits_of(col.label))
 ```
 
 :::
@@ -166,6 +187,15 @@ sales |>
   >> summarize(revenue = total(col.revenue), by = col.maker))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  join(products, by = col.product) |>
+  fill_missing(maker = "unknown") |>
+  summarize(revenue = total(col.revenue), by = col.maker)
+```
+
 :::
 
 *`sales then join products by [product] then fill_missing [maker] as "unknown" then summarize [revenue] as total([revenue]) by [maker]`*
@@ -216,6 +246,12 @@ repeats |> drop_duplicates()
 repeats >> drop_duplicates()
 ```
 
+### Julia
+
+```{julia}
+repeats |> drop_duplicates()
+```
+
 :::
 
 *`repeats then drop_duplicates`*
@@ -258,6 +294,12 @@ diary |> rename(group = g, date = on_, amount = x)
 diary >> rename(group = col.g, date = col.on_, amount = col.x)
 ```
 
+### Julia
+
+```{julia}
+diary |> rename(group = col.g, date = col.on_, amount = col.x)
+```
+
 :::
 
 *`diary then rename [group] as [g], [date] as [on_], [amount] as [x]`*
@@ -293,6 +335,13 @@ try:
     collect(messy >> add(n = digits_of(col.n)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(messy |> add(n = digits_of(col.n)))
 ```
 
 :::

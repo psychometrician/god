@@ -161,6 +161,7 @@ Base.:+(piece::Piece) = piece
 
 # Julia's own spellings of a few of the grammar's words, read the way R's and Python's are.
 Base.abs(piece::Piece) = Piece("absolute($(argument(piece)))")
+Base.sqrt(piece::Piece) = Piece("square_root($(argument(piece)))")
 Base.:^(number::Piece, exponent::Piece) = power(number, exponent)
 Base.:^(number::Piece, exponent) = power(number, exponent)
 Base.:^(number::Piece, exponent::Integer) = power(number, exponent)
@@ -168,6 +169,10 @@ Base.:^(number, exponent::Piece) = power(number, exponent)
 Base.mod(number::Piece, divisor::Piece) = remainder(number, divisor)
 Base.mod(number::Piece, divisor) = remainder(number, divisor)
 Base.mod(number, divisor::Piece) = remainder(number, divisor)
+# `fld` is the division that goes with `mod`: the whole number below, also under zero.
+Base.fld(number::Piece, divisor::Piece) = round_below(number / divisor)
+Base.fld(number::Piece, divisor) = round_below(number / divisor)
+Base.fld(number, divisor::Piece) = round_below(number / divisor)
 
 # `col.region in ["West", "East"]`, and `∉` through `!`.
 for kind in (AbstractArray, Tuple, Set, AbstractRange, AbstractRange{<:Real}, AbstractUnitRange{<:Integer})
@@ -325,6 +330,7 @@ function handed(value)
     value isa Piece && return "`$(in_julia(value))`"
     value isa Bool && return value ? "yes" : "no"
     value isa Verb && return "the verb `$(value.name)`, a step of a pipeline"
+    value isa AbstractMatrix && return "a matrix"
     value isa Union{AbstractArray, Tuple, AbstractSet} && return "a list of $(length(value))"
     value isa AbstractString && return "the text \"$(length(value) > 40 ? first(value, 37) * "..." : value)\""
     value isa Real && return "the number $value"

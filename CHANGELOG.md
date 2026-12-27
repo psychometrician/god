@@ -6,6 +6,79 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Julia in every chapter, recipe and appendix
+
+- **Every example in the book has a Julia tab**, beside R's and Python's. Each tab runs when the book is built, and a check
+  compares what the tabs answer. The sentences around the examples speak of three languages, and the cover says "One
+  vocabulary. Three languages." The comparison of five libraries keeps its own shape. "With gog" and "A file on your computer"
+  have no Julia yet.
+- **"The three languages, side by side"**, which was "The two languages, side by side", shows what each language spells
+  differently. Each Julia spelling in its tables is run and held to what it has to mean, and so are those in "Every word
+  in the grammar" and in the table of `and`, `or` and `not`.
+- **"The verb you know" starts from DataFrames.jl too**, with 38 rows from `subset` to `join`.
+- "The table you already have" says which kinds of table Julia can hand to god, and the drawing in "How god works" starts from
+  four spellings.
+- **`sqrt(col.x)` and `fld(col.x, 3)` are read in Julia**, as `square_root` and as `round_below` of a division. `fld` is what R
+  writes as `%/%` and Python as `//`.
+- **A table in groups is refused with the line to write instead**, in Python and in Julia. For the `groupby` of pandas,
+  polars and DataFrames.jl, the message shows the groups in a `by`, with the reader's own columns in it.
+- `join` in Julia, handed a table that is not a `DataFrame`, says to write `DataFrame(other)`. Julia said that a text cannot be
+  called.
+- In Python, a column in the place of a table is named as it was written, `col.region`. It was called an `Expr`.
+- **No table of spellings is cut off at the right.** The card of the verbs in "Every word in the grammar" lost most of its
+  Python column in a window of 1,300 pixels. It fits now, and so do the tables that got a column for Julia.
+  `book/check_render.R` measures each table of code in the built book, and fails on one that is wider than the page.
+- **A table of data that is wider than the page has a scroll bar that stays in sight.** A Mac hid it, so the tables made from
+  `survey` seemed to end before their last columns.
+- The two lists of words in "Every word in the grammar" show each word as code. They showed the marks around it.
+- `book/check_same.py` knows the two of Julia's own functions that R and Python have a sign for.
+
+### Your data from Julia, and a chapter for its readers
+
+- **Each page on a database shows how to reach it from Julia, starting from nothing**: what to install, how to connect, and
+  how to keep the password out of the code. The pages are Databricks, PostgreSQL, MySQL, SQL Server, SQLite and DuckDB, and
+  "Somewhere else". The lines for the four servers were run as they are printed, in each of the three languages.
+- **The book has a chapter "Writing it in Julia".** It says how a column and a value are written, which of Julia's functions
+  god reads, what DataFrames.jl writes differently, and which names god shares with other packages. It also has the one step
+  that DuckDB's package for Julia needs before it can read a database. Sixteen lines of DataFrames.jl stand beside god's, and
+  the build stops where two answers differ.
+- The preface names Julia, and its drawing starts from four spellings. The part on languages is "The three languages", and
+  its first chapter is "One sentence, four spellings".
+- **The files that hold a password have it between single quotes now**, because Julia reads a `$` between double quotes as
+  the start of a name. The three languages read the same file, and each page says what a password in it cannot have.
+- `book/julia/Project.toml` lists the packages that the book's Julia examples use, and the build on GitHub installs them from
+  it. `book/julia.R` starts Julia with them where they are installed.
+
+### A name from another library is answered with god's word
+
+- **What people write by habit in Julia gets an answer in god's words.** `maximum(col.revenue)` is told
+  `largest(col.revenue)`, and so are `uppercase`, `split`, `occursin`, `÷` and others. The verbs of DataFrames.jl, such as
+  `subset`, `combine` and `groupby`, are told the step that does the same, and `sort(col.revenue, rev = true)` is told
+  `desc = true`. Julia's own message said that no method matched.
+- **`mod(x, 7)` is told `remainder(x, 7)`, and `mode(x)` the three steps that find the value that comes most often**, in every
+  language. Both had the list of every function. Python's `.mod()`, `.mode()` and `.unique()` are told the same.
+- **The example in such a message has the rest of what was written.** `replace(product, "Widget", "W")` was told
+  `replace_text(x, "old", "new")`, and now it is told `replace_text(product, "Widget", "W")`.
+- **`total = 5` in Julia hides god's `total` until the session ends**, and Julia said only that a number cannot be called.
+  The message says which word is hidden, and how to bring it back.
+- **`run("shop.orders then take 5")` with no connection in use says to give god the connection first**, in all three languages.
+  It said that there is no such table, and to pass one called `shop.orders` by name.
+- A release checks that the version of the Julia package agrees with the four others.
+
+### A database from Julia
+
+- **`use_engine` is in Julia, and `god_table("shop.orders")` opens a table in the connection.** It takes a connection from
+  DuckDB's package for Julia, and with `dialect = "spark"` one to Databricks or Spark through ODBC. A PostgreSQL, a MySQL, a
+  SQL Server and a SQLite file are attached to DuckDB first, as in R and in Python. What is refused is refused in the same words.
+- **A column that DuckDB's package for Julia cannot read, such as one of lists, comes back as it is** where a sentence only
+  carries it through a `keep`, a `sort` or a `join`. The table was refused in Julia, and R and Python took it. The engine says
+  which columns a query names and never looks into, on a line that begins with `named`.
+- **JSON in a database is text in Python**, as it was in R. `pick(where(kind == "text"))` passed over it.
+- `parity/attached.py` asks PostgreSQL, MySQL, SQL Server and SQLite from Julia too, and `parity/warehouse.jl` asks
+  Databricks. DuckDB's package for Julia at 2.0.1 cannot download what reads those databases, so `parity/own_duckdb.py`
+  starts Julia with DuckDB's own library.
+- The tests on GitHub run the Julia suite and hold Julia's corpus to Python's.
+
 ### Julia in the book, and refusals in Julia's words
 
 - **The book's first chapter, "Your first sentence", has a Julia tab beside R's and Python's.** Each tab is run when the book

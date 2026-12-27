@@ -20,13 +20,16 @@ is left has to be the same text:
     yes, no, missing    TRUE FALSE NA         True False None         true false missing
     several columns     c(region, product)    [col.region, col.product], in both
     grouping            parentheses that hold a comparison or a whole sentence
-    arithmetic          %% %/% ^              % // **                 ^
+    arithmetic          %% %/% ^              % // **                 mod(a, b) fld(a, b) ^
     a name with a space `unit cost` = ...     **{"unit cost": ...}    var"unit cost" = ...
     keeping an answer   <-                    =                       =
 
 The calls that stand around a sentence are compared with it, `collect(...)` and
 `show_as(..., "god")` among them. They were set aside at first, because R piped
 into them and wrote `format(p)` where Python wrote `p.written()`.
+
+A page also shows what happens to a language's own function, so numpy's
+`np.mean` is R's `mean`, and Julia's `round(x, digits = 1)` is `round(x, 1)`.
 
 What each language uses to print or count is its own: `cat`, `print` and
 `println`, `nrow` and `len`. So is the drawing kept as text, `format(steps,
@@ -149,7 +152,10 @@ def from_julia(tokens):
             elif out and out[-1] == "col.":
                 out[-1:], token = ["col", "[", token], "]"
         out.append(token)
-    return from_python(out)
+    # Julia's own `round` names its places, where R's and Python's take a second value. Its `%` and
+    # `÷` answer otherwise below zero, so what R and Python have a sign for are two functions there.
+    text = re.sub(r"\bround\((.*?),digits=", r"round(\1,", from_python(out))
+    return re.sub(r"\b(mod|fld)\((\w+),(\w+)\)", lambda m: m[2] + {"mod": "%", "fld": "//"}[m[1]] + m[3], text)
 
 
 def sentence(text):

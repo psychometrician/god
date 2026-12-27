@@ -55,6 +55,17 @@ sales |>
   >> sort(col.total, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(orders = row_count(), total = total(col.revenue),
+            average = average(col.revenue), median = median(col.revenue),
+            smallest = smallest(col.revenue), largest = largest(col.revenue),
+            by = col.region) |>
+  sort(col.total, desc = true)
+```
+
 :::
 
 *`sales then summarize [orders] as row_count(), [total] as total([revenue]), [average] as average([revenue]), [median] as median([revenue]), [smallest] as smallest([revenue]), [largest] as largest([revenue]) by [region] then sort [total] descending`*
@@ -69,9 +80,10 @@ by both measures, with an average of 146 and a median of 150.
 
 **One verb away.** Each region's place by its total: a `rank` after the
 `summarize`, as the recipe [How do the groups rank?](#groups-ranked) shows. The
-same measures for each product: `by = product`, or `by = col.product` in Python.
-How spread out each region's orders are: add `standard_deviation([revenue])` to
-the list. The most orders first instead of the most money: sort by `orders`.
+same measures for each product: `by = product`, or `by = col.product` in Python
+and Julia. How spread out each region's orders are: add
+`standard_deviation([revenue])` to the list. The most orders first instead of
+the most money: sort by `orders`.
 
 ## Which groups pass a threshold? {#groups-above-a-bar}
 
@@ -108,6 +120,16 @@ sales |>
                by = col.product)
   >> keep(col.orders >= 4)
   >> sort(col.revenue, desc = True))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(orders = row_count(), revenue = total(col.revenue),
+            by = col.product) |>
+  keep(col.orders >= 4) |>
+  sort(col.revenue, desc = true)
 ```
 
 :::
@@ -162,6 +184,15 @@ sales |>
   >> sort(col.region, col.gap, desc = col.gap))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(gap = col.revenue - average(col.revenue), by = col.region) |>
+  pick(col.region, col.date, col.revenue, col.gap) |>
+  sort(col.region, col.gap, desc = col.gap)
+```
+
 :::
 
 *`sales then add [gap] as [revenue] - average([revenue]) by [region] then pick [region, date, revenue, gap] then sort [region], [gap] descending`*
@@ -214,6 +245,15 @@ sales |>
   >> summarize(orders = row_count(), total = total(col.revenue), by = col.product)
   >> add(place = rank(col.total, desc = True))
   >> sort(col.place))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(orders = row_count(), total = total(col.revenue), by = col.product) |>
+  add(place = rank(col.total, desc = true)) |>
+  sort(col.place)
 ```
 
 :::
@@ -276,6 +316,17 @@ gapminder |>
   >> sort(col.gain, desc = True))
 ```
 
+### Julia
+
+```{julia}
+gapminder |>
+  keep(is_in(col.year, 1952, 2007)) |>
+  widen(name = col.year, value = average(col.life), by = col.continent,
+        giving = [col["1952"], col["2007"]]) |>
+  add(gain = col["2007"] - col["1952"]) |>
+  sort(col.gain, desc = true)
+```
+
 :::
 
 *`gapminder then keep where [year] is in {1952, 2007} then widen name [year], value average([life]) by [continent] giving [1952, 2007] then add [gain] as [2007] - [1952] then sort [gain] descending`*
@@ -288,10 +339,10 @@ column. Every continent gained. Asia gained the most, more than 24 years.
 Oceania gained the least, about 11.5 years, but it started highest, at about
 69.
 
-The new columns are named by years, and a year is a number. The text form
-writes that name like any other, `[2007]`. R writes it in backticks, and
-Python writes `col["2007"]`, because neither language reads a bare number as a
-column. [Appendix A](../appendices/a-two-languages.qmd) shows both spellings.
+The new columns are named by years, and a year is a number. The text form writes
+that name like any other, `[2007]`. R writes it in backticks, and Python and
+Julia write `col["2007"]`, because no language reads a bare number as a column.
+[Appendix A](../appendices/a-two-languages.qmd) shows all the spellings.
 
 **One verb away.** The change as a share of the start: divide the `gain` by
 `[1952]`. Two other years: change the years in the `keep`, in `giving` and in
@@ -325,6 +376,14 @@ try:
      >> summarize(gap = col.revenue - average(col.revenue), by = col.region))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+ summarize(gap = col.revenue - average(col.revenue), by = col.region))
 ```
 
 :::

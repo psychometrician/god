@@ -2394,8 +2394,8 @@ fn across_the_row(name: &str, args: &[Expr]) -> Option<String> {
     let args: Vec<Expr> = args.iter().filter(|a| !matches!(a, Expr::Truth { .. })).cloned().collect();
     let name = ["np.", "numpy.", "pd."].iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name);
     let columns = args.iter().filter(|a| matches!(a, Expr::Column { .. })).count();
-    // numpy's `maximum` and R's `pmax` compare with a number too: `pmax(v, 0)`.
-    let pairwise = matches!(name, "pmax" | "pmin" | "maximum" | "minimum" | "greatest" | "least" | "fmax" | "fmin");
+    // numpy's `maximum`, R's `pmax` and Julia's `max` compare with a number too: `pmax(v, 0)`.
+    let pairwise = matches!(name, "pmax" | "pmin" | "maximum" | "minimum" | "greatest" | "least" | "fmax" | "fmin" | "max" | "min");
     if args.len() < 2 || columns == 0 || (columns < args.len() && !pairwise) {
         return None;
     }
@@ -2440,13 +2440,30 @@ fn composed(name: &str, args: &[Expr]) -> Option<String> {
         "var" | "variance" | "var_samp" | "nanvar" => format!("power(standard_deviation({x}), 2)"),
         "diff" => format!("{x} - previous({x})"),
         "pct_change" => format!("{x} / previous({x}) - 1"),
-        "quarter" => format!("round_above(month({x}) / 3)"),
+        "quarter" | "quarterofyear" => format!("round_above(month({x}) / 3)"),
+        "trunc" | "fix" => format!("when({x} < 0, round_above({x}), otherwise round_below({x}))"),
         "na_if" | "nullif" => match args {
             [_, gone] => format!("when({x} is not {}, {x})", written(gone)),
             _ => return None,
         },
         "cut" => format!("when({x} > 100, \"high\", {x} > 50, \"middle\", otherwise \"low\")"),
         _ => return None,
+    })
+}
+
+/// **What another library has a function for and the grammar says in steps**
+/// (2026-12-26). The value that comes most often is a count of each, put in
+/// order, and the first of them, and each of the three steps is a word that a
+/// reader has already.
+fn in_steps(name: &str, args: &[Expr]) -> Option<String> {
+    let column = match args.first() {
+        Some(Expr::Column(c)) => written(&Expr::Column(c.clone())),
+        _ => "[x]".to_string(),
+    };
+    matches!(name, "mode" | "Mode" | "commonest").then(|| {
+        format!(
+            "The value that comes most often is found in three steps, and the first counts the rows of each: `then summarize [rows] as row_count() by {column} then sort [rows] descending then take 1`"
+        )
     })
 }
 
@@ -2472,6 +2489,11 @@ fn question_between(name: &str, args: &[Expr]) -> Option<String> {
         Some(format!("this question about text is written `{subject} {word} \"{value}\"`"))
     };
     match name {
+        // Julia's `occursin("es", region)` says what to look for first.
+        "occursin" => match args {
+            [looked_for, column] => question_between("contains", &[column.clone(), looked_for.clone()]),
+            _ => text("contains"),
+        },
         "contains" | "str_contains" => text("contains"),
         "starts" | "starts_with" | "startswith" | "startsWith" | "str_starts" => text("starts with"),
         "ends" | "ends_with" | "endswith" | "endsWith" | "str_ends" => text("ends with"),
@@ -2607,8 +2629,42 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
         )),
         _ => None,
     };
+    // **The rest of a call, where it holds what god's word takes**, in the order
+    // that it takes it: every column of a `coalesce`, the two texts of a
+    // `replace`, and the text that a `split` goes by. Where the other library reads
+    // a pattern, a text that says more to it than its own letters is left out.
+    let plain = |e: &Expr| matches!(e, Expr::Text { value, .. } if !value.contains(['\\', '^', '$', '[', '(', '*', '|', '+', '?', '.']));
+    let present = match args {
+        [_, _, ..] => format!(", {}", args[1..].iter().map(written).collect::<Vec<_>>().join(", ")),
+        _ => ", 0".to_string(),
+    };
+    let replaced = match args {
+        [x, old @ Expr::Text { .. }, new @ Expr::Text { .. }] if name == "replace" || (plain(old) && plain(new)) => {
+            Some(format!("replace_text({}, {}, {})", written(x), written(old), written(new)))
+        }
+        // R's `gsub` and `sub` take the text to look in last.
+        [old, new, x] if plain(old) && plain(new) => Some(format!("replace_text({}, {}, {})", written(x), written(old), written(new))),
+        _ => None,
+    };
+    let split = match args {
+        [x, by @ Expr::Text { .. }, rest @ ..] if matches!(name, "split" | "split_part") || plain(by) => {
+            Some(format!("split_text({}, {}, {})", written(x), written(by), rest.first().and_then(Expr::written_whole).filter(|n| *n > 0).unwrap_or(1)))
+        }
+        _ => None,
+    };
+    let divisor = match args.get(1) {
+        Some(by) => format!(", {}", written(by)),
+        None => ", 7".to_string(),
+    };
     let (word, tail): (&'static str, Option<&str>) = match name {
         "round" | "around" => ("round_to", Some(round_places.as_str())),
+        "mod" | "fmod" | "rem" => ("remainder", Some(divisor.as_str())),
+        "upper" | "uppercase" | "toupper" | "to_uppercase" | "str_to_upper" | "ucase" => ("upper", Some("")),
+        "lower" | "lowercase" | "tolower" | "to_lowercase" | "str_to_lower" | "lcase" => ("lower", Some("")),
+        "dayofweek" | "day_of_week" | "wday" => ("weekday", Some("")),
+        "Date" => ("to_date", Some(order)),
+        "DateTime" => ("to_datetime", Some(order)),
+        "parse" | "tryparse" => ("to_number", Some("")),
         "log" => ("log", Some("")),
         "median" | "nanmedian" => ("median", Some("")),
         // Every library but numpy's two counts to 1, and numpy's two to 100.
@@ -2629,7 +2685,7 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
         "average" => ("average", Some("")),
         "rint" => ("round_to", Some(", 0")),
         "nancumsum" => ("running_total", Some("")),
-        "isnan" | "isna" | "isnull" | "is.na" => ("is missing", None),
+        "isnan" | "isna" | "isnull" | "is.na" | "is_na" | "is_null" | "ismissing" | "isnothing" => ("is missing", None),
         "notna" | "notnull" => ("is not missing", None),
         "abs" | "fabs" => ("absolute", Some("")),
         "sqrt" => ("square_root", Some("")),
@@ -2643,20 +2699,22 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
         // so they are the same word (round 18).
         "mean" | "avg" | "nanmean" => ("average", Some("")),
         "sum" | "nansum" => ("total", Some("")),
-        "min" | "amin" | "nanmin" => ("smallest", Some("")),
-        "max" | "amax" | "nanmax" => ("largest", Some("")),
+        "min" | "amin" | "nanmin" | "minimum" => ("smallest", Some("")),
+        "max" | "amax" | "nanmax" | "maximum" => ("largest", Some("")),
         "sd" | "std" | "stddev" | "nanstd" => ("standard_deviation", Some("")),
         "n" | "count" => ("row_count", None),
-        "n_distinct" | "nunique" => ("unique_count", Some("")),
+        // With a table in it, `nrow` is R's own question about that table.
+        "nrow" if args.is_empty() => ("row_count", None),
+        "n_distinct" | "nunique" | "n_unique" | "unique" => ("unique_count", Some("")),
         "lag" | "shift" => ("previous", Some("")),
         "lead" => ("following", Some("")),
         "cumsum" => ("running_total", Some("")),
-        "coalesce" => ("first_present", Some(", 0")),
+        "coalesce" => ("first_present", Some(present.as_str())),
         "nchar" | "length" | "len" | "str_length" => ("characters", Some("")),
         "str_trim" | "strip" | "trimws" => ("trim", Some("")),
         "paste" | "paste0" | "str_c" | "concat" => ("join_text", Some(", \"-\"")),
         "gsub" | "sub" | "str_replace" | "str_replace_all" | "replace" => ("replace_text", None),
-        "str_split" | "split_part" | "str_split_i" => ("split_text", None),
+        "str_split" | "split_part" | "str_split_i" | "split" => ("split_text", None),
         "substr" | "substring" | "str_sub" | "mid" => ("characters_from", Some(from.as_str())),
         "left" => ("first_characters", Some(characters.as_str())),
         "right" => ("last_characters", Some(characters.as_str())),
@@ -2673,8 +2731,8 @@ fn host_word(name: &str, args: &[Expr], kind: &dyn Fn(&Expr) -> Option<Type>) ->
     let example = match (word, tail) {
         (word, Some(tail)) => format!("{word}({first}{tail})"),
         ("row_count", None) => "row_count()".to_string(),
-        ("replace_text", None) => "replace_text([x], \"old\", \"new\")".to_string(),
-        ("split_text", None) => "split_text([x], \"-\", 1)".to_string(),
+        ("replace_text", None) => replaced.unwrap_or_else(|| "replace_text([x], \"old\", \"new\")".to_string()),
+        ("split_text", None) => split.unwrap_or_else(|| "split_text([x], \"-\", 1)".to_string()),
         ("days_between", None) => "days_between([start], [end])".to_string(),
         ("days_after", None) => "days_after([date], 30)".to_string(),
         ("total", None) => weighted.unwrap_or_else(|| "total([x])".to_string()),
@@ -6425,6 +6483,22 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         *span,
                     ));
                 }
+                if let Some(steps) = in_steps(name, args) {
+                    return Err(Diagnostic::illegal(format!("there is no function called `{name}`. {steps}"), *span));
+                }
+                // **Julia's `÷` and `fld` divide and keep the whole number**, and
+                // the first of them goes towards zero.
+                if let ("div" | "fld", [number, by]) = (name.as_str(), args.as_slice()) {
+                    let side = |e: &Expr| if let Expr::Arithmetic { .. } = e { format!("({})", written(e)) } else { written(e) };
+                    let (sign, note) = match name.as_str() {
+                        "div" => (" (`÷` in Julia)", ", which goes down below zero too: -3.5 becomes -4, where `div` gives -3"),
+                        _ => ("", ""),
+                    };
+                    return Err(Diagnostic::illegal(
+                        format!("there is no function called `{name}`{sign}. The grammar says it with the words it has: `round_below({} / {})`{note}", side(number), side(by)),
+                        *span,
+                    ));
+                }
                 if let Some(example) = composed(name, args) {
                     return Err(Diagnostic::illegal(
                         format!("there is no function called `{name}`. The grammar says it with the words it has: `{example}`"),
@@ -6452,11 +6526,19 @@ fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnostic> {
                         ". It is the sample deviation, as R's `sd` and pandas' `.std()` are; numpy's is the population's, a little smaller"
                     } else if word == "to_datetime" {
                         ". Where only the day is wanted, `to_date`"
+                    } else if word == "weekday" {
+                        ". It counts from Monday, which is 1, to Sunday, which is 7"
+                    } else if matches!(name.as_str(), "rem" | "fmod" | "np.fmod" | "math.fmod") {
+                        // What is left over takes the sign of the number divided
+                        // there, and of the number it is divided by here.
+                        ". Below zero the two differ: with -7 and 3 it answers 2, and the other -1"
                     } else {
                         ""
                     };
+                    // Julia has a sign for this one, and most write the sign.
+                    let sign = if name == "rem" { " (`%` in Julia)" } else { "" };
                     return Err(Diagnostic::illegal(
-                        format!("there is no function called `{name}`; the grammar's word for it is `{word}`: `{example}`{note}"),
+                        format!("there is no function called `{name}`{sign}; the grammar's word for it is `{word}`: `{example}`{note}"),
                         *span,
                     ));
                 }

@@ -4,10 +4,10 @@ title: "Nothing runs until you ask"
 
 {{< include ../_setup.qmd >}}
 
-Each step of a sentence takes a table and gives a table back, and that is still the
-way to read one. But R and Python do not make those tables while you write. A verb
-returns a **pipeline**, which is your sentence, held as a plan that has not run
-yet:
+Each step of a sentence takes a table and gives a table back, and that is still
+the way to read one. But R, Python and Julia do not make those tables while you
+write. A verb returns a **pipeline**, which is your sentence, held as a plan
+that has not run yet:
 
 ::: {.panel-tabset}
 
@@ -23,6 +23,13 @@ class(answer)
 ```{python}
 answer = sales >> keep(col.region == "West") >> take(2)
 type(answer).__name__
+```
+
+### Julia
+
+```{julia}
+answer = sales |> keep(col.region == "West") |> take(2)
+typeof(answer)
 ```
 
 :::
@@ -44,12 +51,20 @@ nrow(collect(answer))
 len(collect(answer))
 ```
 
+### Julia
+
+```{julia}
+nrow(collect(answer))
+```
+
 :::
 
-`collect` gives a plain data frame in R and a pandas table in Python, whichever kind of table
-you began with. A sentence reads a tibble or a data.table in R in the same way, a polars table
-in Python, and an Arrow table in either. To go back to the kind you had, convert the answer:
-`tibble::as_tibble(...)`, `data.table::as.data.table(...)` or `pl.from_pandas(...)`.
+`collect` gives a plain data frame in R, a pandas table in Python and a
+`DataFrame` in Julia, whichever kind of table you began with. A sentence reads
+the other kinds in the same way: a tibble or a data.table in R, a polars table
+in Python, and an Arrow table in all three. To go back to the kind you had,
+convert the answer: `tibble::as_tibble(...)`, `data.table::as.data.table(...)`
+or `pl.from_pandas(...)`.
 
 The plan buys you speed. Steps cost nothing until you ask, and then the whole
 sentence reaches the engine as one query. Six steps are not six passes over the
@@ -88,10 +103,17 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+answer.revenue
+```
+
 :::
 
-Python has the same guard. Ask a pipeline for a column, its length or its
-rows, and it refuses in the same way and names `collect`.
+Python and Julia have the same guard. Ask a pipeline for a column, its length or
+its rows, and it refuses in the same way and names `collect`.
 
 You can also look at the sentence without running it. `show_as` writes a
 pipeline in the language you name, and `"god"` asks for the text form:
@@ -110,11 +132,17 @@ show_as(sales |> keep(region == "West") |> take(10), "god")
 show_as(sales >> keep(col.region == "West") >> take(10), "god")
 ```
 
+### Julia
+
+```{julia}
+show_as(sales |> keep(col.region == "West") |> take(10), "god")
+```
+
 :::
 
-Both languages print the same text. It has no pipe sign in it, and no column is
-written the way R or Python writes one. This is the sentence that
-[the next chapter](what-it-wrote.qmd) stores, sends and runs.
+All three languages print the same text. It has no pipe sign in it, and no
+column is written the way R, Python or Julia writes one. This is the sentence
+that [the next chapter](what-it-wrote.qmd) stores, sends and runs.
 
 Printing is also how a notebook shows a pipeline. In Jupyter, and on every
 page of this book, a pipeline standing at the end of a cell renders as a

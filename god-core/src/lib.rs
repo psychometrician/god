@@ -172,19 +172,32 @@ pub fn compile_for_host(
             (table, columns)
         })
         .collect();
+    let is_read = |own: &carried::Origin| read.iter().any(|(table, columns)| *table == own.table && columns.contains(&own.column));
     let mut keys = keys::keys(&checked, schema, others);
-    keys.retain(|key| read.iter().any(|(table, columns)| *table == key.origin.table && columns.contains(&key.origin.column)));
+    keys.retain(|key| is_read(&key.origin));
     let given = |name: &String| asked.columns.iter().flatten().any(|(column, own)| column == name && own.is_some());
-    let said = carried::carried(&checked, schema)
+    // The columns of the answer that are a table's own and that the query holds.
+    let held: Vec<carried::Carried> = carried::carried(&checked, schema).into_iter().filter(|(name, _)| !given(name)).collect();
+    let mut named_only = places::only_named(&checked, schema, others);
+    named_only.retain(|own| is_read(own) && !held.iter().any(|(_, from)| from.contains(own)));
+    let said = held
         .into_iter()
-        .filter(|(name, _)| !given(name))
         .filter_map(|(name, from)| Some((name, keys.iter().find(|key| from == [key.origin.clone()])?.origin.clone())))
         .collect();
     Ok(Compiled {
         text,
         schema: checked.schema,
         assumptions: checked.assumptions,
-        handed: Some(places::Handed { read, keys, said, numbered, columns: asked.columns, order: asked.order, sorted: asked.sorted }),
+        handed: Some(places::Handed {
+            read,
+            keys,
+            said,
+            named: named_only,
+            numbered,
+            columns: asked.columns,
+            order: asked.order,
+            sorted: asked.sorted,
+        }),
     })
 }
 

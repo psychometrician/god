@@ -35,6 +35,14 @@ sales |>
   >> keep(col.regions < 3))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(regions = unique_count(col.region), by = col.product) |>
+  keep(col.regions < 3)
+```
+
 :::
 
 *`sales then summarize [regions] as unique_count([region]) by [product] then keep where [regions] < 3`*
@@ -85,6 +93,16 @@ sales |>
   >> sort(col.total, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(col.date >= "2026-01-01") |>
+  summarize(total = total(col.revenue), by = col.product) |>
+  keep(col.total > 300) |>
+  sort(col.total, desc = true)
+```
+
 :::
 
 *`sales then keep where [date] >= "2026-01-01" then summarize [total] as total([revenue]) by [product] then keep where [total] > 300 then sort [total] descending`*
@@ -121,6 +139,15 @@ try:
       >> summarize(total = total(col.revenue), by = col.product))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+  keep(col.total > 300) |>
+  summarize(total = total(col.revenue), by = col.product))
 ```
 
 :::
@@ -171,6 +198,16 @@ sales |>
   >> sort(col.share, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(total_revenue = total(col.revenue),
+            total_cost = total(col.cost), by = col.region) |>
+  add(share = 1 - col.total_cost / col.total_revenue) |>
+  sort(col.share, desc = true)
+```
+
 :::
 
 *`sales then summarize [total_revenue] as total([revenue]), [total_cost] as total([cost]) by [region] then add [share] as 1 - [total_cost] / [total_revenue] then sort [share] descending`*
@@ -209,6 +246,15 @@ sales |>
   >> add(share = 1 - col.cost / col.revenue)
   >> summarize(average_share = average(col.share), by = col.region)
   >> sort(col.average_share, desc = True))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(share = 1 - col.cost / col.revenue) |>
+  summarize(average_share = average(col.share), by = col.region) |>
+  sort(col.average_share, desc = true)
 ```
 
 :::
@@ -260,6 +306,16 @@ sales |>
   >> take(1, by = col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(sold = total(col.quantity),
+            by = [col.region, col.product]) |>
+  sort(col.sold, desc = true) |>
+  take(1, by = col.region)
+```
+
 :::
 
 *`sales then summarize [sold] as total([quantity]) by [region, product] then sort [sold] descending then take 1 by [region]`*
@@ -301,6 +357,14 @@ sales |>
 (sales
   >> summarize(total = total(col.revenue), by = col.product)
   >> summarize(usual = average(col.total)))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(total = total(col.revenue), by = col.product) |>
+  summarize(usual = average(col.total))
 ```
 
 :::

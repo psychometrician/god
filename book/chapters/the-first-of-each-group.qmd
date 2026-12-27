@@ -39,6 +39,15 @@ sales |>
   >> pick(col.region, col.date, col.product))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  sort(col.date, desc = true) |>
+  take(1, by = col.region) |>
+  pick(col.region, col.date, col.product)
+```
+
 :::
 
 *`sales then sort [date] descending then take 1 by [region] then pick [region, date, product]`*
@@ -50,9 +59,9 @@ belong together. In many tools this question has a name of its own to learn, suc
 The dates in `sales` have the year first, so they sort correctly as text. The
 [Dates](dates.qmd) chapter has the words for dates written another way.
 
-Always write `by =` in front of the column. `take(1, region)` in R and
-`take(1, col.region)` in Python are refused, and the message shows the call with
-`by` in it. A reader can then see which argument is the group.
+Always write `by =` in front of the column. `take(1, region)` in R, and `take(1,
+col.region)` in Python and Julia, are refused, and the message shows the call
+with `by` in it. A reader can then see which argument is the group.
 
 ## More than one from each group
 
@@ -87,6 +96,15 @@ sales |>
   >> sort(col.revenue, col.date, desc = col.revenue)
   >> take(2, by = col.region)
   >> pick(col.region, col.date, col.product, col.revenue))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.revenue, col.date, desc = col.revenue) |>
+  take(2, by = col.region) |>
+  pick(col.region, col.date, col.product, col.revenue)
 ```
 
 :::
@@ -130,6 +148,15 @@ sales |>
   >> pick(col.region, col.product, col.revenue))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  sort(col.revenue, col.date) |>
+  take_last(1, by = col.region) |>
+  pick(col.region, col.product, col.revenue)
+```
+
 :::
 
 *`sales then sort [revenue], [date] then take_last 1 by [region] then pick [region, product, revenue]`*
@@ -166,6 +193,13 @@ try:
     collect(sales >> take(1, by = col.region))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> take(1, by = col.region))
 ```
 
 :::

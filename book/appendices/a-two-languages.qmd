@@ -1,39 +1,43 @@
 ---
-title: "The two languages, side by side"
+title: "The three languages, side by side"
 ---
 
 {{< include ../_setup.qmd >}}
 
-Where do R and Python spell the same sentence differently? This appendix sets
-the main differences side by side, with the text form beside them. The chapters
-[Writing it in R](../languages/r.qmd) and [Writing it in
-Python](../languages/python.qmd) explain each row.
+Where do R, Python and Julia spell the same sentence differently? This appendix
+sets the main differences side by side, with the text form beside them. The
+chapters [Writing it in R](../languages/r.qmd), [Writing it in
+Python](../languages/python.qmd) and [Writing it in
+Julia](../languages/julia.qmd) explain each row.
 
-R writes a column as its name alone and Python writes `col.` before it. That is
-the one difference god chooses, and no word of the vocabulary is spelled
-differently in the two languages. The other rows below are what each host
-language makes you write around those words.
-When the book is built, most cells of the first table are given to the verbs.
-If one stops giving the text form beside it, the build stops.
+R writes a column as its name alone, and Python and Julia write `col.` before
+it. That is the one difference god chooses, and no word of the vocabulary is
+spelled differently in the three languages. The other rows below are what each
+host language makes you write around those words. When the book is built, most
+cells of the first table are given to the verbs. If one stops giving the text
+form beside it, the build stops.
 
 ## Spellings inside a sentence
 
-| What you want | R | Python | Text form |
+Python and Julia share a column here, because they write most of these alike. Where
+the two differ, the cell has a line for each.
+
+| What you want | R | Python and Julia | Text form |
 |---|---|---|---|
-| The next step | <code>sales &#124;&gt; take(3)</code> | `sales >> take(3)` | `sales then take 3` |
+| The next step | <code>sales &#124;&gt; take(3)</code> | Python: `sales >> take(3)`<br>Julia: <code>sales &#124;&gt; take(3)</code> | `sales then take 3` |
 | A column | `revenue` | `col.revenue` | `[revenue]` |
 | A name with a space, or made of digits | `` `order date` ``, `` `2007` `` | `col["order date"]`, `col["2007"]` | `[order date]`, `[2007]` |
-| A new name with a comma | `` add(`total, with tax` = …) `` | `add(**{"total, with tax": …})` | `add ["total, with tax"] as …` |
-| A sentence over several lines | End each line with <code>&#124;&gt;</code> | Put the sentence in parentheses | Break a line between any two words |
-| Yes and no | `TRUE`, `FALSE` | `True`, `False` | `yes`, `no` |
-| A missing value | `NA` | `None` | `missing` |
+| A new name with a comma | `` add(`total, with tax` = …) `` | Python: `add(**{"total, with tax": …})`<br>Julia: `add(var"total, with tax" = …)` | `add ["total, with tax"] as …` |
+| A sentence over several lines | End each line with <code>&#124;&gt;</code> | Python: put the sentence in parentheses<br>Julia: end each line with <code>&#124;&gt;</code> | Break a line between any two words |
+| Yes and no | `TRUE`, `FALSE` | Python: `True`, `False`<br>Julia: `true`, `false` | `yes`, `no` |
+| A missing value | `NA` | Python: `None`<br>Julia: `missing` | `missing` |
 | Equal, not equal | `==`, `!=` | `==`, `!=` | `is`, `is not` |
-| And, or, not | `&`, <code>&#124;</code>, `!` | `&`, <code>&#124;</code>, `~`, with each comparison in parentheses | `and`, `or`, `not` |
+| And, or, not | `&`, <code>&#124;</code>, `!` | Python: `&`, <code>&#124;</code>, `~`<br>Julia: `&`, <code>&#124;</code>, `!`<br>Both need parentheses around each comparison | `and`, `or`, `not` |
 | One of several values | `is_in(region, "West", "East")` | `is_in(col.region, "West", "East")` | `[region] is in {"West", "East"}` |
 | A test for a missing value | `is_missing(cost)` | `is_missing(col.cost)` | `[cost] is missing` |
-| Part of a text | `contains(product, "dge")` | `contains(col.product, "dge")` | `[product] contains "dge"` |
-| Remainder, whole division | `revenue %% 7`, `revenue %/% 7` | `col.revenue % 7`, `col.revenue // 7` | `remainder([revenue], 7)`, `round_below([revenue] / 7)` |
-| Largest first | `sort(revenue, desc = TRUE)` | `sort(col.revenue, desc = True)` | `sort [revenue] descending` |
+| Part of a text | `contains(region, "st")` | `contains(col.region, "st")` | `[region] contains "st"` |
+| Remainder, whole division | `cost %% 7`, `cost %/% 7` | Python: `col.cost % 7`, `col.cost // 7`<br>Julia: `mod(col.cost, 7)`, `fld(col.cost, 7)` | `remainder([cost], 7)`, `round_below([cost] / 7)` |
+| Largest first | `sort(revenue, desc = TRUE)` | Python: `sort(col.revenue, desc = True)`<br>Julia: `sort(col.revenue, desc = true)` | `sort [revenue] descending` |
 | Largest first in one column of several | `desc = revenue` | `desc = col.revenue` | `[revenue] descending` |
 | Several columns in one argument | `c(region, product)` | `[col.region, col.product]` | `[region, product]` |
 
@@ -55,9 +59,9 @@ checks_r <- list(
   list(sales |> keep(!(region == "West")), "not"),
   list(sales |> keep(is_in(region, "West", "East")), "[region] is in {\"West\", \"East\"}"),
   list(sales |> keep(is_missing(cost)), "[cost] is missing"),
-  list(sales |> keep(contains(product, "dge")), "[product] contains \"dge\""),
-  list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "remainder([revenue], 7)"),
-  list(sales |> add(r = revenue %% 7, w = revenue %/% 7), "round_below([revenue] / 7)"),
+  list(sales |> keep(contains(region, "st")), "[region] contains \"st\""),
+  list(sales |> add(r = cost %% 7, w = cost %/% 7), "remainder([cost], 7)"),
+  list(sales |> add(r = cost %% 7, w = cost %/% 7), "round_below([cost] / 7)"),
   list(sales |> sort(revenue, desc = TRUE), "sort [revenue] descending"),
   list(sales |> sort(region, revenue, desc = revenue), "sort [region], [revenue] descending"),
   list(sales |> widen(name = product, value = total(revenue), by = region,
@@ -87,9 +91,9 @@ checks_py = [
     (sales >> keep(~(col.region == "West")), "not"),
     (sales >> keep(is_in(col.region, "West", "East")), '[region] is in {"West", "East"}'),
     (sales >> keep(is_missing(col.cost)), "[cost] is missing"),
-    (sales >> keep(contains(col.product, "dge")), '[product] contains "dge"'),
-    (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "remainder([revenue], 7)"),
-    (sales >> add(r = col.revenue % 7, w = col.revenue // 7), "round_below([revenue] / 7)"),
+    (sales >> keep(contains(col.region, "st")), '[region] contains "st"'),
+    (sales >> add(r = col.cost % 7, w = col.cost // 7), "remainder([cost], 7)"),
+    (sales >> add(r = col.cost % 7, w = col.cost // 7), "round_below([cost] / 7)"),
     (sales >> sort(col.revenue, desc = True), "sort [revenue] descending"),
     (sales >> sort(col.region, col.revenue, desc = col.revenue), "sort [region], [revenue] descending"),
     (sales >> widen(name = col.product, value = total(col.revenue), by = col.region,
@@ -101,27 +105,76 @@ for pipeline, expected in checks_py:
         raise AssertionError(f"the Python spelling no longer writes {expected}:\n{written}")
 ```
 
-`&` needs parentheses around each comparison in Python, because Python's `&`
-binds more tightly than a comparison. In R, `&` binds more loosely, so R
-needs none. Python's own `and`, `or`, `not` and `in` cannot work on a
-column, so god refuses them and names the spelling to write instead.
+```{julia}
+#| include: false
+orders = god_table("orders")
+```
+
+```{r}
+#| include: false
+# And in Julia, each with what it has to hold.
+checks_jl <- c(
+  'sales |> take(3)' = 'sales\n  then take 3',
+  'orders |> keep(col["order date"] > "2026-01-03")' = '[order date]',
+  'orders |> add(var"total, with tax" = col.total * 1.2)' = 'add ["total, with tax"] as',
+  'sales |> add(flag = true, none = false)' = '[flag] as yes, [none] as no',
+  'sales |> add(gap = to_number(missing))' = 'to_number(missing)',
+  'sales |> keep(col.region == "West")' = '[region] is "West"',
+  'sales |> keep(col.region != "West")' = '[region] is not "West"',
+  'sales |> keep((col.revenue > 100) & (col.cost < 80))' = 'and',
+  'sales |> keep((col.revenue > 100) | (col.cost < 80))' = 'or',
+  'sales |> keep(!(col.region == "West"))' = 'not',
+  'sales |> keep(is_in(col.region, "West", "East"))' = '[region] is in {"West", "East"}',
+  'sales |> keep(is_missing(col.cost))' = '[cost] is missing',
+  'sales |> keep(contains(col.region, "st"))' = '[region] contains "st"',
+  'sales |> add(r = mod(col.cost, 7))' = 'remainder([cost], 7)',
+  'sales |> add(w = fld(col.cost, 7))' = 'round_below([cost] / 7)',
+  'sales |> sort(col.revenue, desc = true)' = 'sort [revenue] descending',
+  'sales |> sort(col.region, col.revenue, desc = col.revenue)' = 'sort [region], [revenue] descending',
+  'marks |> widen(name = col.question, value = col.mark, by = col.student, giving = [col.q2, col.q1])' = 'giving [q2, q1]'
+)
+written <- god_julia_writes(names(checks_jl))
+held <- mapply(grepl, checks_jl, written, MoreArgs = list(fixed = TRUE))
+if (!all(held)) {
+  stop("the Julia spelling no longer writes ", checks_jl[!held][[1]], ":\n", written[!held][[1]])
+}
+```
+
+`&` needs parentheses around each comparison in Python and in Julia, because `&`
+binds more tightly than a comparison there. In R, `&` binds more loosely, so R
+needs none. Python's own `and`, `or`, `not` and `in` cannot work on a column,
+and neither can Julia's `&&` and `||`. So god refuses them and names the
+spelling to write instead.
 
 ## Running, refusals and installing
 
-In the table below, `p` is any pipeline.
+These are written the same in all three. `p` is any pipeline:
 
-| What you want | R | Python |
+| What you want | What you write |
+|---|---|
+| A table from this book | `god_table("sales")` |
+| A connection to a database | `use_engine(con)` |
+| A table in that database | `god_table("shop.orders")` |
+| The answer | `collect(p)` |
+| The sentence's text form | `show_as(p, "god")` |
+| Code in another language | `show_as(p, "sql")` |
+
+The rest is each language's own:
+
+| | R | Python | Julia |
+|---|---|---|---|
+| Every verb in your session | `library(god)` | `from god import *` | `using GrammarOfData` |
+| The connection you give | A `DBI` connection | A DuckDB or Databricks connection | A DuckDB or ODBC connection |
+| The answer you get | A data frame | A pandas DataFrame | A DataFrame |
+| A refusal | An R error, caught with `tryCatch` | A `GodError`, caught with `except GodError` | A `GodError`, caught with `catch` |
+
+Installing `god`, and asking which version you have:
+
+| | Installing | Your version |
 |---|---|---|
-| A table from this book | `god_table("sales")` | `god_table("sales")` |
-| A connection to a database | `use_engine(con)`, a `DBI` connection | `use_engine(con)`, a DuckDB or Databricks connection |
-| A table in that database | `god_table("shop.orders")` | `god_table("shop.orders")` |
-| The answer | `collect(p)`, a data frame | `collect(p)`, a pandas DataFrame |
-| The sentence's text form | `show_as(p, "god")` | `show_as(p, "god")` |
-| Code in another language | `show_as(p, "sql")` | `show_as(p, "sql")` |
-| A refusal | An R error, caught with `tryCatch` | A `GodError`, caught with `except GodError` |
-| Every verb in your session | `library(god)` | `from god import *` |
-| Installing | `install.packages("god", repos = …)` | `pip install grammar-of-data` |
-| Which version you have | `packageVersion("god")` | `god.__version__` |
+| R | `install.packages("god", repos = …)` | `packageVersion("god")` |
+| Python | `pip install grammar-of-data` | `god.__version__` |
+| Julia | `Pkg.add("GrammarOfData")` | `pkgversion(GrammarOfData)` |
 
-The differences between the two languages are spellings, and the sentence is
+The differences between the three languages are spellings, and the sentence is
 the same.

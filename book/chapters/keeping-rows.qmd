@@ -29,6 +29,12 @@ sales |> keep(region == "West")
 sales >> keep(col.region == "West")
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.region == "West")
+```
+
 :::
 
 *`sales then keep where [region] is "West"`*
@@ -37,9 +43,9 @@ Six orders come from the West, so six rows come back. The other nine are still i
 `sales`.
 
 Each tab writes the column in its own way. The `run` tab puts it in square
-brackets, `[region]`. R writes only its name, `region`. Python puts `col.` before
-the name, `col.region`. `"West"` is a text value, and it goes in quotes in every
-tab. The section [How to read the four
+brackets, `[region]`. R writes only its name, `region`. Python and Julia put
+`col.` before the name, `col.region`. `"West"` is a text value, and it goes in
+quotes in every tab. The section [How to read the four
 tabs](first-pipeline.qmd#how-to-read-the-four-tabs), in the first chapter, says
 more.
 
@@ -76,6 +82,12 @@ sales |> keep(revenue > 150)
 sales >> keep(col.revenue > 150)
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.revenue > 150)
+```
+
 :::
 
 *`sales then keep where [revenue] > 150`*
@@ -86,7 +98,7 @@ means more than. To include them, write `>=`, which means at least.
 These are all the comparisons there are. The text form is god's own spelling,
 the one inside the `run` tab.
 
-| Question | Text form | R and Python |
+| Question | Text form | R, Python and Julia |
 |---|---|---|
 | Are they the same? | `is` | `==` |
 | Are they different? | `is not` | `!=` |
@@ -95,15 +107,14 @@ the one inside the `run` tab.
 | Is it more? | `>` | `>` |
 | Is it more, or the same? | `>=` | `>=` |
 
-Two small things go wrong most often here. The comparison in R and Python is two
-equals signs, `==`, because one `=` gives a name to something, as it does in
-`rename`. And text goes in
-quotes, `"West"`, because a word without them is read as a name and not as text.
-The section [What it refuses](#what-it-refuses) shows what happens when the
-second `=` is left out.
+Two small things go wrong most often here. The comparison in R, Python and Julia
+is two equals signs, `==`, because one `=` gives a name to something, as it does
+in `rename`. And text goes in quotes, `"West"`, because a word without them is
+read as a name and not as text. The section [What it refuses](#what-it-refuses)
+shows what happens when the second `=` is left out.
 
 The text form writes the word `is` because `=` has two jobs. SQL compares with
-it, and R and Python name things with it. `<` and `>` mean the same thing
+it, and R, Python and Julia name things with it. `<` and `>` mean the same thing
 everywhere, so they stay as they are.
 
 ## Calculations inside a condition
@@ -129,6 +140,12 @@ sales |> keep(revenue > 2 * cost)
 
 ```{python}
 sales >> keep(col.revenue > 2 * col.cost)
+```
+
+### Julia
+
+```{julia}
+sales |> keep(col.revenue > 2 * col.cost)
 ```
 
 :::
@@ -166,6 +183,12 @@ sales |> keep(between(revenue, 100, 150))
 sales >> keep(between(col.revenue, 100, 150))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(between(col.revenue, 100, 150))
+```
+
 :::
 
 *`sales then keep where between([revenue], 100, 150)`*
@@ -195,6 +218,12 @@ sales |> keep(between(date, "2026-01-01", "2026-03-31"))
 
 ```{python}
 sales >> keep(between(col.date, "2026-01-01", "2026-03-31"))
+```
+
+### Julia
+
+```{julia}
+sales |> keep(between(col.date, "2026-01-01", "2026-03-31"))
 ```
 
 :::
@@ -230,16 +259,23 @@ sales |> keep(is_in(product, "Gadget", "Doohickey"))
 sales >> keep(is_in(col.product, "Gadget", "Doohickey"))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(is_in(col.product, "Gadget", "Doohickey"))
+```
+
 :::
 
 *`sales then keep where [product] is in {"Gadget", "Doohickey"}`*
 
 The order of the values inside the set makes no difference, and the rows come
-back in the order the table had them. R and Python write the question as a
-function, `is_in`, with the column first and then the values to look for. If you
-saved the values under a name, such as `wanted`, write `is_in(region, wanted)`. R's
-own `%in%` is read the same way. Python's own `in` gives one answer for the whole
-column and not one for each row, so god refuses it, and the message shows `is_in`.
+back in the order the table had them. R, Python and Julia write the question as
+a function, `is_in`, with the column first and then the values to look for. If
+you saved the values under a name, such as `wanted`, write `is_in(region,
+wanted)`. R's own `%in%` and Julia's own `in` are read the same way. Python's
+own `in` gives one answer for the whole column and not one for each row, so god
+refuses it, and the message shows `is_in`.
 
 ## Part of a text
 
@@ -265,6 +301,12 @@ sales |> keep(starts_with(product, "S"))
 
 ```{python}
 sales >> keep(starts_with(col.product, "S"))
+```
+
+### Julia
+
+```{julia}
+sales |> keep(starts_with(col.product, "S"))
 ```
 
 :::
@@ -294,12 +336,19 @@ sales |> keep(contains(product, "dge"))
 sales >> keep(contains(col.product, "dge"))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(contains(col.product, "dge"))
+```
+
 :::
 
 *`sales then keep where [product] contains "dge"`*
 
-In R and Python the three are functions, like `is_in`: `starts_with`, `ends_with` and
-`contains`. The column comes first, and the text to look for comes second.
+In R, Python and Julia the three are functions, like `is_in`: `starts_with`,
+`ends_with` and `contains`. The column comes first, and the text to look for
+comes second.
 
 Capital and small letters are different. `[product] is "gadget"` keeps no rows, because the table
 writes `Gadget` with a capital G. No message appears, because an answer with no
@@ -309,8 +358,8 @@ how to find a word in any mix of the two.
 
 ## What travels with it
 
-- `where` is how the text form marks the condition. You never type it in R or
-  Python, because the condition sits inside the verb.
+- `where` is how the text form marks the condition. You never type it in R, Python or
+  Julia, because the condition sits inside the verb.
 - The same conditions work in `when`, which chooses a value by a question. The
   [One way or another](one-way-or-another.qmd) chapter teaches it.
 - `starts with`, `ends with` and `contains` also ask about the names of columns. The chapter [The shape of a
@@ -341,6 +390,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(region = "West"))
+```
+
 :::
 
 Comparing text with a number is also a mistake, because a text is neither more nor
@@ -363,6 +419,13 @@ try:
     collect(sales >> keep(col.region > 100))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(col.region > 100))
 ```
 
 :::

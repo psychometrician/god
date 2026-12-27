@@ -16,6 +16,12 @@ stamps = god_table("stamps")
 bookings = god_table("bookings")
 ```
 
+```{julia}
+#| include: false
+stamps = god_table("stamps")
+bookings = god_table("bookings")
+```
+
 What year was that, what month, and was it a weekday? A date usually arrives
 as text. `to_date` reads one, and once a column holds a date there is a word
 for each part you might want out of it.
@@ -53,6 +59,14 @@ diary |>
 (diary
  >> add(d = to_date(col.on_))
  >> add(year = year(col.d), month = month(col.d), weekday = weekday(col.d)))
+```
+
+### Julia
+
+```{julia}
+diary |>
+ add(d = to_date(col.on_)) |>
+ add(year = year(col.d), month = month(col.d), weekday = weekday(col.d))
 ```
 
 :::
@@ -102,6 +116,16 @@ diary |>
   >> pick(col.on_, col.y, col.m, col.d, col.wd))
 ```
 
+### Julia
+
+```{julia}
+diary |>
+  add(on = to_date(col.on_)) |>
+  add(y = year(col.on), m = month(col.on), d = day(col.on),
+      wd = weekday(col.on)) |>
+  pick(col.on_, col.y, col.m, col.d, col.wd)
+```
+
 :::
 
 `hour` is the fifth, and it is the one that needs a column carrying a time. The
@@ -146,12 +170,21 @@ stamps |>
   >> add(h = hour(col.moment)))
 ```
 
+### Julia
+
+```{julia}
+stamps |>
+  add(moment = to_datetime(col.at)) |>
+  add(h = hour(col.moment))
+```
+
 :::
 
 *`stamps then add [moment] as to_datetime([at]) then add [h] as hour([moment])`*
 
-A column that arrives as a timestamp, such as R's `POSIXct` or pandas'
-`datetime64`, needs no conversion. `hour` reads it as it is.
+A column that arrives as a timestamp, such as R's `POSIXct`, pandas'
+`datetime64` or Julia's `DateTime`, needs no conversion. `hour` reads it as it
+is.
 
 Text with no time in it is read as midnight. The seconds can be left out, and
 a clock of twelve hours is read with its `AM` or `PM`. A time zone is not read,
@@ -191,6 +224,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(bookings |> add(day = to_date(col.booked)))
+```
+
 :::
 
 The second value answers. It is `"month first"` or `"day first"`, and
@@ -227,6 +267,15 @@ bookings |>
   >> pick(col.room, col.day, col.begins))
 ```
 
+### Julia
+
+```{julia}
+bookings |>
+  add(day = to_date(col.booked, "month first"),
+      begins = to_datetime(col.starts, "month first")) |>
+  pick(col.room, col.day, col.begins)
+```
+
 :::
 
 *`bookings then add [day] as to_date([booked], "month first"), [begins] as to_datetime([starts], "month first") then pick [room, day, begins]`*
@@ -252,6 +301,13 @@ try:
     collect(bookings >> add(day = to_date(col.booked, "day first")))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(bookings |> add(day = to_date(col.booked, "day first")))
 ```
 
 :::
@@ -296,6 +352,15 @@ diary |>
         due = days_after(col.d, 30)))
 ```
 
+### Julia
+
+```{julia}
+diary |>
+ add(d = to_date(col.on_)) |>
+ add(since = days_between(to_date("2026-01-01"), col.d),
+     due = days_after(col.d, 30))
+```
+
 :::
 
 *`diary then add [d] as to_date([on_]) then add [since] as days_between(to_date("2026-01-01"), [d]), [due] as days_after([d], 30)`*
@@ -303,8 +368,8 @@ diary |>
 Both count whole days. A date and time is made a date with `to_date` first, so
 neither ever counts part of a day.
 
-The `-` and `+` that R and pandas use for dates are refused, and the refusal
-names the word for what was meant, with the columns you wrote:
+The `-` and `+` that R, pandas and Julia use for dates are refused, and the
+refusal names the word for what was meant, with the columns you wrote:
 
 ::: {.panel-tabset}
 
@@ -329,6 +394,16 @@ try:
      >> add(gap = col.e - col.d))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(diary |>
+ add(d = to_date(col.on_)) |>
+ add(e = days_after(col.d, 30)) |>
+ add(gap = col.e - col.d))
 ```
 
 :::
@@ -369,6 +444,14 @@ sales |>
   >> keep(col.date > to_date("2026-08-01")))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(date = to_date(col.date)) |>
+  keep(col.date > to_date("2026-08-01"))
+```
+
 :::
 
 *`sales then add [date] as to_date([date]) then keep where [date] > to_date("2026-08-01")`*
@@ -397,6 +480,15 @@ try:
       >> keep(col.date > "2026-08-01"))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+  add(date = to_date(col.date)) |>
+  keep(col.date > "2026-08-01"))
 ```
 
 :::
@@ -433,6 +525,12 @@ sales |> keep(month(to_date(date)) == 12)
 sales >> keep(month(to_date(col.date)) == 12)
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(month(to_date(col.date)) == 12)
+```
+
 :::
 
 *`sales then keep where month(to_date([date])) is 12`*
@@ -465,6 +563,13 @@ try:
     collect(stamps >> add(h = hour(to_date(col.at))))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(stamps |> add(h = hour(to_date(col.at))))
 ```
 
 :::
@@ -507,6 +612,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(diary |> add(y = year(col.on_)))
+```
+
 :::
 
 ## A date is not a number
@@ -533,6 +645,13 @@ try:
     collect(sales >> add(day = to_date(col.date)) >> add(n = to_number(col.day)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> add(day = to_date(col.date)) |> add(n = to_number(col.day)))
 ```
 
 :::

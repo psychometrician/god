@@ -247,6 +247,19 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
       # once every table is found, so without this the reader was told to pass
       # a table they had passed.
       unread <- setdiff(names(tables), sources)
+      near <- if (!length(unread)) god_table_near(source, here)
+      # **A name in parts is a table in a database**, so with no connection in
+      # use it is the connection that is missing. R's own names can hold a dot,
+      # so the way to pass one is still shown.
+      if (is.null(held) && grepl(".", source, fixed = TRUE) && !length(c(unread, near))) {
+        god_stop(
+          sprintf(
+            "the pipeline reads `%s`, which is the name of a table in a database, and no connection is in use.\n  Give god the connection first: use_engine(connection)\n  If it is a table of your own, pass it by name: %s(pipeline, %s = your_data)",
+            source, called, source
+          ),
+          call. = FALSE
+        )
+      }
       god_stop(
         sprintf(
           "the pipeline reads a table called `%s`, and there is no such table here%s.%s%s\n  Pass it by name: %s(pipeline, %s = your_data)",
@@ -257,8 +270,7 @@ god_resolve <- function(pipeline, tables, here, called, own = character()) {
                                                        sub("[.!]+$", "", held)) else "",
           if (length(unread)) sprintf(" It was given %s, which it does not read.",
                                       paste0("`", unread, "`", collapse = ", ")) else "",
-          if (!length(unread) && length(near <- god_table_near(source, here)))
-            sprintf(" Did you mean `%s`?", near) else "",
+          if (length(near)) sprintf(" Did you mean `%s`?", near) else "",
           called, source
         ),
         call. = FALSE

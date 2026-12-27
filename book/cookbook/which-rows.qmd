@@ -36,6 +36,12 @@ sales |> sort(revenue, desc = TRUE) |> take(5)
 sales >> sort(col.revenue, desc = True) >> take(5)
 ```
 
+### Julia
+
+```{julia}
+sales |> sort(col.revenue, desc = true) |> take(5)
+```
+
 :::
 
 *`sales then sort [revenue] descending then take 5`*
@@ -43,11 +49,12 @@ sales >> sort(col.revenue, desc = True) >> take(5)
 The fifth and sixth largest sales are both 150, and the engine kept one of
 them. To say which, add a second key to the sort, such as `date`.
 
-**One verb away.** The bottom few: `take_last(5)`, with the sort left as it
-is. Leaving out `descending`, or `desc` in R and Python, reaches the same rows
-in the opposite order, which is a different table. The top few of a different measure: change the
-sort key, and nothing else. Every row tied with the fifth as well: `take(5,
-ties = TRUE)`, or `ties = True` in Python, so a tie at the cut is kept whole.
+**One verb away.** The bottom few: `take_last(5)`, with the sort left as it is.
+Leaving out `descending`, or `desc` in the other tabs, reaches the same rows in
+the opposite order, which is a different table. The top few of a different
+measure: change the sort key, and nothing else. Every row tied with the fifth as
+well: `take(5, ties = TRUE)`, or `ties = True` in Python and `ties = true` in
+Julia, so a tie at the cut is kept whole.
 
 ## The top one per group {#the-top-one-per-group}
 
@@ -75,6 +82,12 @@ sales |> sort(revenue, desc = TRUE) |> take(1, by = region)
 sales >> sort(col.revenue, desc = True) >> take(1, by = col.region)
 ```
 
+### Julia
+
+```{julia}
+sales |> sort(col.revenue, desc = true) |> take(1, by = col.region)
+```
+
 :::
 
 *`sales then sort [revenue] descending then take 1 by [region]`*
@@ -82,9 +95,9 @@ sales >> sort(col.revenue, desc = True) >> take(1, by = col.region)
 East has two sales of 200, and the engine kept one of them. To say which, add
 a second key to the sort, such as `date`.
 
-**One verb away.** The top two: `take(2, by = region)`, or `by = col.region`
-in Python. The most recent per group instead of the largest: sort by `date`
-instead of `revenue`, which has its own section in sorting and taking.
+**One verb away.** The top two: `take(2, by = region)`, or `by = col.region` in
+Python and Julia. The most recent per group instead of the largest: sort by
+`date` instead of `revenue`, which has its own section in sorting and taking.
 
 ## The rows above a threshold {#above-a-bar}
 
@@ -110,6 +123,12 @@ sales |> keep(quantity >= 5) |> sort(quantity, desc = TRUE)
 
 ```{python}
 sales >> keep(col.quantity >= 5) >> sort(col.quantity, desc = True)
+```
+
+### Julia
+
+```{julia}
+sales |> keep(col.quantity >= 5) |> sort(col.quantity, desc = true)
 ```
 
 :::
@@ -147,6 +166,12 @@ sales |> pick(region, product) |> drop_duplicates()
 sales >> pick(col.region, col.product) >> drop_duplicates()
 ```
 
+### Julia
+
+```{julia}
+sales |> pick(col.region, col.product) |> drop_duplicates()
+```
+
 :::
 
 *`sales then pick [region, product] then drop_duplicates`*
@@ -182,6 +207,13 @@ try:
     collect(sales >> take(1, by = col.product))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> take(1, by = col.product))
 ```
 
 :::

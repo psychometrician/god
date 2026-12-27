@@ -27,6 +27,12 @@ sales |> take(5)
 sales >> take(5)
 ```
 
+### Julia
+
+```{julia}
+sales |> take(5)
+```
+
 :::
 
 *`sales then take 5`*
@@ -88,6 +94,12 @@ gapminder |> take(5)
 gapminder >> take(5)
 ```
 
+### Julia
+
+```{julia}
+gapminder |> take(5)
+```
+
 :::
 
 *`gapminder then take 5`*
@@ -126,6 +138,13 @@ try:
     collect(sales >> take("five"))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> take("five"))
 ```
 
 :::

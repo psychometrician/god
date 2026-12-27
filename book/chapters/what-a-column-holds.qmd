@@ -16,6 +16,12 @@ mixed = god_table("mixed")
 notes = god_table("notes")
 ```
 
+```{julia}
+#| include: false
+mixed = god_table("mixed")
+notes = god_table("notes")
+```
+
 What kind of thing does a column hold, and can you choose by that alone? It is
 the other question you can ask about a column without looking at a single row.
 `kind` is one of `"number"`, `"text"`, `"truth"` (a column of `yes` and `no`)
@@ -43,6 +49,12 @@ survey |> pick(where(kind == "number"))
 
 ```{python}
 survey >> pick(where(kind == "number"))
+```
+
+### Julia
+
+```{julia}
+survey |> pick(where(kind == "number"))
 ```
 
 :::
@@ -74,6 +86,12 @@ survey |> pick(where(kind == "number" & starts_with(name, "q")))
 survey >> pick(where((kind == "number") & starts_with(name, "q")))
 ```
 
+### Julia
+
+```{julia}
+survey |> pick(where((kind == "number") & starts_with(name, "q")))
+```
+
 :::
 
 Put it with `summarize` and you have the sentence people reach for most: average
@@ -100,6 +118,12 @@ survey |> summarize(where(kind == "number", average(value)))
 
 ```{python}
 survey >> summarize(where(kind == "number", average(value)))
+```
+
+### Julia
+
+```{julia}
+survey |> summarize(where(kind == "number", average(value)))
 ```
 
 :::
@@ -149,6 +173,12 @@ mixed |> pick(where(starts_with(lower(name), "q")))
 mixed >> pick(where(starts_with(lower(name), "q")))
 ```
 
+### Julia
+
+```{julia}
+mixed |> pick(where(starts_with(lower(name), "q")))
+```
+
 :::
 
 *`mixed then pick where lower(name) starts with "q"`*
@@ -177,6 +207,12 @@ mixed |> keep(lower(Region) == "west")
 
 ```{python}
 mixed >> keep(lower(col.Region) == "west")
+```
+
+### Julia
+
+```{julia}
+mixed |> keep(lower(col.Region) == "west")
 ```
 
 :::
@@ -213,6 +249,12 @@ survey |> keep(starts_with(region, "W"))
 survey >> keep(starts_with(col.region, "W"))
 ```
 
+### Julia
+
+```{julia}
+survey |> keep(starts_with(col.region, "W"))
+```
+
 :::
 
 So `starts with` means one thing, "this text begins with that text", and the subject
@@ -224,8 +266,8 @@ at a value. You would learn it from the position, which is the kind of rule this
 grammar removes rather than adds.
 
 A name and a value take the same test. `starts_with(name, "q")` asks about a
-column's name. `starts_with(region, "W")` asks about a value in R, and Python writes
-that one `starts_with(col.region, "W")`.
+column's name. `starts_with(region, "W")` asks about a value in R, and Python
+and Julia write that one `starts_with(col.region, "W")`.
 
 ## The tests read text literally
 
@@ -266,6 +308,12 @@ notes |> keep(contains(note, "100%"))
 notes >> keep(contains(col.note, "100%"))
 ```
 
+### Julia
+
+```{julia}
+notes |> keep(contains(col.note, "100%"))
+```
+
 :::
 
 *`notes then keep where [note] contains "100%"`*
@@ -299,10 +347,17 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(kind == "number"))
+```
+
 :::
 
-The two messages differ, because a bare `kind` is not the same thing in the
-two languages. In Python it is the grammar's own word, so the message hands
-the word back to its seat, with the working spelling written out. In R a
-bare name inside `keep` is a column, so its message is the one a missing
-column gets: there is no column called `kind`.
+The messages differ, because a bare `kind` is not the same thing in every
+language. In Python and Julia it is the grammar's own word, so the message hands
+the word back to its seat, with the working spelling written out. In R a bare
+name inside `keep` is a column, so its message is the one a missing column gets:
+there is no column called `kind`.

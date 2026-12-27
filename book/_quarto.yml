@@ -23,11 +23,11 @@ project:
 
 book:
   title: "god: A Grammar of Data"
-  subtitle: "One vocabulary. Two languages."
+  subtitle: "One vocabulary. Three languages."
 
   # The hex sticker, designed by the author. It is the cover rather than a
-  # placeholder for one. Every mark on it is one both bindings use: the two
-  # pipes as the eyes, because they are the two languages, and the flow word
+  # placeholder for one. Every mark on it is one the bindings use: the two
+  # pipes as the eyes, because R and Julia write one and Python the other, and the flow word
   # `then` as the nose, because it is the text form's spelling of exactly what
   # the two eyes spell, so the three marks are one idea in god's three surfaces
   # rather than three ideas. Column brackets were here until they were measured
@@ -277,6 +277,7 @@ book:
         - languages/three-spellings.qmd
         - languages/r.qmd
         - languages/python.qmd
+        - languages/julia.qmd
 
     # Outside every part, because they belong to all of them: one question
     # answered with most of the vocabulary at once, and then where this grammar
@@ -306,7 +307,7 @@ book:
 
 # The provenance layer: the grammar's ideas are old, and the book says whose
 # they are. APA because the sibling book uses it, and one style across the two
-# books is the same rule as one spelling across the two languages.
+# books is the same rule as one spelling across the languages.
 bibliography: references.bib
 csl: apa.csl
 
@@ -355,16 +356,16 @@ format:
     # whatever the other format lists.
     filters:
       - package-names.lua
-    # Both languages, side by side, everywhere. The whole claim of this book is
-    # that the two sentences are the same sentence, and a reader who has to
+    # Every language, side by side, everywhere. The whole claim of this book is
+    # that their sentences are the same sentence, and a reader who has to
     # scroll to compare them cannot check that claim. That is why the examples
-    # are tabs rather than two chapters: the comparison is one click, in place,
-    # and neither language is the one you have to go and look up.
+    # are tabs rather than a chapter for each: the comparison is one click, in place,
+    # and no language is the one you have to go and look up.
     code-block-bg: true
     code-overflow: wrap
     # Every table on the page is a table, rather than a picture of a terminal.
-    # A pipeline hands this setting straight through, so both languages print
-    # the same way and neither one picks a format of its own.
+    # A pipeline hands this setting straight through, so every language prints
+    # the same way and none picks a format of its own.
     df-print: kable
 
 # Freeze stays off, and it has to. The tables in this book are computed by the

@@ -145,13 +145,25 @@ function resolve(sentence, tables::Dict{String, Any}, called)
         "$(is_table(sentence) ? "a table" : "not text")."))
     sources = String.(split(ask(["--needs"], sentence), '\n'; keepempty = false))
     for (name, table) in tables
+        connected(table) && throw(name_in_parts(name, table))
         is_table(table) || throw(GodError("`$name` is not a table."))
     end
     passed = sort!(collect(keys(tables)))
     for (place, source) in enumerate(sources)
         haskey(tables, source) && continue
         found = at_the_top(source)
-        if found !== nothing && !is_table(found)
+        connected(found) && throw(name_in_parts(source, found))
+        # **The tables decide where a sentence runs**, so a table the connection holds comes back
+        # described. A name in parts is the connection's. A bare name in both places could mean
+        # either, and is refused rather than chosen.
+        there = in_connection(source)
+        if there isa There
+            found !== nothing && is_table(found) && !('.' in source) && throw(GodError(
+                "`$source` is a table here and a table in the connection, so it could mean either.\n" *
+                "  For the one here, pass it by name: $called(pipeline; $source = $source)\n" *
+                "  For the one in the connection, write its schema in front, as in `schema.$source`"))
+            tables[source] = there
+        elseif found !== nothing && !is_table(found)
             throw(GodError(
                 "the pipeline reads a table called `$source`, and the `$source` nearest it is not a table." *
                 "\n  Pass the table by name: $called(pipeline; $source = your_data)"))
@@ -162,15 +174,23 @@ function resolve(sentence, tables::Dict{String, Any}, called)
             said = isempty(unread) ? "" :
                 " It was given $(join(("`$name`" for name in unread), ", ")), which it does not read."
             near = isempty(unread) ? table_near(source) : nothing
+            # **A name in parts is a table in a database**, so with no connection in use it is the
+            # connection that is missing.
+            there === nothing && '.' in source && isempty(unread) && near === nothing && throw(GodError(
+                "the pipeline reads `$source`, which is the name of a table in a database, and no connection is in use." *
+                "\n  Give god the connection first: use_engine(connection)"))
             near === nothing || (said = " Did you mean `$near`?")
+            # What the connection said is shown, because a password that ran out and a table that
+            # is not there look the same from here.
+            nor = there isa NotThere ? " or in the connection, which said: $(rstrip(there.said, ['.', '!']))" : ""
             throw(GodError(
-                "the pipeline reads a table called `$source`, and there is no such table here.$said" *
+                "the pipeline reads a table called `$source`, and there is no such table here$nor.$said" *
                 "\n  Pass it by name: $called(pipeline; $source = your_data)"))
         end
     end
     all(source -> haskey(tables, source), sources) && warn_unread(passed, sources)
     # Every table is described, read or not, so a misspelled one is offered the nearest.
-    return Dict{String, Held}(name => hold(table) for (name, table) in tables), sources
+    return Dict{String, Union{Held, There}}(name => hold(table) for (name, table) in tables), sources
 end
 
 """
@@ -220,6 +240,12 @@ end
 
 # -- running it --------------------------------------------------------------------
 
+# One sentence at a time, whichever of a program's tasks asks.
+#
+# **It also keeps Julia from tidying up while DuckDB asks about a table** (2026-12-26). DuckDB's package
+# closes an old question as Julia frees it, and that waits for a lock which the question being asked
+# holds: a program stopped there for good (DuckDB.jl 2.0.1). Julia frees nothing of the kind on a
+# thread that holds a `ReentrantLock`.
 const LOCK = ReentrantLock()
 const CONNECTION = Ref{Union{Nothing, DuckDB.DB}}(nothing)
 
@@ -249,8 +275,16 @@ end
 
 const ANY_ORDER = Ref(false)
 
-"""Turn a sentence into a query, run it, and give back the rows."""
-function query(sentence, held::Dict{String, Held}, sources::Vector{String}, spoken = String[])
+"""
+Turn a sentence into a query, run it, and give back the rows.
+
+**The tables say where it runs, and a connection in use does not.** A sentence over tables held here
+runs here, so a reader connects once and never switches back and forth.
+"""
+function query(sentence, known::Dict{String, Union{Held, There}}, sources::Vector{String}, spoken = String[])
+    there = place_of(known, sources, !isempty(spoken))
+    there === nothing || return query_there(there, sentence, known, sources, spoken)
+    held = Dict{String, Held}(name => table for (name, table) in known if table isa Held)
     args = [columns_args(held, sources; comes_back = true); "--places"; "--any-order"; spoken]
     asked = Asked(ask(args, sentence))
     foreach(name -> haskey(held, name) && check_whole(name, held[name]), sources)
@@ -290,19 +324,26 @@ The answer to a query, asked again in 64 bits where a number did not fit.
 
 A whole number that a table keeps in 8, 16 or 32 bits is worked out in as many, and
 DuckDB stops where the result needs more. The plain query goes first, so a sentence
-that works is asked once.
+that works is asked once. `why` says why one stopped, from the error and the query.
+
+Ctrl-C ends a sentence as it ends any other code.
 """
-function wide_where_it_stops(sql, fetched, wider)
+function wide_where_it_stops(sql, fetched, wider, why = stopped)
     try
         return fetched(sql)
     catch first
-        occursin("overflow", lowercase(sprint(showerror, first))) || throw(GodError(stopped(first, sql)))
+        first isa InterruptException && rethrow()
+        said = why(first, sql)
+        occursin("overflow", lowercase(said)) || throw(GodError(said))
         wide = wider()
-        wide == sql && throw(GodError(stopped(first, sql)))
+        wide == sql && throw(GodError(said))
         try
             return fetched(wide)
         catch again
-            throw(GodError(stopped(again, wide)))
+            again isa InterruptException && rethrow()
+            # Nothing runs after an error in a transaction of the reader's own.
+            told = why(again, wide)
+            throw(GodError(occursin("transaction is aborted", told) ? said : told))
         end
     end
 end
@@ -318,10 +359,14 @@ function stopped(problem, sql)
     said = chopprefix(sprint(showerror, problem), "Execute of query \"$sql\" failed: ")
     at = findfirst("illegal: ", said)
     at === nothing || return String(rstrip(first(split(said[first(at):end], '\n'))))
-    line = String(first(split(strip(said), '\n')))
+    return "DuckDB stopped the query as it ran: $(from_last_kind(first(split(strip(said), '\n'))))"
+end
+
+"""A line of DuckDB's from its last kind of error on: `Invalid Error: Conversion Error: ...` names two."""
+function from_last_kind(line)
     kind = r"^[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)* Error: "
     while (found = match(kind, line)) !== nothing && occursin(kind, chopprefix(line, found.match))
         line = chopprefix(line, found.match)
     end
-    return "DuckDB stopped the query as it ran: $line"
+    return line
 end

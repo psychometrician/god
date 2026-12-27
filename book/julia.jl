@@ -32,7 +32,9 @@ holds(column) = (T = nonmissingtype(eltype(column)); T === Union{} ? "text" : T 
 
 """What a value looks like on the page, or `nothing` for one that shows as nothing."""
 shown(::Nothing) = nothing
-shown(plan::GrammarOfData.Pipeline) = shown(collect(plan))
+# A pipeline shows its answer, and a table in a database shows its columns alone.
+shown(plan::GrammarOfData.Pipeline) =
+    GrammarOfData.connected(plan) ? (; is = "text", text = sprint(show, MIME("text/plain"), plan)) : shown(collect(plan))
 shown(table::AbstractDataFrame) =
     (; is = "table", names = names(table), kinds = map(holds, eachcol(table)), columns = [collect(Any, column) for column in eachcol(table)])
 shown(steps::GrammarOfData.Steps) = (; is = "picture", text = steps.svg)

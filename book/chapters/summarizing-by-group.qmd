@@ -36,6 +36,14 @@ sales |>
                by = col.product))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(revenue = total(col.revenue), orders = row_count(),
+            by = col.product)
+```
+
 :::
 
 *`sales then summarize [revenue] as total([revenue]), [orders] as row_count() by [product]`*
@@ -77,6 +85,14 @@ sales |> summarize(revenue = total(revenue), by = c(region, product))
                by = [col.region, col.product]))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(revenue = total(col.revenue),
+            by = [col.region, col.product])
+```
+
 :::
 
 ## Several answers for each group
@@ -115,6 +131,19 @@ sales |> summarize(
 
 ```{python}
 sales >> summarize(
+  cheapest  = smallest(col.cost),
+  costliest = largest(col.cost),
+  middle    = median(col.revenue),
+  spread    = standard_deviation(col.revenue),
+  kinds     = unique_count(col.product),
+  by = col.region
+)
+```
+
+### Julia
+
+```{julia}
+sales |> summarize(
   cheapest  = smallest(col.cost),
   costliest = largest(col.cost),
   middle    = median(col.revenue),
@@ -165,6 +194,16 @@ sales |> sort(revenue, date, desc = revenue) |> summarize(
 
 ```{python}
 sales >> sort(col.revenue, col.date, desc = col.revenue) >> summarize(
+  best  = first(col.product),
+  worst = last(col.product),
+  by = col.region
+)
+```
+
+### Julia
+
+```{julia}
+sales |> sort(col.revenue, col.date, desc = col.revenue) |> summarize(
   best  = first(col.product),
   worst = last(col.product),
   by = col.region
@@ -243,6 +282,16 @@ gapminder |>
   >> sort(col.life, desc = True))
 ```
 
+### Julia
+
+```{julia}
+gapminder |>
+  keep(col.year == 2007) |>
+  summarize(life = average(col.life), countries = row_count(),
+            by = col.continent) |>
+  sort(col.life, desc = true)
+```
+
 :::
 
 *`gapminder then keep where [year] is 2007 then summarize [life] as average([life]), [countries] as row_count() by [continent] then sort [life] descending`*
@@ -274,6 +323,12 @@ show_steps(sales |>
 show_steps(sales >> summarize(total = total(col.revenue), by = col.region))
 ```
 
+### Julia
+
+```{julia}
+show_steps(sales |> summarize(total = total(col.revenue), by = col.region))
+```
+
 :::
 
 A `+` marks a column the step makes, and a `-` marks a column it takes away. This step
@@ -303,6 +358,15 @@ try:
       >> keep(col.cost > 100))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+  summarize(total = total(col.revenue), by = col.region) |>
+  keep(col.cost > 100))
 ```
 
 :::
@@ -341,6 +405,13 @@ try:
     collect(sales >> summarize(revenue = col.revenue, by = col.region))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> summarize(revenue = col.revenue, by = col.region))
 ```
 
 :::

@@ -92,6 +92,9 @@ Options
                        and the columns that make a group together with it.
                        `text`, a column of the answer that is one of those, and
                        its table and column: it holds the numbers that went.
+                       `named`, a table and an `unknown` column of it that the
+                       query names and never looks into, so that anything
+                       handed over in its place does as well.
                        `place`, a table and the name to number its rows under,
                        from 0. `own`, a column of the answer and the table and
                        the column it is, or `made` and a column the query holds:
@@ -575,6 +578,9 @@ fn for_the_host(handed: &Handed) -> String {
     }
     for (name, own) in &handed.said {
         out += &line(&["text", name, &own.table, &own.column]);
+    }
+    for own in &handed.named {
+        out += &line(&["named", &own.table, &own.column]);
     }
     for (table, name) in &handed.numbered {
         out += &line(&["place", table, name]);

@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 300" width="1060" height="300"
      role="img" aria-labelledby="answered-title answered-desc" lang="en">
   <title id="answered-title">How a sentence is answered</title>
-  <desc id="answered-desc">A sentence written with R's pipe, with Python's pipe or in run
-  becomes the same text form. god's engine checks it and writes it as SQL. DuckDB runs the
+  <desc id="answered-desc">A sentence written with R's pipe, Python's pipe or Julia's pipe, or
+  in run, becomes the same text form. god's engine checks it and writes it as SQL. DuckDB runs the
   SQL on your table, and the answer comes back as a table.</desc>
 
   <!-- The same ground, ink and pills as `pipeline.svg`, which shows the parts of the
@@ -25,19 +25,22 @@
   <g font-family="Menlo,Consolas,monospace" font-size="21" font-weight="600" text-anchor="middle"
      fill="#12171c">
     <g fill="#ffffff" stroke="#12171c" stroke-width="1.6">
-      <rect x="28" y="85"  width="172" height="46" rx="23"/>
-      <rect x="28" y="145" width="172" height="46" rx="23"/>
-      <rect x="28" y="205" width="172" height="46" rx="23"/>
+      <rect x="28" y="61"  width="172" height="46" rx="23"/>
+      <rect x="28" y="117" width="172" height="46" rx="23"/>
+      <rect x="28" y="173" width="172" height="46" rx="23"/>
+      <rect x="28" y="229" width="172" height="46" rx="23"/>
     </g>
-    <text x="114" y="115">R |&gt;</text>
-    <text x="114" y="175">Python &gt;&gt;</text>
-    <text x="114" y="235">run('…')</text>
+    <text x="114" y="91">R |&gt;</text>
+    <text x="114" y="147">Python &gt;&gt;</text>
+    <text x="114" y="203">Julia |&gt;</text>
+    <text x="114" y="259">run('…')</text>
   </g>
 
   <g fill="none" stroke="#12171c" stroke-width="2.4" opacity="0.55">
-    <path d="M200 108 H226 Q242 108 242 124 V168"/>
-    <path d="M200 168 H242"/>
-    <path d="M200 228 H226 Q242 228 242 212 V168"/>
+    <path d="M200 84 H226 Q242 84 242 100 V168"/>
+    <path d="M200 140 H226 Q242 140 242 156 V168"/>
+    <path d="M200 196 H226 Q242 196 242 180 V168"/>
+    <path d="M200 252 H226 Q242 252 242 236 V168"/>
   </g>
 
   <g stroke="#12171c" stroke-width="2.6" marker-end="url(#to)">

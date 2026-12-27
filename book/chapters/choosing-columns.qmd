@@ -31,6 +31,12 @@ sales |> pick(product, revenue)
 sales >> pick(col.product, col.revenue)
 ```
 
+### Julia
+
+```{julia}
+sales |> pick(col.product, col.revenue)
+```
+
 :::
 
 *`sales then pick [product, revenue]`*
@@ -66,12 +72,18 @@ sales |> pick(all_but(cost, region))
 sales >> pick(all_but(col.cost, col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |> pick(all_but(col.cost, col.region))
+```
+
 :::
 
 It is the same verb, deliberately. Choosing columns is choosing columns
 whichever way you say which ones, so there is no second verb called `drop`.
 `all_but` is a marker on the list, not a new idea, and it is the same word in
-both languages and in the text form.
+all three languages and in the text form.
 
 ## Column order
 
@@ -104,6 +116,12 @@ sales |> pick(revenue, all_but(revenue)) |> take(3)
 
 ```{python}
 sales >> pick(col.revenue, all_but(col.revenue)) >> take(3)
+```
+
+### Julia
+
+```{julia}
+sales |> pick(col.revenue, all_but(col.revenue)) |> take(3)
 ```
 
 :::
@@ -156,14 +174,21 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> pick(col.product, col.reveune))
+```
+
 :::
 
 The message names the nearest real column and then lists everything the table
 has. If no name in the list is the one you meant, this may not be the table you
 thought it was.
 
-Another word for `all_but` is refused too, and the message gives god's word. This
-sentence is in the text form, so the call is the same in both tabs:
+Another word for `all_but` is refused too, and the message gives god's word.
+This sentence is in the text form, so the call is the same in every tab:
 
 ::: {.panel-tabset}
 
@@ -182,6 +207,13 @@ try:
     run('sales then pick except [cost]')
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+run("sales then pick except [cost]")
 ```
 
 :::

@@ -16,6 +16,12 @@ terms = god_table("terms")
 readings = god_table("readings")
 ```
 
+```{julia}
+#| include: false
+terms = god_table("terms")
+readings = god_table("readings")
+```
+
 A table arrives with a row per student and a column per question, so how do
 you total by question? Most things you want to ask of a wide table, such as a
 total for each question, need the opposite shape.
@@ -48,6 +54,12 @@ answers |> lengthen(q1, q2, q3)
 
 ```{python}
 answers >> lengthen(col.q1, col.q2, col.q3)
+```
+
+### Julia
+
+```{julia}
+answers |> lengthen(col.q1, col.q2, col.q3)
 ```
 
 :::
@@ -87,6 +99,14 @@ answers |> lengthen(q1, q2, q3, name = question, value = mark)
               name = col.question, value = col.mark))
 ```
 
+### Julia
+
+```{julia}
+answers |>
+  lengthen(col.q1, col.q2, col.q3,
+           name = col.question, value = col.mark)
+```
+
 :::
 
 ## Choosing the columns
@@ -123,6 +143,14 @@ answers |>
   >> take(3))
 ```
 
+### Julia
+
+```{julia}
+answers |>
+  lengthen(all_but(col.student), name = col.question, value = col.mark) |>
+  take(3)
+```
+
 :::
 
 A third way, for a wide table, asks a question about each column's name. The chapter
@@ -151,6 +179,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(answers |> lengthen(col.student, col.q1))
+```
+
 :::
 
 ## What the columns became
@@ -172,6 +207,13 @@ show_steps(answers |>
 ```{python}
 show_steps(answers
            >> lengthen(all_but(col.student), name = col.question, value = col.mark))
+```
+
+### Julia
+
+```{julia}
+show_steps(answers |>
+           lengthen(all_but(col.student), name = col.question, value = col.mark))
 ```
 
 :::
@@ -218,6 +260,14 @@ terms |>
   >> take(4))
 ```
 
+### Julia
+
+```{julia}
+terms |>
+  lengthen(all_but(col.id), name = "{question}_{year}", value = col.mark) |>
+  take(4)
+```
+
 :::
 
 *`terms then lengthen all_but [id] as name "{question}_{year}", value [mark] then take 4`*
@@ -257,6 +307,12 @@ readings |> lengthen(all_but(site), name = "{medium}_{value}")
 
 ```{python}
 readings >> lengthen(all_but(col.site), name = "{medium}_{value}")
+```
+
+### Julia
+
+```{julia}
+readings |> lengthen(all_but(col.site), name = "{medium}_{value}")
 ```
 
 :::

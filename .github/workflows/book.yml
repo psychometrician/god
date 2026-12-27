@@ -165,18 +165,19 @@ jobs:
           PY
 
       # A Julia example runs in one Julia for each page, which `book/julia.R`
-      # starts from the package in this checkout. What it needs is installed and
-      # compiled here, once, so that no page waits for it. The sentence at the end
-      # is there because an import alone never calls the engine.
+      # starts. `book/julia` lists what the examples use, the package in this
+      # checkout among it. That is installed and compiled here, once, so that no
+      # page waits for it. The sentence at the end is there because an import
+      # alone never calls the engine.
       - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
         with:
           version: "1"
       - name: The Julia that the Julia tabs run in
         run: |
-          julia --project=jl-pkg/GrammarOfData -e '
+          julia --project=book/julia -e '
             using Pkg
             Pkg.instantiate()
-            using GrammarOfData, DataFrames
+            using GrammarOfData, DataFrames, CSV
             println("julia ok: ", collect(DataFrame(a = [1, 2]) |> keep(col.a > 1)))'
 
       # The book's guards, before the render rather than after it. Each one is

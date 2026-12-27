@@ -29,7 +29,7 @@ can read because you watched it being written.
 | A second table that needs steps of its own before a `join` | `collect` it first, then `join` the result by its name |
 | Adding rows from a table with other columns | give the shorter table the missing column first, with `add [discount] as to_number(missing)`, then `add_rows` |
 | Choosing a run of columns by where they stand (`select(a:c)`) | name them, or `pick where` on what their names share |
-| The name of a column held in a variable, as `.data[[v]]` | Python writes `col[v]`. In R, `pick(where(is_in(name, v)))` chooses the columns, and [`bquote`](../languages/r.qmd) puts a name anywhere else |
+| The name of a column held in a variable, as `.data[[v]]` | Python and Julia write `col[v]`. In R, `pick(where(is_in(name, v)))` chooses the columns, and [`bquote`](../languages/r.qmd) puts a name anywhere else |
 | One cell of text into several rows (`separate_longer_delim()`, `explode()`) | `split_text` makes columns, not rows; split into rows in the host |
 | Minutes, seconds and time zones | `hour` is the one part of a time with a word; the minutes are `to_number(characters_from(to_text([at]), 15, 2))`; move a time from another zone to UTC in the host |
 | Dates in text with a month's name, a year of two digits, or no marks between the parts (`3 Jan 26`, `20260103`) | take it apart with `split_text` or `characters_from`, and `join_text` puts it back as year, month and day for `to_date` |
@@ -41,7 +41,7 @@ can read because you watched it being written.
 | Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average([x]), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
 | Joining every row to every row (a cross join) | no spelling; `add_combinations` crosses the values two columns already hold, and a cross join of two whole tables stays in the host |
 | Subtotals and a grand total as extra rows (`ROLLUP`, `CUBE`, `GROUPING SETS`, pandas' `margins=True`) | refused, for the reason below; after the `summarize`, `add [all_regions] as total([revenue])` puts the grand total beside every group; for a last row in a report, `add_rows` a second `summarize`, collected first |
-| Reading a file inside a sentence (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a data frame in R, a pandas or a polars table in Python, or an Arrow table in either, with its rows read first, as [a file on your computer](../chapters/a-file-on-your-computer.qmd) shows; the same page opens a file too large for memory; for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
+| Reading a file inside a sentence (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a data frame in R, a pandas or a polars table in Python, a DataFrame in Julia, or an Arrow table in any of them, with its rows read first, as [a file on your computer](../chapters/a-file-on-your-computer.qmd) shows; the same page opens a file too large for memory; for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
 
 Some of these are refusals rather than absences, and the distinction matters,
 because a refusal will not arrive later. An arbitrary function in a cell is
@@ -69,9 +69,10 @@ proposed word, to show that it is needed often enough to be added.
 ## Your sentence in another tool
 
 No small vocabulary covers everything, and this one does not try. When you reach
-its edge in R or in Python, `show_as` writes your sentence in a tool you already
-use. At a command line you can ask `god-cli`, shortened to `god` below. The
-[What it wrote](../chapters/what-it-wrote.qmd) chapter says where to find it:
+its edge in R, Python or Julia, `show_as` writes your sentence in a tool you
+already use. At a command line you can ask `god-cli`, shortened to `god` below.
+The [What it wrote](../chapters/what-it-wrote.qmd) chapter says where to find
+it:
 
 ```
 $ god --columns 'region:text,revenue:number' --as dplyr 'sales then keep where [region] is "West" then take 10'
@@ -99,8 +100,8 @@ god also does not own your data. A table arrives from your language and leaves a
 one. There is no god table type to convert to, and no session to open.
 
 Anything that does not return a table belongs to your language rather than to
-god. Fitting a model, running a test, drawing a plot, writing a file: R and
-Python already do those well. A grammar that tried to absorb them would stop
+god. Fitting a model, running a test, drawing a plot, writing a file: R, Python
+and Julia already do those well. A grammar that tried to absorb them would stop
 being small enough to read.
 
 ## Where god stops, and gog begins
@@ -121,8 +122,8 @@ clearest statement of where this grammar's job ends.
 
 ## What god does that other tools do not
 
-- **One vocabulary in two languages.** The same sentence, spelled the same,
-  in R and in Python, with the differences confined to the pipe and the
+- **One vocabulary in three languages.** The same sentence, spelled the same,
+  in R, in Python and in Julia, with the differences confined to the pipe and the
   column. Nothing else on this list matters more.
 - **The whole sentence checked before anything runs.** A six-step sentence
   with a typo in step five costs nothing and names step five.

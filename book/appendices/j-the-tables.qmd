@@ -113,7 +113,7 @@ knitr::kable(rows, row.names = FALSE)
 
 ## Reading a table yourself
 
-`god_table` reads any of these by name, in either language. It looks for a
+`god_table` reads any of these by name, in every language. It looks for a
 `data/<name>.csv` in your working directory or any directory above it before it
 reaches for the copy published with this book. So a folder of your own is read
 first, with no network connection needed. If you have no such folder, the rows
@@ -133,6 +133,13 @@ marks |> sort(student, question)
 ```{python}
 marks = god_table("marks")
 marks >> sort(col.student, col.question)
+```
+
+### Julia
+
+```{julia}
+marks = god_table("marks")
+marks |> sort(col.student, col.question)
 ```
 
 :::

@@ -14,6 +14,11 @@ listed <- god_table("listed")
 listed = god_table("listed")
 ```
 
+```{julia}
+#| include: false
+listed = god_table("listed")
+```
+
 ```{r}
 #| include: false
 stocked <- god_table("stocked")
@@ -21,6 +26,12 @@ restocks <- god_table("restocks")
 ```
 
 ```{python}
+#| include: false
+stocked = god_table("stocked")
+restocks = god_table("restocks")
+```
+
+```{julia}
 #| include: false
 stocked = god_table("stocked")
 restocks = god_table("restocks")
@@ -61,6 +72,12 @@ sales |> keep(matching(stocked, by = product))
 sales >> keep(matching(stocked, by = col.product))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(matching(stocked, by = col.product))
+```
+
 :::
 
 *`sales then keep where matching(stocked, by [product])`*
@@ -92,6 +109,12 @@ sales |> keep(!matching(stocked, by = product))
 sales >> keep(~matching(stocked, by = col.product))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(!matching(stocked, by = col.product))
+```
+
 :::
 
 If you know dplyr or pandas, you may reach for a set here instead: dplyr's
@@ -116,6 +139,13 @@ try:
     collect(sales >> keep(is_in(col.product, stocked)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(is_in(col.product, stocked)))
 ```
 
 :::
@@ -143,6 +173,13 @@ try:
     collect(sales >> keep(is_in(col.cost, col.revenue, 40)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(is_in(col.cost, col.revenue, 40)))
 ```
 
 :::
@@ -185,6 +222,12 @@ sales |> keep(matching(listed, by = product == item)) |> take(3)
 sales >> keep(matching(listed, by = col.product == col.item)) >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(matching(listed, by = col.product == col.item)) |> take(3)
+```
+
 :::
 
 *`sales then keep where matching(listed, by [product] is [item]) then take 3`*
@@ -212,6 +255,12 @@ sales |> keep(matching(stocked))
 
 ```{python}
 sales >> keep(matching(stocked))
+```
+
+### Julia
+
+```{julia}
+sales |> keep(matching(stocked))
 ```
 
 :::
@@ -243,6 +292,14 @@ nrow(collect(sales |> join(restocks, by = product, unmatched = "none")))
 print(len(collect(sales >> keep(matching(restocks, by = col.product)))))
 print(len(collect(
     sales >> join(restocks, by = col.product, unmatched = "none"))))
+```
+
+### Julia
+
+```{julia}
+println(nrow(collect(sales |> keep(matching(restocks, by = col.product)))))
+println(nrow(collect(
+  sales |> join(restocks, by = col.product, unmatched = "none"))))
 ```
 
 :::
@@ -284,6 +341,15 @@ sales |>
   >> take(2))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  sort(col.revenue, col.date, desc = col.revenue) |>
+  keep(matching(stocked, by = col.product)) |>
+  take(2)
+```
+
 :::
 
 *`sales then sort [revenue] descending, [date] then keep where matching(stocked, by [product]) then take 2`*
@@ -314,6 +380,14 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+  keep(matching(products, by = col.product) & (col.revenue > 100)))
+```
+
 :::
 
 ::: {.panel-tabset}
@@ -342,6 +416,14 @@ sales |> keep(matching(products, by = product)) |> keep(revenue > 100)
   >> keep(col.revenue > 100))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(matching(products, by = col.product)) |>
+  keep(col.revenue > 100)
+```
+
 :::
 
 The two `keep` steps read as one sentence: first the rows with a partner, then
@@ -363,6 +445,12 @@ show_steps(sales |> keep(matching(products, by = product)))
 
 ```{python}
 show_steps(sales >> keep(matching(products, by = col.product)))
+```
+
+### Julia
+
+```{julia}
+show_steps(sales |> keep(matching(products, by = col.product)))
 ```
 
 :::

@@ -3,8 +3,8 @@
 god writes no SQL for PostgreSQL. The book tells a reader to attach the database
 to DuckDB and to give `use_engine` the DuckDB connection, so this does that, and
 asks each sentence twice through `run`: once with the tables in PostgreSQL and
-once with them here. The two data frames are compared. `attached.R` does the same
-from R, at the same time.
+once with them here. The two data frames are compared. `attached.R` and `attached.jl`
+do the same from R and from Julia, at the same time.
 
 **The tables are called by their full names, and that is what makes it a check.**
 Since DuckDB 2.0 a query over `store.public.sales` may be handed to PostgreSQL
@@ -22,7 +22,7 @@ that is asked.
 temporary folder, listens on no network, and has nothing to do with a PostgreSQL
 or a MySQL already running here. It skips where the one asked for is not installed.
 
-    python3 parity/attached.py               # both languages, under a minute
+    python3 parity/attached.py               # all three languages, under a minute
     python3 parity/attached.py --part 1/10   # a tenth, which the Python suite runs
     python3 parity/attached.py --grid        # the sentences `grid.py` builds, every
                                              # function in every place it can stand.
@@ -63,6 +63,7 @@ from typing import Callable, NamedTuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py-pkg" / "god"))
 
+import own_duckdb  # noqa: E402
 from spark import CORPUS, FIXTURES, TABLES, as_rows, only_ties, sentences  # noqa: E402
 
 # A column of every kind a reader is likely to meet, and text whose order depends
@@ -208,7 +209,7 @@ SQLITE_SENTENCES = [
     "own then add [x] as [amount] * 2, [y] as [price] - 0.1",
 ]
 
-# R takes longer to ask, so it is shared out. Each has a database of its own.
+# R takes longer to ask, so it is shared out. Each share has a database of its own.
 R_AT_ONCE = 3
 
 
@@ -222,7 +223,7 @@ class Place(NamedTuple):
     sentences: list[str]
 
     def attached_to(self, connection) -> None:
-        """`attached.R` says the same three lines."""
+        """`attached.R` and `attached.jl` say the same three lines."""
         connection.execute(f"INSTALL {self.kind}{' FROM community' * (self.kind == 'mssql')}")
         connection.execute(f"LOAD {self.kind}")
         connection.execute(f"ATTACH '{self.address}' AS store (TYPE {self.kind})")
@@ -258,16 +259,18 @@ def main() -> int:
         part, of = map(int, sys.argv[sys.argv.index("--part") + 1].split("/"))
     # A socket's path has to be short, and macOS's own temporary folder is not.
     place = Path(tempfile.mkdtemp(prefix="god-db-", dir="/tmp"))
-    from_r: list[subprocess.Popen] = []
+    others: dict[str, list[subprocess.Popen]] = {}
     server = None
     try:
         server = start(place)
         if "--grid" in sys.argv:
             return ask_grid(server, part, of)
         if shutil.which("Rscript"):
-            from_r = [in_r(place, server, part + of * n, of * R_AT_ONCE) for n in range(R_AT_ONCE)]
+            others["R"] = [elsewhere("r", place, server, part + of * n, of * R_AT_ONCE) for n in range(R_AT_ONCE)]
+        if shutil.which("julia"):
+            others["Julia"] = [elsewhere("julia", place, server, part, of)]
         stopped = ask(server.database("python"), part, of)
-        disagreed = heard(from_r)
+        disagreed = sum(heard(language, asking) for language, asking in others.items())
         if name == "SQLite":
             return 1 if stopped or disagreed else 0  # It works nothing out, so there is no log to read.
         # A sentence's first step is `step0` in the SQL god writes, so a query that
@@ -277,27 +280,26 @@ def main() -> int:
               f"DuckDB handed over no whole query, so {name}'s own rules were not asked. A skip is not a pass.")
         return 1 if stopped or disagreed else 0
     finally:
-        for r in from_r:
-            r.kill()
+        for asking in sum(others.values(), []):
+            asking.kill()
         if server:
             server.stop()
         shutil.rmtree(place, ignore_errors=True)
 
 
-def heard(from_r: list[subprocess.Popen]) -> int:
-    """What R's shares counted, said as one line. How many disagreed, or stopped."""
+def heard(language: str, shares: list[subprocess.Popen]) -> int:
+    """What a language's shares counted, said as one line. How many disagreed, or stopped."""
     agreed = alike = disagreed = 0
-    for r in from_r:
-        said, wrong = r.communicate()
+    for share in shares:
+        said, wrong = share.communicate()
         *lines, last = said.rstrip().splitlines() or [""]
         print("".join(line + "\n" for line in lines), end="")
         if not last.startswith("counts "):
-            print("R stopped before the end:", last, wrong[-1500:], sep="\n")
+            print(f"{language} stopped before the end:", last, wrong[-1500:], sep="\n")
             return 1
         one = [int(n) for n in last.split()[1:]]
         agreed, alike, disagreed = agreed + one[0], alike + one[2], disagreed + one[1] + one[3]
-    if from_r:
-        print(f"from R     : {agreed} agreed, {alike} refused alike, {disagreed} disagreed")
+    print(f"from {language:6}: {agreed} agreed, {alike} refused alike, {disagreed} disagreed")
     return disagreed
 
 
@@ -309,9 +311,9 @@ def on_sql_server() -> int:
         print("GOD_SQL_SERVER is not set, so SQL Server is unchecked here. A skip is not a pass.")
         return 0
     shares = [f"{n + 1}/{R_AT_ONCE}" for n in range(R_AT_ONCE)]
-    names = [f"{who}{n + 1}" for who in ("python", "r") for n in range(R_AT_ONCE)]
+    names = [f"{who}{n + 1}" for who in ("python", "r", "julia") for n in range(R_AT_ONCE)]
     folder = Path(tempfile.mkdtemp(prefix="god-there-"))
-    from_r: list[subprocess.Popen] = []
+    others: dict[str, list[subprocess.Popen]] = {}
     keeper = duckdb.connect()
     sql_server("").attached_to(keeper)
 
@@ -329,18 +331,19 @@ def on_sql_server() -> int:
         for name in names:
             tell(f"CREATE SCHEMA god_{name}")
             tell(OWN_THERE.format(schema=f"god_{name}"))
-        if shutil.which("Rscript"):
-            for n, share in enumerate(shares):
-                asked = folder / f"own{n}.god"
+        for language, program in (("r", "Rscript"), ("julia", "julia")):
+            for n, share in enumerate(shares if shutil.which(program) else []):
+                asked = folder / f"{language}{n}.god"
                 asked.write_text("\n---\n".join(THERE_SENTENCES[n::R_AT_ONCE]), encoding="utf-8")
-                # Its address holds a password, so R reads it for itself.
-                from_r.append(r_asks(sql_server(f"r{n + 1}")._replace(address="GOD_SQL_SERVER"), asked, share))
+                # Its address holds a password, so each language reads it for itself.
+                there = sql_server(f"{language}{n + 1}")._replace(address="GOD_SQL_SERVER")
+                others.setdefault(language.capitalize(), []).append(asks(language, there, asked, share))
         with ProcessPoolExecutor(R_AT_ONCE) as pool:
             stopped = sum(pool.map(ask_there, range(1, R_AT_ONCE + 1)))
-        return 1 if heard(from_r) or stopped else 0
+        return 1 if sum(heard(language, asking) for language, asking in others.items()) or stopped else 0
     finally:
-        for r in from_r:
-            r.kill()
+        for asking in sum(others.values(), []):
+            asking.kill()
         clear()
         keeper.close()
         shutil.rmtree(folder, ignore_errors=True)
@@ -431,24 +434,26 @@ def start_sqlite(place: Path) -> Server:
     return Server("SQLite", database, lambda: None)
 
 
-def in_r(place: Path, server: Server, part: int, of: int) -> subprocess.Popen:
-    """A share of the same from R, begun and left to run."""
-    there = server.database(f"r{part}")
-    asked = place / f"own{part}.god"
+def elsewhere(language: str, place: Path, server: Server, part: int, of: int) -> subprocess.Popen:
+    """A share of the same from R or from Julia, begun and left to run."""
+    there = server.database(f"{language}{part}")
+    asked = place / f"{language}{part}.god"
     asked.write_text("\n---\n".join(there.sentences[part % of::of]), encoding="utf-8")
-    return r_asks(there, asked, f"{part}/{of}")
+    return asks(language, there, asked, f"{part}/{of}")
 
 
-def r_asks(there: Place, asked: Path, share: str) -> subprocess.Popen:
-    return subprocess.Popen(
-        ["Rscript", str(ROOT / "parity" / "attached.R"), there.kind, there.address, str(asked), share, there.schema],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT,
-    )
+def asks(language: str, there: Place, asked: Path, share: str) -> subprocess.Popen:
+    parity = ROOT / "parity"
+    command = ["Rscript", str(parity / "attached.R")] if language == "r" else [
+        "julia", "--startup-file=no", f"--project={ROOT / 'jl-pkg' / 'GrammarOfData'}", str(parity / "attached.jl")]
+    return subprocess.Popen([*command, there.kind, there.address, str(asked), share, there.schema],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT,
+                            env=own_duckdb.environment() if language == "julia" else None)
 
 
 def in_full(sentence: str, schema: str) -> str:
     """The sentence with each table called by its whole name in the attached
-    database. `attached.R` writes the same four places."""
+    database. `attached.R` and `attached.jl` write the same four places."""
     tables = "|".join([*TABLES, "own"])
     return re.sub(rf"(^\s*|\bjoin\s+|\badd_rows\s+|\bmatching\()({tables})\b", rf"\1store.{schema}.\2", sentence)
 

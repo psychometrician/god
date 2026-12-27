@@ -4,8 +4,8 @@ title: "Tables in PostgreSQL"
 
 {{< include ../_setup.qmd >}}
 
-Your tables are in a PostgreSQL database. How do you ask them a question from R or Python?
-You prepare two things once: the packages, and a file that keeps the address and your
+Your tables are in a PostgreSQL database. How do you ask them a question from R, Python or
+Julia? You prepare two things once: the packages, and a file that keeps the address and your
 password. After that, a session starts with a few lines, and you write the sentences you
 already know.
 
@@ -33,6 +33,18 @@ which is a window for typing commands: Terminal on a Mac, and PowerShell on Wind
 pip install python-dotenv
 ```
 
+In Julia, `DotEnv` reads the file, and `DuckDB` is the package that you connect with. Run
+this in Julia:
+
+```julia
+using Pkg
+Pkg.add(["DuckDB", "DotEnv"])
+```
+
+In Julia, DuckDB needs one more step before it can read a PostgreSQL database. You do it
+once. The section [DuckDB's own library](../languages/julia.qmd#duckdbs-own-library) in the
+Writing it in Julia chapter shows it.
+
 ## Ask for the address
 
 You need five things to connect: the address of the computer that holds the database, its
@@ -55,15 +67,15 @@ PGHOST=db.example.com
 PGPORT=5432
 PGDATABASE=shop
 PGUSER=ada
-PGPASSWORD="your-password"
+PGPASSWORD='your-password'
 ```
 
 PostgreSQL chose these five names, so DuckDB looks for them by itself. Write the password
-between double quotes, because it may have a space or a `#` in it. The file cannot hold a
-password that has `"` or `${` in it, or that ends with `\`. If yours does, ask for another
-password.
+between single quotes, because it may have a space, a `#` or a `$` in it. The file cannot
+hold a password that has `'` or `${` in it, or that ends with `\`. If yours does, ask for
+another password.
 
-R and Python read the same file. Keep it out of any folder that you share or send to
+R, Python and Julia read the same file. Keep it out of any folder that you share or send to
 GitHub. This line says whether it is where the next step looks for it:
 
 ::: {.panel-tabset}
@@ -83,11 +95,18 @@ import os
 os.path.exists(os.path.expanduser("~/postgres.env"))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+isfile(joinpath(homedir(), "postgres.env"))
+```
+
 :::
 
 If the answer is no, look at the file's name, because some editors add `.txt` to the end of
 it. On Windows, write the whole path here and in the next step, such as
-`"C:/Users/you/postgres.env"`.
+`"C:/Users/you/postgres.env"`. In Julia, `homedir()` is your home folder on every computer.
 
 ## Connect
 
@@ -128,11 +147,26 @@ database.execute("ATTACH '' AS store (TYPE postgres, READ_ONLY)")
 use_engine(database)
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+using DotEnv, DuckDB, GrammarOfData
+
+DotEnv.load!(joinpath(homedir(), "postgres.env"), override = true)
+
+database = DBInterface.connect(DuckDB.DB)
+DBInterface.execute(database, "INSTALL postgres")
+DBInterface.execute(database, "LOAD postgres")
+DBInterface.execute(database, "ATTACH '' AS store (TYPE postgres, READ_ONLY)")
+use_engine(database)
+```
+
 :::
 
-If no error appears, you are connected. R prints `[1] 0` after some of the lines, and that
-is not an error. The quotes after `ATTACH` stay empty, because DuckDB takes the address from
-your file.
+If no error appears, you are connected. After some of the lines R prints `[1] 0`, and Julia
+prints `(Success = Bool[],)`. Neither is an error. The quotes after `ATTACH` stay empty,
+because DuckDB takes the address from your file.
 
 The line with `INSTALL` downloads the part of DuckDB that reads PostgreSQL, the first time
 only. `store` is a name for you to choose, and every table's name begins with it.
@@ -165,6 +199,15 @@ god_table("information_schema.tables") |>
   >> pick(col.table_name))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+god_table("information_schema.tables") |>
+  keep((col.table_catalog == "store") & (col.table_schema == "public")) |>
+  pick(col.table_name)
+```
+
 :::
 
 *`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
@@ -194,6 +237,14 @@ sales = god_table("store.public.sales")
 sales
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+sales = god_table("store.public.sales")
+sales
+```
+
 :::
 
 It prints the name of the table and its columns. No rows came, because god asks only for
@@ -217,6 +268,13 @@ sales |> take(5)
 ```{python}
 #| eval: false
 sales >> take(5)
+```
+
+### Julia
+
+```{julia}
+#| eval: false
+sales |> take(5)
 ```
 
 :::
@@ -252,14 +310,24 @@ by_region = collect(sales
 by_region
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+by_region = collect(sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true))
+by_region
+```
+
 :::
 
 *`store.public.sales then summarize [revenue] as total([revenue]) by [region] then sort
 [revenue] descending`*
 
 Three rows came back, with West first. `collect` gave them to you to keep, so `by_region` is
-an ordinary data frame in R and an ordinary pandas table in Python. You can draw it, save
-it, or start another sentence from it.
+an ordinary data frame in R, an ordinary pandas table in Python, and an ordinary `DataFrame`
+in Julia. You can draw it, save it, or start another sentence from it.
 
 ## What travels to your computer
 
@@ -293,6 +361,14 @@ use_engine()
 database.close()
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+use_engine()
+DBInterface.close!(database)
+```
+
 :::
 
 In your next session, begin again at the section [Connect](#connect), and open your tables
@@ -302,7 +378,8 @@ again with `god_table`.
 
 | What the message says | What to do |
 |---|---|
-| `connection to server on socket` | The file was not read, so DuckDB looked for a database on your own computer. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
+| `connection to server on socket`, or `No such file or directory` in Julia | The file was not read, so DuckDB looked for a database on your own computer. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
+| `Failed to download extension` in Julia | DuckDB's own library is not in use yet. The section [DuckDB's own library](../languages/julia.qmd#duckdbs-own-library) shows how. |
 | `password authentication failed` | The user name or the password is wrong. Correct the file, and run the lines of [Connect](#connect) again. |
 | `could not translate host name` | The address is wrong, or you are not in your company's network. |
 | `Connection refused` | The port is wrong, or the server does not take connections from your computer. |
@@ -320,10 +397,10 @@ reads, so ask the person who looks after the database to run a line such as
 
 ## What has been tested
 
-In December 2026 the sentences of god's own tests ran on a PostgreSQL 15 attached to DuckDB, from
-R and from Python, and every answer agreed with DuckDB's own. The server was on the same
-computer. A server in the cloud has not been tested, and neither has signing in through a
-company's own page in place of a password.
+In December 2026 the sentences of god's own tests ran on a PostgreSQL 15 attached to DuckDB,
+from R, from Python and from Julia, and every answer agreed with DuckDB's own. The server
+was on the same computer. A server in the cloud has not been tested, and neither has signing
+in through a company's own page in place of a password.
 
 DuckDB's manual says more about [its connection to
 PostgreSQL](https://duckdb.org/docs/stable/core_extensions/postgres).

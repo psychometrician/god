@@ -20,6 +20,9 @@ $example
 ```
 """
 
+# How each word is written, for a call that does not fit it.
+const SIGNATURES = Dict{Symbol, String}()
+
 for (word, signature, said, example, table) in (
     # The verbs.
     (:keep, "keep(question)", "Keep the rows where the answer to a question is yes.\n\nTwo questions are joined with `&` or `|`, each in its own parentheses, and `!` turns one round.",
@@ -102,7 +105,7 @@ for (word, signature, said, example, table) in (
     (:round_above, "round_above(column)", "The whole number above.", "sales |> add(boxes = round_above(col.revenue / 40))", SALES),
     (:remainder, "remainder(column, divisor)", "What is left after dividing. It takes the sign of the divisor, as Julia's `mod` does.", "sales |> add(left = remainder(col.revenue, 40))", SALES),
     (:absolute, "absolute(column)", "A number without its sign. `abs` writes the same.", "sales |> add(off = absolute(col.revenue - 120))", SALES),
-    (:square_root, "square_root(column)", "The square root. A negative number has none, and answers missing.", "sales |> add(side = square_root(col.revenue))", SALES),
+    (:square_root, "square_root(column)", "The square root. A negative number has none, and answers missing. `sqrt` writes the same.", "sales |> add(side = square_root(col.revenue))", SALES),
     (:power, "power(column, exponent)", "A number to a power. `col.revenue ^ 2` writes the same.", "sales |> add(squared = power(col.revenue, 2))", SALES),
     (:(Base.log), "log(column, base = nothing)", "The logarithm: the natural one, or the one to a base.", "sales |> add(size = log(col.revenue, 10))", SALES),
     # Text.
@@ -133,5 +136,6 @@ for (word, signature, said, example, table) in (
     (:weekday, "weekday(column)", "The day of the week, with Monday as 1.", "visits |> add(weekday = weekday(col.day))", DAYS),
     (:days_between, "days_between(start, end)", "How many days there are from one date to another.", "visits |> add(since = days_between(to_date(\"2026-01-01\"), col.day))", DAYS),
     (:days_after, "days_after(column, days)", "The date so many days after. A negative number goes back.", "visits |> add(due = days_after(col.day, 30))", DAYS))
+    SIGNATURES[word isa Symbol ? word : word.args[2].value] = first(split(signature, '\n'))
     @eval @doc $(page(signature, said, example, table)) $word
 end

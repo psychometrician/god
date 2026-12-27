@@ -26,14 +26,20 @@ show_as(sales |>
 show_as(sales >> keep(col.region == "West") >> take(10), "dplyr")
 ```
 
+### Julia
+
+```{julia}
+show_as(sales |> keep(col.region == "West") |> take(10), "dplyr")
+```
+
 :::
 
 `show_as` also takes the sentence itself, with any tables passed by name, as
 `show_as('sales then take 3', "dplyr", sales = sales)`; the [phrasebook
 appendix](../appendices/c-phrasebook.qmd) is generated that way.
 
-Both languages return the code as text. Saving it in a name shows nothing, and
-the name shows the code when you ask for it. Here is the query for a total:
+All three languages return the code as text. Saving it in a name shows nothing,
+and the name shows the code when you ask for it. Here is the query for a total:
 
 ::: {.panel-tabset}
 
@@ -49,6 +55,14 @@ query
 
 ```{python}
 query = show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
+                "sql")
+query
+```
+
+### Julia
+
+```{julia}
+query = show_as(sales |> summarize(revenue = total(col.revenue), by = col.product),
                 "sql")
 query
 ```
@@ -82,6 +96,13 @@ show_as(sales |>
 
 ```{python}
 show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
+        "spark")
+```
+
+### Julia
+
+```{julia}
+show_as(sales |> summarize(revenue = total(col.revenue), by = col.product),
         "spark")
 ```
 
@@ -133,6 +154,15 @@ show_as(sales
   >> sort(col.margin, desc = True), "polars")
 ```
 
+### Julia
+
+```{julia}
+show_as(sales |>
+  add(margin = col.revenue - col.cost) |>
+  keep(col.margin > 50) |>
+  sort(col.margin, desc = true), "polars")
+```
+
 :::
 
 ::: {.panel-tabset}
@@ -155,6 +185,15 @@ show_as(sales
   >> sort(col.margin, desc = True), "pandas")
 ```
 
+### Julia
+
+```{julia}
+show_as(sales |>
+  add(margin = col.revenue - col.cost) |>
+  keep(col.margin > 50) |>
+  sort(col.margin, desc = true), "pandas")
+```
+
 :::
 
 ::: {.panel-tabset}
@@ -175,6 +214,15 @@ show_as(sales
   >> add(margin = col.revenue - col.cost)
   >> keep(col.margin > 50)
   >> sort(col.margin, desc = True), "pyspark")
+```
+
+### Julia
+
+```{julia}
+show_as(sales |>
+  add(margin = col.revenue - col.cost) |>
+  keep(col.margin > 50) |>
+  sort(col.margin, desc = true), "pyspark")
 ```
 
 :::
@@ -222,6 +270,15 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+show_as(marks |>
+  widen(name = col.question, value = col.mark, by = col.student),
+"spark")
+```
+
 :::
 
 ## When the query is all you want
@@ -251,6 +308,15 @@ print(god_sql(
 ))
 ```
 
+### Julia
+
+```{julia}
+god_sql(
+  """sales then keep where [region] is "West" then take 3""",
+  "region:text,product:text,revenue:number"
+)
+```
+
 :::
 
 No table is attached and none is needed. The column list stands in for the
@@ -258,11 +324,11 @@ table, and the same checks run against it before anything is written out.
 
 ## The same engine at the command line
 
-Everything on this page is one binary, `god-cli`, which the transcripts in
-this book shorten to `god`. Both installed packages carry a copy, and the
-repository builds one with `cargo build --release`; put it on your `PATH`, and
-type `god-cli` wherever a transcript says `god`. It reads a sentence and
-writes text, so it needs no R and no Python: give it the columns, and name the
+Everything on this page is one binary, `god-cli`, which the transcripts in this
+book shorten to `god`. Each installed package carries a copy, and the repository
+builds one with `cargo build --release`; put it on your `PATH`, and type
+`god-cli` wherever a transcript says `god`. It reads a sentence and writes text,
+so it needs no R, no Python and no Julia: give it the columns, and name the
 target with `--as`.
 
 ```
@@ -323,12 +389,18 @@ run('sales then keep where [region] is "West" then take 3')
 run('sales then keep where [region] is "West" then take 3')
 ```
 
+### Julia
+
+```{julia}
+run("""sales then keep where [region] is "West" then take 3""")
+```
+
 :::
 
-Read what sits inside the parentheses in each tab. It is the same string,
-to the character. Everywhere else in this book the two languages differ in
-the pipe glyph and in how a column is named. A sentence in the text form has
-neither of those, so nothing is left to respell.
+Read what sits inside the parentheses in each tab. It is the same string, to the
+character. Everywhere else in this book the three languages differ in the pipe
+glyph and in how a column is named. A sentence in the text form has neither of
+those, so nothing is left to respell.
 
 The table at the head of the sentence is looked up where you are calling from,
 which is how `sales` was found here. Pass it by name when it is somewhere else,
@@ -343,14 +415,17 @@ one rule each:
 
 - **In your own code.** R and Python read `'West'` and `"West"` as the same
   string, and that stays true here. The grammar receives the value, never
-  the marks around it.
+  the marks around it. Julia has only the double quotes, and `'W'` there is one
+  letter.
 - **Inside a sentence.** Double quotes only: `[region] is "West"`. The
   sentence is the grammar's, and the grammar has one spelling. Inside a
   bracket, the same quotes hold a column's name exactly, for a name a bare
   bracket would cut at a comma or trim: `["price (USD, net)"]`.
 - **Around a sentence.** Single quotes, by convention: the double quotes
   inside need no escape, in a shell, in R, or in Python. When the sentence takes
-  several lines, Python needs three on each side, `run('''…''')`.
+  several lines, Python needs three on each side, `run('''…''')`. In Julia, put
+  three double quotes on each side, `run("""…""")`, whether it is one line or
+  several.
 
 Look at the first place, because the rule about double quotes is easy to
 over-apply. In the native spellings, your language's quotes are your
@@ -370,11 +445,17 @@ sales |> keep(region == 'West') |> take(2)
 sales >> keep(col.region == 'West') >> take(2)
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.region == "West") |> take(2)
+```
+
 :::
 
-Both tabs answer, single quotes and all, because by the time the grammar
-sees this sentence the value is `"West"` either way. This book writes double
-quotes in host code as one habit fewer, and nothing depends on it.
+The tabs for R and Python answer, single quotes and all, because by the time the
+grammar sees this sentence the value is `"West"` either way. This book writes
+double quotes in host code as one habit fewer, and nothing depends on it.
 
 If habit makes you swap the two kinds of quote, the grammar catches the
 mistake inside the sentence. A text value in single quotes is refused with the
@@ -399,13 +480,21 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+run("sales then keep where [region] is 'West' then take 3")
+```
+
 :::
 
 The other half belongs to the hosts: a single quote inside a single-quoted
 string is a syntax error R and Python report themselves, before god is ever
-called. And when a text value genuinely needs an apostrophe, each host has
-its own answer. Python's triple quotes, `run('''…''')`, and R's raw string,
-`run(r"(…)")`, both hold either kind of quote unescaped.
+called. And when a text value genuinely needs an apostrophe, each host has its
+own answer. Python's triple quotes, `run('''…''')`, R's raw string,
+`run(r"(…)")`, and Julia's three double quotes all hold either kind of quote
+unescaped.
 
 ## Who writes it, and who runs it
 
@@ -413,7 +502,7 @@ A sentence is data. It fits in a database cell, a configuration file, a
 spreadsheet column, or a message to a colleague. So the person who writes a
 question and the person who runs it do not have to be the same person.
 
-Someone whose work is reading tables, and who will never write R or Python, can
+Someone whose work is reading tables, and who will never write a program, can
 still write this one and say whether it asks the right thing:
 
 ```
@@ -422,14 +511,14 @@ sales
   then summarize [total] as total([revenue]) by [product]
 ```
 
-The `#` starts a comment that runs to the end of its line, exactly as in R and
-Python. So a stored sentence can carry a note on what it asks and why. An
-analyst calls `run` on it later, or a scheduled job does. The sentence passes
-from one person to the other unchanged, because it is not code in either
-language. The person who wrote it can still read it.
+The `#` starts a comment that runs to the end of its line, exactly as in R,
+Python and Julia. So a stored sentence can carry a note on what it asks and why.
+An analyst calls `run` on it later, or a scheduled job does. The sentence passes
+from one person to the other unchanged, because it is not code in any of these
+languages. The person who wrote it can still read it.
 
-One boundary matters here. `run` is an R function and a Python function, so
-calling it needs one of those two languages installed. What travels without
-them is the sentence, not the call around it.
-[The next chapter](somewhere-else.qmd) follows the sentence to tables that
-are not in front of you.
+One boundary matters here. `run` is a function in R, in Python and in Julia, so
+calling it needs one of those three languages installed. What travels without
+them is the sentence, not the call around it. [The next
+chapter](somewhere-else.qmd) follows the sentence to tables that are not in
+front of you.

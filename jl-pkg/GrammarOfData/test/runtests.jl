@@ -27,12 +27,47 @@ function told(act)
     error("nothing was refused")
 end
 
+const DuckDB, DBInterface = G.DuckDB, G.DBInterface
+
+# A Databricks connection as the package ODBC gives one. It keeps what it was asked and refuses what
+# Spark would, and what it says of a failed query it keeps to itself, as that package does of a long message.
+module ODBC
+using Main: DBInterface
+module API
+const SAID = Ref("")
+getinfostring(_, _) = "Spark"
+sqlwcharsize() = UInt16
+gettype(_) = 3
+getptr(question) = question
+function SQLGetDiagRec(_, _, _, _, _, room, _)
+    letters = transcode(UInt16, SAID[])
+    room[1:length(letters)] = letters
+    return 1
+end
+end
+struct Connection <: DBInterface.Connection
+    dbc::Nothing
+    dsn::String
+    cursorstmt::Nothing
+end
+Connection(dsn = "Driver=Databricks") = Connection(nothing, dsn, nothing)
+const ASKED = String[]
+function DBInterface.execute(::Connection, sql::AbstractString; iterate_rows = false)
+    push!(ASKED, sql)
+    refused(name, said) = (API.SAID[] = "[Databricks][Hardy] (80) Error running query: [$name] org.apache.spark.AnyException: [$name] $said SQLSTATE: 42P01\n\tat org.apache.spark.Step"; error(""))
+    occursin("nowhere", sql) && refused("TABLE_OR_VIEW_NOT_FOUND", "It cannot be found.")
+    occursin("raise", sql) && (API.SAID[] = "[Databricks][Hardy] (35) Error from server: java.lang.RuntimeException: illegal: `to_number(col.region)` met the text \"West\" SQLSTATE: P0001\n\tat org.apache.spark.Step"; error(""))
+    occursin('"', sql) && refused("PARSE_SYNTAX_ERROR", "Syntax error at or near '\"'.")
+    return (region = ["West", "East"], units = [1, missing], price = [3 // 2, missing], paid = [true, missing])
+end
+end
+
 @testset "GrammarOfData" begin
 
 # A few sentences run while the package is compiled, and a session starts with none of what
 # they held: a connection and a library of another process.
 @testset "nothing is held before the first sentence" begin
-    @test G.CONNECTION[] === nothing && !G.ANY_ORDER[]
+    @test G.CONNECTION[] === nothing && !G.ANY_ORDER[] && G.IN_USE[] === nothing
     @test all(isempty, (G.ANSWERED, G.LOADED, G.CHECKED))
 end
 
@@ -89,7 +124,7 @@ end
             2col.a + 1 => "((2 * [a]) + 1)", -col.a => "-[a]", col.a^2 => "power([a], 2)",
             (col.a in ["x", "y"]) => "([a] is in {\"x\", \"y\"})", (col.a ∉ (1, 2)) => "([a] is not in {1, 2})",
             (col.a in 1:3) => "([a] is in {1, 2, 3})", is_in(col.a, Set(["b", "a"])) => "([a] is in {\"a\", \"b\"})",
-            mod(col.a, 3) => "remainder([a], 3)", log(10, col.a) => "log([a], 10)", log(col.a, base = 10) => "log([a], 10)",
+            sqrt(col.a) => "square_root([a])", mod(col.a, 3) => "remainder([a], 3)", fld(col.a, 3) => "round_below([a] / 3)", fld(col.a, col.b - 1) => "round_below([a] / ([b] - 1))", log(10, col.a) => "log([a], 10)", log(col.a, base = 10) => "log([a], 10)",
             round_below(col.a / 7) => "round_below([a] / 7)", previous(col.a, how_far = 2) => "previous([a], 2)",
             to_date(col.a, order = "day first") => "to_date([a], \"day first\")",
             where_any(kind == "number", value > 3) & (col.b > 1) => "((any (kind is \"number\") as (value > 3)) and ([b] > 1))")
@@ -128,8 +163,9 @@ end
 
 @testset "what a mistake is told" begin
     for (act, words) in (
-            (() -> keep(:region == "West")) => "no column is in it",
-            (() -> when(:score == 90, "A")) => "no column is in it",
+            (() -> keep(:region == "West")) => "Julia answered this one itself, `false`",
+            (() -> keep(col.region === missing)) => "is_missing(col.region)",
+            (() -> when(:score == 90, "A")) => "Julia answered this one itself, `false`",
             (() -> pick(:region)) => "`col.region` rather than `:region`",
             (() -> sales >> keep(col.revenue > 100)) => "`sales |> keep(...)`",
             (() -> sales |> keep(col.revenue > 100) >> take(1)) => "`sales |> take(...)`",
@@ -141,16 +177,67 @@ end
             (() -> join(products, by = :product => :name)) => "by = col.product == col.name",
             (() -> sort(col.a, col.b, desc = true)) => "sort(col.a, col.b, desc = col.b)",
             (() -> sort(-col.a)) => "sort(col.a, desc = true)",
-            (() -> sum(col.revenue)) => "`total(col.revenue)`",
-            (() -> col.a % 2) => "remainder(", (() -> 7 ÷ col.a) => "round_below(", (() -> max(col.a, col.b)) => "when(",
+            (() -> skipmissing(col.cost)) => "average(col.cost)", (() -> col.a // 7) => "col.a / 7",
+            (() -> sales |> unique(col.region)) => "`unique(col.region)` is a part of a step",
             (() -> col.first * " ") => "`join_text`", (() -> col.day + Day(3)) => "`days_after(to_date(col.day), 3)`",
             (() -> add(x = "no. $(col.revenue)")) => "`join_text(\"no. \", col.revenue)`",
             (() -> take(2.5)) => "a whole number of rows",
             (() -> nrow(sales |> take(1))) => "`nrow(collect(pipeline))`",
-            (() -> keep(col.a > 1, col.b > 1)) => "joined with `&`",
+            (() -> keep(col.a > 1, col.b > 1)) => "keep((col.a > 1) & (col.b > 1))",
+            (() -> keep(sales, col.a > 1)) => "`sales |> keep(col.a > 1)`", (() -> take(sales, 2)) => "`sales |> take(2)`",
+            (() -> take(2, col.region)) => "take(2, by = col.region)",
+            (() -> join(products, [col.product, col.region], "none")) => "join(other, by = [col.product, col.region], unmatched = \"none\")",
             (() -> sales |> join(sales |> take(1))) => "`join(collect(...))`",
             (() -> collect(sales |> keep(col.regoin == "West"))) => "region")
         @test occursin(words, told(act))
+    end
+    # A function of Julia's own is told god's word, with the reader's own column in it.
+    for (piece, words) in (
+            sum(col.revenue) => "`total(col.revenue)`", mean(col.revenue) => "`average(col.revenue)`",
+            maximum(col.revenue) => "`largest(col.revenue)`", minimum.(col.revenue) => "`smallest(col.revenue)`",
+            std(col.revenue) => "`standard_deviation(col.revenue)`", count(col.revenue) => "`row_count()`",
+            quantile(col.revenue, 0.9) => "`percentile(col.revenue, 90)`", unique(col.region) => "`unique_count(col.region)`",
+            uppercase(col.region) => "`upper(col.region)`", lowercase(col.region) => "`lower(col.region)`",
+            strip(col.region) => "`trim(col.region)`", split(col.region, ".") => "`split_text(col.region, \".\", 1)`",
+            replace(col.region, "West" => "W") => "`replace_text(col.region, \"West\", \"W\")`",
+            startswith(col.region, "W") => "`starts_with(col.region, \"W\")`", occursin("es", col.region) => "`contains(col.region, \"es\")`",
+            coalesce(col.cost, col.revenue, 0) => "`first_present(col.cost, col.revenue, 0)`",
+            ifelse(col.revenue > 1, "a", "b") => "`when(col.revenue > 1, \"a\", otherwise = \"b\")`",
+            isnothing(col.cost) => "`is_missing(col.cost)`", round(col.revenue / 7, digits = 1) => "`round_to(col.revenue / 7, 1)`",
+            floor(Int, col.revenue / 7) => "`round_below(col.revenue / 7)`", ceil(col.revenue / 7) => "`round_above(col.revenue / 7)`",
+            col.revenue % 7 => "`remainder(col.revenue, 7)`", 7 ÷ col.revenue => "`round_below(7 / col.revenue)`",
+            max(col.revenue, 0) => "`when(col.revenue > 0, col.revenue, otherwise = 0)`", parse(Int, col.region) => "`to_number(col.region)`",
+            Date(col.region, dateformat"d/m/y") => "`to_date(col.region, \"day first\")`", dayofweek(col.region) => "`weekday(col.region)`",
+            quarterofyear(col.region) => "`round_above(month(col.region) / 3)`")
+        @test occursin(words, told(() -> collect(sales |> add(x = piece))))
+    end
+    # An argument that DataFrames.jl has by another name.
+    for (act, words) in (
+            (() -> sort(col.a, rev = true)) => "sort(col.a, desc = true)",
+            (() -> sort(col.a, col.b, rev = [false, true])) => "sort(col.a, col.b, desc = col.b)",
+            (() -> sort(col.a, rev = false)) => "Smallest first is what `sort` does",
+            (() -> sort(col.a, by = abs)) => "make that column first with `add`",
+            (() -> rank(col.a, rev = true)) => "rank(col.a, desc = true)",
+            (() -> join(products, on = :product => :name)) => "by = col.product == col.name",
+            (() -> matching(products, on = [:product, :region])) => "by = [col.product, col.region]",
+            (() -> join(products, by = col.product, makeunique = true)) => "rename(new_name = col.old_name)",
+            (() -> lengthen(col.a, variable_name = :what)) => "name = col.what",
+            (() -> widen(col.a, col.b, fill = 0)) => "missing = 0, giving = [col.q1, col.q2]",
+            (() -> keep(region = "West")) => "keep(col.region == \"West\")",
+            (() -> pick(area = col.region)) => "rename(area = col.region)",
+            (() -> take(2, tie = true)) => "Did you mean `ties`?", (() -> take(2, silly = 1)) => "It takes `by`, `ties`")
+        @test occursin(words, told(act))
+    end
+    # And what Julia itself refuses has god's step, or god's way of writing it, under Julia's words.
+    for (act, words) in (
+            (() -> sales |> select(:region)) => "`sales |> pick(col.region)`",
+            (() -> sales |> subset(col.revenue > 100)) => "`sales |> keep(col.revenue > 100)`",
+            (() -> sales |> groupby(:region)) => "summarize(orders = row_count(), by = col.region)",
+            (() -> sort(:revenue, rev = true)) => "`sales |> sort(col.revenue)`",
+            (() -> total(col.revenue, by = col.region)) => "summarize(answer = total(col.revenue), by = col.region)",
+            (() -> round_to(col.revenue, digits = 2)) => "`round_to(column, places)`",
+            (() -> exp(col.revenue)) => "`exp` works on values")
+        @test occursin(words, try act(); "nothing" catch problem; sprint(showerror, problem) end)
     end
     # The engine writes its examples the way Julia does, and in the text form for a sentence in it.
     @test occursin("`==`, `>`, `<`, or `is_in(...)`", told(() -> collect(sales |> keep(col.revenue))))
@@ -159,6 +246,28 @@ end
                    told(() -> collect(sales |> take(2, by = col.region))))
     chained = try (1 < col.a < 3) catch problem; sprint(showerror, problem) end
     @test occursin("keep((col.revenue > 100) & (col.revenue < 300))", chained)
+    # A variable that took the name of one of god's words. Nothing else here uses this word.
+    Core.eval(Main, :(square_root = 5))
+    covered = try Core.eval(Main, :(square_root(col.a))) catch problem; sprint(showerror, problem) end
+    @test occursin("not callable", covered) && occursin("bring god's word back with `square_root = GrammarOfData.square_root`", covered)
+    six = 6
+    @test !occursin("god", try six(3) catch problem; sprint(showerror, problem) end)
+    # `join` is Julia's too, so a table that is no `DataFrame` reaches Julia's own.
+    visits = (region = ["West", "East"], people = [100, 120])
+    for (act, words) in (
+            (() -> sales |> join(visits, by = col.region)) => "takes the other table as a `DataFrame`",
+            (() -> sales |> join(visits)) => "hand it the other table as one: `sales |> join(DataFrame(other), by = col.region)`",
+            (() -> sales |> join("products", by = col.product)) => "`join` needs another table, and this is the text \"products\"",
+            (() -> sales |> join(col.product, by = col.product)) => "`join` needs another table, and this is `col.product`",
+            (() -> sales |> summarize(all = join(col.product, ", "))) => "`join_rows(col.product, \", \")`",
+            (() -> DataFrames.groupby(sales, [:region, :product]) |> summarize(n = row_count())) =>
+                "this is a table in groups. The groups go in the step that works on them, as `by`: " *
+                "`sales |> summarize(orders = row_count(), by = [col.region, col.product])`",
+            (() -> [1 2; 3 4] |> take(1)) => "`take` works on a table, and this is a matrix")
+        @test occursin(words, try act(); "nothing" catch problem; sprint(showerror, problem) end)
+    end
+    @test nrow(collect(sales |> join(DataFrame(visits), by = col.region))) == nrow(sales)
+    @test join(["a", "b"], ", ") == "a, b" && !occursin("god", try "a"(1) catch problem; sprint(showerror, problem) end)
     # A prompt shows the refusal, and not Julia's words about showing a value.
     @test startswith(sprint(show, MIME"text/plain"(), sales |> pick(col.regoin)), "ERROR: ")
     @test occursin("<pre>ERROR: ", sprint(show, MIME"text/html"(), sales |> pick(col.regoin)))
@@ -174,9 +283,19 @@ end
     @test isequal(answer.day, kinds.day) && isequal(answer.at, kinds.at) && isequal(answer.yes, kinds.yes)
     # A sum of numbers kept in 8 bits does not fit in 8 bits.
     @test (DataFrame(n = Int8[100, 100]) |> summarize(t = total(col.n)) |> collect).t == [200]
-    @test occursin("holds lists", told(() -> DataFrame(a = [[1], [2]]) |> take(1) |> collect))
-    # A column that DuckDB has no kind for is no matter where the sentence never reads it.
-    @test (DataFrame(a = [[1], [2]], n = [1, 2]) |> keep(col.n > 1) |> pick(col.n) |> collect).n == [2]
+    # A column that DuckDB's package cannot read comes along as it is, and is refused where a
+    # sentence looks into it.
+    for (values, holds) in ([[1], [2], Int[]] => "lists", [Day(1), Day(2), Day(3)] => "lengths of time",
+                            [1im, 2im, 3im] => "complex numbers", Any[1, "a", true] => "values of more than one kind")
+        odd = DataFrame(n = [1, 2, 3], zone = ["b", "a", "b"], odd = values)
+        @test (odd |> keep(col.n > 1) |> sort(col.n, desc = true) |> collect).odd == values[[3, 2]]
+        @test (odd |> pick(col.n, col.odd) |> take(1) |> collect).odd == values[1:1]
+        @test (odd |> rename(kept = col.odd) |> add(twice = col.n * 2) |> collect).kept == values
+        @test isequal((DataFrame(n = [3, 4]) |> join(odd, by = col.n) |> collect).odd, [values[3], missing])
+        for refusal in (() -> odd |> drop_duplicates() |> collect, () -> odd |> keep(!is_missing(col.odd)) |> collect, () -> odd |> add_rows(odd) |> collect)
+            @test occursin("its column `odd` holds $holds, which", told(refusal))
+        end
+    end
     @test occursin("unknown", G.columns_of(G.hold(DataFrame(a = [[1], [2]]))))
     @test isempty(DataFrame(a = Int[]) |> keep(col.a > 1) |> collect)
     # A named tuple is a table whose columns need not be of one length, and each is read to the
@@ -462,6 +581,140 @@ end
         @test occursin("is not a table name", told(() -> god_table("data/survey.csv")))
         @test occursin("takes one table name", told(() -> god_table(:survey)))
     end
+end
+
+# **A table in the connection starts a sentence as a `DataFrame` does.** The suites of R and Python
+# ask the same of it, line for line. `parity/attached.py` and `parity/warehouse.py` ask real servers.
+@testset "a table in a database" begin
+    there, second = DBInterface.connect(DuckDB.DB), DBInterface.connect(DuckDB.DB)
+    foreach(sql -> DBInterface.execute(there, sql), (
+        "ATTACH ':memory:' AS far", "CREATE SCHEMA far.shop",
+        "CREATE TABLE far.shop.orders AS SELECT * FROM (VALUES ('West', 100, 1), ('West', 250, 2), ('East', 400, 1)) t(region, revenue, customer)",
+        "CREATE TABLE far.shop.customers AS SELECT 1 AS id, 'Ada' AS person", "CREATE TABLE far.shop.broken AS SELECT 1e300::DOUBLE AS big, 'a' AS word",
+        "CREATE TABLE far.shop.stock AS SELECT 50000::INTEGER AS price, 5::UTINYINT AS held, 7::BIGINT AS id, 1.5 AS cost",
+        "CREATE TABLE clients AS SELECT 'there' AS place, 1 AS customer", "CREATE TABLE only_there AS SELECT 'there' AS place, 1 AS customer, true AS paid"))
+    @test occursin("no connection is in use. Give god the connection first", told(() -> god_table("far.shop.orders")))
+    @test occursin("is the name of a table in a database, and no connection is in use.\n  Give god the connection first: use_engine(connection)",
+                   told(() -> run("far.shop.orders then take 1")))
+    use_engine(there)
+    orders, customers = god_table("far.shop.orders"), god_table("far.shop.customers")
+
+    # Showing one gives its columns and no rows, at a prompt and in a notebook.
+    @test sprint(show, MIME"text/plain"(), orders) == sprint(print, orders) == "far.shop.orders, a table in the connection\ncolumns: region, revenue, customer"
+    @test !showable(MIME"text/html"(), orders) && showable(MIME"text/html"(), orders |> take(1))
+    many = god_table("far.shop.orders")
+    append!(G.table_there(many).columns, string.("column_", 1:9))
+    @test sprint(print, many) == "far.shop.orders, a table in the connection\ncolumns: region, revenue, customer, column_1, column_2, column_3, column_4,\n         column_5, column_6, column_7, column_8, column_9"
+
+    @test collect(orders |> keep(col.region == "West") |> summarize(total = total(col.revenue))).total == [350]
+    @test written(orders |> take(1)) == "far.shop.orders\n  then take 1"
+    @test run(written(orders |> sort(col.revenue) |> take(1))).revenue == [100]
+    @test isequal(collect(orders |> join(customers, by = col.customer == col.id) |> sort(col.revenue)).person, ["Ada", missing, "Ada"])
+    @test collect(orders |> keep(!matching(customers, by = col.customer == col.id))).revenue == [250]
+    # Two openings of one table are one table.
+    @test nrow(collect(orders |> add_rows(orders))) == nrow(collect(orders |> add_rows(god_table("far.shop.orders")))) == 6
+    @test nrow(collect(orders)) == 3 && nrow(DataFrame(orders)) == 3 && show_as(orders, "god") == "far.shop.orders\n"
+    for ask in (() -> orders.region, () -> length(orders), () -> nrow(orders), () -> names(orders), () -> orders[1, 1], () -> size(orders), () -> first(row for row in orders))
+        @test occursin("none of its rows are here. Bring the rows you need with `collect`: collect(god_table(\"far.shop.orders\") |> take(5))", told(ask))
+    end
+    @test occursin("Did you mean `region`?", told(() -> collect(orders |> keep(col.regin == "West"))))
+    @test occursin("read a whole table as a set of values", told(() -> is_in(col.region, orders)))
+
+    # A table here and a table there.
+    global orders_there, people, clients = orders, DataFrame(customer = [1], who = ["Bo"]), DataFrame(place = ["here"], customer = [1])
+    @test occursin("Write `far.shop.orders` in place of `orders_there`", told(() -> run("orders_there then take 1")))
+    @test occursin("Write `far.shop.orders` in place of `o`", told(() -> run("o then take 1"; o = orders)))
+    @test collect(clients |> take(1)).place == run("clients then take 1"; clients).place == ["here"]
+    @test run("people then take 1").who == ["Bo"] && run("only_there then keep where [paid]").place == ["there"]
+    @test occursin("is a table here and a table in the connection", told(() -> run("clients then take 1")))
+    @test occursin("no such table here or in the connection, which said: Catalog Error: Table with name nowhere does not exist.\n", told(() -> run("nowhere then take 1")))
+    mixed = "only_there then join people by [customer]"
+    @test occursin("brought = run(\"only_there then ...\")\n  To put `people` in the connection: DuckDB.load!(connection, people, \"people\")", told(() -> run(mixed)))
+    @test occursin("only_there", show_as(mixed, "sql"))
+    @test occursin("brought = collect(god_table(\"far.shop.orders\") |> keep(...))", told(() -> collect(orders |> join(people, by = col.customer))))
+    DuckDB.load!(there, people, "people")
+    @test collect(god_table("main.only_there") |> join(god_table("main.people"), by = col.customer)).who == ["Bo"]
+    DBInterface.execute(second, "CREATE TABLE returns AS SELECT 1 AS customer")
+    use_engine(second)
+    returns = god_table("main.returns")
+    @test occursin("in one connection and `main.returns` in another", told(() -> collect(orders |> join(returns, by = col.customer))))
+    # A table keeps the connection it was opened from.
+    use_engine()
+    @test nrow(collect(orders)) == 3
+    use_engine(DBInterface.connect(there))
+    @test nrow(collect(god_table("far.shop.orders"))) == 3
+    use_engine(there)
+
+    # A name that opens nothing.
+    @test occursin("could not read `far.shop.nowhere`. It said: Catalog Error: Table with name nowhere does not exist!", told(() -> god_table("far.shop.nowhere")))
+    @test occursin("god cannot write one of the parts", told(() -> god_table("far.shop.order-lines")))
+    @test occursin("not a file name", told(() -> god_table("sales.csv"))) && occursin("It is not a path", told(() -> god_table("../sales")))
+    @test occursin("write its schema in front, as in god_table(\"schema.clients\")", told(() -> god_table("clients")))
+    @test occursin("Leave `text` out", told(() -> god_table("far.shop.orders"; text = "region")))
+
+    # What SQL Server and MySQL need of a query. No server is here, so a connection is said to hold one.
+    needing(flags) = G.There(getfield(G.table_there(orders), :name), ["region", "revenue"], ["text", "narrow-number"], there, "sql", flags)
+    opened(held) = G.Pipeline(held.name, Pair{String, Any}[held.name => held], Dict{String, Any}(held.name => held), String[])
+    @test isempty(G.table_there(orders).needs)
+    exact = opened(needing(G.NEEDS["mssql"])) |> keep(col.region == "West") |> summarize(total = total(col.revenue))
+    @test occursin("[\"region\"][1] AS \"region\"", show_as(exact, "sql")) && collect(exact).total == [350]
+    sized = opened(needing(G.NEEDS["mysql"])) |> add(large = col.revenue > 100) |> pick(col.revenue, col.large)
+    @test occursin("[\"large\"][1] AS \"large\"", show_as(sized, "sql")) && collect(sized).large == [false, true, true]
+
+    # A whole number of fewer than 64 bits is described as one, and an answer that needs more is asked again.
+    stock = god_table("far.shop.stock")
+    @test G.table_there(stock).kinds == ["narrow-number", "narrow-number", "number", "number"]
+    grown = stock |> add(squared = col.price * col.price, short = col.held - 10, thrice = col.cost * 3)
+    @test collect(collect(grown)[1, :]) == [50000, 5, 7, 1.5, 2_500_000_000, -5, 4.5] && !occursin("CAST", show_as(grown, "sql"))
+    DBInterface.execute(there, "BEGIN")
+    @test occursin("Overflow in multiplication", told(() -> collect(grown)))
+    DBInterface.execute(there, "ROLLBACK")
+    every = "a BOOLEAN, b UINTEGER, c HUGEINT, d DECIMAL(9, 2), e FLOAT, f VARCHAR, g ENUM ('x'), h UUID, i JSON, j DATE, k TIMESTAMP, l TIMESTAMPTZ, m INTERVAL, n BLOB, o INTEGER[], p STRUCT(q INTEGER)"
+    DBInterface.execute(there, "CREATE TABLE far.shop.kinds ($every)")
+    @test G.table_there(god_table("far.shop.kinds")).kinds == split("truth narrow-number number number number text text text text date timestamp timestamp unknown unknown unknown unknown")
+
+    # A time with a zone is read and shown in UTC, and the connection is given back in its own zone.
+    DBInterface.execute(there, "SET TimeZone = 'America/Chicago'")
+    DBInterface.execute(there, "CREATE TABLE far.shop.visits AS SELECT TIMESTAMPTZ '2026-01-03 23:30:15-06' AS at")
+    visit = collect(god_table("far.shop.visits") |> add(h = hour(col.at), d = day(col.at)))
+    @test (only(visit.at), only(visit.h), only(visit.d)) == (DateTime(2026, 1, 4, 5, 30, 15), 5, 4)
+    @test only(DataFrame(DBInterface.execute(there, "SELECT current_setting('TimeZone') AS zone")).zone) == "America/Chicago"
+
+    # An error that only the running query can meet, in god's words.
+    broken = god_table("far.shop.broken")
+    @test startswith(told(() -> collect(broken |> add(n = round_below(col.big)))), "The connection stopped the query as it ran: Conversion Error: ")
+    @test startswith(told(() -> collect(broken |> add(n = to_number(col.word)))), "illegal: `to_number(col.word)` met the text \"a\"")
+
+    # A connection god cannot write for is refused as it is given, and the one in use stays.
+    @test occursin("Leave `dialect` out", told(() -> use_engine(there, dialect = "spark")))
+    @test occursin("takes a database connection, or `nothing` for no connection, and this is a whole table", told(() -> use_engine(people)))
+    @test all(act -> occursin("takes \"sql\" or \"spark\"", told(act)), (() -> use_engine(there, dialect = "mssql"), () -> use_engine(there, 3)))
+    @test nrow(collect(god_table("far.shop.orders"))) == 3
+    # Tasks take turns on it.
+    @test all(fetch.([Threads.@spawn nrow(collect(god_table("far.shop.orders") |> take($n))) == $n for n in repeat([1, 2, 3], 4)]))
+
+    # Databricks answers through ODBC, and quotes a name in its own way.
+    bricks = ODBC.Connection()
+    @test occursin("this connection is to Spark, so say which SQL to write for it: use_engine(connection, dialect = \"spark\")", told(() -> use_engine(bricks)))
+    use_engine(bricks, "spark")
+    sold = god_table("main.sales.orders")
+    @test last(ODBC.ASKED) == "SELECT * FROM `main`.`sales`.`orders` WHERE 1 = 0" && G.table_there(sold).kinds == ["text", "number", "number", "truth"]
+    @test isequal(collect(sold |> take(2)), DataFrame(region = ["West", "East"], units = [1, missing], price = [1.5, missing], paid = [true, missing]))
+    @test endswith(told(() -> god_table("main.sales.nowhere")), "It said: [TABLE_OR_VIEW_NOT_FOUND] It cannot be found.")
+    @test told(() -> collect(sold |> add(n = to_number(col.region)))) == "illegal: `to_number(col.region)` met the text \"West\""
+    @test occursin("To put `people` in the connection, make a table of it there", told(() -> collect(sold |> join(people, by = col.region == col.who))))
+    use_engine()
+    # And another database is refused, with the way there.
+    ODBC.API.getinfostring(::Nothing, _) = throw(BoundsError())
+    @test occursin("this connection is to SQL Server.\n  DuckDB can attach that database", told(() -> use_engine(ODBC.Connection("Driver={ODBC Driver 18 for SQL Server}"))))
+    @test occursin("something else.\n  If it is to Spark or Databricks, say so", told(() -> use_engine(ODBC.Connection("Driver=Mine"))))
+
+    # **DuckDB's package ends the session where a closed connection is asked**, so it is not asked.
+    DBInterface.close!(there)
+    @test told(() -> collect(orders)) == "The connection stopped the query as it ran: Connection Error: Connection has already been closed"
+    use_engine(there)
+    @test occursin("It said: Connection Error: Connection has already been closed", told(() -> god_table("far.shop.orders")))
+    use_engine()
 end
 
 @testset "every word has a page, and its example runs" begin

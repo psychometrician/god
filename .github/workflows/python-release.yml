@@ -15,7 +15,7 @@
 #
 # The order is deliberate and each step can only fail forward:
 #
-#   version  → the tag and all four version declarations agree, and PyPI does
+#   version  → the tag and all five version declarations agree, and PyPI does
 #              not already have this number. A PyPI version is never reusable,
 #              even after a delete, so discovering a mismatch at upload time
 #              spends the number on a failed release.
@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   version:
-    name: the tag and the four declarations agree
+    name: the tag and the five declarations agree
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -59,7 +59,7 @@ jobs:
               sys.exit(f"tag {tag!r} is not a Python release tag ({prefix}X.Y.Z)")
           want = tag[len(prefix):]
 
-          # Four declarations, and the fourth is the one a manifest check cannot
+          # Five declarations, and `__version__` is the one a manifest check cannot
           # see: a release process reads `pyproject.toml`, and a *user* reads
           # `god.__version__`. Those two disagreed here once — the package
           # declared 0.0.1 while the module reported 0.0.0.dev0 — and nothing in
@@ -74,6 +74,7 @@ jobs:
               "py-pkg/god/pyproject.toml": QUOTED,
               "Cargo.toml": QUOTED,
               "py-pkg/god/god/__init__.py": r'^__version__ *= *"([^"]+)"',
+              "jl-pkg/GrammarOfData/Project.toml": QUOTED,
           }
 
           found = {}
@@ -89,7 +90,7 @@ jobs:
               print(f"the tag says {want}; these do not:")
               for path, value in wrong.items():
                   print(f"  {value:<12} {path}")
-              sys.exit("One grammar, one number. Move all four together or not at all.")
+              sys.exit("One grammar, one number. Move all five together or not at all.")
 
           # **A 404 here is the first release, not a failure.** The sibling's
           # version of this check ran against a package that already existed, so
@@ -107,7 +108,7 @@ jobs:
           if want in released:
               sys.exit(f"grammar-of-data {want} is already on PyPI, and a released version never comes back")
 
-          print(f"all four declare {want}, and PyPI does not have it yet")
+          print(f"all five declare {want}, and PyPI does not have it yet")
           PY
 
   wheels:

@@ -10,12 +10,20 @@ const BOOK_DATA_URL = "https://psychometrician.github.io/god-book/data/"
 # How long a fetch may wait, in seconds, as in R and Python.
 const TIMEOUT = 60
 
+# A path, or a file's name, which hold dots and name no table in a database.
+const FILE = r"[/\\]|\.{2}|\.csv$"i
+
 """
     god_table(name; text = ())
 
 Open a table by its name.
 
-A `data/<name>.csv` in the working folder, or in any folder above it, is read first.
+A name with a dot, such as `"shop.orders"`, is a table in the connection that `use_engine` was
+given: a schema and then the table, or a catalog, a schema and the table. None of its rows are
+read. Showing it gives its columns, and a sentence that starts from it runs in the database.
+
+A name without a dot is a file. A `data/<name>.csv` in the working folder, or in any folder
+above it, is read first.
 Failing that, the copy published beside the book is fetched. So your own tables work
 the same way: put `invoices.csv` in a `data/` folder, and `god_table("invoices")`
 reads it. The file's name has to match letter for letter.
@@ -38,6 +46,14 @@ function god_table(name; text = ())
     name isa AbstractString || throw(GodError(
         "god: `god_table()` takes one table name, as in `god_table(\"sales\")`. The book's appendix " *
         "\"The book's tables\" lists every one."))
+    # A name in parts is a table in the connection, as it is in a sentence. A path and a file's
+    # name hold dots too, and are told so below.
+    if '.' in name && !occursin(FILE, name)
+        text === () || throw(GodError(
+            "god: `god_table(text=)` keeps a column of a file as text, and `$name` is a table in the connection, " *
+            "where every column has a kind already. Leave `text` out."))
+        return open_table(name)
+    end
     occursin(r"\A[A-Za-z0-9_-]+\z", name) || throw(GodError(
         "god: `$name` is not a table name. A name is letters, digits, `_` and `-`, as in " *
         "`god_table(\"sales\")`. It is not a path and not a file name."))
@@ -46,6 +62,11 @@ function god_table(name; text = ())
         "`god_table(text=)` names the columns to keep as text, one name or a list of them."))
     # Said with its type, because `collect(())` is a list of nothing at all.
     kept = String[column for column in kept]
+    # A plain name the connection holds could mean either.
+    in_connection(name) isa There && throw(GodError(
+        "god: `$name` is a table in the connection, and a name without a dot is a file, so it could mean either.\n" *
+        "  For the one in the connection, write its schema in front, as in god_table(\"schema.$name\")\n" *
+        "  For the file, call use_engine() first"))
     path = beside(name)
     path === nothing || return read_csv(name, path, kept)
     fetched = fetch_table(name)
@@ -54,6 +75,27 @@ function god_table(name; text = ())
     finally
         rm(fetched; force = true)
     end
+end
+
+"""`god_table("shop.orders")`: the table of that name in the connection in use."""
+function open_table(name::AbstractString)
+    # The engine says what a name can be, so no second copy of the rule is here.
+    writes = try
+        split(ask(["--needs"], name), '\n'; keepempty = false) == [name]
+    catch refusal
+        refusal isa GodError || rethrow()
+        false
+    end
+    writes || throw(GodError(
+        "god: `$name` names a table in parts, and god cannot write one of the parts. A part is letters, digits " *
+        "and `_`, begins with no digit, and is not a word of the grammar such as `by`. In the database, make a " *
+        "view of the table under such a name, and open that."))
+    there = in_connection(name)
+    there === nothing && throw(GodError(
+        "god: `$name` is the name of a table in a database, and no connection is in use. " *
+        "Give god the connection first: use_engine(connection)"))
+    there isa NotThere && throw(GodError("god: the connection could not read `$name`. It said: $(there.said)"))
+    return Pipeline(name, Pair{String, Any}[name => there], Dict{String, Any}(name => there), String[])
 end
 
 """

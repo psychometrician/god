@@ -17,6 +17,12 @@ edges = god_table("edges")
 steps = god_table("steps")
 ```
 
+```{julia}
+#| include: false
+edges = god_table("edges")
+steps = god_table("steps")
+```
+
 How do you round a share to two decimal places, or a revenue to the nearest
 hundred? `round_to` does both. Its second argument is the number of decimal
 places, the digits kept after the point. A negative number of decimal places
@@ -55,6 +61,16 @@ sales |>
          hundreds = round_to(col.revenue, -2))
   >> pick(col.product, col.revenue, col.cost, col.share, col.hundreds)
   >> take(4))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(share = round_to(col.cost / col.revenue, 2),
+      hundreds = round_to(col.revenue, -2)) |>
+  pick(col.product, col.revenue, col.cost, col.share, col.hundreds) |>
+  take(4)
 ```
 
 :::
@@ -101,6 +117,14 @@ edges |>
          nearest = round_to(col.n, 0)))
 ```
 
+### Julia
+
+```{julia}
+edges |>
+  add(below = round_below(col.n), above = round_above(col.n),
+      nearest = round_to(col.n, 0))
+```
+
 :::
 
 *`edges then add [below] as round_below([n]), [above] as round_above([n]), [nearest] as round_to([n], 0)`*
@@ -108,11 +132,11 @@ edges |>
 `round_below` still means the smaller number, so -5.5 becomes -6. A half goes
 away from zero under `round_to`, so 5.5 becomes 6 and -5.5 becomes -6.
 
-That is a decision, not a default. R's and Python's own `round` take a half
-to the even number beside it, so they make 2.5 into 2 where `round_to` makes
-it 3. The engines underneath have rules of their own as well. The grammar
-names one rule and writes the same arithmetic for every target, so the answer
-does not depend on where the sentence runs.
+That is a decision, not a default. The `round` that R, Python and Julia each
+have takes a half to the even number beside it, so it makes 2.5 into 2 where
+`round_to` makes it 3. The engines underneath have rules of their own as well.
+The grammar names one rule and writes the same arithmetic for every target, so
+the answer does not depend on where the sentence runs.
 
 ## A distance in either direction
 
@@ -149,6 +173,15 @@ sales |>
   >> add(gap = absolute(col.revenue - median(col.revenue)))
   >> pick(col.product, col.revenue, col.gap)
   >> take(5))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(gap = absolute(col.revenue - median(col.revenue))) |>
+  pick(col.product, col.revenue, col.gap) |>
+  take(5)
 ```
 
 :::
@@ -194,6 +227,15 @@ sales |>
   >> add(in_three_years = round_to(col.revenue * power(1.05, 3), 2))
   >> pick(col.product, col.revenue, col.in_three_years)
   >> take(4))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(in_three_years = round_to(col.revenue * power(1.05, 3), 2)) |>
+  pick(col.product, col.revenue, col.in_three_years) |>
+  take(4)
 ```
 
 :::
@@ -243,6 +285,15 @@ sales |>
   >> take(4))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(base_ten = log(col.revenue, 10), natural = log(col.revenue)) |>
+  pick(col.product, col.revenue, col.base_ten, col.natural) |>
+  take(4)
+```
+
 :::
 
 *`sales then add [base_ten] as log([revenue], 10), [natural] as log([revenue])`*
@@ -284,6 +335,14 @@ steps |>
          base_ten = log(col.n, 10), split = 12 / col.n))
 ```
 
+### Julia
+
+```{julia}
+steps |>
+  add(size = absolute(col.n), root = square_root(col.n),
+      base_ten = log(col.n, 10), split = 12 / col.n)
+```
+
 :::
 
 *`steps then add [root] as square_root([n]), [base_ten] as log([n], 10), [split] as 12 / [n]`*
@@ -294,10 +353,10 @@ on all of them. pandas prints a missing decimal as `NaN`, which is pandas' own
 spelling of a missing value rather than a different answer. The [Missing
 values](missing-values.qmd) chapter shows how to drop or fill one.
 
-Dividing by zero is the case you are most likely to meet, because the divisor
-is often computed rather than typed. Growth since a month that sold nothing
-divides by zero, and so does a ratio to a total that comes to zero. On their
-own, R and pandas answer `Inf` and `inf` there, and one of those makes every
+Dividing by zero is the case you are most likely to meet, because the divisor is
+often computed rather than typed. Growth since a month that sold nothing divides
+by zero, and so does a ratio to a total that comes to zero. On their own, R and
+Julia answer `Inf` there and pandas answers `inf`, and one of those makes every
 average that includes it infinite too. `remainder([n], 0)` is missing for the
 same reason.
 
@@ -305,9 +364,9 @@ same reason.
 
 R reads its own `abs()`, `sqrt()`, `^` and `log(x, base = 10)` as `absolute`,
 `square_root`, `power` and `log`. Python reads its own `abs()` and `**`, and
-numpy's `np.abs`, `np.sqrt`, `np.log` and `np.power`. So the call you would
-write anyway is a call the grammar reads, and the sentence is the same
-sentence:
+numpy's `np.abs`, `np.sqrt`, `np.log` and `np.power`. Julia reads its own `abs`,
+`sqrt`, `^` and `log`. So the call you would write anyway is a call the grammar
+reads, and the sentence is the same sentence:
 
 ::: {.panel-tabset}
 
@@ -344,19 +403,32 @@ sales |>
   >> take(4))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(gap = abs(col.revenue - median(col.revenue)), squared = col.quantity^2,
+      root = sqrt(col.quantity)) |>
+  pick(col.quantity, col.revenue, col.gap, col.squared, col.root) |>
+  take(4)
+```
+
 :::
 
 numpy's functions that are an operator under another name, such as `np.square`
-and `np.reciprocal`, are read as that operator. R's `%%` and `%/%`, and
-Python's `%` and `//`, are read as `remainder` and as `round_below` of a
-division, which Adding a column shows.
+and `np.reciprocal`, are read as that operator. R's `%%` and `%/%`, and Python's
+`%` and `//`, are read as `remainder` and as `round_below` of a division, which
+Adding a column shows. So are Julia's `mod` and `fld`. Its `%` and `÷` answer
+differently below zero, so they are refused, and the message names the word to
+use.
 
 A name the grammar does not have is refused. Where the grammar has a word for
 the same idea, the refusal names it and shows your call written with it, with
-your column and your number of decimal places. The refusal of R's `mean` or
-numpy's `np.mean` names `average`. The refusal of R's `floor` and `ceiling`,
-or numpy's `np.floor` and `np.ceil`, names `round_below` and `round_above`. A
-`round` is refused in both languages, and the message names `round_to`:
+your column and your number of decimal places. The refusal of `mean`, or of
+numpy's `np.mean`, names `average`. The refusal of R's `floor` and `ceiling`, of
+numpy's `np.floor` and `np.ceil`, and of Julia's `floor` and `ceil`, names
+`round_below` and `round_above`. A `round` is refused in all three languages,
+and the message names `round_to`:
 
 ::: {.panel-tabset}
 
@@ -375,6 +447,13 @@ try:
     collect(sales >> add(r = round(col.revenue, 1)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> add(r = round(col.revenue, digits = 1)))
 ```
 
 :::
@@ -397,15 +476,16 @@ except GodError as refusal:
     print(refusal)
 ```
 
-R has no method to write here. Its `mean(revenue)` is a function, and its
+R and Julia have no method to write here. Their `mean` is a function, and its
 refusal names `average`, as the refusal of `round` named `round_to` above. So
 this refusal is Python's alone.
 
 ## Large whole numbers
 
-Most tables keep a whole number in one of two sizes. The small size, 32 bits, holds nothing
-above 2,147,483,647. R keeps whole numbers this way, and so do many databases. The large size,
-64 bits, holds more than nine million million million, and pandas uses it.
+Most tables keep a whole number in one of two sizes. The small size, 32 bits,
+holds nothing above 2,147,483,647. R keeps whole numbers this way, and so do
+many databases. The large size, 64 bits, holds more than nine million million
+million, and pandas and Julia use it.
 
 You do not need to know which size a table has. When an answer does not fit in the small
 size, god calculates it in the large one. Here each revenue is multiplied by twenty million, and
@@ -442,10 +522,19 @@ sales |>
   >> take(4))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(large = col.revenue * 20000000) |>
+  pick(col.product, col.revenue, col.large) |>
+  take(4)
+```
+
 :::
 
-The same sentence gives the same numbers in both languages. R shows a large number in its own short
-way, where `3.0e+09` is 3,000,000,000.
+The same sentence gives the same numbers in all three languages. R shows a large
+number in its own short way, where `3.0e+09` is 3,000,000,000.
 
 Without god, R answers with a missing value and a warning when a whole number does not fit. An answer
 too large for 64 bits is rare. It stops the sentence with an error, and no wrong number takes its place.
@@ -456,4 +545,6 @@ The number words stop here. There is no `exp`, no trigonometry and no rounding
 to a number of significant figures, and asking for one is refused with the list
 of words the grammar has. When a step needs one, the [What it
 wrote](what-it-wrote.qmd) chapter shows the exit: god writes your sentence in
-the host's own code, and you finish that one step there.
+the host's own code, and you finish that one step there. god writes no code for
+Julia's DataFrames.jl. So in Julia, `collect` the sentence first, and work on
+the column of the table that comes back.

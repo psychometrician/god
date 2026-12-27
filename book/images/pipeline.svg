@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 250" width="1060" height="250"
      role="img" aria-labelledby="pipeline-title pipeline-desc">
   <title id="pipeline-title">How a pipeline is answered</title>
-  <desc id="pipeline-desc">Three spellings of one grammar, R with its pipe, Python with its
-  pipe, and the plain text form, all build the same plan. One checker reads the whole plan
+  <desc id="pipeline-desc">Four spellings of one grammar, R with its pipe, Python with its
+  pipe, Julia with its pipe, and the plain text form, all build the same plan. One checker reads the whole plan
   before anything runs. From there the plan is either executed, on DuckDB or Spark, or printed
   as SQL, Spark SQL, the text form, dplyr, pandas, polars or PySpark.</desc>
 
@@ -18,27 +18,31 @@
     </marker>
   </defs>
 
-  <!-- The three spellings, drawn identically on purpose. gog's equivalent colors
+  <!-- The four spellings, drawn identically on purpose. gog's equivalent colors
        each binding in its language's own hue; here the whole claim is that the
-       three say the same thing, so three different colors would argue against the
+       four say the same thing, so different colors would argue against the
        diagram. Only the glyph in each pill differs, which is the actual difference. -->
   <g font-family="Menlo,Consolas,monospace" font-size="17" font-weight="600">
-    <rect x="32" y="38"  width="214" height="48" rx="24" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
-    <text x="139" y="68"  text-anchor="middle" fill="#12171c">R  |&gt;</text>
+    <rect x="32" y="24"  width="214" height="44" rx="22" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
+    <text x="139" y="52"  text-anchor="middle" fill="#12171c">R  |&gt;</text>
 
-    <rect x="32" y="100" width="214" height="48" rx="24" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
-    <text x="139" y="130" text-anchor="middle" fill="#12171c">Python  &gt;&gt;</text>
+    <rect x="32" y="76"  width="214" height="44" rx="22" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
+    <text x="139" y="104" text-anchor="middle" fill="#12171c">Python  &gt;&gt;</text>
 
-    <rect x="32" y="162" width="214" height="48" rx="24" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
-    <text x="139" y="192" text-anchor="middle" fill="#12171c">text  then</text>
+    <rect x="32" y="128" width="214" height="44" rx="22" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
+    <text x="139" y="156" text-anchor="middle" fill="#12171c">Julia  |&gt;</text>
+
+    <rect x="32" y="180" width="214" height="44" rx="22" fill="#ffffff" stroke="#12171c" stroke-width="1.6"/>
+    <text x="139" y="208" text-anchor="middle" fill="#12171c">text  then</text>
   </g>
 
-  <!-- Three lines converging on one point, which is the sentence the diagram exists
+  <!-- Four lines converging on one point, which is the sentence the diagram exists
        to make: the spelling is the only thing that differed. -->
   <g fill="none" stroke="#12171c" stroke-width="2.4" opacity="0.55">
-    <path d="M246 62  H280 Q296 62  296 78  V124"/>
-    <path d="M246 124 H296"/>
-    <path d="M246 186 H280 Q296 186 296 170 V124"/>
+    <path d="M246 46  H280 Q296 46  296 62  V124"/>
+    <path d="M246 98  H280 Q296 98  296 114 V124"/>
+    <path d="M246 150 H280 Q296 150 296 134 V124"/>
+    <path d="M246 202 H280 Q296 202 296 186 V124"/>
   </g>
 
   <g stroke="#12171c" stroke-width="2.6" marker-end="url(#tip)">

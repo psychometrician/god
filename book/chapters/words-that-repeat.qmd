@@ -42,6 +42,12 @@ sales |> summarize(total = total(revenue), by = product)
 sales >> summarize(total = total(col.revenue), by = col.product)
 ```
 
+### Julia
+
+```{julia}
+sales |> summarize(total = total(col.revenue), by = col.product)
+```
+
 :::
 
 *`sales then summarize [total] as total([revenue]) by [product]`*
@@ -81,6 +87,15 @@ sales |>
   >> sort(col.product, col.revenue))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(share = col.revenue / total(col.revenue), by = col.product) |>
+  pick(col.product, col.revenue, col.share) |>
+  sort(col.product, col.revenue)
+```
+
 :::
 
 Read a product's rows and their shares sum to one: each row's revenue over its
@@ -112,6 +127,12 @@ sales |> sort(revenue, desc = TRUE) |> take(1, by = product)
 
 ```{python}
 sales >> sort(col.revenue, desc = True) >> take(1, by = col.product)
+```
+
+### Julia
+
+```{julia}
+sales |> sort(col.revenue, desc = true) |> take(1, by = col.product)
 ```
 
 :::
@@ -157,6 +178,15 @@ sales |>
   >> pick(col.product, col.earned, col.margin))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost) |>
+  rename(earned = col.revenue) |>
+  pick(col.product, col.earned, col.margin)
+```
+
 :::
 
 ## `all_but` names the columns to leave out
@@ -187,13 +217,19 @@ sales |> pick(all_but(cost, region))
 sales >> pick(all_but(col.cost, col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |> pick(all_but(col.cost, col.region))
+```
+
 :::
 
 ## `descending` reverses an ordering
 
 It is a modifier on a column, in a place where an order is being given. `sort`
 puts the smallest value first, and `descending` after a column puts its largest
-value first. In R and Python the word is `desc`:
+value first. In R, Python and Julia the word is `desc`:
 
 ::: {.panel-tabset}
 
@@ -221,6 +257,14 @@ sales |>
 (sales
   >> sort(col.region, col.revenue, desc = col.revenue)
   >> pick(col.region, col.product, col.revenue))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.region, col.revenue, desc = col.revenue) |>
+  pick(col.region, col.product, col.revenue)
 ```
 
 :::
@@ -258,14 +302,20 @@ sales |> keep(revenue > 150)
 sales >> keep(col.revenue > 150)
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.revenue > 150)
+```
+
 :::
 
 ## Where `by` does not go
 
-A word that travels still has a boundary, and the boundary is stated rather
-than guessed. `by` means per group, and `sort` already orders every row, so
-the word has nothing to add there and is refused by name. The sentence below
-is the text form, so the call is the same string in both tabs:
+A word that travels still has a boundary, and the boundary is stated rather than
+guessed. `by` means per group, and `sort` already orders every row, so the word
+has nothing to add there and is refused by name. The sentence below is the text
+form, so the call is the same string in every tab:
 
 ::: {.panel-tabset}
 
@@ -284,6 +334,13 @@ try:
     run('sales then sort by [region]')
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+run("sales then sort by [region]")
 ```
 
 :::

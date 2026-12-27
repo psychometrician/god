@@ -14,6 +14,11 @@ pupils <- god_table("pupils")
 pupils = god_table("pupils")
 ```
 
+```{julia}
+#| include: false
+pupils = god_table("pupils")
+```
+
 Is 95 an A or a B, and who decides in which order the rules apply? `when`
 asks a question and gives the answer beside it, then asks the next one.
 
@@ -46,6 +51,13 @@ pupils |>
 
 ```{python}
 pupils >> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
+                          otherwise = "C"))
+```
+
+### Julia
+
+```{julia}
+pupils |> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
                           otherwise = "C"))
 ```
 
@@ -85,6 +97,13 @@ pupils >> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
                           otherwise = "C"))
 ```
 
+### Julia
+
+```{julia}
+pupils |> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
+                          otherwise = "C"))
+```
+
 :::
 
 `ann` scored 95, so the first question, `score >= 70`, was already true, and
@@ -115,6 +134,12 @@ pupils |> add(top = when(score >= 90, "yes"))
 pupils >> add(top = when(col.score >= 90, "yes"))
 ```
 
+### Julia
+
+```{julia}
+pupils |> add(top = when(col.score >= 90, "yes"))
+```
+
 :::
 
 Every answer has to be the same kind of thing, because they all go into one
@@ -139,6 +164,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(pupils |> add(band = when(col.score >= 90, "A", otherwise = 0)))
+```
+
 :::
 
 Python has a conditional of its own. Here is why god does not use it. Writing
@@ -148,10 +180,11 @@ expression refuses to become a plain yes or no. That line is an error before any
 row is read, and its message names `when`, with your question and your two
 values. The section [What Python decides before god sees
 it](../languages/python.qmd#what-python-decides-before-god-sees-it) shows it.
-R's `if` is refused too, and the message names `when`. So the word is `when` in
-both, and it is the same word in the text form. R's `ifelse`, dplyr's `if_else`
-and `case_when`, and numpy's `where` are each refused, and the message shows
-your own question and answers written with `when`.
+R's `if` is refused too, and so are Julia's `if` and `? :`, and each message
+names `when`. So the word is `when` in all three, and it is the same word in the
+text form. The `ifelse` of R and of Julia, dplyr's `if_else` and `case_when`,
+and numpy's `where` are each refused, and the message shows your own question
+and answers written with `when`.
 
 ## `look_up`: pairs of written values
 
@@ -192,6 +225,16 @@ sales |>
  >> drop_duplicates())
 ```
 
+### Julia
+
+```{julia}
+sales |>
+ add(short = look_up(col.region, "West", "W", "East", "E",
+                     otherwise = col.region)) |>
+ pick(col.region, col.short) |>
+ drop_duplicates()
+```
+
 :::
 
 `North` has no pair, and the `otherwise` said what happens to it: naming the
@@ -220,6 +263,13 @@ try:
     collect(sales >> add(short = look_up(col.region, "West", "W")))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> add(short = look_up(col.region, "West", "W")))
 ```
 
 :::

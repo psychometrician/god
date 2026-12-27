@@ -15,8 +15,8 @@ to a word plus a place to put it rather than to a verb alone.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `%in%` | `is in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is.na()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
+| `%in%` | `is in`, which the other tabs write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is.na()` | `is missing`, which the other tabs write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
 | `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
@@ -45,7 +45,7 @@ to a word plus a place to put it rather than to a verb alone.
 | `across(starts_with())` | `where`, `name`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `across(..., .names = "{.col}_mean")` | `where`, with `name = "{name}_mean"` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `rowSums(across())`, `rowMeans()`, `pmin()`, `pmax()` | `total`, `average`, `smallest`, `largest` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
-| `if_any()`, `if_all()` | `any`, `every`, which R writes `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `if_any()`, `if_all()` | `any`, `every`, which the other tabs write `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `row_number()`, `min_rank()` | `row_number`, `rank` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cumsum()`, `lag()`, `lead()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
 | `consecutive_id()`, `data.table::rleid()` | `when` with `previous`, then `running_total` | [How did it change over time?](../cookbook/over-time.qmd#streaks) |
@@ -83,8 +83,8 @@ of it.
 | you know | god says | the chapter |
 |---|---|---|
 | `query()`, boolean mask | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `isin([...])` of values | `is in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `isna()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
+| `isin([...])` of values | `is in`, which the other tabs write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `isna()` | `is missing`, which the other tabs write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
 | `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
@@ -142,8 +142,8 @@ so there is nothing for the method to read.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is_in([...])` of values | `is in`, which R and Python write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is_null()` | `is missing`, which R and Python write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
+| `is_in([...])` of values | `is in`, which the other tabs write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is_null()` | `is missing`, which the other tabs write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
 | `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `drop()` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `select("x", pl.exclude("x"))` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
@@ -170,7 +170,7 @@ so there is nothing for the method to read.
 | `fill_null(0)`, `drop_nulls()`, `pl.coalesce()` | `fill_missing`, `drop_missing`, `first_present` | [Missing values](../chapters/missing-values.qmd) |
 | `forward_fill()` | `latest`, after a `sort` | [Missing values](../chapters/missing-values.qmd) |
 | `(cs.numeric() * 2)` in a `with_columns()` | `add where`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
-| `pl.any_horizontal()`, `pl.all_horizontal()` | `any`, `every`, which Python writes `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
+| `pl.any_horizontal()`, `pl.all_horizontal()` | `any`, `every`, which the other tabs write `where_any` and `where_every` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `pl.sum_horizontal()`, `pl.mean_horizontal()`, `pl.max_horizontal()` | `total`, `average`, `largest` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
 | `rank("min")`, `pl.int_range(1, pl.len() + 1)` | `rank`, `row_number` | [Each row a place](../chapters/each-row-a-place.qmd) |
 | `cum_sum()`, `shift()` | `running_total`, `previous`, `following` | [The total so far](../chapters/the-total-so-far.qmd) |
@@ -197,6 +197,55 @@ polars and god read a column in much the same way: `pl.col("revenue")` there
 is `col.revenue` here. The difference is where a calculation goes. polars
 writes most of them as methods after the column, and god writes a function
 around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
+
+## From DataFrames.jl
+
+| you know | god says | the chapter |
+|---|---|---|
+| `subset()`, `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `in([...])`, `∈` | `is in`, which the other tabs write `is_in(…)`; `in` is read as it is | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `ismissing()` | `is missing`, which the other tabs write `is_missing(…)`; `ismissing` is read as it is | [Missing values](../chapters/missing-values.qmd) |
+| `startswith()`, `endswith()`, `contains()`, `occursin()` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `select()`, `select(Not(...))`, `df[:, [...]]` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `select(r"^q")`, `Cols(startswith("q"))` | `pick where`, `name`, `starts with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `names(df, Number)` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `rename(:old => :new)` | `rename`, the other direction | [Renaming columns](../chapters/renaming-columns.qmd) |
+| `transform()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
+| `sort(rev = true)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `first(df, n)` | `take`, or `sort` then `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `last(df, n)` | `take_last`, after a `sort` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
+| `groupby()` and `combine()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `groupby()` and `transform()` | `add ... by`, and `keep` after it | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
+| `combine(first, groupby())` | `sort`, then `take ... by` | [The first of each group](../chapters/the-first-of-each-group.qmd) |
+| `unique()` | `pick` then `drop_duplicates` | [Dropping repeats](../chapters/dropping-repeats.qmd) |
+| `stack()` | `lengthen` | [Columns into rows](../chapters/columns-into-rows.qmd) |
+| `unstack()` | `widen` | [Rows into columns](../chapters/rows-into-columns.qmd) |
+| `leftjoin()`, `innerjoin()`, `outerjoin()` | `join`, `unmatched` | [Another table](../chapters/another-table.qmd) |
+| `semijoin()`, `antijoin()` | `keep(matching(...))`, with `not` | [Has a partner](../chapters/has-a-partner.qmd) |
+| `vcat()`, `append!()` | `add_rows` | [Adding rows](../chapters/adding-rows.qmd) |
+| `ifelse.()`, `? :` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
+| `coalesce()`, `dropmissing()` | `first_present`, `drop_missing` | [Missing values](../chapters/missing-values.qmd) |
+| `sum()`, `mean()`, `median()`, `minimum()`, `maximum()` | `total`, `average`, `median`, `smallest`, `largest` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `nrow`, `length(unique())`, `first()`, `last()` | `row_count`, `unique_count`, `first`, `last` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `std()` | `standard_deviation` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `quantile(x, 0.9)` | `percentile(x, 90)` | [One answer from many rows](../chapters/one-answer.qmd) |
+| `cumsum()` | `running_total` | [The total so far](../chapters/the-total-so-far.qmd) |
+| `parse.(Float64, x)`, `string.(x)`, `Date.(x)` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
+| `DateTime.(x)`, `dateformat"m/d/y"` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
+| `round(digits = )`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log` are read as they are | [Numbers](../chapters/numbers.qmd) |
+| `floor()`, `ceil()`, `mod()`, `fld()`, `÷` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `mod` and `fld` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `year()`, `month()`, `day()`, `dayofweek()`, `hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
+| date `-` date, `+ Day(n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
+| `lowercase()`, `uppercase()`, `strip()`, `length()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
+| `replace()`, `split()[i]`, `string(a, b)` | `replace_text`, `split_text`, `join_text` | [Tidying text](../chapters/tidying-text.qmd) |
+| `first(text, n)`, `last(text, n)`, `SubString()` | `first_characters`, `last_characters`, `characters_from` | [Tidying text](../chapters/tidying-text.qmd) |
+| `join(x, ", ")` | `join_rows`, in the values' own order or a `sort`'s | [Tidying text](../chapters/tidying-text.qmd) |
+
+DataFrames.jl writes a new column as `:revenue => sum => :total`, from left to
+right. god puts the new name first, then `=`, and then the calculation, so it is
+`total = total(col.revenue)`. The chapter Writing it in Julia sets the same tasks
+side by side, in the section [What DataFrames.jl writes
+differently](../languages/julia.qmd#what-dataframes.jl-writes-differently).
 
 ## From SQL
 

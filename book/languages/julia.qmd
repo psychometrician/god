@@ -1,0 +1,732 @@
+---
+title: "Writing it in Julia"
+---
+
+{{< include ../_setup.qmd >}}
+
+What belongs to Julia rather than to the grammar? The verbs and the sentence
+they build are the grammar's. The code around them belongs to the **host
+language**, the language you type the sentence in, and here that language is
+Julia. This chapter collects Julia's part in one place. It covers the pipe, a
+column written `col.name`, and how Julia's values, operators and functions reach
+the grammar. Then it covers what DataFrames.jl writes differently, the words
+Julia evaluates before god sees them, and the names god shares with other
+packages. It ends with where a table comes from, DuckDB's own library, refusals,
+the written sentence, and installing.
+
+The examples are in Julia only, so this page has no tabs. Each one runs after
+`using GrammarOfData, DataFrames`, with the book's tables already loaded, and the
+appendix [The book's tables](../appendices/j-the-tables.qmd) lists them. The
+chapters [Writing it in R](r.qmd) and [Writing it in Python](python.qmd) follow
+the same order, for a reader who moves between the languages.
+
+## The pipe
+
+`|>` is the pipe in Julia, as it is in R. It is Julia's own operator, and it
+hands the value on its left to the function on its right, so `9 |> sqrt` is 3. A
+verb such as `keep(...)` makes a step that waits for a table, and `|>` hands it
+the table. There is no macro to learn, and no package for pipes to add.
+
+A pipeline over several lines has a `|>` at the end of each line but the last:
+
+```{julia}
+sales |>
+  keep(col.region == "West") |>
+  summarize(takings = total(col.revenue), by = col.product) |>
+  sort(col.takings, desc = true)
+```
+
+Julia ends a statement at the end of a line, unless the line says that there is
+more, and a `|>` at its end says so. A line that begins with `|>` is an error,
+"not a unary operator". Inside parentheses the pipe can stand at either end of a
+line, as in the Python tabs of this book.
+
+`>>` is Python's pipe. If you write it in Julia, god refuses it and shows the
+line with `|>`.
+
+## Columns as `col.name`
+
+`col.revenue` names the column `revenue`. R hands a verb the expression you
+wrote before evaluating it, so a bare `revenue` can be looked up in the table.
+Julia evaluates every argument first. A bare `revenue` there is a variable in
+your session, or an `UndefVarError`, so a column is marked with `col.`.
+
+DataFrames.jl names a column with a symbol, `:region`. god refuses a symbol, and
+the message shows the column as god writes it:
+
+```{julia}
+#| error: true
+sales |> pick(:region)
+```
+
+The reason is a question such as `:region == "West"`. Julia answers that one
+itself, before god sees it, and the answer is `false`. `col.region == "West"` is
+a question that god can read.
+
+A bare name is always Julia's, so a variable already holds its value when god
+sees it. A threshold that you computed goes into the sentence as one number:
+
+```{julia}
+using Statistics
+typical = median(sales.revenue)
+show_as(sales |> keep(col.revenue > typical), "god")
+```
+
+`show_as` with `"god"` shows the **text form**, which is the sentence in the
+grammar's own spelling: `then` starts each step, and each column is in square
+brackets.
+
+A name that you give to a column goes without `col.` in front. In
+`add(margin = col.revenue - col.cost)`, `revenue` and `cost` are columns that god
+reads, and `margin` is a name you are giving. The next step reads the new column,
+so there it is `col.margin`:
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost) |>
+  sort(col.margin, desc = true) |>
+  take(3)
+```
+
+This part is Julia's own rule. Inside a call, only a plain name can stand before
+`=`, so `add(col.margin = ...)` is a syntax error, and Julia stops before god sees
+it. `by`, `desc` and `ties` stand before `=` too. Those are god's own words and
+not columns.
+
+A name that Julia cannot write bare is still a column. Write it in brackets,
+`col["order date"]`, and it is the same expression the dot would make. The first
+column of the `orders` table is called `order date`:
+
+```{julia}
+orders = god_table("orders")
+orders |> keep(col["order date"] > "2026-01-03")
+```
+
+A new name goes before `=`, and there a name with a space or a comma is written
+`var"..."`. That is Julia's own way to write a name it cannot write bare, and
+`rename` and `summarize` take a new name the same way:
+
+```{julia}
+show_as(orders |> add(var"total, with tax" = col.total * 1.2), "god")
+```
+
+Inside a name, a space needs nothing in the text form, as `[order date]` shows. A
+comma is different, and so is a space at either end, because inside brackets a
+comma separates two names. So the name is written in quotes inside the bracket,
+and god writes the quotes for you. A quoted name cannot hold a double quote, so a
+column whose name needs both is renamed in Julia before the pipeline.
+
+## How values are written
+
+Julia's values keep their Julia spelling, and the verbs write each one in the
+grammar's word. `true` and `false` become `yes` and `no`. `missing` is `missing`
+in both, and `nothing` and `NaN` become `missing` too. Text is in double quotes.
+Several values for `is_in` are written one after another or as a list, and the
+sentence writes them in braces:
+
+```{julia}
+reviewed = sales |>
+  keep(is_in(col.region, Set(["West", "East"])) &
+       !is_missing(col.cost)) |>
+  add(large = col.revenue > 150, checked = false,
+      cost = when(col.cost > 100, missing, otherwise = col.cost))
+show_as(reviewed, "god")
+```
+
+The values were written as a `Set` here, and the sentence lists them sorted. A
+`Set` keeps no order of its own, and one pipeline has to give the same sentence
+every time. Write a list when the order you typed should stay.
+
+A yes-or-no argument takes `true`, as in `take(2, ties = true)`, and the sentence
+writes the words `with ties`. Several columns in one argument are a list, as in
+`by = [col.region, col.product]`, where R writes `c()`.
+
+A `Date` is written the way the grammar writes a day, as in
+`to_date("2026-01-01")`. A `DateTime`, which holds a time of day too, is written
+as `to_datetime("2026-01-01 14:30:00")`. The [Dates](../chapters/dates.qmd)
+chapter shows how a column of text becomes a column of dates.
+
+A `$` inside a Julia text puts a value there. Julia does that once, before the
+pipeline runs, so the text would hold the column's name and none of its values.
+god refuses it, and the message shows the function that makes a text for each row:
+
+```{julia}
+#| error: true
+sales |> add(label = "Sold in $(col.region)")
+```
+
+`*` between two texts is Julia's way to join them. It is refused too, and the
+message names the same function, `join_text`.
+
+## Julia's operators, in the grammar's words
+
+The grammar has one spelling for each idea, and Julia's operators are not always
+that spelling. You still write Julia, and the verbs write the grammar's word as
+they build the sentence. Each row below was handed to `add` when this page was
+built, and the right column is what god wrote for it:
+
+```{julia}
+#| include: false
+"""The sentence's own words for one spelling, handed to `add`."""
+function as_written(spelling)
+    sentence = show_as(Core.eval(Main, Meta.parse("sales |> add(x = $spelling)")), "god")
+    return split(string(sentence), "then add [x] as "; limit = 2)[2]
+end
+spellings = split(strip(raw"""
+col.region == "West"
+col.region != "West"
+(col.quantity > 2) & (col.cost < 100)
+(col.region == "West") | (col.cost < 100)
+!(col.quantity > 2)
+is_in(col.region, "West", "East")
+col.region in ["West", "East"]
+col.region ∉ ["West", "East"]
+is_missing(col.cost)
+!is_missing(col.cost)
+mod(col.quantity, 3)
+fld(col.quantity, 3)
+col.quantity ^ 2
+true
+false
+"""), '\n')
+```
+
+```{r}
+#| echo: false
+as_code <- function(x) {
+  x <- gsub("&", "&amp;", x, fixed = TRUE)
+  x <- gsub("<", "&lt;", x, fixed = TRUE)
+  x <- gsub("|", "&#124;", x, fixed = TRUE)
+  sprintf("<code>%s</code>", gsub(">", "&gt;", x, fixed = TRUE))
+}
+# A table that Julia worked out, as R holds it.
+from_julia <- function(code) {
+  answer <- god_julia_run(code)
+  if (!is.null(answer$problem)) stop(answer$problem$text)
+  god_julia_table(answer$pieces[[1]])
+}
+made <- from_julia("DataFrame(julia = String.(spellings), god = as_written.(spellings))")
+knitr::kable(data.frame(as_code(made$julia), as_code(made$god)),
+             format = "html", escape = FALSE, col.names = c("You write", "god writes"))
+```
+
+`<`, `>`, `<=`, `>=`, `+`, `-`, `*` and `/` keep their symbols, and `==` and `!=`
+become `is` and `is not`. A dot in front of an operator is Julia's way to work on
+every value of a column. god reads it and it changes nothing, so
+`col.revenue .> 100` writes the same sentence as `col.revenue > 100`.
+
+`%` and `÷` are refused, because they answer differently from the grammar's words
+where a number is below zero. The message shows `remainder` or `round_below` with
+your own columns in it. `mod` and `fld` are read, because they give the same answers
+as those words, signs included.
+
+Comparisons joined by `&` or `|` need parentheses, as in the table. Julia's `&`
+binds more tightly than a comparison. So without them,
+`col.revenue > 150 & col.cost < 100` reads as
+`col.revenue > (150 & col.cost) < 100`, and the section [What Julia decides before
+god sees it](#what-julia-decides-before-god-sees-it) shows what happens then. With
+each comparison in its own parentheses, the sentence is the one you meant:
+
+```{julia}
+sales |> keep((col.revenue > 150) & (col.cost < 100))
+```
+
+## Julia's functions, read or refused
+
+Julia's functions fall into two groups. A few mean exactly what a word of the
+grammar means, and god reads them as that word. `abs` is one, and so is `mod`:
+
+```{julia}
+sales |>
+  add(gap = abs(col.revenue - col.cost), left_over = mod(col.quantity, 3)) |>
+  pick(col.product, col.gap, col.left_over) |>
+  take(3)
+```
+
+Most of the rest are refused, and the refusal names the grammar's word. It also
+writes your call with that word, using your columns and values:
+
+```{julia}
+#| error: true
+sales |> summarize(highest = maximum(col.revenue), by = col.region)
+```
+
+The table below was made the same way as the one above. What came back decided
+each row: read, with the word god wrote, or refused, with the word the refusal
+named. A call that reached neither would have stopped the build.
+
+```{julia}
+#| include: false
+# Each call, and the grammar's word it has to reach: read as that word, or refused with
+# that word named. Anything else stops the page from building.
+using Dates
+calls = [String(each) => String(word) for (each, word) in (rsplit(line, " => "; limit = 2) for line in split(strip(raw"""
+abs(col.cost) => absolute
+mod(col.quantity, 3) => remainder
+fld(col.quantity, 3) => round_below
+col.quantity % 3 => remainder
+col.quantity ÷ 3 => round_below
+floor(col.revenue) => round_below
+ceil(col.revenue) => round_above
+round(col.revenue, digits = 1) => round_to
+sqrt(col.quantity) => square_root
+log(col.revenue) => log
+log10(col.revenue) => log
+sum(col.revenue) => total
+mean(col.revenue) => average
+maximum(col.revenue) => largest
+minimum(col.revenue) => smallest
+std(col.revenue) => standard_deviation
+quantile(col.revenue, 0.9) => percentile
+length(col.product) => characters
+unique(col.product) => unique_count
+cumsum(col.revenue) => running_total
+uppercase(col.product) => upper
+lowercase(col.product) => lower
+strip(col.product) => trim
+split(col.product, "-") => split_text
+replace(col.product, "Widget" => "W") => replace_text
+startswith(col.product, "W") => starts_with
+endswith(col.product, "t") => ends_with
+occursin("dge", col.product) => contains
+contains(col.product, "dge") => contains
+ismissing(col.cost) => is_missing
+isnothing(col.cost) => is_missing
+coalesce(col.cost, 0) => first_present
+ifelse(col.revenue > 150, "large", "small") => when
+parse(Int, col.product) => to_number
+Date(col.date) => to_date
+year(to_date(col.date)) => year
+dayofweek(to_date(col.date)) => weekday
+"""), '\n'))]
+
+"""How a call reaches god's word: `read`, or `refused, naming it`."""
+function reached(spelling, word)
+    said = try
+        plan = Core.eval(Main, Meta.parse("sales |> add(x = $spelling)"))
+        collect(plan)
+        string(show_as(plan, "god"))
+    catch refusal
+        refusal isa GodError || rethrow()
+        occursin("`$word", refusal.msg) || error("$spelling was refused without naming $word")
+        return "refused, naming it"
+    end
+    spoken = word == "is_missing" ? "is missing" : word
+    occursin(spoken, said) || error("$spelling was read as something other than $word")
+    return "read"
+end
+```
+
+```{r}
+#| echo: false
+found <- from_julia("DataFrame(julia = first.(calls), god = last.(calls), how = [reached(call...) for call in calls])")
+rows <- unique(found[c("god", "how")])
+knitr::kable(
+  data.frame(
+    mapply(function(w, h) paste(as_code(found$julia[found$god == w & found$how == h]), collapse = ", "), rows$god, rows$how),
+    as_code(rows$god), rows$how
+  ),
+  format = "html", escape = FALSE, row.names = FALSE,
+  col.names = c("You write", "god's word", "What happens")
+)
+```
+
+`round` is refused, unlike `abs`, for a reason of its own. Julia's `round` rounds
+a half to the even number, and `round_to` rounds it away from zero, as the
+[Numbers](../chapters/numbers.qmd) chapter shows. Reading one as the other would
+silently change the result for every half.
+
+A function that the grammar has no word for, such as `titlecase` or `exp`, stops
+with Julia's own `MethodError`, and god adds a line under it. The function works
+on values, and a column in a pipeline has none until the pipeline runs. So
+`collect` the pipeline first, and use the function on the table that comes back,
+as in `titlecase.(answer.region)`.
+
+## What DataFrames.jl writes differently
+
+An argument god does not take is refused, and the message shows the same step in
+god's words, with your own columns in it:
+
+```{julia}
+#| error: true
+sales |> sort(col.revenue, rev = true)
+```
+
+DataFrames.jl writes an answer as a column, a function and a new name, with `=>`
+between them. god takes the new name first, then `=`, and then the answer:
+
+```{julia}
+#| error: true
+sales |> summarize(:revenue => sum => :takings, by = col.region)
+```
+
+The two write the same tasks like this. Each row ran both ways when this page was
+built, and the two answers held the same rows:
+
+```{julia}
+#| include: false
+products, marks = god_table("products"), god_table("marks")
+steps = [String.(split(line, "  =>  ")) for line in split(strip(raw"""
+select(sales, :region, :revenue)  =>  sales |> pick(col.region, col.revenue)
+select(sales, Not(:cost))  =>  sales |> pick(all_but(col.cost))
+subset(sales, :revenue => ByRow(>(100)))  =>  sales |> keep(col.revenue > 100)
+transform(sales, [:revenue, :cost] => ByRow(-) => :margin)  =>  sales |> add(margin = col.revenue - col.cost)
+combine(groupby(sales, :region), :revenue => sum => :takings)  =>  sales |> summarize(takings = total(col.revenue), by = col.region)
+combine(groupby(sales, :region), nrow => :orders)  =>  sales |> summarize(orders = row_count(), by = col.region)
+sort(sales, :revenue, rev = true)  =>  sales |> sort(col.revenue, desc = true)
+first(sales, 5)  =>  sales |> take(5)
+rename(sales, :region => :area)  =>  sales |> rename(area = col.region)
+unique(select(sales, :region))  =>  sales |> pick(col.region) |> drop_duplicates()
+dropmissing(sales, :cost)  =>  sales |> drop_missing(col.cost)
+leftjoin(sales, products, on = :product)  =>  sales |> join(products, by = col.product)
+innerjoin(sales, products, on = :product)  =>  sales |> join(products, by = col.product, unmatched = "none")
+antijoin(sales, products, on = :product)  =>  sales |> keep(!matching(products, by = col.product))
+unstack(marks, :student, :question, :mark)  =>  marks |> widen(name = col.question, value = col.mark, by = col.student)
+vcat(sales, sales)  =>  sales |> add_rows(sales)
+"""), '\n')]
+
+"""The rows of a table, in an order that is the same for both of a pair."""
+in_any_order(table) = sort([repr(collect(Any, row)) for row in eachrow(table)])
+for (theirs, ours) in steps
+    one, other = Core.eval(Main, Meta.parse(theirs)), collect(Core.eval(Main, Meta.parse(ours)))
+    names(one) == names(other) && in_any_order(one) == in_any_order(other) ||
+        error("$theirs and $ours do not answer with the same table")
+end
+```
+
+```{r}
+#| echo: false
+made <- from_julia("DataFrame(theirs = first.(steps), ours = last.(steps))")
+knitr::kable(data.frame(as_code(made$theirs), as_code(made$ours)),
+             format = "html", escape = FALSE, col.names = c("DataFrames.jl", "god"))
+```
+
+If you write one of the names on the left in a pipeline, such as
+`sales |> select(:region)`, Julia stops with a `MethodError`, and god adds a line
+under it that names its own step. The appendix [The verb you
+know](../appendices/d-the-verb-you-know.qmd) puts more vocabularies side by side.
+
+## What Julia decides before god sees it
+
+Julia evaluates some of its own words itself. `&&`, `||`, `if` and `? :` each ask
+for one plain `true` or `false`, and Julia asks before god can see the word. A
+column has no such answer, because its answer is one per row. So Julia stops with
+its own `TypeError`, and god adds the spelling that works:
+
+```{julia}
+try
+  sales |> keep(col.revenue > 150 && col.cost < 100)
+catch problem
+  showerror(stdout, problem)
+end
+```
+
+A chained comparison, such as `100 < col.revenue < 300`, asks the same plain
+question and stops the same way. So do comparisons joined by `&` without their
+parentheses. god's word for a value from one number to another is `between`, as in
+`between(col.revenue, 100, 300)`. Its word for choosing a value by a condition is
+`when`, and the [One way or another](../chapters/one-way-or-another.qmd) chapter
+teaches it.
+
+`===` is different, because Julia answers it without asking the column at all.
+`col.cost === missing` is `false`, once, for the whole column. `keep` takes a
+question about each row, so it refuses a plain `false` and names `is_missing`:
+
+```{julia}
+#| error: true
+sales |> keep(col.cost === missing)
+```
+
+`ismissing(col.cost)` is read, and `is_missing(col.cost)` is the same question in
+god's own words, as the [Missing values](../chapters/missing-values.qmd) chapter
+shows.
+
+None of these is a rule of the grammar. Each one exists because Julia evaluates an
+expression before god sees it, so god can answer only what Julia asks.
+
+## Names god shares with other packages
+
+`using GrammarOfData` is Julia's match for R's `library(god)`. It adds the
+vocabulary as bare names, so a line in Julia reads like the line in R.
+
+Some of god's words are the names of functions that Julia already has. god does not
+hide them. It teaches each one to work on a column or a pipeline too, and the
+function goes on doing its own work for everything else. This list was made when the
+page was built:
+
+```{julia}
+#| include: false
+using Dates, LinearAlgebra
+said = [keys(GrammarOfData.SIGNATURES)..., :collect, :run]
+shared = [(string(home), join(["`$word`" for word in sort(said) if word in names(home) &&
+           getfield(home, word) === getfield(GrammarOfData, word)], ", "))
+          for home in (Base, Dates, Statistics, LinearAlgebra, DataFrames)]
+```
+
+```{r}
+#| echo: false
+made <- from_julia("DataFrame(home = first.(shared), words = last.(shared))")
+knitr::kable(data.frame(ifelse(made$home == "Base", "Julia itself", made$home), made$words),
+             col.names = c("Whose function", "god's word too"))
+```
+
+So these lines still do Julia's own work:
+
+```{julia}
+sort([3, 1, 2]), first([4, 5]), year(Date(2026, 1, 5))
+```
+
+### When two things have one name
+
+In Julia a name means one thing at a time. The usual cause of trouble is a variable
+of your own. After `total = 5`, `total` is a number and no longer god's word:
+
+```{julia}
+total = 5
+try
+  sales |> summarize(takings = total(col.revenue))
+catch problem
+  showerror(stdout, problem)
+end
+```
+
+"Not callable" is Julia's way to say that `total` is not a function, and the last
+lines are god's. Do what they say, and give your variable a longer name, such as
+`total_revenue`:
+
+```{julia}
+total = GrammarOfData.total
+total_revenue = 5
+sales |> summarize(takings = total(col.revenue))
+```
+
+The other cause is a package. Where two packages bring the same name, Julia uses
+neither. It stops at the first use with an `UndefVarError`, and its hint says that
+two modules export the name. Choose one with a line such as
+`using GrammarOfData: percentile`. Or say whose function you mean, with a dot, where
+R writes `package::name`:
+
+| Whose function | In R | In Julia |
+|---|---|---|
+| the language's own | `base::sort(x)` | `Base.sort(x)` |
+| another package's | `dplyr::pick(x)` | `Statistics.mean(x)`, after `using Statistics` |
+| god's | `god::keep(...)` | `GrammarOfData.keep(...)` |
+
+## Where the table comes from
+
+A verb takes a `DataFrame` that you hold. `CSV.read("sales.csv", DataFrame)` makes
+one from a file, with the package CSV.jl, and `god_table` reads one of the book's
+tables by name. Any other table that follows Julia's own rules for a table, which
+the package Tables.jl writes down, works as well. `CSV.File` and `Arrow.Table` make
+two of them, and a named tuple of lists is a third:
+
+```{julia}
+visits = (region = ["West", "East", "West"], revenue = [100, 120, 150])
+visits |> summarize(takings = total(col.revenue), by = col.region)
+```
+
+One step needs a `DataFrame` and no other kind of table. `join` is a function of
+Julia's own as well, so the table that you join has to be one. For a table called
+`other`, write `join(DataFrame(other), by = col.region)`. god says so if you forget.
+
+`collect` gives back a `DataFrame` whichever went in. A pipeline answers from the
+table as it was when you wrote the pipeline, so a change that you make to the table
+later is not read.
+
+A categorical column, from the package CategoricalArrays.jl, is read as the values
+it holds. The grammar sorts text by its letters, so the order of the levels does not
+decide the order of the rows. The levels are not lost. A column that a pipeline only
+carries comes back with them, in their order, so a plot still puts them the way you
+did. A column that a step makes or changes comes back as text.
+
+A pipeline is not a table but a plan for one, and nothing runs until the answer is
+wanted. Showing a pipeline runs it, which is why the Julia prompt and a notebook
+show a table where a pipeline ends a line. Any other code gets the table with
+`collect`. The [Nothing runs until you ask](../chapters/nothing-runs-yet.qmd)
+chapter explains the difference between a plan and a table.
+
+`run` takes a sentence as text, and finds its table by the name it has at the top
+level of your session. Inside a function of your own, hand the table over by its
+name:
+
+```{julia}
+best(table) = run("sales then sort [revenue] descending then take 2"; sales = table)
+best(sales)
+```
+
+A table in a database is opened by its name, as in `god_table("shop.orders")`, once
+`use_engine` has been given a connection. The part [Your own
+data](../parts/your-own-data.qmd) has a chapter for each kind of database, and each
+one shows how to connect from Julia.
+
+DuckDB does the work for a table in your session. In Julia it uses as many of your
+computer's cores as Julia does, and Julia starts with one. So start it with
+`julia -t auto` when your tables are large.
+
+## DuckDB's own library
+
+DuckDB downloads a part of itself for each kind of database it can read, and a line
+such as `INSTALL postgres` asks for one. This book uses such a line for PostgreSQL,
+SQL Server, MySQL and SQLite. In December 2026 the DuckDB that Julia's packages bring
+cannot download those parts, and the error begins with `Failed to download extension`.
+DuckDB's own library can. This section puts it in the place of the other, once for
+each computer. god does not need it for a table in your session, or for Databricks.
+
+First add three packages. Do it in the environment that Julia starts with, which is
+the one you have when you start it as plain `julia`. Then the change holds for every
+project on the computer.
+
+```julia
+using Pkg
+Pkg.add(["DuckDB", "DuckDB_jll", "Preferences"])
+```
+
+Then download the library from DuckDB's own page, and say where it is:
+
+```julia
+using Downloads, DuckDB_jll, Preferences
+
+file, library = Sys.isapple() ? ("osx-universal", "libduckdb.dylib") :
+                Sys.iswindows() ? ("windows-amd64", "duckdb.dll") :
+                                  ("linux-amd64", "libduckdb.so")
+packed = Downloads.download("https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-shared-libs-$file.tar.gz")
+folder = mkpath(joinpath(homedir(), "duckdb-2.0.1"))
+run(`tar -xzf $packed -C $folder`)
+set_preferences!(DuckDB_jll, "libduckdb_path" => joinpath(folder, library))
+```
+
+On Linux with an ARM chip, write `linux-arm64` in the place of `linux-amd64`. Then
+start Julia again, because it reads the setting when it starts. Two lines show that
+it worked:
+
+```julia
+using DuckDB
+DBInterface.execute(DBInterface.connect(DuckDB.DB), "INSTALL sqlite")
+```
+
+The answer is `(Success = Bool[],)`. An error that begins with
+`Failed to download extension` means that Julia still uses the other library, so
+start it again, or go through the steps once more.
+
+The library has a version number, and it has to be the one that the package was made
+for. Here that is 2.0.1. When you update the package DuckDB, take the setting back
+with the line below, and go through the steps again with the new number if `INSTALL`
+still fails:
+
+```julia
+delete_preferences!(DuckDB_jll, "libduckdb_path"; force = true)
+```
+
+## Refusals and notes
+
+A refusal is a `GodError`, the one error god throws to refuse a sentence. At the
+prompt it is shown after `ERROR:`, with no list of the functions it passed through.
+In a script, `try` and `catch` take hold of it, and `refusal isa GodError` tells it
+from any other error.
+
+A refusal arrives at one of two moments, and both come before anything runs.
+Julia's own spellings, such as `:region` and `rev = true`, are refused at the line
+that writes them, while the pipeline is being built. The grammar's refusals, such as
+a column the table does not have, come when the pipeline is handed to the engine, at
+`collect` or when it is shown. This pipeline is built without an error, and refused
+when it is asked for its answer:
+
+```{julia}
+#| error: true
+misspelled = sales |> keep(col.reveune > 100)
+collect(misspelled)
+```
+
+The engine checked the whole sentence against the table's columns before it wrote
+any query. It found a column the table does not have, and suggested `revenue`, the
+closest name the table has. The lines under the message show the sentence the verbs
+built, in the text form, and the caret points into that sentence. Where a refusal
+shows what to write instead, the example is written in Julia, because the pipeline
+was.
+
+Before it has run, a pipeline also refuses the questions you would ask a table.
+`misspelled.revenue`, `nrow(misspelled)` and `misspelled[1, :]` would ask the plan
+rather than the table, so each is refused, and the message names `collect`. The
+[Where every refusal comes from](../chapters/every-refusal.qmd) chapter shows which
+part of god refuses, and when.
+
+Not everything god says is a refusal. Where the grammar decided something you did not
+say, god tells you in a **note**, and the answer still arrives. A note is an `Info`
+message of Julia's own kind:
+
+```{julia}
+#| message: true
+collect(marks |> widen(name = col.question, value = col.mark))
+```
+
+A note never stops a script. To make the decision yourself, add the `by` that the note
+suggests. To hide the notes of one pipeline, give Julia nowhere to write them:
+
+```{julia}
+using Logging
+with_logger(NullLogger()) do
+  collect(marks |> widen(name = col.question, value = col.mark))
+end
+```
+
+## Seeing the sentence god wrote
+
+Several sections above used `show_as` with `"god"`, which gives the text form. The
+same function writes a pipeline as code for another tool, such as `"sql"` or
+`"pandas"`:
+
+```{julia}
+answer = sales |> keep(col.region == "West") |> take(2)
+show_as(answer, "sql")
+```
+
+The text form is a sentence, and `run` runs it:
+
+```{julia}
+sentence = show_as(answer, "god")
+run(sentence)
+```
+
+You can write the sentence yourself too. A text in Julia goes in double quotes, and
+so do the texts inside a sentence. So put three double quotes on each side of it,
+`run("""…""")`, and the ones inside need nothing. Where the sentence ends with a
+double quote, leave a space before the last three. The [Your first
+sentence](../chapters/first-pipeline.qmd) chapter has examples.
+
+`show_as` returns the code as text, as it does in R. The prompt shows it, and so does
+a cell that ends in `show_as(...)`. Saving it in a name, as the first line above does,
+shows nothing. Anywhere else, `print` shows it. The [What it
+wrote](../chapters/what-it-wrote.qmd) chapter shows every language god writes.
+
+## Installing god and checking the version
+
+god installs with Julia's own package manager:
+
+```julia
+using Pkg
+Pkg.add("GrammarOfData")
+```
+
+The package is called `GrammarOfData`, the words that god's three letters stand for,
+because the names of Julia packages are written out. It brings DataFrames.jl and
+DuckDB with it. The engine is a small program built for your computer, so nothing is
+compiled in Rust, and you need no Rust.
+
+god needs Julia 1.10 or newer. The first sentence of a session takes longer than the
+ones after it, because Julia compiles code the first time that it runs it.
+`pkgversion` says which god you have:
+
+```{julia}
+pkgversion(GrammarOfData)
+```
+
+`packageVersion("god")` gives the same number in R, and `god.__version__` in Python.
+To use an engine you built yourself, set the `GOD_CLI` environment variable to its
+path. If nothing is at that path, god refuses rather than using another engine.
+
+Everything on this page belongs to Julia rather than to the grammar. `|>`, `col.`,
+`true` and `missing`, `&` and `!`, Julia's functions and the arguments of
+DataFrames.jl are Julia's spellings. Each is read as the grammar's word or refused
+with that word named, and what reaches the engine is the text form. It is the same
+text that the chapters [Writing it in R](r.qmd) and [Writing it in
+Python](python.qmd) arrive at from their own spellings.

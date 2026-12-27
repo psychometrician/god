@@ -10,7 +10,8 @@ What the engine wrote: the query as `sql`, and what it asks of Julia.
 
 `read` is the columns the query reads, for each table, or `nothing` where it reads them all.
 `keys` is those of them that are text whose letters it never reads, each with its table, and `text`
-the answer's columns that hold one of those. `place` is each table whose rows are to be numbered,
+the answer's columns that hold one of those. `named` is those of no known kind that it never looks
+into. `place` is each table whose rows are to be numbered,
 and what the numbers are called. `columns` is the answer's, each with the table and the column of
 the reader's own that it is, or `nothing` for one the query holds; there is no list where the query
 holds the whole answer. `order` is what puts rows that came in any order into theirs: `"place"` for
@@ -22,6 +23,7 @@ struct Asked
     sql::String
     read::Union{Nothing, Dict{String, Vector{Symbol}}}
     keys::Set{Tuple{String, Symbol}}
+    named::Set{Tuple{String, Symbol}}
     text::Dict{Symbol, Tuple{String, Symbol}}
     place::Vector{Pair{String, Symbol}}
     columns::Union{Nothing, Vector{Pair{Symbol, Union{Nothing, Tuple{String, Symbol}}}}}
@@ -30,7 +32,7 @@ struct Asked
 end
 
 function Asked(said::AbstractString)
-    startswith(said, "read\t") || return Asked(said, nothing, Set(), Dict(), [], nothing, nothing, [])
+    startswith(said, "read\t") || return Asked(said, nothing, Set(), Set(), Dict(), [], nothing, nothing, [])
     head, query = split(said, "\n\n"; limit = 2)
     lines = named_lines(head)
     of(kinds...) = [line[2:end] for line in lines if first(line) in kinds]
@@ -38,7 +40,8 @@ function Asked(said::AbstractString)
     order = of("order")
     by = isempty(of("sorted")) ? String[] : only(of("sorted"))[2:end]
     return Asked(query, Dict(table => Symbol.(names) for (table, names...) in of("read")),
-                 Set((table, Symbol(column)) for (table, column) in of("key")), Dict(Symbol(name) => (table, Symbol(column)) for (name, table, column) in of("text")),
+                 Set((table, Symbol(column)) for (table, column) in of("key")), Set((table, Symbol(column)) for (table, column) in of("named")),
+                 Dict(Symbol(name) => (table, Symbol(column)) for (name, table, column) in of("text")),
                  [table => Symbol(number) for (table, number) in of("place")], isempty(columns) ? nothing : columns, isempty(order) ? nothing : only(only(order)),
                  [Symbol(column) => way == "descending" for (column, way) in Iterators.partition(by, 2)])
 end
@@ -69,16 +72,20 @@ Whether an answer can take this column from the reader's table.
 **An answer made of rows the reader already holds does not have to be sent back**, and to make every
 text of a million rows again took most of the time. Which columns of an answer those are is the
 engine's to say. This says only which kinds come back as they went in.
+
+A column that DuckDB's package cannot read does too, so a table with one works wherever the
+sentence only carries it.
 """
-comes_back(held::Held, name::Symbol) = haskey(held.categories, name) || nonmissingtype(eltype(held[name])) in COMES_BACK
+comes_back(held::Held, name::Symbol) =
+    haskey(held.categories, name) || haskey(held.refused, name) || nonmissingtype(eltype(held[name])) in COMES_BACK
 
 const COMES_BACK = (Bool, Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64, Float32, Float64, String, Date, DateTime)
 
 """
 The columns of a table that the query reads, and each row's number where it asks for one.
 
-A column of a kind that DuckDB has none for is refused here, and is no matter where the sentence
-never reads it.
+A column that DuckDB's package cannot read is refused here, and is no matter where the sentence
+never looks into it.
 
 **Text whose letters the query never reads goes by number**, numbered in the order of its letters,
 so that DuckDB finds two alike or puts one first as it would by them. A million small groups took
@@ -87,9 +94,9 @@ and those that were made already are in `known`.
 """
 function hand_over(held::Held, asked::Asked, name::AbstractString, texts, known = Dict())
     names = asked.read === nothing ? copy(held.names) : copy(asked.read[name])
-    refused = [each => held.refused[each] for each in names if haskey(held.refused, each)]
+    refused = [each => held.refused[each] for each in names if haskey(held.refused, each) && !((name, each) in asked.named)]
     isempty(refused) || throw(GodError(not_taken(name, refused)))
-    columns = AbstractVector[held[each] for each in names]
+    columns = AbstractVector[haskey(held.refused, each) ? fill(false, held.rows) : held[each] for each in names]
     for (i, each) in enumerate(names)
         (name, each) in asked.keys && held.rows > LONG[] || continue
         numbers = get(() -> by_number(columns[i]), known, each)
@@ -225,14 +232,14 @@ end
 # -- out -----------------------------------------------------------------------------
 
 """The columns of a query's answer, by name."""
-function fetched(there, sql)
-    answer = Tables.columns(DBInterface.execute(there, sql))
+function fetched(there, sql, asked = DBInterface.execute)
+    answer = Tables.columns(asked(there, sql))
     return Dict{Symbol, AbstractVector}(name => Tables.getcolumn(answer, name) for name in Tables.columnnames(answer)), collect(Symbol, Tables.columnnames(answer))
 end
 
 """The answer to a query, as it stands there."""
-function fetch_rows(there, sql)
-    columns, names = fetched(there, sql)
+function fetch_rows(there, sql, asked = DBInterface.execute)
+    columns, names = fetched(there, sql, asked)
     return DataFrame([answered(columns[name]) for name in names], names; copycols = false)
 end
 

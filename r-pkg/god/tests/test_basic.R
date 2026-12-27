@@ -2436,6 +2436,12 @@ check_error("and R's own names are passed on, not refused", collect(words |> add
             "the grammar's word for it is `round_to`: `round_to(n, 1)`")
 check_error("a dotted name is told its word", collect(words |> add(d = as.Date(a))),
             "there is no function called `as.Date`; the grammar's word for it is `to_date`: `to_date(a)`")
+check_error("mod is told remainder, with the reader's own two", collect(words |> add(m = mod(n, 7))),
+            "there is no function called `mod`; the grammar's word for it is `remainder`: `remainder(n, 7)`")
+check_error("and the value that comes most often is told its three steps", collect(words |> summarize(m = mode(a))),
+            "`|> summarize(rows = row_count(), by = a) |> sort(rows, desc = TRUE) |> take(1)`")
+check_error("a call keeps the rest of what it was given", collect(words |> add(k = gsub("a", "b", a))),
+            "`replace_text(a, \"a\", \"b\")`")
 check_error("ifelse is told when, with the reader's own three", collect(words |> add(k = ifelse(n > 2, "big", "small"))),
             "`when(n > 2, \"big\", otherwise = \"small\")`")
 check_error("the grammar's own positional function still refuses a name", collect(words |> add(j = join_text(t, sep = "-"))),
@@ -3274,6 +3280,9 @@ local({
 
   check_error("a table in parts needs a connection",
               god_table("far.shop.orders"), "no connection is in use. Give god the connection first")
+  check_error("and so does a sentence that begins with one",
+              run("far.shop.orders then take 1"),
+              "is the name of a table in a database, and no connection is in use.\n  Give god the connection first: use_engine(connection)")
   use_engine(con)
   orders <- god_table("far.shop.orders")
   customers <- god_table("far.shop.customers")

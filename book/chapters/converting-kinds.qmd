@@ -16,6 +16,12 @@ notes = god_table("notes")
 signups = god_table("signups")
 ```
 
+```{julia}
+#| include: false
+notes = god_table("notes")
+signups = god_table("signups")
+```
+
 You can see the digits in the column, so why refuse to count them?
 Conversions are always written out. Nothing here converts a column on your
 behalf, because a column that quietly changes what it holds is the hardest
@@ -45,6 +51,12 @@ messy |> add(word = to_text(n)) |> add(digits = characters(word))
 messy >> add(word = to_text(col.n)) >> add(digits = characters(col.word))
 ```
 
+### Julia
+
+```{julia}
+messy |> add(word = to_text(col.n)) |> add(digits = characters(col.word))
+```
+
 :::
 
 *`messy then add [word] as to_text([n]) then add [digits] as characters([word])`*
@@ -70,6 +82,13 @@ try:
     collect(messy >> add(size = characters(col.n)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(messy |> add(size = characters(col.n)))
 ```
 
 :::
@@ -116,6 +135,14 @@ messy |>
   >> pick(col.n, col.as_text, col.half))
 ```
 
+### Julia
+
+```{julia}
+messy |>
+  add(as_text = to_text(col.n), half = to_number(col.n) / 2) |>
+  pick(col.n, col.as_text, col.half)
+```
+
 :::
 
 Text that is not a number cannot become one. god cannot tell from a
@@ -145,6 +172,13 @@ try:
     collect(notes >> add(n = to_number(col.note)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(notes |> add(n = to_number(col.note)))
 ```
 
 :::
@@ -181,6 +215,12 @@ notes |> add(n = digits_of(note))
 
 ```{python}
 notes >> add(n = digits_of(col.note))
+```
+
+### Julia
+
+```{julia}
+notes |> add(n = digits_of(col.note))
 ```
 
 :::
@@ -239,6 +279,16 @@ signups |>
          fee = digits_of(col.fee),
          visits = digits_of(col.visits),
          paid = col.paid == "Y"))
+```
+
+### Julia
+
+```{julia}
+signups |>
+  add(joined = to_date(col.joined, "month first"),
+      fee = digits_of(col.fee),
+      visits = digits_of(col.visits),
+      paid = col.paid == "Y")
 ```
 
 :::
@@ -318,6 +368,16 @@ sales |>
   >> take(3))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(date = to_date(col.date)) |>
+  add(month = month(col.date), weekday = weekday(col.date)) |>
+  pick(col.date, col.month, col.weekday, col.revenue) |>
+  take(3)
+```
+
 :::
 
 `weekday` counts from Monday, which is 1.
@@ -350,6 +410,14 @@ sales |>
 (sales
   >> add(date = to_date(col.date))
   >> keep(col.date >= to_date("2026-08-01")))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(date = to_date(col.date)) |>
+  keep(col.date >= to_date("2026-08-01"))
 ```
 
 :::

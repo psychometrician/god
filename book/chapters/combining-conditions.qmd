@@ -14,6 +14,11 @@ patchy <- god_table("patchy")
 patchy = god_table("patchy")
 ```
 
+```{julia}
+#| include: false
+patchy = god_table("patchy")
+```
+
 Which orders brought in at least 150 and cost less than 100? That is two
 questions, and both answers have to be yes. The word `and` makes one condition from
 the two:
@@ -38,13 +43,19 @@ sales |> keep(revenue >= 150 & cost < 100)
 sales >> keep((col.revenue >= 150) & (col.cost < 100))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep((col.revenue >= 150) & (col.cost < 100))
+```
+
 :::
 
 *`sales then keep where [revenue] >= 150 and [cost] < 100`*
 
-R and Python both write `and` as `&`. Python needs parentheses around each
-question and R does not, because Python reads `&` before it reads `>=` and `<`.
-That is a rule of Python, not of the grammar.
+R, Python and Julia all write `and` as `&`. Python and Julia need parentheses
+around each question and R does not, because those two read `&` before they read
+`>=` and `<`. That is a rule of each language, not of the grammar.
 
 Here is `sales` again, so you can check the answers by eye:
 
@@ -55,9 +66,9 @@ sales
 
 ## Either answer
 
-Which orders were large in revenue or in the number of items?
-`or` keeps a row when at least one answer is yes. R and Python both write it as
-`|`. These orders brought in at least 200, or were for six items or more:
+Which orders were large in revenue or in the number of items? `or` keeps a row
+when at least one answer is yes. All three languages write it as `|`. These
+orders brought in at least 200, or were for six items or more:
 
 ::: {.panel-tabset}
 
@@ -77,6 +88,12 @@ sales |> keep(revenue >= 200 | quantity >= 6)
 
 ```{python}
 sales >> keep((col.revenue >= 200) | (col.quantity >= 6))
+```
+
+### Julia
+
+```{julia}
+sales |> keep((col.revenue >= 200) | (col.quantity >= 6))
 ```
 
 :::
@@ -113,14 +130,22 @@ sales |> keep((region == "West" | region == "East") & revenue > 150)
           & (col.revenue > 150)))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(((col.region == "West") | (col.region == "East"))
+       & (col.revenue > 150))
+```
+
 :::
 
 *`sales then keep where ([region] is "West" or [region] is "East") and [revenue] > 150`*
 
-Without the parentheses around the two regions, `and` is read first, the way multiplication is
-read before addition. The question becomes *every order from the West, and the
-East's orders above 150*, and small orders from the West come back too. R,
-Python and SQL all read it that way.
+Without the parentheses around the two regions, `and` is read first, the way
+multiplication is read before addition. The question becomes *every order from
+the West, and the East's orders above 150*, and small orders from the West come
+back too. R, Python, Julia and SQL all read it that way.
 
 This condition asks about one column twice, so `is in` is the shorter way to write
 it: `[region] is in {"West", "East"} and [revenue] > 150`.
@@ -151,13 +176,19 @@ sales |> keep(product != "Widget")
 sales >> keep(col.product != "Widget")
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.product != "Widget")
+```
+
 :::
 
 *`sales then keep where [product] is not "Widget"`*
 
-To leave out several values, write `is not in`. The text form writes the word `not`,
-R writes `!`, and Python writes `~`. These are the orders from outside the West and
-the East:
+To leave out several values, write `is not in`. The text form writes the word
+`not`, R and Julia write `!`, and Python writes `~`. These are the orders from
+outside the West and the East:
 
 ::: {.panel-tabset}
 
@@ -177,6 +208,12 @@ sales |> keep(!is_in(region, "West", "East"))
 
 ```{python}
 sales >> keep(~is_in(col.region, "West", "East"))
+```
+
+### Julia
+
+```{julia}
+sales |> keep(!is_in(col.region, "West", "East"))
 ```
 
 :::
@@ -206,6 +243,12 @@ sales |> keep(!between(revenue, 100, 150))
 sales >> keep(~between(col.revenue, 100, 150))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(!between(col.revenue, 100, 150))
+```
+
 :::
 
 *`sales then keep where not between([revenue], 100, 150)`*
@@ -215,9 +258,10 @@ shows why.
 
 ## Rows with a missing value
 
-What happens to a row whose value is not known? `patchy` is a small table of three
-products, and it does not say what Gadget earned. That revenue is **missing**. R
-prints a missing value as `NA`, and Python prints it as `<NA>` or `NaN`:
+What happens to a row whose value is not known? `patchy` is a small table of
+three products, and it does not say what Gadget earned. That revenue is
+**missing**. R prints a missing value as `NA`, Python prints it as `<NA>` or
+`NaN`, and Julia as `missing`:
 
 ```{r}
 #| echo: false
@@ -244,6 +288,12 @@ patchy |> keep(revenue != 100)
 
 ```{python}
 patchy >> keep(col.revenue != 100)
+```
+
+### Julia
+
+```{julia}
+patchy |> keep(col.revenue != 100)
 ```
 
 :::
@@ -282,25 +332,34 @@ patchy |> keep(revenue != 100 | is_missing(revenue))
 patchy >> keep((col.revenue != 100) | is_missing(col.revenue))
 ```
 
+### Julia
+
+```{julia}
+patchy |> keep((col.revenue != 100) | is_missing(col.revenue))
+```
+
 :::
 
 *`patchy then keep where [revenue] is not 100 or [revenue] is missing`*
 
-R and Python write the question `is_missing`, with the column inside. The
-opposite is `is not missing`, which is `!is_missing(revenue)` in R and
-`~is_missing(col.revenue)` in Python. R's own `is.na` is read the same way. The
-[Missing values](missing-values.qmd) chapter shows how to fill in missing
-values, and what they do in a total.
+In R, Python and Julia the question is `is_missing`, with the column inside. The
+opposite is `is not missing`, which is `!is_missing(revenue)` in R,
+`~is_missing(col.revenue)` in Python and `!is_missing(col.revenue)` in Julia.
+R's own `is.na` and Julia's own `ismissing` are read the same way. The [Missing
+values](missing-values.qmd) chapter shows how to fill in missing values, and
+what they do in a total.
 
 ## Every condition so far
 
-This table collects the questions from this chapter and the one before it. The text
-form comes first, because the other two are translated into it:
+This table collects the questions from this chapter and the one before it. The
+text form comes first, because the other three are translated into it. Python and
+Julia write a question alike, except for *not*. A cell with two lines has Python's
+first and Julia's second:
 
 ```{r}
 #| echo: false
-# Every row is a condition the engine reads, in all three spellings. Each R and
-# Python spelling is run, and must write the text form beside it, so a spelling
+# Every row is a condition the engine reads, in all four spellings. Each R, Python
+# and Julia spelling is run, and must write the text form beside it, so a spelling
 # that stops working stops the build.
 asked <- data.frame(
   keeps = c("Equal", "Not equal", "Larger", "In a range", "One of several",
@@ -332,6 +391,8 @@ asked <- data.frame(
              "~between(col.revenue, 100, 150)"),
   stringsAsFactors = FALSE
 )
+# Julia's differ from Python's in one sign.
+asked$julia <- sub("^~", "!", asked$python)
 bare <- function(s) gsub("[()]", "", s)
 for (i in seq_len(nrow(asked))) {
   p <- eval(parse(text = sprintf("sales |> keep(%s)", asked$r[i])))
@@ -341,6 +402,11 @@ for (i in seq_len(nrow(asked))) {
     stop("the R spelling of `", asked$text[i], "` writes ", wrote)
   }
 }
+wrote <- god_julia_writes(sprintf("sales |> keep(%s)", asked$julia))
+wrote <- trimws(sub("(?s).*then keep where ", "", wrote, perl = TRUE))
+if (any(bare(wrote) != bare(asked$text))) {
+  stop("a Julia spelling writes ", paste(wrote[bare(wrote) != bare(asked$text)], collapse = "; "))
+}
 # HTML cells, because a markdown table reads the `|` of an `or` as a new cell.
 code <- function(x) {
   for (s in list(c("&", "&amp;"), c("<", "&lt;"), c(">", "&gt;")))
@@ -348,8 +414,10 @@ code <- function(x) {
   paste0("<code>", x, "</code>")
 }
 knitr::kable(
-  data.frame(Question = asked$keeps, `Text form` = code(asked$text),
-             R = code(asked$r), Python = code(asked$python), check.names = FALSE),
+  data.frame(Question = asked$keeps, `Text form` = code(asked$text), R = code(asked$r),
+             `Python and Julia` = paste0(code(asked$python), ifelse(
+               asked$julia == asked$python, "", paste0("<br>", code(asked$julia)))),
+             check.names = FALSE),
   format = "html", escape = FALSE
 )
 ```
@@ -367,9 +435,9 @@ for row in r.asked.itertuples():
         raise AssertionError(f"the Python spelling of {row.text} writes {wrote}")
 ```
 
-The R and Python columns differ in `col.` before a column's name, in `~` for `!`,
-and in the parentheses Python needs around two comparisons. The meaning is the
-same in all three.
+R's column differs from the last one in `col.` before a column's name, and in the
+parentheses that Python and Julia need around two comparisons. Python's sign for
+*not* is `~`, and R's and Julia's is `!`. The meaning is the same in all four.
 
 `keep` can ask harder questions, and each one waits for the chapter that teaches
 its words:

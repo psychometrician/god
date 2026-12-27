@@ -30,6 +30,12 @@ sales |> summarize(orders = row_count(), revenue = total(revenue))
 sales >> summarize(orders = row_count(), revenue = total(col.revenue))
 ```
 
+### Julia
+
+```{julia}
+sales |> summarize(orders = row_count(), revenue = total(col.revenue))
+```
+
 :::
 
 *`sales then summarize [orders] as row_count(), [revenue] as total([revenue])`*
@@ -89,6 +95,15 @@ sales |>
                products = unique_count(col.product)))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(usual = average(col.revenue), middle = median(col.revenue),
+            low = smallest(col.revenue), high = largest(col.revenue),
+            products = unique_count(col.product))
+```
+
 :::
 
 *`sales then summarize [usual] as average([revenue]), [middle] as median([revenue]), [low] as smallest([revenue]), [high] as largest([revenue]), [products] as unique_count([product])`*
@@ -128,6 +143,12 @@ sales |> keep(region == "West") |> summarize(revenue = total(revenue))
 sales >> keep(col.region == "West") >> summarize(revenue = total(col.revenue))
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.region == "West") |> summarize(revenue = total(col.revenue))
+```
+
 :::
 
 *`sales then keep where [region] is "West" then summarize [revenue] as total([revenue])`*
@@ -157,6 +178,12 @@ sales |> summarize(margin = total(revenue) - total(cost))
 
 ```{python}
 sales >> summarize(margin = total(col.revenue) - total(col.cost))
+```
+
+### Julia
+
+```{julia}
+sales |> summarize(margin = total(col.revenue) - total(col.cost))
 ```
 
 :::
@@ -208,15 +235,26 @@ sales >> summarize(
 )
 ```
 
+### Julia
+
+```{julia}
+sales |> summarize(
+  lower_quarter = percentile(col.revenue, 25),
+  upper_quarter = percentile(col.revenue, 75),
+  top_tenth     = percentile(col.revenue, 90),
+  spread        = standard_deviation(col.revenue)
+)
+```
+
 :::
 
 *`sales then summarize [lower_quarter] as percentile([revenue], 25), [upper_quarter] as percentile([revenue], 75), [top_tenth] as percentile([revenue], 90), [spread] as standard_deviation([revenue])`*
 
-The answer can lie between two values of the table. Here the lower quarter is 85, which
-is between an order of 80 and one of 90. R's `quantile`, pandas and polars' `"linear"` rule all count this way.
-They take a share between 0 and 1 where `percentile` takes a percentage, so their
-`0.9` is `90` here. The standard deviation is the sample one, as it is in R, pandas
-and polars.
+The answer can lie between two values of the table. Here the lower quarter is 85, which is
+between an order of 80 and one of 90. The `quantile` of R and of Julia, pandas, and
+polars' `"linear"` rule all count this way. They take a share between 0 and 1 where
+`percentile` takes a percentage, so their `0.9` is `90` here. The standard deviation is
+the sample one, as it is in R, Julia, pandas and polars.
 
 There are twelve aggregations altogether, and you have now met nine. `first` and
 `last` need the rows in an order, and the next chapter shows them. `join_rows` joins
@@ -254,6 +292,14 @@ try:
     collect(sales >> summarize(m = np.mean(col.revenue)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+using Statistics
+collect(sales |> summarize(m = mean(col.revenue)))
 ```
 
 :::

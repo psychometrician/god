@@ -121,14 +121,14 @@ check_prose <- function(dirs = "book") {
   # out it reports any heading containing it. One section of "Why god
   # exists" is written in the first person on purpose.
   proper <- c("I",
-              "R", "Python", "Rust", "SQL", "CSV", "JSON", "Parquet", "Arrow",
+              "R", "Python", "Julia", "Rust", "SQL", "CSV", "JSON", "Parquet", "Arrow", "DataFrames",
               "Quarto", "Quarto's", "Posit", "CRAN", "PyPI", "ISO", "UTF",
               "Jupyter", "RStudio", "Windows", "macOS", "Linux", "Databricks", "Excel", "DuckDB", "SQLite", "UTC",
               # Half of a name: SQL Server is the product.
               "Server",
               "Anthropic", "Wilkinson", "Codd", "Wickham",
               "Korean", "English", "American", "Law", "Part", "Nine", "Laws",
-              "R's", "Python's", "god's",
+              "R's", "Python's", "Julia's", "god's",
               # Month names are proper nouns in English, and a cast whose
               # dates span a year puts them in headings legitimately.
               "January", "February", "March", "April", "May", "June", "July",

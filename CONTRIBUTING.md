@@ -39,14 +39,14 @@ And its working form: **if you can say it two ways, one of them is a bug.**
 
 ## The one rule every spelling follows
 
-**The goal of god is one grammar of data that a person can use in both R and
-Python without much change.** So the only difference between the two languages is
-how a column is written, `revenue` in R and `col.revenue` in Python, apart from
-what the languages themselves force: the pipe, `!` and `~`, `TRUE` and `True`,
-`c(a, b)` and `[a, b]`, and the parentheses Python needs around a comparison
-beside `&`.
+**The goal of god is one grammar of data that a person can use in R, in Python and
+in Julia without much change.** So the only difference between the languages is
+how a column is written, `revenue` in R and `col.revenue` in Python and Julia, apart
+from what the languages themselves force: the pipe, `!` and `~`, `TRUE`, `True` and
+`true`, `c(a, b)` and `[a, b]`, and the parentheses that Python and Julia need around
+a comparison beside `&`.
 
-Before adding a word, write its R line and its Python line one above the other.
+Before adding a word, write its line in R, in Python and in Julia, one above the other.
 If they differ in anything else, change the spelling and not the rule. A word a
 person brings from another package may be *read*, the way R reads `%in%` as
 `is_in` and `is.na` as `is_missing`. It is not taught, and no message shows it.
@@ -55,8 +55,8 @@ Three checks hold this. `parity/same.py` puts every word in every place it can
 stand, spells each sentence in R, in Python and in Julia, and fails on any other
 difference. `parity/vocabulary.py` compares the arguments: their names, which
 ones may go in without a name, and what each is when left out.
-`book/check_same.py` compares every R tab in the book with its Python tab, and
-with its Julia tab where it has one.
+`book/check_same.py` compares every R tab in the book with its Python tab and its
+Julia tab.
 
 ---
 
@@ -155,7 +155,7 @@ empty, or write a default.
 
 **The structure words**, which are how a sentence holds together: `then` joins
 steps, `where` asks a question, `as` names what a step makes, `by` groups,
-`descending` turns a sort key around (R and Python write `desc`), `all_but`
+`descending` turns a sort key around (the languages write `desc`), `all_but`
 inverts a column list, `unmatched` says whose rows survive a `join`, `with ties`
 keeps the rows level with the last one a `take` took, and `giving` declares the
 columns a `widen` makes. Choosing columns by rule uses `name`, `value` and `kind`, and `any` or
@@ -225,10 +225,10 @@ sales
   then sort [margin] descending
 ```
 
-The sentence at the top of the README is exactly this in both languages, so a
+The sentence at the top of the README is exactly this in every language, so a
 sentence can move between a script, a notebook and a warehouse without being
 rewritten. A sentence in this form is data, so it can be stored and sent, and
-`run` executes one in either language. Whoever writes a question and whoever runs
+`run` executes one in R, in Python and in Julia. Whoever writes a question and whoever runs
 it do not have to be the same person.
 
 ### It shows you what it wrote
@@ -245,7 +245,8 @@ sales |>
 
 The single quotes around the pipeline keep the shell away from the
 double-quoted text value inside, which is the grammar's one quoting rule, and
-the same wrap passes unchanged to `run` in R and in Python.
+the same wrap passes unchanged to `run` in R and in Python. Julia needs three double
+quotes on each side.
 
 **Knowing god is meant to make the tools you already use easier, not to replace
 them.** The edge of the vocabulary is a doorway rather than a wall.
@@ -314,7 +315,7 @@ goal is that you can still write a sentence a year after the last one.
 | `god-cli/src/main.rs` | The engine as a program: text on stdin, backend text on stdout | ✅ |
 | `god-cli/src/call.rs` | The engine as a library, `libgod_engine`, for a binding to call in its own process | ✅ |
 | `r-pkg/god/R/` · `py-pkg/god/god/` | Carrying text in and a table back | ✅ |
-| `jl-pkg/GrammarOfData/src/` | The same for Julia. Not registered, and it does not reach a database yet | 🚧 |
+| `jl-pkg/GrammarOfData/src/` | The same for Julia. Not registered yet | 🚧 |
 | `book/` | The manual, where every example executes | ✅ |
 
 Inside the R package, which is the one with files a reader has to tell apart:
@@ -464,7 +465,7 @@ and one clause did nothing.
 
 `book/` is the manual, written in Quarto, and **every table in it is live**,
 computed by the engine as the page builds. Nothing is pasted; if a page shows a
-result, the engine produced it. Refusals are live too, in both languages, so an
+result, the engine produced it. Refusals are live too, in every language, so an
 error message is something you have already read before one finds you.
 
 ```bash
@@ -509,7 +510,7 @@ cargo test --release                      # the suite. It links a real engine
 Rscript r-pkg/god/tests/test_basic.R      # the R package, and it runs the book guards
 python3 py-pkg/god/tests/test_basic.py    # the Python package, and it runs the harnesses below
 
-python3 parity/check.py                   # the two languages against each other
+python3 parity/check.py                   # R and Python against each other
 python3 parity/vocabulary.py              # both bindings against the engine's own word list,
                                           # and every verb's arguments in one against the other
 python3 parity/julia.py                   # Julia against Python: the query, the table, and the
@@ -523,8 +524,10 @@ python3 parity/same.py                    # every word in every place, spelled i
 python3 parity/spark.py                   # the corpus on DuckDB and Spark, tables compared
 python3 parity/warehouse.py               # the corpus on DuckDB and a SQL warehouse, tables compared
 Rscript parity/warehouse.R                # the same from R, through `brickster`
-python3 parity/attached.py                # the corpus on a PostgreSQL attached to DuckDB, from
-                                          # both languages, on a server it starts and removes.
+julia parity/warehouse.jl                 # the same from Julia, through ODBC and Databricks' driver,
+                                          # in a project that holds ODBC and GrammarOfData
+python3 parity/attached.py                # the corpus on a PostgreSQL attached to DuckDB, from R,
+                                          # Python and Julia, on a server it starts and removes.
                                           # About a minute; `--part 1/10` runs a tenth, which
                                           # the Python suite does. `--mysql` starts a MySQL,
                                           # where `mysqld` and `mysql` are on the path.
@@ -538,7 +541,7 @@ python3 parity/tables.py                  # the corpus on polars tables, Arrow t
                                           # minute; the Python suite runs a tenth
 python3 parity/wide.py                    # the corpus over tables whose whole numbers are in
                                           # 8, 16 or 32 bits, each answer held to the same
-                                          # numbers in 64, from both languages. About a
+                                          # numbers in 64, from R and Python. About a
                                           # minute. `--grid` is every function in every
                                           # seat, and `--spark` is Spark, where a number
                                           # that does not fit comes back wrong: run both
@@ -592,9 +595,9 @@ python3 book/readability.py               # a report, not a gate
 cd book && quarto render --to html
 ```
 
-The book has chapters in both languages, reached through reticulate — no
-Jupyter kernel is involved, so neither `jupyter` nor `QUARTO_PYTHON` is needed.
-One venv, once:
+The book's examples run in R, in Python and in Julia. R reaches Python through
+reticulate, and no Jupyter kernel is involved, so neither `jupyter` nor
+`QUARTO_PYTHON` is needed. One venv, once:
 
 ```bash
 python3 -m venv book/.venv
@@ -602,12 +605,17 @@ book/.venv/bin/pip install pandas duckdb pyarrow polars gog jinja2
 ```
 
 A Julia example runs in a Julia of its own, one for each page, which
-`book/julia.R` starts. It needs `julia` on the path, and what the package needs,
-once:
+`book/julia.R` starts. It needs `julia` on the path, and the packages that
+`book/julia/Project.toml` lists, once:
 
 ```bash
-julia --project=jl-pkg/GrammarOfData -e 'using Pkg; Pkg.instantiate()'
+julia --project=book/julia -e 'using Pkg; Pkg.instantiate()'
 ```
+
+An example with `INSTALL` in it asks DuckDB for the part that reads one kind of
+database. Julia is started with DuckDB's own library for such a page, because the
+one that DuckDB's package brings to Julia, at 2.0.1, cannot download those parts.
+`parity/own_duckdb.py` keeps that library in `target/`.
 
 The venv is gitignored and never shipped. The first three are what the Python package
 requires. `polars` is for the pages that show a polars table; `gog` is for the
@@ -615,20 +623,19 @@ closing chapter, which draws its plots; `jinja2` is what pandas' `.style` needs
 in two chunks, and without it the render dies at chapter 1.
 
 All of these run from the repository root, and none of them needs the engine's
-location given to it: both packages find `target/release/god-cli` by walking
+location given to it: every package finds `target/release/god-cli` by walking
 up, so `cargo build --release` really is the only setup step. `GOD_CLI`
-outranks every other way the engine is found, in both languages.
+outranks every other way the engine is found, in every language.
 
-Both packages find the engine on their own, in the same order: the `GOD_CLI`
+The packages find the engine on their own, in the same order: the `GOD_CLI`
 environment variable if set, the source tree's own `target/release/god-cli`, a
 copy bundled inside an installed package, the working directory's tree, and
 finally the `PATH`. So after a source build nothing needs configuring, and on
-Windows, where the file is `god-cli.exe`, both packages know that without
-being told.
+Windows, where the file is `god-cli.exe`, they know that without being told.
 
 `parity/check.py` is the one that matters. It reads one corpus written three
 ways — as text, as R, as Python — and checks four things for each sentence:
-the two languages produce the same query, they produce the same table, and
+R and Python produce the same query, they produce the same table, and
 each native spelling builds the very sentence the text form parses. A binding
 that has drifted shows up as a disagreement rather than as a small debt.
 

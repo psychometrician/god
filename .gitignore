@@ -161,3 +161,4 @@ desktop.ini
 # Which version of each package Julia chose on one computer. A package does not ship it:
 # `Project.toml` says which versions it works with, and each reader's Julia chooses.
 /jl-pkg/GrammarOfData/Manifest.toml
+/book/julia/Manifest.toml

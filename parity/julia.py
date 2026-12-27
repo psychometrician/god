@@ -48,7 +48,6 @@ JL_CORPUS = ROOT / "parity" / "corpus.jl"
 # What Python has and Julia has not, each with its reason.
 PYTHON_ONLY = {
     "Expr": "the type of a column's expression, which a reader in Julia never names",
-    "use_engine": "a table in a database, which Julia does not reach yet",
 }
 
 
@@ -116,7 +115,7 @@ def not_in_julia(known: dict) -> list[str]:
         # Julia has no argument that goes by its place and by its name at once, so only
         # one that may be left out has to go by its name.
         named = [p.name for p in inspect.signature(value).parameters.values()
-                 if p.default is not p.empty and p.name not in ("pipeline", "column", "text")]
+                 if p.default is not p.empty and p.name not in ("pipeline", "column", "text", "connection")]
         missed += [f"  `{word}({name} = )` is in Python only" for name in named if name not in known[word]]
     return missed
 

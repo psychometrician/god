@@ -11,17 +11,17 @@ users more than it gives them. This chapter collects the laws in one place,
 with the temptation beside each, because the vocabulary above them will grow
 and these will not.
 
-## One sentence in both languages
+## One sentence in every language
 
-god exists so that you can use one grammar of data in R and in Python. The only
-difference between the two is how a column is written, `revenue` in R and
-`col.revenue` in Python, apart from what each language forces, such as `|>` and
-`>>`. The words are the same, and so is their order. An argument that needs its
-name in one language needs it in the other. The temptation is to follow
-each language's habits: a function from base R in one, a method on the column in
-the other. Each choice would feel natural to one group of readers. The cost is a
-second grammar, because a sentence learned in one language would have to be
-learned again in the other. The other laws serve this one.
+god exists so that you can use one grammar of data in R, in Python and in Julia.
+The only difference between them is how a column is written, `revenue` in R and
+`col.revenue` in Python and Julia, apart from what each language forces, such as
+`|>` and `>>`. The words are the same, and so is their order. An argument that
+needs its name in one language needs it in the others. The temptation is to
+follow each language's habits: a function from base R in one, a method on the
+column in the other. Each choice would feel natural to one group of readers. The
+cost is a second grammar, because a sentence learned in one language would have
+to be learned again in the other. The other laws serve this one.
 
 ## One word, one meaning
 
@@ -45,9 +45,9 @@ where to report it.
 
 A condition about a column's name writes `name`; about its kind writes `kind`;
 and when one calculation is applied to many columns, each of those columns is
-written `value`. And where the grammar has to decide something you did not
-say, it prints the decision back. The sentence below is written in the text
-form, so the call is the same string in both tabs:
+written `value`. And where the grammar has to decide something you did not say,
+it prints the decision back. The sentence below is written in the text form, so
+the call is the same string in every tab:
 
 ::: {.panel-tabset}
 
@@ -65,6 +65,13 @@ run('marks then widen name [question], value [mark]')
 run('marks then widen name [question], value [mark]')
 ```
 
+### Julia
+
+```{julia}
+#| warning: true
+run("marks then widen name [question], value [mark]")
+```
+
 :::
 
 The note above the table is this law in action: the grouping was assumed, and
@@ -77,7 +84,7 @@ twice in one step. The temptation is doing several dependent things in one step.
 The cost is a hidden pipeline inside the step, where the order you wrote becomes
 the order things run in. The [Adding a column](adding-a-column.qmd) chapter
 shows the first refusal and names the second, which R and the text form can
-spell and Python cannot.
+spell and Python and Julia cannot.
 
 ## Nothing runs until you ask
 
@@ -122,10 +129,10 @@ exit being real, and it has [its own chapter](what-it-wrote.qmd).
 ## Your table stays yours
 
 god has no table type, no session state, and no import format. A pandas frame
-goes in and a pandas frame comes out; an R data frame likewise; a Spark frame
-stays on its cluster. The temptation is the platform move, where the price of
-the grammar is migrating your data into it. There is nothing to migrate into,
-which is also why leaving god costs one `show_as` per pipeline.
+goes in and a pandas frame comes out; an R data frame and a Julia one likewise;
+a Spark frame stays on its cluster. The temptation is the platform move, where
+the price of the grammar is migrating your data into it. There is nothing to
+migrate into, which is also why leaving god costs one `show_as` per pipeline.
 
 ## Well-formed is enough
 
@@ -161,6 +168,15 @@ sales |>
   >> add(loud = upper(lower(upper(col.product))))
   >> pick(col.product, col.loud)
   >> take(2))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(loud = upper(lower(upper(col.product)))) |>
+  pick(col.product, col.loud) |>
+  take(2)
 ```
 
 :::

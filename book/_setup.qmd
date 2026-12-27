@@ -73,13 +73,13 @@ invisible(capture.output(
 # held doubles where Python held integers, and `to_text([revenue])` answered
 # "100.0" on one side and "100" on the other. The hazard was known, and `messy`'s
 # `n` was written `7L` against exactly this, but the `L` was remembered for
-# one table out of five. Reading one CSV in both languages removes the second
+# one table out of five. Reading one CSV in every language removes the second
 # copy, for every table at once and for every table anybody adds later.
 #
-# **Both languages read the file with one reader**, DuckDB's, with options the
+# **Every language reads the file with one reader**, DuckDB's, with options the
 # engine pins, so one file is one table: the same names, the same values and
 # the same missing cells. R still holds a whole number as a double where Python
-# holds an integer, and the grammar's one `number` kind is why that changes no
+# and Julia hold an integer, and the grammar's one `number` kind is why that changes no
 # answer.
 #
 # **The cast is declared in Appendix J, and its shapes are load-bearing for
@@ -91,7 +91,7 @@ invisible(capture.output(
 # Three regions, four products, a year of dates crossing a year boundary,
 # revenue ties at 120, 150 and 200 for the chapters on rank, and no Sprocket
 # in the North, for the chapters on what is missing. Dates stay ISO text in
-# both languages: a real R Date against a pandas datetime64 prints
+# every language: a real R Date against a pandas datetime64 prints
 # differently, and ISO text sorts correctly as it is.
 #
 # `products` is mismatched with `sales` in both directions on purpose: sales

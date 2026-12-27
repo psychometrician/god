@@ -5,8 +5,8 @@ title: "Tables in SQL Server"
 {{< include ../_setup.qmd >}}
 
 Your tables are in SQL Server, or in a database in Azure SQL. How do you ask them a question
-from R or Python? You install one or two packages, and you keep the address and the password
-in a file. Then a few lines connect, and your sentences run on those tables.
+from R, Python or Julia? You install one or two packages, and you keep the address and the
+password in a file. Then a few lines connect, and your sentences run on those tables.
 
 Nothing on this page runs when the book is built, because it needs a server. Every line ran
 as printed on a free database in Azure SQL, with this book's table `sales` in it. The text
@@ -31,6 +31,18 @@ which is a window for typing commands: Terminal on a Mac, and PowerShell on Wind
 pip install python-dotenv
 ```
 
+Julia needs two: `DotEnv`, which reads the file, and `DuckDB`, which makes the connection.
+Add them in Julia:
+
+```julia
+using Pkg
+Pkg.add(["DotEnv", "DuckDB"])
+```
+
+Then do one more step, once. The extension that reads SQL Server needs DuckDB's own library
+in Julia, and the section [DuckDB's own library](../languages/julia.qmd#duckdbs-own-library)
+in the Writing it in Julia chapter installs it.
+
 ## Find the address
 
 You need the address of the server, the name of the database, a user name and a password.
@@ -53,15 +65,15 @@ make the file, such as RStudio or VS Code. Everything goes in one line. Write yo
 values after the four words that end in `=` inside the quotes:
 
 ```ini
-SQL_SERVER="Server=db.example.com,1433;Database=shop;User Id=ada;Password=your-password"
+SQL_SERVER='Server=db.example.com,1433;Database=shop;User Id=ada;Password=your-password'
 ```
 
 `1433` is the **port**, a number that says which program on the server to talk to. It is SQL
 Server's usual one. The line cannot hold a password that has `;`, `'`, `"` or `${` in it. If
 yours does, ask for another password.
 
-Do not put the file in a folder that you share or send to GitHub. Check that R or Python can
-find it:
+Do not put the file in a folder that you share or send to GitHub. Check that R, Python or
+Julia can find it:
 
 ::: {.panel-tabset}
 
@@ -80,10 +92,18 @@ import os
 os.path.exists(os.path.expanduser("~/sql-server.env"))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+isfile(joinpath(homedir(), "sql-server.env"))
+```
+
 :::
 
 If the answer is no, an editor may have added `.txt` to the end of the name. On Windows, use
-the whole path there and in the next step, such as `"C:/Users/you/sql-server.env"`.
+the whole path there and in the next step, such as `"C:/Users/you/sql-server.env"`. In Julia
+the line works as it is, because `homedir()` is your home folder.
 
 ## Connect
 
@@ -125,10 +145,26 @@ database.execute(
 use_engine(database)
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+using DotEnv, DuckDB, GrammarOfData
+
+DotEnv.load!(joinpath(homedir(), "sql-server.env"), override = true)
+
+database = DBInterface.connect(DuckDB.DB)
+DBInterface.execute(database, "INSTALL mssql FROM community")
+DBInterface.execute(database, "LOAD mssql")
+DBInterface.execute(database,
+  "ATTACH '$(ENV["SQL_SERVER"])' AS store (TYPE mssql, READ_ONLY)")
+use_engine(database)
+```
+
 :::
 
-If no error appears, you are connected. R prints `[1] 0` after some of the lines, and that
-is not an error.
+If no error appears, you are connected. R prints `[1] 0` after some of the lines, and Julia
+prints `(Success = Bool[],)`. They are not errors.
 
 You can choose another name than `store`, and each table's name begins with it. With
 `READ_ONLY`, nothing that you run through this connection can change the database.
@@ -163,6 +199,15 @@ god_table("information_schema.tables") |>
   >> pick(col.table_name))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+god_table("information_schema.tables") |>
+  keep((col.table_catalog == "store") & (col.table_schema == "dbo")) |>
+  pick(col.table_name)
+```
+
 :::
 
 *`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
@@ -191,6 +236,14 @@ sales = god_table("store.dbo.sales")
 sales
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+sales = god_table("store.dbo.sales")
+sales
+```
+
 :::
 
 This reads no rows, however large the table is.
@@ -211,6 +264,13 @@ sales |> take(5)
 ```{python}
 #| eval: false
 sales >> take(5)
+```
+
+### Julia
+
+```{julia}
+#| eval: false
+sales |> take(5)
 ```
 
 :::
@@ -247,13 +307,24 @@ by_region = collect(sales
 by_region
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+by_region = collect(sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true))
+by_region
+```
+
 :::
 
 *`store.dbo.sales then summarize [revenue] as total([revenue]) by [region] then sort
 [revenue] descending`*
 
-The answer has three rows, and West is the first. It is an ordinary data frame in R and an
-ordinary pandas table in Python, and it is on your computer now.
+The answer has three rows, and West is the first. It is an ordinary data frame in R, an
+ordinary pandas table in Python and an ordinary `DataFrame` in Julia, and it is on your
+computer now.
 
 ## Capital letters
 
@@ -294,6 +365,14 @@ use_engine()
 database.close()
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+use_engine()
+DBInterface.close!(database)
+```
+
 :::
 
 The first line makes god forget the connection, and the second closes it. A free database in Azure
@@ -309,18 +388,19 @@ The last row speaks of a **view**, which is a saved query that you open like a t
 | `Cannot resolve hostname` | The address after `Server=` is wrong, or you are not in your company's network. |
 | `Cannot access database` | The name after `Database=` is wrong, or you are not allowed to open that database. |
 | `is not allowed to access the server` | Azure does not know your computer. Add its address under "Set server firewall". Your address can change when you work from another place. |
+| `Failed to download extension` in Julia | Julia still uses the library that came with its package. The section [DuckDB's own library](../languages/julia.qmd#duckdbs-own-library) says what to do. |
 | `is not currently available` | The database was asleep. Wait a minute, and connect again. |
-| `KeyError: 'SQL_SERVER'` in Python, or `Either SECRET or connection string is required` in R | The file was not found. The section [Keep it in a file](#keep-it-in-a-file) shows how to check it. |
+| `KeyError: 'SQL_SERVER'` in Python, `No such file or directory` in Julia, or `Either SECRET or connection string is required` in R | The file was not found. The section [Keep it in a file](#keep-it-in-a-file) shows how to check it. |
 | `schema "dbo" does not exist` | The name of the table does not begin with `store`. |
 | `Table with name … does not exist` | Look for the name in the list of tables again. |
 | `god cannot write one of the parts` | Part of the name has a character other than a letter, a digit or `_`. Your connection only reads, so ask the person who looks after the database to make a view, with a line such as `CREATE VIEW dbo.order_lines AS SELECT * FROM dbo.[order-lines]`. |
 
 ## What has been tested
 
-In December 2026 the sentences of god's own tests ran on a database in Azure SQL, attached to
-DuckDB, from R and from Python. Every answer agreed with DuckDB's own. A SQL Server that a
-company runs itself has not been tested, and neither has signing in with a Windows or a
-Microsoft account in place of a password.
+In December 2026 the sentences of god's own tests ran on a database in Azure SQL, attached
+to DuckDB, from R, from Python and from Julia. Every answer agreed with DuckDB's own. A SQL
+Server that a company runs itself has not been tested, and neither has signing in with a
+Windows or a Microsoft account in place of a password.
 
 The page of the [SQL Server
 extension](https://duckdb.org/community_extensions/extensions/mssql.html) says more about the

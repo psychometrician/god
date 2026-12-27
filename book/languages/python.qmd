@@ -16,8 +16,9 @@ comes from, refusals, the written sentence, and installing.
 The examples are in Python only, so this page has no tabs. Each one runs after
 `import pandas as pd` and `from god import *`, with the book's tables already
 loaded, and the appendix [The book's tables](../appendices/j-the-tables.qmd)
-lists them. The [Writing it in R](r.qmd) chapter follows the same order without
-this chapter's extra section, for a reader who moves between the two.
+lists them. The chapters [Writing it in R](r.qmd) and [Writing it in
+Julia](julia.qmd) follow the same order, for a reader who moves between the
+languages. The one on R does not need this chapter's extra section.
 
 ## The pipe
 
@@ -678,13 +679,14 @@ in 2016 by an unrelated package, so you install `grammar-of-data` and write
 god.__version__
 ```
 
-`packageVersion("god")` gives the same number in R. The release process checks
-that the two numbers agree. To use an engine you built yourself, set the
-`GOD_CLI` environment variable to its path. If nothing is at that path, god
-refuses rather than using another engine.
+`packageVersion("god")` gives the same number in R, and
+`pkgversion(GrammarOfData)` in Julia. The release process checks that the
+numbers agree. To use an engine you built yourself, set the `GOD_CLI`
+environment variable to its path. If nothing is at that path, god refuses rather
+than using another engine.
 
 Everything on this page belongs to Python rather than to the grammar. `>>`,
 `col.`, `True` and `None`, `&` and `~`, numpy's functions and pandas' methods
 are Python's spellings. Each is read as the grammar's word or refused with that
 word named, and what reaches the engine is the text form. It is the same text
-that the [Writing it in R](r.qmd) chapter arrives at from R's spellings.
+that the chapters on R and Julia arrive at from their own spellings.

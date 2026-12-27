@@ -35,6 +35,16 @@ gapminder = god_table("gapminder")
 sales >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales = god_table("sales")
+survey = god_table("survey")
+gapminder = god_table("gapminder")
+
+sales |> take(3)
+```
+
 :::
 
 *`sales then take 3`*
@@ -79,6 +89,12 @@ sales |> keep(quantity < 3)
 sales >> keep(col.quantity < 3)
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.quantity < 3)
+```
+
 :::
 
 If you got six orders, you wrote `<=`. That includes the orders for exactly three items.
@@ -116,6 +132,14 @@ sales |>
 (sales
   >> summarize(usual = average(col.revenue), by = col.product)
   >> keep(col.usual > 150))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(usual = average(col.revenue), by = col.product) |>
+  keep(col.usual > 150)
 ```
 
 :::
@@ -166,6 +190,16 @@ gapminder |>
   >> sort(col.millions, desc = True))
 ```
 
+### Julia
+
+```{julia}
+gapminder |>
+  keep(col.year == 2007) |>
+  summarize(millions = round_below(total(col.population) / 1000000),
+            by = col.continent) |>
+  sort(col.millions, desc = true)
+```
+
 :::
 
 `round_below` only leaves out the decimal places, so your answer is right without it. If
@@ -212,6 +246,15 @@ sales |>
   >> pick(col.product, col.date, col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  sort(col.date, desc = true) |>
+  take(1, by = col.product) |>
+  pick(col.product, col.date, col.region)
+```
+
 :::
 
 The date and the region must come from the same row, so `take` keeps the whole row. If
@@ -255,6 +298,15 @@ survey |>
   >> sort(col.q1_score, col.name, desc = col.q1_score)
   >> take(3)
   >> pick(col.name, col.q1_score))
+```
+
+### Julia
+
+```{julia}
+survey |>
+  sort(col.q1_score, col.name, desc = col.q1_score) |>
+  take(3) |>
+  pick(col.name, col.q1_score)
 ```
 
 :::
@@ -311,6 +363,18 @@ sales |>
                by = [col.region, col.product])
   >> sort(col.earned, desc = True)
   >> take(1, by = col.region))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(col.date >= "2026-01-01") |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(earned = total(col.margin),
+            by = [col.region, col.product]) |>
+  sort(col.earned, desc = true) |>
+  take(1, by = col.region)
 ```
 
 :::
@@ -375,6 +439,14 @@ sales |>
   >> summarize(orders = row_count(), by = col.product))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(col.region == "North") |>
+  summarize(orders = row_count(), by = col.product)
+```
+
 :::
 
 It returns the column after `by` and the new answer, and nothing else. `region` is gone.
@@ -418,6 +490,12 @@ sales |> take(2) |> sort(revenue, desc = TRUE)
 sales >> take(2) >> sort(col.revenue, desc = True)
 ```
 
+### Julia
+
+```{julia}
+sales |> take(2) |> sort(col.revenue, desc = true)
+```
+
 :::
 
 And this is the second one:
@@ -440,6 +518,12 @@ sales |> sort(revenue, desc = TRUE) |> take(2)
 
 ```{python}
 sales >> sort(col.revenue, desc = True) >> take(2)
+```
+
+### Julia
+
+```{julia}
+sales |> sort(col.revenue, desc = true) |> take(2)
 ```
 
 :::
@@ -489,6 +573,14 @@ sales |>
   >> summarize(quantity = total(col.quantity), by = col.product))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(col.quantity > 10) |>
+  summarize(quantity = total(col.quantity), by = col.product)
+```
+
 :::
 
 It returns two column names and no rows. The `keep` asks about single orders, and no
@@ -522,6 +614,14 @@ sales |>
 (sales
   >> summarize(sold = total(col.quantity), by = col.product)
   >> keep(col.sold > 10))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(sold = total(col.quantity), by = col.product) |>
+  keep(col.sold > 10)
 ```
 
 :::

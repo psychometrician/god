@@ -67,6 +67,15 @@ sales |>
   >> take(3))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(col.date >= "2026-01-01") |>
+  add(margin = col.revenue - col.cost) |>
+  take(3)
+```
+
 :::
 
 *`sales then keep where [date] >= "2026-01-01" then add [margin] as [revenue] - [cost] then take 3`*
@@ -108,6 +117,16 @@ sales |>
   >> add(margin = col.revenue - col.cost)
   >> summarize(earned = total(col.margin), sold = total(col.quantity),
                by = col.product))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(col.date >= "2026-01-01") |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(earned = total(col.margin), sold = total(col.quantity),
+            by = col.product)
 ```
 
 :::
@@ -154,6 +173,18 @@ sales |>
                by = col.product)
   >> sort(col.earned, desc = True)
   >> take(2))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(col.date >= "2026-01-01") |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(earned = total(col.margin), sold = total(col.quantity),
+            by = col.product) |>
+  sort(col.earned, desc = true) |>
+  take(2)
 ```
 
 :::
@@ -210,6 +241,16 @@ gapminder |>
   >> sort(col.countries, col.continent, desc = col.countries))
 ```
 
+### Julia
+
+```{julia}
+gapminder |>
+  keep((col.year == 2007) & (col.life >= 70)) |>
+  summarize(countries = row_count(), by = col.continent) |>
+  keep(col.countries > 10) |>
+  sort(col.countries, col.continent, desc = col.countries)
+```
+
 :::
 
 *`gapminder then keep where [year] is 2007 and [life] >= 70 then summarize [countries] as row_count() by [continent] then keep where [countries] > 10 then sort [countries] descending, [continent]`*
@@ -258,6 +299,16 @@ sales |>
   >> summarize(sold = total(col.quantity),
                total_revenue = total(col.revenue),
                earned = total(col.margin), by = col.product))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(sold = total(col.quantity),
+            total_revenue = total(col.revenue),
+            earned = total(col.margin), by = col.product)
 ```
 
 :::

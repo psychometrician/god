@@ -63,7 +63,7 @@ open(out, "w") do io
         found = isdefined(Main, Symbol(word)) ? getglobal(Main, Symbol(word)) : nothing
         ours = found isa Function ? filter(m -> m.module === G, methods(found)) : []
         there = Symbol(word) in names(G) || !isempty(ours)
-        println(io, word, '\t', there, '\t', join(unique(reduce(vcat, Base.kwarg_decl.(ours); init = Symbol[])), ','))
+        println(io, word, '\t', there, '\t', join(unique(filter(!=(Symbol("others...")), reduce(vcat, Base.kwarg_decl.(ours); init = Symbol[]))), ','))
     end
     println(io, "\x1c")
     book = joinpath(@__DIR__, "..", "book")

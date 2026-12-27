@@ -16,6 +16,12 @@ managers = god_table("managers")
 more = god_table("more")
 ```
 
+```{julia}
+#| include: false
+managers = god_table("managers")
+more = god_table("more")
+```
+
 What does the other table know that this one does not? Every recipe on this
 page names a second table inside the sentence. One of three words says what
 that table is for: `join` brings its columns across, `matching` asks whether
@@ -66,6 +72,15 @@ sales |>
   >> sort(col.date))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  join(products, by = col.product) |>
+  pick(col.date, col.product, col.maker, col.revenue) |>
+  sort(col.date)
+```
+
 :::
 
 *`sales then join products by [product] then pick [date, product, maker, revenue] then sort [date]`*
@@ -114,6 +129,14 @@ sales |>
   >> summarize(revenue = total(col.revenue), by = col.maker))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  join(products, by = col.product) |>
+  summarize(revenue = total(col.revenue), by = col.maker)
+```
+
 :::
 
 *`sales then join products by [product] then summarize [revenue] as total([revenue]) by [maker]`*
@@ -123,10 +146,10 @@ other. One row has no maker. It holds the revenue of the two Sprocket
 sales, which found no partner and were kept. Their revenue is counted in a
 group of its own, so the totals still add up to all the revenue in `sales`.
 
-**One verb away.** Leave out the sales of unlisted products: add
-`unmatched = "none"` to the join, and the row without a maker disappears. An average per maker: swap `total`
-for `average`. Per maker and region: `by = c(maker, region)` in R,
-`by = [col.maker, col.region]` in Python.
+**One verb away.** Leave out the sales of unlisted products: add `unmatched =
+"none"` to the join, and the row without a maker disappears. An average per
+maker: swap `total` for `average`. Per maker and region: `by = c(maker, region)`
+in R, `by = [col.maker, col.region]` in Python and Julia.
 
 ## What if the key has another name? {#key-named-differently}
 
@@ -165,15 +188,22 @@ sales |>
   >> summarize(revenue = total(col.revenue), by = col.manager))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  join(managers, by = col.region == col.area) |>
+  summarize(revenue = total(col.revenue), by = col.manager)
+```
+
 :::
 
 *`sales then join managers by [region] is [area] then summarize [revenue] as total([revenue]) by [manager]`*
 
-Write both names with `is` between them, the name in `sales` first. R and
-Python write `==` in that place, because R has no `is` operator and Python's
-`is` means something else. Every region has a manager, so no row is
-left without one. The answer groups by `manager`, a column `sales` never
-had.
+Write both names with `is` between them, the name in `sales` first. R, Python
+and Julia write `==` in that place, because R and Julia have no `is` operator
+and Python's `is` means something else. Every region has a manager, so no row is
+left without one. The answer groups by `manager`, a column `sales` never had.
 
 **One verb away.** A short lookup can be written inside the sentence, with no
 second table.
@@ -208,6 +238,12 @@ sales |> keep(matching(products, by = product))
 
 ```{python}
 sales >> keep(matching(products, by = col.product))
+```
+
+### Julia
+
+```{julia}
+sales |> keep(matching(products, by = col.product))
 ```
 
 :::
@@ -254,12 +290,18 @@ products |> keep(!matching(sales, by = product))
 products >> keep(~matching(sales, by = col.product))
 ```
 
+### Julia
+
+```{julia}
+products |> keep(!matching(sales, by = col.product))
+```
+
 :::
 
 *`products then keep where (not matching(sales, by [product]))`*
 
-Gizmo is listed, and no sale is for a Gizmo. `not` is `!` in R and `~` in
-Python, each language's own sign for it. The rows that come back always
+Gizmo is listed, and no sale is for a Gizmo. `not` is `!` in R and Julia, and
+`~` in Python, each language's own sign for it. The rows that come back always
 belong to the table the sentence starts from.
 
 **One verb away.** The sales of a product that `products` does not list:
@@ -302,6 +344,12 @@ sales |> add_rows(more) |> sort(date, desc = TRUE) |> take(3)
 sales >> add_rows(more) >> sort(col.date, desc = True) >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales |> add_rows(more) |> sort(col.date, desc = true) |> take(3)
+```
+
 :::
 
 *`sales then add_rows more then sort [date] descending then take 3`*
@@ -340,6 +388,13 @@ try:
     collect(sales >> join(managers, by = col.region))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> join(managers, by = col.region))
 ```
 
 :::

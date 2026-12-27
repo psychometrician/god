@@ -72,11 +72,29 @@ database.execute("ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
 use_engine(database)
 ```
 
+### Julia
+
+```{julia}
+#| output: false
+using DuckDB, GrammarOfData
+
+database = DBInterface.connect(DuckDB.DB)
+DBInterface.execute(database, "INSTALL sqlite")
+DBInterface.execute(database, "LOAD sqlite")
+DBInterface.execute(database, "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+use_engine(database)
+```
+
 :::
 
-The line with `INSTALL` downloads that part, the first time only. R prints `[1] 0` after
-some of the lines, and that is not an error. `READ_ONLY` means that nothing here can change
-the file. `store` is a name for you to choose.
+The line with `INSTALL` downloads that part, the first time only. After some of the lines R
+prints `[1] 0`, and Julia prints `(Success = Bool[],)`. Neither is an error. `READ_ONLY`
+means that nothing here can change the file. `store` is a name for you to choose.
+
+In Julia, add the package `DuckDB` first, with `using Pkg` and then `Pkg.add("DuckDB")`.
+There is one more step, which you do once: the section [DuckDB's own
+library](../languages/julia.qmd#duckdbs-own-library) in the Writing it in Julia chapter
+gives DuckDB what it needs to read a SQLite file.
 
 The path `shop.db` is a file in the folder you are working in. When the file is in another
 folder, write its whole path, such as `/Users/you/Downloads/shop.db`, or
@@ -104,6 +122,14 @@ god_table("information_schema.tables") |>
 (god_table("information_schema.tables")
   >> keep(col.table_catalog == "store")
   >> pick(col.table_schema, col.table_name))
+```
+
+### Julia
+
+```{julia}
+god_table("information_schema.tables") |>
+  keep(col.table_catalog == "store") |>
+  pick(col.table_schema, col.table_name)
 ```
 
 :::
@@ -140,30 +166,40 @@ sales = god_table("store.main.sales")
   >> sort(col.revenue, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales = god_table("store.main.sales")
+
+sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true)
+```
+
 :::
 
 *`store.main.sales then summarize [revenue] as total([revenue]) by [region] then sort
 [revenue] descending`*
 
-The answer is an ordinary data frame in R and an ordinary pandas table in Python. Use
-`collect` to keep it, as with any other sentence.
+The answer is an ordinary data frame in R, an ordinary pandas table in Python, and an
+ordinary `DataFrame` in Julia. Use `collect` to keep it, as with any other sentence.
 
 ## The kinds SQLite does not keep
 
 SQLite has few kinds of value, so a table from it can surprise you in three ways:
 
 - **Yes and no** are kept as 1 and 0. A column of them is a column of numbers to god, so
-  write `paid == 1` in R, or `col.paid == 1` in Python, to keep the rows with yes.
+  write `paid == 1` in R, or `col.paid == 1` in Python and Julia, to keep the rows with yes.
 - **Dates** are often text. Written with the year first, they can be compared as they are.
   The [Dates](dates.qmd) chapter shows how to change them into real dates.
 - **A value of another kind** can stand in any column, such as the text `large` in a column
   of numbers. DuckDB stops at such a value, and the error names the column.
 
-To read a table with such a value anyway, run
-`DBI::dbExecute(database, "SET sqlite_all_varchar = true")` in R, or
-`database.execute("SET sqlite_all_varchar = true")` in Python. Then open the table again.
-Every column is text after that, and the [Converting kinds](converting-kinds.qmd) chapter
-shows how to change text into numbers and dates.
+To read a table with such a value anyway, give DuckDB the line `SET sqlite_all_varchar =
+true`, in the same way as the lines above, and open the table again. In R, for example, that
+is `DBI::dbExecute(database, "SET sqlite_all_varchar = true")`. Every column is text after
+that, and the [Converting kinds](converting-kinds.qmd) chapter shows how to change text into
+numbers and dates.
 
 ## Close it
 
@@ -183,6 +219,14 @@ DBI::dbDisconnect(database)
 #| output: false
 use_engine()
 database.close()
+```
+
+### Julia
+
+```{julia}
+#| output: false
+use_engine()
+DBInterface.close!(database)
 ```
 
 :::
@@ -217,6 +261,16 @@ sales = god_table("main.sales")
 sales >> take(3)
 ```
 
+### Julia
+
+```{julia}
+database = DBInterface.connect(DuckDB.DB, "shop.duckdb"; readonly = true)
+use_engine(database)
+
+sales = god_table("main.sales")
+sales |> take(3)
+```
+
 :::
 
 *`main.sales then take 3`*
@@ -236,6 +290,12 @@ god_table("information_schema.tables") |> pick(table_schema, table_name)
 
 ```{python}
 god_table("information_schema.tables") >> pick(col.table_schema, col.table_name)
+```
+
+### Julia
+
+```{julia}
+god_table("information_schema.tables") |> pick(col.table_schema, col.table_name)
 ```
 
 :::
@@ -262,6 +322,14 @@ use_engine()
 database.close()
 ```
 
+### Julia
+
+```{julia}
+#| output: false
+use_engine()
+DBInterface.close!(database)
+```
+
 :::
 
 ## When something goes wrong
@@ -270,11 +338,12 @@ database.close()
 |---|---|
 | `Unable to open database` | The path of the SQLite file is wrong. Write the whole path, without `~`. |
 | `file is not a database` | The file is of another kind. If DuckDB made it, use the section [Open a DuckDB file](#open-a-duckdb-file). |
+| `Failed to download extension` in Julia | DuckDB's own library is not in use yet. See the section [DuckDB's own library](../languages/julia.qmd#duckdbs-own-library). |
 | `database does not exist` | The path of the DuckDB file is wrong. |
 | `Could not set lock on file` | Another program, or another session of yours, has the DuckDB file open. Close it there first. |
 | `Table with name … does not exist` | Look for the name in the list of tables again. |
 
-These sentences were tested too. In December 2026 the sentences of god's own tests ran on SQLite
-files, from R and from Python, and the answers agreed with DuckDB's own. DuckDB itself is
-where every example in this book runs. DuckDB's manual says more about [SQLite
-files](https://duckdb.org/docs/stable/core_extensions/sqlite).
+These sentences were tested too. In December 2026 the sentences of god's own tests ran on
+SQLite files, from R, from Python and from Julia, and the answers agreed with DuckDB's own.
+DuckDB itself is where every example in this book runs. DuckDB's manual says more about
+[SQLite files](https://duckdb.org/docs/stable/core_extensions/sqlite).

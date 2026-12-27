@@ -5,16 +5,17 @@ title: "Writing it in R"
 {{< include ../_setup.qmd >}}
 
 What belongs to R rather than to the grammar? A sentence of god is the same
-sentence in R and in Python. The parts that differ belong to the **host
-language**, the language you type the sentence in. This chapter collects R's
-part in one place. It covers the pipe, a column written as a bare name, and
+sentence in R, in Python and in Julia. The parts that differ belong to the
+**host language**, the language you type the sentence in. This chapter collects
+R's part in one place. It covers the pipe, a column written as a bare name, and
 how R's values, operators and functions are read. Then it covers the names god
 shares with other packages, and where a table comes from. Last come refusals,
 the sentence god wrote, and installing the package.
 
-Every example here is R alone, so none of them has a Python tab. The [Writing it
-in Python](python.qmd) chapter follows the same order, with one extra section on
-what Python decides before god sees it, so you can read the two side by side.
+Every example here is R alone, so this page has no tabs. The chapters [Writing
+it in Python](python.qmd) and [Writing it in Julia](julia.qmd) follow the same
+order. Each has one extra section, on what the language decides before god sees
+it, so you can read them side by side.
 
 ## The pipe
 
@@ -603,11 +604,11 @@ have:
 packageVersion("god")
 ```
 
-The Python package reports the same number. The release process checks that
-the two numbers agree.
+The Python and Julia packages report the same number. The release process checks
+that the numbers agree.
 
 Nothing in this chapter is the grammar. The pipe, the bare name, `TRUE`, `NA`,
 `ifelse` and the packages you attach all belong to R. The verbs read R's
 spellings into the grammar's words, or refuse them and name the word to write.
-What reaches the engine is the text form. Writing it in Python shows Python's
-spellings giving the same text.
+What reaches the engine is the text form. The chapters on Python and Julia show
+their spellings giving the same text.

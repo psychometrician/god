@@ -26,6 +26,20 @@ Pipeline(source, tables, origins, steps) = Pipeline(source, tables, origins, ste
 sentence_of(plan::Pipeline) = getfield(plan, :source) * join("\n  then " * step for step in getfield(plan, :steps))
 is_table(::Pipeline) = false
 
+"""
+Whether this is a table in the connection, as `god_table("shop.orders")` opens it.
+
+**A pipeline with no steps yet**, which is what a table that has not been read is. Every verb,
+`collect`, `show_as` and `show_steps` take it as they take any pipeline, and its name in the sentence
+is its name in the connection, so the text form of a pipeline built from it runs as it is written.
+
+Two things differ. Showing it gives its columns and runs nothing, because a pipeline shows its answer
+and this one's answer is the whole table. And a question that a table answers is told where the rows are.
+"""
+connected(plan::Pipeline) = isempty(getfield(plan, :steps)) && table_there(plan) isa There
+connected(_) = false
+table_there(plan::Pipeline) = last(first(getfield(plan, :tables)))
+
 """A step of a pipeline, waiting for the table that `|>` hands it."""
 struct Verb
     name::String
@@ -43,7 +57,7 @@ function (verb::Verb)(plan::Pipeline)
         known = get(origins, name, nothing)
         if known === nothing
             tables, origins = [tables; name => as_built(table)], merge(origins, Dict{String, Any}(name => table))
-        elseif known !== table
+        elseif !one_table(known, table)
             throw(GodError("this pipeline already reads a different table called `$name`"))
         end
     end
@@ -53,6 +67,9 @@ end
 function (verb::Verb)(table)
     table isa Verb && throw(GodError(
         "a pipeline begins with a table, and this one begins with the verb `$(table.name)`: `sales |> $(table.name)(...)`"))
+    table isa GroupedDataFrame && throw(GodError(
+        "`$(verb.name)` works on a table, and this is a table in groups. The groups go in the step that works on them, " *
+        "as `by`: `sales |> summarize(orders = row_count(), by = $(shown_column(groupcols(table))))`"))
     is_table(table) || throw(GodError("`$(verb.name)` works on a table, and this is $(handed(table))"))
     name = something(name_at_the_top(table), "table")
     return verb(Pipeline(name, Pair{String, Any}[name => as_built(table)], Dict{String, Any}(name => table), String[]))
@@ -79,6 +96,7 @@ end
 
 """A second table, with the name it goes by in the sentence."""
 function other_table(other, seat)
+    connected(other) && return getfield(other, :source), table_there(other)
     other isa Pipeline && throw(GodError(
         "`$seat` needs another table, and this is a pipeline. Run it first: `$seat(collect(...))`"))
     is_table(other) || throw(GodError("`$seat` needs another table, and this is $(handed(other))"))
@@ -92,7 +110,7 @@ run_plan(plan::Pipeline) = query(sentence_of(plan), held_by(plan)..., SPOKEN)
 
 function held_by(plan::Pipeline)
     tables = getfield(plan, :tables)
-    return Dict{String, Held}(name => hold(table) for (name, table) in tables), String[first(each) for each in tables]
+    return Dict{String, Union{Held, There}}(name => hold(table) for (name, table) in tables), String[first(each) for each in tables]
 end
 
 function asking(plan::Pipeline, tables, called)
@@ -114,6 +132,7 @@ Tables.rowaccess(::Type{Pipeline}) = false
 # **A refusal is what a prompt shows for a sentence that has a mistake in it.** Thrown
 # from here it would arrive as an "Error showing value of type", which is about Julia.
 function shown(io::IO, kind::MIME, plan::Pipeline)
+    connected(plan) && return print(io, its_columns(plan))
     kept = getfield(plan, :shown)[].value
     answer = try
         kept === nothing ? collect(plan) : kept
@@ -128,37 +147,72 @@ refused(io, ::MIME"text/plain", refusal) = (printstyled(io, "ERROR: "; bold = tr
 refused(io, ::MIME"text/html", refusal) = print(io, "<pre>ERROR: ", replace(sprint(showerror, refusal), "&" => "&amp;", "<" => "&lt;", ">" => "&gt;"), "</pre>")
 Base.show(io::IO, kind::MIME"text/plain", plan::Pipeline) = shown(io, kind, plan)
 Base.show(io::IO, kind::MIME"text/html", plan::Pipeline) = shown(io, kind, plan)
-Base.show(io::IO, plan::Pipeline) = show(io, collect(plan))
+Base.show(io::IO, plan::Pipeline) = connected(plan) ? print(io, its_columns(plan)) : show(io, collect(plan))
+# A notebook shows the same text a prompt does.
+Base.showable(::MIME"text/html", plan::Pipeline) = !connected(plan)
 
-not_yet(asked, repair) = throw(GodError("a pipeline is a plan for a table, and $asked. Nothing has run yet: $repair"))
-Base.getproperty(::Pipeline, name::Symbol) =
-    not_yet("`.$name` asks the plan for what the table has", "`collect(pipeline).$name` asks the table it makes")
-Base.getindex(::Pipeline, _...) =
-    not_yet("`[...]` asks the plan for rows or columns", "collect the pipeline first, then take them from the table")
-Base.length(::Pipeline) = not_yet("a plan has no rows to count", "`nrow(collect(pipeline))` counts the table it makes")
-Base.size(::Pipeline, _...) = not_yet("a plan has no size", "`size(collect(pipeline))` asks the table it makes")
-Base.names(::Pipeline, _...) = not_yet("a plan has no columns to name", "`names(collect(pipeline))` asks the table it makes")
-DataAPI.nrow(::Pipeline) = not_yet("a plan has no rows to count", "`nrow(collect(pipeline))` counts the table it makes")
-DataAPI.ncol(::Pipeline) = not_yet("a plan has no columns to count", "`ncol(collect(pipeline))` counts the table it makes")
-Base.iterate(::Pipeline, _...) =
-    not_yet("a plan has no rows to go through", "go through `eachrow(collect(pipeline))`, the table it makes")
+"""What a table in the connection shows of itself: its name and its columns, in lines of 79 letters."""
+function its_columns(plan::Pipeline)
+    lines = ["columns:"]
+    for (i, name) in enumerate(table_there(plan).columns)
+        word = i < length(table_there(plan).columns) ? "$name," : name
+        length(last(lines)) + 1 + length(word) > 79 && push!(lines, " "^8)
+        lines[end] *= " " * word
+    end
+    return "$(getfield(plan, :source)), a table in the connection\n" * join(lines, '\n')
+end
+
+function not_yet(plan, asked, repair)
+    name = getfield(plan, :source)
+    throw(GodError(connected(plan) ?
+        "`$name` is a table in the connection, and none of its rows are here. Bring the rows you need with " *
+        "`collect`: collect(god_table(\"$name\") |> take(5))" :
+        "a pipeline is a plan for a table, and $asked. Nothing has run yet: $repair"))
+end
+Base.getproperty(plan::Pipeline, name::Symbol) =
+    not_yet(plan, "`.$name` asks the plan for what the table has", "`collect(pipeline).$name` asks the table it makes")
+Base.getindex(plan::Pipeline, _...) =
+    not_yet(plan, "`[...]` asks the plan for rows or columns", "collect the pipeline first, then take them from the table")
+Base.length(plan::Pipeline) = not_yet(plan, "a plan has no rows to count", "`nrow(collect(pipeline))` counts the table it makes")
+Base.size(plan::Pipeline, _...) = not_yet(plan, "a plan has no size", "`size(collect(pipeline))` asks the table it makes")
+Base.names(plan::Pipeline, _...) = not_yet(plan, "a plan has no columns to name", "`names(collect(pipeline))` asks the table it makes")
+DataAPI.nrow(plan::Pipeline) = not_yet(plan, "a plan has no rows to count", "`nrow(collect(pipeline))` counts the table it makes")
+DataAPI.ncol(plan::Pipeline) = not_yet(plan, "a plan has no columns to count", "`ncol(collect(pipeline))` counts the table it makes")
+Base.iterate(plan::Pipeline, _...) =
+    not_yet(plan, "a plan has no rows to go through", "go through `eachrow(collect(pipeline))`, the table it makes")
+
+"""A sentence names a table there in parts, and never by the name it is saved in."""
+function name_in_parts(name, plan::Pipeline)
+    there = getfield(plan, :source)
+    return GodError("`$name` is the table `$there` in the connection, and a sentence calls it that. Write `$there` in place of `$name`")
+end
 
 # -- the verbs ----------------------------------------------------------------------
 
-keep(condition::Piece) = Verb("keep", "keep where $(condition.text)", condition.brings)
+# **`others` is every argument that a verb does not have**, so that `sort(col.revenue, rev = true)`
+# is told god's word for it, and not that Julia found no such method.
+keep(condition::Piece; others...) =
+    isempty(others) ? Verb("keep", "keep where $(condition.text)", condition.brings) : misfit("keep", (), others)
 # **`:region == "West"` is `false` before god sees it**, and a sentence that kept no row
 # would answer with an empty table and not say why. Nobody writes the plain word there.
 keep(condition::Bool) = throw(GodError(
-    "`keep` takes a question about a row, and this one was `$condition` before the pipeline ran, because no " *
-    "column is in it. A column is written `col.region`: keep(col.region == \"West\")"))
+    "`keep` takes a question about a row, and Julia answered this one itself, `$condition`, before the pipeline ran. " *
+    "Write a column as `col.region` and compare it with `==`: keep(col.region == \"West\"). " *
+    "For a cell with nothing in it, write keep(is_missing(col.region))"))
 keep(condition) = throw(GodError("`keep` takes a question about a row, like col.region == \"West\"" *
                                  (is_table(condition) ? ", written in its parentheses after the table and `|>`" : "")))
-keep() = throw(GodError("`keep` takes a question about a row, like col.region == \"West\""))
-keep(_, _, _...) = throw(GodError(
-    "`keep` takes one question. Two are joined with `&`, each in its own parentheses: " *
-    "keep((col.region == \"West\") & (col.revenue > 100))"))
+keep(; others...) = isempty(others) ?
+    throw(GodError("`keep` takes a question about a row, like col.region == \"West\"")) : misfit("keep", (), others)
+function keep(questions...; _...)
+    is_table(first(questions)) && throw(GodError(
+        "`keep` is a step, and goes after the table and `|>`: `sales |> keep($(shown_value(questions[2])))`"))
+    asked = [shown_value(each) for each in questions]
+    joined = "..." in asked ? "(col.region == \"West\") & (col.revenue > 100)" : join(("($each)" for each in asked), " & ")
+    throw(GodError("`keep` takes one question. Two are joined with `&`, each in its own parentheses: keep($joined)"))
+end
 
-function pick(names...)
+function pick(names...; others...)
+    isempty(others) || misfit("pick", (), others)
     isempty(names) && throw(GodError("`pick` needs at least one column"))
     parts, listed = String[], String[]
     close() = isempty(listed) || (push!(parts, "[$(join(listed, ", "))]"); empty!(listed))
@@ -216,7 +270,8 @@ function grouping(by)
     return isempty(columns) ? "" : " by [$(join((name_of(each, "by") for each in columns), ", "))]"
 end
 
-function Base.sort(key::Union{Piece, Marker}, more...; desc = false, missing = "last")
+function Base.sort(key::Union{Piece, Marker}, more...; desc = false, missing = "last", others...)
+    isempty(others) || misfit("sort", (:desc, :missing), others, (key, more...))
     missing isa AbstractString && missing in ("last", "first") || throw(GodError(
         "`sort(missing=)` takes \"last\" or \"first\", saying where the rows with no value go, and this is $(handed(missing))"))
     keys = (key, more...)
@@ -275,7 +330,9 @@ function turned(desc, names, verb)
 end
 
 for verb in ("take", "take_last")
-    @eval function $(Symbol(verb))(n = nothing; by = nothing, ties = false)
+    @eval function $(Symbol(verb))(n = nothing, more...; by = nothing, ties = false, others...)
+        isempty(more) || by_name($verb, n, more)
+        isempty(others) || misfit($verb, (:by, :ties), others)
         n isa Integer && !(n isa Bool) || throw(GodError(
             "`" * $verb * "` needs a whole number of rows: " * $verb * "(10), and this is " * handed(n)))
         ties isa Bool || throw(GodError("`" * $verb * "(ties=)` takes true or false, and this is " * handed(ties)))
@@ -286,7 +343,9 @@ end
 # The one method here on a function and a type that are both somebody else's. Julia's
 # `join` goes through the items of what it is given, and a `DataFrame` refuses to be gone
 # through, so no call that works today reaches this one.
-function Base.join(other::AbstractDataFrame; by = nothing, unmatched = "this")
+function Base.join(other::Union{AbstractDataFrame, Pipeline}, more...; by = nothing, unmatched = "this", others...)
+    isempty(more) || by_name("join", other, more)
+    isempty(others) || misfit("join", (:by, :unmatched), others)
     name, table = other_table(other, "join")
     keys = join_keys(by)
     unmatched isa AbstractString || throw(GodError(
@@ -294,7 +353,11 @@ function Base.join(other::AbstractDataFrame; by = nothing, unmatched = "this")
     return Verb("join", "join $name$(isempty(keys) ? "" : " by $keys")$(unmatched == "this" ? "" : " unmatched \"$unmatched\"")",
                 (name, table))
 end
-Base.join(other::Pipeline; how...) = other_table(other, "join")
+
+# `join(col.product, ", ")` is how Julia makes one text from many, and god has a word for it.
+Base.join(column::Piece, more...; others...) = throw(GodError(
+    "`join` needs another table, and this is `$(in_julia(column))`. The word that makes one text from the values " *
+    "of a column is `join_rows`: `join_rows($(in_julia(column)), \", \")`"))
 
 function join_keys(by)
     by === nothing && return ""
@@ -316,18 +379,23 @@ function join_keys(by)
     return join(parts, ", ")
 end
 
-function matching(other; by = nothing)
+function matching(other, more...; by = nothing, others...)
+    isempty(more) || by_name("matching", other, more)
+    isempty(others) || misfit("matching", (:by,), others)
     name, table = other_table(other, "matching")
     keys = join_keys(by)
     return Piece("matching($name$(isempty(keys) ? "" : ", by $keys"))"; brings = (name, table))
 end
 
-function add_rows(other)
+function add_rows(other, more...; others...)
+    isempty(more) || throw(GodError("`add_rows` takes one table. Another is a step of its own: add_rows(first) |> add_rows(second)"))
+    isempty(others) || misfit("add_rows", (), others)
     name, table = other_table(other, "add_rows")
     return Verb("add_rows", "add_rows $name", (name, table))
 end
 
-function add_combinations(names...; by = nothing)
+function add_combinations(names...; by = nothing, others...)
+    isempty(others) || misfit("add_combinations", (:by,), others)
     isempty(names) && throw(GodError(
         "`add_combinations` needs the columns whose combinations to make: add_combinations(col.region, col.product)"))
     any(is_table, names) && throw(GodError(
@@ -338,11 +406,12 @@ end
 
 listed(names, verb) = join((name_of(each, verb) for each in names), ", ")
 
-drop_duplicates(columns...) =
-    Verb("drop_duplicates", isempty(columns) ? "drop_duplicates" : "drop_duplicates [$(listed(columns, "drop_duplicates"))]")
-
-drop_missing(columns...) =
-    Verb("drop_missing", isempty(columns) ? "drop_missing" : "drop_missing [$(listed(columns, "drop_missing"))]")
+for verb in ("drop_duplicates", "drop_missing")
+    @eval function $(Symbol(verb))(columns...; others...)
+        isempty(others) || misfit($verb, (), others)
+        return Verb($verb, isempty(columns) ? $verb : $verb * " [$(listed(columns, $verb))]")
+    end
+end
 
 function fill_missing(columns...; values...)
     if !isempty(columns)
@@ -375,7 +444,8 @@ function DataFrames.rename(rule::Where)
     return Verb("rename", "rename where $(rule.condition.text) as $(rule.value.text)")
 end
 
-function lengthen(names...; name = nothing, value = nothing)
+function lengthen(names...; name = nothing, value = nothing, others...)
+    isempty(others) || misfit("lengthen", (:name, :value), others)
     isempty(names) && throw(GodError(
         "`lengthen` needs the columns that become rows: lengthen(col.q1, col.q2, col.q3). " *
         "all_but(col.id) names the ones to leave instead"))
@@ -400,12 +470,13 @@ end
 naming(name) = name isa AbstractString ? "\"$name\"" : "[$(name_of(name, "name"))]"
 
 # Julia's `widen` makes a number's type wider, and always has something to widen.
-Base.widen(; name = nothing, value = nothing, by = nothing, missing = nothing, giving = nothing) =
-    widened(name, value, by, missing, giving)
-Base.widen(name::Piece, value = nothing; by = nothing, missing = nothing, giving = nothing) =
-    widened(name, value, by, missing, giving)
+Base.widen(; name = nothing, value = nothing, by = nothing, missing = nothing, giving = nothing, others...) =
+    widened(name, value, by, missing, giving, others)
+Base.widen(name::Piece, value = nothing; by = nothing, missing = nothing, giving = nothing, others...) =
+    widened(name, value, by, missing, giving, others)
 
-function widened(name, value, by, missing, giving)
+function widened(name, value, by, missing, giving, others)
+    isempty(others) || misfit("widen", (:name, :value, :by, :missing, :giving), others)
     said = String[]
     name === nothing || push!(said, "name $(naming(name))")
     value === nothing || push!(said, "value $(written(value))")
@@ -515,7 +586,8 @@ Base.log(column::Piece; base = nothing) = base === nothing ? called("log", colum
 # Julia's own order puts the base first: `log(10, x)`.
 Base.log(base::Number, column::Piece) = called("log", column, base)
 
-function LinearAlgebra.rank(column::Piece; desc = false)
+function LinearAlgebra.rank(column::Piece; desc = false, others...)
+    isempty(others) || misfit("rank", (:desc,), others, (column,))
     no_minus((column,), "rank")
     name = name_of(column, "rank")
     return Piece("rank([$name]$(only(turned(desc, [name], "rank")) ? " descending" : ""))")
@@ -548,7 +620,7 @@ function is_in(column, values...)
     for each in values
         if is_table(each) || each isa Pipeline
             key = column isa Piece && column.column !== nothing ? spelled(column.column) : "..."
-            what, other = each isa Pipeline ? ("a pipeline", "collect(other)") : ("a whole table", "other")
+            what, other = each isa Pipeline && !connected(each) ? ("a pipeline", "collect(other)") : ("a whole table", "other")
             throw(GodError(
                 "god cannot read $what as a set of values. To keep the rows that have a partner in another table, " *
                 "write `keep(matching($other, by = $key))`, and `keep(!matching(...))` for the rows that have none"))
@@ -581,8 +653,8 @@ function when(pairs...; otherwise = nothing)
     for place in 1:2:length(pairs)
         test, answer = pairs[place], pairs[place + 1]
         test isa Bool && throw(GodError(
-            "`when` asks a question first, and this one was `$test` before the pipeline ran, because no column is in it. " *
-            "A column is written `col.score`: when(col.score >= 90, \"A\")"))
+            "`when` asks a question first, and Julia answered this one itself, `$test`, before the pipeline ran. " *
+            "Write a column as `col.score`, and compare it with `==`, `<` or `>`: when(col.score >= 90, \"A\")"))
         test isa Piece || throw(GodError(
             "`when` asks a question first and gives an answer second, and $(handed(test)) is not a question. " *
             "Compare something: when(col.score >= 90, \"A\")"))

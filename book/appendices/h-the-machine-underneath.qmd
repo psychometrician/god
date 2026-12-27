@@ -21,11 +21,11 @@ joining and grouping are the engine's. That is why the appendix on speed credits
 the engine by name.
 
 DuckDB is a free database that runs inside another program, and not on a server
-of its own. god uses it on this machine for two reasons. It runs inside R or
-Python, where your table already is, so it reads the table directly, with no
-server to start and no file to send. And calculating answers from tables quickly
-is what it was built for, which leaves god only the sentence to look after. It
-is installed along with god in both languages.
+of its own. god uses it on this machine for two reasons. It runs inside R,
+Python or Julia, where your table already is, so it reads the table directly,
+with no server to start and no file to send. And calculating answers from tables
+quickly is what it was built for, which leaves god only the sentence to look
+after. It is installed along with god in all three languages.
 
 The whole pipeline reaches the engine as one query, never a step at a time:
 
@@ -51,6 +51,17 @@ show_as(sales
   >> summarize(margin = total(col.margin), by = col.product)
   >> sort(col.margin, desc = True)
   >> take(10), "sql")
+```
+
+### Julia
+
+```{julia}
+show_as(sales |>
+  keep(col.region == "West") |>
+  add(margin = col.revenue - col.cost) |>
+  summarize(margin = total(col.margin), by = col.product) |>
+  sort(col.margin, desc = true) |>
+  take(10), "sql")
 ```
 
 :::

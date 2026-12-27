@@ -39,6 +39,15 @@ sales |>
   >> pick(col.product, col.quantity, col.margin, col.price))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost,
+      price = col.revenue / col.quantity) |>
+  pick(col.product, col.quantity, col.margin, col.price)
+```
+
 :::
 
 *`sales then add [margin] as [revenue] - [cost], [price] as [revenue] / [quantity] then pick [product, quantity, margin, price]`*
@@ -51,9 +60,9 @@ sortable, and summable like anything the table arrived with.
 ## The name goes first
 
 `as` is the word that names what was made, and the name comes first: new name,
-then the value. In R and Python you type `=`, and it does the job of `as`; the
-text form writes the word out. `rename` and `summarize` use the same order, so there
-is one direction to remember across the whole grammar.
+then the value. In R, Python and Julia you type `=`, and it does the job of
+`as`; the text form writes the word out. `rename` and `summarize` use the same
+order, so there is one direction to remember across the whole grammar.
 
 ## Columns made in one step
 
@@ -96,6 +105,16 @@ sales |>
   >> sort(col.margin, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(margin = col.revenue - col.cost) |>
+  add(doubled = col.margin * 2) |>
+  keep(col.margin > 50) |>
+  sort(col.margin, desc = true)
+```
+
 :::
 
 This matters most if you are arriving from dplyr or pandas, because `mutate` and
@@ -136,6 +155,12 @@ sales |> add(revenue = revenue * 2) |> take(3)
 sales >> add(revenue = col.revenue * 2) >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales |> add(revenue = col.revenue * 2) |> take(3)
+```
+
 :::
 
 A replaced column keeps its place, so `revenue` is still the fifth column, and a
@@ -174,6 +199,12 @@ sales |> keep(remainder(quantity, 2) == 0) |> pick(product, quantity)
 sales >> keep(remainder(col.quantity, 2) == 0) >> pick(col.product, col.quantity)
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(remainder(col.quantity, 2) == 0) |> pick(col.product, col.quantity)
+```
+
 :::
 
 *`sales then keep where remainder([quantity], 2) is 0 then pick [product, quantity]`*
@@ -207,20 +238,29 @@ steps = god_table("steps")
 steps >> add(left_over = remainder(col.n, 3))
 ```
 
+### Julia
+
+```{julia}
+steps = god_table("steps")
+
+steps |> add(left_over = remainder(col.n, 3))
+```
+
 :::
 
-That is R's answer and Python's. SQL engines give -1 where these give 2, and
-the grammar names which one it means, so the same sentence cannot come back
-two ways depending on where it ran. It is the same decision
-[`weekday`](dates.qmd) needed, for the same reason: a difference that never
-announces itself is worse than one that stops you.
+That is the answer of R, of Python and of Julia's `mod`. SQL engines give -1
+where these give 2, and the grammar names which one it means, so the same
+sentence cannot come back two ways depending on where it ran. It is the same
+decision [`weekday`](dates.qmd) needed, for the same reason: a difference that
+never announces itself is worse than one that stops you.
 
 Integer division has no word of its own. It is `round_below([n] / 3)`, using a
 word the next section introduces.
 
-You do not have to write either one. R's `%%` and `%/%` are read as
-`remainder` and as `round_below` of a division, and so are Python's `%` and
-`//`. They give the same answers, signs included, so the sentence is the same:
+You do not have to write either one. R's `%%` and `%/%` are read as `remainder`
+and as `round_below` of a division. So are Python's `%` and `//`, and Julia's
+`mod` and `fld`. They give the same answers, signs included, so the sentence is
+the same:
 
 ::: {.panel-tabset}
 
@@ -246,10 +286,18 @@ steps |> add(left_over = n %% 3, thirds = n %/% 3)
 steps >> add(left_over = col.n % 3, thirds = col.n // 3)
 ```
 
+### Julia
+
+```{julia}
+steps |> add(left_over = mod(col.n, 3), thirds = fld(col.n, 3))
+```
+
 :::
 
 A value of -7 gives -3 thirds, because the whole number below -2.33 is -3. R's
-`%/%` and Python's `//` answer the same.
+`%/%`, Python's `//` and Julia's `fld` answer the same. Julia's `÷` gives -2
+there, and its `%` gives -1 for the remainder. So god refuses those two, and
+names the word to use.
 
 ## `round_below` and `round_above`
 
@@ -289,6 +337,15 @@ sales |>
   >> take(4))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(each = round_below(col.revenue / 7), pages = round_above(col.revenue / 7)) |>
+  pick(col.revenue, col.each, col.pages) |>
+  take(4)
+```
+
 :::
 
 *`sales then add [each] as round_below([revenue] / 7), [pages] as round_above([revenue] / 7) then pick [revenue, each, pages] then take 4`*
@@ -324,6 +381,14 @@ edges |> add(below = round_below(n), above = round_above(n))
 edges = god_table("edges")
 
 edges >> add(below = round_below(col.n), above = round_above(col.n))
+```
+
+### Julia
+
+```{julia}
+edges = god_table("edges")
+
+edges |> add(below = round_below(col.n), above = round_above(col.n))
 ```
 
 :::
@@ -374,13 +439,21 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+  add(margin = col.revenue - col.cost, doubled = col.margin * 2))
+```
+
 :::
 
 The message does more than refuse: it names the two-step spelling that works.
 The same law refuses a second mistake, one that R and the text form can spell
-and Python cannot: making one name twice in a single step. It is refused just
-as directly, because a column silently thrown away is work silently thrown
-away. If you remember that a step is one step, you will never meet either
+and Python and Julia cannot: making one name twice in a single step. It is
+refused just as directly, because a column silently thrown away is work silently
+thrown away. If you remember that a step is one step, you will never meet either
 message again.
 
 The third refusal is about the name. `Revenue` and `revenue` are two names to
@@ -406,6 +479,13 @@ try:
     collect(sales >> add(Revenue = col.revenue * 2))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> add(Revenue = col.revenue * 2))
 ```
 
 :::

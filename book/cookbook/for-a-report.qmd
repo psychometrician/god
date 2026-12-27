@@ -45,6 +45,12 @@ marks |> widen(name = question, value = mark, by = student)
 marks >> widen(name = col.question, value = col.mark, by = col.student)
 ```
 
+### Julia
+
+```{julia}
+marks |> widen(name = col.question, value = col.mark, by = col.student)
+```
+
 :::
 
 *`marks then widen name [question], value [mark] by [student]`*
@@ -92,16 +98,22 @@ sales |> widen(name = product, value = total(revenue), by = region)
 sales >> widen(name = col.product, value = total(col.revenue), by = col.region)
 ```
 
+### Julia
+
+```{julia}
+sales |> widen(name = col.product, value = total(col.revenue), by = col.region)
+```
+
 :::
 
 *`sales then widen name [product], value total([revenue]) by [region]`*
 
 Each cell holds the revenue of one region from one product. The East's Gadget
 cell holds 180, the total of its two sales, 120 and 60. The North never sold a
-Sprocket, so that cell is empty: R prints `NA` and pandas prints `NaN`. The
-`widen` sorts the rows by `region`, the column in `by`. The product columns
-come in alphabetical order here, and the next recipe chooses an order of its
-own.
+Sprocket, so that cell is empty: R prints `NA`, pandas prints `NaN` and Julia
+prints `missing`. The `widen` sorts the rows by `region`, the column in `by`.
+The product columns come in alphabetical order here, and the next recipe chooses
+an order of its own.
 
 **One verb away.** Units instead of money: `total([quantity])`. The number of
 orders in each cell: `row_count()`. A count of no rows is 0, so that grid has
@@ -142,6 +154,15 @@ sales |>
   >> widen(name = col.product, value = total(col.revenue), by = col.region,
            missing = 0,
            giving = [col.Gadget, col.Widget, col.Doohickey, col.Sprocket]))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  widen(name = col.product, value = total(col.revenue), by = col.region,
+        missing = 0,
+        giving = [col.Gadget, col.Widget, col.Doohickey, col.Sprocket])
 ```
 
 :::
@@ -205,6 +226,16 @@ survey |>
   >> pick(col.name, col.question, col.score))
 ```
 
+### Julia
+
+```{julia}
+survey |>
+  keep(col.region == "West") |>
+  lengthen(where(ends_with(name, "_score")),
+           name = "q{question}_score", value = col.score) |>
+  pick(col.name, col.question, col.score)
+```
+
 :::
 
 *`survey then keep where [region] is "West" then lengthen where (name ends with "_score") as name "q{question}_score", value [score] then pick [name, question, score]`*
@@ -265,6 +296,17 @@ gapminder |>
                millions = round_to(total(col.population) / 1000000, 0),
                by = col.continent)
   >> sort(col.life, desc = True))
+```
+
+### Julia
+
+```{julia}
+gapminder |>
+  keep(col.year == 2007) |>
+  summarize(life = round_to(average(col.life), 1),
+            millions = round_to(total(col.population) / 1000000, 0),
+            by = col.continent) |>
+  sort(col.life, desc = true)
 ```
 
 :::
@@ -335,6 +377,18 @@ gapminder |>
             **{"Life expectancy": col.life}))
 ```
 
+### Julia
+
+```{julia}
+gapminder |>
+  keep(col.year == 2007) |>
+  sort(col.life, desc = true) |>
+  take(1, by = col.continent) |>
+  pick(col.continent, col.country, col.life) |>
+  rename(Continent = col.continent, Country = col.country,
+         var"Life expectancy" = col.life)
+```
+
 :::
 
 *`gapminder then keep where [year] is 2007 then sort [life] descending then take 1 by [continent] then pick [continent, country, life] then rename [Continent] as [continent], [Country] as [country], [Life expectancy] as [life]`*
@@ -344,7 +398,8 @@ first. `rename` changes the names and nothing else. A new name may hold a space.
 The text form writes it inside the brackets as it is, `[Life expectancy]`, and R
 writes it in backticks. In Python a keyword argument cannot hold a space, so
 that one name goes in a dictionary, passed with `**`. The [Writing it in
-Python](../languages/python.qmd) chapter explains the dictionary.
+Python](../languages/python.qmd) chapter explains the dictionary. Julia writes
+such a name as `var"Life expectancy"`.
 
 Put the `rename` last. Every step after it would have to write the new names,
 including the spaces. The rows stay in the order of the `sort`, from the
@@ -379,6 +434,14 @@ try:
                            by = col.region))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> widen(name = col.product, value = col.revenue,
+                       by = col.region))
 ```
 
 :::

@@ -28,17 +28,18 @@ that is all it is: a logo with a shape convention.
 What sits inside this one is a face. Its eyes are `|>` and `>>`, the pipe in R
 and the pipe in Python. Its nose is `then`. Its mouth is the package name.
 
-Those marks are chosen and not decorative, and the test they had to pass is
-that you actually write them. A face has two eyes and this grammar has two
+Those marks are chosen and not decorative, and the test they had to pass is that
+you actually write them. A face has two eyes, and this grammar began with two
 **bindings**, the R package and the Python package: one language on the left,
-one on the right, saying the same thing. Both eyes point right, so the face is
-looking at the next step rather than at you.
+one on the right, saying the same thing. Julia came third and writes R's pipe,
+so the two eyes still hold every pipe there is. Both eyes point right, so the
+face is looking at the next step rather than at you.
 
-The nose is the third spelling. `|>` in R and `>>` in Python both mean *and
-then do this to it*, and the text form spells that same thing `then`. So the
-three marks on the face are not three ideas. They are one idea in each of the
-three places you can write god, which is the claim this whole book is making,
-sitting on the cover without a sentence.
+The nose is the third spelling. `|>` in R and Julia and `>>` in Python both mean
+*and then do this to it*, and the text form spells that same thing `then`. So
+the three marks on the face are not three ideas. They are one idea in each of
+the three places you can write god, which is the claim this whole book is
+making, sitting on the cover without a sentence.
 
 They are also used equally often. In the sentences this book is tested
 against, `|>`, `>>` and `then` each appear the same number of times, because
@@ -47,18 +48,18 @@ they are the same word.
 ## The marks left off the sticker
 
 The nose was `(` and `)` until somebody noticed that `then` says what the eyes
-say. Parentheses do pass the test, because you write them. Every verb in both
-languages is a call, so you type them constantly. What they do not do is say the
+say. Parentheses do pass the test, because you write them. Every verb in R, Python
+and Julia is a call, so you type them constantly. What they do not do is say the
 same thing as the eyes. They hold what happens *inside* a step, where the eyes
 join one step to the *next*. A face whose three marks say one thing is better
 than a face whose marks are only frequent.
 
 The column brackets are not on the cover, and a measurement is the reason.
-Across the sentences this book is tested against, `[` and `]` appear *not
-once* in R. The few times they appear in Python, they are Python's own list
-syntax rather than anything god asks for. They are the text form's way of
-naming a column, which is a real job, and it is not a job most readers will
-ever see. A cover should carry a mark its reader types.
+Across the sentences this book is tested against, `[` and `]` appear *not once*
+in R. The few times they appear in Python and Julia, they are the language's own
+list syntax rather than anything god asks for. They are the text form's way of
+naming a column, which is a real job, and it is not a job most readers will ever
+see. A cover should carry a mark its reader types.
 
 A full stop was considered for the nose and rejected for the opposite reason.
 You would type it, and this book argues at some length that joining steps with

@@ -908,6 +908,12 @@ for _label, _thunk, _told, _paste in [
      lambda: _patchy >> summarize(m=average(col.v))),
     ("is_null", lambda: _patchy >> keep(col.w.is_null()), "is_missing(col.w)", lambda: _patchy >> keep(is_missing(col.w))),
     ("n_unique", lambda: _patchy >> summarize(n=col.g.n_unique()), "unique_count(col.g)", None),
+    ("unique", lambda: _patchy >> summarize(n=col.g.unique()), "unique_count(col.g)", None),
+    ("mod", lambda: _patchy >> add(m=col.v.mod(7)), "remainder(col.v, 7)", lambda: _patchy >> add(m=god.remainder(col.v, 7))),
+    ("mode", lambda: _patchy >> summarize(m=col.g.mode()),
+     "`>> summarize(rows = row_count(), by = col.g) >> sort(col.rows, desc = True) >> take(1)`",
+     lambda: _patchy >> summarize(rows=row_count(), by=col.g) >> sort(col.rows, desc=True) >> take(1)),
+    ("np.fmod", lambda: collect(_patchy >> add(m=np.fmod(col.v, 7))), "remainder(col.v, 7)", None),
     ("fill_null", lambda: _patchy >> add(w=col.w.fill_null(0)), "fill_missing(w = 0)", None),
     ("over", lambda: _patchy >> add(m=average(col.v).over("g")), "by = col.g", None),
     ("alias", lambda: _patchy >> add(col.v.alias("price")), "add(price = col.v)", None),
@@ -3235,6 +3241,14 @@ check_error("and a bare verb is named as a step",
             lambda: sales >> sort(take(1)), "this is the verb `take`, a step of a pipeline")
 check_error("take wants a whole number", lambda: sales >> take(2.5), "take(10)")
 check_error("a verb needs a table", lambda: 3 >> take(1), "works on a table")
+# pandas and polars group a table before they ask about the groups. A sentence names them in the step.
+check_error("a table in groups is told where the groups go",
+            lambda: sales.groupby(["region", "product"]) >> summarize(n = row_count()),
+            "`summarize` works on a table, and this is a table in groups. The groups go in the step that works on them, "
+            "as `by`: `sales >> summarize(orders = row_count(), by = [col.region, col.product])`")
+check_error("and one group is not in a list", lambda: sales.groupby("region") >> take(1), "by = col.region)`")
+check_error("a column where a table goes is named", lambda: sales >> join(col.region),
+            "`join` needs another table, and this is `col.region`")
 # 2026-12-05: columns named in drop_duplicates were Python's own TypeError.
 # They are written into the sentence, and the grammar says which sentence
 # asks for what.
@@ -3895,6 +3909,9 @@ _con.execute("CREATE TABLE only_there AS SELECT 'there' AS place, 1 AS customer,
 
 check_error("a table in parts needs a connection",
             lambda: god.god_table("far.shop.orders"), "no connection is in use. Give god the connection first")
+check_error("and so does a sentence that begins with one",
+            lambda: god.run("far.shop.orders then take 1"),
+            "is the name of a table in a database, and no connection is in use.\n  Give god the connection first: use_engine(connection)")
 god.use_engine(_con)
 orders = god.god_table("far.shop.orders")
 customers = god.god_table("far.shop.customers")
@@ -3937,6 +3954,9 @@ check("with the same answer there too", list(collect(_sized)["large"]),
       list(collect(orders >> add(large = col.revenue > 100))["large"]))
 check("SQL Server's kinds of text are text",
       [_god_type_named(kind) for kind in ("MSSQL_NVARCHAR(20)", "MSSQL_VARCHAR(9)", "MSSQL_NCHAR(3)")], ["text"] * 3)
+_con.execute("""CREATE TABLE far.shop.notes AS SELECT 1 AS id, '{"a": 1}'::JSON AS said, 'West' AS region""")
+check("JSON in a table there is text, as it is once it is here",
+      list(collect(god.god_table("far.shop.notes") >> pick(where(kind == "text"))).columns), ["said", "region"])
 
 # **A table's own kind of whole number is no part of the answer** (2026-12-24). DuckDB
 # works one out in the 8, 16 or 32 bits it is kept in and stops where the result does

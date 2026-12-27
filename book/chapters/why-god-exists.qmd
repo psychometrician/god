@@ -150,6 +150,9 @@ is the same in both. `>>` was picked to point the same way `|>` points, which is
 the whole of its job here. Python cannot have `|>` itself, and the [Writing it in
 Python](../languages/python.qmd) chapter says why.
 
+Julia came later, and it needed no spelling of its own. It writes `|>` as R
+does, and `col.revenue` as Python does.
+
 So this is not a better dplyr, and it is not trying to be. It is dplyr's reading
 experience in the places dplyr cannot go, and the price of carrying it there is
 a much smaller vocabulary than dplyr has. Whether that trade is worth making is

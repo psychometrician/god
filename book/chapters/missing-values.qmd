@@ -22,6 +22,15 @@ hourly = god_table("hourly")
 logged = god_table("logged")
 ```
 
+```{julia}
+#| include: false
+patchy = god_table("patchy")
+contacts = god_table("contacts")
+sensors = god_table("sensors")
+hourly = god_table("hourly")
+logged = god_table("logged")
+```
+
 What should a hole in the table mean for your answer? `drop_missing` drops
 rows where a named column is missing. With no column named, it looks at
 every column.
@@ -56,6 +65,12 @@ patchy |> drop_missing(revenue)
 patchy >> drop_missing(col.revenue)
 ```
 
+### Julia
+
+```{julia}
+patchy |> drop_missing(col.revenue)
+```
+
 :::
 
 *`patchy then drop_missing [revenue]`*
@@ -85,6 +100,12 @@ patchy |> fill_missing(revenue = 0)
 patchy >> fill_missing(revenue = 0)
 ```
 
+### Julia
+
+```{julia}
+patchy |> fill_missing(revenue = 0)
+```
+
 :::
 
 The filler has to be the same kind of thing the column holds, or the column would
@@ -107,6 +128,13 @@ try:
     collect(patchy >> fill_missing(revenue = "none"))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(patchy |> fill_missing(revenue = "none"))
 ```
 
 :::
@@ -132,6 +160,13 @@ try:
     collect(patchy >> add(price = None))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(patchy |> add(price = missing))
 ```
 
 :::
@@ -163,6 +198,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(patchy |> add(more = col.revenue + missing))
+```
+
 :::
 
 A whole column with nothing in it is different, because it is part of your
@@ -178,6 +220,11 @@ march <- data.frame(item = c("cup", "pen"), price = c(8, 3), discount = NA)
 ```{python}
 #| include: false
 march = pd.DataFrame({"item": ["cup", "pen"], "price": [8, 3], "discount": [None, None]})
+```
+
+```{julia}
+#| include: false
+march = DataFrame(item = ["cup", "pen"], price = [8, 3], discount = [missing, missing])
 ```
 
 ::: {.panel-tabset}
@@ -203,6 +250,12 @@ march |> add(paid = price - first_present(discount, 0))
 march >> add(paid = col.price - first_present(col.discount, 0))
 ```
 
+### Julia
+
+```{julia}
+march |> add(paid = col.price - first_present(col.discount, 0))
+```
+
 :::
 
 Next month the column will hold numbers, and the same sentence reads them. It
@@ -210,9 +263,9 @@ would have worked beside text or a date in the same way.
 
 ## Asking whether a value is missing
 
-Which rows have a hole? `is missing` asks that of each row, and `is not
-missing` asks the opposite. It is a question like any other, so it goes in
-`keep` or in a `when`. R and Python write it as a function, `is_missing`:
+Which rows have a hole? `is missing` asks that of each row, and `is not missing`
+asks the opposite. It is a question like any other, so it goes in `keep` or in a
+`when`. R, Python and Julia write it as a function, `is_missing`:
 
 ::: {.panel-tabset}
 
@@ -237,12 +290,18 @@ patchy |> keep(is_missing(revenue))
 patchy >> keep(is_missing(col.revenue))
 ```
 
+### Julia
+
+```{julia}
+patchy |> keep(is_missing(col.revenue))
+```
+
 :::
 
 *`patchy then keep where [revenue] is missing`*
 
-The opposite question is `!is_missing(revenue)` in R and
-`~is_missing(col.revenue)` in Python.
+The opposite question is `!is_missing(revenue)` in R, `~is_missing(col.revenue)`
+in Python and `!is_missing(col.revenue)` in Julia.
 
 Python's own `is None` looks like the same question, and it is not. Python
 answers `is` itself, once, for the whole column, and the answer is `False`:
@@ -258,13 +317,14 @@ except GodError as refusal:
     print(refusal)
 ```
 
-R has no `is`, so this refusal is Python's alone.
+R has no `is`, so it has no such mistake to make. Julia's `===` answers at once
+in the same way, and god refuses that one too.
 
-A set with a missing value in it is refused in both languages. `[cost] is in {40,
-missing}` looks like "40, or missing", but the tools underneath do not agree on
-what it means. SQL answers missing, not no, for every row the set does not hold,
-while dplyr, pandas and polars answer no. The refusal asks the two questions
-separately:
+A set with a missing value in it is refused in every language. `[cost] is in
+{40, missing}` looks like "40, or missing", but the tools underneath do not
+agree on what it means. SQL and Julia answer missing, not no, for every row the
+set does not hold, while dplyr, pandas and polars answer no. The refusal asks
+the two questions separately:
 
 ::: {.panel-tabset}
 
@@ -283,6 +343,13 @@ try:
     collect(sales >> keep(is_in(col.cost, 40, None)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> keep(is_in(col.cost, 40, missing)))
 ```
 
 :::
@@ -324,6 +391,12 @@ contacts |> add(reach = first_present(mobile, landline, email))
 
 ```{python}
 contacts >> add(reach = first_present(col.mobile, col.landline, col.email))
+```
+
+### Julia
+
+```{julia}
+contacts |> add(reach = first_present(col.mobile, col.landline, col.email))
 ```
 
 :::
@@ -368,6 +441,12 @@ sensors |> add(used = first_present(sensor, backup))
 
 ```{python}
 sensors >> add(used = first_present(col.sensor, col.backup))
+```
+
+### Julia
+
+```{julia}
+sensors |> add(used = first_present(col.sensor, col.backup))
 ```
 
 :::
@@ -425,6 +504,12 @@ hourly |> sort(taken_at) |> add(reading = latest(reading))
 hourly >> sort(col.taken_at) >> add(reading = latest(col.reading))
 ```
 
+### Julia
+
+```{julia}
+hourly |> sort(col.taken_at) |> add(reading = latest(col.reading))
+```
+
 :::
 
 *`hourly then sort [taken_at] then add [reading] as latest([reading])`*
@@ -469,6 +554,14 @@ logged |>
   >> add(reading = latest(col.reading), by = col.sensor))
 ```
 
+### Julia
+
+```{julia}
+logged |>
+  sort(col.sensor, col.taken_at) |>
+  add(reading = latest(col.reading), by = col.sensor)
+```
+
 :::
 
 A row with nothing above it and nothing of its own stays missing, because
@@ -501,6 +594,12 @@ patchy |> sort(revenue)
 
 ```{python}
 patchy >> sort(col.revenue)
+```
+
+### Julia
+
+```{julia}
+patchy |> sort(col.revenue)
 ```
 
 :::
@@ -537,15 +636,22 @@ patchy |> sort(revenue, missing = "first")
 patchy >> sort(col.revenue, missing = "first")
 ```
 
+### Julia
+
+```{julia}
+patchy |> sort(col.revenue, missing = "first")
+```
+
 :::
 
 *`patchy then sort [revenue] missing first`*
 
 This is a place where the tools underneath genuinely disagree, and the grammar
 picks one answer for all of them. By default, DuckDB, dplyr and pandas put the
-absent rows last. polars puts them first. Spark puts them first in a sort that goes
-up, and last in one that goes down. So the query god writes says where they go, for
-every tool, and the sentence means the same thing wherever it runs.
+absent rows last. polars puts them first. Spark puts them first in a sort that
+goes up, and last in one that goes down, and Julia's DataFrames.jl does the
+opposite. So the query god writes says where they go, for every tool, and the
+sentence means the same thing wherever it runs.
 
 That ends the part on what goes in a column. The next part, [More than one
 table](../parts/more-tables.qmd), brings in a second table. Its first chapter shows

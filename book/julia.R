@@ -3,8 +3,8 @@
 # Knitr runs R by itself and Python through reticulate. For Julia this gives it an engine: one Julia
 # process for a page, which runs its examples in order, as a reader would (`julia.jl`).
 #
-# **A page never waits for a Julia that it does not use.** Where a page has a Julia example the
-# process starts first, so that it is ready by the time that R and Python are. Where Julia is not
+# **A page never waits for a Julia that it does not use.** Where a page has a Julia example that runs,
+# the process starts first, so that it is ready by the time that R and Python are. Where Julia is not
 # installed, everything but a Julia example still works.
 #
 # `GOD_BOOK_JULIA` names a Julia that is not on the PATH.
@@ -17,6 +17,33 @@ god_julia_program <- function() {
   if (length(found)) found[[1]] else NULL
 }
 
+# The Julia examples of some pages, as text, but for the ones that a page only shows.
+god_julia_examples <- function(files) {
+  unlist(lapply(files, function(file) {
+    lines <- readLines(file, warn = FALSE)
+    fences <- grep("^\\s*```", lines)
+    unlist(lapply(grep("^\\s*```\\{julia", lines), function(open) {
+      code <- lines[seq(open, fences[fences > open][1])]
+      if (!any(grepl("^#\\|\\s*eval:\\s*false", code))) paste(code, collapse = "\n")
+    }))
+  }))
+}
+
+# Julia started for the examples of these pages, if they have any that run.
+#
+# **DuckDB's package for Julia, at 2.0.1, cannot download a part of DuckDB**, such as the one that reads
+# SQLite. DuckDB's own library can, so an example with `INSTALL` in it has that one, as the reader who
+# follows the page does. `parity/own_duckdb.py` keeps it, and says where Julia is to look.
+god_julia_ready <- function(files) {
+  examples <- god_julia_examples(files)
+  if (!length(examples) || is.null(god_julia_program())) return(invisible())
+  if (any(grepl("INSTALL ", examples, fixed = TRUE))) {
+    python <- c(file.path(find_up("book"), ".venv/bin/python"), Sys.which("python3"))
+    god_julia$load_path <- system2(python[file.exists(python)][[1]], find_up("parity/own_duckdb.py"), stdout = TRUE)
+  }
+  god_julia_start()
+}
+
 # Started once. What it says about itself goes in a file, for the day that it stops.
 god_julia_start <- function() {
   if (!is.null(god_julia$process)) return(invisible(god_julia$process))
@@ -25,13 +52,18 @@ god_julia_start <- function() {
     stop("the book's Julia examples need Julia, and there is none on the PATH. ",
          "Install it from https://julialang.org, or point GOD_BOOK_JULIA at one.", call. = FALSE)
   }
+  # What `book/julia` lists, once it is installed. Before that the packages that god itself needs,
+  # which are all that most pages use.
+  project <- find_up("book/julia")
+  if (!file.exists(file.path(project, "Manifest.toml"))) project <- find_up("jl-pkg/GrammarOfData")
   god_julia$said <- tempfile("julia-", fileext = ".log")
   # R tells the programs it starts where its own libraries are, and Julia brings its own.
   god_julia$process <- processx::process$new(
     program,
-    c("--startup-file=no", "--color=no", paste0("--project=", find_up("jl-pkg/GrammarOfData")), find_up("book/julia.jl")),
+    c("--startup-file=no", "--color=no", paste0("--project=", project), find_up("book/julia.jl")),
     stdin = "|", stdout = "|", stderr = god_julia$said, encoding = "UTF-8",
-    env = c("current", LD_LIBRARY_PATH = "", DYLD_FALLBACK_LIBRARY_PATH = "")
+    env = c("current", LD_LIBRARY_PATH = "", DYLD_FALLBACK_LIBRARY_PATH = "",
+            if (length(god_julia$load_path)) c(JULIA_LOAD_PATH = god_julia$load_path))
   )
   invisible(god_julia$process)
 }
@@ -53,6 +85,19 @@ god_julia_run <- function(code) {
     }
   }
   jsonlite::fromJSON(line, simplifyVector = FALSE)
+}
+
+# The text form that each of some Julia pipelines writes, as the package writes it, before the
+# engine has read it. Each one runs too, so a page can hold a table of spellings to it, and a
+# spelling that stops working stops the build.
+god_julia_writes <- function(pipelines) {
+  vapply(pipelines, function(pipeline) {
+    answer <- god_julia_run(sprintf('let p = %s; collect(p); print(GrammarOfData.sentence_of(p)) end', pipeline))
+    if (!is.null(answer$problem)) {
+      stop("the Julia spelling `", pipeline, "` stopped: ", answer$problem$text, call. = FALSE)
+    }
+    paste(vapply(answer$pieces, function(piece) piece$text, ""), collapse = "")
+  }, "", USE.NAMES = FALSE)
 }
 
 # A table as R holds one, with the values in the kinds that R has for them.
@@ -81,7 +126,7 @@ god_julia_engine <- function(options) {
   })
   out <- if (identical(options$results, "hide")) list() else Filter(Negate(is.null), out)
   if (!is.null(answer$problem)) {
-    if (!isTRUE(options$error)) stop("a Julia example stopped:\n", paste(options$code, collapse = "\n"), "\n", answer$problem$text, call. = FALSE)
+    if (!isTRUE(options$error)) stop("a Julia example stopped: ", answer$problem$text, "\nin\n", paste(options$code, collapse = "\n"), call. = FALSE)
     out <- c(out, list(knitr::asis_output(knitr::knit_hooks$get("error")(answer$problem$text, options))))
   }
   knitr::engine_output(options, out = c(if (!isFALSE(options$echo)) list(source), out))
@@ -96,8 +141,5 @@ god_julia_words <- function(table) {
 
 if (requireNamespace("knitr", quietly = TRUE)) knitr::knit_engines$set(julia = god_julia_engine)
 
-# The page being built, if one is and it has a Julia example.
-if (isTRUE(getOption("knitr.in.progress")) && !is.null(god_julia_program()) &&
-    any(grepl("^\\s*```\\{julia", readLines(knitr::current_input(), warn = FALSE)))) {
-  god_julia_start()
-}
+# The page being built, if one is.
+if (isTRUE(getOption("knitr.in.progress"))) god_julia_ready(knitr::current_input())

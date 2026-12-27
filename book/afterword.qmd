@@ -33,12 +33,12 @@ exactly why the laws exist in writing.
 ## If it breaks, say so
 
 This book made falsifiable claims, on purpose, and you now know enough to
-falsify them. A thing you can say two ways. A refusal that names no repair.
-A sentence that reads differently in the two languages. A page whose tabs
-disagree. Any of these is a defect, none of them is yours to route
-around, and a report of one is worth more to this project than praise. The
-repository takes issues at <https://github.com/psychometrician/god>, and the
-margin of every page has a link.
+falsify them. A thing you can say two ways. A refusal that names no repair. A
+sentence that reads differently in two of the languages. A page whose tabs
+disagree. Any of these is a defect, none of them is yours to route around, and a
+report of one is worth more to this project than praise. The repository takes
+issues at <https://github.com/psychometrician/god>, and the margin of every page
+has a link.
 
 The grammar is young, and its version number, which still begins with 0, means
 what it says. What it will not do is grow casually. Every word that enters

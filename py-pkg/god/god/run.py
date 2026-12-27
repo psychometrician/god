@@ -146,6 +146,13 @@ def _resolve(pipeline: str, tables: dict, caller, called: str, own: tuple = ()) 
             given = (" It was given " + ", ".join(f"`{n}`" for n in unread)
                      + ", which it does not read.") if unread else ""
             near = "" if unread else _table_near(source, caller)
+            # **A name in parts is a table in a database**, so with no connection
+            # in use it is the connection that is missing.
+            if held is None and "." in source and not unread and not near and _spark_running() is None:
+                raise GodError(
+                    f"the pipeline reads `{source}`, which is the name of a table in a database, and no "
+                    "connection is in use.\n  Give god the connection first: use_engine(connection)"
+                )
             near = f" Did you mean `{near}`?" if near else ""
             # What the connection said is shown, because a password that ran out
             # and a table that is not there look the same from here.
@@ -1553,7 +1560,8 @@ def _god_type_named(kind: str) -> str:
         return _number(kind)
     # A table in SQL Server has its own names for text: `MSSQL_NVARCHAR(20)`.
     kind = kind.removeprefix("mssql_")
-    if kind.startswith(("string", "varchar", "char", "text", "enum", "uuid", "nvarchar", "nchar")):
+    # JSON in a database is text as it comes here, and R and Julia are told so by the column itself.
+    if kind.startswith(("string", "varchar", "char", "text", "enum", "uuid", "json", "nvarchar", "nchar")):
         return "text"
     return "unknown"
 

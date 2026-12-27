@@ -17,7 +17,9 @@
 #                       Spark harnesses it orchestrates (Spark skips here —
 #                       pyspark and a JVM are not installed — and the suite
 #                       says in as many words that a skip is not a pass)
+#   the Julia suite     the binding, and the refusals in Julia's words
 #   parity/check.py     one corpus, three spellings, four witnesses each
+#   parity/julia.py     the same corpus in Julia, held to Python's answers
 #   installed           the R package built and checked the way the package
 #                       farm checks it, from outside the checkout
 #
@@ -107,6 +109,19 @@ jobs:
       - name: Python for the suite and the harnesses
         run: python3 -m pip install --quiet pandas duckdb polars pyarrow
 
+      # The R and Python suites ask Julia too: whether it has every word, whether the
+      # book's Julia tabs agree and refuse, and whether an attached database answers it
+      # alike. So what it needs is installed before them, and compiled once.
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
+        with:
+          version: "1"
+      - name: The Julia suite
+        run: |
+          julia --project=jl-pkg/GrammarOfData -e 'using Pkg; Pkg.instantiate()'
+          julia --project=jl-pkg/GrammarOfData jl-pkg/GrammarOfData/test/runtests.jl
+      - name: The packages that the book's Julia examples use
+        run: julia --project=book/julia -e 'using Pkg; Pkg.instantiate()'
+
       - name: The R suite, and the book guards inside it
         run: Rscript r-pkg/god/tests/test_basic.R
 
@@ -122,7 +137,9 @@ jobs:
           "$RUNNER_TEMP/pandas2/bin/python" py-pkg/god/tests/test_basic.py
 
       - name: Parity, four witnesses per sentence
-        run: python3 parity/check.py
+        run: |
+          python3 parity/check.py
+          python3 parity/julia.py
 
   # **The package as r-universe checks it.** The job above runs the R suite from
   # the checkout, where the engine sits in `target/` and the book's guards are

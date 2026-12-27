@@ -113,12 +113,17 @@ check_refusals <- function(dirs = "book") {
   # Every page's Julia chunks up to its last refusal, in order, each page from
   # the tables that every page has.
   for (f in if (julia) qmds) {
-    chunks <- r_chunks(readLines(f, warn = FALSE), "julia")
+    lines <- readLines(f, warn = FALSE)
+    chunks <- r_chunks(lines, "julia")
     refusing <- which(vapply(chunks, function(c) c$tolerates, logical(1)))
     if (!length(refusing)) next
     owd <- getwd()
     on.exit(setwd(owd), add = TRUE)
     setwd(dirname(f))
+    # A page that reads its files from another folder goes there in R, once, for every language.
+    for (chunk in r_chunks(lines)) {
+      if (any(grepl("setwd(", chunk$code, fixed = TRUE))) eval(parse(text = chunk$code), envir = new.env(parent = shared))
+    }
     shared$god_julia_run("Page.cast()")
     for (chunk in chunks[seq_len(max(refusing))]) {
       problem <- shared$god_julia_run(chunk$code)$problem

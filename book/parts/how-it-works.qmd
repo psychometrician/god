@@ -21,13 +21,12 @@ is wrong, you learn it before anything runs. The whole pipeline is checked
 first, so a refusal names the step you wrote, not a line in a query you never
 saw.
 
-![The machine, whole: three spellings build one plan, one checker reads it,
-and a backend runs it or prints it.](../images/pipeline.svg){fig-alt="Three
-spellings of one grammar: R with its pipe, Python with its pipe, and the
-plain text form, all building the same plan. One checker reads the whole plan
-before anything runs. From there the plan is either executed, on DuckDB or
-Spark, or printed as SQL, Spark SQL, the text form, dplyr, pandas, polars or
-PySpark."}
+![The machine, whole: four spellings build one plan, one checker reads it, and a
+backend runs it or prints it.](../images/pipeline.svg){fig-alt="Four spellings of
+one grammar: R with its pipe, Python with its pipe, Julia with its pipe, and the
+plain text form, all building the same plan. One checker reads the whole plan before
+anything runs. From there the plan is either executed, on DuckDB or Spark, or
+printed as SQL, Spark SQL, the text form, dplyr, pandas, polars or PySpark."}
 
 Two laws hold the part together: **nothing runs until you ask**, and **every
 refusal is the grammar's**. The first is what makes a pipeline safe to build

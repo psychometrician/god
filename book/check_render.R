@@ -31,6 +31,10 @@
 #      prints every row below as a line of text, bars and all. The source looks
 #      like one table with a gap in it. All three tables of the verb index
 #      were broken this way for sixteen days.
+#   8. No table of code wider than the page. A long call in a cell has nowhere to
+#      break, so a table with a column for each language can need more than the
+#      page has, and what is cut off is the last language. The card of the verbs
+#      lost most of its Python column this way.
 #
 # **A skip is not a pass, and this says so in those words.** Where there is no
 # render, or where the render is older than the sources it came from, grading it
@@ -38,6 +42,34 @@
 # quietly counting as a pass.
 #
 # Run from the repository root; sourced by the R test suite.
+
+# The least width of a table, in pixels, by the sizes the book's fonts have in a browser: 9 for a
+# letter of code and about 8.4 for one of prose, and 7/8 of that in a table that code computes. A
+# cell breaks at a space, after a hyphen and at a `<wbr>`, and nowhere else. Compared with what
+# Chrome measured on 387 tables, it is within 30 of the real width for a table of code.
+table_needs <- function(table) {
+  least <- function(cells) {
+    text <- function(s) gsub("&#?[a-z0-9]+;", "x", gsub("<[^>]+>", "", s))
+    cells <- gsub("<w?br[^>]*>", " ", cells)
+    code <- gregexpr("(?s)<code[^>]*>.*?</code>", cells, perl = TRUE)
+    # A letter of code becomes a bell, so that a word that is half code is measured half as code.
+    regmatches(cells, code) <- lapply(regmatches(cells, code),
+                                      function(s) gsub("[^ \n-]", "\a", text(s)))
+    vapply(strsplit(gsub("-", "- ", text(cells), fixed = TRUE), "[ \n]+"), function(words) {
+      bells <- nchar(gsub("[^\a]", "", words))
+      max(0, 9 * bells + 3 * (bells > 0) + 8.4 * (nchar(words) - bells))
+    }, 0)
+  }
+  columns <- numeric()
+  for (row in strsplit(table, "<tr[ >]")[[1]][-1]) {
+    cells <- sub("^[^>]*>", "", strsplit(row, "<t[dh](?=[ >])", perl = TRUE)[[1]][-1])
+    wide <- least(sub("(?s)</t[dh]>.*", "", cells, perl = TRUE))
+    columns <- pmax(c(columns, rep(0, max(0, length(wide) - length(columns)))),
+                    c(wide, rep(0, max(0, length(columns) - length(wide)))))
+  }
+  computed <- grepl("^<table[^>]*\\bsmall\\b", table)
+  sum(if (computed) columns * 7 / 8 + 8 else columns + 16)
+}
 
 check_render <- function(book = "book") {
   fail <- function(...) stop(..., call. = FALSE)
@@ -133,6 +165,28 @@ check_render <- function(book = "book") {
     bad <- c(bad, paste0(
       "a table is broken by a blank line, so its lower rows print as text:\n    ",
       paste(head(broken, 5), collapse = "\n    ")))
+  }
+
+  # The page is 677 wide in a window of 1300, which is a small laptop's. A table of data is left
+  # out: it scrolls inside its cell, and which columns it has is the example's to say.
+  cut <- character()
+  for (page in names(html)) {
+    if (!any(grepl("<table", html[[page]], fixed = TRUE))) next
+    whole <- paste(html[[page]], collapse = "\n")
+    tables <- regmatches(whole, gregexpr("(?s)<table.*?</table>", whole, perl = TRUE))[[1]]
+    for (table in tables[grepl("<code", tables, fixed = TRUE)]) {
+      needs <- table_needs(table)
+      if (needs > 700) {
+        head <- gsub("<[^>]+>|[ \n]+", " ", regmatches(table, regexpr("(?s)<tr.*?</tr>", table, perl = TRUE)))
+        cut <- c(cut, sprintf("%s: %.0f wide, headed%s", sub("^.*_book/", "", page), needs,
+                              gsub(" +", " ", head)))
+      }
+    }
+  }
+  if (length(cut)) {
+    bad <- c(bad, paste0(
+      "a table of code is wider than the page, 677, so its last column is cut off:\n    ",
+      paste(head(cut, 5), collapse = "\n    ")))
   }
 
   # **Matched literally, not as a pattern, and that is the whole point.** What

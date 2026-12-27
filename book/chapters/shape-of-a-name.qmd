@@ -14,6 +14,11 @@ mixed <- god_table("mixed")
 mixed = god_table("mixed")
 ```
 
+```{julia}
+#| include: false
+mixed = god_table("mixed")
+```
+
 How do you pick eight score columns without writing eight names? Naming
 columns one by one is tedious in a wide table, and the written list is wrong
 as soon as a ninth score column arrives. `pick where` takes a question about a
@@ -48,15 +53,21 @@ survey |> pick(where(starts_with(name, "q")))
 survey >> pick(where(starts_with(name, "q")))
 ```
 
+### Julia
+
+```{julia}
+survey |> pick(where(starts_with(name, "q")))
+```
+
 :::
 
 *`survey then pick where (name starts with "q")`*
 
 `name` is the word for whichever column is being considered. There are three
-tests of its shape, `starts with`, `ends with` and `contains`, and they combine with
-`and`, `or` and `not` like any other condition. In R and Python each is a
-function, with `name` first. `is` still means an exact match, so a
-column named in full can be part of the same question:
+tests of its shape, `starts with`, `ends with` and `contains`, and they combine
+with `and`, `or` and `not` like any other condition. In R, Python and Julia each
+is a function, with `name` first. `is` still means an exact match, so a column
+named in full can be part of the same question:
 
 ::: {.panel-tabset}
 
@@ -79,6 +90,12 @@ survey |> pick(where(ends_with(name, "_score") | name == "respondent"))
 
 ```{python}
 survey >> pick(where(ends_with(name, "_score") | (name == "respondent")))
+```
+
+### Julia
+
+```{julia}
+survey |> pick(where(ends_with(name, "_score") | (name == "respondent")))
 ```
 
 :::
@@ -110,6 +127,12 @@ survey |> pick(where(contains(name, "q")))
 survey >> pick(where(contains(name, "q")))
 ```
 
+### Julia
+
+```{julia}
+survey |> pick(where(contains(name, "q")))
+```
+
 :::
 
 When you know the names themselves, `is in` asks whether the name is on a list.
@@ -139,13 +162,20 @@ survey |> pick(name, where(is_in(name, "q1_score", "q8_score")))
 survey >> pick(col.name, where(is_in(name, "q1_score", "q8_score")))
 ```
 
+### Julia
+
+```{julia}
+survey |> pick(col.name, where(is_in(name, "q1_score", "q8_score")))
+```
+
 :::
 
 *`survey then pick [name], where (name is in {"q1_score", "q8_score"})`*
 
 The list can also be a value from your own session. When `wanted` holds the two
-names, `where(is_in(name, wanted))` chooses the same columns in both languages. A name on the
-list that the table does not have is refused, the way a misspelled column is.
+names, `where(is_in(name, wanted))` chooses the same columns in all three
+languages. A name on the list that the table does not have is refused, the way a
+misspelled column is.
 
 If no column's name matches, the `pick` is refused before anything runs:
 
@@ -166,6 +196,13 @@ try:
     collect(survey >> pick(where(starts_with(name, "zzz"))))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(survey |> pick(where(starts_with(name, "zzz"))))
 ```
 
 :::
@@ -211,6 +248,16 @@ survey |>
   >> take(3))
 ```
 
+### Julia
+
+```{julia}
+survey |>
+  pick(col.name, where(ends_with(name, "_score"))) |>
+  lengthen(where(ends_with(name, "_score")),
+           name = col.question, value = col.score) |>
+  take(3)
+```
+
 :::
 
 *`survey then pick [name], where (name ends with "_score") then lengthen where (name ends with "_score") as name [question], value [score] then take 3`*
@@ -243,6 +290,12 @@ mixed |> rename(lower(name))
 
 ```{python}
 mixed >> rename(lower(name))
+```
+
+### Julia
+
+```{julia}
+mixed |> rename(lower(name))
 ```
 
 :::
@@ -279,6 +332,14 @@ survey |>
 (survey
   >> rename(where(ends_with(name, "_score"), replace_text(name, "_score", "")))
   >> take(2))
+```
+
+### Julia
+
+```{julia}
+survey |>
+  rename(where(ends_with(name, "_score"), replace_text(name, "_score", ""))) |>
+  take(2)
 ```
 
 :::

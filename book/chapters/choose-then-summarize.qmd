@@ -39,6 +39,15 @@ sales |>
   >> sort(col.revenue, desc = True))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  keep(col.date >= "2026-01-01") |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true)
+```
+
 :::
 
 *`sales then keep where [date] >= "2026-01-01" then summarize [revenue] as total([revenue]) by [region] then sort [revenue] descending`*
@@ -74,6 +83,12 @@ sales |> keep(date >= "2026-01-01")
 sales >> keep(col.date >= "2026-01-01")
 ```
 
+### Julia
+
+```{julia}
+sales |> keep(col.date >= "2026-01-01")
+```
+
 :::
 
 One row still stands for one order. Four of the fifteen orders are gone, and every
@@ -105,6 +120,14 @@ sales |>
 (sales
   >> keep(col.date >= "2026-01-01")
   >> summarize(revenue = total(col.revenue), by = col.region))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(col.date >= "2026-01-01") |>
+  summarize(revenue = total(col.revenue), by = col.region)
 ```
 
 :::
@@ -143,6 +166,14 @@ sales |>
 (sales
   >> summarize(revenue = total(col.revenue), by = col.region)
   >> sort(col.revenue, desc = True))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true)
 ```
 
 :::
@@ -186,6 +217,15 @@ sales |>
   >> keep(col.revenue > 150)
   >> summarize(orders = row_count(), by = col.product)
   >> sort(col.orders, col.product, desc = col.orders))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(col.revenue > 150) |>
+  summarize(orders = row_count(), by = col.product) |>
+  sort(col.orders, col.product, desc = col.orders)
 ```
 
 :::
@@ -234,6 +274,14 @@ sales |>
   >> summarize(revenue = total(col.revenue), by = col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  sort(col.revenue, desc = true) |>
+  summarize(revenue = total(col.revenue), by = col.region)
+```
+
 :::
 
 The regions come back from A to Z, and not by their totals. This `sort` moved the rows
@@ -279,6 +327,16 @@ gapminder |>
   >> take(3))
 ```
 
+### Julia
+
+```{julia}
+gapminder |>
+  keep(col.continent == "Europe") |>
+  summarize(life = average(col.life), by = col.country) |>
+  sort(col.life, desc = true) |>
+  take(3)
+```
+
 :::
 
 *`gapminder then keep where [continent] is "Europe" then summarize [life] as average([life]) by [country] then sort [life] descending then take 3`*
@@ -296,7 +354,7 @@ Each of these four questions differs from the first one in this chapter by one s
 | And in 2025? | `keep` | `[date] < "2026-01-01"` |
 | And for each product? | `summarize` | `by [product]` |
 | How much on an average order? | `summarize` | `average([revenue])` |
-| Which region brought in the least? | `sort` | leave out `descending`, or `desc` in R and Python |
+| Which region brought in the least? | `sort` | leave out `descending`, or `desc` in the other tabs |
 
 The steps you do not change keep their meaning, so you never have to write the whole
 sentence again. The next chapter, [Calculate, then

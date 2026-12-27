@@ -48,6 +48,16 @@ messy |>
         fixed = replace_text(col.name, "a", "A")))
 ```
 
+### Julia
+
+```{julia}
+messy |>
+ add(name = trim(col.raw)) |>
+ add(first = split_text(col.name, " ", 1),
+     size = characters(col.name),
+     fixed = replace_text(col.name, "a", "A"))
+```
+
 :::
 
 *`messy then add [name] as trim([raw]) then add [first] as split_text([name], " ", 1), [size] as characters([name]), [fixed] as replace_text([name], "a", "A")`*
@@ -86,6 +96,15 @@ messy |>
  >> add(name = trim(col.raw))
  >> add(second = split_text(col.name, " ", 2))
  >> pick(col.name, col.second))
+```
+
+### Julia
+
+```{julia}
+messy |>
+ add(name = trim(col.raw)) |>
+ add(second = split_text(col.name, " ", 2)) |>
+ pick(col.name, col.second)
 ```
 
 :::
@@ -136,6 +155,15 @@ messy |>
   >> pick(col.greeting, col.n))
 ```
 
+### Julia
+
+```{julia}
+messy |>
+  add(name = trim(col.raw)) |>
+  add(greeting = join_text("hello ", col.name)) |>
+  pick(col.greeting, col.n)
+```
+
 :::
 
 *`messy then add [name] as trim([raw]) then add [greeting] as join_text("hello ", [name]) then pick [greeting, n]`*
@@ -161,6 +189,13 @@ try:
     collect(messy >> add(both = join_text(col.raw, col.n)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(messy |> add(both = join_text(col.raw, col.n)))
 ```
 
 :::
@@ -206,6 +241,13 @@ sales |>
   >> summarize(products = join_rows(col.product, ", "), by = col.region))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  summarize(products = join_rows(col.product, ", "), by = col.region)
+```
+
 :::
 
 *`sales then summarize [products] as join_rows([product], ", ") by [region]`*
@@ -244,6 +286,14 @@ sales |>
 (sales
   >> sort(col.date)
   >> summarize(products = join_rows(col.product, ", "), by = col.region))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.date) |>
+  summarize(products = join_rows(col.product, ", "), by = col.region)
 ```
 
 :::
@@ -289,6 +339,15 @@ sales |>
   >> sort(col.date)
   >> summarize(sold = total(col.revenue), by = [col.region, col.product])
   >> summarize(products = join_rows(col.product, ", "), by = col.region))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.date) |>
+  summarize(sold = total(col.revenue), by = [col.region, col.product]) |>
+  summarize(products = join_rows(col.product, ", "), by = col.region)
 ```
 
 :::
@@ -341,6 +400,14 @@ messy |>
   >> pick(col.shout, col.quiet))
 ```
 
+### Julia
+
+```{julia}
+messy |>
+  add(shout = upper(trim(col.raw)), quiet = lower(trim(col.raw))) |>
+  pick(col.shout, col.quiet)
+```
+
 :::
 
 Capital letters count in a comparison. `[product] is "gadget"` keeps no rows of
@@ -368,6 +435,12 @@ sales |> keep(lower(product) == "gadget")
 
 ```{python}
 sales >> keep(lower(col.product) == "gadget")
+```
+
+### Julia
+
+```{julia}
+sales |> keep(lower(col.product) == "gadget")
 ```
 
 :::
@@ -424,6 +497,16 @@ sales |>
   >> take(4))
 ```
 
+### Julia
+
+```{julia}
+sales |>
+  add(short = first_characters(col.product, 3), ending = last_characters(col.product, 2),
+      middle = characters_from(col.product, 2, 3)) |>
+  pick(col.product, col.short, col.ending, col.middle) |>
+  take(4)
+```
+
 :::
 
 The counts are written out, because each one says what you mean. A count that
@@ -460,6 +543,14 @@ labels = god_table("labels")
 labels >> add(n = digits_of(col.label))
 ```
 
+### Julia
+
+```{julia}
+labels = god_table("labels")
+
+labels |> add(n = digits_of(col.label))
+```
+
 :::
 
 Text with no digits answers missing, which `fill_missing` replaces like any
@@ -488,6 +579,13 @@ try:
     collect(messy >> add(t = trim(col.n)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(messy |> add(t = trim(col.n)))
 ```
 
 :::

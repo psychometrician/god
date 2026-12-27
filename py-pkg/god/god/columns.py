@@ -2151,6 +2151,11 @@ def _told_fillna(s, column, args, kwargs):
     return "the verb `fill_missing`", f"fill_missing(... = {value})"
 
 
+def _told_mode(s, column, args, kwargs):
+    return None, ("The value that comes most often is found in three steps, and the first counts the rows of each: "
+                  f"`>> summarize(rows = row_count(), by = {s}) >> sort(col.rows, desc = True) >> take(1)`")
+
+
 def _told_count(s, column, args, kwargs):
     return "`row_count`, which counts rows, so take the holes out first", \
         f"drop_missing({s}) >> summarize(n = row_count())"
@@ -2177,6 +2182,9 @@ _PANDAS_METHODS = {
     "quantile": _told_quantile,
     "std": _told("standard_deviation", "standard_deviation({s})"),
     "nunique": _told("unique_count", "unique_count({s})"),
+    "unique": _told("unique_count", "unique_count({s})"),
+    "mod": _told("remainder", "remainder({s}, {0})"),
+    "mode": _told_mode,
     "cumsum": _told("running_total", "running_total({s})"),
     "rank": _told("rank", "rank({s})"),
     "abs": _told("absolute", "absolute({s})"),
@@ -2796,6 +2804,8 @@ def handed(value) -> str:
         return f"the number {value!r}"
     if value is None:
         return "nothing, `None`"
+    if isinstance(value, Expr) and (written := _in_python(value._text)) is not None:
+        return f"`{written}`"
     return type(value).__name__
 
 

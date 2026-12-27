@@ -13,8 +13,8 @@
 # Three assertions per verb chapter:
 #   1. The last two `##` sections are `## What travels with it` then
 #      `## What it refuses`, in that order, spelled exactly.
-#   2. The refusals section shows a refusal in both languages: at least one
-#      `#| error: true` chunk (R) and at least one `except GodError` (Python).
+#   2. The refusals section shows a refusal in R and in Python: at least one
+#      `#| error: true` chunk and at least one `except GodError`.
 #      check_refusals.R and check_refusals.py then prove each side really does
 #      refuse, so together a verb chapter cannot claim a refusal it lacks.
 #   3. The chapter ends on prose. A file whose last non-blank line is a fence

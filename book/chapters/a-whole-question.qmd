@@ -25,6 +25,12 @@ returns = god_table("returns")
 places = god_table("places")
 ```
 
+```{julia}
+#| include: false
+returns = god_table("returns")
+places = god_table("places")
+```
+
 ::: {.panel-tabset}
 
 ### R
@@ -41,6 +47,13 @@ returns
 import html
 returns.style.hide(axis="index").format(
     lambda v: html.escape(god_float(v)), subset=["q1", "q2", "q3", "q1_alt"])
+```
+
+### Julia
+
+```{julia}
+#| echo: false
+returns
 ```
 
 :::
@@ -101,6 +114,21 @@ result = (returns
   >> summarize(where(starts_with(name, "q"), average(value)), by = col.area)
   >> add(place = rank(col.q1, desc = True))
   >> sort(col.place))
+
+result
+```
+
+### Julia
+
+```{julia}
+result =  returns |>
+  keep(matching(places, by = col.code)) |>
+  add(q1 = first_present(col.q1, col.q1_alt)) |>
+  pick(all_but(col.q1_alt)) |>
+  join(places, by = col.code) |>
+  summarize(where(starts_with(name, "q"), average(value)), by = col.area) |>
+  add(place = rank(col.q1, desc = true)) |>
+  sort(col.place)
 
 result
 ```
@@ -167,6 +195,20 @@ try:
       >> sort(col.place))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(returns |>
+  keep(matching(places, by = col.code)) |>
+  add(q1 = first_present(col.q1, col.q1_alt)) |>
+  pick(all_but(col.q1_alt)) |>
+  join(places, by = col.code) |>
+  summarize(where(starts_with(name, "q"), average(value)), by = col.aera) |>
+  add(place = rank(col.q1, desc = true)) |>
+  sort(col.place))
 ```
 
 :::

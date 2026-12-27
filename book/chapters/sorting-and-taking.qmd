@@ -32,6 +32,12 @@ sales |> sort(revenue, desc = TRUE) |> take(3)
 sales >> sort(col.revenue, desc = True) >> take(3)
 ```
 
+### Julia
+
+```{julia}
+sales |> sort(col.revenue, desc = true) |> take(3)
+```
+
 :::
 
 *`sales then sort [revenue] descending then take 3`*
@@ -45,8 +51,9 @@ and `add` gives them another column, but neither one moves a row.
 
 ## Why there is no ascending
 
-The text form writes `descending` after a column to put its largest value
-first. R and Python say the same thing with `desc = TRUE` and `desc = True`.
+The text form writes `descending` after a column to put its largest value first.
+The three languages say the same thing with `desc = TRUE` in R, `desc = True` in
+Python and `desc = true` in Julia.
 
 There is no matching word `ascending`, because ascending is what happens when
 you do not ask for anything. A word that means "do the default" is a second way
@@ -84,14 +91,20 @@ sales |> sort(product, revenue, desc = revenue)
 sales >> sort(col.product, col.revenue, desc = col.revenue)
 ```
 
+### Julia
+
+```{julia}
+sales |> sort(col.product, col.revenue, desc = col.revenue)
+```
+
 :::
 
 Each key has its own direction. Here the products run from A to Z, and inside
 each product the largest revenue comes first. The text form marks the key, with
-`descending` after it. R and Python name the key in `desc`: `desc = revenue`,
-or `desc = col.revenue`. To reverse two keys, give both in a list:
+`descending` after it. R, Python and Julia name the key in `desc`: `desc =
+revenue`, or `desc = col.revenue`. To reverse two keys, give both in a list:
 `desc = c(product, revenue)` in R, and `desc = [col.product, col.revenue]` in
-Python.
+Python and Julia.
 
 ## `take_last`: the rows at the end
 
@@ -120,6 +133,12 @@ sales |> sort(revenue) |> take_last(3) |> pick(product, revenue)
 
 ```{python}
 sales >> sort(col.revenue) >> take_last(3) >> pick(col.product, col.revenue)
+```
+
+### Julia
+
+```{julia}
+sales |> sort(col.revenue) |> take_last(3) |> pick(col.product, col.revenue)
 ```
 
 :::
@@ -165,6 +184,15 @@ sales |>
   >> sort(col.date, desc = True)
   >> pick(col.region, col.revenue)
   >> take(3))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.date, desc = true) |>
+  pick(col.region, col.revenue) |>
+  take(3)
 ```
 
 :::
@@ -214,6 +242,14 @@ scores = god_table("scores")
 scores >> sort(col.points, desc = True) >> take(2, ties=True)
 ```
 
+### Julia
+
+```{julia}
+scores = god_table("scores")
+
+scores |> sort(col.points, desc = true) |> take(2, ties=true)
+```
+
 :::
 
 *`scores then sort [points] descending then take 2 with ties`*
@@ -243,6 +279,13 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(scores |> take(2, ties=true))
+```
+
 :::
 
 `take_last` takes it too, and means the same thing at the other end.
@@ -253,7 +296,7 @@ drops them unless you tell it to keep them.
 
 ## What travels with it
 
-- `descending`, which is `desc` in R and Python, works in every place that gives an
+- `descending`, which is `desc` in the three languages, works in every place that gives an
   order.
 - A `sort` in front of `take` answers "which are the largest?" for the whole table.
   The chapter [The first of each group](the-first-of-each-group.qmd) asks it for
@@ -284,13 +327,20 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |> take_last(3))
+```
+
 :::
 
 The message names `take` as the word that needs no sort. Wanting a few rows to
 look at is the common reason to arrive here, and that is the verb for it.
 
 `desc = TRUE` is for a sort by one key. With two keys it does not say which one
-to reverse, so R and Python ask for the name:
+to reverse, so R, Python and Julia ask for the name:
 
 ::: {.panel-tabset}
 
@@ -309,6 +359,13 @@ try:
     sales >> sort(col.product, col.revenue, desc = True)
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+sales |> sort(col.product, col.revenue, desc = true)
 ```
 
 :::

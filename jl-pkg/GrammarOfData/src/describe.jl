@@ -15,7 +15,7 @@ struct Held
     place::Dict{Symbol, Int}
     rows::Int
     categories::Dict{Symbol, AbstractVector}    # as the reader has them, with their order
-    refused::Dict{Symbol, String}               # what a column holds that DuckDB has no kind for
+    refused::Dict{Symbol, String}               # what a column holds that DuckDB's package cannot read
 end
 
 function Held(names::Vector{Symbol}, columns::Vector{AbstractVector}, categories = Dict{Symbol, AbstractVector}(), refused = Dict{Symbol, String}())
@@ -122,10 +122,12 @@ function not_taken(name, refused)
     names = ["`$(first(each))`" for each in refused]
     listed = length(names) == 1 ? only(names) : join(names, ", ", " and ")
     one = length(names) == 1
-    held = join(unique(last.(refused)), " and ")
+    held = unique(last.(refused))
     them = one ? "it" : "them"
+    # DuckDB has lists and lengths of time, and its package for Julia reads neither from a table.
+    why = held == ["complex numbers"] ? "DuckDB has no kind for" : "DuckDB's package for Julia cannot read"
     return "DuckDB could not take the table `$name`: $(one ? "its column" : "its columns") $listed " *
-           "$(one ? "holds" : "hold") $held, which DuckDB has no kind for. " *
+           "$(one ? "holds" : "hold") $(join(held, " and ")), which $why. " *
            "Leave $them out of the table, or convert $them first"
 end
 
@@ -156,12 +158,13 @@ function kind_of(column::AbstractVector)
 end
 
 """How the tables are described to the grammar: the first one's columns bare, and any other's after its name."""
-function columns_args(tables::Dict{String, Held}, sources::Vector{String}; comes_back = false)
+function columns_args(tables::Dict{String}, sources::Vector{String}; comes_back = false)
     args = ["--columns", columns_of(tables[first(sources)], comes_back)]
     for name in sort!(collect(keys(tables)))
         name == first(sources) || append!(args, ["--columns", name * "=" * columns_of(tables[name], comes_back)])
     end
-    return args
+    # What a database needs of its query, in the engine's own flags.
+    return append!(args, sort!(unique(flag for table in values(tables) if table isa There for flag in table.needs)))
 end
 
 """

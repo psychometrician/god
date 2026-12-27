@@ -10,7 +10,7 @@
 #
 # What is checked here, and where the rest live:
 #
-#   * Both tabs are one sentence — check_tabs.R's job.
+#   * All the tabs are one sentence — check_tabs.R's job.
 #   * Questions first — here. The first prose paragraph of every teaching
 #     chapter asks something within its opening two sentences. The rule fixes
 #     the order, question then answer; the verb may still arrive in the very
@@ -25,7 +25,7 @@
 #     grammar's own words, italicized. That gloss is itself a text-form
 #     pipeline, so check_grammar.R parses every one: a gloss that rots fails
 #     the build, which is more than an English gloss could ever promise.
-#   * Refusals on stage, in both languages — check_refusals.R and
+#   * Refusals on stage, in every language — check_refusals.R and
 #     check_refusals.py's job.
 #
 # Scope. The opening rules bind the teaching chapters: everything listed in

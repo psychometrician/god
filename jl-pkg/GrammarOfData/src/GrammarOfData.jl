@@ -14,7 +14,7 @@ run("sales then summarize [total] as total([revenue]) by [region]")
 module GrammarOfData
 
 import DataAPI, DataFrames, DBInterface, Downloads, DuckDB, LinearAlgebra, PrecompileTools, Printf, Statistics, Tables
-using DataFrames: AbstractDataFrame, DataFrame, allowmissing, nrow
+using DataFrames: AbstractDataFrame, DataFrame, GroupedDataFrame, allowmissing, groupcols, nrow
 using Dates
 using UUIDs: UUID
 
@@ -22,6 +22,7 @@ include("errors.jl")
 include("engine.jl")
 include("describe.jl")
 include("rows.jl")
+include("connection.jl")
 include("run.jl")
 include("tables.jl")
 include("columns.jl")
@@ -29,9 +30,12 @@ include("verbs.jl")
 include("habits.jl")
 include("docs.jl")
 
-__init__() = Base.Experimental.register_error_hint(hint_and, TypeError)
+function __init__()
+    Base.Experimental.register_error_hint(hint_and, TypeError)
+    Base.Experimental.register_error_hint(hint_method, MethodError)
+end
 
-export GodError, show_as, show_steps, god_sql, god_table
+export GodError, show_as, show_steps, god_sql, god_table, use_engine
 
 # The verbs.
 export keep, pick, add, summarize, take, take_last, add_rows, add_combinations, drop_duplicates,

@@ -4,9 +4,9 @@ title: "Tables in MySQL"
 
 {{< include ../_setup.qmd >}}
 
-Your tables are in a MySQL database. How do you ask them a question from R or Python? The
-work is mostly done once: find the address, and write it in a file with your password. Each
-session after that begins with the same few lines, and your sentences follow.
+Your tables are in a MySQL database. How do you ask them a question from R, Python or Julia?
+The work is mostly done once: find the address, and write it in a file with your password.
+Each session after that begins with the same few lines, and your sentences follow.
 
 The lines of this page need a server, so the book does not run them. They were run, exactly
 as they are here, on a MySQL that was made for the test and held this book's table `sales`.
@@ -30,6 +30,18 @@ PowerShell on Windows.
 pip install python-dotenv
 ```
 
+For Julia, add a package that reads the file and the one that connects to DuckDB, in Julia
+itself:
+
+```julia
+using Pkg
+Pkg.add(["DotEnv", "DuckDB"])
+```
+
+Julia has one step more, which you do once. The section [DuckDB's own
+library](../languages/julia.qmd#duckdbs-own-library), in the Writing it in Julia chapter,
+gives DuckDB what it needs to read a MySQL database.
+
 ## Ask for the address
 
 Ask the person who looks after the database for five things: its address, its port, the name
@@ -50,11 +62,11 @@ MYSQL_HOST=db.example.com
 MYSQL_TCP_PORT=3306
 MYSQL_DATABASE=shop
 MYSQL_USER=ada
-MYSQL_PWD="your-password"
+MYSQL_PWD='your-password'
 ```
 
-Write the password between double quotes, because it may have a space or a `#` in it. It
-cannot have `"` or `${` in it, and it cannot end with `\`. If yours does, ask for another
+Write the password between single quotes, because it may have a space, a `#` or a `$` in it.
+It cannot have `'` or `${` in it, and it cannot end with `\`. If yours does, ask for another
 password. Never send this file to GitHub or to another person. This line should say that it
 is there:
 
@@ -75,10 +87,18 @@ import os
 os.path.exists(os.path.expanduser("~/mysql.env"))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+isfile(joinpath(homedir(), "mysql.env"))
+```
+
 :::
 
 If it does not, the file may be called `mysql.env.txt`, because some editors add an ending.
-On Windows, give the whole path, such as `"C:/Users/you/mysql.env"`, here and below.
+On Windows, give the whole path, such as `"C:/Users/you/mysql.env"`, here and below. Julia's
+`homedir()` finds your home folder by itself.
 
 ## Connect
 
@@ -120,11 +140,27 @@ database.execute("ATTACH '' AS store (TYPE mysql, READ_ONLY)")
 use_engine(database)
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+using DotEnv, DuckDB, GrammarOfData
+
+DotEnv.load!(joinpath(homedir(), "mysql.env"), override = true)
+
+database = DBInterface.connect(DuckDB.DB)
+DBInterface.execute(database, "INSTALL mysql")
+DBInterface.execute(database, "LOAD mysql")
+DBInterface.execute(database, "SET mysql_session_time_zone = '+00:00'")
+DBInterface.execute(database, "ATTACH '' AS store (TYPE mysql, READ_ONLY)")
+use_engine(database)
+```
+
 :::
 
 When no error appears, god is using your database. R prints `[1] 0` after some of the lines,
-and that is not an error. The quotes after `ATTACH` stay empty, because the address comes
-from your file.
+Julia prints `(Success = Bool[],)`, and these are not errors. The quotes after `ATTACH` stay
+empty, because the address comes from your file.
 
 `store` is only a name, and the names of the tables begin with it. `READ_ONLY` keeps the
 database safe: nothing sent through this connection can change it.
@@ -160,6 +196,15 @@ god_table("information_schema.tables") |>
   >> pick(col.table_name))
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+god_table("information_schema.tables") |>
+  keep((col.table_catalog == "store") & (col.table_schema == "shop")) |>
+  pick(col.table_name)
+```
+
 :::
 
 *`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
@@ -185,6 +230,14 @@ sales = god_table("store.shop.sales")
 sales
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+sales = god_table("store.shop.sales")
+sales
+```
+
 :::
 
 You see the names of its columns. The rows stay in MySQL until a sentence asks for them.
@@ -205,6 +258,13 @@ sales |> take(5)
 ```{python}
 #| eval: false
 sales >> take(5)
+```
+
+### Julia
+
+```{julia}
+#| eval: false
+sales |> take(5)
 ```
 
 :::
@@ -241,13 +301,23 @@ by_region = collect(sales
 by_region
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+by_region = collect(sales |>
+  summarize(revenue = total(col.revenue), by = col.region) |>
+  sort(col.revenue, desc = true))
+by_region
+```
+
 :::
 
 *`store.shop.sales then summarize [revenue] as total([revenue]) by [region] then sort
 [revenue] descending`*
 
 West did, and two more rows came after it. `by_region` is yours to keep: a data frame in R,
-and a pandas table in Python.
+a pandas table in Python, and a `DataFrame` in Julia.
 
 ## Capital letters
 
@@ -291,6 +361,14 @@ use_engine()
 database.close()
 ```
 
+### Julia
+
+```{julia}
+#| eval: false
+use_engine()
+DBInterface.close!(database)
+```
+
 :::
 
 ## When something goes wrong
@@ -301,18 +379,19 @@ The last row speaks of a **view**, which is a saved query that you open like a t
 |---|---|
 | `Access denied for user … (using password: YES)` | The user name or the password is wrong. Correct the file, and run the lines of [Connect](#connect) again. |
 | `Access denied for user … to database` | The name after `MYSQL_DATABASE=` is wrong, or you are not allowed to open that database. |
+| `Failed to download extension` in Julia | Julia is not using DuckDB's own library yet. See the section [DuckDB's own library](../languages/julia.qmd#duckdbs-own-library). |
 | `Unknown server host` | The address is wrong, or you are not in your company's network. |
 | `Can't connect to server` | The port is wrong, or the server does not take connections from your computer. |
-| `First attempted host: nullptr` | The file was not read, so DuckDB looked for a database on your own computer. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
+| `First attempted host: nullptr`, or `No such file or directory` in Julia | The file was not read, so DuckDB looked for a database on your own computer. The section [Keep them in a file](#keep-them-in-a-file) shows how to check it. |
 | `schema "shop" does not exist` | The name of the table does not begin with `store`. |
 | `Table with name … does not exist` | Look for the name in the list of tables again. |
 | `god cannot write one of the parts` | Part of the name has a character other than a letter, a digit or `_`. Your connection only reads, so ask the person who looks after the database to make a view, with a line such as ``CREATE VIEW order_lines AS SELECT * FROM `order-lines` ``. |
 
 ## What has been tested
 
-In December 2026 the sentences of god's own tests ran on a MySQL 8.4 attached to DuckDB, from R
-and from Python, and the answers agreed with DuckDB's own. The server was on the same
-computer. A server in the cloud has not been tested.
+In December 2026 the sentences of god's own tests ran on a MySQL 8.4 attached to DuckDB,
+from R, from Python and from Julia, and the answers agreed with DuckDB's own. The server was
+on the same computer. A server in the cloud has not been tested.
 
 DuckDB's manual has a page about [its connection to
 MySQL](https://duckdb.org/docs/stable/core_extensions/mysql).

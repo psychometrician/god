@@ -16,6 +16,12 @@ sparse = god_table("sparse")
 twice = god_table("twice")
 ```
 
+```{julia}
+#| include: false
+sparse = god_table("sparse")
+twice = god_table("twice")
+```
+
 How do you get the wide table back, one row per student again? `widen` is the
 inverse, and it reads the same two words the other way. `name` points at the
 column holding column names in both verbs. `lengthen` makes that column, and
@@ -50,6 +56,12 @@ marks |> widen(name = question, value = mark, by = student)
 
 ```{python}
 marks >> widen(name = col.question, value = col.mark, by = col.student)
+```
+
+### Julia
+
+```{julia}
+marks |> widen(name = col.question, value = col.mark, by = col.student)
 ```
 
 :::
@@ -90,6 +102,12 @@ answers |> lengthen(q1, q2, q3) |> widen()
 answers >> lengthen(col.q1, col.q2, col.q3) >> widen()
 ```
 
+### Julia
+
+```{julia}
+answers |> lengthen(col.q1, col.q2, col.q3) |> widen()
+```
+
 :::
 
 ## When two rows want the same cell
@@ -125,10 +143,18 @@ try:
     collect(twice
       >> widen(name = col.question, value = col.mark, by = col.student))
 except GodError as refusal:
-        # This refusal is raised by the engine as the query runs, and the
+    # This refusal is raised by the engine as the query runs, and the
     # binding hands it over as a `GodError` like every other one, in the
     # grammar's own words.
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(twice |>
+  widen(name = col.question, value = col.mark, by = col.student))
 ```
 
 :::
@@ -159,6 +185,14 @@ twice |> widen(name = question, value = average(mark), by = student)
 (twice
   >> widen(name = col.question, value = average(col.mark),
            by = col.student))
+```
+
+### Julia
+
+```{julia}
+twice |>
+  widen(name = col.question, value = average(col.mark),
+        by = col.student)
 ```
 
 :::
@@ -198,6 +232,15 @@ twice |>
            by = col.student))
 ```
 
+### Julia
+
+```{julia}
+twice |>
+  add(said = to_text(col.mark)) |>
+  widen(name = col.question, value = join_rows(col.said, " and "),
+        by = col.student)
+```
+
 :::
 
 *`twice then add [said] as to_text([mark]) then widen name [question], value join_rows([said], " and ") by [student]`*
@@ -219,6 +262,12 @@ show_steps(marks |> widen(name = question, value = mark, by = student))
 
 ```{python}
 show_steps(marks >> widen(name = col.question, value = col.mark, by = col.student))
+```
+
+### Julia
+
+```{julia}
+show_steps(marks |> widen(name = col.question, value = col.mark, by = col.student))
 ```
 
 :::
@@ -255,6 +304,12 @@ sales |> widen(name = "q{quantity}", value = row_count(), by = region)
 
 ```{python}
 sales >> widen(name = "q{quantity}", value = row_count(), by = col.region)
+```
+
+### Julia
+
+```{julia}
+sales |> widen(name = "q{quantity}", value = row_count(), by = col.region)
 ```
 
 :::
@@ -296,6 +351,15 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(marks |>
+  widen(name = col.question, value = col.mark, by = col.student) |>
+  take(1))
+```
+
 :::
 
 Write the columns down and everything after the `widen` is checked as usual:
@@ -327,6 +391,15 @@ marks |>
  >> widen(name = col.question, value = col.mark, by = col.student,
           giving = [col.q1, col.q2])
  >> add(gain = col.q2 - col.q1))
+```
+
+### Julia
+
+```{julia}
+marks |>
+ widen(name = col.question, value = col.mark, by = col.student,
+       giving = [col.q1, col.q2]) |>
+ add(gain = col.q2 - col.q1)
 ```
 
 :::
@@ -365,6 +438,13 @@ sparse |> widen(name = question, value = mark, by = student,
 
 ```{python}
 sparse >> widen(name = col.question, value = col.mark, by = col.student,
+                missing = 0, giving = [col.q1, col.q2])
+```
+
+### Julia
+
+```{julia}
+sparse |> widen(name = col.question, value = col.mark, by = col.student,
                 missing = 0, giving = [col.q1, col.q2])
 ```
 
@@ -410,6 +490,16 @@ except GodError as refusal:
     print(refusal)
 ```
 
+### Julia
+
+```{julia}
+#| error: true
+collect(sales |>
+  join(products, by = col.product) |>
+  widen(name = col.maker, value = total(col.revenue), by = col.region,
+        giving = [col.Acme, col.Globex, col.Initech]))
+```
+
 :::
 
 Nothing in the table says whether those sales have no maker or a maker that
@@ -447,6 +537,16 @@ sales |>
   >> fill_missing(maker = "unlisted")
   >> widen(name = col.maker, value = total(col.revenue), by = col.region,
            giving = [col.Acme, col.Globex, col.Initech, col.unlisted]))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  join(products, by = col.product) |>
+  fill_missing(maker = "unlisted") |>
+  widen(name = col.maker, value = total(col.revenue), by = col.region,
+        giving = [col.Acme, col.Globex, col.Initech, col.unlisted])
 ```
 
 :::

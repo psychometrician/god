@@ -14,6 +14,11 @@ patchy <- god_table("patchy")
 patchy = god_table("patchy")
 ```
 
+```{julia}
+#| include: false
+patchy = god_table("patchy")
+```
+
 How much had accumulated by each day? `running_total` adds a column up as it
 goes down the rows, so each row carries the total of everything to that
 point.
@@ -40,6 +45,12 @@ diary |> sort(on_) |> add(so_far = running_total(x))
 
 ```{python}
 diary >> sort(col.on_) >> add(so_far = running_total(col.x))
+```
+
+### Julia
+
+```{julia}
+diary |> sort(col.on_) |> add(so_far = running_total(col.x))
 ```
 
 :::
@@ -79,6 +90,15 @@ diary |>
  >> sort(col.on_)
  >> add(so_far = running_total(col.x), before = previous(col.x),
         after = following(col.x), by = col.g))
+```
+
+### Julia
+
+```{julia}
+diary |>
+ sort(col.on_) |>
+ add(so_far = running_total(col.x), before = previous(col.x),
+     after = following(col.x), by = col.g)
 ```
 
 :::
@@ -121,6 +141,15 @@ diary |>
  >> pick(col.on_, col.x, col.two_back, col.two_on))
 ```
 
+### Julia
+
+```{julia}
+diary |>
+ sort(col.on_) |>
+ add(two_back = previous(col.x, 2), two_on = following(col.x, 2)) |>
+ pick(col.on_, col.x, col.two_back, col.two_on)
+```
+
 :::
 
 How far to look is a number you write, not one computed from the rows. A
@@ -146,6 +175,13 @@ try:
     collect(diary >> sort(col.on_) >> add(back = previous(col.x, -2)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(diary |> sort(col.on_) |> add(back = previous(col.x, -2)))
 ```
 
 :::
@@ -178,14 +214,21 @@ patchy |> sort(product) |> add(so_far = running_total(revenue))
 patchy >> sort(col.product) >> add(so_far = running_total(col.revenue))
 ```
 
+### Julia
+
+```{julia}
+patchy |> sort(col.product) |> add(so_far = running_total(col.revenue))
+```
+
 :::
 
 *`patchy then sort [product] then add [so_far] as running_total([revenue])`*
 
-Repeating Doohickey's 300 on Gadget's row would say that Gadget added nothing, and
-nobody knows that. The hole changes no other row: Widget's total counts the two
-revenues that are there. pandas and polars give this answer too. SQL would repeat the
-total, and R's `cumsum` would make every row below the hole missing.
+Repeating Doohickey's 300 on Gadget's row would say that Gadget added nothing,
+and nobody knows that. The hole changes no other row: Widget's total counts the
+two revenues that are there. pandas and polars give this answer too. SQL would
+repeat the total, and the `cumsum` of R and of Julia would make every row below
+the hole missing.
 
 `previous` looks back exactly one row, whatever is in it. To take the last value that
 is there, use `latest`, from the [Missing values](missing-values.qmd) chapter.
@@ -229,6 +272,15 @@ diary |>
  >> pick(col.on_, col.x, col.pair))
 ```
 
+### Julia
+
+```{julia}
+diary |>
+ sort(col.on_) |>
+ add(pair = rolling(average(col.x), 2)) |>
+ pick(col.on_, col.x, col.pair)
+```
+
 :::
 
 The first row is missing, and that is the answer rather than a gap: the
@@ -260,6 +312,13 @@ try:
     collect(diary >> add(so_far = running_total(col.x)))
 except GodError as refusal:
     print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(diary |> add(so_far = running_total(col.x)))
 ```
 
 :::

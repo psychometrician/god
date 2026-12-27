@@ -31,6 +31,17 @@ show_steps(
 )
 ```
 
+### Julia
+
+```{julia}
+show_steps(
+  sales |>
+  add(margin = col.revenue - col.cost) |>
+  keep(col.margin > 50) |>
+  take(3)
+)
+```
+
 :::
 :::
 
@@ -85,6 +96,12 @@ show_steps(sales |>
 show_steps(sales >> summarize(gross = total(col.revenue), by = col.region))
 ```
 
+### Julia
+
+```{julia}
+show_steps(sales |> summarize(gross = total(col.revenue), by = col.region))
+```
+
 :::
 :::
 
@@ -114,6 +131,12 @@ show_steps(sales |> join(products, by = product))
 
 ```{python}
 show_steps(sales >> join(products, by = col.product))
+```
+
+### Julia
+
+```{julia}
+show_steps(sales |> join(products, by = col.product))
 ```
 
 :::
@@ -146,6 +169,12 @@ show_steps(sales |> keep(matching(products, by = product)))
 
 ```{python}
 show_steps(sales >> keep(matching(products, by = col.product)))
+```
+
+### Julia
+
+```{julia}
+show_steps(sales |> keep(matching(products, by = col.product)))
 ```
 
 :::
@@ -186,6 +215,16 @@ show_steps(
 )
 ```
 
+### Julia
+
+```{julia}
+show_steps(
+  sales |>
+  summarize(gross = total(col.revenue), by = col.region) |>
+  keep(col.product == "Widget")
+)
+```
+
 :::
 :::
 
@@ -206,7 +245,7 @@ like. In a notebook, or on a page like this one, it draws itself, because a
 page can hold a picture.
 
 Ask for one outright when you want to keep it, with `format` in R and with
-`.text` and `.svg` in Python.
+`.text` and `.svg` in Python and Julia.
 
 ::: {.panel-tabset}
 
@@ -222,11 +261,17 @@ cat(format(show_steps(sales |> take(2)), "text"))
 print(show_steps(sales >> take(2)).text)
 ```
 
+### Julia
+
+```{julia}
+print(show_steps(sales |> take(2)).text)
+```
+
 :::
 
 The picture is one file with its own colors inside it, so saving it and sending
 it to somebody gives them the drawing you saw. `format(x, "svg")` in R, and
-`.svg` in Python, hand you that file as text.
+`.svg` in Python and Julia, hand you that file as text.
 
 That is the whole drawing: the marks, the notes, and the two forms it takes.
 [The next chapter](every-refusal.qmd) is about the words of the refusal
