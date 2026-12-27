@@ -70,44 +70,117 @@ impl Told {
     }
 }
 
+/// What stands behind another library's verb, as the text form writes it: `count [shop] descending`, `slice_max [price], 3 by [shop]`,
+/// `semi_join vip by [customer]`. An R package hands its reader's arguments on in the same words.
+#[derive(Default)]
+pub(crate) struct Behind {
+    /// The columns and the values, as a `by` and a `sort` take them, `[shop, customer]` or `[shop], year([day])`, and whether there
+    /// are several.
+    pub(crate) columns: Option<String>,
+    pub(crate) several: bool,
+    /// The ones that are given a name on the way, `[year] as year([day])`: a step before this one makes them.
+    pub(crate) made: Option<String>,
+    pub(crate) by: Option<String>,
+    pub(crate) number: Option<String>,
+    pub(crate) table: Option<String>,
+    /// dplyr's `count(shop, name = "orders", wt = price, sort = TRUE)`.
+    pub(crate) called: Option<String>,
+    pub(crate) value: Option<String>,
+    pub(crate) descending: bool,
+    /// dplyr's `with_ties = FALSE`.
+    pub(crate) no_ties: bool,
+    /// tidyr's `fill(price, .direction = "up")`.
+    pub(crate) up: bool,
+}
+
 /// What the grammar calls a verb of dplyr's, tidyr's, pandas', polars', SQL's or DataFrames.jl's, as
 /// the rest of a sentence that begins with the verb they wrote. `None` for a word that nobody has.
 ///
 /// **Only where the two do the same thing to a table.** `sample` and `explode` have no verb here, and
 /// are told all the verbs there are.
-pub(crate) fn told_a_verb(word: &str) -> Option<String> {
-    let verb = match word {
+pub(crate) fn told_a_verb(word: &str, behind: &Behind) -> Option<String> {
+    // Where the verb alone does something else, the rest is said beside it (2026-12-27). `inner_join(vip)` keeps the rows with a
+    // partner alone, and was told `join`, which keeps every row.
+    let beside = match word {
+        "inner_join" | "innerjoin" | "merge" => ", and `unmatched \"none\"` keeps only the rows with a partner",
+        "full_join" | "outer_join" | "outerjoin" => ", and `unmatched \"both\"` keeps every row of both tables",
+        "right_join" | "rightjoin" => ". Keeping every row of the other table is the same join, starting from the other table",
+        "transmute" => ", and a `pick` after it leaves the other columns out",
+        "relocate" => ", with `all_but` for the other columns",
+        "rename_with" => ", which makes each new name from the old one, `name`",
+        "union" => ", and `drop_duplicates` after it keeps each row once",
+        "expand" | "crossing" => ", which keeps the table's own rows too",
+        _ => "",
+    };
+    if let Some(verb) = verb_for(word) {
+        return Some(format!("The grammar's word for it is `{verb}`{beside}"));
+    }
+    let said = |part: &Option<String>, otherwise: &str| part.clone().unwrap_or(otherwise.to_string());
+    let group = said(&behind.columns, "[group]");
+    let made = behind.made.as_ref().map(|columns| format!("add {columns} then ")).unwrap_or_default();
+    let column = said(&behind.columns.clone().filter(|_| !behind.several), "[column]");
+    let by = behind.by.as_ref().map(|keys| format!(" by {keys}")).unwrap_or_default();
+    let table = said(&behind.table, "other_table") + if by.is_empty() { "" } else { "," } + &by;
+    let first = |order: &str, ties: bool| {
+        let ties = if ties && !behind.no_ties { " with ties" } else { "" };
+        format!("`sort {column}{order} then take {}{by}{ties}`", said(&behind.number, "5"))
+    };
+    let rows = said(&behind.called, "[rows]");
+    let counted = behind.value.as_ref().map_or("row_count()".to_string(), |value| format!("total({value})"));
+    let sorted = if behind.descending { format!(" then sort {rows} descending") } else { String::new() };
+    Some(match word {
+        "group_by" | "groupby" | "groupBy" => format!("The groups go at the end of the step that works on them: `{made}summarize [rows] as row_count() by {group}`"),
+        "ungroup" => "The groups are named in the step that works on them, so there is nothing to undo. Leave it out".to_string(),
+        "count" | "value_counts" | "tally" => match (&behind.columns, &behind.value) {
+            (None, _) => format!("To count the rows: `summarize {rows} as {counted}`, with a `by` for the ones of each group"),
+            (_, None) => format!("To count the rows of each group: `{made}summarize {rows} as {counted} by {group}{sorted}`"),
+            _ => format!("To add up the values of each group: `{made}summarize {rows} as {counted} by {group}{sorted}`"),
+        },
+        "add_count" => format!("To put the count of its group beside each row: `{made}add {rows} as {counted} by {group}{sorted}`"),
+        "drop" => format!("To leave columns out: `pick all_but {}`", said(&behind.columns, "[column]")),
+        "fill" | "ffill" | "forward_fill" | "bfill" | "backward_fill" => {
+            let names = said(&behind.columns, "[column]");
+            let each: Vec<String> = names.trim_matches(['[', ']']).split(", ").map(|name| format!("[{name}] as latest([{name}])")).collect();
+            let each = each.join(", ");
+            if behind.up || word.starts_with('b') {
+                return Some(format!(
+                    "`latest` gives an empty cell the value above it. For the one below, the order is turned round first: `sort [when] descending then add {each}{by}`"
+                ));
+            }
+            let sorted = if behind.columns.is_none() { ", after a `sort`" } else { "" };
+            format!("To give an empty cell the value above it{sorted}: `add {each}{by}`")
+        }
+        "semi_join" | "semijoin" => format!("To keep the rows that have a match: `keep where matching({table})`"),
+        "anti_join" | "antijoin" => format!("To keep the rows that have no match: `keep where not matching({table})`"),
+        "slice_max" | "top_n" => format!("The largest come first after a `sort`: {}", first(" descending", true)),
+        "nlargest" | "top_k" => format!("The largest come first after a `sort`: {}", first(" descending", false)),
+        "slice_min" => format!("The smallest come first after a `sort`: {}", first("", true)),
+        "nsmallest" | "bottom_k" => format!("The smallest come first after a `sort`: {}", first("", false)),
+        _ => return None,
+    })
+}
+
+/// The grammar's verb for another library's, or `None` where no one verb is the word for it.
+pub(crate) fn verb_for(word: &str) -> Option<&'static str> {
+    Some(match word {
         "filter" | "where" | "query" | "subset" | "having" => "keep",
         "select" | "relocate" => "pick",
         "mutate" | "transmute" | "assign" | "with_columns" | "with_column" | "withColumn" | "transform" => "add",
         "arrange" | "order" | "order_by" | "orderBy" | "sort_values" | "sort_by" => "sort",
         "summarise" | "aggregate" | "agg" | "combine" => "summarize",
         "distinct" | "unique" | "dropDuplicates" => "drop_duplicates",
-        "head" | "limit" | "top" | "slice_head" => "take",
+        "head" | "limit" | "top" | "slice_head" | "slice" => "take",
         "tail" | "slice_tail" => "take_last",
-        "left_join" | "inner_join" | "full_join" | "outer_join" | "right_join" | "merge" | "leftjoin" | "innerjoin" | "outerjoin" => "join",
+        "left_join" | "inner_join" | "full_join" | "outer_join" | "right_join" | "merge" | "leftjoin" | "innerjoin" | "outerjoin" | "rightjoin" => "join",
         "union" | "union_all" | "bind_rows" | "rbind" | "concat" | "append" | "vstack" | "vcat" => "add_rows",
         "pivot_longer" | "melt" | "unpivot" | "gather" | "stack" => "lengthen",
         "pivot_wider" | "pivot" | "pivot_table" | "spread" | "unstack" | "dcast" => "widen",
         "fillna" | "fill_null" | "replace_na" => "fill_missing",
         "dropna" | "drop_na" | "drop_nulls" | "dropmissing" => "drop_missing",
         "complete" | "expand" | "crossing" => "add_combinations",
-        _ => "",
-    };
-    if !verb.is_empty() {
-        return Some(format!("The grammar's word for it is `{verb}`"));
-    }
-    Some(match word {
-        "group_by" | "groupby" | "groupBy" => "The groups go at the end of the step that works on them: `summarize [rows] as row_count() by [group]`",
-        "count" | "value_counts" | "tally" => "To count the rows of each group: `summarize [rows] as row_count() by [group]`",
-        "drop" => "To leave columns out: `pick all_but [column]`",
-        "semi_join" | "semijoin" => "To keep the rows that have a match: `keep where matching(other_table)`",
-        "anti_join" | "antijoin" => "To keep the rows that have no match: `keep where not matching(other_table)`",
-        "slice_max" | "nlargest" | "top_n" | "top_k" => "The largest come first after a `sort`: `sort [column] descending then take 5`",
-        "slice_min" | "nsmallest" | "bottom_k" => "The smallest come first after a `sort`: `sort [column] then take 5`",
+        "rename_with" => "rename",
         _ => return None,
-    }
-    .to_string())
+    })
 }
 
 /// R's and purrr's functions that give each value to a function of the reader's own.

@@ -51,6 +51,7 @@ pub mod plan;
 pub mod respell;
 pub mod seats;
 pub mod spelling;
+mod theirs;
 pub mod vocabulary;
 
 pub use check::{Held, Schema, Type};
@@ -70,6 +71,27 @@ pub struct Compiled {
     /// What the query asks of the host that holds the tables, where one was described. See
     /// [`places`].
     pub handed: Option<places::Handed>,
+}
+
+/// The plan that a pipeline's text means. A step that begins with another library's verb is refused with the reader's own step in the
+/// grammar's words. See [`theirs`].
+fn read(source: &str, schema: &Schema, others: &check::Tables) -> Result<Plan, Diagnostic> {
+    parse::parse(source).map_err(|refusal| theirs::told(source, refusal, schema, others))
+}
+
+/// The tables that a pipeline names, the one it begins with first, for a host that has to describe them.
+///
+/// **A step that begins with another library's verb names its tables as well**: the refusal has the step in the grammar's words, and
+/// it is tried on the columns that the host describes next.
+pub fn tables_named(source: &str) -> Result<Vec<String>, Diagnostic> {
+    let plan = match parse::parse(source) {
+        Ok(plan) => plan,
+        Err(refusal) => match theirs::read(source, &refusal)? {
+            Some(mended) => mended.plan,
+            None => return Err(refusal),
+        },
+    };
+    Ok(plan.tables())
 }
 
 /// Read a pipeline, check it against the table it will run on, and write it out.
@@ -109,7 +131,7 @@ pub fn compile_for_host(
     backend_name: &str,
     host: Option<&places::Host>,
 ) -> Result<Compiled, Diagnostic> {
-    let plan = parse::parse(source)?;
+    let plan = read(source, schema, others)?;
     let checked = check::check_tables(&plan, schema, others)?;
 
     let Some(backend) = backend::find(backend_name) else {
@@ -208,7 +230,7 @@ pub fn compile_for_host(
 /// `keep(revenue > limit)` as the value its session holds, unless a step before
 /// it made a column of that name.
 pub fn columns_after(source: &str, schema: &Schema, others: &check::Tables) -> Result<Vec<String>, Diagnostic> {
-    Ok(check::check_tables(&parse::parse(source)?, schema, others)?.schema.names())
+    Ok(check::check_tables(&read(source, schema, others)?, schema, others)?.schema.names())
 }
 
 /// The columns of the answer that are a table's own, untouched, and whose they were.
@@ -218,7 +240,7 @@ pub fn carried_through(
     schema: &Schema,
     others: &check::Tables,
 ) -> Result<Vec<carried::Carried>, Diagnostic> {
-    Ok(carried::carried(&check::check_tables(&parse::parse(source)?, schema, others)?, schema))
+    Ok(carried::carried(&check::check_tables(&read(source, schema, others)?, schema, others)?, schema))
 }
 
 /// Where the pipeline reads the clock of a time that its table keeps in a zone of its own: a note for each such column.
@@ -229,7 +251,7 @@ pub fn clocks_read(
     others: &check::Tables,
     clocks: &[clock::Clock],
 ) -> Result<Vec<(Diagnostic, clock::Clock)>, Diagnostic> {
-    Ok(clock::read(&check::check_tables(&parse::parse(source)?, schema, others)?, schema, others, clocks))
+    Ok(clock::read(&check::check_tables(&read(source, schema, others)?, schema, others)?, schema, others, clocks))
 }
 
 /// Where the pipeline passes over the groups that its table came in: a note, with the step that works in them.
@@ -240,7 +262,7 @@ pub fn groups_passed_over(
     others: &check::Tables,
     groups: &[String],
 ) -> Result<Option<Diagnostic>, Diagnostic> {
-    let plan = parse::parse(source)?;
+    let plan = read(source, schema, others)?;
     let checked = check::check_tables(&plan, schema, others)?;
     Ok(groups::passed_over(&plan, &checked, schema, others, groups))
 }
@@ -259,7 +281,7 @@ pub fn draw_tables(
     others: &check::Tables,
     way: &str,
 ) -> Result<String, Diagnostic> {
-    let plan = parse::parse(source)?;
+    let plan = read(source, schema, others)?;
     match way {
         "text" => Ok(draw::ladder(&plan, source, schema, others)),
         "svg" => Ok(draw::picture(&plan, source, schema, others)),

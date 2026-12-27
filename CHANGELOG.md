@@ -6,8 +6,30 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
-### A table that dplyr has grouped
+### dplyr beside god, in R
 
+- **The next step in dplyr's word is told god's, with the step put right.** With both packages loaded, `sales |> keep(region == "West") |>
+  mutate(profit = revenue - cost)` was answered by R: `no applicable method for 'mutate' applied to an object of class "god_pipeline"`. It says
+  now that the word is `add`, and shows `add(profit = revenue - cost)`. So do the other verbs of dplyr and tidyr, data.table's `melt`, and R's
+  `head`, `tail`, `subset`, `unique` and `rbind`. The last two gave what is inside the plan, and said nothing. Where god has no word, as for
+  `pull` and `nest`, the message has the line that collects first.
+- **`group_by()` is told together with the step behind it**, because the groups are part of a step here. `group_by(shop) |>
+  summarise(spent = sum(price))` is told `summarize(spent = total(price), by = shop)`, and `group_by(shop) |> filter(n() > 1)` is told
+  `add(rows = row_count(), by = shop) |> keep(rows > 1)`. An `arrange` or a `filter` between the two is read, and so are groups that are
+  worked out: `group_by(year = year(day))`.
+- **Another library's verb in the text form is told the whole step as well.** `filter where [price] > mean([price])` was told `keep`, then
+  `average`, and then that a `keep` reads one row at a time, one message after another. One message has all three now, and ends with the steps
+  that do it. Every line that it shows has been tried on the table, so a column that is not there is told at once.
+- **The word alone was not always the same step.** `inner_join` is told `join` with `unmatched "none"`, because a `join` keeps every row.
+  `transmute` is told `add` and then `pick`, and `relocate` is told `pick` with `all_but` for the other columns. `slice_max` keeps ties, so its
+  line does too. `count [price] > 3` was told to count the rows of each `price`, and makes the column first now.
+- `ungroup`, `add_count`, `rename_with`, `fill` and `slice(1:3)` have an answer of the grammar's.
+- `arrange(across(c(shop, day)))`, `arrange(across(c(shop, day), desc))` and `by = pick(shop, day)` are told the columns by themselves:
+  `sort(shop, day)`.
+- `select(-starts_with("d"), distance)` is told a line that keeps `distance`: each part of a list has its say after the one before it, as in
+  dplyr.
+- `across(all_of(wanted), mean)`, `if_any(all_of(wanted), ...)` and `rowSums(pick(all_of(wanted)))` are told a line with `wanted` in it. They were
+  told that `wanted` holds two values where one goes, or to let R answer `all_of(wanted)` first.
 - **R says that god does not use the groups which `group_by()` puts on a table.** `orders |> summarize(spent = total(price))` gave one row
   for the whole of such a table, and said nothing. A note says so now, with the step that names them:
   `summarize(spent = total(price), by = customer)`. `add`, `add_combinations`, and a `take` after a `sort` have it too, and a step that
@@ -98,6 +120,14 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   that line, the hour is 8. No answer changes. The chapter "Dates" and the three chapters on the languages have a section on it.
 - **R writes a time that it holds with a `Z`**, `to_datetime("2026-01-15 14:30:00Z")`, because it is a time in UTC.
 - A row whose key is missing has no partner in a `join` and in a `matching`. The help pages and the book say so.
+- **A value put into a pipeline is refused, and the message shows the step.** After `west <- sales |> keep(region == "West")` in R,
+  `west$year <- 2026` said nothing, and `west` had no such column. It is told `add(year = 2026)` now, `west$cost <- NULL` is told `pick(all_but(cost))`,
+  and `names(west) <- ...` is told `rename`. Python and Julia refused these in their own words, and show the same steps now.
+- **`na.omit(west)` in R gave the pipeline back with the rows it was asked to leave out**, and is told `drop_missing`. `is.na(west)`, `anyNA(west)`, `duplicated(west)`
+  and `colnames(west)` answered about the plan and not about its table. Each says that `collect` makes the table.
+- **`str(west)` in R says in a line what a pipeline is.** It stopped, and `ls.str()` stopped with it wherever a session held a pipeline. `west$` and the Tab
+  key offer nothing, where they stopped too. The chapter on R says that RStudio's `View()` takes the table: `View(collect(west))`.
+- **`vcat(west, east)` in Julia made a list of two plans**, and is told `add_rows`.
 
 ### Orders that were still not settled
 
@@ -169,7 +199,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **In Python and Julia, `pick(where(starts_with(name, "q"), value * 2))` is refused, as in R.** It gave the columns as they were, and nothing said that the
   `value * 2` was passed over. This is so in 0.2.3. `where(kind == "number", 0)` takes a written value in both now, as it does in R.
 - **In Python, a step written after a dot is told `>>`.** `(orders >> keep(...)).sort_values("price")` is told that god's word is `sort`, and
-  `orders >> keep(...).sort(...)`, where Python reads the dot first, no longer ends in an error about `_Verb`.
+  `orders >> keep(...).sort(...)`, where Python reads the dot first, no longer ends in an error about `_Verb`. `.groupby`, `.drop`,
+  `.value_counts` and `.nlargest`, which no one verb does, are told the steps that do it.
 - **In the text form, another library's verb is told the grammar's**: `filter` is `keep`, `mutate` is `add`, `group_by` is a `by` at the end of the step. It was
   told the list of all the verbs. `add [double] = [price] * 2` is told `as`, where it was told `is`, the word for a question.
 - **In Julia, a message shows a question as the call that asks it**, `where(starts_with(name, "q"))`. It showed the text form's `name starts with "q"`, which

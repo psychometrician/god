@@ -216,6 +216,14 @@ end
             (() -> add(x = "no. $(col.revenue)")) => "`join_text(\"no. \", col.revenue)`",
             (() -> take(2.5)) => "a whole number of rows",
             (() -> nrow(sales |> take(1))) => "`nrow(collect(pipeline))`",
+            (() -> vcat(sales |> take(1), sales |> take(2))) => "god's step for it is `add_rows`, and the other table is one that `collect` makes: `west |> add_rows(collect(east))`",
+            (() -> vcat(sales, sales |> take(1))) => "`west |> add_rows(collect(east))`",
+            (() -> [sales |> take(1); sales]) => "`west |> add_rows(collect(east))`",
+            (() -> hcat(sales |> take(1), sales)) => "`hcat(collect(west), collect(east))` works on the tables they make",
+            (() -> (sales |> take(1)).year = 2026) => "`.year =` changes a table. The step that makes a column is `add`: `pipeline |> add(year = 2026)`",
+            (() -> (sales |> take(1))[!, "unit cost"] = col.cost / col.revenue) => "`pipeline |> add(var\"unit cost\" = col.cost / col.revenue)`",
+            (() -> (sales |> take(1))[:, :shop] = ["a"]) => "`[:, :shop] =` changes a table. The step that makes a column is `add`: `pipeline |> add(shop = ...)`",
+            (() -> (sales |> take(1))[1, :cost] = 0) => "`add`, with `when` for some of the rows, and `fill_missing` for the missing ones",
             (() -> keep(col.a > 1, col.b > 1)) => "keep((col.a > 1) & (col.b > 1))",
             (() -> keep(sales, col.a > 1)) => "`sales |> keep(col.a > 1)`", (() -> take(sales, 2)) => "`sales |> take(2)`",
             (() -> take(2, col.region)) => "take(2, by = col.region)",
@@ -229,6 +237,7 @@ end
             (() -> collect(sales |> keep(col.regoin == "West"))) => "region")
         @test occursin(words, told(act))
     end
+    @test propertynames(sales |> take(1)) == ()
     # A function of Julia's own is told god's word, with the reader's own column in it.
     for (piece, words) in (
             sum(col.revenue) => "`total(col.revenue)`", mean(col.revenue) => "`average(col.revenue)`",

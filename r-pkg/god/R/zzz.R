@@ -135,6 +135,11 @@ god_register_with_knitr <- function(...) {
   setHook(packageEvent("knitr", "onLoad"), god_register_with_knitr)
   god_register_with_dplyr()
   setHook(packageEvent("dplyr", "onLoad"), god_register_with_dplyr)
+  # The verbs of these packages, for a pipeline that is given to one. See `theirs.R`.
+  for (package in names(god_their_steps)) {
+    god_register_their_words(package)
+    setHook(packageEvent(package, "onLoad"), local({ theirs <- package; function(...) god_register_their_words(theirs) }))
+  }
 }
 
 # **magrittr attached after god puts its `add` in front of god's** (2026-12-05),

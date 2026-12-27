@@ -61,6 +61,14 @@ S3method("[[", god_pipeline)
 S3method("[", god_pipeline)
 S3method(dim, god_pipeline)
 S3method(names, god_pipeline)
+S3method(dimnames, god_pipeline)
+
+# Nor does it take what R puts into a table. `west$year <- 2026` went into the list
+# that a pipeline is, and the sentence ran without it.
+S3method("$<-", god_pipeline)
+S3method("[[<-", god_pipeline)
+S3method("[<-", god_pipeline)
+S3method("names<-", god_pipeline)
 
 # R's arithmetic on a pipeline is refused, and magrittr's `add`, which is `+`,
 # is named where it masks god's.

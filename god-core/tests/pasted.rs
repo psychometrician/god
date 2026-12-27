@@ -814,13 +814,20 @@ fn a_verb_of_another_library_is_told_the_grammars() {
         ("sort_values", "sort"), ("summarise", "summarize"), ("agg", "summarize"), ("distinct", "drop_duplicates"), ("limit", "take"),
         ("head", "take"), ("tail", "take_last"), ("left_join", "join"), ("merge", "join"), ("union", "add_rows"), ("bind_rows", "add_rows"),
         ("pivot_longer", "lengthen"), ("melt", "lengthen"), ("pivot_wider", "widen"), ("fillna", "fill_missing"), ("drop_na", "drop_missing"),
-        ("complete", "add_combinations"),
+        ("complete", "add_combinations"), ("rename_with", "rename"),
     ] {
-        assert_eq!(refusal(&format!("orders then {theirs} [price]")), format!("`{theirs}` is not one of the verbs. The grammar's word for it is `{ours}`"));
+        let told = format!("`{theirs}` is not one of the verbs. The grammar's word for it is `{ours}`");
+        assert!(refusal(&format!("orders then {theirs} [price]")).starts_with(&told), "{theirs}");
+        // A verb with nothing behind it is told the word alone.
+        assert!(refusal(&format!("orders then {theirs}")).starts_with(&told), "{theirs}");
         assert!(god_core::vocabulary::VERBS.contains(&ours), "{ours}");
     }
     // Where no one verb does it, a line of the grammar's, which the engine takes once the names are the reader's.
-    for theirs in ["group_by", "count", "drop", "semi_join", "anti_join", "slice_max", "slice_min"] {
+    assert_eq!(
+        refusal("orders then ungroup"),
+        "`ungroup` is not one of the verbs. The groups are named in the step that works on them, so there is nothing to undo. Leave it out"
+    );
+    for theirs in ["group_by", "count", "add_count", "drop", "semi_join", "anti_join", "slice_max", "slice_min"] {
         let message = refusal(&format!("orders then {theirs} [price]"));
         let steps = line(&message).replace("[group]", "[customer]").replace("[column]", "[price]").replace("other_table", "vip");
         assert!(answers(&format!("orders then {steps}")).is_ok(), "{message}");
@@ -835,6 +842,125 @@ fn a_verb_of_another_library_is_told_the_grammars() {
     // A word that nobody has is told them all, and a slip of the hand the nearest.
     assert!(refusal("orders then frobnicate [price]").starts_with("`frobnicate` is not one of the verbs. The verbs are: "));
     assert!(refusal("orders then sumarize [price]").contains("Did you mean `summarize`?"));
+}
+
+/// **The reader's own step comes with the word, and it does what theirs does** (2026-12-27). `filter where [price] > mean([price])` was
+/// told `keep`, then of `mean`, and then that a `keep` decides one row at a time. And `inner_join` was told `join`, which keeps every row.
+#[test]
+fn a_step_in_another_librarys_words_is_told_whole() {
+    let conn = orders();
+    let each = "OVER (PARTITION BY shop)";
+    for (step, sql) in [
+        ("filter where [price] > 30", "SELECT * FROM orders WHERE price > 30".to_string()),
+        ("filter [price] > 30", "SELECT * FROM orders WHERE price > 30".to_string()),
+        ("filter where [price] > mean([price])", "SELECT * FROM orders QUALIFY price > avg(price) OVER ()".to_string()),
+        ("mutate [x] as [price] * 2", "SELECT *, price * 2 AS x FROM orders".to_string()),
+        ("transmute [x] as [price] * 2, [id] as [id]", "SELECT price * 2 AS x, id FROM orders".to_string()),
+        ("select [id, price]", "SELECT id, price FROM orders".to_string()),
+        ("select -[id]", "SELECT * EXCLUDE (id) FROM orders".to_string()),
+        ("relocate [price]", "SELECT price, * EXCLUDE (price) FROM orders".to_string()),
+        ("relocate [price, day]", "SELECT price, day, * EXCLUDE (price, day) FROM orders".to_string()),
+        ("arrange [price] descending", "SELECT * FROM orders".to_string()),
+        ("left_join vip by [customer]", "SELECT * FROM orders".to_string()),
+        ("inner_join vip by [customer]", "SELECT * FROM orders WHERE customer = 'Ana'".to_string()),
+        ("merge vip by [customer]", "SELECT * FROM orders WHERE customer = 'Ana'".to_string()),
+        ("full_join vip by [customer]", "SELECT * FROM orders".to_string()),
+        ("semi_join vip by [customer]", "SELECT * FROM orders WHERE customer = 'Ana'".to_string()),
+        ("anti_join vip by [customer]", "SELECT * FROM orders WHERE customer <> 'Ana'".to_string()),
+        ("semi_join vip", "SELECT * FROM orders WHERE customer = 'Ana'".to_string()),
+        ("union_all orders", "SELECT * FROM orders UNION ALL SELECT * FROM orders".to_string()),
+        ("count [shop]", "SELECT shop, count(*) AS rows FROM orders GROUP BY shop".to_string()),
+        ("count [shop, customer]", "SELECT shop, customer, count(*) AS rows FROM orders GROUP BY shop, customer".to_string()),
+        ("add_count [shop]", format!("SELECT *, count(*) {each} AS rows FROM orders")),
+        ("slice_max [price], 2", "SELECT * FROM orders ORDER BY price DESC NULLS LAST LIMIT 2".to_string()),
+        ("slice_max [price], 1 by [shop]", format!("SELECT * FROM orders QUALIFY rank() {} = 1", each.replace(')', " ORDER BY price DESC NULLS LAST)"))),
+        ("slice_min [price], 2 without ties", "SELECT * FROM orders ORDER BY price NULLS LAST LIMIT 2".to_string()),
+        ("nlargest 2, [price]", "SELECT * FROM orders ORDER BY price DESC NULLS LAST LIMIT 2".to_string()),
+        ("drop [price, list]", "SELECT * EXCLUDE (price, list) FROM orders".to_string()),
+        ("drop_na [price]", "SELECT * FROM orders WHERE price IS NOT NULL".to_string()),
+        ("replace_na [price] as 0", "SELECT * REPLACE (coalesce(price, 0) AS price) FROM orders".to_string()),
+        ("head 3", "SELECT * FROM orders ORDER BY id LIMIT 3".to_string()),
+        // A group that is worked out is a column first, and one that was given its name keeps it.
+        ("count [price] > 30", "SELECT price > 30 AS key, count(*) AS rows FROM orders GROUP BY price > 30".to_string()),
+        ("count [shop], [price] > 30", "SELECT shop, price > 30 AS key, count(*) AS rows FROM orders GROUP BY shop, price > 30".to_string()),
+        ("group_by [shop], [dear] as [price] > 30", "SELECT shop, price > 30 AS dear, count(*) AS rows FROM orders GROUP BY shop, price > 30".to_string()),
+        ("count [shop] name [orders]", "SELECT shop, count(*) AS orders FROM orders GROUP BY shop".to_string()),
+        ("count [shop] value [price] descending", "SELECT shop, sum(price) AS rows FROM orders GROUP BY shop".to_string()),
+        ("count [shop] value ([price] * [id])", "SELECT shop, sum(price * id) AS rows FROM orders GROUP BY shop".to_string()),
+        ("slice_max [price] * [id], 2", "SELECT *, price * id AS key FROM orders ORDER BY price * id DESC NULLS LAST LIMIT 2".to_string()),
+        ("slice_max [price], 1 by [shop], [customer]", "SELECT * FROM orders QUALIFY rank() OVER (PARTITION BY shop, customer ORDER BY price DESC NULLS LAST) = 1".to_string()),
+    ] {
+        step_followed(&conn, &format!("orders then {step}"), &sql);
+        // The step stands behind another one, and one that is wrong comes after it.
+        step_followed(&conn, &format!("orders then keep where [id] > 0 then {step}"), &sql);
+    }
+    // A value keeps what is said of it, and the whole step comes behind.
+    for (step, sql) in [
+        ("mutate [x] as mean([price]) by [shop]", format!("SELECT *, avg(price) {each} AS x FROM orders")),
+        ("transmute [x] as mean([price])", "SELECT avg(price) OVER () AS x FROM orders".to_string()),
+        ("summarise [x] as sum([price]) by [shop]", "SELECT shop, sum(price) AS x FROM orders GROUP BY shop".to_string()),
+        (r#"mutate [x] as if_else([price] > 30, "big", "small")"#, "SELECT *, CASE WHEN price > 30 THEN 'big' ELSE 'small' END AS x FROM orders".to_string()),
+    ] {
+        let message = refusal(&format!("orders then {step}"));
+        let whole = message.rsplit_once("The whole of it: `").unwrap_or_else(|| panic!("{message}")).1.trim_end_matches('`');
+        let query = answers(&format!("orders then {whole}")).unwrap_or_else(|d| panic!("{message}\n{}", d.message));
+        let shown = |from: &str| rows(&conn, &format!("SELECT (x)::VARCHAR FROM ({from}) ORDER BY 1"));
+        assert_eq!(shown(&query), shown(&sql), "{message}");
+    }
+    // A rule for every name, and several columns that are filled.
+    let made = |step: &str| refusal(&format!("orders then sort [id] then {step}"));
+    assert!(made(r#"rename_with as paste0("x_", name)"#).ends_with(r#"The whole of it: `rename as join_text("x_", name)`"#), "{}", made(r#"rename_with as paste0("x_", name)"#));
+    assert!(made("fill [price, day]").ends_with("the value above it: `add [price] as latest([price]), [day] as latest([day])`"), "{}", made("fill [price, day]"));
+    // What the one verb leaves out is said beside it.
+    for (theirs, beside) in [
+        ("inner_join vip by [customer]", "is `join`, and `unmatched \"none\"` keeps only the rows with a partner: `join vip by [customer] unmatched \"none\"`"),
+        ("full_join vip by [customer]", "is `join`, and `unmatched \"both\"` keeps every row of both tables: `join vip by [customer] unmatched \"both\"`"),
+        ("right_join vip by [customer]", "is `join`. Keeping every row of the other table is the same join, starting from the other table"),
+        ("union orders", "is `add_rows`, and `drop_duplicates` after it keeps each row once"),
+        ("expand [shop, customer]", "is `add_combinations`, which keeps the table's own rows too"),
+    ] {
+        assert!(refusal(&format!("orders then {theirs}")).ends_with(beside), "{theirs}: {}", refusal(&format!("orders then {theirs}")));
+    }
+    // What is wrong in the step beside the word is told with it, and a line that would be refused is not shown.
+    assert_eq!(
+        refusal("orders then filter where [prce] > 30"),
+        "`filter` is not one of the verbs. The grammar's word for it is `keep`. There is no column called `prce`. Did you mean `price`? The table has: id, \
+         customer, shop, day, price, list, code"
+    );
+    assert_eq!(refusal("orders then keep where [prce] > 30 then mutate [x] as [price] * 2"), "`mutate` is not one of the verbs. The grammar's word for it is `add`");
+    // The line was written for any table before it was tried: a column or a key that is not there was in it.
+    for (theirs, says) in [
+        ("count [shp]", "To count the rows of each group. There is no column called `shp`. Did you mean `shop`?"),
+        ("slice_max [prce], 3", "The largest come first after a `sort`. There is no column called `prce`. Did you mean `price`?"),
+        ("drop [prce]", "To leave columns out. There is no column called `prce`. Did you mean `price`?"),
+        ("semi_join vip by [custmer]", "To keep the rows that have a match. "),
+        ("fill [price]", "To give an empty cell the value above it. `latest(...)` reads the rows in the order they are in, and nothing has said what that order is."),
+    ] {
+        let message = refusal(&format!("orders then {theirs}"));
+        assert!(message.contains(says), "{theirs}: {message}");
+    }
+    // With nothing behind it, the line shows where the reader's own columns go.
+    for (theirs, line) in [
+        ("group_by", "`summarize [rows] as row_count() by [group]`"),
+        ("slice_max", "`sort [column] descending then take 5 with ties`"),
+        ("semi_join", "`keep where matching(other_table)`"),
+        ("count", "`summarize [rows] as row_count()`, with a `by` for the ones of each group"),
+        ("fill", "`add [column] as latest([column])`"),
+        ("fill [price] up", "For the one below, the order is turned round first: `sort [when] descending then add [price] as latest([price])`"),
+        ("bfill [price]", "For the one below, the order is turned round first: `sort [when] descending then add [price] as latest([price])`"),
+    ] {
+        assert!(refusal(&format!("orders then {theirs}")).ends_with(line), "{theirs}: {}", refusal(&format!("orders then {theirs}")));
+    }
+    // A later step in their words waits for its turn.
+    assert_eq!(
+        refusal("orders then mutate [x] as [price] * 2 then filter where [x] > 3"),
+        "`mutate` is not one of the verbs. The grammar's word for it is `add`: `add [x] as [price] * 2`"
+    );
+    // A host asks which tables to describe before it has their columns.
+    let named = |sentence: &str| god_core::tables_named(sentence).map_err(|d| d.message);
+    assert_eq!(named("orders then inner_join vip by [customer]"), Ok(vec!["orders".to_string(), "vip".to_string()]));
+    assert!(named("orders then filter [price] > 30").unwrap_err().ends_with("`keep where [price] > 30`"));
+    assert!(named("orders then mutate").unwrap_err().ends_with("`add`"));
 }
 
 /// **A column and what goes in its holes, one after the other** (2026-12-27): `fill_missing(price, 5)` gave the 5 to
@@ -1134,6 +1260,12 @@ fn a_line_holds_every_part_of_a_list() {
         ("pick everything, [price]", "id customer shop day list code price"),
         // `pick` keeps what it names, so there is nothing to leave out.
         (r#"pick [id], -(name starts with "c")"#, "id"),
+        // Each part has its say after the one before it.
+        (r#"pick -(name starts with "c"), [code]"#, "id shop day price list code"),
+        (r#"pick -(name starts with "c"), [shop]"#, "id shop day price list"),
+        (r#"pick -(kind is "number"), [price]"#, "customer shop day code price"),
+        (r#"pick [id], [code], -(name starts with "c")"#, "id"),
+        (r#"pick [id], -(name starts with "c"), [code]"#, "id code"),
     ] {
         let sentence = format!("orders then {step}");
         assert_eq!(columns_of(&conn, &last_step_mended(&sentence)), kept, "{step}: {}", refusal(&sentence));

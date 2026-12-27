@@ -465,9 +465,8 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     // over, and the two would drift the first time a pipeline could name more
     // than one table. So the grammar answers it.
     if needs_only {
-        let plan = god_core::parse::parse(&pipeline)
-            .map_err(|d| Failure::Refused(d.render(&pipeline)))?;
-        return Ok(format!("{}\n", plan.tables().join("\n")));
+        let tables = god_core::tables_named(&pipeline).map_err(|d| Failure::Refused(d.render(&pipeline)))?;
+        return Ok(format!("{}\n", tables.join("\n")));
     }
 
     let columns = columns.ok_or_else(|| {

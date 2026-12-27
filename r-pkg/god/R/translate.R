@@ -98,8 +98,8 @@ god_expr <- function(e) {
 # with the reader's own columns where they can be read.
 god_no_row_words <- function(op, args) {
   words <- c(rowSums = "total", rowMeans = "average", sum = "total", mean = "average", max = "largest", min = "smallest")
-  if (!op %in% names(words) || !length(args) || !is.call(args[[1L]]) || !is.symbol(args[[1L]][[1L]])) return(invisible(NULL))
-  chooser <- as.character(args[[1L]][[1L]])
+  if (!op %in% names(words) || !length(args) || !is.call(args[[1L]])) return(invisible(NULL))
+  chooser <- god_called(args[[1L]])
   if (!chooser %in% c("across", "c_across", "pick", "cbind")) return(invisible(NULL))
   chosen <- as.list(args[[1L]])[-1L]
   if (length(chosen) == 1L && is.call(chosen[[1L]]) && identical(chosen[[1L]][[1L]], as.name("c"))) chosen <- as.list(chosen[[1L]])[-1L]
@@ -173,7 +173,7 @@ god_columns_asked <- function(e) {
   args <- unname(as.list(e)[-1L])
   if (identical(op, "matches") && length(args) == 1L) return(god_pattern_question(args[[1L]]))
   # A question of god's own, with no `where` around it.
-  if (op %in% names(god_text_tests) && length(args) == 2L && identical(args[[1L]], quote(name))) return(e)
+  if ((op %in% names(god_text_tests) && length(args) == 2L || op %in% c("is_in", "%in%") && length(args) > 1L) && identical(args[[1L]], quote(name))) return(e)
   if (op %in% c("&", "|") && length(args) == 2L) {
     asked <- lapply(args, god_columns_asked)
     return(if (!any(vapply(asked, is.null, NA))) as.call(c(as.name(op), asked)))
@@ -290,11 +290,23 @@ god_listed_step <- function(chosen, asked, after = "", by_name = FALSE) {
   listed <- god_listed(chosen, asked, by_name)
   if (is.null(listed)) return(NULL)
   step <- god_step(asked$pipeline, sprintf("%s %s%s", asked$verb, listed, after))
-  # The engine has the names that `all_of(wanted)` holds, and the reader's own word for them goes back into its line.
-  own <- god_words_asked(chosen, asked$here)
-  if (!length(own)) god_check(step) else tryCatch(god_check(step), error = function(refusal) {
+  if (length(god_words_asked(chosen, asked$here))) return(god_in_their_words(step, chosen, asked$here))
+  god_check(step)
+  step
+}
+
+# The step, checked here where `all_of(wanted)` stands in it. The engine has the names that `wanted` holds, and the reader's own word
+# for them goes back into its line.
+#
+# **The step is made in here**, because `step` is not worked out before it is asked for, so what is said while it is made has the word
+# too: `rowSums(pick(all_of(wanted)))` is told `total(where(is_in(name, wanted)))`.
+god_in_their_words <- function(step, written, here) {
+  own <- god_words_asked(written, here)
+  if (length(own)) tryCatch(god_check(step), god_error = function(refusal) {
     said <- conditionMessage(refusal)
-    for (names in names(own)) said <- gsub(names, sprintf("is_in(name, %s)", own[[names]]), said, fixed = TRUE)
+    for (names in names(own)) for (shown in c(names, sub("^is_in[(]name, (.*)[)]$", "is_in(name, c(\\1))", names))) {
+      said <- gsub(shown, sprintf("is_in(name, %s)", own[[names]]), said, fixed = TRUE)
+    }
     god_stop(said, call. = FALSE)
   })
   step
@@ -306,7 +318,7 @@ god_word_for_names <- function(e, here) {
   e <- god_unprefixed(god_ungroup(e))
   if (!is.call(e) || is.null(here)) return(NULL)
   op <- god_called(e)
-  if (identical(op, "across") && length(e) == 2L) return(god_word_for_names(e[[2L]], here))
+  if (op %in% c("across", "pick") && length(e) == 2L) return(god_word_for_names(e[[2L]], here))
   word <- if (op %in% c("all_of", "any_of") && length(e) == 2L) e[[2L]]
           else if (identical(op, "[[") && length(e) == 3L && identical(e[[2L]], quote(.data))) e[[3L]]
   held <- if (length(all.vars(word))) tryCatch(eval(word, here), error = function(error) NULL)
@@ -1228,6 +1240,10 @@ god_settle <- function(e, asked) {
   # refused next. R answers the whole of what reads nothing from the table.
   if (op %in% c("+", "-") && god_asks_the_clock(e) && god_is_rs(e, asked)) god_answered_first(e)
 
+  # **`across(all_of(wanted), mean)`** (2026-12-27) was told that `wanted` holds two values where one goes, or to let R answer
+  # `all_of(wanted)` first, which R refuses. It asks whether a column's name is one of them.
+  if (op %in% c("across", "c_across", "pick", "if_any", "if_all")) e <- god_names_asked_for(e)
+
   words <- asked$words
   set <- asked$set
   one <- asked$one
@@ -1244,7 +1260,7 @@ god_settle <- function(e, asked) {
   if (identical(op, "cut")) e <- god_ends_written(e)
   compared <- op %in% c("==", "!=", "<", "<=", ">", ">=") && length(e) == 3L
   # Inside a `where`, these three are the grammar's words for the column in hand.
-  if (op %in% c("where", "where_any", "where_every")) asked$words <- c("name", "kind", "value")
+  if (op %in% c("where", "where_any", "where_every", "across", "c_across", "pick", "if_any", "if_all")) asked$words <- c("name", "kind", "value")
   for (i in seq_along(e)[-1L]) {
     if (identical(e[[i]], quote(expr = ))) next
     # **R's `NULL` is no value at all** (2026-12-27), so `total(price, NULL)` lost its second argument here and answered.
@@ -1264,6 +1280,15 @@ god_settle <- function(e, asked) {
       op %in% setdiff(god_words, c("look_up", "is_in", "matching"))
     asked$beside <- if (compared) list(written = written, op = op, other = written[[5L - i]]) else if (identical(op, "(")) beside
     e[[i]] <- god_settle(e[[i]], asked)
+  }
+  e
+}
+
+# `across(all_of(wanted), mean)` with the question that chooses its columns, `is_in(name, wanted)`.
+god_names_asked_for <- function(e) {
+  for (i in seq_along(e)[-1L]) {
+    part <- if (!identical(e[[i]], quote(expr = ))) god_unprefixed(god_ungroup(e[[i]]))
+    if (is.call(part) && god_called(part) %in% c("all_of", "any_of") && length(part) == 2L) e[[i]] <- god_columns_asked(part)
   }
   e
 }
@@ -1570,7 +1595,8 @@ god_over_many <- c("max", "min", "pmax", "pmin", "sum", "prod", "mean", "median"
 
 # Whether it is one of a function of R's own, `max(limits)`, and not of a word that the grammar has.
 god_is_rs_own <- function(e, op, asked) {
-  grepl("^[[:alpha:].]", op) && length(e) > 1L &&
+  # `max(c_across(all_of(wanted)))` reads the columns that `wanted` names.
+  grepl("^[[:alpha:].]", op) && length(e) > 1L && !any(c("across", "c_across", "pick") %in% setdiff(all.names(e), all.vars(e))) &&
     !op %in% c(getNamespaceExports("god"), "c", "abs", "sqrt", "tolower", "toupper", "is.na", "startsWith", "endsWith", "grepl") &&
     (is.call(e[[1L]]) || exists(op, envir = asked$here, mode = "function")) && god_is_rs(e, asked)
 }
@@ -2398,6 +2424,44 @@ god_no_marked_key <- function(keys, verb, missing = "last") {
                    verb, said, god_ordered(columns, nzchar(marks), verb, missing)), call. = FALSE)
 }
 
+# `arrange(across(c(shop, day)))` and `by = pick(shop, day)`, dplyr's ways to hand over several columns, told the columns alone.
+#
+# **`sort(across(c(shop, day)))` was told to make a column of the `across` first** (2026-12-27), and no column is made of one.
+god_no_chooser <- function(keys, where, desc = FALSE, missing = "last") {
+  # The columns of one key, and whether they run largest first: `across(c(shop, day), desc)`.
+  read <- function(key) {
+    key <- god_unprefixed(god_ungroup(key))
+    if (is.symbol(key) || (is.character(key) && length(key) == 1L)) return(list(columns = as.character(key), down = FALSE))
+    if (!is.call(key) || !god_called(key) %in% c("across", "pick")) return(NULL)
+    inside <- unname(as.list(key)[-1L])
+    down <- length(inside) == 2L && identical(god_called(key), "across") && identical(inside[[2L]], as.name("desc"))
+    if (down) inside <- inside[1L]
+    columns <- unlist(lapply(inside, function(x) if (is.call(x <- god_ungroup(x)) && identical(god_called(x), "c")) as.list(x)[-1L] else list(x)))
+    if (length(columns) && all(vapply(columns, function(x) is.symbol(x) || is.character(x), NA))) list(columns = vapply(columns, as.character, ""), down = down)
+  }
+  called <- vapply(keys, function(key) if (is.call(key <- god_unprefixed(god_ungroup(key)))) god_called(key) else "", "")
+  word <- called[called %in% c("across", "pick")]
+  each <- lapply(unname(keys), read)
+  # `across(starts_with("q"))`: no step does it for a question here.
+  asks <- vapply(keys, function(key) {
+    key <- god_unprefixed(god_ungroup(key))
+    is.call(key) && god_called(key) %in% c("across", "pick") && length(key) > 1L && is.call(key[[2L]]) && !god_called(key[[2L]]) %in% c("c", "(", "all_of", "any_of")
+  }, NA)
+  if (any(asks)) {
+    god_stop(sprintf("`%s` takes columns by name, one after another. A `where` chooses columns in `pick`, `add`, `summarize`, `keep`, `rename` and `lengthen`",
+                     where), call. = FALSE)
+  }
+  if (!length(word) || any(vapply(each, is.null, NA)) || !identical(desc, FALSE)) return(invisible(NULL))
+  columns <- vapply(unlist(lapply(each, `[[`, "columns")), god_r_name, "", USE.NAMES = FALSE)
+  down <- unlist(lapply(each, function(k) rep(k$down, length(k$columns))))
+  god_stop(if (identical(where, "by")) {
+    sprintf("`by` takes its columns by their names, and needs no `%s`: by = %s", word[[1L]],
+            if (length(columns) == 1L) columns else sprintf("c(%s)", paste(columns, collapse = ", ")))
+  } else {
+    sprintf("`%s` takes its columns by their names, one after another, and needs no `%s`: %s", where, word[[1L]], god_ordered(columns, down, where, missing))
+  }, call. = FALSE)
+}
+
 # The keys of a `sort` one by one, where some are worked out, stand in a `c()` or have `desc()` around a value, and which of
 # them run largest first. NULL where each is a column's name, or `desc` says something else.
 god_keys_apart <- function(keys, desc) {
@@ -2632,6 +2696,7 @@ god_r_name <- function(name) {
 
 # The columns in a `by =`, which is one name or several written as a list.
 god_names <- function(e, where) {
+  if (identical(where, "by")) god_no_chooser(list(e), "by")
   if (is.call(e) && identical(as.character(e[[1L]]), "c")) {
     parts <- as.list(e)[-1L]
     god_no_empty_place(parts, where)

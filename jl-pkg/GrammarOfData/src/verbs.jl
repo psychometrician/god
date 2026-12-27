@@ -196,8 +196,32 @@ function not_yet(plan, asked, repair)
 end
 Base.getproperty(plan::Pipeline, name::Symbol) =
     not_yet(plan, "`.$name` asks the plan for what the table has", "`collect(pipeline).$name` asks the table it makes")
+# `west.` and the Tab key: the plan has no name to offer.
+Base.propertynames(::Pipeline, ::Bool = false) = ()
 Base.getindex(plan::Pipeline, _...) =
     not_yet(plan, "`[...]` asks the plan for rows or columns", "collect the pipeline first, then take them from the table")
+# **What DataFrames puts into a table is a step here.** Julia refused each by itself, with "immutable struct of type Pipeline
+# cannot be changed", which names no step.
+function no_new_column(name, value, written)
+    shown = value isa Piece ? in_julia(value) : value isa Union{Number, AbstractString, Missing} ? repr(value) : "..."
+    word = Base.isidentifier(name) ? name : "var\"$name\""
+    throw(GodError("a pipeline is a plan for a table, and `$written` changes a table. The step that makes a column is `add`: " *
+        "`pipeline |> add($word = $shown)`"))
+end
+Base.setproperty!(::Pipeline, name::Symbol, value) = no_new_column(String(name), value, ".$name =")
+function Base.setindex!(::Pipeline, value, where...)
+    name = isempty(where) ? nothing : last(where)
+    name isa Union{Symbol, AbstractString} && length(where) == 2 && first(where) isa Union{Colon, typeof(!)} &&
+        no_new_column(String(name), value, "[$(first(where) isa Colon ? ":" : "!"), $(repr(name))] =")
+    throw(GodError("a pipeline is a plan for a table, and `[...] =` changes a table. The steps that change its values are `add`, " *
+        "with `when` for some of the rows, and `fill_missing` for the missing ones"))
+end
+# Julia puts two things of any kind in a list, so `vcat(west, east)` was a list of two plans.
+Base.vcat(plan::Pipeline, more::Union{Pipeline, AbstractDataFrame}...) =
+    not_yet(plan, "`vcat` puts tables under one another", "god's step for it is `add_rows`, and the other table is one that `collect` makes: `west |> add_rows(collect(east))`")
+Base.vcat(::AbstractDataFrame, plan::Pipeline, _::Union{Pipeline, AbstractDataFrame}...) = vcat(plan)
+Base.hcat(plan::Pipeline, _::Union{Pipeline, AbstractDataFrame}...) =
+    not_yet(plan, "`hcat` puts tables beside one another", "`hcat(collect(west), collect(east))` works on the tables they make")
 Base.length(plan::Pipeline) = not_yet(plan, "a plan has no rows to count", "`nrow(collect(pipeline))` counts the table it makes")
 Base.size(plan::Pipeline, _...) = not_yet(plan, "a plan has no size", "`size(collect(pipeline))` asks the table it makes")
 Base.names(plan::Pipeline, _...) = not_yet(plan, "a plan has no columns to name", "`names(collect(pipeline))` asks the table it makes")

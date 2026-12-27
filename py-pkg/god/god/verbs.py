@@ -126,6 +126,45 @@ class Pipeline:
             "collect the pipeline first, then take them from the table",
         )
 
+    # **What pandas puts into a table is a step here** (2026-12-27). Python refused each of these by itself, with
+    # "'Pipeline' object does not support item assignment", which names no step.
+    def _not_changed(self, written: str, step: str) -> "_NotYetATable":
+        called = _name_in_caller(self, "pipeline")
+        written = f"del {called}{written[4:]}" if written.startswith("del ") else called + written
+        return _NotYetATable(f"a pipeline is a plan for a table, and `{written}` changes a table. {step}")
+
+    def _no_new_column(self, name: str, value, written: str) -> "_NotYetATable":
+        from .habits import _pairs
+
+        return self._not_changed(written, "The step that makes a column is `add`: "
+                                 f"`{_name_in_caller(self, 'pipeline')} >> {_pairs({name: value}, 'add')}`")
+
+    def _without(self, name: str, written: str) -> "_NotYetATable":
+        return self._not_changed(written, "The step that leaves a column out is `pick`: "
+                                 f"`{_name_in_caller(self, 'pipeline')} >> pick(all_but({_spelled_name(name)}))`")
+
+    def __setitem__(self, key, value):
+        if isinstance(key, str):
+            raise self._no_new_column(key, value, f'["{key}"] =')
+        raise self._not_changed("[...] =", "The steps that change its values are `add`, with `when` for some of the rows, "
+                                "and `fill_missing` for the missing ones")
+
+    def __delitem__(self, key):
+        raise self._without(key if isinstance(key, str) else "cost", f'del ["{key}"]' if isinstance(key, str) else "del [...]")
+
+    def __setattr__(self, name, value):
+        if name in Pipeline.__slots__:
+            return object.__setattr__(self, name, value)
+        if name == "columns":
+            raise self._not_changed(".columns =", "The step that gives columns new names is `rename`: "
+                                    f"`{_name_in_caller(self, 'pipeline')} >> rename(new_name=col.old_name)`")
+        if name == "index":
+            raise self._not_yet("a plan has no rows to name", "collect the pipeline first, then change the table it makes")
+        raise self._no_new_column(name, value, f".{name} =")
+
+    def __delattr__(self, name):
+        raise self._without(name, f"del .{name}")
+
     def __len__(self):
         raise self._not_yet(
             "a plan has no rows to count",
@@ -220,10 +259,23 @@ _THEIR_STEPS = {
 }
 
 
+# Where a verb alone is not the same step, what is, and what to say of it.
+_GROUPS = ". The groups go in the step that works on them", "summarize(rows = row_count(), by = col.group)"
+_LARGEST = ". The largest come first after a `sort`", "sort(..., desc=True) >> take(...)"
+_SMALLEST = ". The smallest come first after a `sort`", "sort(...) >> take(...)"
+_IN_OTHER_STEPS = {
+    "groupby": _GROUPS, "group_by": _GROUPS, "nlargest": _LARGEST, "top_k": _LARGEST, "nsmallest": _SMALLEST, "bottom_k": _SMALLEST,
+    "value_counts": (". The rows of each group are counted in a `summarize`", "summarize(rows = row_count(), by = ...)"),
+    "drop": (". A `pick` leaves columns out", "pick(all_but(...))"),
+    "merge": ('. god\'s word for `.merge` is `join`, and `unmatched="none"` keeps only the rows with a partner, as pandas does',
+              'join(..., unmatched="none")'),
+}
+
+
 def _step_after_a_dot(name: str):
     """What to say of `pipeline.sort_values`, and the step it is: `None` for a word that is no step."""
-    if name in ("groupby", "group_by"):
-        return ". The groups go in the step that works on them", "summarize(rows = row_count(), by = col.group)"
+    if name in _IN_OTHER_STEPS:
+        return _IN_OTHER_STEPS[name]
     if name in _VERBS:
         return "", f"{name}(...)"
     if name in _THEIR_STEPS:

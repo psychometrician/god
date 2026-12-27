@@ -63,6 +63,10 @@ The pipe hands the first verb the name you wrote, so the sentence begins with
 `sales`. When a step that is not god's comes first, such as `subset`, the rows
 are no longer your table's, and the sentence begins with `table` instead.
 
+Two everyday functions need the table itself. `View()` in RStudio would open the
+plan, and readr's `write_csv` takes only a data frame. Put `collect` in between:
+`View(collect(piped))`.
+
 ## Columns as bare names
 
 Inside a verb, a bare name is a column. R hands a verb the expression you wrote
@@ -333,6 +337,19 @@ Arguments are told the same way, all of them at once:
 sales |> widen(names_from = product, values_from = revenue)
 ```
 
+With dplyr loaded too, one of its own verbs can come after a step of god's. The message has
+god's word for it:
+
+```{r}
+#| error: true
+sales |>
+  keep(region == "West") |>
+  dplyr::mutate(profit = revenue - cost)
+```
+
+god has no word for some of them, such as `pull` and `nest`. There the message says to
+`collect` first. That gives a data frame, and dplyr can go on with it.
+
 The appendix [The verb you know](../appendices/d-the-verb-you-know.qmd) puts the
 two vocabularies side by side, one name to a row.
 
@@ -415,6 +432,37 @@ That call went to dplyr's `summarize`, which passed the pipeline to god's
 method. As the first step, the same call is dplyr's own. The table is still a plain data
 frame there, so dplyr reads the line itself and says that it could not find the function
 `total`. With god loaded last, `summarize` is god's in both places.
+
+Most other verbs of dplyr and tidyr have a method too. It runs nothing. Its message has
+god's word for the step, and your own line with that word in it:
+
+```{r}
+#| error: true
+sales |>
+  keep(region == "West") |>
+  dplyr::mutate(profit = revenue - cost)
+```
+
+`group_by` is a step of its own in dplyr. In god the groups are part of the step that uses them,
+so the message shows the two steps as one:
+
+```{r}
+#| error: true
+sales |>
+  keep(region == "West") |>
+  dplyr::group_by(product) |>
+  dplyr::summarise(takings = sum(revenue))
+```
+
+Some of dplyr's verbs need the finished table, and god has no step for them. `pull` is
+one, which takes a single column out. Run the sentence with `collect` first:
+
+```{r}
+sales |>
+  keep(region == "West") |>
+  collect() |>
+  dplyr::pull(revenue)
+```
 
 `pick` is different. dplyr's `pick` is not a generic, so god cannot add a
 method to it. dplyr's own message is what you see:

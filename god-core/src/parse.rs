@@ -35,6 +35,21 @@ pub fn parse(source: &str) -> Result<Plan, Diagnostic> {
     Parser { tokens, at: 0, source }.plan()
 }
 
+/// The steps behind the one that `at` is in, with the `then` in front of them. `None` where it is the last.
+pub(crate) fn steps_behind(source: &str, at: Span) -> Option<&str> {
+    let tokens = lex(source).ok()?;
+    let then = tokens.iter().find(|t| t.span.start > at.start && matches!(&t.tok, Tok::Word(w) if w == FLOW_WORD))?;
+    source.get(then.span.start..)
+}
+
+/// The step whose verb stands at `at`, with `verb` in its place. `None` where nothing stands behind the verb.
+pub(crate) fn step_from(source: &str, at: Span, verb: &str) -> Option<String> {
+    let tokens = lex(source).ok()?;
+    let first = tokens.iter().position(|t| t.span.start == at.start)?;
+    let behind = tokens[first + 1..].iter().take_while(|t| !matches!(&t.tok, Tok::Word(w) if w == FLOW_WORD)).last()?.span;
+    Some(format!("{verb}{}", &source[at.start + at.len..behind.start + behind.len]))
+}
+
 /// The value that an example writes, read back.
 pub(crate) fn value_in(example: &str) -> Option<Expr> {
     let mut parser = Parser { tokens: lex(example).ok()?, at: 0, source: example };
@@ -824,6 +839,64 @@ impl<'a> Parser<'a> {
             let end = self.tokens[..last].last()?.span;
             self.step_with(Span::new(end.start + end.len, 0), &format!(" {with}"))
         }
+    }
+
+    /// What stands behind another library's verb, for an answer with the reader's own columns, table and number in it.
+    fn behind(&self) -> crate::habits::Behind {
+        let Some((_, last)) = self.step_tokens() else { return Default::default() };
+        let rest = &self.tokens[(self.at + 1).min(last)..last];
+        let text = |part: &[Token]| {
+            let (first, last) = (part.first()?.span, part.last()?.span);
+            Some(self.source[first.start..last.start + last.len].to_string())
+        };
+        let is = |t: &Token, word: &str| matches!(&t.tok, Tok::Word(w) if w == word);
+        // Where each word that says more of the step begins, and the columns before the first of them.
+        const MORE: [&str; 6] = ["by", "name", "value", "descending", "without", "up"];
+        let begins = |from: usize| rest[from..].iter().position(|t| MORE.iter().any(|word| is(t, word))).map_or(rest.len(), |at| from + at);
+        let after = |word: &str| rest.iter().position(|t| is(t, word)).map(|at| &rest[at + 1..begins(at + 1)]);
+        let inside = |t: &Token| self.source[t.span.start + 1..t.span.start + t.span.len - 1].to_string();
+        // `[shop], [customer]` is one list, and a `by` takes it in one bracket.
+        let keys = |part: &[Token]| match part.iter().all(|t| matches!(t.tok, Tok::Columns(_) | Tok::Comma)) {
+            true => Some(part.iter().filter(|t| matches!(t.tok, Tok::Columns(_))).map(inside).collect::<Vec<_>>())
+                .filter(|names| !names.is_empty())
+                .map(|names| format!("[{}]", names.join(", "))),
+            false => text(part),
+        };
+        let said = |word: &str| rest.iter().any(|t| is(t, word));
+        let mut found = crate::habits::Behind {
+            by: after("by").and_then(keys),
+            called: after("name").and_then(text),
+            value: after("value").and_then(text),
+            descending: said("descending"),
+            no_ties: said("without"),
+            up: said("up"),
+            ..Default::default()
+        };
+        let mut depth = 0;
+        let parts = rest[..begins(0)].split(|t| {
+            depth += matches!(t.tok, Tok::OpenParen | Tok::OpenBrace) as i32 - matches!(t.tok, Tok::CloseParen | Tok::CloseBrace) as i32;
+            depth == 0 && matches!(t.tok, Tok::Comma)
+        });
+        let (mut names, mut worked, mut made) = (Vec::new(), Vec::new(), Vec::new());
+        for part in parts {
+            match part {
+                [] => {}
+                [t] if matches!(t.tok, Tok::Whole(_)) => found.number = text(part),
+                [t] if matches!(t.tok, Tok::Word(_)) => found.table = text(part),
+                [t] if matches!(t.tok, Tok::Columns(_)) => names.push(inside(t)),
+                [t, said, ..] if matches!(&t.tok, Tok::Columns(names) if names.len() == 1) && is(said, "as") => {
+                    names.push(inside(t));
+                    made.extend(text(part));
+                }
+                _ => worked.extend(text(part)),
+            }
+        }
+        found.several = names.len() + worked.len() > 1 || names.iter().any(|names| names.contains(','));
+        let named = (!names.is_empty()).then(|| format!("[{}]", names.join(", ")));
+        let columns: Vec<String> = named.into_iter().chain(worked).collect();
+        found.columns = (!columns.is_empty()).then(|| columns.join(", "));
+        found.made = (!made.is_empty()).then(|| made.join(", "));
+        found
     }
 
     /// The tokens of the step the parser is in, from the one after the last
@@ -1762,7 +1835,7 @@ impl<'a> Parser<'a> {
             return Err(Diagnostic::illegal(format!("`{}` is one word here: `{step}`", joined.replacen('_', " ", 1)), whole));
         }
         if !vocabulary::VERBS.contains(&word.as_str()) {
-            if let Some(ours) = crate::habits::told_a_verb(&word) {
+            if let Some(ours) = crate::habits::told_a_verb(&word, &self.behind()) {
                 return Err(Diagnostic::illegal(format!("`{word}` is not one of the verbs. {ours}"), start));
             }
             let suggestion = nearest(&word, vocabulary::VERBS.iter().copied())

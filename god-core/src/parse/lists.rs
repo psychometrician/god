@@ -19,7 +19,7 @@
 //! | `everything` | dplyr's `everything()` |
 
 use super::*;
-use crate::check::written;
+use crate::check::{Type, holds_for, written};
 use crate::habits;
 use crate::spelling::Language;
 
@@ -384,7 +384,8 @@ struct Way {
 fn way(parts: &[Part]) -> Option<Way> {
     let left = unique(parts.iter().filter(|p| p.out).flat_map(columns));
     let asked_out: Vec<Expr> = parts.iter().filter(|p| p.out).filter_map(question).collect();
-    let is_left = |n: &Name| left.iter().any(|l| l.text == n.text);
+    // Each part has its say after the one before it: `select(-starts_with("d"), distance)` puts `distance` back (2026-12-27).
+    let taken = |some: &[Part], n: &Name| some.iter().any(|p| p.out && holds(p, n));
     // A question that none of what is taken away answers.
     let without = |mut questions: Vec<Expr>| {
         questions.extend(asked_out.iter().cloned().map(negated));
@@ -412,7 +413,7 @@ fn way(parts: &[Part]) -> Option<Way> {
         choices.push(the_others()?);
         // What a later part puts back stands last: `select(-cost, everything())` moves `cost` to the end.
         let mut gone = false;
-        for part in parts {
+        for (at, part) in parts.iter().enumerate() {
             gone |= part.out;
             match &part.what {
                 _ if part.out || !gone => {}
@@ -423,7 +424,7 @@ fn way(parts: &[Part]) -> Option<Way> {
                     choices.extend(asked_out.iter().cloned().map(Choice::Where));
                 }
                 What::Columns(names) => {
-                    let back: Vec<Name> = names.iter().filter(|n| is_left(n)).cloned().collect();
+                    let back: Vec<Name> = names.iter().filter(|n| taken(&parts[..at], n)).cloned().collect();
                     if !back.is_empty() {
                         choices.push(Choice::Named(back));
                     }
@@ -438,10 +439,10 @@ fn way(parts: &[Part]) -> Option<Way> {
     let mut named: Vec<Name> = Vec::new();
     let mut asked: Vec<Expr> = Vec::new();
     let mut every = false;
-    for part in parts.iter().filter(|p| !p.out) {
+    for (at, part) in parts.iter().enumerate().filter(|(_, p)| !p.out) {
         match &part.what {
             What::Columns(names) => {
-                let kept: Vec<Name> = names.iter().filter(|n| !is_left(n)).cloned().collect();
+                let kept: Vec<Name> = names.iter().filter(|n| !taken(&parts[at + 1..], n)).cloned().collect();
                 named.extend(kept.iter().cloned());
                 if !kept.is_empty() {
                     choices.push(Choice::Named(kept));
@@ -488,6 +489,19 @@ fn one_way(way: Way) -> Option<Choice> {
         .into_iter()
         .reduce(|a, b| joined(a, Logic::Or, b))
         .map(Choice::Where)
+}
+
+/// Whether a part of a list holds this column. What a column holds is not known here, and one that is named beside a question about
+/// that was meant to be there.
+fn holds(part: &Part, name: &Name) -> bool {
+    match &part.what {
+        What::Columns(names) => names.iter().any(|n| n.text == name.text),
+        What::Asked(question) => {
+            let kinds = [Type::Number, Type::Text, Type::Truth, Type::Date];
+            kinds.into_iter().any(|kind| holds_for(question, &name.text, kind).unwrap_or(false))
+        }
+        What::Everything => true,
+    }
 }
 
 fn columns(part: &Part) -> Vec<Name> {

@@ -122,7 +122,7 @@ fn a_column_is_checked_against_the_step_that_reaches_it_not_the_original_table()
 fn a_verb_of_another_library_names_the_grammars() {
     assert_refused(
         r#"sales then filter where [revenue] > 100"#,
-        "`filter` is not one of the verbs. The grammar's word for it is `keep`",
+        "`filter` is not one of the verbs. The grammar's word for it is `keep`: `keep where [revenue] > 100`",
     );
 }
 

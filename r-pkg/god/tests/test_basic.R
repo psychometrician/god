@@ -2049,6 +2049,34 @@ check_error("a plan does not name its columns",
 check_error("a plan cannot be subset",
             (sales |> take(1))[1, ],
             "collect")
+# **What R puts into a table is a step here** (2026-12-27). `west$year <- 2026` went into the list that a pipeline is, so it said
+# nothing, and the sentence ran without the column.
+put_into <- sales |> keep(region == "West")
+check_error("a column put into a plan is told the step that makes one", { put_into$year <- 2026 },
+            "`$year <-` changes a table. The step that makes a column is `add`: `pipeline |> add(year = 2026)`")
+check_error("and one by its name in brackets", { put_into[["unit cost"]] <- "a" }, "`pipeline |> add(`unit cost` = \"a\")`")
+check_error("and in single ones", { put_into["year"] <- 2026 }, "`pipeline |> add(year = 2026)`")
+check_error("a column taken out of a plan is told the step", { put_into$cost <- NULL },
+            "The step that leaves a column out is `pick`: `pipeline |> pick(all_but(cost))`")
+check_error("a plan takes no new names", { names(put_into) <- c("a", "b") }, "`pipeline |> rename(new_name = old_name)`")
+check_error("by neither of the two ways", { colnames(put_into) <- c("a", "b") }, "`pipeline |> rename(new_name = old_name)`")
+check_error("nor do rows of it change", { put_into[1, 2] <- 0 }, "`add`, with `when` for some of the rows, and `fill_missing` for the missing ones")
+check("and the plan is as it was", names(collect(put_into)), names(sales))
+# Each of these answered about the three parts of a plan: no missing value, no row twice, and the pipeline itself.
+check_error("a plan has no missing values to count", sum(is.na(put_into)), "`collect(pipeline) |> is.na()` asks the table it makes")
+check_error("nor to ask for", anyNA(put_into), "`collect(pipeline) |> anyNA()`")
+check_error("nor rows alike", duplicated(put_into), "`collect(pipeline) |> duplicated()`")
+check_error("nor column names", colnames(put_into), "`names(collect(pipeline))` names the table it makes")
+check_error("`na.omit` is told god's word", na.omit(put_into), "The grammar's word for it is `drop_missing`")
+# An editor and `ls.str()` ask these of every name a session holds, so a plan answers them.
+check("`str` says what a pipeline is", utils::capture.output(utils::str(put_into)),
+      " a pipeline from `sales`, with 1 step. `str(collect(...))` looks into the table it makes")
+check("and a pipeline does not end the list of a session's names", local({
+  first <- 1L
+  plan <- put_into
+  sub(" .*", "", utils::capture.output(print(utils::ls.str())))
+}), c("first", "plan"))
+check("a pipeline has no name to offer after `$`", utils::.DollarNames(put_into, pattern = ""), character())
 check("the key can be left to the shared names",
       nrow(collect(sales |> keep(matching(catalog)))), 3L)
 check("a filtering join adds no columns",
@@ -3054,6 +3082,10 @@ local({
               "`join` takes a table, and `vip |> keep(level > 1)` is a pipeline. `collect(vip |> keep(level > 1))` runs it and gives its table")
   check_error("one with a name by its name", orders |> keep(matching(chosen, by = customer)),
               "`matching` takes a table, and `chosen` is a pipeline. `collect(chosen)` runs it and gives its table")
+  # The short form of the message was given what only the other one uses, and R warned of it beside the refusal.
+  check("a long one is told with no warning beside it", tryCatch(
+    orders |> join(vip |> keep(level > 1) |> add(next_level = level + 1) |> pick(customer, next_level), by = customer),
+    warning = conditionMessage, error = function(e) grepl("this is a pipeline. `collect(...)` around it", conditionMessage(e), fixed = TRUE)), TRUE)
   check("and it answers then", collect(orders |> keep(matching(collect(chosen), by = customer)))$id, 3L)
   check_error("a name in quotes is told to go without them", orders |> join("vip", by = customer), "Write the name of a table with no quotes round it: `vip`")
   check_error("a matrix is told what makes a table of it", orders |> join(as.matrix(vip), by = customer), "`as.data.frame(as.matrix(vip))` makes one of it")
@@ -4174,6 +4206,175 @@ local({
               "`sales.csv` in a `data/` folder to read it without a connection."))
 })
 
+
+# --- the next step in another package's word ---------------------------------
+# 2026-12-27: `sales |> keep(region == "West") |> mutate(...)` was R's own `no applicable method for 'mutate' applied to an object of
+# class "god_pipeline"`. Each of these generics has a method now. The engine answers with god's word and with the step put right.
+cat("\nthe next step in another package's word\n")
+local({
+  # A page of the book attaches gog, whose `mean` is no function, and dplyr's `across(c(revenue, cost), mean)` finds that one.
+  mean <- base::mean
+  west <- sales |> keep(region == "West")
+  late <- data.frame(region = "West", product = "Gizmo", revenue = 90, cost = 30)
+  makers <- data.frame(product = c("Widget", "Gizmo"), maker = c("Acme", "Corp"))
+  wanted <- c("revenue", "cost")
+  said <- function(asked) tryCatch({ asked; "it answered" }, error = function(e) trimws(conditionMessage(e)))
+  line_of <- function(message) {
+    message <- sub("^illegal: ", "", message)
+    whole <- regmatches(message, regexpr("The whole of it: `[^`]*`", message))
+    sub("^[^`]*`([|]> )?([^`]*)`$", "\\2", if (length(whole)) whole else regmatches(message, regexpr(": `[^`]*`", message)))
+  }
+
+  check("the word, the step and the place", said(west |> head(2)), paste0(
+    "illegal: `head` is not one of the verbs. The grammar's word for it is `take`: `take(2)`\n  |\n3 |   then head 2\n  |        ^^^^"))
+  check("`head` alone shows six rows", grepl("`take(6)`", said(west |> head()), fixed = TRUE), TRUE)
+  check("`subset`, `unique` and `rbind` are told god's words too", c(
+    grepl("is `keep`: `keep(revenue > 100)`", said(west |> subset(revenue > 100)), fixed = TRUE),
+    grepl("is `drop_duplicates`\n", said(unique(west)), fixed = TRUE),
+    grepl("is `add_rows`", said(rbind(west, west)), fixed = TRUE)
+  ), rep(TRUE, 3))
+  told <- said(west |> with(revenue))
+  check("`with` asks for the table, and is told how to have it", told, paste0(
+    "a pipeline is a plan for a table, and `with` asks the plan for what the table has. Nothing has run yet: ",
+    "`collect(pipeline) |> with(revenue)` asks the table it makes"))
+  pipeline <- west
+  check("and that line answers", eval(parse(text = sub(".*yet: `([^`]*)`.*", "\\1", told))), collect(west)$revenue)
+
+  for (package in setdiff(names(god:::god_their_steps), c("base", "utils", "stats"))) {
+    if (!requireNamespace(package, quietly = TRUE)) {
+      cat(sprintf("  %s: not checked here, because it is not installed. A skip is not a pass.\n", package))
+      next
+    }
+    theirs <- function(verb) get(verb, envir = asNamespace(package))
+    # `top_n` is no generic: it calls `filter`. The other three want a column or a place.
+    steps <- setdiff(names(god:::god_their_steps[[package]]), c("top_n", "slice_max", "slice_min", "slice"))
+    answers <- vapply(steps, function(verb) sub("^illegal: ", "", said(theirs(verb)(west))), "", USE.NAMES = FALSE)
+    check(sprintf("every step of %s's is told what to write", package),
+          steps[!startsWith(answers, sprintf("`%s` is not one of the verbs. ", steps)) | grepl("The verbs are:", answers, fixed = TRUE)], character())
+    questions <- Filter(function(verb) exists(verb, envir = asNamespace(package)), as.character(god:::god_their_questions[[package]]))
+    answers <- vapply(questions, function(verb) said(theirs(verb)(west)), "", USE.NAMES = FALSE)
+    check(sprintf("and every question of %s's for the table is told to collect first", package),
+          questions[!grepl("Nothing has run yet: ", answers, fixed = TRUE)], character())
+  }
+
+  # **The line in the answer does what the reader's own step does.** Each is asked of a pipeline, its line is run, and the table is
+  # compared with the one that their package makes of the same rows.
+  if (all(vapply(c("dplyr", "tidyr"), requireNamespace, NA, quietly = TRUE))) {
+    rows <- function(table) base::sort(do.call(paste, c(unname(lapply(as.data.frame(table), format, digits = 9)), sep = "|")))
+    # `more` where the line makes a column on the way, which dplyr does not.
+    same <- function(asked, names = TRUE, more = FALSE) {
+      asked <- substitute(asked)
+      told <- said(eval(asked, list(west = west)))
+      ours <- tryCatch(collect(eval(parse(text = paste("west |>", line_of(told))))), error = function(e) told)
+      theirs <- as.data.frame(eval(asked, list(west = collect(west))))
+      if (more && is.data.frame(ours)) ours <- ours[names(theirs)]
+      kept <- is.data.frame(ours) && identical(rows(ours), rows(theirs)) && (!names || identical(names(ours), names(theirs)))
+      check(sprintf("the line does what theirs does: %s", paste(trimws(deparse(asked, width.cutoff = 500L)), collapse = " ")), if (kept) "the same" else told, "the same")
+    }
+    same(west |> dplyr::filter(revenue > 100))
+    same(west |> dplyr::filter(revenue > mean(revenue)), more = TRUE)
+    same(west |> dplyr::filter(revenue == max(revenue), .by = product), more = TRUE)
+    same(west |> dplyr::filter(is.na(cost) | revenue > 100))
+    same(west |> dplyr::select(product, cost))
+    same(west |> dplyr::select(-cost))
+    same(west |> dplyr::relocate(cost))
+    same(west |> dplyr::mutate(profit = revenue - cost))
+    same(west |> dplyr::mutate(usual = mean(revenue), .by = product))
+    same(west |> dplyr::transmute(profit = revenue - cost, product = product))
+    same(west |> dplyr::arrange(cost))
+    same(west |> dplyr::slice_head(n = 3))
+    same(west |> dplyr::left_join(makers, by = "product"))
+    same(west |> dplyr::inner_join(makers, by = "product"))
+    same(west |> dplyr::full_join(makers, by = "product"))
+    same(west |> dplyr::semi_join(makers, by = "product"))
+    same(west |> dplyr::anti_join(makers, by = "product"))
+    same(west |> dplyr::union_all(late))
+    same(west |> dplyr::count(product), names = FALSE)
+    same(west |> dplyr::add_count(product), names = FALSE)
+    same(west |> dplyr::count(product, dear = revenue > 150), names = FALSE)
+    same(west |> dplyr::count(revenue > 150), names = FALSE)
+    same(west |> dplyr::count(product, wt = revenue - cost, name = "profit", sort = TRUE))
+    # **`group_by()` is told with the reader's own next step.** It had a count of the rows for its example, whatever stood behind it.
+    n <- dplyr::n
+    `%>%` <- dplyr::`%>%`
+    same(west |> dplyr::group_by(product) |> dplyr::summarise(usual = mean(revenue), most = max(cost)))
+    same(west |> dplyr::group_by(product, dear = revenue > 150) |> dplyr::summarise(found = n(), .groups = "drop"))
+    same(west |> dplyr::group_by(dplyr::across(c(product, cost))) |> dplyr::summarise(found = n(), .groups = "drop"))
+    same(west |> dplyr::group_by(dplyr::across(dplyr::all_of(wanted))) |> dplyr::summarise(found = n(), .groups = "drop"))
+    same(west |> dplyr::group_by(product) |> dplyr::mutate(share = revenue / sum(revenue)))
+    same(west |> dplyr::group_by(product) |> dplyr::filter(revenue == max(revenue)), more = TRUE)
+    same(west |> dplyr::group_by(product) |> dplyr::filter(n() > 1), more = TRUE)
+    same(west |> dplyr::group_by(product) |> dplyr::slice_max(cost, n = 1))
+    same(west |> dplyr::group_by(product) |> dplyr::tally(), names = FALSE)
+    same(west |> dplyr::group_by(product) |> dplyr::count(region), names = FALSE)
+    same(west |> dplyr::group_by(product) |> dplyr::arrange(cost) |> dplyr::summarise(found = n()))
+    same(west %>% dplyr::group_by(product) %>% dplyr::summarise(found = n()))
+    same(west |> dplyr::slice(1:2))
+    same(west |> dplyr::select(-dplyr::starts_with("c"), cost))
+    same(west |> dplyr::select(-dplyr::where(is.numeric), cost))
+    same(west |> dplyr::slice_max(cost, n = 2))
+    same(west |> dplyr::slice_max(cost, n = 1, by = product))
+    same(west |> dplyr::slice_min(order_by = revenue, n = 2, with_ties = FALSE))
+    same(west |> dplyr::mutate(dplyr::across(dplyr::all_of(wanted), ~ .x * 2)))
+    same(west |> dplyr::mutate(dear = ifelse(revenue > 150, "yes", "no"), share = revenue / sum(revenue)))
+    same(west |> dplyr::summarise(dplyr::across(c(revenue, cost), mean), .by = product))
+    same(west |> dplyr::rename_with(toupper))
+    same(west |> dplyr::rename_with(toupper, dplyr::starts_with("re")))
+    same(west |> tidyr::gather("what", "amount", revenue, cost))
+    same(west |> tidyr::drop_na(cost))
+    same(west |> tidyr::complete(region, product))
+  }
+  if (requireNamespace("dplyr", quietly = TRUE)) {
+    ends <- function(asked, what) check(sprintf("told whole: %s", what), grepl(what, said(asked), fixed = TRUE), TRUE)
+    # A function that calls a verb from inside is told as what the reader wrote.
+    ends(west |> dplyr::top_n(2, revenue), "`top_n` is not one of the verbs. The largest come first after a `sort`: `sort(revenue, desc = TRUE) |> take(2, ties = TRUE)`")
+    ends(west |> dplyr::top_frac(0.5, revenue), "`collect(pipeline) |> top_frac(0.5, revenue)`")
+    # What god's own verb says of the arguments comes with the word.
+    ends(west |> dplyr::filter(revenue > 100, cost > 60), "is `keep`. `keep` takes one question. Two that both have to hold are joined by `&`: keep(revenue > 100 & cost > 60)")
+    ends(west |> dplyr::arrange(product, dplyr::desc(cost)), "Largest first is `desc`: sort(product, cost, desc = cost)")
+    groups <- "`group_by` is not one of the verbs. The groups go at the end of the step that works on them"
+    ends(west |> dplyr::group_by(product), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
+    ends(west |> dplyr::group_by(product) |> summarize(n = row_count()), paste0(groups, ": `summarize(n = row_count(), by = product)`"))
+    ends(west |> dplyr::group_by(product) |> dplyr::mutate(profit = revenue - cost),
+         paste0(groups, ". The grammar's word for `mutate` is `add`: `add(profit = revenue - cost, by = product)`"))
+    # The steps between are read, so an order that was said is known.
+    ends(west |> dplyr::group_by(product) |> dplyr::arrange(dplyr::desc(cost)) |> dplyr::slice(1),
+         paste0(groups, ". The grammar's word for `slice` is `take`: `take(1, by = product)`"))
+    ends(west |> dplyr::group_by(product) |> dplyr::left_join(makers, by = "product") |> dplyr::summarise(makers = dplyr::n_distinct(maker)),
+         "The whole of it: `summarize(makers = unique_count(maker), by = product)`")
+    ends(west |> dplyr::group_by(product) |> dplyr::slice(1), ") |> take(1, by = product)`")
+    # A step that does not work on the groups, or has more wrong with it, leaves the example.
+    ends(west |> dplyr::group_by(product) |> dplyr::pull(cost), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
+    ends(west |> dplyr::group_by(product) |> dplyr::summarise(spent = sum(revnue)), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
+    ends(west |> dplyr::group_by(prodct) |> dplyr::summarise(spent = sum(revenue)), "There is no column called `prodct`. Did you mean `product`?")
+    if (requireNamespace("tidyr", quietly = TRUE)) {
+      ends(west |> sort(revenue) |> dplyr::group_by(product) |> tidyr::fill(cost), ": `add(cost = latest(cost), by = product)`")
+      ends(west |> sort(revenue) |> tidyr::fill(cost, .by = product), ": `add(cost = latest(cost), by = product)`")
+    }
+    ends(west |> dplyr::slice(2:3), "`collect(pipeline) |> slice(2:3)`")
+    # dplyr's ways to hand several columns to one place.
+    ends(west |> dplyr::arrange(dplyr::across(c(product, cost))), "needs no `across`: sort(product, cost)")
+    ends(west |> dplyr::arrange(dplyr::across(c(product, cost), desc)), "needs no `across`: sort(product, cost, desc = c(product, cost))")
+    ends(west |> dplyr::arrange(dplyr::pick(product, cost)), "needs no `pick`: sort(product, cost)")
+    ends(west |> dplyr::arrange(dplyr::across(dplyr::starts_with("c"))), "`sort` takes columns by name, one after another")
+    ends(west |> summarize(n = row_count(), by = across(c(product, cost))), "`by` takes its columns by their names, and needs no `across`: by = c(product, cost)")
+    ends(west |> dplyr::summarise(n = n(), .by = dplyr::across(dplyr::all_of(wanted))), "`by` takes each column by its name, and")
+    ends(west |> dplyr::right_join(makers, by = "product"), "is `join`. Keeping every row of the other table is the same join, starting from the other table")
+    ends(west |> dplyr::filter(product %in% makers$product), "write keep(matching(makers, by = product))")
+    ends(west |> dplyr::mutate(best = max(dplyr::c_across(dplyr::all_of(wanted)))), "largest(where(is_in(name, wanted)))")
+    ends(west |> dplyr::slice_max(revnue), "There is no column called `revnue`. Did you mean `revenue`?")
+    ends(west |> dplyr::slice_max(revenue, prop = 0.5), "`take` counts rows, and takes no share of them")
+    ends(west |> dplyr::slice_max(revenue - cost, n = 2), "`|> add(key = revenue - cost) |> sort(key, desc = TRUE) |> take(2, ties = TRUE)`")
+    ends(west |> subset(revenue > 100, select = c(region, cost)), "`keep` takes no argument called `select`. `pick` chooses the columns in the next step: pick(region, cost)")
+    ends(west |> dplyr::pull(revenue), "`collect(pipeline) |> pull(revenue)`")
+    check("and a table of R's own is dplyr's still", nrow(dplyr::filter(sales, .data$region == "West")), 4L)
+  }
+  # **`across(all_of(wanted), mean)`** was told that `wanted` holds two values where one goes.
+  told <- said(collect(west |> summarize(across(all_of(wanted), mean), by = product)))
+  check("the reader's own word stands in the line", line_of(told), "summarize(where(is_in(name, wanted), average(value)), by = product)")
+  check("and the line answers", collect(eval(parse(text = paste("west |>", line_of(told)))))$revenue, c(225, 150))
+  check("a question of any of them too", line_of(said(collect(west |> keep(if_any(all_of(wanted), ~ .x > 250))))), "where_any(is_in(name, wanted), value > 250)")
+})
 
 # --- dplyr masks god, and the sentence still runs ----------------------------
 # The verbs above shadow other people's names and pay for it with a message.

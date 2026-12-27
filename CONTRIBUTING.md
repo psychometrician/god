@@ -315,6 +315,7 @@ goal is that you can still write a sentence a year after the last one.
 | `god-core/src/groups.rs` | Where a pipeline passes over the groups that dplyr's `group_by()` put on its table, for the note that says so | ✅ |
 | `god-core/src/respell.rs` | A refusal's examples, in the language the sentence was written in | ✅ |
 | `god-core/src/habits.rs` | What another library writes for the same thing, and the line of the grammar that answers it | ✅ |
+| `god-core/src/theirs.rs` | A step that begins with another library's verb, tried with the grammar's, so that one refusal has the whole step put right | ✅ |
 | `god-cli/src/lib.rs` | Text and options in, backend text out. Both of the next two are made of it | ✅ |
 | `god-cli/src/main.rs` | The engine as a program: text on stdin, backend text on stdout | ✅ |
 | `god-cli/src/call.rs` | The engine as a library, `libgod_engine`, for a binding to call in its own process | ✅ |
@@ -333,6 +334,7 @@ Inside the R package, which is the one with files a reader has to tell apart:
 | `src/god.c` | The parts of that work that go over every row, and the call to the engine as a library |
 | `R/connection.R` | The connection to a database, and a table it holds |
 | `R/tables.R` | `god_table`: the book's tables and your own CSV files |
+| `R/theirs.R` | The verbs of dplyr, tidyr, data.table and R itself for a pipeline that is given to one: what the same step is in god |
 | `R/zzz.R` | How a pipeline prints inside a rendered document |
 | `NAMESPACE` | Hand maintained, not roxygen generated |
 | `man/` | roxygen's output. Regenerate it; see below |

@@ -309,10 +309,10 @@ pub fn beside_its_columns(mut refusal: Diagnostic, schema: &Schema) -> Diagnosti
 }
 
 /// The line that a refusal gives, and the steps that it makes of the step refused.
-struct Line {
-    text: String,
-    is_a_value: bool,
-    steps: Vec<Step>,
+pub(crate) struct Line {
+    pub(crate) text: String,
+    pub(crate) is_a_value: bool,
+    pub(crate) steps: Vec<Step>,
 }
 
 /// Whether a line is the whole of a value with only the part at `at` written another way, and not that part alone.
@@ -334,7 +334,7 @@ fn first_example(message: &str) -> Option<String> {
 }
 
 /// The first example of a message, or the whole steps where they stand after a part of one.
-fn line_of(refusal: &Diagnostic, step: &Step) -> Option<Line> {
+pub(crate) fn line_of(refusal: &Diagnostic, step: &Step) -> Option<Line> {
     let message = refusal.message.as_str();
     let quoted = |from: usize| message[from..].split('`').next().unwrap_or_default().to_string();
     let mut text = first_example(message)?;
@@ -417,7 +417,7 @@ fn needs_brackets(whole: &Expr, at: Span, value: &Expr) -> bool {
 }
 
 /// Steps read back from their own words, each part of them with a place of its own.
-fn steps_in(text: &str) -> Option<Vec<Step>> {
+pub(crate) fn steps_in(text: &str) -> Option<Vec<Step>> {
     crate::parse::parse(&format!("t then {text}")).ok().map(|plan| plan.steps).filter(|steps| !steps.is_empty())
 }
 
@@ -430,6 +430,7 @@ pub(crate) fn values_in(step: &Step) -> Vec<&Expr> {
         }
         Step::FillMissing { values, .. } => values.iter().map(|v| &v.value).collect(),
         Step::Widen { value, .. } => vec![value],
+        Step::Rename { rule: Some(rule), .. } => vec![&rule.value],
         _ => Vec::new(),
     }
 }
@@ -3263,6 +3264,7 @@ pub(crate) fn replace_in_step(step: &mut Step, at: Span, with: &Expr) -> bool {
         Step::Widen { value, missing, .. } => {
             replace_in(value, at, with) || missing.as_mut().is_some_and(|m| replace_in(m, at, with))
         }
+        Step::Rename { rule: Some(rule), .. } => replace_in(&mut rule.value, at, with),
         _ => false,
     }
 }
@@ -4202,7 +4204,7 @@ fn quoted_whole(condition: &Expr, refusal: Diagnostic) -> Diagnostic {
 
 /// The two things a column can be asked about without looking at a row: what it
 /// is called, and what it holds.
-fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnostic> {
+pub(crate) fn holds_for(condition: &Expr, name: &str, kind: Type) -> Result<bool, Diagnostic> {
     match condition {
         Expr::TextTest { op, left, value, span } => {
             let (subject, fold) = unfold(left.as_ref());

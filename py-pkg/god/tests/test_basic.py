@@ -2824,6 +2824,34 @@ check_error("a plan cannot be subscripted",
             lambda: (sales >> take(1))["revenue"], "`[...]` asks the plan")
 check_error("a plan does not iterate", lambda: list(sales >> take(1)), "no rows to go through")
 
+
+# **What pandas puts into a table is a step here** (2026-12-27). Each is told the step in god's words.
+def _put(where, value):
+    west = sales >> keep(col.region == "West")
+    west[where] = value
+
+
+def _set(name, value):
+    west = sales >> keep(col.region == "West")
+    setattr(west, name, value)
+
+
+def _taken_out(name):
+    west = sales >> keep(col.region == "West")
+    del west[name]
+
+
+for _asked, _act, _told in (
+        ("a column put into a plan", lambda: _put("year", 2026),
+         '`west["year"] =` changes a table. The step that makes a column is `add`: `west >> add(year=2026)`'),
+        ("one worked out", lambda: _put("margin", col.revenue - col.cost), "`west >> add(margin=col.revenue - col.cost)`"),
+        ("one that is no name in Python", lambda: _put("unit cost", [1, 2]), "`west >> add(**{'unit cost': [1, 2]})`"),
+        ("rows put into a plan", lambda: _put(0, 2026), "`add`, with `when` for some of the rows, and `fill_missing` for the missing ones"),
+        ("a column by a dot", lambda: _set("year", 2026), "`west.year =` changes a table. The step that makes a column is `add`: `west >> add(year=2026)`"),
+        ("names for a plan", lambda: _set("columns", ["a", "b"]), "`west >> rename(new_name=col.old_name)`"),
+        ("a column taken out of a plan", lambda: _taken_out("cost"), '`del west["cost"]` changes a table. The step that leaves a column out is `pick`: `west >> pick(all_but(col.cost))`')):
+    check_error(f"{_asked} is told the step", _act, _told)
+
 print("\nthe line a refusal gives, pasted and run")
 
 # **A line that runs and answers another question is worse than no line** (2026-12-27). Each call here is
@@ -3070,8 +3098,13 @@ for _word, _said in (("sort", "a step goes after `>>`, and not after a dot: `dea
                      ("rename", "`dear >> rename(...)`"),
                      ("sort_values", "a step goes after `>>`, and not after a dot. god's word for `.sort_values` is `sort`: `dear >> sort(...)`"),
                      ("fillna", "god's word for `.fillna` is `fill_missing`"),
+                     ("merge", 'keeps only the rows with a partner, as pandas does: `dear >> join(..., unmatched="none")`'),
                      ("with_columns", "god's word for `.with_columns` is `add`"),
                      ("groupby", "The groups go in the step that works on them: `dear >> summarize(rows = row_count(), by = col.group)`"),
+                     ("value_counts", "counted in a `summarize`: `dear >> summarize(rows = row_count(), by = ...)`"),
+                     ("nlargest", "The largest come first after a `sort`: `dear >> sort(..., desc=True) >> take(...)`"),
+                     ("nsmallest", "The smallest come first after a `sort`: `dear >> sort(...) >> take(...)`"),
+                     ("drop", "A `pick` leaves columns out: `dear >> pick(all_but(...))`"),
                      ("columns", "`collect(pipeline).columns` asks the table it makes"),
                      ("collect", "`collect(dear)` runs it and gives the table")):
     check_error(f"a pipeline's .{_word}", (lambda word: lambda: getattr(dear, word))(_word), _said)
