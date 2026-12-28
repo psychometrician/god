@@ -532,6 +532,19 @@ end
         answer = try collect(shops |> Core.eval(@__MODULE__, Meta.parse(line))) catch problem; sprint(showerror, problem) end
         @test isequal(answer, right) || error("$said\nran: $line\n$answer")
     end
+    # A question of a whole group, over gaps (2026-12-28). Julia leaves the answer open at a missing value, and a `keep` takes the groups that say `true`.
+    visits = DataFrame(id = 1:9, vet = ["Ada", "Ada", "Ben", "Ben", "Cem", "Cem", missing, "Dia", "Dia"], fee = [45, missing, 20, 60, missing, missing, 12, 45, 45])
+    for (step, of_all) in (
+            ((() -> visits |> keep(any(col.fee > 45), by = col.vet)), fees -> any(fees .> 45)),
+            ((() -> visits |> keep(!any(col.fee > 45), by = col.vet)), fees -> !any(fees .> 45)),
+            ((() -> visits |> keep(all(col.fee > 30), by = col.vet)), fees -> all(fees .> 30)),
+            ((() -> visits |> keep(!all(col.fee > 30), by = col.vet)), fees -> !all(fees .> 30)))
+        said = first(split(told(() -> collect(step())), "\n  |"))
+        line = only(each[1] for each in eachmatch(r"`([^`]*)`", said) if startswith(each[1], "|> add("))
+        answer = try collect(Core.eval(@__MODULE__, :(let visits = $visits; $(Meta.parse("visits " * line)) end))).id catch problem; sprint(showerror, problem) end
+        right = [visit.id for visit in eachrow(visits) if isequal(of_all(visits.fee[isequal.(visits.vet, visit.vet)]), true)]
+        @test isequal(answer, right) || error("$said\nanswered: $answer\nright: $right")
+    end
     paid = told(() -> collect(shops |> add(n = to_number(col.paid))))
     @test occursin("`to_number(when(col.paid != \"n/a\", col.paid))`", paid) || error(paid)
     paid = told(() -> collect(shops |> add(n = to_number(when(col.paid != "n/a", col.paid)))))

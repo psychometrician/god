@@ -3361,6 +3361,71 @@ for _asks, _starts, _whole, _right in (
         ('open_shops.groupby("shop").price.agg(lambda s: s.max() - s.min())', "open_shops >> drop_missing(", "{}",
          _shops.groupby("shop", as_index=False).price.agg(lambda s: s.max() - s.min()))):
     _pasted(_asks, _starts, _whole, _right)
+# Every column of a group, over gaps, and the groups that a step has made (2026-12-28).
+_visits = pd.DataFrame({"id": range(1, 10), "vet": ["Ada", "Ada", "Ben", "Ben", "Cem", "Cem", None, "Dia", "Dia"], "kind": ["dog", "cat", None, "cat", "dog", "dog", "cat", None, None],
+                        "fee": [45.0, None, 20, 60, None, None, 12, 45, 45], "seen": pd.to_datetime(["2026-09-03", "2026-09-01", "2026-09-02", None, "2026-09-05", "2026-09-04", "2026-09-07", "2026-10-08", "2026-10-06"])})
+_rooms = pd.DataFrame({"vet": ["Ada", "Ben", "Cem"], "room": [1, 2, 2]})
+_asked_of["visits"], _asked_of["open_visits"], _asked_of["rooms"] = _visits, _visits >> keep(col.id > 0), _rooms
+_asked_of["by_month"], _asked_of["in_rooms"] = _visits >> add(month=month(col.seen)), _visits >> join(_rooms, by=col.vet)
+_by_vet = _visits.groupby("vet")
+_of_month = _visits.assign(month=_visits.seen.dt.month)
+_in_rooms = _visits.merge(_rooms, on="vet", how="left")
+for _asks, _whole, _right in (
+        ('open_visits.groupby("vet").max(numeric_only=False)', "{}", _by_vet[["id", "fee", "seen"]].max().assign(kind=["dog", "cat", "dog", None]).reset_index()[["vet", "id", "kind", "fee", "seen"]]),
+        ('open_visits.groupby("vet").nunique()', "{}", _by_vet.nunique().reset_index()),
+        ('open_visits.groupby("vet").count()', "{}", _by_vet.count().reset_index()),
+        ('open_visits.groupby("vet").fee.count()', "{}", _by_vet.fee.count().reset_index()),
+        ('open_visits.groupby("vet").id.count()', "{}", _by_vet.id.count().reset_index()),
+        ('open_visits.groupby("vet").agg(n=("fee", "count"), most=("fee", "max"))', "{}", _by_vet.agg(n=("fee", "count"), most=("fee", "max")).reset_index()),
+        ('open_visits.groupby("vet")[["id", "fee"]].agg(["min", "max"])', "{}", _by_vet.agg(id_min=("id", "min"), id_max=("id", "max"), fee_min=("fee", "min"), fee_max=("fee", "max")).reset_index()),
+        ('open_visits.groupby("vet").kind.nunique(dropna=False)', "{}", _by_vet.kind.nunique(dropna=False).reset_index()),
+        ('open_visits.groupby("vet").filter(lambda g: g.kind.nunique(dropna=False) > 1)', "{} >> pick(col.id)", _by_vet.filter(lambda g: g.kind.nunique(dropna=False) > 1)[["id"]]),
+        ('by_month.groupby("month").id.sum()', "{}", _of_month.groupby("month").id.sum().reset_index()),
+        ('in_rooms.groupby("room").id.sum()', "{}", _in_rooms.groupby("room").id.sum().reset_index()),
+        ("open_visits.groupby(~(open_visits.fee > 40)).id.sum()", "{} >> sort(col.key)", _visits.groupby(~(_visits.fee > 40)).id.sum().rename_axis("key").reset_index()),
+        ("open_visits.groupby(open_visits.fee.between(20, 50)).id.sum()", "{} >> sort(col.key)", _visits.groupby(_visits.fee.between(20, 50)).id.sum().rename_axis("key").reset_index()),
+        ('open_visits.groupby((open_visits.kind != "cat") & (open_visits.fee > 20)).id.sum()', "{} >> sort(col.key)",
+         _visits.groupby((_visits.kind != "cat") & (_visits.fee > 20)).id.sum().rename_axis("key").reset_index()),
+        ('open_visits.groupby(np.where(open_visits.fee > 40, "big", "small")).id.sum()', "{} >> sort(col.key)",
+         _visits.groupby(np.where(_visits.fee > 40, "big", "small")).id.sum().rename_axis("key").reset_index()),
+        ("open_visits.assign(big=open_visits.fee > 40)", "{}", _visits.assign(big=_visits.fee > 40)),
+        ('open_visits.assign(other=lambda d: d.kind != "cat", twice=lambda d: d.fee * 2)', "{}", _visits.assign(other=_visits.kind != "cat", twice=_visits.fee * 2)),
+        # A question of a whole group, in each of the ways that pandas has.
+        *((f'open_visits.groupby("vet").filter(lambda g: {_asked})', "{} >> pick(col.id)", _by_vet.filter(eval(f"lambda g: {_asked}", {"pd": pd}))[["id"]]) for _asked in (
+            'any(g.kind == "cat")', "not all(g.fee > 30)", "g.fee.gt(40).any()", 'g.kind.str.startswith("c").any()', "45 not in g.fee.values", "(g.fee > 40).sum() == 0",
+            '{"cat", "dog"} <= set(g.kind)', 'not (g.kind != "cat").all()', 'not ((g.kind == "dog").any() and (g.fee > 40).any())', "not g.fee.isna().all()", "g.fee.isna().any() and len(g) > 1"))):
+    _pasted(_asks, re.match(r"\w+", _asks)[0] + " >> ", _whole, _right)
+_said_there = _said_of(lambda: _answer_to('open_visits.pivot_table(index="vet", columns="kind", values="fee", aggfunc="count")'))
+check("a count in a pivot leaves out the missing values", "value = total(to_number(~is_missing(col.fee)))" in _said_there, True)
+# polars passes over a missing value where pandas has a no (2026-12-28), and a `~` in front of the question had the list of every word.
+try:
+    import polars as _pl
+except ImportError:
+    _pl = None
+if _pl is not None:
+    _seen_there = _pl.from_pandas(_visits)
+    _asked_of["pl_visits"] = _seen_there >> keep(col.id > 0)
+    for _asked in ('(pl.col("fee") > 30).all()', '~(pl.col("fee") > 30).all()', '(pl.col("kind") != "cat").all()', '(pl.col("kind") == "cat").any()', '~(pl.col("kind") == "cat").any()'):
+        _asked = f'{_asked}.over("vet")'
+        _said_there = _said_of(lambda: _answer_to(f"pl_visits.filter({_asked})"))
+        _line = next((each for each in re.findall("`([^`]*)`", _said_there) if each.startswith("pl_visits >> ")), _said_there)
+        check(f"polars' own answer over a gap: {_asked}", sorted(collect(eval(_line, dict(_asked_of)))["id"]), sorted(_seen_there.filter(eval(_asked, {"pl": _pl}))["id"]))
+# What stands round a length of time stays in the step (2026-12-28). A `~` in front of it was left out.
+_stays = pd.DataFrame({"id": [1, 2, 3], "came": pd.to_datetime(["2026-01-03 07:00"] * 3), "went": pd.to_datetime(["2026-01-03 07:58", "2026-01-03 09:10", "2026-01-03 12:10"])})
+_asked_of["stays"], _asked_of["open_stays"] = _stays, _stays >> keep(col.id > 0)
+for _asks, _then in (("open_stays[~((open_stays.went - open_stays.came) > pd.Timedelta(hours=2))]", "~(col.hours > 2)"),
+                     ("open_stays[((open_stays.went - open_stays.came) > pd.Timedelta(hours=2)) & (open_stays.id > 1)]", "(col.hours > 2) & (col.id > 1)"),
+                     ("open_stays[(open_stays.went - open_stays.came) > pd.Timedelta(hours=2)]", "col.hours > 2")):
+    check(f"what stands round a length of time: {_asks}", _said_of(lambda: _answer_to(_asks)).split("The step then has ")[-1], f"`{_then}`")
+# And where the second time is missing, pandas says no to a `>` and yes to a `!=` (2026-12-28).
+_gone = _stays.assign(went=_stays.went.where(_stays.id != 2))
+for _asks in ("~((gone.went - gone.came) > pd.Timedelta(hours=2))", "(gone.went - gone.came) != pd.Timedelta(hours=4)", "((gone.went - gone.came) != pd.Timedelta(hours=4)) & (gone.id > 1)"):
+    _asked_of["gone"], _asked_of["open_gone"] = _gone, _gone >> keep(col.id > 0)
+    _said_there = _said_of(lambda: _answer_to(f"open_gone[{_asks.replace('gone', 'open_gone')}]"))
+    _table = {"table": _gone.copy()}
+    exec(next(each for each in re.findall("`([^`]*)`", _said_there) if each.startswith("table[")), _table)
+    _then = _said_there.split("The step then has `")[-1].split("`")[0]
+    check(f"a missing time answers as pandas': {_asks}", sorted(collect(_table["table"] >> eval(f"keep({_then})", dict(_asked_of))).id), sorted(_gone[eval(_asks, {"gone": _gone, "pd": pd})].id))
 # pandas' `first` is of the values that are there, and god's of the rows (2026-12-28).
 _said_there = _said_of(lambda: _answer_to('open_shops.groupby("shop").q1.first()'))
 check("pandas' `first` over a gap is told the step that takes the gap out",

@@ -1798,7 +1798,8 @@ god_step <- function(pipeline, text) {
 
 # A pipeline given to the engine to be checked, which stops with what the engine says of it.
 god_check <- function(pipeline) {
-  god_call(c(columns_args(.subset2(pipeline, "tables"), .subset2(pipeline, "source")), "--names", "--language", "r"), god_written(pipeline))
+  asked <- god_written(pipeline)
+  god_call(c(columns_args(.subset2(pipeline, "tables"), .subset2(pipeline, "source"), asked = asked), "--names", "--language", "r"), asked)
 }
 
 # `orders |> keep(orders$price > 5)`, told to name the column alone.

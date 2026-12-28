@@ -1959,7 +1959,11 @@ impl Dialect {
         let read = |asks: String, why: &str, how: Beforehand, two_digits: bool, pattern: Option<String>, more: &str| {
             let holds = if pattern.is_some() { "{}" } else { "" };
             match dates_read_before(&args[0], holds, with_time, two_digits, how) {
-                Some(line) => Look { asks, said: format!("{not_so}. {why} the column before the pipeline: `{line}`{more}"), put: pattern.into_iter().collect() },
+                // R says nothing of a text that its pattern does not read (2026-12-28).
+                Some(line) => {
+                    let gone = if crate::respell::language() == Some(crate::spelling::Language::R) { ". R makes a text that is written another way `NA`" } else { "" };
+                    Look { asks, said: format!("{not_so}. {why} the column before the pipeline: `{line}`{gone}{more}"), put: pattern.into_iter().collect() }
+                }
                 None => Look { asks, said: format!("{not_so}. {why} it before the pipeline"), put: Vec::new() },
             }
         };
@@ -2040,7 +2044,7 @@ impl Dialect {
             let parts = format!("to_date(join_text(first_characters({of}, 4), \"-\", characters_from({of}, 5, 2), \"-\", characters_from({of}, 7, 2)))");
             told.push(look("^[0-9]{8}$", by(format!("With nothing between its parts, each is found by its place: `{parts}`")), None));
             let counted = format!("days_after(to_date(\"1899-12-30\"), to_number({of}))");
-            told.push(look("^[0-9]{5}$", by(format!("Where it is the number that Excel keeps for a day: `{counted}`")), None));
+            told.push(look("^[0-9]{5}$", by(format!("If it is Excel's number for a day: `{counted}`")), None));
         }
         // `2026-02-30`, and `15/01/2026` where the month was said to come first.
         let no_such = missing("There is no such date. To leave it missing");
@@ -2895,6 +2899,7 @@ impl Dialect {
                 let (no, inside) = ("-+0-9.,'()\"`\\\\\\x00-\\x1f\u{2019}\u{2212}", " ");
                 let unit = format!("[^{no}{inside}{wide}]([^{no}]*[^{no}{inside}{wide}])?[.]?");
                 let beside = format!("regexp_extract({x}, {}, 0)", self.text(&format!("[{wide}]*{unit}[{wide}]*")));
+                let named = beside.clone();
                 let beside = if crate::respell::language() == Some(crate::spelling::Language::Julia) {
                     format!("replace({beside}, '$', {})", self.text("\\$"))
                 } else {
@@ -2912,7 +2917,7 @@ impl Dialect {
                 let without = |of: &str, what: &str, by: &str| format!("replace_text({of}, \"{what}\", \"{by}\")");
                 let bare = without(&of, "{}", "");
                 let (no_marks, no_points) = (without(&bare, "{}", ""), without(&bare, ".", ""));
-                let (beside_it, and_marks) = ("Take out what stands beside the number", "Take out what stands beside the number and between the thousands");
+                let (beside_it, and_marks) = ("Take the \"{}\" out", "Take the \"{}\" out, and what stands between the thousands");
                 let point = "and put a point where the comma is";
                 let part = |n: usize| format!("to_number(split_text({of}, \":\", {n}))");
                 self.converted(
@@ -2927,15 +2932,15 @@ impl Dialect {
                     // A `{}` of the reader's own would take the place of what the query puts there.
                     &if x.len() > LONGEST_LOOKED_AT || of.contains("{}") { Vec::new() } else { vec![
                         self.no_digits(format!("{no_number}. If it means that there is no number, leave it missing: `to_number(when({of} is not \"{{}}\", {of}))`"), &x),
-                        look(with_unit("[-+]?", &format!("{spaced},[0-9]+")), format!("{and_marks}, {point}: `to_number({})`", without(&no_marks, ",", ".")), vec![beside.clone(), mark.clone()]),
-                        look(with_unit("[-+]?", &format!("{spaced}([.][0-9]+)?")), format!("{and_marks}: `to_number({no_marks})`"), vec![beside.clone(), mark.clone()]),
-                        look(with_unit("[-+]?", comma), format!("{beside_it}, {point}: `to_number({})`", without(&no_points, ",", ".")), vec![beside.clone()]),
-                        look(with_unit("[-+]?", points), format!("{and_marks}: `to_number({no_points})`"), vec![beside.clone()]),
+                        look(with_unit("[-+]?", &format!("{spaced},[0-9]+")), format!("{and_marks}, {point}: `to_number({})`", without(&no_marks, ",", ".")), vec![named.clone(), beside.clone(), mark.clone()]),
+                        look(with_unit("[-+]?", &format!("{spaced}([.][0-9]+)?")), format!("{and_marks}: `to_number({no_marks})`"), vec![named.clone(), beside.clone(), mark.clone()]),
+                        look(with_unit("[-+]?", comma), format!("{beside_it}, {point}: `to_number({})`", without(&no_points, ",", ".")), vec![named.clone(), beside.clone()]),
+                        look(with_unit("[-+]?", points), format!("{and_marks}: `to_number({no_points})`"), vec![named.clone(), beside.clone()]),
                         // `2.500 EUR`: a point with three digits behind it is either.
                         look(
                             with_unit("[-+]?", "[0-9]{1,3}[.][0-9]{3}"),
                             format!("{beside_it}: `to_number({bare})`. That reads the point as the decimal point. Where it stands between thousands: `to_number({no_points})`"),
-                            vec![beside.clone(), beside.clone()],
+                            vec![named.clone(), beside.clone(), beside.clone()],
                         ),
                         // `3k` and `2.5M`, where the letter is a part of the number.
                         look(
@@ -2948,14 +2953,14 @@ impl Dialect {
                             format!("Where it stands for millions: `when({of} contains \"{{}}\", 1000000, otherwise 1) * to_number({bare})`"),
                             vec![beside.clone(), beside.clone()],
                         ),
-                        look(with_unit("-", commas), format!("{and_marks}: `to_number({})`", without(&bare, ",", "")), vec![beside.clone()]),
-                        look(with_unit("-", "[0-9]+([.][0-9]+)?"), format!("{beside_it}: `to_number({bare})`"), vec![beside.clone()]),
+                        look(with_unit("-", commas), format!("{and_marks}: `to_number({})`", without(&bare, ",", "")), vec![named.clone(), beside.clone()]),
+                        look(with_unit("-", "[0-9]+([.][0-9]+)?"), format!("{beside_it}: `to_number({bare})`"), vec![named.clone(), beside.clone()]),
                         // `digits_of` is the shorter word, and it reads `1'200.50` as 1, `-3` as 3 and `1,5` as 15 with no error. So the line that
                         // stops at a text of another kind comes first, and the other says when it is for and what it reads (2026-12-28).
                         look(
                             with_unit("[+]?", commas),
                             format!("{and_marks}: `to_number({})`. Where other words stand beside other numbers, `digits_of({of})` reads the first number of each, -3 as 3 and 1,5 as 15", without(&bare, ",", "")),
-                            vec![beside.clone()],
+                            vec![named.clone(), beside.clone()],
                         ),
                         look(
                             with_unit("[+]?", "[0-9]+([.][0-9]+)?"),
@@ -2963,7 +2968,7 @@ impl Dialect {
                                 "{beside_it}: `to_number({bare})`. A point is read as the decimal point, so 12.500 is 12.5. \
                                  Where other words stand beside other numbers, `digits_of({of})` reads the first number of each, -3 as 3 and 1,5 as 15"
                             ),
-                            vec![beside],
+                            vec![named.clone(), beside],
                         ),
                         // One date among numbers. `digits_of` reads its year.
                         look(

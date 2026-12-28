@@ -54,6 +54,8 @@ pub mod spelling;
 mod theirs;
 pub mod vocabulary;
 
+use std::collections::HashSet;
+
 pub use check::{Held, Schema, Type};
 pub use diagnostic::Diagnostic;
 pub use plan::Plan;
@@ -213,7 +215,7 @@ pub fn compile_for_host(
     let numbered: Vec<(String, String)> = numbered.into_iter().filter(|(_, name)| named.contains(name)).collect();
     // Where the query answers with places, what it reads is what it names. Where it answers with
     // whole rows, a column can also reach the answer through a `*`.
-    let answered: std::collections::HashSet<String> =
+    let answered: HashSet<String> =
         if asked.columns.is_some() { Default::default() } else { checked.schema.names().into_iter().collect() };
     let read: Vec<(String, Vec<String>)> = checked
         .plan
@@ -231,17 +233,24 @@ pub fn compile_for_host(
             (table, columns)
         })
         .collect();
-    let is_read = |own: &carried::Origin| read.iter().any(|(table, columns)| *table == own.table && columns.contains(&own.column));
+    // Each of these is asked once for every column, so none of them goes through the columns to answer (2026-12-28).
+    let reads: HashSet<(&str, &str)> = read.iter().flat_map(|(table, columns)| columns.iter().map(|column| (table.as_str(), column.as_str()))).collect();
+    let is_read = |own: &carried::Origin| reads.contains(&(own.table.as_str(), own.column.as_str()));
     let mut keys = keys::keys(&checked, schema, others);
     keys.retain(|key| is_read(&key.origin));
-    let given = |name: &String| asked.columns.iter().flatten().any(|(column, own)| column == name && own.is_some());
+    let given: HashSet<&String> = asked.columns.iter().flatten().filter(|(_, own)| own.is_some()).map(|(column, _)| column).collect();
     // The columns of the answer that are a table's own and that the query holds.
-    let held: Vec<carried::Carried> = carried::carried(&checked, schema).into_iter().filter(|(name, _)| !given(name)).collect();
+    let held: Vec<carried::Carried> = carried::carried(&checked, schema).into_iter().filter(|(name, _)| !given.contains(name)).collect();
+    let holds: HashSet<&carried::Origin> = held.iter().flat_map(|(_, from)| from).collect();
     let mut named_only = places::only_named(&checked, schema, others);
-    named_only.retain(|own| is_read(own) && !held.iter().any(|(_, from)| from.contains(own)));
+    named_only.retain(|own| is_read(own) && !holds.contains(own));
+    let known: HashSet<&carried::Origin> = keys.iter().map(|key| &key.origin).collect();
     let said = held
-        .into_iter()
-        .filter_map(|(name, from)| Some((name, keys.iter().find(|key| from == [key.origin.clone()])?.origin.clone())))
+        .iter()
+        .filter_map(|(name, from)| match from.as_slice() {
+            [one] if known.contains(one) => Some((name.clone(), one.clone())),
+            _ => None,
+        })
         .collect();
     Ok(Compiled {
         text,

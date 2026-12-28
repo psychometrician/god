@@ -98,6 +98,8 @@ def _said(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict, by
             raise _Unread
         if given is None:
             step = _READ[called](*args, **kwargs)
+            if called == "assign":
+                step = _with_its_answers(plan, step)
             step = step._replace(rest=step.rest + by)
         else:
             rest = given._write().removeprefix(called).lstrip()
@@ -114,6 +116,27 @@ def _said(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict, by
     if ours is None or called in _VERBS:
         return f"{_AFTER}{told}"
     return f"{_AFTER}. god's word for `.{called}` is `{ours}`{told}"
+
+
+def _with_counts(plan: Pipeline, step: _Step) -> str:
+    """What stands behind the word, with each `how_many([price])` as the rows that have a price, or all of them where none is empty, and with
+    `different([kind])` as pandas' `nunique(dropna=False)`."""
+    def rows(found) -> str:
+        there = found[1] == "value" or _is_empty_somewhere(plan, found[1].strip("[]"))
+        return f"total(to_number({found[1]} is not missing))" if there else "row_count()"
+
+    def kinds(found) -> str:
+        there = found[1] == "value" or _is_empty_somewhere(plan, found[1].strip("[]"))
+        return f"unique_count({found[1]})" + (f" + to_number(total(to_number({found[1]} is missing)) > 0)" if there else "")
+
+    rest = re.sub(r"\bdifferent\((\[[^\[\]]+\]|value)\)", kinds, re.sub(r"\bhow_many\((\[[^\[\]]+\]|value)\)", rows, step.rest))
+    # The largest of a yes and a no is no word's here.
+    if step.rest.startswith('where name is not "" as ') and re.search(r"as (?:largest|smallest)\(", rest):
+        try:
+            _names_of(plan._then(f"summarize {rest}"))
+        except GodError:
+            rest = rest.replace('where name is not ""', 'where kind is not "truth"')
+    return rest
 
 
 def _first_line(refusal: GodError) -> str:
@@ -144,7 +167,7 @@ def _of(plan: Pipeline, step: _Step, front: str) -> tuple[str | None, str]:
     if gone:
         plan = plan._then(f"drop_missing [{', '.join(gone)}]")
         front += f"drop_missing({', '.join(map(_spelled_name, gone))}) >> "
-    step = step._replace(beside=beside)
+    step = step._replace(beside=beside, rest=_with_counts(plan, step))
     asked = _Verb(step.word, lambda: f"{step.word} {step.rest}".rstrip(), step.brings)._apply(plan)
     try:
         _names_of(asked)
@@ -167,13 +190,59 @@ def _of(plan: Pipeline, step: _Step, front: str) -> tuple[str | None, str]:
     return ours and ours[1], told
 
 
-def _is_empty_somewhere(plan: Pipeline, name: str) -> bool:
-    """Whether the column has a gap in the table that the pipeline starts from. Only a table held here is asked."""
+def _has_a_gap(table, name: str) -> bool:
+    """Whether the column has a gap in a table that is held here. Only such a table is asked."""
     from .run import _has_gaps, _names
 
-    table = plan.tables.get(plan.source)
     names = _names(table) if is_frame(table) else []
     return name in names and _has_gaps(table, names.index(name))
+
+
+# What makes a value where there is none, and what may make none where there is a value.
+_GIVES_AN_ANSWER = re.compile(r"\b(?:first_present|row_count|row_number|unique_count|join_text|matching)\(| is (?:not )?missing\b")
+_MAY_GIVE_NONE = re.compile(r"\b(?:previous|next|change|rolling\w*|when|look_up|to_number|to_date|to_datetime|split_text|digits_of|remainder|running_\w+|matching_part)\(|/")
+
+
+def _is_empty_somewhere(plan: Pipeline, name: str) -> bool:
+    """Whether the column may have a gap where the pipeline has come to.
+
+    **A column that a step has made, or that a join has brought, was never asked about** (2026-12-28), so a group by one of these had a row
+    more than pandas' own and no word of it. What it is made of is asked instead."""
+    steps = list(plan.steps)
+    while steps:
+        step = steps.pop()
+        verb = step.partition(" ")[0]
+        if verb == "drop_missing" and (step == verb or f"[{name}]" in step or re.search(rf"[\[ ]{re.escape(name)}[,\]]", step)):
+            return False
+        if verb == "fill_missing" and f"[{name}]" in step:
+            return False
+        if verb == "rename" and (old := re.search(rf"\[{re.escape(name)}\] as \[([^\[\]]+)\]", step)):
+            name = old[1]
+        elif verb in ("add", "summarize") and (made := _what_makes(step, name)) is not None:
+            if _GIVES_AN_ANSWER.search(made):
+                return False
+            before = Pipeline(plan.source, plan.tables, tuple(steps), plan.origins)
+            return _MAY_GIVE_NONE.search(made) is not None or any(_is_empty_somewhere(before, each) for each in re.findall(r"\[([^\[\]]+)\]", made))
+        elif verb == "join" and name not in _columns_of(Pipeline(plan.source, plan.tables, tuple(steps), plan.origins)):
+            # A row with no partner has nothing in the columns that the other table brings.
+            other = re.match(r"join \[?([^\[\] ]+)", step)
+            return 'unmatched "none"' not in step or other is None or _has_a_gap(plan.tables.get(other[1]), name)
+    return _has_a_gap(plan.tables.get(plan.source), name)
+
+
+def _what_makes(step: str, name: str) -> str | None:
+    """The value of a new column in a step of the text form, `[price] * 2` in `add [double] as [price] * 2, [n] as 1`."""
+    begins = f"[{name}] as "
+    at = step.find(begins)
+    if at < 0:
+        return None
+    text, depth, quoted = step[at + len(begins):], 0, False
+    for i, sign in enumerate(text):
+        quoted ^= sign == '"'
+        depth += 0 if quoted else {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(sign, 0)
+        if not quoted and depth == 0 and (sign == "," or text.startswith(" by ", i)):
+            return text[:i]
+    return text
 
 
 def _columns_gone_by(keys: list) -> tuple:
@@ -529,6 +598,9 @@ _REDUCE = ("sum", "mean", "median", "min", "max", "std", "var", "nunique", "n_un
 def _reduced(how, column: str) -> str:
     """`"mean"`, `np.mean` or `lambda s: s.max() - s.min()` of a column, in the grammar's words where it has them."""
     word = how if isinstance(how, str) else getattr(how, "__name__", "")
+    if word in ("count", "different"):
+        # pandas' and polars' `count` leaves out the missing values, and a count of the rows does not.
+        return f"{'how_many' if word == 'count' else word}([{column}])"
     made = _aggregate_of({"n_unique": "nunique"}.get(word, word), f"[{column}]")
     if made is not None:
         return made
@@ -539,14 +611,14 @@ def _reduced(how, column: str) -> str:
     return _text(_asked_once(how, col[column]))
 
 
-def _of_the_numbers(how) -> str:
-    return f'where kind is "number" as {_reduced(how, "value").replace("[value]", "value")}'
-
-
-def _counts(columns) -> str:
-    """pandas' `count` leaves out the missing values, and a count of the rows does not."""
-    return "".join(f". `count` leaves out the rows where `{one}` is missing, which is total(to_number(~is_missing({_spelled_name(one)})))"
-                   for one in columns[:1])
+def _of_the_columns(how, beside: bool = False) -> str:
+    """One value of each column, `groupby("shop").max()`. A total and an average are of the ones that hold numbers, and the others have an
+    answer of every column: the texts and the dates were left out (2026-12-28). `beside` where another one stands beside it."""
+    word = how if isinstance(how, str) else getattr(how, "__name__", "")
+    every = word in ("first", "last", "min", "max", "amin", "amax", "nunique", "n_unique", "count", "different")
+    which = 'name is not ""' if every else 'kind is "number"'
+    named = f' name "{{name}}_{_called(how)}"' if beside else ""
+    return f"where {which} as {_reduced(how, 'value').replace('[value]', 'value')}{named}"
 
 
 def _called(how) -> str:
@@ -555,15 +627,20 @@ def _called(how) -> str:
 
 def _aggregated(columns: tuple, *given, **new) -> _Step:
     """`agg({"price": "sum"})`, `agg(spent=("price", "sum"))`, `["price"].agg(["min", "max"])` and polars' `agg(col.price.sum())`."""
-    parts, counted = [], []
+    parts = []
 
     def put(name: str, how, column: str):
         parts.append(f"[{name}] as {_reduced(how, column)}")
-        counted.extend([column] if how == "count" else [])
 
     def one_way(how) -> bool:
         return isinstance(how, str) or callable(how) and not isinstance(how, Expr)
 
+    # `[["fee", "kg"]].agg(["min", "max"])` has both answers of the first column, and then both of the second (2026-12-28).
+    if len(columns) > 1 and len(_flat(given)) > 1 and all(one_way(each) for each in _flat(given)):
+        for column in columns:
+            for each in _flat(given):
+                put(f"{column}_{_called(each)}", each, column)
+        given = ()
     for each in _flat(given):
         if isinstance(each, dict):
             for column, hows in each.items():
@@ -578,7 +655,7 @@ def _aggregated(columns: tuple, *given, **new) -> _Step:
         elif each is len or isinstance(each, str) and each == "size":
             parts.append("[rows] as row_count()")
         elif one_way(each):
-            parts.append(_of_the_numbers(each))
+            parts.append(_of_the_columns(each, beside=len(_flat(given)) > 1))
         else:
             raise _Unread
     for name, value in new.items():
@@ -590,7 +667,7 @@ def _aggregated(columns: tuple, *given, **new) -> _Step:
             parts.append(_made(name, value))
     if not parts:
         raise _Unread
-    return _Step("agg", ", ".join(parts), beside=_counts(counted))
+    return _Step("agg", ", ".join(parts))
 
 
 def _grouped_by(keys: list) -> str:
@@ -606,11 +683,81 @@ def _with_a_no(plan: Pipeline, key) -> tuple:
     """A group that is a question, `west.groupby(west.price > 5)`, with pandas' answer where the price is missing, and what is said of it
     (2026-12-28). A comparison with nothing is a no there, and has no answer in god, so its rows were a group of their own."""
     text = key._text if isinstance(key, Expr) and key._column is None else ""
-    empty = [each for each in dict.fromkeys(re.findall(r"\[([^\[\]]+)\]", text)) if _is_empty_somewhere(plan, each)]
-    other = re.fullmatch(r"\(?\[[^\[\]]+\] is not (?!missing)[^()]+\)?", text) is not None
-    if not empty or not other and (re.search(r"\b(?:not|missing|is_missing|first_present|when|matching)\b", text) or not re.search(r" (?:is|[<>]=?) |is_?in\(", text)):
-        return key, ""
-    return verbs.first_present(key, other), f". pandas answers `{other}` where {' or '.join(f'`{each}`' for each in empty)} is missing, and god gives no answer, so `first_present` gives it"
+    said, beside = _with_every_answer(plan, text)
+    return (Expr(said), beside) if beside else (key, "")
+
+
+def _with_its_answers(plan: Pipeline, step: _Step) -> _Step:
+    """`assign(dear = west.price > 5)`, a new column of yes and no, with pandas' answer where the price is missing (2026-12-28)."""
+    made = [_with_every_answer(plan, part) for part in _parts_of(step.rest, ", ")]
+    return step._replace(rest=", ".join(part for part, _ in made), beside="".join(dict.fromkeys([step.beside, *(said for _, said in made)])))
+
+
+def _with_every_answer(plan: Pipeline, text: str) -> tuple[str, str]:
+    """A question of the text form, with a name in front of it or none, that has pandas' answer for every row, and what is said of it."""
+    named = re.match(r"\[[^\[\]]+\] as ", text)
+    name, text = (named[0], text[named.end():]) if named else ("", text)
+    empty = [each for each in dict.fromkeys(re.findall(r"\[([^\[\]]+)\]", text)) if not _answers_with_nothing(plan, each) and _is_empty_somewhere(plan, each)]
+    answers: list[bool] = []
+    said = _answered(text, empty, answers) if empty else text
+    if not answers:
+        return name + text, ""
+    gives = f"`{answers[0]}`" if len(set(answers)) == 1 else "yes or no"
+    return name + said, f". pandas answers {gives} where {' or '.join(f'`{each}`' for each in empty)} is missing, and god gives no answer, so `first_present` gives it"
+
+
+def _answers_with_nothing(plan: Pipeline, name: str) -> bool:
+    """Whether the column is one of pandas' nullable ones, `Int64` or `boolean`, whose questions have no answer for a missing value either."""
+    kinds = getattr(plan.tables.get(plan.source), "dtypes", None)
+    kind = kinds.get(name) if hasattr(kinds, "get") else None
+    return type(kind).__name__ in ("Int8Dtype", "Int16Dtype", "Int32Dtype", "Int64Dtype", "UInt8Dtype", "UInt16Dtype", "UInt32Dtype", "UInt64Dtype",
+                                   "Float32Dtype", "Float64Dtype", "BooleanDtype", "ArrowDtype")
+
+
+# A value that is chosen by a question is none itself, and has an answer already.
+_CHOOSES = re.compile(r"\b(?:when|where|select|if_else|look_up|map|apply|replace|cut|matching|first_present|fillna|fill_null)\(| missing\b|\bis_?(?:missing|na|null)\(")
+_ASKS_ONE = re.compile(r" (?:is|[<>]=?) |\b(?:is_?in|between|eq|ne|gt|ge|lt|le|contains|startswith|endswith|starts_with|ends_with)\(")
+
+
+def _answered(text: str, empty: list[str], answers: list[bool]) -> str:
+    """A question of the text form with pandas' answer in each part of it that has none where a value is missing: a no, and a yes where it
+    asks whether one is not another. The answers go into `answers`."""
+    bare = _bare_question(text)
+    for word in (" or ", " and "):
+        if len(parts := _parts_of(bare, word)) > 1:
+            return "(" + word.join(_answered(each, empty, answers) for each in parts) + ")"
+    if bare.startswith("not "):
+        return f"(not {_answered(bare[4:], empty, answers)})"
+    if _CHOOSES.search(bare) or not _ASKS_ONE.search(bare) or not any(f"[{each}]" in bare for each in empty):
+        return text
+    answers.append(re.search(r"\] is not |\.ne\(", bare) is not None)
+    return f"first_present({bare}, {'yes' if answers[-1] else 'no'})"
+
+
+def _parts_of(text: str, between: str) -> list[str]:
+    """The parts of a text where a word stands between them, outside every bracket and quote."""
+    parts, begins, depth, quoted = [], 0, 0, False
+    for i, sign in enumerate(text):
+        quoted ^= sign == '"'
+        depth += 0 if quoted else {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(sign, 0)
+        if depth == 0 and not quoted and text.startswith(between, i):
+            parts.append(text[begins:i])
+            begins = i + len(between)
+    return [*parts, text[begins:]]
+
+
+def _bare_question(text: str) -> str:
+    """The question without the brackets round all of it."""
+    while text.startswith("(") and text.endswith(")"):
+        depth = 0
+        for i, sign in enumerate(text):
+            depth += {"(": 1, ")": -1}.get(sign, 0)
+            if depth == 0:
+                break
+        if i < len(text) - 1:
+            break
+        text = text[1:-1]
+    return text
 
 
 def _in_groups(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict) -> "Groups":
@@ -660,7 +807,9 @@ class Groups:
     def _asked(self, name: str, *args, **kwargs):
         try:
             args, kwargs = in_gods_columns(args, kwargs)
-            step = _IN_GROUPS[name](self._columns, *args, **kwargs) if name in _IN_GROUPS else _each_reduced(name, self._columns, *args, **kwargs)
+            # polars' `group_by("shop").count()` is its `len`.
+            reduced = "len" if name == "count" and self._word == "group_by" and not self._columns else name
+            step = _IN_GROUPS[name](self._columns, *args, **kwargs) if name in _IN_GROUPS else _each_reduced(reduced, self._columns, *args, **kwargs)
             if not self._keys:
                 raise _Unread
             # Each of these has a value for every row, and pandas leaves it empty where the group is.
@@ -722,11 +871,13 @@ def _each_reduced(name: str, columns: tuple, *args, **others) -> _Step:
     if args:
         # `.quantile(0.9)`
         return _Step("agg", ", ".join(_made(one, getattr(col[one], name)(*args)) for one in columns))
-    if name in ("size", "len") or name == "count" and not columns:
+    if name in ("size", "len"):
         return _Step("agg", "[rows] as row_count()")
+    if name == "nunique" and others.get("dropna", True) is False:
+        name = "different"
     if not columns:
-        return _Step("agg", _of_the_numbers(name))
-    return _Step("agg", ", ".join(f"[{one}] as {_reduced(name, one)}" for one in columns), beside=_counts(columns) if name == "count" else "")
+        return _Step("agg", _of_the_columns(name))
+    return _Step("agg", ", ".join(f"[{one}] as {_reduced(name, one)}" for one in columns))
 
 
 def _beside_each_row(columns: tuple, how, **others) -> _Step:
@@ -1227,6 +1378,6 @@ def put_right(plan: Pipeline) -> str | None:
             return f"{begins}{words}{told}"
         value = _where_it_holds(plan, name, asked, value)
         return (f"a pipeline is a plan for a table, and `{written}` changes a table. The step that makes a column is `add`"
-                f"{_of(plan, _Step('mutate', _made(name, value) + whole._step(value)), f'{table} >> ')[1]}")
+                f"{_of(plan, (made := _with_its_answers(plan, _Step('mutate', _made(name, value))))._replace(rest=made.rest + whole._step(value)), f'{table} >> ')[1]}")
     except (_Unread, GodError):
         return None

@@ -27,7 +27,7 @@ pipeline, and a refusal about the order says so.
 """
 function for_the_names(plan)
     tables, sources = held_by(plan)
-    return [columns_args(tables, sources); "--names"; any(each -> each isa There, values(tables)) ? String[] : ["--places"]; SPOKEN]
+    return [columns_args(tables, sources; asked = sentence_of(plan)); "--names"; any(each -> each isa There, values(tables)) ? String[] : ["--places"]; SPOKEN]
 end
 
 in_a_bracket(names) = "[$(join(map(bracket, names), ", "))]"

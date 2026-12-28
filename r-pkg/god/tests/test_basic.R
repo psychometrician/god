@@ -3149,12 +3149,14 @@ local({
   pasted("orders |> add(x = rank(price, ties.method = \"first\")) |> pick(id, x)", "|> sort", "orders {} |> pick(id, x)", each(rank(orders$price, ties.method = "first", na.last = TRUE)))
   pasted("orders |> add(x = rank(-price, ties.method = \"min\")) |> pick(id, x)", "add(", "orders |> {} |> pick(id, x)", each(rank(-orders$price, ties.method = "min", na.last = "keep")))
   pasted("orders |> sort(id) |> add(x = 1:length(customer)) |> pick(id, x)", "row_number(", "orders |> sort(id) |> add(x = {}) |> pick(id, x)", each(1:6))
-  # What a line has to say beside itself.
+  # What a line has to say beside itself. R's `%in%` has an answer for a missing value, and its `!=` has none.
   gone <- data.frame(shop = c("Ulm", "Bonn", NA, "Kiel", "Ulm"))
-  for (case in list(c("sum(!shop %in% c(\"Ulm\", \"Bonn\"))", "total(to_number("), c("mean(shop %in% \"Ulm\")", "average(to_number("), c("sum(shop != \"Ulm\")", "total(to_number("))) {
+  for (case in list(c("sum(!shop %in% c(\"Ulm\", \"Bonn\"))", "total(to_number(", "`first_present` gives `TRUE`, as R does"), c("mean(shop %in% \"Ulm\")", "average(to_number(", "`first_present` gives `FALSE`, as R does"),
+                    c("sum(shop != \"Ulm\")", "total(to_number(", "A row where the value is missing has no answer, and is not counted"))) {
     said <- tryCatch(collect(eval(parse(text = sprintf("gone |> summarize(n = %s)", case[[1L]])), here)), error = conditionMessage)
-    check(paste("a row with no value is said not to be counted in", case[[1L]]),
-          c(grepl(case[[2L]], said, fixed = TRUE), grepl("A row where the value is missing has no answer, and is not counted", said, fixed = TRUE)), c(TRUE, TRUE))
+    check(paste("what a row with no value is to", case[[1L]]), c(grepl(case[[2L]], said, fixed = TRUE), grepl(case[[3L]], said, fixed = TRUE)), c(TRUE, TRUE))
+    its_line <- regmatches(said, regexpr("(?<=: `)[^`]*(?=`)", said, perl = TRUE))
+    if (!grepl("!=", case[[1L]], fixed = TRUE)) check(paste("and the line answers", case[[1L]]), as.numeric(collect(eval(parse(text = sprintf("gone |> summarize(n = %s)", its_line)), here))$n), as.numeric(eval(parse(text = case[[1L]]), gone)))
   }
   # `NULL` is nothing in R, and was passed over.
   check_error("a value that is NULL is refused", collect(orders |> add(x = first_present(price, NULL))), "A value that is missing is `NA`")
@@ -4717,6 +4719,39 @@ local({
     same(west |> dplyr::group_by(product) |> dplyr::filter(revenue > 100) |> dplyr::ungroup() |> dplyr::summarise(found = n(), spent = sum(cost)))
     same(west |> dplyr::group_by(product) |> dplyr::filter("West" %in% region), more = TRUE)
     same(west |> dplyr::filter(!("West" %in% region), .by = product), more = TRUE)
+    # **The groups stay for every step behind the `group_by`** (2026-12-28), and the line has all of them. The second one had no `by`.
+    visits <- data.frame(id = 1:9, vet = c("Ada", "Ada", "Ben", "Ben", "Cem", "Cem", NA, "Dia", "Dia"), kind = c("dog", "cat", NA, "cat", "dog", "dog", "cat", NA, NA),
+                         fee = c(45, NA, 20, 60, NA, NA, 12, 45, 45), seen = as.Date("2026-08-31") + c(3, 1, 2, 9, 5, 4, 7, 8, 6)) |> keep(id > 0)
+    same(west |> dplyr::group_by(vet) |> dplyr::mutate(z = n()) |> dplyr::summarise(k = max(id)), of = visits)
+    same(west |> dplyr::group_by(vet) |> dplyr::filter(n() > 1) |> dplyr::mutate(n = n()), of = visits, more = TRUE)
+    same(west |> dplyr::group_by(vet) |> dplyr::filter(n() > 1) |> dplyr::mutate(n = n()) |> dplyr::ungroup() |> dplyr::arrange(id), of = visits, more = TRUE)
+    same(west |> dplyr::group_by(vet, kind) |> dplyr::summarise(found = n()) |> dplyr::mutate(share = found / sum(found)), of = visits)
+    same(west |> dplyr::group_by(vet) |> dplyr::mutate(least = min(id)) |> dplyr::filter(id > least) |> dplyr::summarise(found = n()), of = visits)
+    # An order stands before the `group_by`, or behind it, and an `ungroup()` at the end.
+    same(west |> dplyr::group_by(vet) |> dplyr::arrange(seen) |> dplyr::mutate(visit = dplyr::row_number()) |> dplyr::ungroup(), of = visits)
+    same(west |> dplyr::group_by(vet) |> dplyr::mutate(visit = dplyr::row_number()) |> dplyr::ungroup(), of = visits |> sort(seen))
+    same(west |> dplyr::group_by(vet) |> dplyr::mutate(first_one = dplyr::row_number() == 1) |> dplyr::ungroup(), of = visits |> sort(seen))
+    ends(west |> dplyr::group_by(product) |> dplyr::filter(n() > 1) |> dplyr::mutate(z = nest(cost)), "The groups are there for `mutate` behind it too, as `by = product`")
+    # A question of a whole group, over gaps, and a `!` in front of it.
+    same(west |> dplyr::filter(!("cat" %in% kind), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!(45 %in% fee), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(all(c("dog", "cat") %in% kind), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(any(c("dog", "bird") %in% kind), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!any(c("dog", "bird") %in% kind), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!any(fee > 60), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!any(fee > 60, na.rm = TRUE), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(all(fee > 30, na.rm = TRUE), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!all(kind != "cat"), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(anyNA(fee) & !anyNA(kind), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!(any(kind == "dog") & any(fee > 40)), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = !all(is.na(fee))), of = visits)
+    same(west |> dplyr::group_by(vet) |> dplyr::summarise(both = all(c("dog", "cat") %in% kind)), of = visits)
+    # A rank passes over a row with nothing to rank, and `take` would take it.
+    same(west |> dplyr::filter(dplyr::min_rank(dplyr::desc(fee)) <= 1, .by = vet), of = visits, more = TRUE)
+    check("no `take` is told beside a rank over a gap", grepl("take(1", said(visits |> dplyr::filter(dplyr::min_rank(dplyr::desc(fee)) <= 1, .by = vet)), fixed = TRUE), FALSE)
+    # The column that a step made is the table's, whatever the session holds by its name.
+    found <- 5
+    same(west |> dplyr::mutate(share = found / sum(found)), of = visits |> summarize(found = row_count(), by = vet))
     ends(west |> dplyr::group_by(product) |> dplyr::summarise(kept = dplyr::last(na.omit(cost))), "`|> drop_missing(cost) |> sort(")
     ends(west |> dplyr::group_by(product) |> summarize(n = row_count()), paste0(groups, ": `summarize(n = row_count(), by = product)`"))
     ends(west |> dplyr::group_by(product) |> dplyr::mutate(profit = revenue - cost),

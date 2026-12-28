@@ -130,7 +130,7 @@ given(tables) = Dict{String, Any}(String(name) => table for (name, table) in pai
 """Which tables a sentence reads, and how they are described, for what asks and does not run."""
 function asking(sentence, tables, called)
     held, sources = resolve(sentence, tables, called)
-    return columns_args(held, sources), String(sentence)
+    return columns_args(held, sources; asked = sentence), String(sentence)
 end
 
 """
@@ -285,7 +285,7 @@ function query(sentence, known::Dict{String, Union{Held, There}}, sources::Vecto
     there = place_of(known, sources, !isempty(spoken))
     there === nothing || return query_there(there, sentence, known, sources, spoken)
     held = Dict{String, Held}(name => table for (name, table) in known if table isa Held)
-    args = [columns_args(held, sources; comes_back = true); "--places"; "--any-order"; spoken]
+    args = [columns_args(held, sources; comes_back = true, asked = sentence); "--places"; "--any-order"; spoken]
     asked = Asked(ask(args, sentence))
     foreach(name -> haskey(held, name) && check_whole(name, held[name]), sources)
     numbers = Dict{Symbol, Any}()

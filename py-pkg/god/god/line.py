@@ -220,7 +220,7 @@ def _names_of(table) -> list[str]:
         return _names(table)
     # A table held here can be given a number for each row before the pipeline, and a refusal about the order says so.
     here = [] if any(isinstance(each, _There) or _is_spark(each) for each in table.tables.values()) else ["--places"]
-    said = _call(_columns_args(table.tables, table.source) + ["--names", *here, "--language", "python"], table.written())
+    said = _call(_columns_args(table.tables, table.source, asked=table.written()) + ["--names", *here, "--language", "python"], table.written())
     return [name.replace("%0D", "\r").replace("%0A", "\n").replace("%25", "%") for name in said.splitlines()]
 
 

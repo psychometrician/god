@@ -457,7 +457,7 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
     // The first line of a number with its unit is the one that stops at a number of another kind (2026-12-28). `digits_of` reads 1 there.
     conn.execute_batch("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES (1, 'CHF 950.00'), (2, 'CHF 1''200.50'), (3, '2026-12-03');").expect("the texts");
     let message = refusal(&conn, "sums", "sums then add [x] as to_number([t])");
-    assert!(message.contains("Take out what stands beside the number: `to_number(replace_text([t], \"CHF\", \"\"))`. A point is read as the decimal point"), "{message}");
+    assert!(message.contains("Take the \"CHF\" out: `to_number(replace_text([t], \"CHF\", \"\"))`. A point is read as the decimal point"), "{message}");
     let message = refusal(&conn, "sums", "sums then keep where [id] is 2 then add [x] as to_number(replace_text([t], \"CHF\", \"\"))");
     assert!(message.contains("Take out what stands between the thousands"), "{message}");
     // A date among numbers, of which `digits_of` reads the year.

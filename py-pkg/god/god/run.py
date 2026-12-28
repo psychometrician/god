@@ -383,7 +383,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
     # never switches back and forth.
     there = _place({n: t for n, t in tables.items() if reads is None or n in reads}, language)
     if there is not None:
-        args = _columns_args(tables, source, reads) + spoken + ["--as", there.dialect]
+        args = _columns_args(tables, source, reads, asked=pipeline) + spoken + ["--as", there.dialect]
         sql = _call(args, pipeline)
         try:
             return _again_where_it_stops(sql, lambda query: _fetch(there, query), lambda options: _call(args + options, pipeline))
@@ -397,7 +397,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
         return _on_spark(session, pipeline, tables, source, spoken)
 
     wanted = ["--places", "--any-order"] + spoken
-    args = _columns_args(tables, source, reads, _own) + wanted
+    args = _columns_args(tables, source, reads, _own, pipeline) + wanted
     asked = _Asked(_call(args, pipeline))
     if not _only_text(asked, tables):
         args = _columns_args(tables, source, reads, lambda frame, joined=False: _own(frame, joined, objects=False)) + wanted
@@ -532,7 +532,7 @@ def _on_spark(session, pipeline: str, tables: dict, source: str, spoken=()):
     Spark's own vocabulary already means that, so the word is left alone and the
     result is left where it is.
     """
-    sql = _call(_columns_args(tables, source) + list(spoken) + ["--as", "spark"], pipeline)
+    sql = _call(_columns_args(tables, source, asked=pipeline) + list(spoken) + ["--as", "spark"], pipeline)
 
     # A name in parts is already a table the catalog knows, so it is left for
     # Spark to resolve. Only a frame the caller is holding needs a name.
@@ -701,13 +701,13 @@ def _asking(pipeline, tables: dict, caller, called: str, own: tuple = ()) -> tup
     if isinstance(pipeline, Pipeline):
         _check_tables(tables, own)
         _warn_unread(list(tables), list(pipeline.tables))
-        return _columns_args(pipeline.tables, pipeline.source) + ["--language", "python"], pipeline.written()
+        return _columns_args(pipeline.tables, pipeline.source, asked=pipeline.written()) + ["--language", "python"], pipeline.written()
 
     # The same lookup ``run`` does, and for the same reason: since ``join``, a
     # sentence can name more than one table, so every name the grammar reports
     # is resolved rather than only the head.
     sources = _resolve(pipeline, tables, caller, called, own)
-    return _columns_args(tables, sources[0], sources), pipeline
+    return _columns_args(tables, sources[0], sources, asked=pipeline), pipeline
 
 
 def god_sql(pipeline: str, columns: str) -> str:
@@ -749,8 +749,15 @@ def _needs(pipeline: str) -> list[str]:
     return [line.strip() for line in _call(["--needs"], pipeline).splitlines() if line.strip()]
 
 
-def _columns_args(tables: dict, source: str, reads=None, own=None) -> list[str]:
+# What another library asks of many rows at once, whose line in god's words depends on whether a column has gaps (2026-12-28). No sentence
+# of god's own has one of them, so the columns are looked through only on the way to a refusal.
+_ASKS_OF_MANY = re.compile(r"(?<![\w\"])(?:any|all|every|sum|mean|duplicated|(?<=\.)rank)\(")
+
+
+def _columns_args(tables: dict, source: str, reads=None, own=None, asked: str = "") -> list[str]:
     """How the tables are described to the grammar.
+
+    ``asked`` is the sentence, where another library's word may stand in it.
 
     ``own`` says which columns of a table an answer can take from it.
 
@@ -768,6 +775,7 @@ def _columns_args(tables: dict, source: str, reads=None, own=None) -> list[str]:
     every other is described, read or not, so a misspelled table is offered
     the one a letter away.
     """
+    many = _ASKS_OF_MANY.search(asked) is not None
     tables = _arrow_as_pandas(tables)
     args = ["--columns", None]
     for name, frame in tables.items():
@@ -780,8 +788,10 @@ def _columns_args(tables: dict, source: str, reads=None, own=None) -> list[str]:
         # rest are described all the same, so a misspelled table is offered
         # the one a letter away.
         if name != source and not said:
-            args += ["--columns", f"{name}={_columns_of(frame, own(frame, joined=True) if own else ())}"]
-    args[1] = _columns_of(tables[source], own(tables[source]) if own else ())
+            args += ["--columns", f"{name}={_columns_of(frame, own(frame, joined=True) if own else (), many)}"]
+    args[1] = _columns_of(tables[source], own(tables[source]) if own else (), many)
+    if many and type(tables[source]).__module__.partition(".")[0] == "polars":
+        args += ["--library", "polars"]
     from .connection import _There
 
     # What a database needs of its query, in the engine's own flags.
@@ -1530,8 +1540,10 @@ def _spark_running():
 # -- describing a table -----------------------------------------------------
 
 
-def _columns_of(frame, own=()) -> str:
+def _columns_of(frame, own=(), gaps: bool = False) -> str:
     """A frame's columns, in the grammar's words, and a ``+`` on each that ``own`` says so of.
+
+    A ``?`` stands on a date that is empty in some rows, and with ``gaps`` on every other column that is, or that is not here to be asked.
 
     **This is the one thing the launcher knows that the grammar does not**: what
     the host calls a column's type. The mapping is deliberately coarse, because
@@ -1539,7 +1551,9 @@ def _columns_of(frame, own=()) -> str:
     legal, and a type it has no opinion about passes every test rather than
     failing them.
     """
-    kinds = [f"{kind}?" if kind in ("date", "timestamp") and _has_gaps(frame, place) else kind for place, kind in enumerate(_kinds(frame))]
+    here = type(frame).__module__.partition(".")[0] in ("pandas", "polars")
+    empty = lambda kind, place: _has_gaps(frame, place) if here or kind in ("date", "timestamp") else True
+    kinds = [f"{kind}?" if (gaps or kind in ("date", "timestamp")) and empty(kind, place) else kind for place, kind in enumerate(_kinds(frame))]
     pairs = [f"{_column_name(name)}:{kind}{'+' if back else ''}"
              for name, kind, back in zip_longest(_names(frame), kinds, own)]
     # A table with no columns is described as one, and the grammar refuses it
@@ -1549,7 +1563,7 @@ def _columns_of(frame, own=()) -> str:
 
 
 def _has_gaps(frame, place: int) -> bool:
-    """Whether a column of dates is empty in some rows. It does not say which row came first then, and an example does not sort by it.
+    """Whether a column is empty in some rows. A date does not say which row came first then, and an example does not sort by it.
 
     Only a table held here is asked: one of Spark's or in a database is not read for it."""
     library = type(frame).__module__.partition(".")[0]

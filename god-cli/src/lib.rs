@@ -48,6 +48,10 @@ Options
                        Where the pipeline asks such a column's clock, for its
                        hour or its day, a note says that the grammar reads it
                        in UTC, and gives the line.
+    --library polars   the table is polars', whose `any`, `all` and `sum` pass over
+                       a missing value where pandas' count it as a no. Only the
+                       line that a refusal gives for one of the three depends
+                       on it.
     --groups <column>,<column>
                        the columns that the host's table at the head is grouped
                        by, as dplyr's `group_by` leaves one. The grammar takes
@@ -287,6 +291,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     let mut reading: Option<String> = None;
     let mut text: Vec<String> = Vec::new();
     let mut language: Option<god_core::spelling::Language> = None;
+    let mut passes_over = false;
 
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
@@ -322,6 +327,11 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
                 clocks.push((Clock { origin, zone: decode(zone) }, without.to_string()));
             }
             // The groups that the host's table came in, which no step reads: see `god_core::groups_passed_over`.
+            "--library" => match args.next().as_deref() {
+                Some("polars") => passes_over = true,
+                Some("pandas") => passes_over = false,
+                _ => return Err(Failure::Usage("`--library` needs the library that the table is of: `pandas` or `polars`".into())),
+            },
             "--groups" => {
                 let value = args.next().ok_or_else(|| {
                     Failure::Usage("`--groups` needs the columns that the table is grouped by, with commas between them".into())
@@ -522,6 +532,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     }
     let others = god_core::check::Tables::new(others);
     god_core::check::gaps_in(gaps);
+    god_core::check::passes_over_gaps(passes_over);
     // **A refusal is answered in the language it was asked in.** The binding
     // says which; the examples in the message are respelled in it, and the
     // caret line stays under the text form the binding built.
@@ -805,7 +816,7 @@ struct Described {
     narrow: Vec<(String, bool)>,
     /// The columns the launcher can give back itself.
     own: Vec<String>,
-    /// The dates that are empty in some rows, `day:date?`: see `god_core::check::gaps_in`.
+    /// The columns that are empty in some rows, `day:date?`: see `god_core::check::gaps_in`.
     gaps: Vec<String>,
 }
 

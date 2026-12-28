@@ -193,6 +193,8 @@ class _All(_Each):
             return _Values(self)
         if name in ("unique", "tolist", "to_list"):
             return lambda: _Values(self)
+        if name == "str":
+            return _TextsOf(self)
         if name not in _OF_ALL and name not in _ASKS_OF_ALL:
             raise _Unsaid
 
@@ -215,7 +217,26 @@ class _All(_Each):
 
 
 # What asks something of each value, and of all the answers (2026-12-28): `(g.sky == "fog").any() and g.rain.notna().all()`.
-_ASKS_OF_ALL = frozenset("any all isna isnull notna notnull isin".split())
+_ASKS_OF_ALL = frozenset("any all isna isnull notna notnull isin eq ne gt ge lt le between".split())
+
+
+class _TextsOf:
+    """What pandas asks of each text of a column, `g.sky.str.startswith("f")`."""
+
+    def __init__(self, of: _All):
+        self._of = of
+
+    def __getattr__(self, name):
+        if name not in ("contains", "startswith", "endswith", "lower", "upper", "strip", "len"):
+            raise _Unsaid
+
+        def method(*args, **kwargs):
+            given = [_bare(self._of._text), *map(_carried, args), *(f"{word} = {_carried(value)}" for word, value in kwargs.items())]
+            made = self._of._put(f".str.{name}({', '.join(given)})")
+            made._asks = name in ("contains", "startswith", "endswith")
+            return made
+
+        return method
 
 
 class _Values:
@@ -226,6 +247,13 @@ class _Values:
 
     def __contains__(self, value):
         return bool((self._of == value).any())
+
+    # `{"fog", "clear"} <= set(g.sky)`, and `set(g.sky) <= {"fog", "clear"}`.
+    def __ge__(self, values):
+        return all(value in self for value in sorted(values, key=repr))
+
+    def __le__(self, values):
+        return bool(self._of.isin(sorted(values, key=repr)).all())
 
 
 class _EachGroup(_EachRow):
@@ -288,6 +316,9 @@ _OWN = {
     "int": _of_a_value(int, lambda x: x._put(f".astype({_bare(x._text)}, \"int\")")),
     "float": _of_a_value(float, lambda x: x._put(f".astype({_bare(x._text)}, \"float\")")),
     "round": round, "abs": abs, "min": min, "max": max, "bool": bool,
+    # Python's own words for the questions of a whole column.
+    "any": lambda x: x.any() if isinstance(x, _All) else any(x),
+    "all": lambda x: x.all() if isinstance(x, _All) else all(x),
 }
 
 

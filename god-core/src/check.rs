@@ -254,7 +254,8 @@ pub(crate) fn with_a_number_for_each_row(refusal: Diagnostic, table: &str, input
         return refusal;
     }
     // The reader has a date in sight, and is told why it is not the one.
-    let gaps: Vec<String> = input.names().iter().filter(|name| has_gaps(name)).map(|name| format!("`[{}]`", crate::parse::piece(name))).collect();
+    let dates = input.columns.iter().filter(|(name, kind)| matches!(kind, Type::Date | Type::Timestamp) && has_gaps(name));
+    let gaps: Vec<String> = dates.map(|(name, _)| format!("`[{}]`", crate::parse::piece(name))).collect();
     let why = match gaps.as_slice() {
         [] => ". Where no column holds it, n".to_string(),
         [one] => format!(". {one} is empty in some rows, so it does not hold the order. N"),
@@ -272,11 +273,14 @@ pub(crate) fn with_a_number_for_each_row(refusal: Diagnostic, table: &str, input
 }
 
 thread_local! {
-    /// The dates of the tables that are empty in some rows. Set by [`gaps_in`] alone.
+    /// The columns of the tables that are empty in some rows, as far as the host says. Set by [`gaps_in`] alone.
     static GAPS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Whether the table is of a library that passes over a missing value, as polars does. Set by [`passes_over_gaps`] alone.
+    static PASSES_OVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The columns of dates that have no value in some rows, as the host found them (2026-12-27).
+/// The columns that have no value in some rows, as the host found them: every date (2026-12-27), and every other column where the
+/// sentence asks a question of many rows, `any([sky] is "fog")`, whose line depends on it (2026-12-28).
 ///
 /// **Such a column does not hold the order of its rows.** A day that stands on the first of its rows alone was the one to sort by, so
 /// `tail(2)` was told `sort(day) |> take_last(2)`: two rows with no day, and not the two at the end. No sentence is read another way.
@@ -284,8 +288,17 @@ pub fn gaps_in(columns: Vec<String>) {
     GAPS.with(|held| *held.borrow_mut() = columns);
 }
 
-fn has_gaps(column: &str) -> bool {
+pub(crate) fn has_gaps(column: &str) -> bool {
     GAPS.with(|held| held.borrow().iter().any(|name| name == column))
+}
+
+/// The table is of a library whose `any`, `all` and `sum` pass over a missing value, as polars' do and pandas' do not (2026-12-28).
+pub fn passes_over_gaps(yes: bool) {
+    PASSES_OVER.with(|held| held.set(yes));
+}
+
+pub(crate) fn gaps_are_passed_over() -> bool {
+    PASSES_OVER.with(std::cell::Cell::get)
 }
 
 /// **A line that would be refused in turn is followed to the steps that run** (2026-12-27).
@@ -1930,6 +1943,10 @@ fn word_of(window: &Expr) -> String {
 fn taken_instead(condition: &Expr, groups: &[String], schema: &Schema) -> String {
     let Expr::Compare { op, left, right, .. } = condition else { return String::new() };
     let Expr::Window { kind, key, .. } = &**left else { return String::new() };
+    // A row with nothing to rank has no place, and a `take` that has room for it takes it (2026-12-28).
+    if *kind == Window::Rank && key.as_ref().is_some_and(|k| has_gaps(&k.column.text)) {
+        return String::new();
+    }
     let count = match (op, right.written_whole()) {
         (Compare::LessOrEqual, Some(n)) => n,
         (Compare::Less, Some(n)) => n - 1,

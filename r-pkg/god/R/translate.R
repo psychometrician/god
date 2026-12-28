@@ -1344,6 +1344,24 @@ god_asked <- function(pipeline, here, verb, made = character()) {
   asked
 }
 
+# **`all(c("dog", "cat") %in% kind)` asks the column for each of several values** (2026-12-28), and was told that `kind` is no set of values.
+# It is one question of all the rows for each value, and `any(...)` of them is one question about a set.
+god_asked_for_each <- function(e, op, asked) {
+  inner <- if (length(e) == 2L) god_ungroup(e[[2L]])
+  if (!is.call(inner) || length(inner) != 3L || !identical(god_called(inner), "%in%")) return(e)
+  column <- god_ungroup(inner[[3L]])
+  if (!is.symbol(column) || !as.character(column) %in% god_columns_now(asked)) return(e)
+  of <- god_ungroup(inner[[2L]])
+  values <- if (is.call(of) && identical(god_called(of), "c")) as.list(of)[-1L]
+            else if (is.symbol(of) && !as.character(of) %in% god_columns_now(asked)) as.list(god_held(as.character(of), asked$here))
+            else if (is.atomic(of) && length(of) > 1L) as.list(of)
+  if (!length(values) || !all(vapply(values, function(x) is.atomic(x) && length(x) == 1L && !is.na(x), NA))) return(e)
+  values <- unname(values)
+  if (identical(op, "any")) return(as.call(list(e[[1L]], call("%in%", column, as.call(c(list(as.name("c")), values))))))
+  asks <- lapply(values, function(value) call("%in%", value, column))
+  if (length(asks) == 1L) asks[[1L]] else call("(", Reduce(function(a, b) call("&", a, b), asks))
+}
+
 # An expression with each name the session holds replaced by its value.
 god_settle <- function(e, asked) {
   if (is.symbol(e)) return(god_settle_name(e, asked))
@@ -1352,6 +1370,10 @@ god_settle <- function(e, asked) {
 
   # `!!sym("price") > 5` has the two marks round the whole of it.
   marked <- identical(op, "!") && is.call(e[[2L]]) && identical(e[[2L]][[1L]], as.name("!"))
+  if (op %in% c("any", "all")) {
+    each <- god_asked_for_each(e, op, asked)
+    if (!identical(each, e)) return(god_settle(each, asked))
+  }
   first <- if (marked) god_unmarked(e) else e
   while (marked && is.call(first) && length(first) == 3L && is.null(god_column_named_by(first))) first <- first[[2L]]
   if ((marked || !identical(op, "!")) && !is.null(god_column_it_names(first, asked))) god_stop(god_told_how_named(e, asked), call. = FALSE)
@@ -1851,8 +1873,10 @@ god_names_read <- function(e) {
 # Whether a call reads nothing from the table, so that R can answer it before the pipeline.
 god_is_rs <- function(e, asked) {
   read <- god_names_read(e)
+  # **A column that a step has made is the table's too** (2026-12-28). `count` in `mutate(share = count / sum(count))` was the reader's own
+  # `count <- 5` where the session held one, for only the columns that the table began with were known.
   all(vapply(read, function(name) !is.null(god_held(name, asked$here)), logical(1))) &&
-    !any(read %in% god_held_columns(asked$pipeline))
+    !any(read %in% c(god_held_columns(asked$pipeline), asked$made)) && !any(read %in% god_columns_now(asked))
 }
 
 # R's functions that give one answer from many values. The grammar's words for them read the rows of the table.
@@ -2314,7 +2338,8 @@ god_membership <- function(left, right, negated, subject = god_expr(left)) {
     # session holds has been replaced by its values.
     # `"fog" %in% sky` asks whether any row has it (2026-12-28), and the engine has the words for that.
     if (is.symbol(right) && is.atomic(left) && length(left) == 1L && !is.na(left)) {
-      return(sprintf("(%sany(%s is %s))", if (negated) "not " else "", god_expr(right), god_expr(left)))
+      # `%in%` answers for a missing value too, and the answer is a no.
+      return(sprintf("(%sany(%s is %s, na.rm = yes))", if (negated) "not " else "", god_expr(right), god_expr(left)))
     }
     god_stop(
       sprintf(

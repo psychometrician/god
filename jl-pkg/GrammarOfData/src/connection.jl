@@ -132,7 +132,9 @@ end
 
 hold(there::There) = there
 as_built(there::There) = there
-columns_of(there::There, _ = false) = join((column_name(name) * ":" * kind for (name, kind) in zip(there.columns, there.kinds)), ",")
+# Nobody has looked through a table that is there, so with `gaps` each of its columns may be empty in some rows.
+columns_of(there::There, marked = false, gaps = false) =
+    join((column_name(name) * ":" * kind * (gaps && !(kind in ("date", "timestamp")) ? "?" : "") for (name, kind) in zip(there.columns, there.kinds)), ",")
 
 """Whether two tables under one name are the same one. A table there is the same however often it was opened."""
 one_table(this, that) = this === that
@@ -339,7 +341,7 @@ end
 
 """Ask a query where the tables are, and give back its rows."""
 function query_there(there::There, sentence, held, sources, spoken)
-    args = [columns_args(held, sources); spoken; "--as"; there.dialect]
+    args = [columns_args(held, sources; asked = sentence); spoken; "--as"; there.dialect]
     sql = ask(args, sentence)
     return again_where_it_stops(sql, text -> fetch_there(there, text), options -> ask([args; options], sentence),
                                 (problem, text) -> stopped_there(problem, there.connection, text))

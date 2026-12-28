@@ -6,6 +6,35 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What a line answers over a gap, and behind a group
+
+- **A question of a whole group answers for a missing value as the reader's own library does.** To dplyr a gap leaves `any` and `all` open, to pandas
+  it is a no, and polars passes over it, as R does with `na.rm = TRUE`. The line for `!any(fee > 60)`, `all(kind != "cat")` or `anyNA(fee)` counts the
+  rows that make it so, with `first_present(..., FALSE)` where a gap has to answer, and says why. A `!` or a `~` in front of the question is in the line.
+- **`all(c("dog", "cat") %in% kind)` and pandas' `{"dog", "cat"} <= set(g.kind)` are told**, as one count for each value. So are Python's own
+  `any(g.fee > 40)`, `g.fee.gt(40).any()` and `g.kind.str.startswith("c").any()`.
+- **In R the groups stay for every step behind a `group_by()`.** `group_by(vet) |> mutate(n = n()) |> summarise(last = max(id))` was told the `mutate`
+  alone, and the next line made one row of the whole table. The line has all the steps, each with its `by`, and `summarise()` takes the last group away as
+  dplyr's does.
+- **`row_number()` behind a `group_by()` keeps its `by`** where an `ungroup()` or another step stands behind it.
+- **In R a column that a step has made wins over a name of the session.** With `count <- 5`, `mutate(share = count / sum(count))` was told to let R answer
+  `sum(count)` first.
+- **pandas' `groupby("vet").first()`, `.last()`, `.max()`, `.min()` and `.nunique()` have every column**, and `.agg(["min", "max"])` both answers of each.
+  The texts and the dates were left out.
+- **pandas' `count` is told as the rows that have a value**, in `.agg(["sum", "count"])` and in `pivot_table(aggfunc="count")` too, and
+  `nunique(dropna=False)` counts the missing value as one more.
+- **pandas' groups by a column that a step made or a join brought are told `drop_missing` first**, where the column can be empty.
+- **`assign(big=v.fee > 40)` and `groupby(~(v.fee > 40))` answer for a gap as pandas does.** The line had a missing value there, or a group more.
+- **What stands round a length of time stays in the step**: `filter(!(back - taken > hours(2)))` was told that the step then has `hours > 2`, which is the
+  opposite. `round(as.numeric(difftime(back, taken, units = "hours")), 1)` is told hours and not days. In Python a row with no end answers as pandas
+  answers it, behind a `~` and a `!=` too.
+- **A `rank` over a column with gaps is told one line.** The second one, with `take`, kept the rows that have nothing to rank.
+- **polars' `~(pl.col("kind") == "cat").any().over("vet")` has a line.** With a `~` in front of it, the message listed every function.
+- **A message about a number with a unit names the unit**: "Take the "EUR" out", and not "what stands beside the number".
+- **A sentence on a table of very many columns is written in the time that the columns take.** With 20,000 columns R and Python waited 1.6 seconds for the
+  query of a `keep`, because four searches went through all the columns once for each of them. It takes 0.04 seconds.
+- **In R the line that reads a month's name says that a text written another way becomes `NA`.**
+
 ### Every page of the book shows its tables first
 
 - **An example no longer has its sentence again in italics under the tabs.** There were 205 such lines, and the `run` tab holds the same sentence. "Your

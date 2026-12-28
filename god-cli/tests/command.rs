@@ -87,6 +87,22 @@ fn another_backend_is_one_flag() {
     );
 }
 
+/// A missing value is a no to pandas and nothing to polars, so the line for `all` counts other rows (2026-12-28).
+#[test]
+fn the_library_of_the_table_says_what_a_gap_answers() {
+    let asked = |library: &[&str]| {
+        let mut args = vec!["--language", "python", "--columns", "sky:text?,station:text"];
+        args.extend(library);
+        args.push("obs then keep where .all([sky] is \"fog\") by [station]");
+        err(&god(&args))
+    };
+    for library in [&[][..], &["--library", "pandas"][..]] {
+        assert!(asked(library).contains("keep(col.result == col.rows)"), "{}", asked(library));
+    }
+    assert!(asked(&["--library", "polars"]).contains("keep(col.result == 0)"), "{}", asked(&["--library", "polars"]));
+    assert!(asked(&["--library", "excel"]).contains("`pandas` or `polars`"), "{}", asked(&["--library", "excel"]));
+}
+
 /// A launcher has to know which table to describe before it can describe one,
 /// and the alternative is for every launcher to pick the first word out of the
 /// pipeline itself. That is parsing, in a host, once per language, and the

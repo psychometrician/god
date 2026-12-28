@@ -393,8 +393,9 @@ god_said_of <- function(verb, plan, given, here) {
   count <- if (verb %in% c("slice_max", "slice_min", "top_n")) god_rows_asked(verb, god_top_n(verb, given)) else 1L
   # A word of the text form has no dot in it, and tidyr's word for the same step is as long.
   word <- if (isTRUE(count < 0L)) "slice_min" else sub("^na[.]omit$", "drop_na", verb)
+  asked <- paste0(god_written(plan), "\n  then ", word, rest)
   told <- tryCatch(
-    god_call(c(columns_args(tables, .subset2(plan, "source")), "--names", god_held_here(tables), "--language", "r"), paste0(god_written(plan), "\n  then ", word, rest)),
+    god_call(c(columns_args(tables, .subset2(plan, "source"), asked = asked), "--names", god_held_here(tables), "--language", "r"), asked),
     god_error = conditionMessage
   )
   told <- gsub(word, verb, told, fixed = TRUE)
@@ -587,10 +588,20 @@ god_with_the_groups <- function(told, asked, calls) {
     if (!nzchar(said) || length(god_lines_in(said))) place else paste0(place, said)
   }
   undone <- FALSE
+  # What is said of the first step that works on the groups, and whether one behind it works on them too.
+  first <- NULL
+  again <- FALSE
+  ending <- function(answer) if (is.null(first) || again) answer else first
+  # A step behind that one that has no line of its own.
+  with_its_groups <- function() {
+    said <- if (again) as_they_are() else first
+    paste0(said, sprintf(". The groups are there for `%s` behind it too, as %s", verb, god_coded(paste("by =", god_shown(groups$by)))))
+  }
   for (step in god_steps_behind(asked$call, calls)) {
     verb <- sub("^summarise$", "summarize", god_called(step))
     # god leaves no groups behind, so there is nothing to say of `.groups`.
     given <- god_weighed(verb, lapply(god_given(as.list(step)[-1L]), god_without_packages))
+    left_there <- given[[".groups"]]
     given <- given[names(given) != ".groups"]
     # `slice(which.max(amount))` is the first of the largest.
     if (identical(verb, "slice") && length(given) == 1L && god_called(given[[1L]]) %in% c("which.max", "which.min") && length(given[[1L]]) == 2L) {
@@ -602,6 +613,7 @@ god_with_the_groups <- function(told, asked, calls) {
     ours <- if (verb %in% names(theirs)) theirs[[verb]] else verb
     # The steps behind an `ungroup()` have no groups (2026-12-28), and it is no step itself.
     if (identical(verb, "ungroup") && !length(given)) {
+      if (!is.null(first) && !again) return(first)
       undone <- TRUE
       if (length(so_far$lines)) answer <- as_they_are()
       next
@@ -619,15 +631,16 @@ god_with_the_groups <- function(told, asked, calls) {
     undone <- FALSE
     # A second `group_by` takes the place of the first, and `.add = TRUE` goes beside it.
     if (identical(verb, "group_by")) {
+      if (!is.null(first) && !again) return(first)
       more <- god_groups_named(given[!names(given) %in% c(".add", ".drop")], here, so_far$plan)
-      if (is.null(more) || length(more$made)) return(or_the_place(answer))
+      if (is.null(more) || length(more$made)) return(ending(or_the_place(answer)))
       groups <- if (isTRUE(given[[".add"]])) god_group_of(unique(c(groups$names, more$names))) else more
       next
     }
     # `group_by(shop) |> distinct(customer)` keeps the group beside it.
     if (identical(verb, "distinct") && length(given) && !any(nzchar(names(given)))) {
       made <- god_put_right(verb, so_far$plan, god_given(unique(c(groups$names, unname(given)))), here)
-      if (is.null(made)) return(or_the_place(answer))
+      if (is.null(made)) return(ending(or_the_place(answer)))
       passed(made)
       answer <- as_they_are()
       next
@@ -642,10 +655,10 @@ god_with_the_groups <- function(told, asked, calls) {
         if (identical(verb, "arrange") && isTRUE(given[[".by_group"]])) answer <- as_they_are()
         next
       }
-      if (!identical(ours, "keep")) return(or_the_place(answer))
+      if (!identical(ours, "keep")) return(ending(or_the_place(answer)))
     } else if (!verb %in% c("fill", "count", "tally", "add_count", "slice_max", "slice_min", "top_n") &&
                (!ours %in% c("summarize", "add", "take", "take_last") || verb %in% c("head", "tail"))) {
-      return(or_the_place(answer))
+      return(ending(or_the_place(answer)))
     }
     whole <- god_told_with_groups(verb, so_far, given, groups, here)
     # A new column that asks nothing of its group stands in front of a step that does.
@@ -653,9 +666,32 @@ god_with_the_groups <- function(told, asked, calls) {
     alone <- !is.null(made) && !god_of_many_rows(made$line)
     if (alone) passed(made)
     if (!is.null(whole)) answer <- paste0(lead, ranked$said(whole)) else if (alone) answer <- as_they_are()
-    if (!alone) return(or_the_place(answer))
+    if (alone) next
+    if (is.null(whole)) return(if (is.null(first)) or_the_place(answer) else with_its_groups())
+    # **The groups stay for the steps behind it** (2026-12-28). `group_by(shop) |> mutate(n = n()) |> summarise(top = max(price))` was told its
+    # `mutate` alone, and the `summarise` made one row of the whole table. dplyr's own takes the last group away.
+    if (is.null(first)) first <- answer else again <- TRUE
+    if (verb %in% c("summarize", "tally") && !identical(left_there, "keep")) {
+      if (identical(left_there, "drop") || length(groups$names) < 2L) {
+        if (!again) return(first)
+        undone <- TRUE
+      } else {
+        groups <- god_group_of(groups$names[-length(groups$names)])
+      }
+    }
+    so_far <- god_gone_on(whole, asked$plan, here)
+    if (is.null(so_far)) return(answer)
   }
-  if (identical(answer, told) && length(so_far$lines)) as_they_are() else answer
+  if (identical(answer, told) && length(so_far$lines)) as_they_are() else if (again || is.null(first)) answer else first
+}
+
+# The steps of the last line in a message, with the plan behind them and what is said behind the line. NULL where the line does not stand.
+god_gone_on <- function(said, plan, here) {
+  lines <- god_lines_in(said)
+  if (!length(lines)) return(NULL)
+  line <- lines[[length(lines)]]
+  plan <- god_with_steps(plan, god_steps_of(line$text), here)
+  if (is.null(plan)) NULL else list(plan = plan, lines = sub("^[|]> ", "", line$text), more = sub("^ says the same in one step", "", substring(said, line$to + 1L)))
 }
 
 # `rank(-price)`, `rank(desc(price))` and `row_number(desc(price))` behind a group. god's `rank` takes the direction as `desc`, so each goes to
@@ -796,10 +832,10 @@ god_with_steps <- function(plan, steps, here) {
   tryCatch({ suppressMessages(god_check(plan)); plan }, god_error = function(e) NULL)
 }
 
-# Whether a line asks about many rows at once, such as the ones of a group. The engine has the list of those words.
+# Whether a line asks about many rows at once, such as the ones of a group. The engine has the list of those words, each behind its kind.
 god_of_many_rows <- function(line) {
   words <- strsplit(god_call("--vocabulary", ""), "\t|\n")[[1L]]
-  many <- words[which(words %in% c("aggregate", "window")) - 1L]
+  many <- words[which(words %in% c("aggregate", "window")) + 1L]
   any(all.names(str2lang(line)) %in% many)
 }
 

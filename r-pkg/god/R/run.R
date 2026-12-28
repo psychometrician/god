@@ -347,7 +347,7 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   there <- god_place(asked, language)
   if (!is.null(there)) {
     zoned <- any(vapply(asked, function(table) isTRUE(table$zoned), logical(1)))
-    args <- c(columns_args(tables, source), spoken, "--as", there$dialect)
+    args <- c(columns_args(tables, source, asked = text), spoken, "--as", there$dialect)
     sql <- god_call(args, text)
     return(god_sent(god_in_utc(there$connection, zoned, god_fetch(
       there$connection, sql, function(said) {
@@ -356,7 +356,7 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
     ))))
   }
 
-  args <- c(columns_args(tables, source, own = TRUE), "--places", "--any-order", spoken)
+  args <- c(columns_args(tables, source, own = TRUE, asked = text), "--places", "--any-order", spoken)
   asked <- god_placed(god_call(args, text))
   read <- tables[intersect(names(tables), reads)]
   god_check_whole(read, asked$read)
@@ -869,7 +869,7 @@ god_asking <- function(pipeline, tables, here, called, own = character()) {
     god_check_tables(tables, own)
     god_warn_unread(names(tables), names(.subset2(pipeline, "tables")))
     return(list(
-      args = c(columns_args(.subset2(pipeline, "tables"), .subset2(pipeline, "source")),
+      args = c(columns_args(.subset2(pipeline, "tables"), .subset2(pipeline, "source"), asked = god_written(pipeline)),
                "--language", "r"),
       sentence = god_written(pipeline)
     ))
@@ -879,7 +879,7 @@ god_asking <- function(pipeline, tables, here, called, own = character()) {
   # sentence can name more than one table, so every name the grammar reports
   # is resolved rather than only the head.
   resolved <- god_resolve(pipeline, tables, here, called, own)
-  list(args = columns_args(resolved$tables, resolved$sources[[1]]), sentence = pipeline)
+  list(args = columns_args(resolved$tables, resolved$sources[[1]], asked = pipeline), sentence = pipeline)
 }
 
 #' The query a pipeline becomes
@@ -927,18 +927,23 @@ god_needs <- function(pipeline) {
 # One flag with two shapes rather than two flags, because the second shape only
 # exists for `join` and a pipeline without one should not have to know about it.
 #
-# `own` marks the columns R can give back itself: see `god_own`.
-columns_args <- function(tables, source, own = FALSE) {
-  args <- c("--columns", columns_of(tables[[source]], own))
+# `own` marks the columns R can give back itself: see `god_own`. `asked` is the sentence, where another library's word may stand in it.
+columns_args <- function(tables, source, own = FALSE, asked = "") {
+  many <- grepl(god_asks_of_many, asked, perl = TRUE)
+  args <- c("--columns", columns_of(tables[[source]], own, many))
   for (name in names(tables)) {
     if (!identical(name, source)) {
-      args <- c(args, "--columns", sprintf("%s=%s", name, columns_of(tables[[name]], own)))
+      args <- c(args, "--columns", sprintf("%s=%s", name, columns_of(tables[[name]], own, many)))
     }
   }
   # What a database needs of its query, in the engine's own flags.
   needs <- lapply(tables, function(table) if (god_is_there(table)) table$needs)
   c(args, unique(unlist(needs, use.names = FALSE)), god_clocks(tables), god_groups(tables[[source]]))
 }
+
+# What R asks of many rows at once, whose line in god's words depends on whether a column has gaps (2026-12-28). No sentence of god's own
+# has one of them, so the columns are looked through only on the way to a refusal.
+god_asks_of_many <- '(?<![\\w".])(?:any|all|every|sum|mean|duplicated|anyDuplicated|min_rank|dense_rank)\\('
 
 # The columns that a table is grouped by, as `--groups` takes them. dplyr keeps them beside the table, in a table of their own with
 # the rows of each group in `.rows`.
@@ -1347,19 +1352,22 @@ god_source_dir <- function() {
 # calls a column's type. The mapping is deliberately coarse, because the grammar
 # draws only the distinctions that change whether a sentence is legal, and a type
 # it has no opinion about passes every test rather than failing them.
-columns_of <- function(table, own = FALSE) {
+#
+# A `?` stands on a date that is empty in some rows, and with `gaps` on every other column that is, or that is not here to be asked.
+columns_of <- function(table, own = FALSE, gaps = FALSE) {
   held <- god_columns(table)
   kinds <- vapply(held, god_type, character(1))
   # A table asked of a connection arrives with no rows, and its kinds are the
   # database's own.
   if (god_is_there(table)) {
     kinds[names(held) %in% table$narrow] <- "narrow-number"
+    if (gaps) kinds <- paste0(kinds, ifelse(kinds %in% c("date", "timestamp"), "", "?"))
   } else {
     kinds[vapply(held, god_is_empty, logical(1))] <- "empty-truth"
     # A date that is empty in some rows does not say which row came first, and an example does not sort by it.
-    dates <- which(kinds %in% c("date", "timestamp"))
-    gaps <- dates[vapply(held[dates], anyNA, logical(1))]
-    kinds[gaps] <- paste0(kinds[gaps], "?")
+    looked <- which(gaps | kinds %in% c("date", "timestamp"))
+    empty <- looked[vapply(held[looked], anyNA, logical(1))]
+    kinds[empty] <- paste0(kinds[empty], "?")
     if (own) kinds <- paste0(kinds, c("", "+")[1L + god_own(table)])
   }
   paste(sprintf("%s:%s", god_column_name(names(held)), kinds), collapse = ",")

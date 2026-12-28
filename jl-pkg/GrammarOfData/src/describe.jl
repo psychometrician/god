@@ -166,8 +166,9 @@ const ENCODED = ("%" => "%25", "," => "%2C", "=" => "%3D", ":" => "%3A",
 column_name(name) = foldl((said, pair) -> replace(said, pair), ENCODED; init = String(name))
 
 """A table's columns, in the grammar's words, each with a `+` where an answer can take it from the table."""
-columns_of(held::Held, marked = false) =
-    join((column_name(name) * ":" * kind_of(column) * (marked && comes_back(held, name) ? "+" : "") for (name, column) in zip(held.names, held.columns)), ",")
+columns_of(held::Held, marked = false, gaps = false) =
+    join((column_name(name) * ":" * kind_of(column) * gap_in(column, gaps) * (marked && comes_back(held, name) ? "+" : "")
+          for (name, column) in zip(held.names, held.columns)), ",")
 
 function kind_of(column::AbstractVector)
     kind = nonmissingtype(eltype(column))
@@ -179,18 +180,30 @@ function kind_of(column::AbstractVector)
     kind <: Union{Int8, Int16, Int32, UInt8, UInt16, UInt32, UInt64} && return "narrow-number"
     kind <: Real && return "number"
     kind <: AbstractString && return "text"
-    # One that is empty in some rows does not say which row came first, and an example does not sort by it.
-    gaps = kind <: Union{Date, DateTime} && Missing <: eltype(column) && any(ismissing, column) ? "?" : ""
-    kind <: DateTime && return "timestamp" * gaps
-    kind <: Date && return "date" * gaps
+    kind <: DateTime && return "timestamp"
+    kind <: Date && return "date"
     return "unknown"
 end
 
+"""
+`?` on a column that is empty in some rows. A date does not say which row came first then, and an example does not sort by it. Any other
+column is looked through where the sentence asks something of many rows at once, with `gaps`.
+"""
+function gap_in(column::AbstractVector, gaps)
+    dates = nonmissingtype(eltype(column)) <: Union{Date, DateTime}
+    return (gaps || dates) && Missing <: eltype(column) && any(ismissing, column) ? "?" : ""
+end
+
+# What Julia asks of many rows at once, whose line in god's words depends on whether a column has gaps (2026-12-28). No sentence of god's
+# own has one of them, so the columns are looked through only on the way to a refusal.
+const ASKS_OF_MANY = r"(?<![\w\".])(?:any|all|every|sum|mean|allunique|competerank|denserank)\("
+
 """How the tables are described to the grammar: the first one's columns bare, and any other's after its name."""
-function columns_args(tables::Dict{String}, sources::Vector{String}; comes_back = false)
-    args = ["--columns", columns_of(tables[first(sources)], comes_back)]
+function columns_args(tables::Dict{String}, sources::Vector{String}; comes_back = false, asked = "")
+    gaps = occursin(ASKS_OF_MANY, asked)
+    args = ["--columns", columns_of(tables[first(sources)], comes_back, gaps)]
     for name in sort!(collect(keys(tables)))
-        name == first(sources) || append!(args, ["--columns", name * "=" * columns_of(tables[name], comes_back)])
+        name == first(sources) || append!(args, ["--columns", name * "=" * columns_of(tables[name], comes_back, gaps)])
     end
     # What a database needs of its query, in the engine's own flags.
     append!(args, sort!(unique(flag for table in values(tables) if table isa There for flag in table.needs)))

@@ -140,7 +140,7 @@ end
 
 function asking(plan::Pipeline, tables, called)
     isempty(tables) || throw(GodError("a pipeline built from the verbs carries its own tables, so `$called` takes no other"))
-    return [columns_args(held_by(plan)...); SPOKEN], sentence_of(plan)
+    return [columns_args(held_by(plan)...; asked = sentence_of(plan)); SPOKEN], sentence_of(plan)
 end
 
 Base.run(::Pipeline) = throw(GodError(

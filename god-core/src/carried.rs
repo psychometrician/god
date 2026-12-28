@@ -11,6 +11,8 @@
 //! `day`, `rename [weekday] as [day]` keeps the old one under another name, and
 //! after `add_rows` a column holds values from two tables.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::check::{Checked, Schema};
 use crate::plan::{Expr, Step, Unmatched};
 
@@ -37,7 +39,20 @@ pub(crate) fn followed(checked: &Checked, input: &Schema, mut each: impl FnMut(u
 
     for (i, step) in checked.plan.steps.iter().enumerate() {
         each(i, &held);
-        let of = |name: &str| held.iter().find(|(n, _)| n == name).map(|(_, from)| from.clone());
+        // Where each name stands, so that a table of 20,000 columns is not gone through once for each of them (2026-12-28).
+        let mut stands: HashMap<&str, usize> = HashMap::with_capacity(held.len());
+        held.iter().enumerate().for_each(|(at, (name, _))| {
+            stands.entry(name).or_insert(at);
+        });
+        let entering: HashSet<String> = match step {
+            Step::Join { .. } => checked.entering[i].names().into_iter().collect(),
+            _ => HashSet::new(),
+        };
+        let kept: HashSet<&str> = match step {
+            Step::Lengthen { resolved: Some(resolved), .. } => resolved.keep.iter().map(|name| name.as_ref()).collect(),
+            _ => HashSet::new(),
+        };
+        let of = |name: &str| stands.get(name).map(|&at| held[at].1.clone());
         let after = checked.entering.get(i + 1).unwrap_or(&checked.schema).names();
         // What each column the step leaves was before it, where it was anything.
         let before = |name: &str| -> Option<Vec<Origin>> {
@@ -65,9 +80,8 @@ pub(crate) fn followed(checked: &Checked, input: &Schema, mut each: impl FnMut(u
                 Step::Summarize { by, .. } | Step::Widen { by, .. } => {
                     if by.iter().any(|b| b.text == name) { of(name) } else { None }
                 }
-                Step::Lengthen { resolved, .. } => {
-                    let kept = resolved.as_ref().is_some_and(|r| r.keep.iter().any(|k| k == name));
-                    if kept { of(name) } else { None }
+                Step::Lengthen { .. } => {
+                    if kept.contains(name) { of(name) } else { None }
                 }
                 Step::AddRows { other, .. } => {
                     let mut from = of(name)?;
@@ -76,11 +90,10 @@ pub(crate) fn followed(checked: &Checked, input: &Schema, mut each: impl FnMut(u
                 }
                 Step::Join { other, by, unmatched, .. } => {
                     let key = by.iter().find(|k| k.this.text == name);
-                    if !held.iter().any(|(n, _)| n == name) {
+                    if !stands.contains_key(name) {
                         // The checker refuses a name both tables have, so a column the
                         // step brought is the other table's, unless a step made one.
-                        let made = checked.entering[i].names().iter().any(|n| n == name);
-                        return if made { None } else { Some(vec![origin(&other.text, name)]) };
+                        return if entering.contains(name) { None } else { Some(vec![origin(&other.text, name)]) };
                     }
                     let mut from = of(name)?;
                     // A row only the other table has brings its own key.

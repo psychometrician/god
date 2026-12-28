@@ -711,6 +711,34 @@ fn a_question_of_many_rows_keeps_every_part_and_its_groups() {
     }
 }
 
+/// **A row with a missing value is not one thing to the libraries** (2026-12-28): dplyr leaves the answer open, pandas says no, and yes to a `!=`, and
+/// polars passes over it, as R does with `na.rm = TRUE`. Each line is held to what the reader's own does, with a `not` in front of it and without.
+#[test]
+fn a_question_of_many_rows_answers_for_a_gap_as_its_library_does() {
+    let conn = orders();
+    let over = "OVER (PARTITION BY customer)";
+    let open = |of: &str, _: &str| (format!("coalesce(bool_or({of}) {over}, false)"), format!("bool_and(({of}) IS FALSE) {over}"), format!("bool_and(({of}) IS TRUE) {over}"), format!("bool_or(({of}) IS FALSE) {over}"));
+    let a_no = |of: &str, no: &str| (format!("bool_or(coalesce({of}, {no})) {over}"), format!("NOT bool_or(coalesce({of}, {no})) {over}"), format!("bool_and(coalesce({of}, {no})) {over}"), format!("NOT bool_and(coalesce({of}, {no})) {over}"));
+    let past = |of: &str, _: &str| (format!("coalesce(bool_or({of}) {over}, false)"), format!("NOT coalesce(bool_or({of}) {over}, false)"), format!("coalesce(bool_and({of}) {over}, true)"), format!("NOT coalesce(bool_and({of}) {over}, true)"));
+    for (asked, of, no) in [("[price] > 45", "price > 45", "false"), ("[price] is not 45", "price <> 45", "true"), ("[price] < 0", "price < 0", "false")] {
+        for (language, polars, given, answers_so) in [
+            (Language::R, false, "", &open as &dyn Fn(&str, &str) -> (String, String, String, String)),
+            (Language::R, false, ", na.rm = yes", &past),
+            (Language::Python, false, "", &a_no),
+            (Language::Python, true, "", &past),
+        ] {
+            let (any, not_any, all, not_all) = answers_so(of, no);
+            for (word, kept) in [("any", any), ("not any", not_any), ("all", all), ("not all", not_all)] {
+                god_core::check::gaps_in(vec!["price".to_string()]);
+                god_core::check::passes_over_gaps(polars);
+                speaking(Some(language), || step_followed(&conn, &format!("orders then keep where {word}({asked}{given}) by [customer]"), &format!("SELECT * FROM orders QUALIFY {kept}")));
+            }
+        }
+    }
+    god_core::check::gaps_in(Vec::new());
+    god_core::check::passes_over_gaps(false);
+}
+
 /// **A `first` that passes over the missing values is told the step that takes them out** (2026-12-28). `first(na.omit([price]))` was told
 /// `first([price])`, which gives the missing value where one stands first.
 #[test]

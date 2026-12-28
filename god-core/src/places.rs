@@ -425,6 +425,7 @@ pub(crate) fn only_named(checked: &Checked, input: &Schema, others: &Tables) -> 
             // Every other step looks into the columns it is handed, or makes a table without them.
             _ => names.extend(held.iter().map(|(name, _)| name.clone())),
         }
+        let names: HashSet<String> = names.into_iter().collect();
         looked.extend(held.iter().filter(|(name, _)| names.contains(name)).flat_map(|(_, from)| from.iter().cloned()));
     });
     let described = |table: &String| if *table == plan.source { Some(input) } else { others.get(table) };
