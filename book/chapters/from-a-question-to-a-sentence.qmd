@@ -324,6 +324,172 @@ brought in the most revenue. Both can be called the best product. Words such as 
 *top* and *important* have several meanings in the same way. A sentence in god has to
 name a column, so you choose the meaning while you write.
 
+## From one question to the next
+
+An analysis is seldom a single question. An answer surprises you, and the next question
+comes from the surprise. So keep the answer, give it a name, and begin the next sentence
+with that name.
+
+How much did each product sell, and how much money was left after costs?
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+by_product = run("
+  sales
+    then summarize [sold] as total([quantity]),
+         [revenue] as total([revenue]),
+         [cost] as total([cost])
+         by [product]
+    then add [earned] as [revenue] - [cost]
+    then sort [earned] descending
+")
+by_product
+```
+
+### R
+
+```{r}
+by_product <- collect(sales |>
+  summarize(sold = total(quantity), revenue = total(revenue),
+            cost = total(cost), by = product) |>
+  add(earned = revenue - cost) |>
+  sort(earned, desc = TRUE))
+by_product
+```
+
+### Python
+
+```{python}
+by_product = collect(sales
+  >> summarize(sold = total(col.quantity), revenue = total(col.revenue),
+               cost = total(col.cost), by = col.product)
+  >> add(earned = col.revenue - col.cost)
+  >> sort(col.earned, desc = True))
+by_product
+```
+
+### Julia
+
+```{julia}
+by_product = collect(sales |>
+  summarize(sold = total(col.quantity), revenue = total(col.revenue),
+            cost = total(col.cost), by = col.product) |>
+  add(earned = col.revenue - col.cost) |>
+  sort(col.earned, desc = true))
+by_product
+```
+
+:::
+
+The answer now has a name, `by_product`. The `=` gives it one in all three languages, and
+people who write R usually write `<-` for it. A sentence in `run` gives you a table to keep,
+and in the other tabs `collect` does that.
+
+The surprise is the Sprocket. It sold more items than the Gadget or the Doohickey, and it
+earned the least. How much was left from each item? The kept answer has both numbers, so
+the next sentence begins with it:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  by_product
+    then add [per_item] as [earned] / [sold]
+    then pick [product, sold, per_item]
+    then sort [per_item]
+")
+```
+
+### R
+
+```{r}
+by_product |>
+  add(per_item = earned / sold) |>
+  pick(product, sold, per_item) |>
+  sort(per_item)
+```
+
+### Python
+
+```{python}
+(by_product
+  >> add(per_item = col.earned / col.sold)
+  >> pick(col.product, col.sold, col.per_item)
+  >> sort(col.per_item))
+```
+
+### Julia
+
+```{julia}
+by_product |>
+  add(per_item = col.earned / col.sold) |>
+  pick(col.product, col.sold, col.per_item) |>
+  sort(col.per_item)
+```
+
+:::
+
+A Sprocket leaves 3, and each of the others leaves 15 or more. So the number sold is not
+the reason. Is the price of a Sprocket low, or is its cost high?
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  by_product
+    then add [price] as [revenue] / [sold],
+         [item_cost] as [cost] / [sold]
+    then pick [product, price, item_cost]
+    then sort [price]
+")
+```
+
+### R
+
+```{r}
+by_product |>
+  add(price = revenue / sold, item_cost = cost / sold) |>
+  pick(product, price, item_cost) |>
+  sort(price)
+```
+
+### Python
+
+```{python}
+(by_product
+  >> add(price = col.revenue / col.sold,
+         item_cost = col.cost / col.sold)
+  >> pick(col.product, col.price, col.item_cost)
+  >> sort(col.price))
+```
+
+### Julia
+
+```{julia}
+by_product |>
+  add(price = col.revenue / col.sold,
+      item_cost = col.cost / col.sold) |>
+  pick(col.product, col.price, col.item_cost) |>
+  sort(col.price)
+```
+
+:::
+
+The price is the larger part of it. A Sprocket costs 2 more than a Widget, and it sells
+for 10 less.
+
+Three sentences now tell a story: the Sprocket sells well, and it earns little, because
+its price is close to its cost. Each sentence answered one question, and you chose the next
+one. What to do about it is not in the table. Somebody has to decide whether to raise the
+price.
+
 ## Your own question
 
 Take a question from your own work, and answer the four questions from the start of this

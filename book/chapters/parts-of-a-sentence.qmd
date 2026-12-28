@@ -162,7 +162,8 @@ begin the next sentence with it:
 | A story | Several sentences | A whole analysis |
 
 The grammar covers the first two. The story is yours: which question comes first, and
-which one its answer leads to.
+which one its answer leads to. The section [From one question to the
+next](from-a-question-to-a-sentence.qmd#from-one-question-to-the-next) tells a short one.
 
 ## Where English and god differ
 

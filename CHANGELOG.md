@@ -94,8 +94,9 @@ line to write.
 - Examples are in R, Python, Julia and plain text.
 - The first part teaches one small idea at a time, and there are questions to
   practice with.
-- New chapters: why god exists, SQL and god side by side, your own data, each
-  database, numbers, and writing god in R, in Python and in Julia.
+- New chapters: why god exists, the parts of a sentence, SQL and god side by side,
+  your own data, each database, numbers, and writing god in R, in Python and in
+  Julia.
 - The cookbook has seven pages of recipes, and the appendices list every word and
   every example table.
 
