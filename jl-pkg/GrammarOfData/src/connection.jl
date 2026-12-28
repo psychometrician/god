@@ -341,8 +341,8 @@ end
 function query_there(there::There, sentence, held, sources, spoken)
     args = [columns_args(held, sources); spoken; "--as"; there.dialect]
     sql = ask(args, sentence)
-    return wide_where_it_stops(sql, text -> fetch_there(there, text), () -> ask([args; "--wide"], sentence),
-                               (problem, text) -> stopped_there(problem, there.connection, text))
+    return again_where_it_stops(sql, text -> fetch_there(there, text), options -> ask([args; options], sentence),
+                                (problem, text) -> stopped_there(problem, there.connection, text))
 end
 
 """Why a query stopped as it ran on a connection, in the grammar's words where it wrote them."""

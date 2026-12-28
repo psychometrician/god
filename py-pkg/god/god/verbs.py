@@ -2179,7 +2179,7 @@ def _order_said(order) -> str:
 
 
 def trim(column):
-    """Text with the spaces taken off both ends: `trim(col.name)`.
+    """Text with the spaces, tabs and line ends taken off both ends: `trim(col.name)`.
 
     Examples
     --------

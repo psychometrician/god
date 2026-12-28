@@ -113,6 +113,9 @@ A piece that is there and empty is a different answer. The second piece of
 `a--b` is the nothing between the two dashes, so it is empty text, and `is
 missing` tells the two apart.
 
+`trim` takes away the spaces, the tabs and the line ends around a text, and
+leaves the ones inside it.
+
 `replace_text` looks for the text itself, not for a pattern, so no character
 in it has a special meaning. `characters` counts characters; it is not called
 `length`, because R's `length` counts the elements of a vector. This

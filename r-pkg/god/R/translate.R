@@ -1093,6 +1093,11 @@ god_words <- c(names(god_arguments), god_positional, "row_number", "when", "look
 god_past_missing <- c("total", "average", "median", "percentile", "smallest", "largest", "standard_deviation",
                       "unique_count", "join_rows")
 
+# R's and dplyr's words for one value of many, which the engine puts in the grammar's.
+god_told_of_many <- c("mean", "sum", "sd", "var", "min", "max", "n", "n_distinct", "quantile", "IQR", "weighted.mean")
+
+god_calls_any <- function(call, words) is.call(call) && any(setdiff(all.names(call), all.vars(call)) %in% words)
+
 # What is said of an argument that R's own functions, or dplyr's, take and god's word does not:
 # `median(price, na.rm = TRUE)` and `first(price, order_by = day)`.
 god_other_ways <- function(op, name, args) {
@@ -1177,6 +1182,13 @@ god_match_arguments <- function(op, args) {
     if (!op %in% god_positional) return(args)
     god_stop(sprintf("`%s` takes its arguments by position, and was given `%s` by name",
                  op, given[nzchar(given)][[1L]]), call. = FALSE)
+  }
+  # Beside a `mean(rain, na.rm = TRUE)` the engine puts the whole step in the grammar's words, and this one with it (2026-12-28). The
+  # line for this word alone had the `mean` still in it.
+  if (op %in% god_past_missing && any(given %in% c("na.rm", "na_rm")) && god_calls_any(.god$call, god_told_of_many)) {
+    args <- args[!given %in% c("na.rm", "na_rm")]
+    given <- names(args)
+    if (!any(nzchar(given))) return(unname(args))
   }
   # `rank` reads its `desc` before this, so it is a name to show and no slot here.
   known <- if (identical(op, "rank")) c(takes, "desc") else takes
@@ -2300,6 +2312,10 @@ god_membership <- function(left, right, negated, subject = god_expr(left)) {
   } else if (is.call(right) || is.symbol(right)) {
     # A name that is still a name here is a column, or nothing at all: one the
     # session holds has been replaced by its values.
+    # `"fog" %in% sky` asks whether any row has it (2026-12-28), and the engine has the words for that.
+    if (is.symbol(right) && is.atomic(left) && length(left) == 1L && !is.na(left)) {
+      return(sprintf("(%sany(%s is %s))", if (negated) "not " else "", god_expr(right), god_expr(left)))
+    }
     god_stop(
       sprintf(
         "god cannot read `%s` as a set of values%s",

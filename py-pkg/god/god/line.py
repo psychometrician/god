@@ -21,6 +21,7 @@ import operator
 import os
 import re
 import sys
+import warnings
 from typing import NamedTuple
 
 from .columns import Expr, GodError, _MISSING, _column_of_data, _host_column, _in_python, _of_god, _of_host, _python_written, _readers_own
@@ -232,6 +233,39 @@ def readers_frame():
     return frame
 
 
+def _holds(source: str, code) -> bool:
+    """Whether this text, compiled, has the code that runs."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            rest = [compile(source, code.co_filename, "exec", dont_inherit=True)]
+    except (SyntaxError, ValueError):
+        return False
+    for each in rest:
+        if each == code:
+            return True
+        rest.extend(part for part in each.co_consts if isinstance(part, type(code)))
+    return False
+
+
+def _text_of(frame) -> str:
+    """The text that the frame's code was made from.
+
+    **A script is edited and run again in the same session** (2026-12-28), with IPython's `%run`, `importlib.reload` or an editor's own button. Python
+    keeps the first text of a file, so `obs[obs.rain > 2]` was still told where the 2 had become a 4. A module that was edited and not run again has
+    it the other way round. Where the text on the disk is another one, the text whose code this is counts, and the new one where that cannot be told."""
+    name = frame.f_code.co_filename
+    kept, held = "".join(linecache.getlines(name, frame.f_globals)), linecache.cache.get(name)
+    linecache.checkcache(name)
+    now = "".join(linecache.getlines(name, frame.f_globals))
+    if now == kept or (now and (_holds(now, frame.f_code) or not _holds(kept, frame.f_code))):
+        return now
+    # The next refusal of the same code asks for the same text.
+    if held is not None:
+        linecache.cache[name] = held
+    return kept
+
+
 def _read() -> Line | None:
     """The line the reader's program is at, or None where it cannot be read."""
     frame = readers_frame()
@@ -241,7 +275,7 @@ def _read() -> Line | None:
         place = next(itertools.islice(frame.f_code.co_positions(), frame.f_lasti // 2, None), None)
         if place is None or None in place:
             return None
-        source = "".join(linecache.getlines(frame.f_code.co_filename, frame.f_globals))
+        source = _text_of(frame)
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
         return None
@@ -653,6 +687,9 @@ class Several:
         ours = _aggregate_of({"n_unique": "nunique"}.get(name, name), value._text)
         if ours is not None and ours != "row_count()":
             return lambda: Several(self._asked, made=Expr(ours))
+        if name in ("str", "dt"):
+            # polars' `cs.string().str.to_uppercase()`, whose word stands behind another.
+            return _WordsOfSeveral(self._asked, _part_of(value, name))
         held = getattr(value, name)
         return (lambda *args, **more: Several(self._asked, made=held(*args, **more))) if callable(held) else held
 
@@ -667,6 +704,19 @@ class Several:
         every = self._asked._text == _of_all()._text
         return Several(of_it if every else self._asked if self._names or self._asked._text == of_it._text else self._asked & of_it,
                        made=verbs.first_present(verbs.value, value))
+
+
+class _WordsOfSeveral:
+    """`cs.string().str`, waiting for the word behind it."""
+
+    def __init__(self, asked: Expr, held):
+        self._asked, self._held = asked, held
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        word = getattr(self._held, name)
+        return lambda *args, **more: Several(self._asked, made=word(*args, **more))
 
 
 def _signs_of_several() -> None:
@@ -942,6 +992,14 @@ def name_it_gets() -> str | None:
     return name if isinstance(name, str) else None
 
 
+class _Questioned(NamedTuple):
+    """`obs.sky.isin(kinds.sky)` in god's words, the column it is asked of, and whether a `~` stands in front of it."""
+
+    text: str
+    column: str
+    turned: bool
+
+
 def asked_of_the_plan(plan, columns: list, whole) -> tuple | None:
     """What `west[west.price > 5]` and `west["double"] = west.price * 2` ask of a pipeline: the words that change it, the column that
     they make, the question and the value. None where the line shows neither. `whole` stands for the pipeline where all its columns are
@@ -974,6 +1032,18 @@ def _asked_of_it(line: Line, plan, columns: list, whole) -> tuple | None:
         swaps |= {node: whole for node in ast.walk(piece) if isinstance(node, (ast.Name, ast.Attribute)) and line.held(node) is plan}
         return line.worked_out(piece, swaps)
 
+    def rows(inside):
+        """The question that keeps rows. The values of another table are named in it and not written out, `is_in(col.sky, kinds.sky)`."""
+        try:
+            return of(inside)
+        except GodError as refusal:
+            turned = isinstance(inside, ast.UnaryOp) and isinstance(inside.op, ast.Invert)
+            call = inside.operand if turned else inside
+            if not str(refusal).strip().startswith("this question about a set of values") or not isinstance(call, ast.Call) or _word_of(call) != "isin" \
+                    or (name := named(call.func.value)) is None or len(call.args) != 1 or (held := line.text(call.args[0])) is None:
+                raise
+            return _Questioned(f"is_in({_spelled_name(name)}, {held})", name, turned)
+
     for up in (line.here, *_around(line, line.here)):
         if isinstance(up, ast.Call) and isinstance(up.func, ast.Attribute) and up.func is not line.here and line.held(up.func.value) is plan:
             try:
@@ -997,8 +1067,19 @@ def _asked_of_it(line: Line, plan, columns: list, whole) -> tuple | None:
                 value = _JOINS[type(up.op)](col[name], value)
             sign = line.source[line.place(target)[1]:line.place(up.value)[0]].decode().split("=")[0].strip()
             return f"{line.text(target)} {sign}=", name, asked, value
+        if isinstance(inside, ast.Tuple) and len(inside.elts) == 2 and named(up.value) == "loc" and isinstance(up.ctx, ast.Load):
+            # `west.loc[west.price > 5, ["shop", "price"]]` keeps some of the rows and some of the columns.
+            keeps, picks = inside.elts
+            every = isinstance(keeps, ast.Slice) and keeps.lower is keeps.upper is keeps.step is None
+            chosen = [each.value if isinstance(each, ast.Constant) else None for each in (picks.elts if isinstance(picks, (ast.List, ast.Tuple)) else [picks])]
+            asked = None if every else rows(keeps)
+            if not chosen or not all(each in columns for each in chosen) or not (every or isinstance(asked, _Questioned) or isinstance(asked, Expr) and asked._column is None):
+                return None
+            return None, tuple(chosen), asked, None
         if inside is not None and (line.held(up.value) is plan or named(up.value) == "loc") and not isinstance(inside, (ast.Constant, ast.Slice, ast.Tuple)):
-            asked = of(inside)
+            asked = rows(inside)
+            if isinstance(asked, _Questioned):
+                return None, None, asked, None
             if up is line.here and not isinstance(asked, Expr):
                 # `west[["shop", "price"]]` stands in a question of its own, `west[west[["shop", "price"]].isna().any(axis=1)]`.
                 continue

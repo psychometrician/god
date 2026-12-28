@@ -252,7 +252,7 @@ fn run(conn: &Connection, table: &str, pipeline: &str) -> (Vec<String>, Vec<Vec<
 
 /// The message a pipeline was refused with, from the gate or from the engine.
 fn refusal(conn: &Connection, table: &str, pipeline: &str) -> String {
-    let compiled = match compile(pipeline, &schema_of(conn, table), "sql") {
+    let compiled = match god_core::backend::sql::saying_why(true, || compile(pipeline, &schema_of(conn, table), "sql")) {
         Ok(c) => c,
         Err(d) => return d.message,
     };
@@ -363,7 +363,7 @@ fn text_a_conversion_cannot_read_is_refused_by_name() {
     assert!(message.contains("`to_number(when([raw] is not \"  "), "the refusal does not leave it missing: {message}");
 
     let message = refusal(&conn, "people", "people then add [d] as to_date([raw])");
-    assert!(message.contains("Where it stands for no date, leave it missing: `to_date(when([raw] is not \"  "), "to_date's refusal does not leave it missing: {message}");
+    assert!(message.contains("If it means that there is no date, leave it missing: `to_date(when([raw] is not \"  "), "to_date's refusal does not leave it missing: {message}");
     let message = refusal(&conn, "people", "people then add [d] as to_date(\"15/01/2026\")");
     assert!(message.contains("which is not a date. A date is read written year first"), "to_date's refusal does not say what a date looks like: {message}");
 
@@ -387,9 +387,25 @@ fn text_a_conversion_cannot_read_is_refused_by_name() {
     let message = refusal(&conn, "broken", "broken then add [x] as to_number([raw])");
     let line = &message[message.find("illegal: ").expect("a refusal")..];
     assert!(
-        line.lines().next().unwrap_or("").contains(r#"met the text "N\r\n", which is not a number. To read the digits"#),
+        line.lines().next().unwrap_or("").contains(r#"met the text "N\r\n", which is not a number. `digits_of([raw])` reads"#),
         "a line break in the value broke the refusal's line: {message}"
     );
+}
+
+/// **A tab and a line end are taken off with the spaces** (2026-12-28), as dplyr, pandas and polars take them. A file from Windows leaves a `\r` behind
+/// the last column of each line, and `to_date` refused a date with one.
+#[test]
+fn what_stands_around_a_text_is_taken_off_whole() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE files (id INTEGER, day VARCHAR, stamp VARCHAR);
+         INSERT INTO files VALUES (1, '2026-12-03' || chr(13), chr(9) || '2026-12-03 10:30' || chr(10)), (2, '  2026-12-04 ', '2026-12-04 08:00' || chr(13) || chr(10));",
+    )
+    .expect("the texts");
+    let (_, found) = run(&conn, "files", "files then sort [id] then pick [day] then add [size] as characters(trim([day])), [day] as to_text(to_date([day]))");
+    assert_eq!(found, vec![vec!["2026-12-03", "10"], vec!["2026-12-04", "10"]]);
+    let (_, found) = run(&conn, "files", "files then sort [id] then add [hour] as hour(to_datetime([stamp])) then pick [hour]");
+    assert_eq!(found, vec![vec!["10"], vec!["8"]]);
 }
 
 /// **What to write instead is told by the look of the text** (2026-12-27). `"43,20"` was told `digits_of`, which runs and answers 4320,
@@ -400,22 +416,31 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
     for (texts, line, right) in [
         (["43,20", "1.480,00", "-12,5"], r#"to_number(replace_text(replace_text([t], ".", ""), ",", "."))"#, ["43.2", "1480.0", "-12.5"]),
         (["1.250,5 ", "0,99", "7"], r#"to_number(replace_text(replace_text([t], ".", ""), ",", "."))"#, ["1250.5", "0.99", "7.0"]),
-        (["-$45.00", "$12.50", "-12 kg"], r#"when([t] contains "-", -1, otherwise 1) * digits_of([t])"#, ["-45.0", "12.5", "-12.0"]),
+        (["-$45.00", "$12.50", "-3"], r#"to_number(replace_text([t], "$", ""))"#, ["-45.0", "12.5", "-3.0"]),
+        (["12 kg", "-3 kg", "9"], r#"to_number(replace_text([t], "kg", ""))"#, ["12.0", "-3.0", "9.0"]),
         (["45.00-", "3", "9"], r#"when([t] contains "-", -1, otherwise 1) * digits_of([t])"#, ["-45.0", "3.0", "9.0"]),
-        (["(45.00)", "3", "9"], r#"when([t] contains "(", -1, otherwise 1) * digits_of([t])"#, ["-45.0", "3.0", "9.0"]),
+        (["(45.00)", "3", "9"], r#"to_number(replace_text(replace_text([t], "(", "-"), ")", ""))"#, ["-45.0", "3.0", "9.0"]),
         (["$1,200", "$3", "about 9"], "digits_of([t])", ["1200.0", "3.0", "9.0"]),
-        (["1,200", "12,345", "9"], "digits_of([t])", ["1200.0", "12345.0", "9.0"]),
+        // `digits_of` made 1200 of `-$1,200`, so the line that keeps the minus stands beside it (2026-12-28).
+        (["$1,200", "-$3", "9"], r#"to_number(replace_text(replace_text([t], "$", ""), ",", ""))"#, ["1200.0", "-3.0", "9.0"]),
+        (["1,200", "-12,345", "9"], r#"to_number(replace_text([t], ",", ""))"#, ["1200.0", "-12345.0", "9.0"]),
+        (["1,00,000", "2,50,000", "3"], r#"to_number(replace_text([t], ",", ""))"#, ["100000.0", "250000.0", "3.0"]),
+        (["\u{2212}45.5", "3", "1"], "to_number(replace_text([t], \"\u{2212}\", \"-\"))", ["-45.5", "3.0", "1.0"]),
+        (["3k", "12", "-4.5k"], r#"when([t] contains "k", 1000, otherwise 1) * to_number(replace_text([t], "k", ""))"#, ["3000.0", "12.0", "-4500.0"]),
+        (["2.5M", "1M", "3"], r#"when([t] contains "M", 1000000, otherwise 1) * to_number(replace_text([t], "M", ""))"#, ["2500000.0", "1000000.0", "3.0"]),
+        (["58:13", "4:05", "12:00"], r#"60 * to_number(split_text([t], ":", 1)) + to_number(split_text([t], ":", 2))"#, ["3493.0", "245.0", "720.0"]),
+        (["950 EUR", "-1200.5 EUR", "3"], r#"to_number(replace_text([t], "EUR", ""))"#, ["950.0", "-1200.5", "3.0"]),
         // What stands between the thousands: `digits_of` read 1 out of `1 200`, and 2.5 out of `2.500.000 EUR`.
         (["1 200", "-1 450", "3"], r#"to_number(replace_text([t], " ", ""))"#, ["1200.0", "-1450.0", "3.0"]),
         (["1\u{a0}200", "1\u{a0}000\u{a0}000", "3"], "to_number(replace_text([t], \"\u{a0}\", \"\"))", ["1200.0", "1000000.0", "3.0"]),
         (["1 200,50", "0,5", "3"], r#"to_number(replace_text(replace_text([t], " ", ""), ",", "."))"#, ["1200.5", "0.5", "3.0"]),
         (["1''200.50", "7", "3"], r#"to_number(replace_text([t], "'", ""))"#, ["1200.5", "7.0", "3.0"]),
         (["1.234.567", "2.500", "3"], r#"to_number(replace_text([t], ".", ""))"#, ["1234567.0", "2500.0", "3.0"]),
-        (["2.500 EUR", "1.100 EUR", "3"], r#"digits_of(replace_text([t], ".", ""))"#, ["2500.0", "1100.0", "3.0"]),
-        (["2.500.000 EUR", "EUR 1.100.000", "3"], r#"digits_of(replace_text([t], ".", ""))"#, ["2500000.0", "1100000.0", "3.0"]),
-        (["1.200,50 EUR", "43,20 EUR", "3"], r#"digits_of(replace_text(replace_text([t], ".", ""), ",", "."))"#, ["1200.5", "43.2", "3.0"]),
-        (["1 200 EUR", "2 000 000 EUR", "3"], r#"digits_of(replace_text([t], " ", ""))"#, ["1200.0", "2000000.0", "3.0"]),
-        (["-2.500 EUR", "1.100 EUR", "3"], r#"when([t] contains "-", -1, otherwise 1) * digits_of(replace_text([t], ".", ""))"#, ["-2500.0", "1100.0", "3.0"]),
+        (["2.500 EUR", "-1.100 EUR", "3"], r#"to_number(replace_text(replace_text([t], "EUR", ""), ".", ""))"#, ["2500.0", "-1100.0", "3.0"]),
+        (["2.500 EUR", "1.125 EUR", "3"], r#"to_number(replace_text([t], "EUR", ""))"#, ["2.5", "1.125", "3.0"]),
+        (["2.500.000 EUR", "EUR 1.100.000", "3"], r#"to_number(replace_text(replace_text([t], "EUR", ""), ".", ""))"#, ["2500000.0", "1100000.0", "3.0"]),
+        (["1.200,50 EUR", "-43,20 EUR", "3"], r#"to_number(replace_text(replace_text(replace_text([t], "EUR", ""), ".", ""), ",", "."))"#, ["1200.5", "-43.2", "3.0"]),
+        (["1 200 EUR", "-2 000 000 EUR", "3"], r#"to_number(replace_text(replace_text([t], "EUR", ""), " ", ""))"#, ["1200.0", "-2000000.0", "3.0"]),
     ] {
         let values = texts.iter().enumerate().map(|(i, text)| format!("({i}, '{text}')")).collect::<Vec<_>>().join(", ");
         conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES {values};")).expect("the texts");
@@ -425,6 +450,15 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
         let numbers = |texts: &[&str]| texts.iter().map(|t| t.parse::<f64>().expect("a number")).collect::<Vec<_>>();
         assert_eq!(numbers(&found.iter().map(|row| row[0].as_str()).collect::<Vec<_>>()), numbers(&right), "{texts:?}");
     }
+    // The first line of a number with its unit is the one that stops at a number of another kind (2026-12-28). `digits_of` reads 1 there.
+    conn.execute_batch("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES (1, 'CHF 950.00'), (2, 'CHF 1''200.50'), (3, '2026-12-03');").expect("the texts");
+    let message = refusal(&conn, "sums", "sums then add [x] as to_number([t])");
+    assert!(message.contains("Take out what stands beside the number: `to_number(replace_text([t], \"CHF\", \"\"))`. A point is read as the decimal point"), "{message}");
+    let message = refusal(&conn, "sums", "sums then keep where [id] is 2 then add [x] as to_number(replace_text([t], \"CHF\", \"\"))");
+    assert!(message.contains("Take out what stands between the thousands"), "{message}");
+    // A date among numbers, of which `digits_of` reads the year.
+    let message = refusal(&conn, "sums", "sums then keep where [id] is 3 then add [x] as to_number([t])");
+    assert!(message.contains("It is a date, which `to_date([t])` reads"), "{message}");
     // **One text that is no number or no date in a column of good ones is left missing** (2026-12-27), and a date with a part left out has
     // a line of its own. Each was told `"month first"`, and by that the good ones were refused.
     for (texts, called, line, right) in [

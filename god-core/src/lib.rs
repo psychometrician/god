@@ -79,6 +79,7 @@ pub struct Compiled {
 /// **A sentence that is refused is read a second time, with what its columns hold in reach**, so that a line in the refusal fits them.
 /// The parser asks nothing else of them, and a sentence that reads well has no need of it.
 fn read(source: &str, schema: &Schema, others: &check::Tables) -> Result<Plan, Diagnostic> {
+    habits::begin_reading();
     parse::parse(source).or_else(|_| {
         habits::begin("", schema);
         parse::parse(source).map_err(|refusal| {

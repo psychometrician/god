@@ -6,6 +6,47 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What a line answers, in a group and in a text
+
+- **Every `any` and `all` in a question is counted, with the reader's groups behind each.** `filter(any(sky == "fog") & any(sky == "clear"), .by =
+  station)` was told the first of the two alone, and `filter(any(sky == "fog") & sum(rain) > 8)` a second `add` with no `by`. The line is one `add`
+  with all of them, then a `keep`. pandas' `groupby(...).filter(lambda g: (g.sky == "fog").any() & (len(g) > 2))` is told the same, where it had no
+  line. In R, `group_by(station) |> filter(any(sky == "fog"))` was told `keep(sky == "fog")`.
+- **`all` over a gap is a no**, as it is where dplyr's stands in a `filter`. The line counted only the rows that answer no.
+- **`keep(any(rain > 5))` with no group is told both of its readings**: the question of each row alone, and the count over all the rows.
+- **`$1,200` and `12 kg` are told a line that keeps the minus**, `to_number(replace_text(cost, "$", ""))`, before `digits_of`, which leaves it out.
+  A line with `to_number` also stops at a number that is written another way, where `digits_of` would read a part of it. `3k`, `2.5M`, `1,00,000`,
+  `(45.00)`, a time in two or three parts, `58:13`, and a minus of another kind, `−45`, each have a line. `2.500 EUR` is told both of its readings.
+- **`trim`, `to_date` and `to_datetime` take off tabs and line ends too**, as dplyr, pandas and polars do. They took off spaces alone, so a
+  date from a file of Windows, with `\r` behind it, was refused. "Tidying text" says so.
+- **`first(na.omit(sky))` and pandas' `groupby("station").sky.first()` are told `drop_missing(sky)` first.** They pass over a missing value, and
+  `first(sky)` gives it.
+- **`club.where(club != "-", "none")` keeps a missing value missing**, as pandas does. The line gave it the other value.
+- **In R, `median(rain, na.rm = TRUE)` beside a `mean` or an `sd` is told the whole step in the grammar's words.** The line had the `mean` still
+  in it.
+- **`rowwise()` in R is told to be left out**, with the line for the step behind it, `rowwise() |> mutate(most = max(jan, feb))`. It was told to
+  collect the table.
+- **`obs.loc[obs.rain > 2, ["station", "rain"]]` is told `obs >> keep(col.rain > 2) >> pick(col.station, col.rain)`**, and
+  `obs[obs.sky.isin(kinds.sky)]` is told `obs >> keep(is_in(col.sky, kinds.sky))`. Both were told to collect the table.
+- **pandas' `groupby(obs.rain > 3)` answers no where the rain is missing.** The line had a group more, for the gap.
+- **`3 Sept 2026` has a line in R and in Julia**, which read `Sep` alone. In R the line gave a missing date. A time with its zone behind it,
+  `03/Dec/2026:14:30:00 +0000`, as a web server writes it, has a line in R and in Python. One date in a column of numbers is told `to_date`.
+- **A script that is edited and run again in the same session of Python is told from the text that ran.** The line came from the text before.
+- **`to_number`, `to_date` and `to_datetime` are fast on Spark again.** The query had a line for each way that a text may look, up to 20,000 letters for one
+  word, and Spark worked through all of it for every row. Three million times took 35 seconds and take 6.5. The query has one message now, and where it stops
+  at a text it is asked once more for the line. `show_as(answer, "sql")` is as short. A pipeline on Spark's own data frames gives its answer before Spark has
+  run it, so there the message is the general one.
+- polars' `cs.string().str.to_uppercase()` is told god's word, and ended in an `AttributeError`.
+- Some messages are plainer: "If it means that there is no date, leave it missing", "Add the year", "Only `keep` can ask several columns at once".
+- **The minutes and hours between two times are made before the pipeline**: `(finish - start) / pd.Timedelta(minutes=1)` was told `days_between`.
+- **pandas' groups that are worked out leave out the rows with none**: `groupby(obs.day.dt.to_period("M"))` is told `drop_missing(day)` first.
+- **In R the steps in front of `collect()` or `ungroup()`, or inside `print(...)`, are told**, and no count of the rows.
+- **`"fog" %in% sky` in R and `"fog" in g.sky.values` in pandas are told as `any(sky == "fog")` is.** So are `g.price.isna().any()`,
+  `g.shape[0] > 2` and a set of the group's values.
+- **`filter(duplicated(sky), .by = station)` counts inside each station.** The line had `by = sky` and not the reader's own group.
+- **A `lambda` in a step of god's is not run by a refusal**, `add(z=lambda d: save(d))`. That was so for pandas' own words alone.
+- `any(sky == "fog", na.rm = TRUE)` is told its count, and no longer "write `==` instead of `=`".
+
 ### What a message shows, on a table with gaps
 
 - **A text that is no number and no date is told by its look, and the others are not touched.** One `n/a` in a column of dates was told to say

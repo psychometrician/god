@@ -189,17 +189,43 @@ class _All(_Each):
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
-        if name not in _OF_ALL:
+        if name == "values":
+            return _Values(self)
+        if name in ("unique", "tolist", "to_list"):
+            return lambda: _Values(self)
+        if name not in _OF_ALL and name not in _ASKS_OF_ALL:
             raise _Unsaid
 
         def method(*args, **kwargs):
+            if name == "isin":
+                args = tuple(args[0]) if len(args) == 1 and isinstance(args[0], (list, tuple, set, frozenset)) else _unsaid()
             given = [_bare(self._text), *map(_carried, args), *(f"{word} = {_carried(value)}" for word, value in kwargs.items())]
-            return self._put(f".{name}({', '.join(given)})")
+            made = self._put(f".{name}({', '.join(given)})")
+            made._asks = name in _ASKS_OF_ALL
+            return made
 
         return method
 
     def __getitem__(self, key):
         raise _Unsaid
+
+    # pandas asks the index here, and `.values` asks the values.
+    def __contains__(self, piece):
+        raise _Unsaid
+
+
+# What asks something of each value, and of all the answers (2026-12-28): `(g.sky == "fog").any() and g.rain.notna().all()`.
+_ASKS_OF_ALL = frozenset("any all isna isnull notna notnull isin".split())
+
+
+class _Values:
+    """The values of a column in a group, `"fog" in g.sky.values`, `g.sky.unique()` or `set(g.sky)`, which is whether any row has it."""
+
+    def __init__(self, of: _All):
+        self._of = of
+
+    def __contains__(self, value):
+        return bool((self._of == value).any())
 
 
 class _EachGroup(_EachRow):
@@ -211,6 +237,11 @@ class _EachGroup(_EachRow):
         if not isinstance(name, str):
             raise _Unsaid
         return _All(f"[{piece(name)}]", self._way, column=name)
+
+    @property
+    def shape(self):
+        # `g.shape[0] > 2` is `len(g) > 2`.
+        return (_All("row_count()", self._way),)
 
 
 class _Held:
@@ -250,6 +281,7 @@ def _there(value) -> _Each:
 
 
 _OWN = {
+    "set": lambda *x: _Values(x[0]) if x and isinstance(x[0], _All) else set(*x),
     "len": lambda x: _All("row_count()", x._way) if isinstance(x, (_All, _EachGroup)) else
                      x._put(f".str.len({_bare(x._text)})") if isinstance(x, _Each) else len(x),
     "str": _of_a_value(str, lambda x: x._put(f".astype({_bare(x._text)}, \"str\")")),

@@ -303,7 +303,8 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 // Behind a dot the word is another library's, whatever it says: `np.median(`.
                 [.., Token { tok: Tok::Dot, .. }, Token { tok: Tok::Word(_), .. }] => true,
                 // `names(sort(table(shop), decreasing = TRUE))`: a verb's name inside another library's call is that library's.
-                [.., Token { tok: Tok::Word(w), .. }] => !vocabulary::is_ours(w) || (vocabulary::VERBS.contains(&w.as_str()) && theirs.last() == Some(&true)),
+                // R's `any(sky == "fog", na.rm = TRUE)` is a call, and the grammar's own `any` is none.
+                [.., Token { tok: Tok::Word(w), .. }] => w == "any" || !vocabulary::is_ours(w) || (vocabulary::VERBS.contains(&w.as_str()) && theirs.last() == Some(&true)),
                 _ => false,
             }),
             ')' => {

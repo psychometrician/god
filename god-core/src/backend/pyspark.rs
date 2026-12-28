@@ -1607,7 +1607,8 @@ fn call(fname: &str, args: &[Expr], over: Over) -> String {
         }
         "to_datetime" => format!("{}.cast(\"timestamp\")", arg(0)),
         "to_date" => format!("{}.cast(\"date\")", arg(0)),
-        "trim" => format!("F.trim({})", arg(0)),
+        // `F.trim` takes off spaces alone.
+        "trim" => format!("F.btrim({}, F.lit(\" \\t\\r\\n\"))", arg(0)),
         "characters" => format!("F.length({})", arg(0)),
         // `replace` rather than `regexp_replace`, because the grammar's word
         // looks for text a person typed rather than a pattern.

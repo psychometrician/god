@@ -12,6 +12,8 @@
 use duckdb::Connection;
 use god_core::check::Tables;
 use god_core::diagnostic::Diagnostic;
+use god_core::respell::{speaking, spoken};
+use god_core::spelling::Language;
 use god_core::{compile_tables, Schema, Type};
 
 fn orders() -> Connection {
@@ -439,7 +441,7 @@ fn another_librarys_summary_keeps_its_arguments() {
         ("sum([price] > 35)", "count(*) FILTER (price > 35)"),
         ("mean([price] > 35)", "avg((price > 35)::INTEGER)"),
         ("any([price] > 55)", "bool_or(price > 55)"),
-        ("all([price] > 20)", "bool_and(price > 20)"),
+        ("all([price] > 20)", "bool_and(coalesce(price > 20, false))"),
         ("weighted.mean([price], [id])", "sum(price * id) / sum(id) FILTER (price IS NOT NULL)"),
         ("quantile([price], 0.25)", "quantile_cont(price, 0.25)"),
         ("quantile([price], probs = 0.25)", "quantile_cont(price, 0.25)"),
@@ -484,8 +486,6 @@ fn another_librarys_summary_keeps_its_arguments() {
 /// counts the rows that answer yes, and `mm` is a month.
 #[test]
 fn julias_own_calls_are_told_in_julias_words() {
-    use god_core::respell::{speaking, spoken};
-    use god_core::spelling::Language;
     for (called, said) in [
         ("count([price] > 20)", "`total(to_number(col.price > 20))`"),
         (r#"[customer] * "-" * [code]"#, r#"`*` works on numbers, and this is text. To put text together: `join_text(col.customer, "-", col.code)`"#),
@@ -536,8 +536,6 @@ fn a_time_zone_that_would_move_the_hours_is_said_to_be_left_out() {
 /// **A line for one part has the brackets that its place needs** (2026-12-27), and none where it needs none.
 #[test]
 fn a_part_of_a_sum_keeps_its_brackets() {
-    use god_core::respell::{speaking, spoken};
-    use god_core::spelling::Language;
     let conn = orders();
     for (whole, called, sql) in [
         (".sub([price], 5) * 2", ".sub([price], 5)", "(price - 5) * 2"),
@@ -611,7 +609,9 @@ fn base_rs_own_questions_and_ends() {
 #[test]
 fn a_part_is_shown_alone_where_another_stands_beside_it() {
     let said = refusal("d then keep where any([price] is missing) and any([customer] is missing)");
-    assert!(said.contains("`any` is not needed here: `[price] is missing`. The whole of it: `then keep where [price] is missing and [customer] is missing`"), "{said}");
+    // It has two readings, and is told both.
+    assert!(said.contains("Of each row alone, it needs no `any`: `[price] is missing and [customer] is missing`."), "{said}");
+    assert!(said.contains("`then add [result1] as total(to_number([price] is missing)), [result2] as total(to_number([customer] is missing)) then keep where [result1] > 0 and [result2] > 0`"), "{said}");
     let said = refusal("d then keep where any([price] is missing, [day] is missing) and [id] > 1");
     assert!(said.contains(": `([price] is missing or [day] is missing) and [id] > 1`"), "{said}");
 }
@@ -646,8 +646,6 @@ fn any_and_all_are_told_the_words_that_join_questions() {
         // Beside another question the example is the whole of it, parentheses and all.
         (r#"any([price] > 55, [customer] is "Ana") and [shop] is "a""#, "(price > 55 OR customer = 'Ana') AND shop = 'a'"),
         (r#"not any([price] > 55, [customer] is "Ana")"#, "NOT (price > 55 OR customer = 'Ana')"),
-        // A `keep` asks each row by itself, so the word is not needed at all.
-        ("any([price] > 35)", "price > 35"),
     ] {
         let sentence = format!("orders then keep where {asked}");
         let example = line(&refusal(&sentence));
@@ -658,6 +656,10 @@ fn any_and_all_are_told_the_words_that_join_questions() {
             "{sentence}\n  {example}"
         );
     }
+    // A `keep` asks each row by itself, so the word is not needed at all, and the other reading asks all the rows once.
+    assert!(refusal("orders then keep where any([price] > 35)").contains("Of each row alone, it needs no `any`: `[price] > 35`. `any` asks one question of all the rows"));
+    step_followed(&conn, "orders then keep where any([price] > 35)", "SELECT * FROM orders");
+    step_followed(&conn, "orders then keep where any([price] > 95)", "SELECT * FROM orders WHERE false");
     // The grammar's own `any` with a comma for its `as`, and `where` for `any`.
     assert!(refusal(r#"orders then keep where any(name starts with "p", value > 4)"#).ends_with(r#"`keep where any name starts with "p" as value > 4`"#));
     assert!(refusal(r#"orders then keep where where([name] starts with "p", [value] > 4)"#).ends_with(r#"`keep where any name starts with "p" as value > 4`"#));
@@ -678,6 +680,79 @@ fn step_followed(conn: &Connection, sentence: &str, sql: &str) {
     let shown = columns.iter().map(one).collect::<Vec<_>>().join(" || '|' || ");
     let all = |from: &str| rows(conn, &format!("SELECT {shown} AS x FROM ({from}) ORDER BY x"));
     assert_eq!(all(&query), all(sql), "{sentence}\n  {message}\n  became {mended}");
+}
+
+/// **Every `any` and `all` in a question is counted in one `add`, with the groups behind it** (2026-12-28).
+///
+/// `any(...) and any(...) by [customer]` was told the first of them alone, and a second value of the `add` had no `by`, so it was worked out over the
+/// whole table. A row with no answer is a no to `all`, as it is where dplyr's stands in a `filter`.
+#[test]
+fn a_question_of_many_rows_keeps_every_part_and_its_groups() {
+    let conn = orders();
+    let any = |of: &str| format!("coalesce(bool_or({of}) OVER (PARTITION BY customer), false)");
+    let all = |of: &str| format!("bool_and(coalesce({of}, false)) OVER (PARTITION BY customer)");
+    let rows = "count(*) OVER (PARTITION BY customer)";
+    for (asked, kept) in [
+        (r#"any([shop] is "b")"#, any("shop = 'b'")),
+        (r#"any([shop] is "b") and any([price] > 45)"#, format!("{} AND {}", any("shop = 'b'"), any("price > 45"))),
+        (r#"any([shop] is "b") and n() > 2"#, format!("{} AND {rows} > 2", any("shop = 'b'"))),
+        (r#"n() > 2 and any([shop] is "b")"#, format!("{} AND {rows} > 2", any("shop = 'b'"))),
+        (r#"n() > 1 and not any([shop] is "b")"#, format!("NOT {} AND {rows} > 1", any("shop = 'b'"))),
+        (r#"any([shop] is "b") and max([price]) < 45"#, format!("{} AND max(price) OVER (PARTITION BY customer) < 45", any("shop = 'b'"))),
+        (r#"any([shop] is "b") and [price] > mean([price])"#, format!("{} AND price > avg(price) OVER (PARTITION BY customer)", any("shop = 'b'"))),
+        ("all([price] > 5)", all("price > 5")),
+        ("all([price] > 5) and n() > 1", format!("{} AND {rows} > 1", all("price > 5"))),
+        ("not any(is.na([price]))", format!("NOT {}", any("price IS NULL"))),
+        // pandas' and polars' way to write the same.
+        (r#".any([shop] is "b") and .any([price] > 45)"#, format!("{} AND {}", any("shop = 'b'"), any("price > 45"))),
+        (r#"n() > 2 and .all([price] > 5)"#, format!("{} AND {rows} > 2", all("price > 5"))),
+    ] {
+        step_followed(&conn, &format!("orders then keep where {asked} by [customer]"), &format!("SELECT * FROM orders QUALIFY {kept}"));
+    }
+}
+
+/// **A `first` that passes over the missing values is told the step that takes them out** (2026-12-28). `first(na.omit([price]))` was told
+/// `first([price])`, which gives the missing value where one stands first.
+#[test]
+fn the_first_value_that_is_there_takes_the_others_out_before() {
+    let conn = orders();
+    let line = "`then drop_missing [price] then sort [day] then summarize [x] as first([price]) by [customer]`";
+    for called in ["first(na.omit([price]))", "first(some_of([price], not is.na([price])))", ".first(.drop_nulls([price]))"] {
+        let said = refusal(&format!("orders then summarize [x] as {called} by [customer]"));
+        assert!(said.contains(line), "{called}: {said}");
+        assert!(said.contains("`first` gives a missing value where one stands first"), "{called}: {said}");
+        assert!(!said.contains("Every word that summarizes"), "{called}: {said}");
+    }
+    step_followed(&conn, "orders then summarize [x] as last(na.omit([price])) by [customer]", "SELECT customer, arg_max(price, day) AS x FROM orders WHERE price IS NOT NULL GROUP BY customer");
+    // Another value of the same step counts the rows that would be gone, so the line leaves them and the message says it.
+    let said = refusal("orders then summarize [x] as first(na.omit([price])), [n] as n() by [customer]");
+    assert!(said.contains("`then sort [day] then summarize [x] as first([price]), [n] as row_count() by [customer]`"), "{said}");
+    assert!(said.contains("`drop_missing [price]` in a step before takes those rows out"), "{said}");
+}
+
+/// **The minutes between two times are no days** (2026-12-28). A length of time shorter than a day beside a stretch was told `days_between`,
+/// which answers with 0 for an afternoon.
+#[test]
+fn hours_and_minutes_between_two_times_are_made_before_the_pipeline() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    let schema = trips(&conn);
+    let told = |sentence: &str| compile_tables(sentence, &schema, &others(), "sql").map(|_| ()).expect_err(sentence).message;
+    let python = |sentence: &str| speaking(Some(Language::Python), || spoken(&told(sentence)));
+    let made = |unit: &str, by: &str| format!("`trips[\"{unit}\"] = (trips[\"until\"] - trips[\"began\"]).dt.total_seconds(){by}`");
+    for (asked, unit, by, then) in [
+        ("add [x] as ([until] - [began]) / pd.Timedelta(minutes = 1)", "minutes", " / 60", None),
+        ("add [x] as ([until] - [began]) / pd.Timedelta(minutes = 15)", "minutes", " / 60", Some("col.minutes / 15")),
+        ("add [x] as round_below(([until] - [began]) / pd.Timedelta(hours = 2))", "hours", " / 3600", Some("round_below(col.hours / 2)")),
+        ("keep where [until] - [began] > pd.Timedelta(hours = 3)", "hours", " / 3600", Some("col.hours > 3")),
+    ] {
+        let said = python(&format!("trips then {asked}"));
+        assert!(said.contains(&made(unit, by)) && !said.contains("days_between("), "{asked}: {said}");
+        assert_eq!(said.split_once("The step then has `").map(|(_, rest)| rest.split('`').next().unwrap_or("")), then, "{asked}: {said}");
+    }
+    let said = speaking(Some(Language::R), || spoken(&told("trips then keep where [until] - [began] > hours(3)")));
+    assert!(said.contains(r#"`trips$hours <- as.numeric(difftime(trips$until, trips$began, units = "hours"))`. The step then has `hours > 3`"#), "{said}");
+    // Two dates with no time of day are whole days apart.
+    assert!(python("trips then keep where [due] - [day] > pd.Timedelta(hours = 48)").contains("`days_between(col.day, col.due) * 24 > 48`"));
 }
 
 /// **A question about many rows in another library's words is answered in one refusal**
@@ -743,8 +818,9 @@ fn a_step_in_another_librarys_words_takes_one_refusal() {
         ("add [x] as cumsum([price])", "SELECT id, CASE WHEN price IS NOT NULL THEN sum(price) OVER (ORDER BY day) END AS x FROM orders"),
         ("add [x] as lag([price], 2) by [customer]", "SELECT id, lag(price, 2) OVER (PARTITION BY customer ORDER BY day) AS x FROM orders"),
         // Two questions of one kind, and each of them is a part of the line.
-        ("keep where any(is.na([price])) and any(is.na([list]))", "SELECT * FROM orders WHERE price IS NULL AND list IS NULL"),
-        ("keep where any([price] > 35) and all([list] > 50) and [id] > 1", "SELECT * FROM orders WHERE price > 35 AND list > 50 AND id > 1"),
+        ("keep where any(is.na([price])) and any(is.na([list]))", "SELECT * FROM orders"),
+        ("keep where any([price] > 35) and all([list] > 50) and [id] > 1", "SELECT * FROM orders WHERE false"),
+        ("keep where any([price] > 35) and all([id] > 0) and [id] > 1", "SELECT * FROM orders WHERE id > 1"),
         // One row of each, and the rows that have another like them.
         ("keep where not duplicated([customer])", "SELECT * FROM orders QUALIFY row_number() OVER (PARTITION BY customer ORDER BY day) = 1"),
         ("keep where duplicated([customer]) and [price] > 35", "SELECT * FROM orders WHERE customer IN ('Ana', 'Ben') AND price > 35"),
@@ -940,6 +1016,7 @@ fn a_verb_of_another_library_is_told_the_grammars() {
         refusal("orders then ungroup"),
         "`ungroup` is not one of the verbs. The groups are named in the step that works on them, so there is nothing to undo. Leave it out"
     );
+    assert_eq!(refusal("orders then rowwise"), "`rowwise` is not one of the verbs. `add` works on each row by itself, so it is not needed. Leave it out");
     for theirs in ["group_by", "count", "add_count", "drop", "semi_join", "anti_join", "slice_max", "slice_min"] {
         let message = refusal(&format!("orders then {theirs} [price]"));
         let steps = line(&message).replace("[group]", "[customer]").replace("[column]", "[price]").replace("other_table", "vip");
@@ -1609,8 +1686,6 @@ fn a_value_in_by_fits_its_column() {
 
 #[test]
 fn texts_and_dates_as_a_bank_writes_them() {
-    use god_core::respell::{speaking, spoken};
-    use god_core::spelling::Language;
     let conn = Connection::open_in_memory().expect("an in-memory database");
     conn.execute_batch(
         "CREATE TABLE bank (id DOUBLE, height VARCHAR, note VARCHAR, flat VARCHAR, \"at\" TIMESTAMP, day DATE, amount DOUBLE, open BOOLEAN);

@@ -544,7 +544,7 @@ fn each_written_out(value: &Expr, schema: &Schema, too_many: &mut bool) -> Optio
         if chosen.is_empty() || *too_many {
             return None;
         }
-        why.get_or_insert("a question of several columns at once belongs to a `keep`. In an `add` each column is asked by its name".to_string());
+        why.get_or_insert("only `keep` can ask several columns at once. In an `add` each column is asked by its name".to_string());
         Some(crate::check::ask_each(every == "every", chosen, &test, *span))
     });
     Some((held, why?))

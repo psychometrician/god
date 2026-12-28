@@ -756,18 +756,18 @@ check("a query DuckDB stops as it runs is shown in DuckDB's words",
 stopped <- tryCatch(run("t then add [x] as to_number([product])", t = data.frame(product = c("Widget", "Widget"))),
                     error = conditionMessage)
 check("text to_number cannot read is refused in god's words", stopped,
-      paste0("\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. Where it stands for no number, ",
+      paste0("\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. If it means that there is no number, ",
              "leave it missing: `to_number(when([product] is not \"Widget\", [product]))`"))
 check("and the line that it shows answers",
       run("t then add [x] as to_number(when([product] is not \"Widget\", [product]))", t = data.frame(product = c("Widget", "12.5")))$x, c(NA, 12.5))
 check_error("and in R's spelling, from R",
             collect(data.frame(day = "soon") |> add(d = to_date(day))),
-            "illegal: `to_date(day)` met the text \"soon\", which is not a date. Where it stands for no date, leave it missing: `to_date(when(day != \"soon\", day))`")
+            "illegal: `to_date(day)` met the text \"soon\", which is not a date. If it means that there is no date, leave it missing: `to_date(when(day != \"soon\", day))`")
 check("a missing value is not refused, and converts to missing",
       is.na(collect(data.frame(x = c("1", NA)) |> add(n = to_number(x)))$n), c(FALSE, TRUE))
 check_error("a line break in the value is shown, and the refusal kept whole",
             collect(data.frame(x = "N/A\r\n") |> add(n = to_number(x))),
-            "met the text \"N/A\\r\\n\", which is not a number. To read the digits")
+            "met the text \"N/A\\r\\n\", which is not a number. `digits_of(x)` reads")
 check_error("a misspelled pipeline argument is named",
             run(pipelne = "sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -2986,7 +2986,7 @@ local({
   check_error("a length in hours is said to have no word", collect(trips |> keep(end - at > as.difftime(12, units = "hours"))), "days_between(to_date(at), to_date(end))")
   # Columns as a bank, a spreadsheet or a timing system writes them (2026-12-27). Each of these lines ran and gave another answer:
   # 4320 for "43,20", 45 for "-$45.00", three dots for one, one group for each second, Friday for Saturday.
-  bank <- data.frame(id = 1:6, paid = c("43,20", "1.480,00", "-12,5", "7", "0,99", NA), back = c("-$45.00", "$12.50", "-12 kg", "8", "45-", NA),
+  bank <- data.frame(id = 1:6, paid = c("43,20", "1.480,00", "-12,5", "7", "0,99", NA), back = c("-$45.00", "$12.50", "-$12", "8", "-$45", NA),
                      owed = c("(45.00)", "3.00", "(1.5)", "8", "0", NA), height = c("1,72", "1.8", "2", "1,5", "0", NA),
                      note = c("the old River", "x-y", "a b-c d", "River", "", NA), written = c("3-Dec-26", "15-Jan-27", "1-Feb-26", "28-Feb-26", "9-Mar-26", NA),
                      flat = c("20261203", "20270115", "20260201", "20260228", "20260309", NA),
@@ -2999,8 +2999,8 @@ local({
     list("as.numeric(sub(\",\", \".\", height))", "to_number(", c(1.72, 1.8, 2, 1.5, 0, NA)),
     list("parse_number(sub(\",\", \".\", height)) * 100", "digits_of(", c(172, 180, 200, 150, 0, NA)),
     list("parse_number(paid, locale = locale(decimal_mark = \",\"))", "digits_of(", abs(euros)),
-    list("to_number(back)", "when(", c(-45, 12.5, -12, 8, -45, NA)),
-    list("to_number(owed)", "when(", c(-45, 3, -1.5, 8, 0, NA)),
+    list("to_number(back)", "to_number(replace_text(", c(-45, 12.5, -12, 8, -45, NA)),
+    list("to_number(owed)", "to_number(replace_text(", c(-45, 3, -1.5, 8, 0, NA)),
     list("gsub(\"-\", \".\", note)", "replace_text(", gsub("-", ".", bank$note, fixed = TRUE)),
     list("gsub(\"-\", \" + \", note)", "replace_text(", gsub("-", " + ", bank$note, fixed = TRUE)),
     list("str_replace_all(paid, \"[.]\", \"\")", "replace_text(", gsub(".", "", bank$paid, fixed = TRUE)),
@@ -3112,6 +3112,10 @@ local({
     list("to_date(day)", format(days, "%d. %B %Y"), days), list("to_date(day)", format(days, "%a, %d %b %Y"), days), list("to_date(day)", format(days, "%A, %B %d, %Y"), days),
     list("to_date(day)", format(days, "%Y-%b-%d"), days), list("to_date(day)", toupper(format(days, "%d%b%Y")), days), list("to_date(day)", format(days, "%b-%y"), months),
     list("to_date(day)", c("3rd December 2026", "15th January 2027", NA, "9th May 2026"), days), list("to_date(day)", c("December 3rd, 2026", "January 15th, 2027", NA, "May 9th, 2026"), days),
+    # R reads `Sep` and not `Sept`, and gave a missing date with no error. A web server writes the zone behind the time.
+    list("to_date(day)", c("3 Sept 2026", "15 Jan 2027", NA, "9 May 2026"), as.Date(c("2026-09-03", "2027-01-15", NA, "2026-05-09"))),
+    list("to_date(day)", c("Sept 3, 2026", "September 4, 2026", NA, "May 9, 2026"), as.Date(c("2026-09-03", "2026-09-04", NA, "2026-05-09"))),
+    list("to_datetime(day)", format(times, "%d/%b/%Y:%H:%M:%S +0000"), times),
     list("to_datetime(day)", format(times, "%d %b %Y %I:%M %p"), times), list("to_datetime(day)", toupper(format(times, "%d%b%Y:%H:%M:%S")), times),
     list("to_datetime(day)", format(times, "%d-%b-%y %H:%M"), times), list("to_datetime(day)", format(times, "%B %d, %Y %H:%M:%S"), times), list("to_datetime(day)", format(times, "%d/%m/%y %H:%M"), times),
     list("to_date(day, format = \"%d-%b-%y\")", format(days, "%d-%b-%y"), days), list("to_date(day, \"%d %B %Y\")", format(days, "%d %B %Y"), days),
@@ -4582,6 +4586,14 @@ local({
     same(west |> dplyr::group_by(product) |> dplyr::mutate(share = revenue / sum(revenue)))
     same(west |> dplyr::group_by(product) |> dplyr::filter(revenue == max(revenue)), more = TRUE)
     same(west |> dplyr::group_by(product) |> dplyr::filter(n() > 1), more = TRUE)
+    # Every part of a question about a group, and its groups behind each (2026-12-28).
+    same(west |> dplyr::group_by(product) |> dplyr::filter(any(revenue > 150)), more = TRUE)
+    same(west |> dplyr::group_by(product) |> dplyr::filter(any(revenue > 150), n() > 1), more = TRUE)
+    same(west |> dplyr::group_by(product) |> dplyr::filter(n() > 1 & any(revenue > 150)), more = TRUE)
+    same(west |> dplyr::group_by(product) |> dplyr::filter(all(cost > 10) & n() > 1), more = TRUE)
+    same(west |> dplyr::group_by(product) |> dplyr::filter(any(cost > 60, na.rm = TRUE)), more = TRUE)
+    same(west |> dplyr::filter(any(revenue > 150) & revenue > mean(revenue), .by = product), more = TRUE)
+    same(west |> dplyr::filter(!any(is.na(cost)), .by = product), more = TRUE)
     same(west |> dplyr::group_by(product) |> dplyr::slice_max(cost, n = 1))
     same(west |> dplyr::group_by(product) |> dplyr::tally(), names = FALSE)
     same(west |> dplyr::group_by(product) |> dplyr::filter(revenue > 100) |> dplyr::tally(), names = FALSE)
@@ -4668,6 +4680,11 @@ local({
     same(west |> dplyr::group_by(region) |> dplyr::group_by(product, .add = TRUE) |> dplyr::summarise(found = n(), .groups = "drop"))
     same(west |> dplyr::group_by(product) |> dplyr::arrange(cost, .by_group = TRUE))
   }
+  # The query has one message in a conversion, and is asked again with a line for each look of a text where it stopped (2026-12-28).
+  fees <- data.frame(fee = c("12", "3 EUR"))
+  shown <- show_as(fees |> add(paid = to_number(fee)), "sql")
+  check("a conversion is short in the query that is shown", c(nchar(shown) < 800, grepl("replace_text", shown, fixed = TRUE), grepl("which is not a number", shown, fixed = TRUE)), c(TRUE, FALSE, TRUE))
+  check_error("and the line for the text is told", collect(fees |> add(paid = to_number(fee))), "`to_number(replace_text(fee, \"EUR\", \"\"))`")
   if (requireNamespace("dplyr", quietly = TRUE)) {
     ends <- function(asked, what) check(sprintf("told whole: %s", what), grepl(what, said(asked), fixed = TRUE), TRUE)
     # A function that calls a verb from inside is told as what the reader wrote.
@@ -4678,6 +4695,27 @@ local({
     ends(west |> dplyr::arrange(product, dplyr::desc(cost)), "Largest first is `desc`: sort(product, cost, desc = cost)")
     groups <- "`group_by` is not one of the verbs. The groups go at the end of the step that works on them"
     ends(collect(west |> dplyr::group_by(product)), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
+    # The step in front of a `collect()` or inside a `print()` is what the reader asked (2026-12-28).
+    ends(collect(west |> dplyr::group_by(product) |> dplyr::filter(revenue > 100)), "`keep(revenue > 100)`")
+    ends(west |> dplyr::group_by(product) |> dplyr::filter(revenue > 100) |> collect(), "`keep(revenue > 100)`")
+    ends(print(west |> dplyr::group_by(product) |> dplyr::filter(revenue > 100)), "`keep(revenue > 100)`")
+    same(west |> dplyr::group_by(product) |> dplyr::filter(revenue > 100) |> dplyr::ungroup())
+    same(west |> dplyr::group_by(product) |> dplyr::arrange(cost) |> dplyr::ungroup())
+    # The step behind a `rowwise()` is the reader's question, and `c(revenue, cost)` is of each row there.
+    ends(west |> dplyr::rowwise() |> dplyr::mutate(most = max(revenue, cost)), "it is not needed. Leave it out. `mutate` is not one of the verbs. The grammar's word for it is `add`")
+    ends(west |> dplyr::rowwise() |> dplyr::mutate(most = max(revenue, cost)), "`largest(where(is_in(name, \"revenue\", \"cost\")))`")
+    ends(west |> dplyr::rowwise() |> dplyr::mutate(both = mean(c(revenue, cost), na.rm = TRUE)) |> dplyr::ungroup(), "average(where(is_in(name, \"revenue\", \"cost\")))")
+    ends(west |> dplyr::rowwise(), "`rowwise` is not one of the verbs. `add` works on each row by itself, so it is not needed. Leave it out")
+    check("a rowwise step with nothing across the columns is told no more", grepl("mutate", said(west |> dplyr::rowwise() |> dplyr::mutate(more = revenue + 1)), fixed = TRUE), FALSE)
+    # `median(revenue, na.rm = TRUE)` beside a `mean`: the line had the `mean` still in it.
+    same(west |> dplyr::group_by(product) |> dplyr::summarise(middle = median(revenue, na.rm = TRUE), spread = mean(cost, na.rm = TRUE), found = n()))
+    ends(west |> dplyr::group_by(product) |> dplyr::summarise(middle = median(revenue, na.rm = TRUE)), "`median` takes no `na.rm`, because it always leaves missing values out")
+    ends(west |> dplyr::group_by(product) |> dplyr::filter(!duplicated(region)), "|> take(1, by = c(product, region))`")
+    ends(west |> dplyr::group_by(product) |> dplyr::filter(duplicated(region)), "`|> add(times = row_count(), by = c(product, region)) |> keep(times > 1)`")
+    same(west |> dplyr::group_by(product) |> dplyr::filter(revenue > 100) |> dplyr::ungroup() |> dplyr::summarise(found = n(), spent = sum(cost)))
+    same(west |> dplyr::group_by(product) |> dplyr::filter("West" %in% region), more = TRUE)
+    same(west |> dplyr::filter(!("West" %in% region), .by = product), more = TRUE)
+    ends(west |> dplyr::group_by(product) |> dplyr::summarise(kept = dplyr::last(na.omit(cost))), "`|> drop_missing(cost) |> sort(")
     ends(west |> dplyr::group_by(product) |> summarize(n = row_count()), paste0(groups, ": `summarize(n = row_count(), by = product)`"))
     ends(west |> dplyr::group_by(product) |> dplyr::mutate(profit = revenue - cost),
          paste0(groups, ". The grammar's word for `mutate` is `add`: `add(profit = revenue - cost, by = product)`"))

@@ -304,7 +304,7 @@ function query(sentence, known::Dict{String, Union{Held, There}}, sources::Vecto
                 DuckDB.register_table(there, table, name)
                 push!(taken, name)
             end
-            answer = wide_where_it_stops(asked.sql, text -> fetch_answer(there, text, held, asked, texts), () -> Asked(ask([args; "--wide"], sentence)).sql)
+            answer = again_where_it_stops(asked.sql, text -> fetch_answer(there, text, held, asked, texts), options -> Asked(ask([args; options], sentence)).sql)
             as_it_came!(answer, (held[name] for name in taken))
             return in_their_order!(answer, held, () -> ask([args; "--carried"], sentence))
         finally
@@ -320,31 +320,30 @@ function query(sentence, known::Dict{String, Union{Held, There}}, sources::Vecto
 end
 
 """
-The answer to a query, asked again in 64 bits where a number did not fit.
+The answer to a query, asked again in 64 bits where a number did not fit, and to say why where a text could not be read.
 
 A whole number that a table keeps in 8, 16 or 32 bits is worked out in as many, and
-DuckDB stops where the result needs more. The plain query goes first, so a sentence
-that works is asked once. `why` says why one stopped, from the error and the query.
+DuckDB stops where the result needs more. The query with a line for each way a text may
+look is 15,000 letters for one `to_number`. The plain query goes first, so a sentence
+that works is asked once. `written` writes one with the options that it is given, and
+`why` says why one stopped, from the error and the query.
 
 Ctrl-C ends a sentence as it ends any other code.
 """
-function wide_where_it_stops(sql, fetched, wider, why = stopped)
+function again_where_it_stops(sql, fetched, written, why = stopped, options = String[], before = nothing)
     try
         return fetched(sql)
-    catch first
-        first isa InterruptException && rethrow()
-        said = why(first, sql)
-        occursin("overflow", lowercase(said)) || throw(GodError(said))
-        wide = wider()
-        wide == sql && throw(GodError(said))
-        try
-            return fetched(wide)
-        catch again
-            again isa InterruptException && rethrow()
-            # Nothing runs after an error in a transaction of the reader's own.
-            told = why(again, wide)
-            throw(GodError(occursin("transaction is aborted", told) ? said : told))
-        end
+    catch problem
+        problem isa InterruptException && rethrow()
+        said = why(problem, sql)
+        # Nothing runs after an error in a transaction of the reader's own.
+        before === nothing || !occursin("transaction is aborted", said) || throw(GodError(before))
+        option = occursin("met the text", said) ? "--why" : occursin("overflow", lowercase(said)) ? "--wide" : nothing
+        (option === nothing || option in options) && throw(GodError(said))
+        options = [options; option]
+        query = written(options)
+        query == sql && throw(GodError(said))
+        return again_where_it_stops(query, fetched, written, why, options, said)
     end
 end
 

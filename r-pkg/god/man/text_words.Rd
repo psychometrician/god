@@ -23,7 +23,7 @@ There are no patterns to learn. What is written is what is looked for, so \code{
 \details{
 \itemize{
 \item \code{lower(column)} and \code{upper(column)}: a text in small letters, and in capital ones.
-\item \code{trim(column)}: a text without the spaces at its two ends.
+\item \code{trim(column)}: a text without the spaces, tabs and line ends at its two ends.
 \item \code{characters(column)}: how many characters a text has.
 \item \code{starts_with(column, text)}, \code{ends_with(column, text)} and \code{contains(column, text)}: whether a text begins with another, ends
 with it, or has it anywhere.

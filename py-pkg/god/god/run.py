@@ -323,29 +323,39 @@ def _arrow_as_pandas(tables: dict) -> dict:
     return tables | made
 
 
-def _wide_where_it_stops(sql: str, ask, wider):
-    """The answer to a query, asked again in 64 bits where a number did not fit.
+def _again_where_it_stops(sql: str, ask, written):
+    """The answer to a query, asked again in 64 bits where a number did not fit, and to say why where a text could not be read.
 
     **A table's own kind decided whether a sentence answered** (2026-12-24). A
     whole number a table keeps in 8, 16 or 32 bits is worked out in as many, so
     ``col.price * col.quantity`` stopped in R, whose whole numbers are 32 bits,
     and answered here. DuckDB stops rather than answer wrongly, so the plain query
-    goes first, and every query that worked is the query it always was. ``wider``
-    writes the wide one, and it is one more run for the sentences that need it.
+    goes first, and every query that worked is the query it always was. ``written``
+    writes one with the options it is given, and it is one more run for the
+    sentences that need it.
+
+    **So with a text that no conversion reads** (2026-12-28). The query with a line
+    for each way a text may look is 15,000 letters for one ``to_number``, and Spark
+    works through it for every row.
     """
-    try:
-        return ask(sql)
-    except Exception as first:
-        if "overflow" not in str(first).lower():
-            raise
-        wide = wider()
-        if wide == sql:
-            raise
+    options, before = [], None
+    while True:
         try:
-            return ask(wide)
-        except Exception as again:
+            return ask(sql)
+        except Exception as stop:
+            said = str(stop)
             # Nothing runs after an error in a transaction of the reader's own.
-            raise (first if "transaction is aborted" in str(again) else again) from None
+            if before is not None and "transaction is aborted" in said:
+                raise before from None
+            option = "--why" if "met the text" in said else "--wide" if "overflow" in said.lower() else None
+            if option is None or option in options:
+                raise stop from None
+            options.append(option)
+            query = written(options)
+            if query == sql:
+                raise stop from None
+            # Without its traceback, which holds the tables until Python looks for what it can free.
+            sql, before = query, stop.with_traceback(None)
 
 
 def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
@@ -376,8 +386,7 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
         args = _columns_args(tables, source, reads) + spoken + ["--as", there.dialect]
         sql = _call(args, pipeline)
         try:
-            return _wide_where_it_stops(sql, lambda query: _fetch(there, query),
-                                        lambda: _call(args + ["--wide"], pipeline))
+            return _again_where_it_stops(sql, lambda query: _fetch(there, query), lambda options: _call(args + options, pipeline))
         except Exception as e:
             raise GodError(
                 _refusal_inside(str(e), "The connection", _said(str(e), there.connection))
@@ -427,8 +436,8 @@ def _query(pipeline: str, tables: dict, source: str, reads=None, language=None):
                     raise GodError(_unregistrable(name, frame, said, asks[0])) from None
             registered.append(name)
         try:
-            answer = _wide_where_it_stops(asked.sql, lambda query: _answer(connection, query, asked, tables, source, texts),
-                                          lambda: _Asked(_call(args + ["--wide"], pipeline)).sql)
+            answer = _again_where_it_stops(asked.sql, lambda query: _answer(connection, query, asked, tables, source, texts),
+                                           lambda options: _Asked(_call(args + options, pipeline)).sql)
             answer = _as_it_came(answer, [tables[name] for name in registered])
             return _in_their_order(answer, {n: tables[n] for n in registered}, lambda: _call(args + ["--carried"], pipeline))
         except Exception as e:
@@ -1176,6 +1185,9 @@ def _call(args: list[str], pipeline: str) -> str:
     # One from before `--clock` has no note on a time's zone.
     if status != 0 and "`--clock` is not an option" in said:
         return _call([arg for before, arg in zip([None, *args], args) if "--clock" not in (before, arg)], pipeline)
+    # One from before `--why` has the lines in every query, or none of them.
+    if status != 0 and "`--why` is not an option" in said:
+        return _call([arg for arg in args if arg != "--why"], pipeline)
     # And one from before `--places` answers with the whole table.
     if status != 0 and "`--places` is not an option" in said:
         plain = [re.sub(r"(:[a-z-]+)[?]?[+]?(?=,|$)", r"\1", arg) if before == "--columns" else arg
@@ -1607,7 +1619,7 @@ _BY_KIND: dict[str, str] = {}
 # A whole number held in fewer than 64 bits, and one of 64 that has nothing below
 # 0, in the words pandas, polars, DuckDB and Spark have for them. The engine works
 # with one as with any number, and needs to know which they are for the query it
-# writes when a number does not fit (`_wide_where_it_stops`).
+# writes when a number does not fit (`_again_where_it_stops`).
 _NARROW = re.compile(
     r"(u?int(8|16|32)|uint64|byte|short|int|integer|tinyint|smallint"
     r"|utinyint|usmallint|uinteger|ubigint)\b", re.IGNORECASE)

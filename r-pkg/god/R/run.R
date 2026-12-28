@@ -352,7 +352,7 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
     return(god_sent(god_in_utc(there$connection, zoned, god_fetch(
       there$connection, sql, function(said) {
         god_refusal_inside(said, "The connection", god_said(said, there$connection))
-      }, function() god_call(c(args, "--wide"), text)
+      }, function(options) god_call(c(args, options), text)
     ))))
   }
 
@@ -412,7 +412,7 @@ god_query <- function(text, tables, source, reads = names(tables), language = NU
   answer <- god_fetch(con, asked$sql, function(said) {
     matrix <- god_matrix_read(read, said)
     if (is.null(matrix)) god_refusal_inside(said) else matrix
-  }, function() god_placed(god_call(c(args, "--wide"), text))$sql, god_asker(con, parts, isTRUE(parts$several) && identical(asked$order, "query")))
+  }, function(options) god_placed(god_call(c(args, options), text))$sql, god_asker(con, parts, isTRUE(parts$several) && identical(asked$order, "query")))
   if (whole) answer <- god_fitting_doubles(answer)
   answer <- god_put_together(god_in_letters(answer, asked, parts$texts), read, asked)
   answer <- god_logical_again(answer, unique(unlist(lapply(read, god_empty_columns))))
@@ -479,22 +479,22 @@ god_remember <- function(name, written) {
 }
 
 # The rows a query answers with. `told` writes the refusal, from what the driver
-# said. `wider` writes the query again in 64 bits. `parts` is the tables, where they are not
+# said. `written` writes the query again with the options it is given. `parts` is the tables, where they are not
 # registered.
-god_fetch <- function(con, sql, told, wider, ask = god_asker(con, NULL)) {
+god_fetch <- function(con, sql, told, written, ask = god_asker(con, NULL)) {
   # See `god_said`: an error's first line is its own only while it is not wrapped.
   unwrapped <- options(cli.condition_width = Inf)
   on.exit(options(unwrapped), add = TRUE)
   tryCatch(
     withCallingHandlers(
-      god_wide_where_it_stops(sql, ask, wider),
+      god_again_where_it_stops(sql, ask, written),
       warning = function(w) if (god_rows_miscounted(w)) invokeRestart("muffleWarning")
     ),
     error = function(e) god_stop(told(conditionMessage(e)), call. = FALSE)
   )
 }
 
-# The answer to a query, asked again in 64 bits where a number did not fit.
+# The answer to a query, asked again in 64 bits where a number did not fit, and to say why where a text could not be read.
 #
 # **A table's own kind decided whether a sentence answered** (2026-12-24). R keeps
 # a whole number in 32 bits, so `price * quantity` over 50,000 and 50,000 stopped
@@ -502,15 +502,21 @@ god_fetch <- function(con, sql, told, wider, ask = god_asker(con, NULL)) {
 # than answer wrongly, so the plain query goes first, and every query that worked
 # is the query it always was. The wide one is one more run for the sentences that
 # need it.
-god_wide_where_it_stops <- function(sql, ask, wider) {
-  tryCatch(ask(sql), error = function(first) {
-    if (!grepl("overflow", conditionMessage(first), ignore.case = TRUE)) stop(first)
-    wide <- wider()
-    if (identical(wide, sql)) stop(first)
-    tryCatch(ask(wide), error = function(again) {
-      # Nothing runs after an error in a transaction of the reader's own.
-      stop(if (grepl("transaction is aborted", conditionMessage(again), fixed = TRUE)) first else again)
-    })
+#
+# **So with a text that no conversion reads** (2026-12-28). The query with a line
+# for each way a text may look is 15,000 letters for one `to_number`, and Spark
+# works through it for every row.
+god_again_where_it_stops <- function(sql, ask, written, options = character(), before = NULL) {
+  tryCatch(ask(sql), error = function(stopped) {
+    said <- conditionMessage(stopped)
+    # Nothing runs after an error in a transaction of the reader's own.
+    if (!is.null(before) && grepl("transaction is aborted", said, fixed = TRUE)) stop(before)
+    option <- if (grepl("met the text", said, fixed = TRUE)) "--why" else if (grepl("overflow", said, ignore.case = TRUE)) "--wide"
+    if (is.null(option) || option %in% options) stop(stopped)
+    options <- c(options, option)
+    query <- written(options)
+    if (identical(query, sql)) stop(stopped)
+    god_again_where_it_stops(query, ask, written, options, stopped)
   })
 }
 
@@ -1020,6 +1026,8 @@ god_ask <- function(binary, args, pipeline) {
       return(god_ask(binary, args[-c(at, at + 1L)], pipeline))
     }
   }
+  # One from before `--why` has the lines in every query, or none of them.
+  if (status != 0 && any(grepl("`--why` is not an option", messages, fixed = TRUE))) return(god_ask(binary, args[args != "--why"], pipeline))
   # And one from before `--places` answers with the whole table.
   if (status != 0 && any(grepl("`--places` is not an option", messages, fixed = TRUE))) {
     columns <- which(args == "--columns") + 1L
@@ -1382,7 +1390,7 @@ god_type <- function(column) {
   if (is.logical(column)) return("truth")  # nothing but `NA` is `columns_of`'s
   # R keeps a whole number in 32 bits, and one that is not whole in 64. The engine
   # works with both alike, and needs to know which it is for the query it writes
-  # when a number does not fit: see `god_wide_where_it_stops`.
+  # when a number does not fit: see `god_again_where_it_stops`.
   if (is.numeric(column)) return(if (is.integer(column)) "narrow-number" else "number")
   if (is.character(column)) return("text")
   # A factor is text with a fixed set of values, and the grammar has no opinion

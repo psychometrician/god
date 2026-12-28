@@ -511,6 +511,14 @@ end
         read = startswith(last(line), "sent.day") ? Core.eval(Main, Meta.parse("$(last(line)); sent.day")) : collect(Core.eval(Main, Meta.parse("sent |> add(x = $(last(line)))"))).x
         @test isequal(collect(read), right) || error("$way was told: $said\n$read")
     end
+    # The query has one message in a conversion, and is asked again with a line for each look of a text where it stopped.
+    shown = String(show_as(DataFrame(fee = ["12"]) |> add(paid = to_number(col.fee)), "sql"))
+    @test length(shown) < 800 && occursin("which is not a number", shown) && !occursin("replace_text", shown)
+    # Julia's `u` reads `Sep` and not `Sept`.
+    Core.eval(Main, :(sent = $(DataFrame(id = 1:3, day = ["3 Sept 2026", missing, "9 May 2026"]))))
+    said = first(split(told(() -> collect(Core.eval(Main, Meta.parse("sent |> add(x = to_date(col.day))")))), "\n  |"))
+    line = only(each[1] for each in eachmatch(r"`([^`]*)`", said) if startswith(each[1], "sent.day = "))
+    @test isequal(Core.eval(Main, Meta.parse("$line; sent.day")), [Date(2026, 9, 3), missing, Date(2026, 5, 9)])
     # **The line of a refusal is run on a table with gaps**, and answers what was asked.
     shops = DataFrame(id = 1:4, shop = ["Ulm", missing, "Bonn", "Ulm"], q1 = [1, 2, missing, 4], q2 = [5, missing, 7, 8], paid = ["12", "n/a", "2.500.000 EUR", missing])
     code_in(said) = last(collect(each[1] for each in eachmatch(r"`([^`]*)`", said)))

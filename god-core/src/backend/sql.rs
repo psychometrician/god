@@ -1901,14 +1901,13 @@ impl Dialect {
     /// `digits_of(price)`, which runs and answers 4320, and `"-$45.00"` the same, which answers 45.
     fn converted(&self, x: &str, attempt: &str, cast: &str, before: &str, after: &str, looks: &[Look]) -> String {
         let told = |text: &str| self.text(&crate::respell::spoken(text));
-        let each: Vec<String> = looks
+        let each: Vec<String> = (if WHY.get() { looks } else { &[] })
             .iter()
             .map(|look| {
                 let said = crate::respell::spoken(&look.said);
-                let said = match (&look.put, said.split_once("{}")) {
-                    (Some(put), Some((front, behind))) => format!("{} || {put} || {}", self.text(front), self.text(behind)),
-                    _ => self.text(&said),
-                };
+                let mut parts = said.splitn(look.put.len() + 1, "{}");
+                let front = self.text(parts.next().unwrap_or_default());
+                let said = parts.zip(&look.put).fold(front, |front, (behind, put)| format!("{front} || {put} || {}", self.text(behind)));
                 format!("WHEN {} THEN {said}", look.asks)
             })
             .collect();
@@ -1948,15 +1947,20 @@ impl Dialect {
         };
         let python = crate::respell::language() == Some(crate::spelling::Language::Python);
         let mut told = Vec::new();
-        let look = |like: &str, said: String, put: Option<String>| Look { asks: self.looks(x, like), said, put };
+        // What the query puts in a line stands between quotes, and an end of a line would break it.
+        let look = |like: &str, said: String, put: Option<String>| Look {
+            asks: if put.is_some() { format!("{} AND NOT {}", self.looks(x, like), self.looks(written, "[\\x00-\\x1f]")) } else { self.looks(x, like) },
+            said,
+            put: put.into_iter().collect(),
+        };
         let missing = |why: &str| format!("{not_so}. {why}: `{fname}(when({of} is not \"{{}}\", {of}){given})`");
-        told.push(self.no_digits(x, missing("Where it stands for no date, leave it missing"), written));
+        told.push(self.no_digits(missing("If it means that there is no date, leave it missing"), written));
         // Where the pipeline made the column, or a name is not a plain one, there is no line.
         let read = |asks: String, why: &str, how: Beforehand, two_digits: bool, pattern: Option<String>, more: &str| {
             let holds = if pattern.is_some() { "{}" } else { "" };
             match dates_read_before(&args[0], holds, with_time, two_digits, how) {
-                Some(line) => Look { asks, said: format!("{not_so}. {why} the column before the pipeline: `{line}`{more}"), put: pattern },
-                None => Look { asks, said: format!("{not_so}. {why} it before the pipeline"), put: None },
+                Some(line) => Look { asks, said: format!("{not_so}. {why} the column before the pipeline: `{line}`{more}"), put: pattern.into_iter().collect() },
+                None => Look { asks, said: format!("{not_so}. {why} it before the pipeline"), put: Vec::new() },
             }
         };
         let of_marks = |text: &str, marks: &[&str]| self.pattern_of(text, marks, with_time);
@@ -1969,6 +1973,13 @@ impl Dialect {
         });
         told.push(read(self.looks(x, "[0-9](st|nd|rd|th)([^A-Za-z]|$)"), "With no letters behind the day, read", Beforehand::NoEndings, false, pattern, ""));
         let why = "The month is a name, which no word here reads. Read";
+        if !python {
+            // R's `%b` and Julia's `u` read `Sep` and not `Sept`, and R gives a missing date with no error (2026-12-28).
+            let short = format!("regexp_replace({x}, 'Sept([^A-Za-z]|$)', 'Sep{}1')", self.caught);
+            let each: Vec<String> = [four_digits[0], four_digits[2]].iter().map(|marks| of_marks(&short, marks)).map(|(asks, pattern)| format!("WHEN {asks} THEN {pattern}")).collect();
+            let pattern = format!("CASE {} ELSE {} END", each.join(" "), self.text("..."));
+            told.push(read(self.looks(x, "Sept([^A-Za-z]|$)"), "The month is a name, and its short form is Sep. Read", Beforehand::ShortSeptember, false, Some(pattern), ""));
+        }
         for marks in [&["%d", "%b", "%y"], &["%b", "%d", "%y"]] {
             let (asks, pattern) = of_marks(x, marks);
             told.push(read(asks, why, Beforehand::AsItIs, true, Some(pattern), ""));
@@ -1977,9 +1988,9 @@ impl Dialect {
         let (asks, pattern) = of_marks(x, &["%b", "%y"]);
         told.push(read(asks, "It has no day. Where the number is the year, read the first of each month from", Beforehand::NoDay, true, Some(pattern), ""));
         if python {
-            // A time behind the date is not always one that pandas finds by itself.
-            for marks in four_digits.iter().filter(|_| with_time) {
-                let (asks, pattern) = of_marks(x, marks);
+            // A time behind the date is not always one that pandas finds by itself, and it stops at `03DEC2026:14:30:00`.
+            for marks in four_digits.iter().step_by(if with_time { 1 } else { 2 }).take(if with_time { 5 } else { 2 }) {
+                let (asks, pattern) = self.pattern_of(x, marks, true);
                 told.push(read(format!("{asks} AND {}", self.looks(x, ":")), why, Beforehand::AsItIs, false, Some(pattern), ""));
             }
             // pandas reads a month's name with no pattern at all, and `Jan 2026` as the first of the month.
@@ -1994,7 +2005,7 @@ impl Dialect {
                 told.push(read(asks, why, Beforehand::AsItIs, false, Some(pattern), ""));
             }
         }
-        told.push(look("^[0-9]{1,2}[^0-9A-Za-z]*[A-Za-z]{3,}$", format!("{not_so}. It has no year. Put the year behind it before the pipeline"), None));
+        told.push(look("^[0-9]{1,2}[^0-9A-Za-z]*[A-Za-z]{3,}$", format!("{not_so}. It has no year. Add the year before the pipeline"), None));
         let day_first = ["%d", "%m", "%y"];
         let (marks, other) = match order {
             Some(super::DateOrder::MonthFirst) => (["%m", "%d", "%y"], String::new()),
@@ -2012,7 +2023,7 @@ impl Dialect {
         told.push(look("^[0-9]{1,2}[-/.][0-9]{4}$", by(format!("It has no day. For the first of each month: `{fname}(join_text(\"01/\", {of}), \"day first\")`")), None));
         told.push(look(
             "^[0-9]{1,2}[-/.][0-9]{1,2}[.]?$",
-            by(format!("It has no year. Put the year that is meant behind it: `{fname}(join_text({of}, \"/2026\"), \"day first\")`, or `\"month first\"`")),
+            by(format!("It has no year. Add the year: `{fname}(join_text({of}, \"/2026\"), \"day first\")`, or `\"month first\"`")),
             None,
         ));
         // `Q4 2026` and `2026-Q4`, by the first day of the quarter.
@@ -2050,8 +2061,10 @@ impl Dialect {
 
     /// A text with no digit in it, `n/a`, `-` or nothing at all, put in the line that leaves it missing (2026-12-27). One that would
     /// not stand in a text of the reader's language as it is has no line.
-    fn no_digits(&self, x: &str, said: String, written: &str) -> Look {
-        Look { asks: format!("NOT {}", self.looks(x, "[0-9\"$`\\\\\\x00-\\x1f]")), said, put: Some(written.to_string()) }
+    fn no_digits(&self, said: String, written: &str) -> Look {
+        // Julia puts the value of a name in the place of a `$` and what follows it.
+        let and = if crate::respell::language() == Some(crate::spelling::Language::Julia) { "$" } else { "" };
+        Look { asks: format!("NOT {}", self.looks(written, &format!("[0-9\"{and}`\\\\\\x00-\\x1f]"))), said, put: vec![written.to_string()] }
     }
 
     /// The pattern that a date is written in, `%a, %d %b %Y` for `Thu, 3 Dec 2026`, as the query works it out from the text: `marks` in
@@ -2096,12 +2109,14 @@ impl Dialect {
             let when = |asks: &str, yes: &str, no: &str| format!("CASE WHEN {} THEN {} ELSE {} END", self.looks(x, asks), self.text(&date_marks(yes)), self.text(&date_marks(no)));
             // `3:04 pm` read by `%H` is four minutes past three in the night, with no word.
             pattern += &format!(
-                " || CASE WHEN {} THEN {} || {} || {} || {} ELSE {} END",
+                " || CASE WHEN {} THEN {} || {} || {} || {} || {} ELSE {} END",
                 self.looks(x, ":"),
                 when("[0-9] ?[AaPp][Mm]", "%I:%M", "%H:%M"),
                 when(":[0-9]+:", ":%S", ""),
                 when("[0-9] [AaPp][Mm]", " ", ""),
                 when("[0-9] ?[AaPp][Mm]", "%p", ""),
+                // `03/Dec/2026:14:30:00 +0000`, as a web server writes it. Julia's dates have no mark for a zone.
+                if language == Some(Language::Julia) { self.text("") } else { when("[0-9] [+-][0-9]{4}$", " %z", "") },
                 self.text(""),
             );
         }
@@ -2867,73 +2882,140 @@ impl Dialect {
             "to_number" if args.first().is_some_and(super::holds_text) => {
                 let (x, of) = (arg(0), super::god::expr(&args[0]));
                 let no_number = "\", which is not a number";
-                let plain = |like: &str, said: String| Look { asks: self.looks(&x, like), said: format!("{no_number}. {said}"), put: None };
-                // A space, as French and Swedish write it, or an apostrophe, as Swiss does (2026-12-27): `digits_of` read 1 out of `1 200`.
-                let between = "[ '\u{2019}\u{a0}\u{2009}\u{202f}]";
-                let mark = format!("regexp_extract(regexp_extract({x}, {}, 0), {}, 0)", self.text(&format!("[0-9]{between}[0-9]{{3}}")), self.text(between));
-                let out = format!("replace_text({of}, \"{{}}\", \"\")");
-                let look = |like: String, said: String| Look { put: Some(mark.clone()), ..plain(&like, said) };
-                // **With a currency or a unit beside it the word is `digits_of`**, because `to_number` stops at the `EUR`. It leaves a minus
-                // out, so a text that has one goes on to the lines below.
-                let beside = |like: &str| {
-                    let named = "[^-0-9.,' \u{2019}\u{a0}\u{2009}\u{202f}]";
-                    format!("^[^-]*({named}[^-]*{like}|{like}[^-]*{named})[^-]*$")
+                // **The line is made from one cell, and pasted for all of them, so it is made with `to_number`** (2026-12-28). With `digits_of`
+                // "12,50 EUR" was told a line that read "-3,00 EUR" as 3, and "950 kr" one that read "1 200 kr" as 1. `to_number` stops at a text that
+                // is written another way, and the next message has the line for both.
+                //
+                // Between the thousands stands a space, as French and Swedish write it, or an apostrophe, as Swiss does.
+                let wide = "\u{a0}\u{2009}\u{202f}";
+                let between = format!("[ '\u{2019}{wide}]");
+                let mark = format!("regexp_extract(regexp_extract({x}, {}, 0), {}, 0)", self.text(&format!("[0-9]{between}[0-9]{{3}}")), self.text(&between));
+                // What stands beside the number, `EUR`, `$` or `kr.`: one run of anything but digits and the signs of a number, and nothing
+                // that could end the quotes of the line. The spaces that a cast does not pass over go with it.
+                let (no, inside) = ("-+0-9.,'()\"`\\\\\\x00-\\x1f\u{2019}\u{2212}", " ");
+                let unit = format!("[^{no}{inside}{wide}]([^{no}]*[^{no}{inside}{wide}])?[.]?");
+                let beside = format!("regexp_extract({x}, {}, 0)", self.text(&format!("[{wide}]*{unit}[{wide}]*")));
+                let beside = if crate::respell::language() == Some(crate::spelling::Language::Julia) {
+                    format!("replace({beside}, '$', {})", self.text("\\$"))
+                } else {
+                    beside
                 };
-                let (spaced, spaced_comma) = (format!("[0-9]{between}[0-9]{{3}}"), format!("[0-9]{between}[0-9]{{3}},[0-9]"));
-                let (points, comma) = ("[0-9][.][0-9]{3}[.][0-9]{3}", "([.][0-9]+,[0-9]|[0-9],[0-9][0-9]?([^0-9]|$)|0,[0-9])");
+                let look = |like: String, said: String, put: Vec<String>| Look { asks: self.looks(&x, &like), said: format!("{no_number}. {said}"), put };
+                let gap = format!("[ {wide}]*");
+                // The number with a unit in front of it or behind it. In a code, `A-12`, the sign is no minus.
+                let with_unit = |sign: &str, number: &str| {
+                    format!("^{gap}({sign}{gap}{unit}{gap}{number}|{unit}[ {wide}]+{sign}{number}|[^{no}{inside}{wide}A-Za-z]{sign}{number}|{sign}{gap}{number}{gap}{unit}){gap}$")
+                };
+                let alone = |number: &str| format!("^{gap}[-+]?{number}{gap}$");
+                let (spaced, points, commas) = (format!("[0-9]{{1,3}}({between}[0-9]{{3}})+"), "[0-9]{1,3}([.][0-9]{3}){2,}", "[0-9]{1,3}(,[0-9]{2,3})*,[0-9]{3}([.][0-9]+)?");
+                let comma = "([0-9]{1,3}([.][0-9]{3})+,[0-9]+|0,[0-9]+|[0-9]+,[0-9][0-9]?)";
+                let without = |of: &str, what: &str, by: &str| format!("replace_text({of}, \"{what}\", \"{by}\")");
+                let bare = without(&of, "{}", "");
+                let (no_marks, no_points) = (without(&bare, "{}", ""), without(&bare, ".", ""));
+                let (beside_it, and_marks) = ("Take out what stands beside the number", "Take out what stands beside the number and between the thousands");
+                let point = "and put a point where the comma is";
+                let part = |n: usize| format!("to_number(split_text({of}, \":\", {n}))");
                 self.converted(
                     &x,
                     &format!("TRY_CAST({x} AS DOUBLE)"),
                     &format!("CAST({x} AS DOUBLE)"),
                     &format!("`{fname}({of})` met the text \""),
                     &format!(
-                        "{no_number}. To read the digits out of text such as \"$1,200\", write `digits_of({of})`, which is missing where there are none. It leaves a minus sign out"
+                        "{no_number}. `digits_of({of})` reads the first number in each text, passes over its commas, and leaves out the rest, a minus sign too. \
+                         Where a text has no number, it is missing"
                     ),
-                    &if x.len() > LONGEST_LOOKED_AT { Vec::new() } else { vec![
-                        self.no_digits(&x, format!("{no_number}. Where it stands for no number, leave it missing: `to_number(when({of} is not \"{{}}\", {of}))`"), &x),
+                    // A `{}` of the reader's own would take the place of what the query puts there.
+                    &if x.len() > LONGEST_LOOKED_AT || of.contains("{}") { Vec::new() } else { vec![
+                        self.no_digits(format!("{no_number}. If it means that there is no number, leave it missing: `to_number(when({of} is not \"{{}}\", {of}))`"), &x),
+                        look(with_unit("[-+]?", &format!("{spaced},[0-9]+")), format!("{and_marks}, {point}: `to_number({})`", without(&no_marks, ",", ".")), vec![beside.clone(), mark.clone()]),
+                        look(with_unit("[-+]?", &format!("{spaced}([.][0-9]+)?")), format!("{and_marks}: `to_number({no_marks})`"), vec![beside.clone(), mark.clone()]),
+                        look(with_unit("[-+]?", comma), format!("{beside_it}, {point}: `to_number({})`", without(&no_points, ",", ".")), vec![beside.clone()]),
+                        look(with_unit("[-+]?", points), format!("{and_marks}: `to_number({no_points})`"), vec![beside.clone()]),
+                        // `2.500 EUR`: a point with three digits behind it is either.
                         look(
-                            beside(&spaced_comma),
-                            format!("Take out what stands between its thousands, and put a point where the comma is: `digits_of(replace_text({out}, \",\", \".\"))`"),
+                            with_unit("[-+]?", "[0-9]{1,3}[.][0-9]{3}"),
+                            format!("{beside_it}: `to_number({bare})`. That reads the point as the decimal point. Where it stands between thousands: `to_number({no_points})`"),
+                            vec![beside.clone(), beside.clone()],
                         ),
-                        look(beside(&spaced), format!("Take out what stands between its thousands: `digits_of({out})`")),
-                        plain(
-                            &beside(comma),
-                            format!("Where a comma stands for the decimal point: `digits_of(replace_text(replace_text({of}, \".\", \"\"), \",\", \".\"))`"),
+                        // `3k` and `2.5M`, where the letter is a part of the number.
+                        look(
+                            format!("^{gap}[-+]?[0-9]+([.][0-9]+)?[kK]{gap}$"),
+                            format!("Where the letter stands for thousands: `when({of} contains \"{{}}\", 1000, otherwise 1) * to_number({bare})`"),
+                            vec![beside.clone(), beside.clone()],
                         ),
-                        plain(&beside(points), format!("Take out the points between its thousands: `digits_of(replace_text({of}, \".\", \"\"))`")),
+                        look(
+                            format!("^{gap}[-+]?[0-9]+([.][0-9]+)?(M|{gap}([Mm]io|mn|[Mm]illion)[.]?){gap}$"),
+                            format!("Where it stands for millions: `when({of} contains \"{{}}\", 1000000, otherwise 1) * to_number({bare})`"),
+                            vec![beside.clone(), beside.clone()],
+                        ),
+                        look(with_unit("-", commas), format!("{and_marks}: `to_number({})`", without(&bare, ",", "")), vec![beside.clone()]),
+                        look(with_unit("-", "[0-9]+([.][0-9]+)?"), format!("{beside_it}: `to_number({bare})`"), vec![beside.clone()]),
+                        // `digits_of` is the shorter word, and it reads `1'200.50` as 1 and `-3` as 3 with no error. So the line that stops at a
+                        // text of another kind comes first (2026-12-28).
+                        look(
+                            with_unit("[+]?", commas),
+                            format!("{and_marks}: `to_number({})`. `digits_of({of})` is shorter, and leaves a minus sign out", without(&bare, ",", "")),
+                            vec![beside.clone()],
+                        ),
+                        look(
+                            with_unit("[+]?", "[0-9]+([.][0-9]+)?"),
+                            format!(
+                                "{beside_it}: `to_number({bare})`. A point is read as the decimal point, so 12.500 is 12.5. \
+                                 `digits_of({of})` is shorter, and leaves out all but the first number, a minus sign too"
+                            ),
+                            vec![beside],
+                        ),
+                        // One date among numbers. `digits_of` reads its year.
+                        look(
+                            format!("^{gap}[0-9]{{4}}-[0-9]{{1,2}}-[0-9]{{1,2}}([ T]|$)"),
+                            format!("It is a date, which `to_date({of})` reads"),
+                            Vec::new(),
+                        ),
+                        // A time, `58:13` or `1:02:40`, of which `digits_of` reads the first part alone.
+                        look(
+                            format!("^{gap}[0-9]+:[0-9]{{2}}{gap}$"),
+                            format!("It is a time in two parts. Where every text has two, this counts in the smaller one: `60 * {} + {}`", part(1), part(2)),
+                            Vec::new(),
+                        ),
+                        look(
+                            format!("^{gap}[0-9]+:[0-9]{{2}}:[0-9]{{2}}([.][0-9]+)?{gap}$"),
+                            format!("It is a time in three parts. Where every text has three, this counts the seconds: `3600 * {} + 60 * {} + {}`", part(1), part(2), part(3)),
+                            Vec::new(),
+                        ),
+                        look(
+                            "^[^0-9]*\u{2212}".to_string(),
+                            format!("Its minus is another sign than the one that a number has: `to_number({})`", without(&of, "\u{2212}", "-")),
+                            Vec::new(),
+                        ),
                         look(
                             format!("[0-9]{between}[0-9]{{3}},[0-9]"),
-                            format!("Take out what stands between its thousands, and put a point where the comma is: `to_number(replace_text({out}, \",\", \".\"))`"),
+                            format!("Take out what stands between the thousands, {point}: `to_number({})`", without(&bare, ",", ".")),
+                            vec![mark.clone()],
                         ),
-                        look(format!("[0-9]{between}[0-9]{{3}}($|[^0-9])"), format!("Take out what stands between its thousands: `to_number({out})`")),
+                        look(format!("[0-9]{between}[0-9]{{3}}($|[^0-9])"), format!("Take out what stands between the thousands: `to_number({bare})`"), vec![mark]),
+                        look(alone(commas), format!("Take out the commas between the thousands: `to_number({})`", without(&of, ",", "")), Vec::new()),
                         // A comma with one or two digits behind it, behind a point, or behind a 0 that begins the number.
-                        plain(
-                            "[.][0-9]+,|(^|[^0-9])0,|,[0-9][0-9]?($|[^0-9])",
-                            format!("Where a comma stands for the decimal point: `to_number(replace_text(replace_text({of}, \".\", \"\"), \",\", \".\"))`"),
+                        look(
+                            "[.][0-9]+,|(^|[^0-9])0,|,[0-9][0-9]?($|[^0-9])".to_string(),
+                            format!("Where a comma stands for the decimal point: `to_number({})`", without(&without(&of, ".", ""), ",", ".")),
+                            Vec::new(),
                         ),
                         // Two points or more, `1.234.567`, stand between thousands.
-                        plain("[0-9][.][0-9]{3}[.][0-9]{3}($|[^0-9])", format!("Take out the points between its thousands: `to_number(replace_text({of}, \".\", \"\"))`")),
-                        // `-2.500 EUR`, which is either as well.
-                        plain(
-                            "(^|[^0-9A-Za-z])-[^0-9]*[0-9]{1,3}[.][0-9]{3}($|[^0-9.,])",
-                            format!(
-                                "`digits_of({of})` reads the point as the decimal point, and leaves the minus out. Where the point stands between thousands: \
-                                 `when({of} contains \"-\", -1, otherwise 1) * digits_of(replace_text({of}, \".\", \"\"))`"
-                            ),
+                        look(
+                            "[0-9][.][0-9]{3}[.][0-9]{3}($|[^0-9])".to_string(),
+                            format!("Take out the points between the thousands: `to_number({})`", without(&of, ".", "")),
+                            Vec::new(),
                         ),
                         // A minus before the digits or after them, and none between two numbers or in a code.
-                        plain(
-                            "(^|[^0-9A-Za-z])-[^0-9]*[0-9]|[0-9] *-$",
+                        look(
+                            "^([^0-9]*[^0-9A-Za-z])?-[^0-9]*[0-9]|[0-9] *-$".to_string(),
                             format!("`digits_of({of})` reads the digits and leaves the minus out. With it: `when({of} contains \"-\", -1, otherwise 1) * digits_of({of})`"),
+                            Vec::new(),
                         ),
-                        plain(
-                            "^[^0-9A-Za-z]*[(][^0-9]*[0-9]",
-                            format!("Where parentheses say that a number is below zero: `when({of} contains \"(\", -1, otherwise 1) * digits_of({of})`"),
-                        ),
-                        // `2.500 EUR`: a point with three digits behind it is either.
-                        plain(
-                            "(^|[^0-9.,])[0-9]{1,3}[.][0-9]{3}($|[^0-9.,])",
-                            format!("`digits_of({of})` reads the point as the decimal point. Where it stands between thousands: `digits_of(replace_text({of}, \".\", \"\"))`"),
+                        look(
+                            "^[^0-9A-Za-z]*[(][^0-9]*[0-9]".to_string(),
+                            format!("Where parentheses say that a number is below zero: `to_number({})`", without(&without(&of, "(", "-"), ")", "")),
+                            Vec::new(),
                         ),
                     ] },
                 )
@@ -3052,7 +3134,7 @@ impl Dialect {
                 let (whole, kind) = if fname == "to_date" { ("a date", "DATE") } else { ("a date and a time", "TIMESTAMP") };
                 let order = super::date_order(args);
                 if args.first().is_some_and(super::holds_text) {
-                    let x = format!("trim({})", arg(0));
+                    let x = trimmed(&arg(0));
                     let of = super::god::expr(&args[0]);
                     let (attempt, cast) = match (fname, order) {
                         ("to_date", None) => (self.dated.replace("{}", &x), format!("CAST(CAST({x} AS TIMESTAMP) AS DATE)")),
@@ -3076,11 +3158,11 @@ impl Dialect {
                         ),
                         Some(super::DateOrder::MonthFirst) => (
                             ", \"month first\"".to_string(),
-                            format!("One written month first is \"01/15/2026{time}\", the year in four digits"),
+                            format!("With \"month first\" it looks like \"01/15/2026{time}\", with all four digits of the year"),
                         ),
                         Some(super::DateOrder::DayFirst) => (
                             ", \"day first\"".to_string(),
-                            format!("One written day first is \"15/01/2026{time}\", the year in four digits"),
+                            format!("With \"day first\" it looks like \"15/01/2026{time}\", with all four digits of the year"),
                         ),
                     };
                     let zone = if fname == "to_date" { "" } else { ". A time zone other than UTC is not read" };
@@ -3100,7 +3182,7 @@ impl Dialect {
                     format!("CAST({} AS {kind})", arg(0))
                 }
             }
-            "trim" => format!("trim({})", arg(0)),
+            "trim" => trimmed(&arg(0)),
             "characters" => format!("length({})", arg(0)),
             "replace_text" => format!("replace({}, {}, {})", arg(0), arg(1), arg(2)),
             // **Past the last piece there is no piece, so the answer is
@@ -3143,11 +3225,33 @@ impl Dialect {
 }
 
 /// What is said of a text that a word cannot read, by the look of it: the question that the query asks of the text, what is said, and
-/// what the query puts in the place of `{}` in it.
+/// what the query puts in the place of each `{}` in it.
 struct Look {
     asks: String,
     said: String,
-    put: Option<String>,
+    put: Vec<String>,
+}
+
+/// A text with nothing around it: no space, no tab and no end of a line (2026-12-28). A bare `trim` takes off spaces alone on both
+/// engines, where dplyr, pandas and polars take off all four, and `to_date` stopped at the `\r` that a file of Windows' leaves.
+fn trimmed(x: &str) -> String {
+    format!("trim(BOTH ' ' || chr(9) || chr(10) || chr(13) FROM {x})")
+}
+
+thread_local! {
+    /// Whether a conversion says why it stopped, while [`saying_why`] runs. A slot, as the backends' others are.
+    static WHY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `work`, and where `asked` is so a conversion in the query that it writes has a line for each look of a text that it cannot read.
+///
+/// **A query has one message there, and the other is asked for where the first one stopped** (2026-12-28). The lines are 15,000 letters for
+/// one `to_number`. Spark worked through them for every row, though no row needed one: three million times took 35 seconds, and take 6.5.
+pub fn saying_why<T>(asked: bool, work: impl FnOnce() -> T) -> T {
+    let was = WHY.replace(asked);
+    let done = work();
+    WHY.set(was);
+    done
 }
 
 /// The longest text, as the query writes it, that its look is asked of.

@@ -2598,7 +2598,8 @@ def _asked_by_python(called: str, text: str, subject: str) -> str:
         return f"{says}. The grammar's word is `{ours}`, which says which columns it asks, and then the question: `{ours}({which}, {subject})`"
     if subject == "...":
         return f"{says}. `keep` looks at one row at a time, so it needs no `{called}`"
-    many = f"total(to_number({subject})) > 0" if called == "any" else f"total(to_number(~({subject}))) == 0"
+    # A row with a missing value says neither yes nor no, so `all` counts the ones that say yes.
+    many = f"total(to_number({subject})) {'> 0' if called == 'any' else '== row_count()'}"
     return f"{says}. `keep` looks at one row at a time, so it needs no `{called}`: `{subject}`. Of all the rows of a group: `{many}`"
 
 
@@ -3538,8 +3539,11 @@ def asked_of_col(value, verb: str = "add"):
     else. A `lambda` is one expression, asked once."""
     if getattr(value, "__name__", "") != "<lambda>" or getattr(value.__code__, "co_argcount", 0) != 1:
         return None
+    from .each import asked_of
+
     try:
-        made = value(col)
+        # With nothing in reach that could do anything else (2026-12-28).
+        made = asked_of(value, col)
     except Exception:  # noqa: BLE001 - only an example is lost
         return None
     return as_a_reader_writes(made, verb) if isinstance(made, Expr) else None

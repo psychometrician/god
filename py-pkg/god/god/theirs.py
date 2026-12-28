@@ -20,7 +20,7 @@ from .columns import Expr, GodError, _bare, _spelled_name, _value, as_a_reader_w
 from .each import asked_of, made_of
 from .habits import _aggregate_of
 from .line import _COMPARES, _JOINS, _SIGNS, Named, Several, _names_of, _part_of, _Unread, asked_of_the_plan, in_gods_columns, in_gods_words
-from .line import name_it_gets, readers_frame
+from .line import _Questioned, name_it_gets, readers_frame
 from .verbs import _UNGIVEN, _VERBS, Pipeline, _grouping, _in_a_list, _key, _name_in_caller, _NotYetATable, _other, _Verb
 
 _AFTER = "a step goes after `>>`, and not after a dot"
@@ -38,6 +38,8 @@ class _Step(NamedTuple):
     beside: str = ""
     # The columns whose empty rows it leaves out, as pandas' `groupby` does with the ones it goes by.
     without: tuple = ()
+    # The columns whose missing values a `first` or a `last` of theirs passes over, each behind its word.
+    past: tuple = ()
 
 
 # A verb of another library's for each of god's. The engine reads what stands behind it as god's own, and shows the step that it
@@ -127,11 +129,22 @@ def _of(plan: Pipeline, step: _Step, front: str) -> tuple[str | None, str]:
         plan = plan._then(f"pick [{', '.join(step.only)}]")
         front += f"pick({', '.join(map(_spelled_name, step.only))}) >> "
     # **The line answered with a row more** (2026-12-28), for the rows with no shop, which are a group of their own here.
-    if gone := [each for each in dict.fromkeys(step.without) if _is_empty_somewhere(plan, each)]:
+    gone = [each for each in dict.fromkeys(step.without) if _is_empty_somewhere(plan, each)]
+    beside = f"{step.beside}. pandas leaves out the rows with no {' and no '.join(f'`{each}`' for each in gone)}. Without the `drop_missing` they are a group of their own" if gone else step.beside
+    if past := [(word, each) for word, each in step.past if _is_empty_somewhere(plan, each)]:
+        # pandas' `first` is of the values that are there, and god's of the rows.
+        word, each = past[0]
+        beside += f". pandas' `{word}` passes over a missing value, and god's gives it where it stands {word}"
+        if step.word != "mutate" and step.rest.count("] as ") == 1:
+            gone = list(dict.fromkeys([*gone, each]))
+            beside += f". So the `drop_missing` takes out the rows with no `{each}`, and a group that has none"
+        elif step.word != "mutate" and "(value)" not in step.rest:
+            named = ", ".join(_spelled_name(each) for each in dict.fromkeys(each for _, each in past))
+            beside += f". `drop_missing({named})` in a step before takes those rows out, for every value of this step"
+    if gone:
         plan = plan._then(f"drop_missing [{', '.join(gone)}]")
         front += f"drop_missing({', '.join(map(_spelled_name, gone))}) >> "
-        step = step._replace(beside=f"{step.beside}. pandas leaves out the rows with no {' and no '.join(f'`{each}`' for each in gone)}. "
-                                    f"Without the `drop_missing` they are a group of their own")
+    step = step._replace(beside=beside)
     asked = _Verb(step.word, lambda: f"{step.word} {step.rest}".rstrip(), step.brings)._apply(plan)
     try:
         _names_of(asked)
@@ -164,10 +177,17 @@ def _is_empty_somewhere(plan: Pipeline, name: str) -> bool:
 
 
 def _columns_gone_by(keys: list) -> tuple:
-    """The columns of `groupby("shop")` and `groupby(col.day.dt.month)`, whose value is empty where the column's is."""
-    texts = [each if isinstance(each, str) else each._text if isinstance(each, Expr) else "" for each in keys]
-    names = [text if isinstance(each, str) else (re.fullmatch(r"(?:\.?[\w.]+\()?\[([^\[\]]+)\]\)?", text) or ("", ""))[1] for each, text in zip(keys, texts)]
-    return tuple(name for name in names if name)
+    """The columns of `groupby("shop")` and `groupby(col.day.dt.to_period("M"))`, whose value is empty where the column's is."""
+    names = []
+    for each in keys:
+        text = each._text if isinstance(each, Expr) else ""
+        if isinstance(each, str):
+            names.append(each)
+        # A question has an answer for a missing value too, and these fill it.
+        elif not re.search(r" (?:is|in|and|or) |[<>]|(?<!\w)not |(?:is_?na|is_?null|not_?na|fill\w*|where|mask|is_?in|contains|startswith|endswith|match|between"
+                           r"|combine_first|first_present|is_missing|when|select|replace|map|apply)\(", text):
+            names += re.findall(r"\[([^\[\]]+)\]", text)
+    return tuple(names)
 
 
 def with_gods_columns(ours: str) -> str | None:
@@ -582,18 +602,32 @@ def _grouped_by(keys: list) -> str:
     return " by " + ", ".join(f"[{piece(each.name)}] as {_key(each.value, 'by')}" if isinstance(each, Named) else _key(each, "by") for each in keys)
 
 
+def _with_a_no(plan: Pipeline, key) -> tuple:
+    """A group that is a question, `west.groupby(west.price > 5)`, with pandas' answer where the price is missing, and what is said of it
+    (2026-12-28). A comparison with nothing is a no there, and has no answer in god, so its rows were a group of their own."""
+    text = key._text if isinstance(key, Expr) and key._column is None else ""
+    empty = [each for each in dict.fromkeys(re.findall(r"\[([^\[\]]+)\]", text)) if _is_empty_somewhere(plan, each)]
+    other = re.fullmatch(r"\(?\[[^\[\]]+\] is not (?!missing)[^()]+\)?", text) is not None
+    if not empty or not other and (re.search(r"\b(?:not|missing|is_missing|first_present|when|matching)\b", text) or not re.search(r" (?:is|[<>]=?) |is_?in\(", text)):
+        return key, ""
+    return verbs.first_present(key, other), f". pandas answers `{other}` where {' or '.join(f'`{each}`' for each in empty)} is missing, and god gives no answer, so `first_present` gives it"
+
+
 def _in_groups(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict) -> "Groups":
-    without = ()
+    without, beside = (), ""
     try:
         args, kwargs = in_gods_columns(args, kwargs)
         by = kwargs.get("by", args if called == "group_by" else args[:1])
         by = [_piece(each) for each in _flat(by if type(by) is tuple else [by])]
+        if called == "groupby":
+            answers = [_with_a_no(plan, each) for each in by]
+            by, beside = [each for each, _ in answers], "".join(dict.fromkeys(said for _, said in answers))
         keys = _grouped_by(by)
         if called == "groupby" and kwargs.get("dropna", True):
             without = _columns_gone_by(by)
     except (_Unread, GodError):
         keys = ""
-    return Groups(plan, called, front, keys, without=without)
+    return Groups(plan, called, front, keys, without=without, beside=beside)
 
 
 class Groups:
@@ -601,14 +635,15 @@ class Groups:
 
     Groups are a part of a step here, so `west.groupby("shop")["price"].sum()` is told in one answer."""
 
-    __slots__ = ("_plan", "_word", "_front", "_keys", "_columns", "_without")
+    __slots__ = ("_plan", "_word", "_front", "_keys", "_columns", "_without", "_beside")
 
-    def __init__(self, plan: Pipeline, word: str, front: str, keys: str, columns: tuple = (), without: tuple = ()):
+    def __init__(self, plan: Pipeline, word: str, front: str, keys: str, columns: tuple = (), without: tuple = (), beside: str = ""):
         self._plan, self._word, self._front, self._keys, self._columns, self._without = plan, word, front, keys, columns, without
+        self._beside = beside
 
     def __getitem__(self, columns):
         try:
-            return Groups(self._plan, self._word, self._front, self._keys, tuple(_names(columns)), self._without)
+            return Groups(self._plan, self._word, self._front, self._keys, tuple(_names(columns)), self._without, self._beside)
         except (_Unread, GodError):
             raise self._waiting() from None
 
@@ -630,7 +665,10 @@ class Groups:
                 raise _Unread
             # Each of these has a value for every row, and pandas leaves it empty where the group is.
             without = () if name in ("transform", "cumsum", "shift", "diff", "rank", "cumcount") else self._without
-            ours, told = _of(self._plan, step._replace(rest=step.rest + self._keys, without=without), self._front)
+            past = re.findall(r"\b(first|last)\(\[([^\[\]]+)\]\)", step.rest) if self._word == "groupby" else []
+            if self._word == "groupby" and (every := re.search(r"\b(first|last)\(value\)", step.rest)):
+                past = [(every[1], each) for each in _columns_of(self._plan)]
+            ours, told = _of(self._plan, step._replace(rest=step.rest + self._keys, without=without, past=tuple(past), beside=step.beside + self._beside), self._front)
         except (_Unread, TypeError):
             raise self._no_words(name) from None
         except GodError as refusal:
@@ -1164,14 +1202,29 @@ def put_right(plan: Pipeline) -> str | None:
             except _Unread:
                 return _alone(called, front)
         written, name, asked, value = found
-        if name is None:
+        if name is None or isinstance(name, tuple):
+            begins = f"a pipeline is a plan for a table, and `{table}{'.loc' if name else ''}[...]` asks the plan for rows{' and columns' if name else ''}. "
+            step = f"pick({', '.join(map(_spelled_name, name))})" if name else ""
+            if asked is None:
+                return f"{begins}The step that keeps columns is `pick`: `{table} >> {step}`"
+            behind = f" >> {step}`" if step else "`"
+            words = "The step that keeps rows is `keep`" + (", and the one that keeps columns is `pick`" if name else "")
+            if isinstance(asked, _Questioned):
+                # pandas asks it of a missing value too, and the answer is a no.
+                gap = f" | is_missing({_spelled_name(asked.column)})" if asked.turned and _is_empty_somewhere(plan, asked.column) else ""
+                return f"{begins}{words}: `{table} >> keep({'~' if asked.turned else ''}{asked.text}{gap}){behind}"
             # **The groups were left out** (2026-12-28): `west[west.price > west.groupby("shop").price.transform("mean")]` was held to the
             # average of the whole table.
             asks = _asks("query", asked)
             # A comparison with nothing is a no in pandas, and with a "not" in front a yes.
             without = () if re.search(r"\bnot\b", asks.rest) else whole._without
-            return (f"a pipeline is a plan for a table, and `{table}[...]` asks the plan for rows. The step that keeps rows is `keep`"
-                    f"{_of(plan, asks._replace(rest=asks.rest + whole._step(asked), without=without), f'{table} >> ')[1]}")
+            told = _of(plan, asks._replace(rest=asks.rest + whole._step(asked), without=without), f"{table} >> ")[1]
+            if step:
+                # The columns go behind the whole line of the rows, which is the first one that begins with the table.
+                told, found = re.subn(rf"(`{re.escape(table)} >> [^`]*)`", lambda line: line[1] + behind, told, count=1)
+                if not found:
+                    raise _Unread
+            return f"{begins}{words}{told}"
         value = _where_it_holds(plan, name, asked, value)
         return (f"a pipeline is a plan for a table, and `{written}` changes a table. The step that makes a column is `add`"
                 f"{_of(plan, _Step('mutate', _made(name, value) + whole._step(value)), f'{table} >> ')[1]}")

@@ -15,7 +15,7 @@ god_their_steps <- list(
     filter = "keep", select = "pick", relocate = "pick", mutate = "add", transmute = "add", arrange = "sort", distinct = "drop_duplicates",
     slice_head = "take", slice_tail = "take_last", slice = "take", left_join = "join", right_join = "join", inner_join = "join", full_join = "join",
     semi_join = "join", anti_join = "join", union_all = "add_rows", rename_with = "rename", group_by = "", count = "", add_count = "",
-    tally = "", slice_max = "", slice_min = "", top_n = "", ungroup = ""
+    tally = "", slice_max = "", slice_min = "", top_n = "", ungroup = "", rowwise = ""
   ),
   tidyr = c(
     pivot_longer = "lengthen", pivot_wider = "widen", gather = "lengthen", spread = "widen", drop_na = "drop_missing",
@@ -248,7 +248,7 @@ god_their_questions <- list(
   # `sum(is.na(west))` was 0 and `duplicated(west)` was FALSE three times, once for each part of the plan.
   base = c("with", "within", "summary", "cbind", "is.na", "anyNA", "duplicated", "anyDuplicated", "t"),
   dplyr = c(
-    "pull", "glimpse", "slice_sample", "sample_n", "sample_frac", "rowwise", "reframe", "nest_by", "group_split", "group_modify",
+    "pull", "glimpse", "slice_sample", "sample_n", "sample_frac", "reframe", "nest_by", "group_split", "group_modify",
     "group_map", "do", "cross_join", "nest_join", "filter_out", "tbl_vars"
   ),
   tidyr = c("separate", "separate_rows", "extract", "unite", "nest", "unnest", "uncount")
@@ -321,6 +321,31 @@ god_steps_behind <- function(call, calls) {
   list()
 }
 
+# **The step behind a `rowwise()` is the reader's question** (2026-12-28): `rowwise() |> mutate(most = max(jan, feb))`. It was told to
+# collect the table. `mean(c(jan, feb))` is of each row there, and of both columns whole anywhere else.
+god_with_the_row <- function(told, asked, calls) {
+  behind <- god_steps_behind(asked$call, calls)
+  if (!length(behind)) return(told)
+  across <- function(e) {
+    if (!is.call(e)) return(e)
+    one <- if (length(e) > 1L) e[[2L]]
+    if (god_called(e) %in% c("sum", "mean", "min", "max", "median", "sd") && is.call(one) && identical(one[[1L]], as.name("c")) &&
+          length(one) > 2L && all(vapply(as.list(one)[-1L], is.symbol, NA))) {
+      e[[2L]] <- call("c_across", one)
+      return(e)
+    }
+    for (i in seq_along(e)) if (!identical(e[[i]], quote(expr = )) && !is.null(e[[i]])) e[[i]] <- across(e[[i]])
+    e
+  }
+  step <- behind[[1L]]
+  verb <- god_called(step)
+  if (!verb %in% c("mutate", "transmute", "filter")) return(told)
+  given <- lapply(god_given(as.list(step)[-1L]), function(each) across(god_without_packages(each)))
+  said <- tryCatch(god_said_first(god_said_of(verb, asked$plan, given, asked$here)), error = function(e) "")
+  # Any other answer about many rows is of the whole table without the `rowwise()`.
+  if (grepl("cross the columns of each row|read across a row", said)) paste0(god_said_first(told), ". ", said) else told
+}
+
 god_told_the_word <- function(generic) {
   force(generic)
   function(...) {
@@ -333,6 +358,7 @@ god_told_the_word <- function(generic) {
     asked$given <- god_weighed(asked$verb, lapply(asked$given, god_without_packages))
     told <- god_said_of(asked$verb, asked$plan, asked$given, asked$here)
     if (identical(asked$verb, "group_by")) told <- god_with_the_groups(told, asked, sys.calls())
+    if (identical(asked$verb, "rowwise")) told <- god_with_the_row(told, asked, sys.calls())
     god_stop(told, call. = FALSE)
   }
 }
@@ -551,7 +577,8 @@ god_with_the_groups <- function(told, asked, calls) {
       a_step <- verb %in% unlist(god_their_questions) || any(vapply(c("dplyr", "tidyr"), function(from) {
         isNamespaceLoaded(from) && verb %in% getNamespaceExports(from)
       }, NA))
-      if (!a_step || verb %in% c("collect", "compute", "collapse", "as_tibble", "tibble")) return(told)
+      # The steps in front of a `collect()` or inside a `print(...)` are the reader's question (2026-12-28), and a count of the rows is not.
+      if (!a_step || verb %in% c("collect", "compute", "collapse", "as_tibble", "tibble")) return(if (length(so_far$lines)) as_they_are() else told)
       return(sprintf("%s. `summarize` makes one row of each group, and `add` puts its answer beside every row. god has no word for `%s`, and `collect` makes a table that it can take",
                      place, verb))
     }
@@ -559,6 +586,7 @@ god_with_the_groups <- function(told, asked, calls) {
     # A whole line of that step has no groups in it.
     if (!nzchar(said) || length(god_lines_in(said))) place else paste0(place, said)
   }
+  undone <- FALSE
   for (step in god_steps_behind(asked$call, calls)) {
     verb <- sub("^summarise$", "summarize", god_called(step))
     # god leaves no groups behind, so there is nothing to say of `.groups`.
@@ -572,6 +600,23 @@ god_with_the_groups <- function(told, asked, calls) {
     ranked <- god_ranked(given)
     given <- ranked$given
     ours <- if (verb %in% names(theirs)) theirs[[verb]] else verb
+    # The steps behind an `ungroup()` have no groups (2026-12-28), and it is no step itself.
+    if (identical(verb, "ungroup") && !length(given)) {
+      undone <- TRUE
+      if (length(so_far$lines)) answer <- as_they_are()
+      next
+    }
+    if (undone && !identical(verb, "group_by")) {
+      made <- if (verb %in% c(names(theirs), "summarize", "add", "keep")) god_put_right(verb, so_far$plan, given, here)
+      if (is.null(made)) {
+        rest <- verb %in% c(names(theirs), "summarize", "add", "keep") && length(so_far$lines)
+        return(if (rest) sprintf("%s. The steps before `%s`: %s%s", lead, verb, god_coded(paste(so_far$lines, collapse = " |> ")), so_far$more) else or_the_place(answer))
+      }
+      passed(made)
+      answer <- as_they_are()
+      next
+    }
+    undone <- FALSE
     # A second `group_by` takes the place of the first, and `.add = TRUE` goes beside it.
     if (identical(verb, "group_by")) {
       more <- god_groups_named(given[!names(given) %in% c(".add", ".drop")], here, so_far$plan)
@@ -652,7 +697,9 @@ god_told_with_groups <- function(verb, so_far, given, groups, here) {
   # The engine puts a step right that begins with another library's word, so god's own goes to it under one.
   said <- god_said_behind(verb, god_said_first(god_said_of(god_word_for_engine(verb), so_far$plan, given, here)))
   by <- if (counts) "by = " else sprintf("by = %s", god_shown(groups$by))
-  lines <- Filter(function(line) grepl(by, line$text, fixed = TRUE), god_lines_in(said))
+  # `filter(!duplicated(day))` in a group of `shop` is the first row of each shop and day (2026-12-28).
+  more <- if (length(groups$names) > 1L) sub("[)]$", ", ", by) else sub("^by = (.*)$", "by = c(\\1, ", by)
+  lines <- Filter(function(line) grepl(by, line$text, fixed = TRUE) || (!counts && grepl(more, line$text, fixed = TRUE)), god_lines_in(said))
   if (!length(lines)) return(NULL)
   # A message can have two lines, `add` with `keep` and then the one `take` that says the same.
   for (line in rev(lines)) {

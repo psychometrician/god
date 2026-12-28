@@ -221,7 +221,7 @@ NULL
 #' There are no patterns to learn. What is written is what is looked for, so `contains(name, ".")` finds a dot.
 #'
 #' * `lower(column)` and `upper(column)`: a text in small letters, and in capital ones.
-#' * `trim(column)`: a text without the spaces at its two ends.
+#' * `trim(column)`: a text without the spaces, tabs and line ends at its two ends.
 #' * `characters(column)`: how many characters a text has.
 #' * `starts_with(column, text)`, `ends_with(column, text)` and `contains(column, text)`: whether a text begins with another, ends
 #'   with it, or has it anywhere.

@@ -111,7 +111,7 @@ for (word, signature, said, example, table) in (
     # Text.
     (:lower, "lower(column)", "A text in small letters.", "sales |> add(region = lower(col.region))", SALES),
     (:upper, "upper(column)", "A text in capital letters.", "sales |> add(region = upper(col.region))", SALES),
-    (:trim, "trim(column)", "A text without the spaces at its two ends.", "sales |> add(product = trim(col.product))", SALES),
+    (:trim, "trim(column)", "A text without the spaces, tabs and line ends at its two ends.", "sales |> add(product = trim(col.product))", SALES),
     (:characters, "characters(column)", "How many characters a text has.", "sales |> add(long = characters(col.product))", SALES),
     (:starts_with, "starts_with(column, text)", "Whether a text begins with another.", "sales |> keep(starts_with(col.product, \"G\"))", SALES),
     (:ends_with, "ends_with(column, text)", "Whether a text ends with another.", "sales |> keep(ends_with(col.product, \"et\"))", SALES),

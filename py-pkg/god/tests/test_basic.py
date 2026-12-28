@@ -17,6 +17,7 @@ import doctest
 import importlib
 import pathlib
 import pickle
+import runpy
 import inspect
 import linecache
 import math
@@ -1406,19 +1407,19 @@ try:
 except god.GodError as e:
     _stopped_said = str(e)
 check("text to_number cannot read is refused in god's words", _stopped_said,
-      "\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. Where it stands for no number, "
+      "\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. If it means that there is no number, "
       "leave it missing: `to_number(when([product] is not \"Widget\", [product]))`")
 check_error("and in Python's spelling, from Python",
             lambda: collect(pd.DataFrame({"day": ["soon"]}) >> add(d = god.to_date(col.day))),
-            "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. Where it stands for no date, leave it missing: `to_date(when(col.day != \"soon\", col.day))`")
+            "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. If it means that there is no date, leave it missing: `to_date(when(col.day != \"soon\", col.day))`")
 check("a missing value is not refused, and converts to missing",
       collect(pd.DataFrame({"x": ["1", None]}) >> add(n = god.to_number(col.x)))["n"].isna().tolist(), [False, True])
 check_error("a line break in the value is shown, and the refusal kept whole",
             lambda: collect(pd.DataFrame({"x": ["N/A\r\n"]}) >> add(n = god.to_number(col.x))),
-            'met the text "N/A\\r\\n", which is not a number. To read the digits')
+            'met the text "N/A\\r\\n", which is not a number. `digits_of(col.x)` reads')
 check_error("and a form feed cuts it no more than R's does",
             lambda: collect(pd.DataFrame({"x": ["a\x0cb"]}) >> add(n = god.to_number(col.x))),
-            "which is not a number. To read the digits")
+            "which is not a number. `digits_of(col.x)` reads")
 check_error("a misspelled pipeline argument is named",
             lambda: god.run(pipelne="sales then take 1"),
             "`pipelne` was taken for a table. Did you mean `pipeline`?")
@@ -3184,7 +3185,7 @@ for _case in (
     _pasted(*_case)
 # Columns as a bank or a spreadsheet writes them (2026-12-27). Each of these lines ran and gave another answer: 4320 for "43,20", 45 for
 # "-$45.00", the whole title for its first word, one group for each second, Friday for Saturday.
-_bank = pd.DataFrame({"id": range(1, 7), "paid": ["43,20", "1.480,00", "-12,5", "7", "0,99", None], "back": ["-$45.00", "$12.50", "-12 kg", "8", "45-", None],
+_bank = pd.DataFrame({"id": range(1, 7), "paid": ["43,20", "1.480,00", "-12,5", "7", "0,99", None], "back": ["-$45.00", "$12.50", "-$12", "8", "-$45", None],
                       "note": ["the old River", "x-y", "a b-c d", "River", "one  two", None], "kind_of": ["Ulm", "Bonn", "Ulm", "Bonn", "Ulm", None],
                       "at": [*(pd.Timestamp("2026-12-04 08:15:00") + pd.to_timedelta([0, 1, 24, 48, 1464], "h")), pd.NaT], "cost": [3.0, 150.0, 100.0, 1.0, None, 20.0],
                       "open": [True, False, True, True, False, True]})
@@ -3198,7 +3199,7 @@ except ImportError:
 _day = _bank["at"].dt.normalize()
 for _asks, _starts, _right in (
         ("to_number(col.paid)", "to_number(replace_text(", [43.2, 1480, -12.5, 7, 0.99, None]),
-        ("to_number(col.back)", "when(", [-45, 12.5, -12, 8, -45, None]),
+        ("to_number(col.back)", "to_number(replace_text(", [-45, 12.5, -12, 8, -45, None]),
         ('col.note.str.replace("-", ".", regex=True)', "replace_text(", _bank.note.str.replace("-", ".")),
         ('col.note.str.replace_all("-", " ")', "replace_text(", _bank.note.str.replace("-", " ")),
         ('col.note.str.replace(r"\\s+", " ", regex=True)', "replace_text(", _bank.note.str.replace(r"\s+", " ", regex=True)),
@@ -3238,7 +3239,7 @@ for _asks, _way, _right in (
         ("to_date(col.day)", "%d-%b-%y", _days), ("to_date(col.day)", "%d-%b-%Y", _days), ("to_date(col.day)", "%d %B %Y", _days), ('to_date(col.day, "day first")', "%d.%b.%Y", _days),
         ("to_date(col.day)", "%B %d, %Y", _days), ("to_date(col.day)", "%b %d %Y", _days), ("to_date(col.day)", "%d.%m.%y", _days), ('to_date(col.day, "month first")', "%m/%d/%y", _days),
         ("to_date(col.day)", "%d. %B %Y", _days), ("to_date(col.day)", "%a, %d %b %Y", _days), ("to_date(col.day)", "%A, %B %d, %Y", _days), ("to_date(col.day)", "%Y-%b-%d", _days),
-        ("to_date(col.day)", "%d%b%Y", _days), ("to_date(col.day)", "%b-%y", _months), ("to_datetime(col.day)", "%d %b %Y %I:%M %p", _times), ("to_datetime(col.day)", "%d%b%Y:%H:%M:%S", _times),
+        ("to_date(col.day)", "%d%b%Y", _days), ("to_date(col.day)", "%b-%y", _months), ("to_datetime(col.day)", "%d %b %Y %I:%M %p", _times), ("to_date(col.day)", "%d%b%Y:%H:%M:%S", _times), ("to_datetime(col.day)", "%d%b%Y:%H:%M:%S", _times),
         ("to_datetime(col.day)", "%d %B %Y %H:%M", _times), ("to_datetime(col.day)", "%B %d, %Y %H:%M:%S", _times), ("to_datetime(col.day)", "%d/%m/%y %H:%M", _times),
         ('to_date(col.day, format="%d-%b-%y")', "%d-%b-%y", _days), ('to_date(col.day, "%d %B %Y")', "%d %B %Y", _days), ('pd.to_datetime(col.day, format="%d-%b-%y")', "%d-%b-%y", _days)):
     _asked_of["sent"] = pd.DataFrame({"id": range(1, 5), "day": [None if pd.isna(each) else each.strftime(_way) for each in (_times if "%M" in _way else _days)]})
@@ -3253,6 +3254,11 @@ for _asks, _way, _right in (("to_date(col.day)", "%Y-%m", _months), ("to_date(co
     _asked_of["sent"] = pd.DataFrame({"id": range(1, 5), "day": [None if pd.isna(each) else each.strftime(_way) for each in _days]})
     _pasted(f"sent >> add(x={_asks}) >> pick(col.id, col.x)", "to_date(join_text(", "sent >> add(x={}) >> pick(col.id, col.x)", pd.DataFrame({"id": range(1, 5), "x": _right}))
 _sold = pd.DataFrame({"month": ["Jan", "Feb", "Mar", "Apr"], "sold": [10, 20, 30, 40]})
+# The query has one message in a conversion, and is asked again with a line for each look of a text where it stopped (2026-12-28).
+_fees = pd.DataFrame({"fee": ["12", "3 EUR"]})
+_shown = str(show_as(_fees >> add(paid=to_number(col.fee)), "sql"))
+check("a conversion is short in the query that is shown", [len(_shown) < 800, "replace_text" in _shown, "which is not a number" in _shown], [True, False, True])
+check_error("and the line for the text is told", lambda: collect(_fees >> add(paid=to_number(col.fee))), '`to_number(replace_text(col.fee, "EUR", ""))`')
 _asked_of["sold"] = _sold
 _said_there = _said_of(lambda: _answer_to("sold >> add(so_far=col.sold.cumsum())"))
 check("a column of text is not the one to sort by", ['sold["when"] = range(len(sold))' in _said_there, "sort(col.month)" in _said_there], [True, False])
@@ -3277,8 +3283,17 @@ for _asks, _right in (
         ('kept_towns[~kept_towns.town.isin(["Ulm"]) | (kept_towns.id == 1)]', _town.id > 0),
         ('kept_towns[~kept_towns.town.str.startswith("U")]', _town.town != "Ulm"), ('kept_towns[~kept_towns.town.str.contains("lm")]', _town.town != "Ulm"),
         ('kept_towns[~(kept_towns.id > 2)]', _town.id <= 2), ('kept_towns[~kept_towns.town.isna()]', _town.town.notna()), ('kept_towns[~kept_towns.id.between(2, 3)]', ~_town.id.between(2, 3)),
-        ('kept_towns[kept_towns.town.isin(["Ulm"])]', _town.town == "Ulm")):
+        ('kept_towns[kept_towns.town.isin(["Ulm"])]', _town.town == "Ulm"),
+        # The values of another table, by the name that the reader gave them (2026-12-28).
+        ("kept_towns[kept_towns.town.isin(near.town)]", _town.town == "Ulm"), ('kept_towns[~kept_towns["town"].isin(near["town"])]', _town.town != "Ulm")):
+    _asked_of["near"] = pd.DataFrame({"town": ["Ulm", "Hof"]})
     _pasted(_asks, "kept_towns >> keep(", "{}", _town[_right])
+for _asks, _right in (
+        # Some of the rows and some of the columns in one pair of brackets, which was told to collect the table.
+        ('kept_towns.loc[kept_towns.id > 1, ["id", "town"]]', _town[_town.id > 1]), ('kept_towns.loc[kept_towns.id > 1, "town"]', _town[_town.id > 1][["town"]]),
+        ('kept_towns.loc[kept_towns.town != "Ulm", ["id"]]', _town[_town.town != "Ulm"][["id"]]), ("kept_towns.loc[~kept_towns.town.isin(near.town), ['id']]", _town[_town.town != "Ulm"][["id"]]),
+        ('kept_towns.loc[:, ["town"]]', _town[["town"]])):
+    _pasted(_asks, "kept_towns >> ", "{}", _right)
 _pasted('towns[~col.town.isin(["Ulm"])]', "towns >> keep(", "{}", _town[_town.town != "Ulm"])
 # What a reader writes who has used pandas for years, on a table with gaps in every column (2026-12-27).
 _shops = pd.DataFrame({"id": range(1, 5), "shop": ["Ulm", None, "Hof", "Ulm"], "q1": [1, 2, None, 4], "q2": [5, None, 7, 8], "price": [5, None, 9, 2.0],
@@ -3296,6 +3311,10 @@ for _asks, _starts, _whole, _right in (
         ("open_shops.assign(total=lambda d: d.price * d.id)", "open_shops >> add(", "{}", _shops.assign(total=_shops.price * _shops.id)),
         ('open_shops.assign(most=open_shops.groupby("shop").price.transform("max"))', "open_shops >> add(", "{} >> keep(~is_missing(col.shop))",
          _shops.assign(most=_shops.groupby("shop").price.transform("max")).dropna(subset=["shop"])),
+        # A group that is a comparison: pandas answers no where there is nothing to compare, and here the gap was a group more (2026-12-28).
+        ("open_shops.groupby(open_shops.price > 4).id.sum()", "open_shops >> add(", "{} >> sort(col.key)", _shops.groupby(_shops.price > 4).id.sum().rename_axis("key").reset_index()),
+        ('open_shops.groupby(open_shops["price"] != 9).id.sum()', "open_shops >> add(", "{} >> sort(col.key)", _shops.groupby(_shops.price != 9).id.sum().rename_axis("key").reset_index()),
+        ("open_shops.groupby(open_shops.id > 2).id.sum()", "open_shops >> add(", "{} >> sort(col.key)", _shops.groupby(_shops.id > 2).id.sum().rename_axis("key").reset_index()),
         # A question about the reader's group, whose groups were left out of the line (2026-12-28), and groups that are worked out.
         ('open_shops[open_shops.price < open_shops.groupby("shop").price.transform("max")]', "open_shops >> drop_missing(", "{} >> pick(all_but(col.largest_price))",
          _shops[_shops.price < _shops.groupby("shop").price.transform("max")]),
@@ -3312,6 +3331,22 @@ for _asks, _starts, _whole, _right in (
          _shops.groupby(_shops.day.dt.month).id.sum().rename_axis("key").reset_index()),
         ('open_shops.groupby(["shop", open_shops.day.dt.year]).id.agg(["min", "max"])', "open_shops >> drop_missing(", "{}",
          _shops.groupby(["shop", _shops.day.dt.year.rename("key")], as_index=False).id.agg(["min", "max"])),
+        # Every part of a question about a group, and its groups behind each (2026-12-28).
+        ('open_shops.groupby("shop").filter(lambda d: (d.price > 4).any() & (len(d) > 1))', "open_shops >> drop_missing(", "{} >> pick(all_but(col.result, col.rows))",
+         _shops.groupby("shop").filter(lambda d: (d.price > 4).any() and len(d) > 1)),
+        ('open_shops.groupby("shop").filter(lambda d: (len(d) > 1) & (d.price > 4).any())', "open_shops >> drop_missing(", "{} >> pick(all_but(col.result, col.rows))",
+         _shops.groupby("shop").filter(lambda d: (d.price > 4).any() and len(d) > 1)),
+        ('open_shops.groupby("shop").filter(lambda d: (d.q1 > 0).all())', "open_shops >> drop_missing(", "{} >> pick(all_but(col.result, col.rows))",
+         _shops.groupby("shop").filter(lambda d: (d.q1 > 0).all())),
+        ('open_shops.groupby("shop").filter(lambda d: len(d) > 1 and not d.price.isna().any())', "open_shops >> drop_missing(", "{} >> pick(all_but(col.result, col.rows))",
+         _shops.groupby("shop").filter(lambda d: len(d) > 1 and not d.price.isna().any())),
+        ('open_shops.groupby("shop").filter(lambda d: "Emma" in d.title.values or d.shape[0] > 1)', "open_shops >> drop_missing(", "{} >> pick(all_but(col.result, col.rows))",
+         _shops.groupby("shop").filter(lambda d: "Emma" in d.title.values or d.shape[0] > 1)),
+        # A group that is worked out is empty where its column is.
+        ("open_shops.groupby(open_shops.shop.str[0]).id.sum()", "open_shops >> drop_missing(", "{}", _shops.groupby(_shops.shop.str[0]).id.sum().rename_axis("key").reset_index()),
+        # pandas keeps the gap where the question is a `!=`.
+        ('open_shops.assign(z=lambda d: d.title.where(d.title != "Emma", "none"))', "open_shops >> add(", "{}", _shops.assign(z=_shops.title.where(_shops.title != "Emma", "none"))),
+        ('open_shops.assign(z=lambda d: d.title.where(d.title == "Emma", "none"))', "open_shops >> add(", "{}", _shops.assign(z=_shops.title.where(_shops.title == "Emma", "none"))),
         # Several columns in one word, where one of them is missing.
         ("shops >> add(s=total(col.q1, col.q2)) >> pick(col.id, col.s)", "total(where(", "shops >> add(s={}) >> pick(col.id, col.s)", _shops[["id"]].assign(s=_quarters.sum(axis=1))),
         ("shops >> add(s=average([col.q1, col.q2])) >> pick(col.id, col.s)", "add(", "shops >> {} >> pick(col.id, col.s)", _shops[["id"]].assign(s=_quarters.mean(axis=1))),
@@ -3326,6 +3361,38 @@ for _asks, _starts, _whole, _right in (
         ('open_shops.groupby("shop").price.agg(lambda s: s.max() - s.min())', "open_shops >> drop_missing(", "{}",
          _shops.groupby("shop", as_index=False).price.agg(lambda s: s.max() - s.min()))):
     _pasted(_asks, _starts, _whole, _right)
+# pandas' `first` is of the values that are there, and god's of the rows (2026-12-28).
+_said_there = _said_of(lambda: _answer_to('open_shops.groupby("shop").q1.first()'))
+check("pandas' `first` over a gap is told the step that takes the gap out",
+      ["`open_shops >> drop_missing(col.shop, col.q1) >> sort(" in _said_there, "pandas' `first` passes over a missing value, and god's gives it" in _said_there], [True, True])
+_said_there = _said_of(lambda: _answer_to('open_shops.groupby("shop").agg(f=("q1", "first"), n=("id", "sum"))'))
+check("and beside another value the rows stay",
+      ["`open_shops >> drop_missing(col.shop) >> sort(" in _said_there, "`drop_missing(col.q1)` in a step before takes those rows out" in _said_there], [True, True])
+# The minutes between two times (2026-12-28), which were told `days_between`.
+_runs = pd.DataFrame({"id": [1, 2], "start": pd.to_datetime(["2026-01-03 07:00", "2026-01-03 07:10"]), "finish": pd.to_datetime(["2026-01-03 07:58", "2026-01-03 09:10"])})
+_asked_of["runs"], _asked_of["open_runs"] = _runs, _runs >> keep(col.id > 0)
+_said_there = _said_of(lambda: _answer_to("open_runs.assign(minutes=lambda d: (d.finish - d.start) / pd.Timedelta(minutes=1))"))
+exec(next(each for each in re.findall("`([^`]*)`", _said_there) if each.startswith("table[")), {"table": _runs})
+check("the minutes between two times are made before the pipeline", collect(_runs >> summarize(m=total(col.minutes))).m.tolist(), [178.0])
+# A script that is edited and run again in the same session (2026-12-28) was told from its old text, and a module that is edited and not run again would be told from its new one.
+with tempfile.TemporaryDirectory() as _folder:
+    _script = os.path.join(_folder, "edited_script.py")
+    _before = "import pandas as pd\nfrom god import *\nobs = pd.DataFrame({'rain': [3, 5]}) >> keep(col.rain > 0)\ndef asked():\n    return obs[obs.rain > 2]\n"
+    _lines = []
+    for _text in (_before + "asked()\n", _before.replace("> 2", "> 4") + "asked()\n"):
+        with open(_script, "w") as _file:
+            _file.write(_text)
+        os.utime(_script, (1_700_000_000 + len(_lines), 1_700_000_000 + len(_lines)))
+        _lines.append(_said_of(lambda: runpy.run_path(_script)))
+    check("a script that was edited and run again is told from the text that ran", ["`obs >> keep(col.rain > 2)`" in _lines[0], "`obs >> keep(col.rain > 4)`" in _lines[1]], [True, True])
+    _ran_before = {}
+    exec(compile(_before.replace("> 2", "> 4"), _script, "exec"), _ran_before)
+    _said_of(_ran_before["asked"])
+    with open(_script, "w") as _file:
+        _file.write(_before)
+    os.utime(_script, (1_700_000_009, 1_700_000_009))
+    check("and one that was edited and not run again from the text before the edit, each time",
+          ["`obs >> keep(col.rain > 4)`" in _said_of(_ran_before["asked"]) for _ in range(2)], [True, True])
 # A function of the reader's own is not run by a refusal: it may write a file, or ask a server.
 _ran = []
 
@@ -3337,7 +3404,9 @@ def _of_the_readers(what):
 
 _asked_of["of_the_readers"] = _of_the_readers
 for _asks in ("open_shops.assign(z=of_the_readers)", "open_shops.agg(of_the_readers)", 'open_shops.groupby("shop").price.agg(of_the_readers)', 'open_shops.groupby("shop").price.transform(of_the_readers)',
-              'open_shops.groupby("shop").agg(z=("price", of_the_readers))', "shops >> add(z=col.price.apply(of_the_readers))"):
+              'open_shops.groupby("shop").agg(z=("price", of_the_readers))', "shops >> add(z=col.price.apply(of_the_readers))",
+              "shops >> add(z=lambda d: of_the_readers(d))", "shops >> keep(lambda d: of_the_readers(d))", "shops >> summarize(z=lambda d: of_the_readers(d))",
+              "shops >> fill_missing(price=lambda d: of_the_readers(d))"):
     _said_there = _said_of(lambda: _answer_to(_asks))
     check(f"a refusal runs no function of the reader's: {_asks}", [bool(_said_there), len(_ran)], [True, 0])
 # A column that is copied, or sent to another process, is the same column.

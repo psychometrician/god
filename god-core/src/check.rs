@@ -926,7 +926,7 @@ fn check_steps(
                     (_, true) => ("fills each cell from the last of the rows that want it", "last"),
                 };
                 return Err(Diagnostic::illegal(
-                    format!("`{word}` {gives}, and nothing has said what order the rows are in, so \"{none}\" has no meaning yet. Sort before it{by_what}: `then sort {when} then {}`{gone}", said(&shown)),
+                    format!("`{word}` {gives}, and nothing has said what order the rows are in, so \"{none}\" has no meaning yet. Sort before it{by_what}: `then {}sort {when} then {}`{gone}", habits::taken_out_first(step), said(&shown)),
                     span,
                 ));
             }
@@ -3909,6 +3909,10 @@ fn a_stretch_measured(whole: &Expr, schema: &Schema) -> Option<String> {
     let timed = matches!(between.as_ref(), Expr::Arithmetic { left, right, .. } if [left, right].iter().any(|e| kind(e) == Some(Type::Timestamp)));
     let (which, dropped) = if timed { ("calendar days", ", with the time of day dropped") } else { ("days", "") };
     let said = match habits::length_of_days(other) {
+        Some(false) if habits::finer_stretch(whole, between, other, &kind).is_some() => {
+            let said = habits::finer_stretch(whole, between, other, &kind)?;
+            return Some(format!("`-` works on numbers, and these are two dates, not numbers{said}"));
+        }
         // Hours and months between two dates have no word.
         Some(false) => format!("these are two dates, not numbers. The grammar counts the time between them in whole days: `{}`", written(&days)),
         None if kind(other) != Some(Type::Number) => return None,

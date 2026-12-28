@@ -68,6 +68,11 @@ Options
                        at a number that did not fit, and the notes said the
                        first time are not said again. Spark's query is written
                        so by itself wherever a number could pass 32 bits.
+    --why              write the query so that a conversion that cannot read a
+                       text says what to write instead, by the look of the text.
+                       The bindings ask for this when a query stopped at one,
+                       and the notes said the first time are not said again.
+                       Without it the query is short and says one thing.
     --as <backend>     what to write out. Default: sql
     --language <lang>  the language the pipeline was written in, `r`, `python`
                        or `julia`, so a refusal's examples are written in it
@@ -277,6 +282,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     let mut exactly = false;
     let mut kinds = false;
     let mut wide = false;
+    let mut why = false;
     let mut drawing: Option<String> = None;
     let mut reading: Option<String> = None;
     let mut text: Vec<String> = Vec::new();
@@ -325,6 +331,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
             "--exact-text" => exactly = true,
             "--exact-kinds" => kinds = true,
             "--wide" => wide = true,
+            "--why" => why = true,
             "--draw" => {
                 if drawing.is_some() {
                     return Err(Failure::Usage(
@@ -576,7 +583,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
         let write = || god_core::compile_for_host(&pipeline, &schema, &others, wanted.as_deref().unwrap_or("sql"), host);
         let write = || if exactly { backend::exact::comparing_exactly(&schema, &others, write) } else { write() };
         let write = || if kinds { backend::exact::keeping_kinds(write) } else { write() };
-        backend::wide::knowing(held, wide, write)
+        backend::sql::saying_why(why, || backend::wide::knowing(held, wide, write))
     })
     .map_err(|d| Failure::Refused(said(d)))?;
 
@@ -585,17 +592,18 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     // is the difference between a tool that is trusted and one that is worked
     // around.
     //
-    // `--wide` and `--sorted` ask a second time about a sentence whose notes were said the first.
-    for note in compiled.assumptions.iter().filter(|_| !wide && !sorted) {
+    // `--wide`, `--why` and `--sorted` ask a second time about a sentence whose notes were said the first.
+    let again = wide || why || sorted;
+    for note in compiled.assumptions.iter().filter(|_| !again) {
         *notes += &(said(note.clone()) + "\n");
     }
-    if !groups.is_empty() && !wide && !sorted {
+    if !groups.is_empty() && !again {
         let read = god_core::respell::speaking(language, || god_core::groups_passed_over(&pipeline, &schema, &others, &groups));
         if let Some(note) = read.map_err(|d| Failure::Refused(said(d)))? {
             *notes += &(said(note) + "\n");
         }
     }
-    if !clocks.is_empty() && !wide && !sorted {
+    if !clocks.is_empty() && !again {
         let kept: Vec<Clock> = clocks.iter().map(|(clock, _)| clock.clone()).collect();
         let read = god_core::respell::speaking(language, || god_core::clocks_read(&pipeline, &schema, &others, &kept));
         for (mut note, clock) in read.map_err(|d| Failure::Refused(said(d)))? {
