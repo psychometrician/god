@@ -240,9 +240,10 @@ SQL         SELECT g, SUM(x) AS total FROM df GROUP BY g
 ```
 
 Each one splits the rows into groups, calculates one answer for each group, and puts
-the answers in one table. The idea is older than the relational model itself
-[@codd1970], and the R world later named it split-apply-combine [@wickham2011]. It has
-been stable for fifty years. The spelling is what changes, and the spelling is what you
+the answers in one table. The idea is old. SQL's first version had it in 1974, and its
+authors compared it to the groups in "An Information Algebra", a paper of 1962
+[@chamberlin1974]. That is older than the relational model itself [@codd1970]. The R world later named it split-apply-combine
+[@wickham2011]. It has been stable for fifty years. The spelling is what changes, and the spelling is what you
 forget. god's claim is that you will remember `summarize ... by ...` after you
 forget the others. Read aloud, it says what the operation does, in the words
 you would use to describe it.

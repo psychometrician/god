@@ -247,7 +247,15 @@ inside another, the table that the work starts from is in the middle, and you re
 there to the outside. The chapter [SQL and god, side by side](sql-and-god.qmd), later in
 this book, shows four everyday questions of that kind.
 
-People who build SQL say the same about it. In 2024, a group at Google published a paper on
+SQL has this order for a reason. The paper of 1974 on its first version begins its examples
+with a request in English: *Find the names of employees in the toy department*
+[@chamberlin1974]. The query keeps the order of those words: first the names, then the
+employees, then the department. So SQL is written in the order in which you ask for
+something, and god in the order in which you would do it. For a short request, the order of
+asking is easy to read. With groups, conditions and a sort, it is harder to follow, because
+the work has more steps and the query hides their order.
+
+People who build SQL see the problem too. In 2024, a group at Google published a paper on
 the problems of SQL, and the order of its parts is the first one they describe
 [@shute2024pipe]. They call that order "rigid and arbitrary", and say that it "doesn't
 reflect the actual data flow", which starts with the table in the `FROM`. Their repair is to
