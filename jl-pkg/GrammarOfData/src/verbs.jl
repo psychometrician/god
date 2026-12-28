@@ -194,8 +194,13 @@ function not_yet(plan, asked, repair)
         "`collect`: collect(god_table(\"$name\") |> take(5))" :
         "a pipeline is a plan for a table, and $asked. Nothing has run yet: $(replace(repair, r"\bpipeline\b(?=\)| \|>)" => called(plan)))"))
 end
-Base.getproperty(plan::Pipeline, name::Symbol) =
-    not_yet(plan, "`.$name` asks the plan for what the table has", "`collect(pipeline).$name` asks the table it makes")
+function Base.getproperty(plan::Pipeline, name::Symbol)
+    # `west[west.price .> 5, :]` asks for a column, and in a step it is `col.price`.
+    held = first(getfield(plan, :tables), 1)
+    ours = !isempty(held) && Tables.istable(last(only(held))) && name in Tables.columnnames(Tables.columns(last(only(held))))
+    inside = ours ? ". Inside a step the column is `$(spelled(String(name)))`" : ""
+    not_yet(plan, "`.$name` asks the plan for what the table has", "`collect(pipeline).$name` asks the table it makes$inside")
+end
 # `west.` and the Tab key: the plan has no name to offer.
 Base.propertynames(::Pipeline, ::Bool = false) = ()
 Base.getindex(plan::Pipeline, _...) =

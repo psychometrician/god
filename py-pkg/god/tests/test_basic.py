@@ -3428,6 +3428,16 @@ _asked_of["open_kept"], _asked_of["kept"] = _kept >> keep(col.id > 0), _kept
 for _asked in ("(_k.fee > 40) != _k.ok", "(_k.fee > 40) == _k.ok", "_k.ok != (_k.fee > 40)", "~((_k.fee > 40) == _k.ok)", "(_k.kind == 'dog') == _k.ok", "((_k.fee > 40) != _k.ok) & (_k.id > 2)",
                "(_k.fee > 40) != _k.paid", "(_k.fee > 40) == _k.paid", "(_k.fee > 40) != _k.paid.fillna(False)", "_k.paid.fillna(False) == (_k.fee > 40)", "~((_k.fee > 40) == _k.paid.fillna(True))"):
     _pasted(f"open_kept[{_asked.replace('_k.', 'open_kept.')}]", "open_kept >> ", "{} >> pick(col.id)", _kept[eval(_asked, {"_k": _kept})][["id"]])
+# The column by itself is the question, and it is the first thing that a pandas reader asks of one (2026-12-28).
+for _asked in ("open_kept[open_kept.ok]", 'open_kept[open_kept["ok"]]', "open_kept.loc[open_kept.ok]", 'open_kept.query("ok")', "open_kept[open_kept.ok & (open_kept.id > 2)]", "open_kept[~open_kept.ok]"):
+    _pasted(_asked, "open_kept >> ", "{} >> pick(col.id)", eval(_asked.replace("open_kept", "_k"), {"_k": _kept})[["id"]])
+_pasted('open_kept.loc[open_kept.ok, ["id", "fee"]]', "open_kept >> ", "{}", _kept.loc[_kept.ok, ["id", "fee"]])
+_asked_of["with_old"] = _kept >> add(old=col.id > 4)
+_pasted("with_old[with_old.old]", "with_old >> ", "{} >> pick(col.id)", _kept[_kept.id > 4][["id"]])
+for _asked in ("(g.fee.max() > 50) == g.ok.all()", "(g.fee.max() > 50) != g.ok.any()", "g.ok.any() != (g.fee.max() > 50)", "not (g.fee.max() > 50 and g.ok.all())", "not (g.ok.any() and g.fee.max() > 50)"):
+    _pasted(f'open_kept.groupby("vet").filter(lambda g: {_asked})', "open_kept >> ", "{} >> pick(col.id)", _kept.groupby("vet").filter(eval(f"lambda g: {_asked}"))[["id"]])
+for _asked in ('(_k.vet.isin(["Ada", "Cem"])) == _k.ok', "_k.paid.fillna(False) != _k.ok"):
+    _pasted(f"open_kept[{_asked.replace('_k.', 'open_kept.')}]", "open_kept >> ", "{} >> pick(col.id)", _kept[eval(_asked, {"_k": _kept})][["id"]])
 for _asked in ("(fee > 40) != ok", "(fee > 40) == ok"):
     _pasted(f'open_kept.query("{_asked}")', "open_kept >> ", "{} >> pick(col.id)", _kept.query(_asked)[["id"]])
 for _asked in ("(_k.fee > 40) != _k.ok", "(_k.fee > 40) != _k.paid", "(_k.fee > 40) != _k.paid.fillna(False)"):

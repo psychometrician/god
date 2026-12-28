@@ -1073,7 +1073,7 @@ def _asked_of_it(line: Line, plan, columns: list, whole) -> tuple | None:
             every = isinstance(keeps, ast.Slice) and keeps.lower is keeps.upper is keeps.step is None
             chosen = [each.value if isinstance(each, ast.Constant) else None for each in (picks.elts if isinstance(picks, (ast.List, ast.Tuple)) else [picks])]
             asked = None if every else rows(keeps)
-            if not chosen or not all(each in columns for each in chosen) or not (every or isinstance(asked, _Questioned) or isinstance(asked, Expr) and asked._column is None):
+            if not chosen or not all(each in columns for each in chosen) or not (every or isinstance(asked, _Questioned) or _asks_for_rows(plan, asked)):
                 return None
             return None, tuple(chosen), asked, None
         if inside is not None and (line.held(up.value) is plan or named(up.value) == "loc") and not isinstance(inside, (ast.Constant, ast.Slice, ast.Tuple)):
@@ -1083,8 +1083,15 @@ def _asked_of_it(line: Line, plan, columns: list, whole) -> tuple | None:
             if up is line.here and not isinstance(asked, Expr):
                 # `west[["shop", "price"]]` stands in a question of its own, `west[west[["shop", "price"]].isna().any(axis=1)]`.
                 continue
-            return (None, None, asked, None) if isinstance(asked, Expr) and asked._column is None else None
+            return (None, None, asked, None) if _asks_for_rows(plan, asked) else None
     return None
+
+
+def _asks_for_rows(plan, asked) -> bool:
+    """Whether it is a question: `west.price > 5`, or a column of yes and no by itself, `west[west.member]` (2026-12-28)."""
+    from .theirs import may_be_a_question
+
+    return isinstance(asked, Expr) and (asked._column is None or may_be_a_question(plan, asked._column))
 
 
 def asked_behind() -> str | None:

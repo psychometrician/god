@@ -570,6 +570,9 @@ end
         answer = try collect(Core.eval(Main, Meta.parse(line))) catch problem; sprint(showerror, problem) end
         @test startswith(line, starts) && isequal(sort(answer, :vet), sort(right, :vet)) || error("$asked was told $line\n$answer")
     end
+    # A column that is asked of the pipeline, `open_visits[open_visits.fee .> 45, :]`.
+    @test occursin("Inside a step the column is `col.fee`", told(() -> Core.eval(Main, Meta.parse("open_visits[open_visits.fee .> 45, :]"))))
+    @test !occursin("Inside a step", told(() -> Core.eval(Main, Meta.parse("open_visits.no_such_name"))))
     # A column without its `col`, where a table at the top has one of that name.
     for (asked, words) in (("visits |> keep(fee > 45)", "has a column called `fee`. In a step of god's it is written `col.fee`"), ("visits |> keep(:fee > 45)", "it is written `col.fee`"),
                            ("visits |> add(twice = :fee * 2)", "it is written `col.fee`"))

@@ -387,10 +387,10 @@ def _asks(word: str, *questions) -> _Step:
 
 def _query(text, **others) -> _Step:
     _no_more(others, "inplace", "engine", "parser")
-    return _asks("query", in_quotes(text))
+    return _asks("query", in_quotes(text, alone=True))
 
 
-def in_quotes(text) -> Expr:
+def in_quotes(text, alone: bool = False) -> Expr:
     """pandas' question in quotes, `"price > 5 and shop == 'Ulm'"`, asked of god's columns.
 
     `@limit` is a name of the reader's, and a name between backticks is a column that Python could not write."""
@@ -409,7 +409,8 @@ def in_quotes(text) -> Expr:
         raise
     except Exception:  # noqa: BLE001 - a question that these words do not hold
         raise _Unread from None
-    if not isinstance(asked, Expr) or asked._column is not None:
+    # `west.query("member")` is a column of yes and no by itself.
+    if not isinstance(asked, Expr) or asked._column is not None and not alone:
         raise _Unread
     return asked
 
@@ -755,8 +756,8 @@ _ASKS_ONE = re.compile(r" (?:is|[<>]=?) |\b(?:is_?in|between|eq|ne|gt|ge|lt|le|c
 _HELD = re.compile(r"\.(eq|ne)\((.*)\)")
 
 
-# A question whose missing answer the reader has filled: `.fillna([paid], no)`.
-_FILLED = re.compile(r"\.?(?:first_present|fillna|fill_null)\(.*, (?:value = )?(?:yes|no)\)")
+# A question whose missing answer the reader has filled, `.fillna([paid], no)`, and one of a whole group, `.any([paid])`.
+_FILLED = re.compile(r"(?:not )?\.?(?:(?:first_present|fillna|fill_null)\(.*, (?:value = )?(?:yes|no)\)|(?:any|all)\(.*\))")
 
 
 def _two_questions(bare: str, plan: Pipeline | None = None) -> tuple[str, str, str] | None:
@@ -779,6 +780,12 @@ def _beside_an_empty_one(plan: Pipeline, step: _Step) -> _Step:
         return step
     said, beside = _with_every_answer(plan, step.rest.removeprefix("where "))
     return step._replace(rest=f"where {_bare_question(said)}", beside=step.beside + beside)
+
+
+def may_be_a_question(plan: Pipeline, column: str) -> bool:
+    """Whether a column can stand alone in a `keep`: it holds yes and no, or a step of the pipeline made it, where the engine knows."""
+    kinds = getattr(plan.tables.get(plan.source), "dtypes", None)
+    return _is_yes_or_no(plan, f"[{column}]") or hasattr(kinds, "get") and column not in kinds and column in _columns_of(plan)
 
 
 def _is_yes_or_no(plan: Pipeline | None, text: str) -> bool:
@@ -1366,7 +1373,7 @@ def taken_from(plan: Pipeline, key) -> str:
     plain = f"a pipeline is a plan for a table, and `{table}[...]` asks the plan for rows or columns"
     try:
         listed = _in_a_list(key)
-        if isinstance(key, Expr) and key._column is None:
+        if isinstance(key, Expr) and (key._column is None or may_be_a_question(plan, key._column)):
             return f"{plain}. The step that keeps rows is `keep`{_of(plan, _asks('query', key), front)[1]}"
         if listed and all(isinstance(each, str) for each in listed):
             said = put_right(plan)
