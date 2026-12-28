@@ -15,6 +15,7 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **`all` over a gap is a no**, as it is where dplyr's stands in a `filter`. The line counted only the rows that answer no.
 - **`keep(any(rain > 5))` with no group is told both of its readings**: the question of each row alone, and the count over all the rows.
 - **`$1,200` and `12 kg` are told a line that keeps the minus**, `to_number(replace_text(cost, "$", ""))`, before `digits_of`, which leaves it out.
+  The message says so: `digits_of` reads -3 as 3 and 1,5 as 15.
   A line with `to_number` also stops at a number that is written another way, where `digits_of` would read a part of it. `3k`, `2.5M`, `1,00,000`,
   `(45.00)`, a time in two or three parts, `58:13`, and a minus of another kind, `−45`, each have a line. `2.500 EUR` is told both of its readings.
 - **`trim`, `to_date` and `to_datetime` take off tabs and line ends too**, as dplyr, pandas and polars do. They took off spaces alone, so a

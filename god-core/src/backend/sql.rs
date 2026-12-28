@@ -2950,18 +2950,18 @@ impl Dialect {
                         ),
                         look(with_unit("-", commas), format!("{and_marks}: `to_number({})`", without(&bare, ",", "")), vec![beside.clone()]),
                         look(with_unit("-", "[0-9]+([.][0-9]+)?"), format!("{beside_it}: `to_number({bare})`"), vec![beside.clone()]),
-                        // `digits_of` is the shorter word, and it reads `1'200.50` as 1 and `-3` as 3 with no error. So the line that stops at a
-                        // text of another kind comes first (2026-12-28).
+                        // `digits_of` is the shorter word, and it reads `1'200.50` as 1, `-3` as 3 and `1,5` as 15 with no error. So the line that
+                        // stops at a text of another kind comes first, and the other says when it is for and what it reads (2026-12-28).
                         look(
                             with_unit("[+]?", commas),
-                            format!("{and_marks}: `to_number({})`. `digits_of({of})` is shorter, and leaves a minus sign out", without(&bare, ",", "")),
+                            format!("{and_marks}: `to_number({})`. Where other words stand beside other numbers, `digits_of({of})` reads the first number of each, -3 as 3 and 1,5 as 15", without(&bare, ",", "")),
                             vec![beside.clone()],
                         ),
                         look(
                             with_unit("[+]?", "[0-9]+([.][0-9]+)?"),
                             format!(
                                 "{beside_it}: `to_number({bare})`. A point is read as the decimal point, so 12.500 is 12.5. \
-                                 `digits_of({of})` is shorter, and leaves out all but the first number, a minus sign too"
+                                 Where other words stand beside other numbers, `digits_of({of})` reads the first number of each, -3 as 3 and 1,5 as 15"
                             ),
                             vec![beside],
                         ),

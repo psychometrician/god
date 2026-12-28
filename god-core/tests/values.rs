@@ -412,6 +412,10 @@ fn what_stands_around_a_text_is_taken_off_whole() {
 /// and `"-$45.00"` the same, which answers 45. Each line here is put where the call stood, and answers.
 #[test]
 fn a_text_that_is_no_number_is_told_by_its_look() {
+    let units = Connection::open_in_memory().expect("an in-memory database");
+    units.execute_batch("CREATE TABLE units AS SELECT '12 kg' AS w").expect("one row");
+    let told = refusal(&units, "units", "units then add [x] as to_number([w])");
+    assert!(told.contains("`digits_of([w])` reads the first number of each, -3 as 3 and 1,5 as 15"), "{told}");
     let conn = Connection::open_in_memory().expect("an in-memory database");
     for (texts, line, right) in [
         (["43,20", "1.480,00", "-12,5"], r#"to_number(replace_text(replace_text([t], ".", ""), ",", "."))"#, ["43.2", "1480.0", "-12.5"]),
