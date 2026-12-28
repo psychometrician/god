@@ -196,7 +196,7 @@ end
 
 # What Julia asks of many rows at once, whose line in god's words depends on whether a column has gaps (2026-12-28). No sentence of god's
 # own has one of them, so the columns are looked through only on the way to a refusal.
-const ASKS_OF_MANY = r"(?<![\w\".])(?:any|all|every|sum|mean|median|std|maximum|minimum|allunique|competerank|denserank|isequal)\("
+const ASKS_OF_MANY = r"(?<![\w\".])(?:any|all|every|sum|mean|median|std|maximum|minimum|allunique|competerank|denserank|isequal|argmax|argmin|some_of)\("
 
 """How the tables are described to the grammar: the first one's columns bare, and any other's after its name."""
 function columns_args(tables::Dict{String}, sources::Vector{String}; comes_back = false, asked = "")

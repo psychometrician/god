@@ -726,8 +726,8 @@ god_call_expr <- function(e) {
   op <- as.character(e[[1L]])
   if (god_from_a_package(op)) return(god_expr(god_other_operator(e, op)))
   args <- as.list(e)[-1L]
-  # Inside R's own `sum(!grepl("e", note))` a `grepl` is R's as well, whatever step it stands in.
-  if (op %in% c("sum", "mean", "any", "all") && !isTRUE(.god$theirs)) {
+  # Inside R's own `sum(!grepl("e", note))` or `pet[!grepl("e", note)]` a `grepl` is R's as well, whatever step it stands in.
+  if (op %in% c("sum", "mean", "any", "all", "[", "which") && !isTRUE(.god$theirs)) {
     .god$theirs <- TRUE
     on.exit(.god$theirs <- NULL)
   }
@@ -2822,10 +2822,15 @@ god_rank <- function(args) {
     god_stop("`rank` was given `desc` twice", call. = FALSE)
   }
   desc <- if (any(given)) args[[which(given)]] else FALSE
-  theirs <- intersect(names(args), c("descending", "decreasing"))
+  theirs <- intersect(names(args), c("asc", "ascending", "increasing", "descending", "decreasing"))
   if (length(theirs)) {
-    god_stop(sprintf("`rank` takes no argument called `%s`. Largest first is `desc`: rank(revenue, desc = TRUE)",
-                     theirs[[1L]]), call. = FALSE)
+    # `ascending = FALSE` is the largest first.
+    down <- !identical(args[[theirs[[1L]]]], FALSE)
+    if (theirs[[1L]] %in% c("asc", "ascending", "increasing")) down <- !down
+    ranked <- args[!names(args) %in% theirs]
+    ranked <- if (length(ranked) && is.symbol(ranked[[1L]])) god_r_name(as.character(ranked[[1L]])) else "revenue"
+    god_stop(sprintf("`rank` takes no argument called `%s`. %s: %s", theirs[[1L]],
+                     if (down) "Largest first is `desc`" else "Smallest first is what `rank` does with nothing said", god_ordered(ranked, down, "rank")), call. = FALSE)
   }
   keys <- god_match_arguments("rank", if (any(given)) args[!given] else args)
   if (length(keys) != 1L) {
@@ -2872,7 +2877,7 @@ god_no_marked_key <- function(keys, verb, missing = "last") {
     if (!is.call(key) || length(key) != 2L || !is.symbol(key[[1L]])) return("")
     if (!is.symbol(key[[2L]]) && !is.character(key[[2L]])) return("")
     mark <- as.character(key[[1L]])
-    if (mark %in% c("desc", "descending", "-")) mark else ""
+    if (mark %in% c("desc", "descending", "-", "asc", "ascending")) mark else ""
   }, "")
   if (!any(nzchar(marks))) return(invisible(NULL))
   said <- switch(
@@ -2885,8 +2890,11 @@ god_no_marked_key <- function(keys, verb, missing = "last") {
     key <- if (nzchar(marks[[i]])) god_unprefixed(keys[[i]])[[2L]] else keys[[i]]
     if (is.symbol(key) || is.character(key)) god_r_name(as.character(key)) else "..."
   }, "")
-  god_stop(sprintf("`%s` names a column, and %s. Largest first is `desc`: %s",
-                   verb, said, god_ordered(columns, nzchar(marks), verb, missing)), call. = FALSE)
+  # `asc(revenue)` is the way that nothing is said for.
+  down <- nzchar(marks) & !marks %in% c("asc", "ascending")
+  if (!any(down)) said <- sprintf("there is no `%s`", marks[nzchar(marks)][[1L]])
+  god_stop(sprintf("`%s` names a column, and %s. %s: %s", verb, said,
+                   if (any(down)) "Largest first is `desc`" else sprintf("Smallest first is what `%s` does with nothing said", verb), god_ordered(columns, down, verb, missing)), call. = FALSE)
 }
 
 # `arrange(across(c(shop, day)))` and `by = pick(shop, day)`, dplyr's ways to hand over several columns, told the columns alone.
@@ -2937,7 +2945,8 @@ god_keys_apart <- function(keys, desc) {
     inside <- if (is.call(key) && identical(god_called(key), "c") && is.null(names(key))) as.list(key)[-1L]
     each <- c(each, if (length(inside)) lapply(inside, function(e) list(key = e, listed = TRUE)) else list(list(key = key, listed = FALSE)))
   }
-  marked <- vapply(each, function(k) is.call(k$key) && god_called(god_unprefixed(k$key)) %in% c("desc", "-") && length(k$key) == 2L, NA)
+  mark <- vapply(each, function(k) if (is.call(k$key) && length(k$key) == 2L) god_called(god_unprefixed(k$key)) else "", "")
+  marked <- mark %in% c("desc", "-", "asc")
   each[marked] <- lapply(each[marked], function(k) list(key = god_ungroup(god_unprefixed(k$key)[[2L]]), listed = k$listed))
   worked <- vapply(each, function(k) god_is_computed(k$key, "sort"), NA)
   listed <- vapply(each, `[[`, NA, "listed")
@@ -2956,7 +2965,7 @@ god_keys_apart <- function(keys, desc) {
   list(text = vapply(each, function(k) {
     said <- god_key(k$key, "sort")
     if (k$listed && startsWith(said, "[")) sprintf("(%s)", said) else said
-  }, ""), down = down | marked)
+  }, ""), down = down | mark %in% c("desc", "-"))
 }
 
 # Which of the columns run largest first, from what `desc` was given: one

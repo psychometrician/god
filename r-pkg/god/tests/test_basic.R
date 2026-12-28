@@ -1413,7 +1413,7 @@ for (case in list(
        "`descending` is the word of the text form. Largest first is `desc`: sort(region, desc = TRUE)"),
   list("a minus sign", quote(wide |> sort(-region)), "sort(region, desc = TRUE)"),
   list("descending() in rank", quote(wide |> add(r = rank(descending(q1)))), "rank(q1, desc = TRUE)"),
-  list("descending = TRUE in rank", quote(wide |> add(r = rank(q1, descending = TRUE))), "rank(revenue, desc = TRUE)"),
+  list("descending = TRUE in rank", quote(wide |> add(r = rank(q1, descending = TRUE))), "rank(q1, desc = TRUE)"),
   list("decreasing = TRUE, base R's", quote(wide |> sort(region, decreasing = TRUE)), "Largest first is `desc`"),
   list("TRUE for two columns", quote(wide |> sort(region, q1, desc = TRUE)),
        "does not say which of the 2 columns runs largest first. Name it, as in sort(region, q1, desc = q1)"),
@@ -3329,7 +3329,17 @@ local({
   vip <- data.frame(customer = "Ana", level = 1)
   for (case in list(
     list(quote(orders |> sort(customer, price, decreasing = TRUE)), "sort(customer, price, desc = c(customer, price))"),
-    list(quote(orders |> sort(price, decreasing = FALSE)), "Smallest first is what `sort` does with nothing said"),
+    list(quote(orders |> sort(price, decreasing = FALSE)), "Smallest first is what `sort` does with nothing said: sort(price)"),
+    # `asc = TRUE` was asked whether `desc` was meant, and `ascending = TRUE` was told `desc = TRUE` (2026-12-28).
+    list(quote(orders |> sort(price, asc = TRUE)), "takes no argument called `asc`. Smallest first is what `sort` does with nothing said: sort(price)"),
+    list(quote(orders |> sort(customer, price, ascending = TRUE)), "Smallest first is what `sort` does with nothing said: sort(customer, price)"),
+    list(quote(orders |> sort(price, asc = FALSE)), "Largest first is `desc`: sort(price, desc = TRUE)"),
+    list(quote(orders |> sort(customer, price, ascending = c(TRUE, FALSE))), "Largest first is `desc`: sort(customer, price, desc = price)"),
+    list(quote(orders |> sort(customer, asc(price))), "there is no `asc`. Smallest first is what `sort` does with nothing said: sort(customer, price)"),
+    list(quote(orders |> sort(desc(customer), asc(price))), "Largest first is `desc`: sort(customer, price, desc = customer)"),
+    list(quote(orders |> sort(asc(price * 2))), "|> add(key = price * 2) |> sort(key)"),
+    list(quote(orders |> add(r = rank(price, ascending = TRUE))), "Smallest first is what `rank` does with nothing said: rank(price)"),
+    list(quote(orders |> add(r = rank(price, ascending = FALSE))), "Largest first is `desc`: rank(price, desc = TRUE)"),
     list(quote(orders |> sort(price, .by_group = TRUE)), "Write the group's column first, in front of `price`"),
     list(quote(orders |> take(1, order_by = c(customer, desc(price)))), "The order goes in a step before it: sort(customer, price, desc = price)"),
     list(quote(orders |> take(prop = 0.1)), "It counts rows, and takes no share of them"),
@@ -3912,7 +3922,7 @@ if (file.exists("r-pkg/god/NAMESPACE")) {
     env <- new.env(parent = globalenv())
     answer <- as.data.frame(collect(eval(parse(text = blocks[[1L]]), env)))
     rows <- regmatches(page, gregexpr("(?m)^  \\w+ +\\d+$", page, perl = TRUE))[[1L]]
-    check("the README's answer is the one it gives", trimws(gsub(" +", " ", rows)), paste(answer$product, answer$margin))
+    check("the README's answer is the one it gives", trimws(gsub(" +", " ", rows)), paste(answer$product, answer$total_margin))
     check("and its line of plain text answers", nrow(eval(parse(text = plain), env)), 3L)
     check_error("and the message it quotes is the one god gives", collect(env$sales |> keep(reveune > 100)),
                 sub('(?s).*god says: "([^"]+)".*', "\\1", page, perl = TRUE))
@@ -4780,17 +4790,49 @@ local({
       # With `.by` the message has the whole step for a word of its own that takes one, and `dplyr::first` is told that it is another function.
       if (!grepl("which|base =|first|last|sum|any", asked)) eval(parse(text = sprintf("same(west |> dplyr::%s, .by = who), of = trial, more = TRUE)", gsub("(first|last)\\(", "dplyr::\\1(", sub("[)]$", "", asked)))))
     }
+    # Two questions have a first row each, and `largest` of the names was the last in the alphabet. No `ends` here: which row came first is said.
+    walk <- data.frame(id = 1:8, who = rep(c("a", "b"), each = 4), kind = c("cat", "dog", "dog", "cat", "dog", "dog", "cat", "cat"), pet = c("Tom", "Bello", "Luna", "Bo", "Rex", "Fi", "Zed", "Kim"),
+                       fee = c(10, 45, 30, 60, 20, 25, 70, 35), seen = as.Date("2026-08-31") + 1:8)
+    # In the second of these the day is empty once, so the order is in a column of its own. In the third a group has no fee at all.
+    walks <- list(walk, transform(walk, seen = replace(seen, 3, NA), when = 1:8), transform(walk, fee = replace(fee, c(2, 5:8), NA)))
+    for (asked in c('summarise(n = dplyr::n(), x = first(pet[kind == "dog"]), y = first(pet[kind == "cat"]))', 'summarise(x = first(pet[kind == "dog"]), y = last(pet[kind == "cat"]))', 'summarise(x = fee[kind == "dog"][1] - fee[kind == "cat"][1])',
+                    'summarise(n = dplyr::n(), x = last(fee[kind == "dog"]) - first(fee[kind == "dog"]))', 'summarise(n = dplyr::n(), x = pet[kind == "dog" & id > 2][1], y = pet[kind == "cat"][1])', 'summarise(x = pet[kind == "dog"][1], n = dplyr::n())',
+                    # Beside a plain `last`, the rows stay in the reader's order. `head(x, 1)` and `nth(x, -1)` are the two ends in other words.
+                    'summarise(x = first(pet[kind == "dog"]), y = last(pet), n = dplyr::n())', 'summarise(x = last(pet[kind == "dog"]), y = first(pet))', 'summarise(x = pet[which.max(id)], y = first(pet))', 'mutate(x = fee - first(fee[kind == "dog"]), y = dplyr::lag(fee))',
+                    # Two values with two orders never share one `sort`.
+                    'mutate(x = first(pet[kind == "dog"]), y = dplyr::row_number())', 'summarise(x = first(pet[kind == "dog"]), y = paste(pet, collapse = ", "))', 'summarise(x = pet[which.max(id)], y = paste(pet, collapse = ", "))',
+                    'summarise(x = pet[which.max(id)], y = first(pet[kind == "dog"]))', 'summarise(x = fee[id == min(id)], y = last(pet[kind == "dog"]))', 'summarise(x = pet[which.max(id)], y = pet[which.min(id)], z = first(pet[kind == "cat"]))',
+                    'summarise(x = head(pet[kind == "dog"], 1))', 'summarise(x = tail(pet[kind == "dog"], 1), n = dplyr::n())', 'summarise(x = dplyr::nth(pet[kind == "dog"], 1))', 'summarise(x = dplyr::nth(pet[kind == "dog"], -1))',
+                    'mutate(x = fee - first(fee[kind == "dog"]), y = last(fee[kind == "cat"]))', 'filter(id > first(id[kind == "dog"]))', 'summarise(n = dplyr::n(), x = first(id[id > mean(id)]), y = first(id[id < mean(id)]))'))
+      for (each in walks) eval(parse(text = sprintf("same(west |> dplyr::group_by(who) |> dplyr::%s, of = each |> keep(id > 0), more = TRUE)", gsub("(first|last)\\(", "dplyr::\\1(", asked))))
+    for (asked in c("summarise(x = pet[which.max(fee)], n = 1)", "summarise(x = pet[which.max(fee)])", "summarise(x = pet[which.min(fee)], y = pet[which.max(fee)])"))
+      eval(parse(text = sprintf("same(west |> dplyr::group_by(who) |> dplyr::%s, of = walks[[3]][1:4, ] |> keep(id > 0), more = TRUE)", asked)))
+    # A `sort` of the reader's by two columns, or by one with a gap, is an order as well: the place of each row in it is a column.
+    for (of in list(walk |> sort(kind, id), transform(walk, fee = replace(fee, 2, NA)) |> sort(fee)))
+      for (asked in c('summarise(x = first(pet[kind == "dog"]), y = last(pet))', 'summarise(n = dplyr::n(), x = last(pet[kind == "dog"]))', 'mutate(x = first(pet[kind == "cat"]), y = dplyr::lag(pet))'))
+        eval(parse(text = sprintf("same(west |> dplyr::group_by(who) |> dplyr::%s, of = of, more = TRUE)", gsub("(first|last)\\(", "dplyr::\\1(", asked))))
+    said_of <- function(asked) tryCatch(collect(asked), error = conditionMessage)
+    check("what the value's own line says is not said twice", length(strsplit(said_of(transform(walk, note = replace(pet, 2, NA)) |> keep(id > 0) |> dplyr::mutate(z = ifelse(!grepl("o", note), "a", "b"))), "as R does", fixed = TRUE)[[1L]]), 2L)
+    check("the line says what the first row goes by", grepl("`first` goes by `seen` here, and not by the order that the rows stand in", said_of(walk |> keep(id > 0) |> dplyr::summarise(x = pet[kind == "dog"][1], .by = who)), fixed = TRUE), TRUE)
+    check("and nothing where the reader has put them in order", grepl("goes by", said_of(walk |> sort(id) |> dplyr::summarise(x = pet[kind == "dog"][1], .by = who)), fixed = TRUE), FALSE)
+    check("a group with no fee has no row beside the largest", grepl("drop_missing(fee) |> sort(fee, desc = TRUE)", said_of(walks[[3]] |> keep(id > 0) |> dplyr::summarise(x = pet[which.max(fee)], .by = who)), fixed = TRUE), TRUE)
+    check("the second of some rows is asked of those rows", grepl('keep(kind == "dog") |> add(place = row_number(), by = who) |> keep(place == 2)', said_of(walk |> keep(id > 0) |> dplyr::group_by(who) |> dplyr::summarise(x = dplyr::nth(pet[kind == "dog"], 2))), fixed = TRUE), TRUE)
     ends(trial |> dplyr::summarise(x = pet[time == "mid"][1], .by = who), "A group with none of those rows is not in the answer. `.by` is `by` here")
     # **Every kind of question in every place that it can stand** (2026-12-28). R's `%in%` and `grepl` say no where there is nothing, and its other
     # questions say nothing, so the line has the answer for those two and for no other. They are built and not listed.
     for (q in c('kind %in% "dog"', 'grepl("o", kind)', 'grepl("^d", kind)', "(fee > 40)", '(kind == "dog")', "between(fee, 20, 50)", "is.na(fee)")) {
       for (place in c("filter(Q)", "filter(!Q)", "filter(id > 2, !Q)", "filter(!(Q | id > 6))", "filter(!(Q & id > 2))", "filter((Q) == (id > 4))", "filter(!Q & id > 2)", "mutate(z = Q)", "mutate(z = !(Q | id > 6))",
                       "mutate(z = (Q) == (id > 4))", "mutate(z = (Q) + (id > 4))", 'mutate(z = case_when(!Q ~ "a", TRUE ~ "b"))', 'mutate(z = case_when((Q) == (id > 4) ~ "a", .default = "b"))',
-                      'mutate(z = if_else(!Q, "a", "b", missing = "none"))', "filter(any(Q, na.rm = TRUE) != any(id > 4), .by = vet)", "filter(!all(Q, na.rm = TRUE), .by = vet)")) {
-        eval(parse(text = sprintf("same(west |> dplyr::%s, of = visits, more = TRUE)", gsub("Q", sub("between", "dplyr::between", q), sub("(case_when|if_else)", "dplyr::\\1", place), fixed = TRUE))))
+                      'mutate(z = if_else(!Q, "a", "b", missing = "none"))', "filter(any(Q, na.rm = TRUE) != any(id > 4), .by = vet)", "filter(!all(Q, na.rm = TRUE), .by = vet)",
+                      "group_by(vet) |> dplyr::summarise(z = sum(id[!Q], na.rm = TRUE))", "group_by(vet) |> dplyr::summarise(z = sum(id[!(Q | id > 6)], na.rm = TRUE))", "group_by(vet) |> dplyr::summarise(z = sum(id[(Q) == (id > 4)], na.rm = TRUE))", "group_by(vet) |> dplyr::summarise(z = n_distinct(id[!Q], na.rm = TRUE))",
+                      "group_by(vet) |> dplyr::mutate(z = sum(id[!Q], na.rm = TRUE))", "group_by(vet) |> dplyr::filter(sum(id[!Q], na.rm = TRUE) > 5)")) {
+        eval(parse(text = sprintf("same(west |> dplyr::%s, of = visits, more = TRUE)", gsub("Q", sub("between", "dplyr::between", q), gsub("\\b(case_when|if_else|n_distinct)[(]", "dplyr::\\1(", place), fixed = TRUE))))
       }
+      for (place in c("summarise(z = dplyr::first(id[which(!Q)]), n = dplyr::n())", "summarise(z = dplyr::last(id[which(Q)]), n = dplyr::n(), end = dplyr::last(id))"))
+        eval(parse(text = sprintf("same(west |> dplyr::group_by(vet) |> dplyr::%s, of = visits |> sort(id), more = TRUE)", gsub("Q", sub("between", "dplyr::between", q), place, fixed = TRUE))))
     }
     for (q in c('kind %in% "dog"', 'grepl("o", kind)')) eval(parse(text = sprintf('same(west |> dplyr::mutate(z = ifelse(!%s, "a", "b")), of = visits)', q)))
+    check("and what `first_present` answers there is said", grepl("Where `kind` is missing, `first_present` gives `FALSE`, as R does", said(visits |> dplyr::filter((!grepl("o", kind)) == (id > 4))), fixed = TRUE), TRUE)
     # And nothing is said of a missing one that `ifelse` would give, because there is none.
     check("an `ifelse` over a `%in%` is told nothing of a missing answer", grepl("gives a missing one", said(visits |> dplyr::mutate(z = ifelse(!(kind %in% "dog"), "a", "b"))), fixed = TRUE), FALSE)
     same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = !all(is.na(fee))), of = visits)

@@ -1550,9 +1550,10 @@ def put_right(plan: Pipeline) -> str | None:
             behind = f" >> {step}`" if step else "`"
             words = "The step that keeps rows is `keep`" + (", and the one that keeps columns is `pick`" if name else "")
             if isinstance(asked, _RowOfEach):
-                # `west.loc[west.groupby("shop").price.idxmax()]` (2026-12-28). pandas makes no group of the rows with nothing in the column.
-                gone = [each for each in asked.by if _is_empty_somewhere(plan, each)]
-                front = "".join(f"drop_missing({_spelled_name(each)}) >> " for each in gone)
+                # `west.loc[west.groupby("shop").price.idxmax()]` (2026-12-28). pandas makes no group of the rows with nothing in the column, and
+                # stops at a group with no price at all, which has no row to give.
+                gone = [_spelled_name(each) for each in dict.fromkeys([*asked.by, asked.column]) if _is_empty_somewhere(plan, each)]
+                front = f"drop_missing({', '.join(gone)}) >> " if gone else ""
                 end, turned = ("largest", ", desc = True") if asked.largest else ("smallest", "")
                 return (f"{begins}The row with the {end} `{asked.column}` of each group is the first after a `sort`: "
                         f"`{table} >> {front}sort({_spelled_name(asked.column)}{turned}) >> take(1, by = {_by_in_python(asked.by)}){behind}")

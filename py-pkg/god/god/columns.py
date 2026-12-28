@@ -2792,7 +2792,13 @@ def _told_replace(s, column, args, kwargs):
 
 
 def _largest_first(s, column, args, kwargs):
-    return "`desc`", f"sort({s if column else '...'}, desc=True)"
+    # `sort(col.shop, col.price.desc())` has a column in front of it, and `desc=True` would turn that one too.
+    named = f", and beside other columns it says which one: `desc={s}`" if column else ""
+    return None, f"The largest comes first with `desc`: `sort({s if column else '...'}, desc=True)`{named}"
+
+
+def _smallest_first(s, column, args, kwargs):
+    return None, f"Smallest first is what `sort` does with nothing said, so the column stands alone: `{s if column else '...'}`"
 
 
 def _choice(s, column, args, kwargs):
@@ -2805,6 +2811,7 @@ def _choice(s, column, args, kwargs):
 _TOLD_HERE = {
     "alias": ("polars'", _name_in_the_verb),
     "desc": ("another library's", _largest_first),
+    "asc": ("another library's", _smallest_first),
     "map": ("pandas'", _told_map),
     "apply": ("pandas'", _told_function),
     "map_elements": ("polars'", _told_function),

@@ -311,11 +311,12 @@ function gods_argument(verb, said::Symbol, value, columns)
     named = [shown_column(each) for each in columns if each isa Union{Piece, Symbol, AbstractString}]
     if verb in ("sort", "rank")
         isempty(named) && (named = ["col.revenue"])
-        if said in (:rev, :reverse, :descending, :decreasing, :ascending)
+        up = said in (:asc, :ascending, :increasing)
+        if up || said in (:rev, :reverse, :descending, :decreasing)
             down = value isa Union{AbstractVector{Bool}, Tuple{Vararg{Bool}}} && length(value) == length(named) ?
                 BitVector(value) : fill(value !== false, length(named))
-            said === :ascending && (down = .!down)
-            any(down) || return "Smallest first is what `$verb` does with nothing said"
+            up && (down = .!down)
+            any(down) || return "Smallest first is what `$verb` does with nothing said: $(ordered(named, down, verb))"
             return "Largest first is `desc`: $(ordered(named, down, verb))"
         elseif said === :by && verb == "sort"
             value isa Function && return "It puts the rows in order by a column, so make that column first with `add`, and name it here"

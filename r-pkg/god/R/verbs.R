@@ -543,8 +543,9 @@ summarize <- function(.data, ..., by) {
 sort <- function(.data, ..., desc = FALSE, missing = "last") {
   pipeline <- god_head(.data, substitute(.data), "sort")
   keys <- as.list(substitute(list(...)))[-1L]
+  smallest <- "Smallest first is what `sort` does with nothing said: sort(revenue)."
   god_columns_only(keys, "sort", c("desc", "missing"), list(
-    descending = "Largest first is `desc`: sort(revenue, desc = TRUE)."
+    descending = "Largest first is `desc`: sort(revenue, desc = TRUE).", ascending = smallest, asc = smallest
   ))
 
   desc <- god_ungroup(substitute(desc))
@@ -1541,10 +1542,13 @@ god_other_argument <- function(verb, wrong, value, given) {
       sprintf("`pick` chooses the columns in the next step%s", if (length(chosen <- god_columns_in(value)) && !any(c("-", ":", "!") %in% all.names(value)))
         sprintf(": pick(%s)", paste(chosen, collapse = ", ")) else "")
     },
-    "sort decreasing" = , "sort descending" = {
-      down <- tryCatch(as.logical(eval(value, baseenv())), error = function(e) TRUE)
-      if (!length(own)) "Largest first is `desc = TRUE`, beside the column"
-      else if (!any(down %in% TRUE)) "Smallest first is what `sort` does with nothing said"
+    # **`sort(revenue, asc = TRUE)` was asked whether `desc` was meant**, and `ascending = TRUE` was told `desc = TRUE` (2026-12-28).
+    "sort asc" = , "sort ascending" = , "sort increasing" = , "sort decreasing" = , "sort descending" = , "sort reverse" = , "sort rev" = {
+      up <- wrong %in% c("asc", "ascending", "increasing")
+      down <- tryCatch(as.logical(eval(value, baseenv())), error = function(e) !up)
+      if (up) down <- !down
+      if (!any(down %in% TRUE)) sprintf("Smallest first is what `sort` does with nothing said%s", if (length(own)) paste0(": ", god_ordered(own, rep(FALSE, length(own)))) else "")
+      else if (!length(own)) "Largest first is `desc = TRUE`, beside the column"
       else sprintf("Largest first is `desc`: %s", god_ordered(own, rep_len(down %in% TRUE, length(own))))
     },
     "sort .by_group" = if (length(own)) sprintf("Write the group's column first, in front of `%s`", own[[1L]]) else "Write the group's column first",

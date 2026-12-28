@@ -576,6 +576,11 @@ end
     for asked in ("combine(groupby(V, :who), [:time, :score] => ((t, s) -> first(s[t .!= \"pre\"])) => :x)", "combine(groupby(V, :who), [:time, :score] => ((t, s) -> s[t .!= \"pre\"][1]) => :x)",
                   "combine(groupby(V, :who), nrow => :n, [:time, :score] => ((t, s) -> last(s[t .!= \"post\"])) => :x)", "combine(groupby(V, :who), [:time, :score] => ((t, s) -> only(s[t .== \"post\"]) - only(s[t .== \"pre\"])) => :x)",
                   "combine(groupby(V, :who), [:day, :score] => ((d, s) -> s[argmax(d)] - s[argmin(d)]) => :x)", "transform(groupby(V, :who), [:time, :score] => ((t, s) -> s .- s[t .== \"pre\"]) => :x)",
+                  "combine(groupby(V, :who), nrow => :n, [:score, :id] => ((s, i) -> first(i[s .> 20])) => :x)", "combine(groupby(V, :who), nrow => :n, [:time, :score] => ((t, s) -> last(s[t .!= \"mid\"]) - first(s[t .!= \"post\"])) => :x)",
+                  # Beside a plain `last`, the rows stay in the order that they had.
+                  "combine(groupby(V, :who), [:time, :score] => ((t, s) -> last(s[t .!= \"post\"])) => :x, :score => first => :y, nrow => :n)", "combine(groupby(V, :who), [:score, :id] => ((s, i) -> i[argmax(s)]) => :x, :id => last => :y)",
+                  # Two values with two orders never share one `sort`.
+                  "combine(groupby(V, :who), [:score, :id] => ((s, i) -> i[argmax(s)]) => :x, [:time, :score] => ((t, s) -> first(s[t .!= \"pre\"])) => :y)",
                   "transform(groupby(V, :who), [:day, :score] => ((d, s) -> s .- s[d .== minimum(d)]) => :x)", "combine(groupby(V, :who), [:time, :score] => ((t, s) -> sum(t[s .> 40] .== \"post\")) => :x)")
         line, right = told_line(replace(asked, r"\bV\b" => "open_trial")), Core.eval(Main, Meta.parse(replace(asked, r"\bV\b" => "trial")))
         answer = try collect(Core.eval(Main, Meta.parse(line))) catch problem; sprint(showerror, problem) end
@@ -644,6 +649,9 @@ end
             (() -> keep(region = "West")) => "keep(col.region == \"West\")",
             (() -> keep(col.price > 5, region = "West")) => "keep((col.price > 5) & (col.region == \"West\"))",
             (() -> add_rows(texts, by = col.id)) => "`add_rows` takes no argument called `by`. It takes the other table and nothing more",
+            # `asc = true` was asked whether `desc` was meant (2026-12-28).
+            (() -> sort(col.id, asc = true)) => "`sort` takes no argument called `asc`. Smallest first is what `sort` does with nothing said: sort(col.id)",
+            (() -> sort(col.id, ascending = false)) => "Largest first is `desc`: sort(col.id, desc = true)",
             (() -> pick(area = col.region)) => "rename(area = col.region)",
             (() -> take(2, tie = true)) => "Did you mean `ties`?", (() -> take(2, silly = 1)) => "It takes `by`, `ties`")
         @test occursin(words, told(act))
@@ -1329,7 +1337,7 @@ end
         cd(book) do
             answer = collect(include_string(Main, String(first_example)))
             shown = [(m[1], parse(Int, m[2])) for m in eachmatch(r"^  (\w+) +(\d+)$"m, page)]
-            @test collect(zip(answer.product, answer.margin)) == shown
+            @test collect(zip(answer.product, answer.total_margin)) == shown
             @test nrow(include_string(Main, String(plain))) == 3
             quoted = match(r"god says: \"([^\"]+)\"", page)[1]
             @test occursin(quoted, told(() -> collect(Core.eval(Main, :(sales |> keep(col.reveune > 100))))))

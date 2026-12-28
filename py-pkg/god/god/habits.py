@@ -17,6 +17,10 @@ import keyword
 from .columns import Expr, GodError, _argument, _date_order_of, _in_python, _in_python_value, _spelled_name, _told_of_a_pattern, is_frame, piece
 from .verbs import Pipeline, _name_in_caller, _ordered
 
+# What other libraries call the two directions.
+_SMALLEST_FIRST = ("ascending", "asc", "increasing")
+_LARGEST_FIRST = ("descending", "decreasing", "reverse", "rev")
+
 
 class Misfit(GodError, TypeError):
     """An argument a verb does not take.
@@ -148,19 +152,20 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
             tell("by", f"Its columns go in unnamed: sort({_listed(given['by'])})")
             by = given["by"]
             keys = keys or [_column(k) for k in (by if isinstance(by, (list, tuple)) else [by])]
-        turned = given.get("descending", given.get("reverse", None))
-        if turned is None and "ascending" in given:
-            up = given["ascending"]
+        # **`asc=True` was told that `sort` takes `desc`** (2026-12-28).
+        ways = _SMALLEST_FIRST + _LARGEST_FIRST
+        turned = of(*_LARGEST_FIRST)
+        if turned is None and (up := of(*_SMALLEST_FIRST)) is not None:
             turned = [not u for u in up] if isinstance(up, (list, tuple)) else not up
         # One answer for every column, or a list with one for each.
         turned = list(turned) if isinstance(turned, (list, tuple)) else [bool(turned)] * max(len(keys), 1)
         if not any(turned):
-            tell(("ascending", "descending", "reverse"), f"Smallest first is what `{verb}` does with nothing said")
+            tell(ways, f"Smallest first is what `{verb}` does with nothing said" + (f": {_ordered(keys, turned, verb)}" if len(turned) == len(keys) else ""))
         elif not keys:
-            tell(("ascending", "descending", "reverse"), "Largest first is `desc=True`, beside the column")
+            tell(ways, "Largest first is `desc=True`, beside the column")
         else:
             turned = turned if len(turned) == len(keys) else [True] * len(keys)
-            tell(("ascending", "descending", "reverse"), f"Largest first is `desc`: {_ordered(keys, turned, verb)}")
+            tell(ways, f"Largest first is `desc`: {_ordered(keys, turned, verb)}")
     if verb == "sort":
         if "na_position" in given or "nulls_last" in given:
             last = given.get("na_position") == "last" or given.get("nulls_last") is True
@@ -258,7 +263,7 @@ _OF_A_COLUMN = ("total", "average", "median", "smallest", "largest", "standard_d
 
 
 # The other libraries' words most often misspelled, by the verb they reach.
-_THEIRS = {"sort": ("ascending", "descending", "reverse"), "join": ("how", "suffixes"),
+_THEIRS = {"sort": _SMALLEST_FIRST + _LARGEST_FIRST, "join": ("how", "suffixes"),
            "widen": ("columns", "values", "aggfunc"), "lengthen": ("id_vars", "value_vars", "var_name", "value_name")}
 
 

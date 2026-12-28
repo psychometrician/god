@@ -921,8 +921,17 @@ for _label, _thunk, _told, _paste in [
      "rank(col.v, desc=True)", lambda: _patchy >> add(r=god.rank(col.v, desc=True))),
     ("a column's own .desc()", lambda: _patchy >> sort(col.v.desc()),
      "sort(col.v, desc=True)", lambda: _patchy >> sort(col.v, desc=True)),
+    ("beside another column", lambda: _patchy >> sort(col.g, col.v.desc()),
+     "`desc=col.v`", lambda: _patchy >> sort(col.g, col.v, desc=col.v)),
+    # `asc=True` was told that `sort` takes `desc`, and nothing of the way that needs no word (2026-12-28).
+    ("a column's own .asc()", lambda: _patchy >> sort(col.g, col.v.asc()), "the column stands alone: `col.v`", None),
     ("ascending=True", lambda: _patchy >> sort(col.v, ascending=True),
-     "Smallest first is what `sort` does", lambda: _patchy >> sort(col.v)),
+     "Smallest first is what `sort` does with nothing said: sort(col.v)", lambda: _patchy >> sort(col.v)),
+    ("asc=True", lambda: _patchy >> sort(col.g, col.v, asc=True),
+     "Smallest first is what `sort` does with nothing said: sort(col.g, col.v)", lambda: _patchy >> sort(col.g, col.v)),
+    ("asc=False", lambda: _patchy >> sort(col.v, asc=False), "sort(col.v, desc=True)", lambda: _patchy >> sort(col.v, desc=True)),
+    ("ascending=True in a rank", lambda: _patchy >> add(r=god.rank(col.v, ascending=True)),
+     "Smallest first is what `rank` does with nothing said: rank(col.v)", lambda: _patchy >> add(r=god.rank(col.v))),
     ("by= in a sort", lambda: _patchy >> sort(by=["g", "v"]),
      "sort(col.g, col.v)", lambda: _patchy >> sort(col.g, col.v)),
     ("na_position", lambda: _patchy >> sort(col.w, na_position="first"),
@@ -3433,6 +3442,15 @@ _full = _kept[_kept.vet.notna() & _kept.fee.notna()].drop_duplicates(["vet", "fe
 _asked_of["open_full"] = _full >> keep(col.id > 0)
 for _asked in ('v.loc[v.groupby("vet").fee.idxmax()]', 'v.loc[v.groupby("vet")["fee"].idxmin()]', 'v.loc[v.groupby("vet").fee.idxmax(), ["id", "fee"]]'):
     _pasted(_asked.replace("v.", "open_full.").replace("[v", "[open_full"), "open_full >> ", "{} >> sort(col.id)", eval(_asked, {"v": _full}).sort_values("id"))
+# A `!=` is a yes over a missing value there, and so is a row of `s[s != "dog"]`. A vet with one fee missing has a largest one all the same.
+_some = pd.DataFrame({"id": [1, 2, 3, 4, 5], "vet": ["Ada", "Ada", "Ben", "Ben", "Ben"], "kind": ["dog", None, "cat", None, "dog"], "fee": [5.0, np.nan, np.nan, 3, 9]})
+_asked_of["open_some"] = _some >> keep(col.id > 0)
+_pasted('open_some.groupby("vet").agg(k=("kind", lambda s: s[s != "dog"].size))', "open_some >> ", "{} >> sort(col.vet)", _some.groupby("vet", as_index=False).agg(k=("kind", lambda s: s[s != "dog"].size)))
+_pasted('open_some.groupby("vet").agg(k=("fee", lambda s: s[s > 4].size))', "open_some >> ", "{} >> sort(col.vet)", _some.groupby("vet", as_index=False).agg(k=("fee", lambda s: s[s > 4].size)))
+_none = pd.DataFrame({"id": [1, 2, 3], "vet": ["Ada", "Ben", "Ben"], "fee": [5.0, np.nan, np.nan]})
+_asked_of["open_none"] = _none >> keep(col.id > 0)
+_pasted('open_none.groupby("vet").agg(k=("fee", lambda s: s[s.between(2, 6)].size))', "open_none >> ", "{} >> sort(col.vet)", _none.groupby("vet", as_index=False).agg(k=("fee", lambda s: s[s.between(2, 6)].size)))
+_pasted('open_some.loc[open_some.groupby("vet").fee.idxmax()]', "open_some >> drop_missing(col.fee) >> ", "{} >> sort(col.id)", _some.loc[_some.groupby("vet").fee.idxmax()].sort_values("id"))
 check_error("a group with no such row is not in the answer", lambda: collect(_full >> summarize(x=col.kind.filter(col.fee > 40).first(), by=col.vet)), "keep(col.fee > 40) >> sort(")
 # **Every kind of question in every place that it can stand** (2026-12-28). pandas has an answer for a missing value, and a line without one was
 # mended here for `~q`, there for `q == ok`, and still wrong for `~(q | ok)` and inside `np.where`. So they are built and not listed.

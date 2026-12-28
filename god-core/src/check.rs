@@ -265,7 +265,8 @@ pub fn check_tables(
 /// or Julia holds: one in a database is given no column from here, and its rows stand in no order.
 pub(crate) fn with_a_number_for_each_row(refusal: Diagnostic, table: &str, input: &Schema) -> Diagnostic {
     const NUMBER: &str = "umber the rows before the pipeline";
-    if !refusal.message.contains("sort [when]") || refusal.message.contains(NUMBER) || input.get("when").is_some() {
+    let stands_in = ["sort [when]", "`[when]` stands for"].iter().any(|said| refusal.message.contains(said));
+    if !stands_in || refusal.message.contains(NUMBER) || input.get("when").is_some() {
         return refusal;
     }
     // The reader has a date in sight, and is told why it is not the one.
@@ -341,6 +342,8 @@ fn followed(refusal: Diagnostic, plan: &Plan, at: usize, input: &Schema, others:
     let Some(line) = line_of(&refusal, &plan.steps[at]) else { return refusal };
     let mut steps = line.steps.clone();
     let mut chosen = String::new();
+    // What a value further on says of its line, which goes behind the whole.
+    let mut beside: Vec<String> = Vec::new();
     for _ in 0..6 {
         let whole = Plan { steps: plan.steps[..at].iter().chain(&steps).cloned().collect(), ..plan.clone() };
         let mut reached = 0;
@@ -352,6 +355,7 @@ fn followed(refusal: Diagnostic, plan: &Plan, at: usize, input: &Schema, others:
         }
         let Some(place) = reached.checked_sub(at).filter(|place| *place < steps.len()) else { return refusal };
         let Some(instead) = line_of(&next, &steps[place]) else { return refusal };
+        beside.extend(crate::habits::of_which_row(&next.message).filter(|said| !beside.contains(said) && !refusal.message.contains(said.as_str())));
         let written: Vec<String> = steps[..place].iter().chain(&instead.steps).chain(&steps[place + 1..]).map(said).collect();
         // No line grows to many times what the reader wrote, whatever its steps say of each other.
         if written.iter().map(String::len).sum::<usize>() > 600 + 6 * said(&plan.steps[at]).len() {
@@ -372,7 +376,7 @@ fn followed(refusal: Diagnostic, plan: &Plan, at: usize, input: &Schema, others:
     } else {
         refusal.message.replacen(&format!("`{}`", line.text), &whole, 1)
     };
-    Diagnostic { message, ..refusal }
+    Diagnostic { message: message + &beside.concat(), ..refusal }
 }
 
 /// A refusal of the parser's, which has not seen the table: where its example makes a column called `key` and the table
@@ -7147,7 +7151,7 @@ fn way_as_a_column(at: usize, keys: &[SortKey], missing_first: bool, span: Span,
     let way = &keys[at].column;
     let turned = match way.text.to_lowercase().as_str() {
         "desc" | "descending" | "decreasing" => true,
-        "asc" | "ascending" => false,
+        "asc" | "ascending" | "increasing" => false,
         _ => return None,
     };
     let mut keys = keys.to_vec();

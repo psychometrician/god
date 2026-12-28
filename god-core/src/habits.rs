@@ -1162,12 +1162,27 @@ fn beside_an_end(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Opti
         let take = said(&Step::Take { count: 1, by, last: false, ties: false, span });
         return Some(format!(". The row with the {end} {column} is the first after a `sort`: `then {sort} then {take}`"));
     };
-    let first = Expr::Call { name: "first".to_string(), args: vec![wanted.clone()], span };
+    let beside = if read_groups().is_empty() { wanted.clone() } else { where_it_has_one(by, wanted) };
+    let first = Expr::Call { name: "first".to_string(), args: vec![beside], span };
     if !matches!(step, Step::Summarize { .. } | Step::Add { .. }) || !replace_in_step(&mut step, span, &first) {
         return None;
     }
     let note = the_rest_in_our_words(&mut step, schema);
     Some(format!(". The value beside the {end} {column} is the first after a `sort`: `then {sort} then {}`{note}", said(&step)))
+}
+
+/// A value beside the largest of a column, where the column can be empty. A group with nothing in it has no such row, and `first` after a
+/// `sort` gave it the value of any (2026-12-28).
+fn where_it_has_one(by: &Expr, wanted: &Expr) -> Expr {
+    let span = wanted.span();
+    match by {
+        Expr::Column(column) if crate::check::has_gaps(&column.text) => Expr::When {
+            arms: vec![(Expr::IsMissing { inner: Box::new(by.clone()), negated: true, span }, wanted.clone())],
+            otherwise: Some(Box::new(Expr::Missing { span })),
+            span,
+        },
+        _ => wanted.clone(),
+    }
 }
 
 /// `pet[kind == "dog"][1]`, `first(pet[kind == "dog"])` and polars' `.filter(...).first()`: one end of some of a group's values. And R's and
@@ -1196,6 +1211,12 @@ fn some_of_a_group(e: &Expr) -> Option<SomeOfAGroup> {
     let (which, some) = match (bare_name(name), args.as_slice()) {
         ("first", [some]) => (Which::First, some),
         ("last", [some]) => (Which::Last, some),
+        // `head(x, 1)`, `tail(x, 1)`, `nth(x, 1)` and `nth(x, -1)` are the same two.
+        ("head" | "tail" | "nth", [some, at]) if some.span() != e.span() => match (bare_name(name), at.written_whole()) {
+            ("head" | "nth", Some(1)) => (Which::First, some),
+            ("tail", Some(1)) | ("nth", Some(-1)) => (Which::Last, some),
+            _ => return None,
+        },
         // Julia's word for the one value there is.
         ("only", [some]) => (Which::Only, some),
         (SOME_OF, [some, at]) => match at.written_whole() {
@@ -1235,6 +1256,23 @@ fn some_of_a_group(e: &Expr) -> Option<SomeOfAGroup> {
     question.written_whole().is_none().then(|| SomeOfAGroup { which, of: of.clone(), question: question.clone(), end, span: *span, inner: *inner })
 }
 
+/// What a refusal says of the row that its line takes, for a line that holds more than that one value.
+///
+/// `summarise(n = n(), dog = pet[kind == "dog"][1])` is told about `n()` first, and the whole of it had the `sort` and no word of why.
+pub(crate) fn of_which_row(message: &str) -> Option<String> {
+    if message.contains(ONE_SUCH_ROW) {
+        return Some(". `largest` gives the value where each group has one such row".to_string());
+    }
+    [ROWS_STAND_IN, STANDS_FOR_THE_ORDER].iter().find_map(|end| {
+        let end = message.find(end)? + end.len();
+        Some(message[message[..end].rfind(". `")?..end].to_string())
+    })
+}
+
+const ROWS_STAND_IN: &str = "and not by the order that the rows stand in";
+const STANDS_FOR_THE_ORDER: &str = "stands for the column that says which row came first";
+const ONE_SUCH_ROW: &str = "each group has one such row";
+
 /// Each of those in a value. One alone inside a call may be what that call asks of many rows, `sum(fee[kind == "dog"])`, so it is looked for only
 /// where the value of one row is meant.
 fn each_some_of_a_group(e: &Expr, found: &mut Vec<SomeOfAGroup>) {
@@ -1261,8 +1299,9 @@ fn each_some_of_a_group(e: &Expr, found: &mut Vec<SomeOfAGroup>) {
 ///
 /// `pet[kind == "dog"][1]` was told `first(when([kind] is "dog", [pet], otherwise missing))`. `first` gives the value in the first row, and
 /// not the first value that is there, so a group whose first row is no dog had none. The rows that count come first: by a `keep` where the
-/// step asks for nothing else, and by a `sort` where it does. And `score - score[time == "pre"]` was told `score - when(time == "pre", ...)`,
-/// which is missing in every other row.
+/// step asks for nothing else, and by a `sort` where it does. Two questions have a first row each, and no one `sort` puts both in front, so
+/// each is found by its place in the order. And `score - score[time == "pre"]` was told `score - when(time == "pre", ...)`, which is missing
+/// in every other row.
 fn some_of_its_rows(span: Span, schema: &Schema) -> Option<String> {
     let kind: KindOf = &|e| type_of(e, schema).ok();
     let step = read_step()?;
@@ -1286,7 +1325,9 @@ fn some_of_its_rows(span: Span, schema: &Schema) -> Option<String> {
             return None;
         }
         if some.end.is_none() {
-            some.question = asked_by_a_when(&some.question).0;
+            let (question, said) = asked_by_a_when(&some.question);
+            note = said_once(&note, &said);
+            some.question = question;
         }
     }
     let asked = &found[asked];
@@ -1310,69 +1351,177 @@ fn some_of_its_rows(span: Span, schema: &Schema) -> Option<String> {
         let steps = if steps.starts_with("sort ") { steps.split_once(" then ")?.1 } else { steps };
         Some((steps.to_string(), note + &more))
     };
+    // Whether a value asks for nothing but such ends, so that the other rows are not missed.
+    let alone = |v: &Named| {
+        let mut rest = v.value.clone();
+        let held = found.iter().filter(|some| within(some.span, v.value.span())).filter(|some| replace_in(&mut rest, some.span, &some.of)).count();
+        crate::check::with_no_step(|| in_our_words(&mut rest, &mut String::new(), kind));
+        held > 0 && !rest.aggregates() && !holds_another_librarys(&rest)
+    };
+    let all_alone = matches!(&step, Step::Summarize { across, .. } if across.is_empty()) && values.iter().all(alone);
+    let left_out = if groups.is_empty() { "" } else { ". A group with none of those rows is not in the answer" };
+    // **Another value may read the rows in their order**, `last_visit = last(pet)`, and a `sort` that puts some of them in front would turn
+    // it (2026-12-28).
+    let order_is_read = {
+        let mut rest = step.clone();
+        let held = found.iter().all(|some| replace_in_step(&mut rest, some.span, &some.of));
+        the_rest_in_our_words(&mut rest, schema);
+        let mut reads = !held;
+        if let Step::Summarize { values, .. } | Step::Add { values, .. } = &rest {
+            let in_order = |name: &str| matches!(name, "first" | "last" | "join_rows") || vocabulary::is_window(name);
+            values.iter().for_each(|v| {
+                v.value.walk(&mut |e| reads |= matches!(e, Expr::Window { .. }) || matches!(e, Expr::Call { name, .. } if in_order(name)))
+            });
+        }
+        reads
+    };
+    let of_column = |text: &str| Expr::Column(Name { text: text.to_string(), span });
+    let where_it_is = |test: Expr, of: &Expr| Expr::When { arms: vec![(test, of.clone())], otherwise: missing(), span };
+    let is = |left: Expr, right: Expr| Expr::Compare { op: Compare::Is, left: Box::new(left), right: Box::new(right), span };
+    // The name of a column that the line makes, beside the ones it has made.
+    let new_name = |base: &str, taken: &[String]| {
+        let name = free_name(base, schema);
+        (2..).map(|n| if n == 2 { name.clone() } else { format!("{name}_{}", n - 1) }).find(|name| !taken.contains(name)).unwrap_or(name)
+    };
+    let of_value = |some: &SomeOfAGroup| values.iter().find(|v| within(some.span, v.value.span())).map(|v| v.name.text.clone());
+    let by_groups = if groups.is_empty() { String::new() } else { format!(" by [{}]", groups.iter().map(|g| crate::parse::piece(g)).collect::<Vec<_>>().join(", ")) };
+    let adds = |made: &[(String, Expr)]| made.iter().map(|(name, value)| format!("[{}] as {}", crate::parse::piece(name), written(value))).collect::<Vec<_>>().join(", ");
     if let (Some((column, down)), true) = (&asked.end, found.iter().all(|some| some.end.as_ref().map(|end| &end.0) == asked.end.as_ref().map(|end| &end.0))) {
         let one_end = found.iter().all(|some| some.end.as_ref().map(|end| end.1) == Some(*down));
+        // One end of a whole table is there wherever the column has a value at all.
+        let gaps = crate::check::has_gaps(column) && !(one_end && groups.is_empty());
+        let is_last = |some: &SomeOfAGroup| some.end.as_ref().is_some_and(|end| end.1);
+        if order_is_read || gaps && !one_end && !all_alone {
+            // The rows with nothing in the column go last, so only one of the two ends is where a `sort` puts it.
+            let end = |last: bool| if last { "largest" } else { "smallest" };
+            let name = |last: bool| new_name(&format!("{}_{column}", end(last)), &[]);
+            let made: Vec<(String, Expr)> =
+                [false, true].into_iter().filter(|last| found.iter().any(|some| is_last(some) == *last)).map(|last| (name(last), call(end(last), vec![of_column(column)]))).collect();
+            let (line, more) = with_each(&|some| call("largest", vec![where_it_is(is(of_column(column), of_column(&name(is_last(some)))), &some.of)]))?;
+            let ends = if one_end { end(*down).to_string() } else { "smallest and the largest".to_string() };
+            let column = crate::parse::piece(column);
+            // What reads the order beside them needs a `sort`, where the reader has none.
+            let (in_front, stands) = match crate::check::ordered_by(&groups, schema) {
+                _ if !order_is_read || crate::check::rows_in_order() => (String::new(), String::new()),
+                Some((by, _)) => (format!("then sort [{}] ", crate::parse::piece(&by)), String::new()),
+                None => ("then sort [when] ".to_string(), format!(". `[when]` {STANDS_FOR_THE_ORDER}")),
+            };
+            return Some(format!(". Find the {ends} `[{column}]` first, and then what is beside it: `{in_front}then add {}{by_groups} then {line}`{stands}{note}{more}", adds(&made)));
+        }
         let word = |some: &SomeOfAGroup| if !one_end && some.end.as_ref().is_some_and(|end| end.1) { "last" } else { "first" };
-        let (line, more) = with_each(&|some| call(word(some), vec![some.of.clone()]))?;
+        let has_one = |some: &SomeOfAGroup| if all_alone || !gaps { some.of.clone() } else { where_it_has_one(&of_column(column), &some.of) };
+        let (line, more) = with_each(&|some| call(word(some), vec![has_one(some)]))?;
         let column = crate::parse::piece(column);
+        let (front, left_out) = if gaps && all_alone { (format!("then drop_missing [{column}] "), left_out) } else { (String::new(), "") };
         let says = match (one_end, *down) {
             (true, true) => format!("The value beside the largest `[{column}]` is the first after a `sort`"),
             (true, false) => format!("The value beside the smallest `[{column}]` is the first after a `sort`"),
             (false, _) => format!("After a `sort`, the first value is the one beside the smallest `[{column}]`, and the last the one beside the largest"),
         };
         let sort = if one_end && *down { " descending" } else { "" };
-        return Some(format!(". {says}: `then sort [{column}]{sort} then {line}`{note}{more}"));
+        return Some(format!(". {says}: `{front}then sort [{column}]{sort} then {line}`{note}{more}{left_out}"));
     }
-    if found.iter().any(|some| some.end.is_some()) {
-        return None;
-    }
+    // **Two values with two orders never share one `sort`** (2026-12-28): `top = pet[which.max(kg)]` beside `dog = first(pet[kind == "dog"])`.
+    let mixed = found.iter().any(|some| some.end.is_some());
     let same = |some: &SomeOfAGroup| some.which == asked.which && written(&some.question) == written(&asked.question);
     let together = asked.which != Which::Only && found.iter().all(same);
     let both_ends = found.iter().all(|some| some.which != Which::Only && written(&some.question) == written(&asked.question));
     let last = asked.which == Which::Last;
-    if let (true, Step::Summarize { across, .. }) = (both_ends, &step) {
+    // **The order is one that the line brings**, where R takes the rows as they stand, and nothing said so (2026-12-28).
+    let goes_by = |column: &str| {
+        let word = if found.iter().all(|some| some.which == Which::Last) { "last" } else { "first" };
+        if crate::check::rows_in_order() { String::new() } else { format!(". `{word}` goes by `[{column}]` here, {ROWS_STAND_IN}") }
+    };
+    if both_ends && all_alone && !mixed {
         let keep = Step::Keep { condition: asked.question.clone(), span };
         let (kept, _, more) = counted_first(&keep, &groups, schema).unwrap_or_else(|| (format!("then {}", said(&keep)), String::new(), String::new()));
-        let sort = if groups.is_empty() || kept.starts_with("then sort ") { String::new() } else { crate::check::sorted_inside(&groups, schema).0 };
-        let sort = if sort.is_empty() { sort } else { format!("{sort} then ") };
-        // Whether a value asks for nothing but such ends, so that the other rows are not missed.
-        let alone = |v: &Named| {
-            let mut rest = v.value.clone();
-            let held = found.iter().filter(|some| within(some.span, v.value.span())).filter(|some| replace_in(&mut rest, some.span, &some.of)).count();
-            crate::check::with_no_step(|| in_our_words(&mut rest, &mut String::new(), kind));
-            held > 0 && !rest.aggregates() && !holds_another_librarys(&rest)
+        let (sort, by_what) = if kept.starts_with("then sort ") { (String::new(), "") } else { crate::check::sorted_inside(&groups, schema) };
+        let says = match sort.strip_prefix("sort [").and_then(|rest| rest.strip_suffix(']')) {
+            Some(column) if by_what.is_empty() => goes_by(column),
+            Some(_) => format!(". The `sort` is {}", by_what.trim_start_matches([',', ' '])),
+            None => String::new(),
         };
-        if across.is_empty() && values.iter().all(alone) {
-            let word = if last { "last" } else { "first" };
-            let end = |some: &SomeOfAGroup| if some.which == Which::Last { "last" } else { "first" };
-            let (line, rest) = with_each(&|some| call(end(some), vec![some.of.clone()]))?;
-            let left_out = if groups.is_empty() { "" } else { ". A group with none of those rows is not in the answer" };
-            return Some(format!(". Keep the rows that count, and take the {word} of them: `{kept} then {sort}{line}`{note}{more}{rest}{left_out}"));
-        }
+        let sort = if sort.is_empty() { sort } else { format!("{sort} then ") };
+        let word = if last { "last" } else { "first" };
+        let end = |some: &SomeOfAGroup| if some.which == Which::Last { "last" } else { "first" };
+        let (line, rest) = with_each(&|some| call(end(some), vec![some.of.clone()]))?;
+        return Some(format!(". Keep the rows that count, and take the {word} of them: `{kept} then {sort}{line}`{says}{note}{more}{rest}{left_out}"));
     }
     // Beside another value the rows have to stay, so the ones that count are put first.
-    let order = crate::check::ordered_by(&groups, schema).filter(|_| together && !matches!(step, Step::Keep { .. }));
-    if let (Some((column, down)), Some(value)) = (order, values.iter().find(|v| within(asked.span, v.value.span()))) {
+    let by_place = found.iter().any(|some| some.end.is_none() && some.which != Which::Only);
+    let mut in_front = String::new();
+    let (column, down, goes_by) = match crate::check::ordered_by(&groups, schema) {
+        _ if !by_place => (String::new(), false, String::new()),
+        Some((column, down)) => (column.clone(), down, goes_by(&crate::parse::piece(&column))),
+        // The reader's own `sort` by two columns, or by one with gaps: the place of each row in it is a column that has neither.
+        None if crate::check::rows_in_order() => {
+            let place = free_name("place", schema);
+            in_front = format!("then add [{}] as row_number() ", crate::parse::piece(&place));
+            (place, false, String::new())
+        }
+        None => ("when".to_string(), false, format!(". `[when]` {STANDS_FOR_THE_ORDER}")),
+    };
+    // A plain `first` beside those needs the order as well.
+    if by_place && order_is_read && !crate::check::rows_in_order() {
+        in_front = format!("then sort [{}] ", crate::parse::piece(&column));
+    }
+    if let (true, Some(value)) = (together && !order_is_read && !mixed, values.iter().find(|v| within(asked.span, v.value.span()))) {
         let of_many = asked.question.aggregates();
         let name = free_name(&format!("{}_{column}", value.name.text), schema);
-        let of_column = |text: &str| Expr::Column(Name { text: text.to_string(), span });
-        let first = Expr::When { arms: vec![(asked.question.clone(), of_column(&column))], otherwise: missing(), span };
-        let by = groups.iter().map(|g| crate::parse::piece(g)).collect::<Vec<_>>().join(", ");
-        let by = if of_many && !groups.is_empty() { format!(" by [{by}]") } else { String::new() };
+        let first = where_it_is(asked.question.clone(), &of_column(&column));
+        let by = if of_many { by_groups.as_str() } else { "" };
         let has_one = Expr::IsMissing { inner: Box::new(of_column(&name)), negated: true, span };
         let test = if of_many { has_one } else { asked.question.clone() };
         let (line, rest) =
-            with_each(&|some| call("first", vec![Expr::When { arms: vec![(test.clone(), some.of.clone())], otherwise: missing(), span }]))?;
+            with_each(&|some| call("first", vec![where_it_is(test.clone(), &some.of)]))?;
         let down = if down != last { " descending" } else { "" };
         let name = crate::parse::piece(&name);
         return Some(format!(
-            ". `first` gives the value in a group's first row, so a `sort` puts the rows that count in front: `then add [{name}] as {}{by} then sort [{name}]{down} then {line}`{note}{rest}",
+            ". `first` gives the value in a group's first row, so a `sort` puts the rows that count in front: `{in_front}then add [{name}] as {}{by} then sort [{name}]{down} then {line}`{goes_by}{note}{rest}",
             written(&first)
         ));
     }
-    let (line, rest) =
-        with_each(&|some| call("largest", vec![Expr::When { arms: vec![(some.question.clone(), some.of.clone())], otherwise: missing(), span }]))?;
-    let one = if groups.is_empty() { "the table has one such row" } else { "each group has one such row" };
+    if mixed || by_place {
+        // Each question's place in the order, and the row that stands there. `made` is what one step more has to make before it.
+        let (mut before, mut made, mut tests) = (Vec::new(), Vec::new(), Vec::new());
+        for some in &found {
+            let key = (written(&some.question), some.which);
+            if some.which == Which::Only && some.end.is_none() || tests.iter().any(|(held, _): &((String, Which), Expr)| *held == key) {
+                continue;
+            }
+            if let Some((column, last)) = &some.end {
+                let end = if *last { "largest" } else { "smallest" };
+                let name = new_name(&format!("{end}_{column}"), &[]);
+                if !made.iter().any(|(held, _)| *held == name) {
+                    made.push((name.clone(), call(end, vec![of_column(column)])));
+                }
+                tests.push((key, is(of_column(column), of_column(&name))));
+                continue;
+            }
+            let end = if (some.which == Which::Last) == down { "smallest" } else { "largest" };
+            let base = of_value(some).unwrap_or_else(|| if some.which == Which::Last { "last" } else { "first" }.to_string());
+            let taken: Vec<String> = before.iter().chain(&made).map(|(name, _): &(String, Expr)| name.clone()).collect();
+            let name = new_name(&format!("{base}_{column}"), &taken);
+            let place = where_it_is(some.question.clone(), &of_column(&column));
+            let test = if some.question.aggregates() {
+                let each = new_name(&format!("{name}_each"), &taken);
+                made.push((name.clone(), call(end, vec![of_column(&each)])));
+                before.push((each.clone(), place));
+                is(of_column(&each), of_column(&name))
+            } else {
+                made.push((name.clone(), call(end, vec![place])));
+                Expr::Logic { op: Logic::And, left: Box::new(some.question.clone()), right: Box::new(is(of_column(&column), of_column(&name))), span }
+            };
+            tests.push((key, test));
+        }
+        let test = |some: &SomeOfAGroup| tests.iter().find(|(key, _)| *key == (written(&some.question), some.which)).map_or_else(|| some.question.clone(), |(_, test)| test.clone());
+        let (line, rest) = with_each(&|some| call("largest", vec![where_it_is(test(some), &some.of)]))?;
+        let before = if before.is_empty() { String::new() } else { format!("then add {}{by_groups} ", adds(&before)) };
+        let shown = if mixed { String::new() } else { format!(" by its `[{}]`", crate::parse::piece(&column)) };
+        return Some(format!(". Find each of those rows{shown} first, and then the value in it: `{in_front}{before}then add {}{by_groups} then {line}`{goes_by}{note}{rest}", adds(&made)));
+    }
+    let (line, rest) = with_each(&|some| call("largest", vec![where_it_is(some.question.clone(), &some.of)]))?;
+    let one = if groups.is_empty() { "the table has one such row" } else { ONE_SUCH_ROW };
     Some(format!(". Where {one}, `largest` gives its value: `then {line}`{note}{rest}"))
 }
 
@@ -2116,8 +2265,23 @@ fn a_later_row(name: &str, args: &[Expr], schema: &Schema) -> Option<String> {
     let (sort, by_what) = a_sort(false, &[], schema);
     let (first, by_what) = if rows_in_order() { (String::new(), "") } else { (format!("then {sort} "), by_what) };
     let place = crate::parse::piece(&free_name("place", schema));
+    // `nth(pet[kind == "dog"], 2)` is the second dog, and the line was for the second row (2026-12-28).
+    let (mut first, mut said) = (first, String::new());
+    if let Some(Expr::Call { name, args, .. }) = args.first() {
+        if let (SOME_OF | "filter", [_, question]) = (bare_name(name), args.as_slice()) {
+            let kind: KindOf = &|e| type_of(e, schema).ok();
+            let mut question = question.clone();
+            in_our_words(&mut question, &mut String::new(), kind);
+            if kind(&question) != Some(Type::Truth) {
+                return None;
+            }
+            let asked = asked_by_a_when(&question);
+            first.push_str(&format!("then keep where {} ", written(&asked.0)));
+            said = asked.1;
+        }
+    }
     Some(format!(
-        ". A row is found by its number in the order it stands in{by_what}: `{first}then add [{place}] as row_number(){by} then keep where [{place}] is {at}`"
+        ". A row is found by its number in the order it stands in{by_what}: `{first}then add [{place}] as row_number(){by} then keep where [{place}] is {at}`{said}"
     ))
 }
 
@@ -2969,7 +3133,7 @@ pub(crate) fn with_the_answers_theirs_has(values: &[crate::plan::Named]) -> Opti
         })
         .collect::<Vec<_>>();
     let other = values.iter().zip(&kept).any(|(was, is)| written(&was.value) != written(&is.value));
-    other.then_some((kept, said))
+    (other || !said.is_empty()).then_some((kept, said))
 }
 
 /// A question that a `when` asks, as [`as_theirs`] has it, and what is said of that.
@@ -3107,19 +3271,23 @@ fn said_of_the_answer(language: Option<Language>, before: &Expr, after: &Expr) -
             empty.push(name);
         }
     });
-    let given = |question: &Expr| {
+    // R's `grepl` comes with its answer beside it, which is not a word that the reader wrote.
+    let of_grepl = |of: &Expr| matches!(language, Some(Language::R)) && matches!(of, Expr::TextTest { .. });
+    let given = |question: &Expr, own: bool| {
         let mut answers = Vec::new();
         question.walk(&mut |e| {
             if let Expr::Call { name, args, .. } = e {
-                if let ("first_present", Some(Expr::Truth { value, .. })) = (name.as_str(), args.last()) {
-                    answers.push(*value);
+                if let ("first_present", [of, .., Expr::Truth { value, .. }]) = (name.as_str(), args.as_slice()) {
+                    if !(own && of_grepl(of)) {
+                        answers.push(*value);
+                    }
                 }
             }
         });
         answers
     };
-    let answers = given(after);
-    if answers.len() == given(before).len() || empty.is_empty() {
+    let answers = given(after, false);
+    if answers.is_empty() || answers.len() == given(before, true).len() || empty.is_empty() {
         return String::new();
     }
     let answer = match answers.as_slice() {
@@ -4219,8 +4387,11 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             [Expr::Call { name, args, .. }] if name == "which" && args.len() == 1 => {
                 Told::word("total", format!("total(to_number({}))", written(&args[0])), 1)
             }
+            // `s[s != "dog"].size` counts the rows with nothing in them in pandas, which says yes to a `!=` there (2026-12-28).
             [Expr::When { arms, otherwise: None, .. }] if arms.len() == 1 => {
-                Told::word("total", format!("total(to_number({}))", written(&arms[0].0)), 1)
+                let asked = as_theirs(arms[0].0.clone(), false);
+                let said = said_of_the_answer(respell::language(), &arms[0].0, &asked);
+                Told::word("total", format!("total(to_number({}))", written(&asked)), 1).saying(said)
             }
             // SQL's `length` is of a text.
             [text] if bare != "how_many"
@@ -5248,7 +5419,8 @@ fn some_of_them(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
             None => Told::word("when", format!("when({}, {x}, otherwise missing)", written(&no)), 3).saying(said_of_no),
         });
     }
-    let (asked, said) = if name == "kept_where" { asked_by_a_when(asked) } else { (asked.clone(), String::new()) };
+    // R's `fee[!(kind %in% "dog")]` has the rows with no kind in it (2026-12-28). polars' `.filter(...)` has none of them.
+    let (asked, said) = if matches!(name, "kept_where" | SOME_OF) { asked_by_a_when(asked) } else { (asked.clone(), String::new()) };
     let rest = other.unwrap_or_else(|| "missing".to_string());
     Some(Told::word("when", format!("when({}, {x}, otherwise {rest})", written(&asked)), 3).saying(said))
 }
@@ -5399,7 +5571,7 @@ pub(crate) fn with_the_rows_theirs_keeps(word: &str, condition: &Expr) -> Option
     let (mut columns, mut two) = (Vec::new(), (pandas || r).then(String::new));
     let kept = put(condition, &theirs, &mut columns, &mut two);
     let two = two.unwrap_or_default();
-    let Some(last) = columns.pop() else { return (written(&kept) != written(condition)).then_some((kept, two)) };
+    let Some(last) = columns.pop() else { return (written(&kept) != written(condition) || !two.is_empty()).then_some((kept, two)) };
     let which = if columns.is_empty() { format!("`{last}`") } else { format!("`{}` or `{last}`", columns.join("`, `")) };
     let library = if respell::language() == Some(Language::R) { "`%in%`" } else { "pandas" };
     Some((kept, format!(". A row where {which} is missing has no answer here, and `is_missing` keeps it, as {library} does{two}")))

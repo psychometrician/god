@@ -164,7 +164,11 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
         Some((same(&steps)?, line, holes))
     });
     let text = match whole {
-        Some((whole, line, holes)) if line.is_a_value => format!("{}. The whole of it: `{whole}`{holes}", next.message),
+        Some((whole, line, holes)) if line.is_a_value => {
+            // What the value's own line says already is not said twice.
+            let holes = if next.message.contains(holes.as_str()) { String::new() } else { holes };
+            format!("{}. The whole of it: `{whole}`{holes}", next.message)
+        }
         Some((whole, line, _)) => {
             let lead = if line.text.starts_with("then ") { "then " } else { "" };
             next.message.replacen(&format!("`{}`", line.text), &format!("`{lead}{whole}`"), 1)
