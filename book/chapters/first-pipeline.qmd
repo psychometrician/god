@@ -304,9 +304,9 @@ that show a refusal, and you do not need them in your own work.
 Read the tab for the language you write. Glance at the others when you are
 curious. The explanation under a tabset is written once and covers every tab.
 
-The next page lays out the whole vocabulary at once, so you can see how
-little there is to meet. The teaching chapters after it take the verbs one
-or two at a time. They share one shape, declared on the part page you just
+The next page names the parts of a sentence. The one after it lays out the whole
+vocabulary at once, so you can see how little there is to meet. The teaching
+chapters after those take the verbs one or two at a time. They share one shape, declared on the part page you just
 passed: a question, the verb that answers it, what the verb can vary, then
 what travels with it and what it refuses. They are short. By the end of
 them you can answer real questions about a table. The [Practice](practice.qmd)

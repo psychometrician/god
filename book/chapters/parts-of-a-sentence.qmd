@@ -1,0 +1,178 @@
+---
+title: "The parts of a sentence"
+---
+
+{{< include ../_setup.qmd >}}
+
+Why is this book called a *grammar* of data? A language has a few kinds of words, and
+a few rules for putting them together. With those, you can say something that nobody
+has said before. god works in the same way, and you can name its parts with words you
+know from school.
+
+The examples here use `sales`, with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Which three orders brought in the most?
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  sales
+    then sort [revenue] descending
+    then take 3
+")
+```
+
+### R
+
+```{r}
+sales |>
+  sort(revenue, desc = TRUE) |>
+  take(3)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.revenue, desc = True)
+  >> take(3))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.revenue, desc = true) |>
+  take(3)
+```
+
+:::
+
+## Verb, noun and detail
+
+A step has up to three parts:
+
+- **The verb** is the task. It is always the first word of the step.
+- **The noun** is what the task works on: a column, a number of rows, the rows that fit a
+  question, another table, or something calculated from columns.
+- **A detail** says how the task is done.
+
+Here are the two steps of that sentence, in their parts:
+
+| The step | Verb | Noun | Detail |
+|---|---|---|---|
+| `sort [revenue] descending` | `sort` | `[revenue]` | `descending` |
+| `take 3` | `take` | `3` | |
+
+The parts are the same in every language, and they stand in the same order. Only their
+marks are different:
+
+| | Verb | Noun | Detail |
+|---|---|---|---|
+| `run` | `sort` | `[revenue]` | `descending` |
+| R | `sort` | `revenue` | `desc = TRUE` |
+| Python | `sort` | `col.revenue` | `desc = True` |
+| Julia | `sort` | `col.revenue` | `desc = true` |
+
+A step reads as a command, such as *sort the orders* or *take three*. You tell god what
+to do, as a recipe tells a cook.
+
+## Steps without a detail
+
+You can leave a detail out, and the step is still complete. Then god does the task in
+its usual way, and for `sort` that is the smallest value first:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  sales
+    then sort [revenue]
+    then take 3
+")
+```
+
+### R
+
+```{r}
+sales |>
+  sort(revenue) |>
+  take(3)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.revenue)
+  >> take(3))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.revenue) |>
+  take(3)
+```
+
+:::
+
+So these are the three orders that brought in the least. The sentence is complete, and it
+answers another question. When you learn a new verb, learn it with its noun first. The
+details can wait until you need one.
+
+You have met one more detail already. In the chapter [Your first
+sentence](first-pipeline.qmd), `summarize` had `by [product]`. Without it, `summarize`
+gives one answer for the whole table.
+
+## The place of a word
+
+How can you tell which part a word is? Look at where it stands. In English, *run* is a
+verb in "I run every day" and a noun in "a long run", and its place tells you which one
+it is.
+
+It is the same in god. "Total the margin" is a command in English, but `total` is not a
+verb here. It stands inside a step, as in `summarize [margin] as total([margin])`, so it
+belongs to the noun: *the total of the margin*. The verb of that step is its first word,
+`summarize`.
+
+## From a step to a story
+
+Each step is one task. The word `then` joins the steps, and they happen in the order in
+which you read them. Together they make a sentence, and a sentence answers one question.
+
+An analysis usually has more than one question. So you keep an answer, give it a name, and
+begin the next sentence with it:
+
+| In English | In god | What it is for |
+|---|---|---|
+| A command | A step | One task |
+| A sentence | Steps joined by `then` | One question |
+| A story | Several sentences | A whole analysis |
+
+The grammar covers the first two. The story is yours: which question comes first, and
+which one its answer leads to.
+
+## Where English and god differ
+
+god borrows from English what helps you remember, and leaves the rest. English has many
+ways to say one thing, and god has one. English has exceptions to its rules, and you do
+not have to learn any for god.
+
+Two habits are god's own. A sentence begins with its table, so you know what it is about
+before the first verb. And a new name comes before what it stands for, as in `[margin] as
+total([margin])`.
+
+You now know how a sentence is built. The next page has all the words you can build one
+with.

@@ -153,6 +153,9 @@ book:
     - part: parts/six-verbs.qmd
       chapters:
         - chapters/first-pipeline.qmd
+        # What the title means: the parts of the sentence just read, before the page
+        # with every word. It needs one sentence to point at, so it is not earlier.
+        - chapters/parts-of-a-sentence.qmd
         # The sibling book's morning shape, adopted where it fits: the whole
         # vocabulary on one page, right after the first whole pipeline, so a
         # reader knows how small the thing they are learning is. Appendix B

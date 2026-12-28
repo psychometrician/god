@@ -83,6 +83,13 @@ column, group and summarize, sort the result, and take the first ten. Each step
 takes a table and returns a table, so you can read a sentence from top to bottom
 and stop anywhere.
 
+This is why the book is called a grammar. Each step has a **verb**, which is the
+task, and usually a **noun**, which is what the task works on. It can also have
+**details**, which say how the task is done. In *sort the margin, largest first*, the
+verb is *sort*, the noun is *the margin*, and *largest first* is a detail. The chapter
+[The parts of a sentence](chapters/parts-of-a-sentence.qmd) shows how they fit
+together.
+
 Most of what anyone does to a table is ordinary work of exactly that kind, plus
 a join and a reshape. god is for that work, every day, in whichever of the three
 languages you happen to be in. It is not for the exotic case, and the [What this
