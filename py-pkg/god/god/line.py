@@ -20,8 +20,8 @@ import os
 import sys
 from typing import NamedTuple
 
-from .columns import Expr, GodError, _MISSING, _column_of_data, _host_column, _of_god, _of_host, _readers_own, _spelled_name
-from .columns import col, is_frame
+from .columns import Expr, GodError, _MISSING, _column_of_data, _host_column, _in_python, _of_god, _of_host, _python_written, _readers_own
+from .columns import _all_ours, _Behind, _in_our_words, _PandasMethod, _spelled_name, col, is_frame
 
 
 class _Unread(Exception):
@@ -150,7 +150,7 @@ class Line:
                 raise _Unread
             return value
         if isinstance(node, ast.Attribute):
-            return getattr(of(node.value), node.attr)
+            return _part_of(of(node.value), node.attr)
         if isinstance(node, ast.Subscript) and not isinstance(node.slice, (ast.Slice, ast.Tuple)):
             return of(node.value)[of(node.slice)]
         if isinstance(node, (ast.List, ast.Tuple, ast.Set)) and not any(isinstance(each, ast.Starred) for each in node.elts):
@@ -180,6 +180,14 @@ class Line:
             return _names_of(table) if table is not None else []
 
 
+def _part_of(value, name: str):
+    """What stands behind a dot. pandas' `.str` and `.dt` of a column wait for the word behind them, as in the reader's own line."""
+    try:
+        return getattr(value, name)
+    except _PandasMethod as alone:
+        return _Behind(value, name, alone)
+
+
 def _asks_again(function) -> bool:
     """Whether a function may be called again for a message: god's that write a sentence, a method of
     a column, and the ones that make a date or a number of what they are handed."""
@@ -197,21 +205,30 @@ def _asks_again(function) -> bool:
 
 def _names_of(table) -> list[str]:
     """The columns of a table, or of the table a pipeline makes, asked of the engine."""
-    from .run import _call, _columns_args, _names
+    from .connection import _There
+    from .run import _call, _columns_args, _is_spark, _names
     from .verbs import Pipeline
 
     if not isinstance(table, Pipeline):
         return _names(table)
-    said = _call(_columns_args(table.tables, table.source) + ["--names", "--language", "python"], table.written())
+    # A table held here can be given a number for each row before the pipeline, and a refusal about the order says so.
+    here = [] if any(isinstance(each, _There) or _is_spark(each) for each in table.tables.values()) else ["--places"]
+    said = _call(_columns_args(table.tables, table.source) + ["--names", *here, "--language", "python"], table.written())
     return [name.replace("%0D", "\r").replace("%0A", "\n").replace("%25", "%") for name in said.splitlines()]
 
 
-def _read() -> Line | None:
-    """The line the reader's program is at, or None where it cannot be read."""
+def readers_frame():
+    """Where the reader's program is, or None where it is not in Python code of theirs."""
     here = os.path.dirname(__file__)
     frame = sys._getframe(1)
     while frame is not None and (os.path.dirname(frame.f_code.co_filename) == here or not _readers_own(frame)):
         frame = frame.f_back
+    return frame
+
+
+def _read() -> Line | None:
+    """The line the reader's program is at, or None where it cannot be read."""
+    frame = readers_frame()
     if frame is None:
         return None
     try:
@@ -223,7 +240,7 @@ def _read() -> Line | None:
     except (SyntaxError, ValueError):
         return None
     above = {below: node for node in ast.walk(tree) for below in ast.iter_child_nodes(node)}
-    kinds = ast.Call, ast.Compare, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Attribute, ast.Subscript, ast.Name
+    kinds = ast.Call, ast.Compare, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Attribute, ast.Subscript, ast.Name, ast.Set, ast.Dict
     at = next((node for node in above if isinstance(node, kinds)
                and (node.lineno, node.end_lineno, node.col_offset, node.end_col_offset) == place), None)
     if at is None:
@@ -553,7 +570,221 @@ def said_of_every_row() -> str | None:
         text = _EveryRow(line).text(whole)[0]
     except _Unread:
         return None
+    # `not col.price.isna()` put right as `~col.price.isna()` was refused in its turn (2026-12-27).
+    try:
+        made = line.worked_out(ast.parse(text, mode="eval").body, {})
+        text = made is not None and isinstance(made, Expr) and not _all_ours(made._text) and _in_our_words(made) or text
+    except (_Unread, GodError, SyntaxError, TypeError, AttributeError):
+        pass
     return f"{lead}: `{text}`" if len(text) <= 240 and text != line.text(whole) else None
+
+
+# -- polars' own columns, and what is asked of a pipeline as of a table -------------
+
+
+class Named:
+    """polars' `(pl.col("price") * 2).alias("double")`: a new column, with its name in front."""
+
+    __slots__ = ("name", "value")
+
+    def __init__(self, name: str, value):
+        self.name, self.value = name, value
+
+
+def _of_polars(value) -> bool:
+    """Whether it is an expression of polars', or a list with one in it."""
+    if isinstance(value, (list, tuple)):
+        return any(map(_of_polars, value))
+    return type(value).__module__.partition(".")[0] == "polars" and type(value).__name__ in ("Expr", "Then", "ChainedThen")
+
+
+def _for_polars(line: Line, within) -> dict:
+    """What stands here for each of polars' words in a piece of the line: `col.price` for `pl.col("price")`, and the text alone for
+    `pl.lit("big")`."""
+    from . import verbs
+
+    polars, swaps = sys.modules["polars"], {}
+
+    across = {"sum_horizontal": verbs.total, "mean_horizontal": verbs.average, "max_horizontal": verbs.largest, "min_horizontal": verbs.smallest}
+    several = {"coalesce": verbs.first_present, "exclude": verbs.all_but, **across,
+               "concat_str": lambda *pieces: verbs.join_text(*(verbs.to_text(each) if no_text(each) else each for each in pieces))}
+
+    def no_text(piece) -> bool:
+        """Whether it is a column of the table in front that holds something other than text."""
+        from .run import _kinds, _names
+
+        table = line.head()
+        if table is None or not isinstance(piece, Expr) or piece._column is None:
+            return False
+        return dict(zip(_names(table), _kinds(table))).get(piece._column, "text") != "text"
+
+    def whose(function) -> str:
+        return next((word for word in ("col", "lit", "len", "count", "when", "sum", "mean", "median", "min", "max", "n_unique", "first", "last", *several)
+                     if getattr(polars, word, None) is function), "")
+
+    def columns_of(nodes) -> list:
+        """What `pl.coalesce("price", pl.lit(0))` is given, in a list or not: a text alone is a column, and in `pl.lit` it is the text."""
+        found = []
+        for each in nodes:
+            if isinstance(each, (ast.List, ast.Tuple)):
+                found += columns_of(each.elts)
+                continue
+            value = line.worked_out(each, swaps)
+            held = value if isinstance(value, (list, tuple)) else [value]
+            found += [col[one] if isinstance(one, str) and each not in swaps else one for one in held]
+        return found
+
+    # The ones inside come first, and the ones around them read what stands for those.
+    for node in reversed(list(ast.walk(within))):
+        if isinstance(node, ast.Attribute) and line.held(node.value) is polars.col:
+            swaps[node] = col[node.attr]
+        if not isinstance(node, ast.Call):
+            continue
+        word, method = whose(line.held(node.func)), _word_of(node)
+        if not word and method not in ("alias", "then", "otherwise"):
+            continue
+        if word in several:
+            given, named = columns_of(node.args), {each.arg: line.worked_out(each.value, swaps) for each in node.keywords}
+            if word == "concat_str" and (between := named.pop("separator", "")):
+                given = [piece for each in given for piece in (between, each)][1:]
+            if named or not given or word in across and not all(isinstance(each, Expr) and each._column is not None for each in given):
+                raise _Unread
+            swaps[node] = several[word](verbs.where(verbs.is_in(verbs.name, *(each._column for each in given)))) if word in across else several[word](*given)
+            continue
+        given = [line.worked_out(each, swaps) for each in node.args]
+        if word in ("len", "count") and not given:
+            swaps[node] = verbs.row_count()
+        elif word and word != "when" and len(given) == 1 and not node.keywords and (word == "lit" or isinstance(given[0], str)):
+            swaps[node] = given[0] if word == "lit" else col[given[0]] if word == "col" else getattr(col[given[0]], word)()
+        elif method == "alias" and len(given) == 1:
+            swaps[node] = Named(given[0], line.worked_out(node.func.value, swaps))
+        elif method in ("then", "otherwise"):
+            # `pl.when(asked).then(value).otherwise(the rest)`, from its end to its first word.
+            asked, rest, call = [], {}, node
+            while isinstance(call, ast.Call):
+                if len(call.args) != 1 or call.keywords:
+                    raise _Unread
+                value = line.worked_out(call.args[0], swaps)
+                if _word_of(call) == "otherwise":
+                    rest = {"otherwise": value}
+                else:
+                    asked.insert(0, value)
+                call = None if whose(line.held(call.func)) == "when" else getattr(call.func, "value", None)
+            swaps[node] = verbs.when(*asked, **rest)
+    return swaps
+
+
+def _word_of(call) -> str:
+    """`then` in `pl.when(...).then(...)`."""
+    return getattr(call.func, "attr", "")
+
+
+def in_gods_columns(args: tuple, kwargs: dict) -> tuple[tuple, dict]:
+    """What a step of polars' was given, with god's columns where the reader's line has polars'. Anything else as it is."""
+    if not _of_polars([*args, *kwargs.values()]):
+        return args, kwargs
+    line = None if _asking else _read()
+    if line is None or not isinstance(line.here, ast.Call) or not all(word.arg for word in line.here.keywords):
+        raise _Unread
+    swaps = _for_polars(line, line.here)
+    return (tuple(line.worked_out(each, swaps) for each in line.here.args),
+            {word.arg: line.worked_out(word.value, swaps) for word in line.here.keywords})
+
+
+def in_gods_words() -> tuple | None:
+    """The reader's own step with god's columns in place of polars', `keep(col.price > 5)`, and the pipeline that it ends. None where
+    the line does not show it."""
+    global _asking
+    line = None if _asking else _read()
+    if line is None or not isinstance(line.whole, ast.Call):
+        return None
+    _asking = True
+    try:
+        swaps = _for_polars(line, line.whole)
+        put = {node: _written(value) for node, value in swaps.items() if not any(up in swaps for up in _around(line, node))}
+        step = line.text(line.whole, put)
+        whole = step if line.pipe is None else line.text(line.pipe, put)
+        if not put or step is None or whole is None:
+            return None
+        made = ast.parse(whole, mode="eval").body
+        # Something of polars' that has no words here, `pl.struct("id")`. The table may be polars' own.
+        if any(isinstance(node, ast.Name) and _is_polars(held := line.held(node)) and not is_frame(held) for node in ast.walk(made)):
+            return None
+        return step, line.worked_out(made, {})
+    except (_Unread, SyntaxError):
+        return None
+    finally:
+        _asking = False
+
+
+def _is_polars(held) -> bool:
+    return str(getattr(held, "__name__", None) or type(held).__module__).partition(".")[0] == "polars" or \
+        str(getattr(held, "__module__", None)).partition(".")[0] == "polars"
+
+
+def _around(line: Line, node):
+    while (node := line.above.get(node)) is not None:
+        yield node
+
+
+def _written(value) -> str:
+    from .verbs import _AllBut
+
+    if isinstance(value, Named):
+        return f"{value.name} = {_written(value.value)}" if value.name.isidentifier() else f"**{{{value.name!r}: {_written(value.value)}}}"
+    text = _in_python(value._text) if isinstance(value, Expr) else repr(value) if isinstance(value, _AllBut) else _python_written(value)
+    if not text or isinstance(value, _AllBut) and not value.names:
+        raise _Unread
+    return text
+
+
+def name_it_gets() -> str | None:
+    """`avg` in `west["avg"] = west.groupby("shop")["price"].transform("mean")`, where the call is the whole of what is assigned."""
+    line = None if _asking else _read()
+    up = None if line is None else line.above.get(line.here)
+    target = up.targets[0] if isinstance(up, ast.Assign) else None
+    held = target.slice if isinstance(target, ast.Subscript) else None
+    name = getattr(target, "attr", getattr(target, "id", None)) if held is None else getattr(held, "value", None)
+    return name if isinstance(name, str) else None
+
+
+def asked_of_the_plan(plan, columns: list) -> tuple | None:
+    """What `west[west.price > 5]` and `west["double"] = west.price * 2` ask of a pipeline: the words that change it, the column that
+    they make, the question and the value. None where the line shows neither."""
+    line = None if _asking else _read()
+    if line is None:
+        return None
+
+    def named(node) -> str | None:
+        """The column in `west.price` and `west["price"]`."""
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and line.held(node.value) is plan:
+            name = node.attr if isinstance(node, ast.Attribute) else node.slice.value if isinstance(node.slice, ast.Constant) else None
+            return name if isinstance(name, str) else None
+        return None
+
+    def of(piece):
+        return line.worked_out(piece, {node: col[name] for node in ast.walk(piece) if (name := named(node)) in columns})
+
+    for up in (line.here, *_around(line, line.here)):
+        inside = up.slice if isinstance(up, ast.Subscript) else None
+        if isinstance(up, (ast.Assign, ast.AugAssign)):
+            target = up.targets[0] if isinstance(up, ast.Assign) else up.target
+            asked, name = None, named(target)
+            if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Tuple) and len(target.slice.elts) == 2 \
+                    and named(target.value) == "loc" and isinstance(target.slice.elts[1], ast.Constant):
+                # `west.loc[west.price > 5, "size"] = "big"` gives some of the rows a value.
+                asked, name = of(target.slice.elts[0]), target.slice.elts[1].value
+            if not isinstance(name, str):
+                return None
+            value = of(up.value)
+            if isinstance(up, ast.AugAssign):
+                value = _JOINS[type(up.op)](col[name], value)
+            sign = line.source[line.place(target)[1]:line.place(up.value)[0]].decode().split("=")[0].strip()
+            return f"{line.text(target)} {sign}=", name, asked, value
+        if inside is not None and (line.held(up.value) is plan or named(up.value) == "loc") and not isinstance(inside, (ast.Constant, ast.Slice, ast.Tuple)):
+            asked = of(inside)
+            return (None, None, asked, None) if isinstance(asked, Expr) and asked._column is None else None
+    return None
 
 
 def asked_behind() -> str | None:
@@ -563,6 +794,62 @@ def asked_behind() -> str | None:
         return None
     up = line.above.get(line.here)
     return up.attr if isinstance(up, ast.Attribute) else None
+
+
+def chosen_as_polars() -> str | None:
+    """The reader's own `pl.when(...).then(...).otherwise(...)` as god's `when` (2026-12-27). None where the line does not show it."""
+    line = None if _asking else _read()
+    if line is None or not isinstance(line.here, ast.Call):
+        return None
+    # The chain grows outwards from the call that Python had reached.
+    calls = [line.here]
+    while isinstance(line.above.get(calls[-1]), ast.Attribute) and isinstance(line.above.get(line.above[calls[-1]]), ast.Call):
+        calls.append(line.above[line.above[calls[-1]]])
+    said = []
+    for call in calls:
+        name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+        if name not in ("when", "then", "otherwise") or len(call.args) != 1 or call.keywords:
+            return None
+        given = call.args[0]
+        # `pl.lit("big")` is the value, and `pl.col("price")` the column.
+        whose = getattr(given.func, "attr", "") if isinstance(given, ast.Call) and len(given.args) == 1 else ""
+        if whose in ("lit", "col") and isinstance(given.args[0], ast.Constant):
+            held = given.args[0].value
+            text = _spelled_name(held) if whose == "col" and isinstance(held, str) else line.text(given.args[0])
+        else:
+            text = line.text(given)
+        if text is None:
+            return None
+        said.append(f"otherwise = {text}" if name == "otherwise" else text)
+    return f"when({', '.join(said)})" if len(said) > 1 else None
+
+
+def with_the_table_in_front(steps) -> str | None:
+    """The reader's own `take(keep(orders, col.price > 5), 3)` as `orders >> keep(col.price > 5) >> take(3)`. None where the line does not
+    show it. `steps` are the names of the verbs."""
+    line = None if _asking else _read()
+    call = None if line is None else line.here
+    if not isinstance(call, ast.Call) or not call.args:
+        return None
+    said = [line.text(call.args[0])]
+    while True:
+        parts = [line.text(call.func), *map(line.text, (*call.args[1:], *call.keywords))]
+        said.append(None if None in parts else f"{parts[0]}({', '.join(parts[1:])})")
+        around = line.above.get(call)
+        if not isinstance(around, ast.Call) or not around.args or around.args[0] is not call or not _of_god(function := line.held(around.func)) \
+                or getattr(function, "__name__", "") not in steps:
+            break
+        call = around
+    return None if None in said else " >> ".join(said)
+
+
+def table_in_front() -> str | None:
+    """The name of the table that the reader's pipeline starts from, `sales` in `sales >> add(...)`. None where the line does not show one."""
+    line = None if _asking else _read()
+    node = None if line is None else line.pipe
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.RShift):
+        node = node.left
+    return node.id if isinstance(node, ast.Name) and is_frame(line.held(node)) else None
 
 
 def called_by_python() -> tuple[str, list] | None:
@@ -711,6 +998,184 @@ def said_of_groups(by: str) -> str | None:
     if started is None or said is None or not said.endswith(")"):
         return None
     return f"{started} >> {said[:-1].rstrip().removesuffix(',')}, by = {by})"
+
+
+def _in_a_step(line: Line):
+    """The verb's call around the place in the line, and the name of that verb. None where the place is in no step of god's."""
+    step = line.whole
+    verb = getattr(line.held(step.func), "__name__", "") if isinstance(step, ast.Call) and _of_god(line.held(step.func)) else None
+    return (step, verb) if verb else None
+
+
+# What makes one answer of many rows, in god's words and in the other libraries'.
+_ONE_ANSWER = frozenset({
+    "total", "average", "median", "percentile", "smallest", "largest", "standard_deviation", "first", "last", "unique_count", "row_count",
+    "join_rows", "mean", "sum", "min", "max", "std", "var", "count", "nunique", "quantile",
+})
+
+
+def _god_first(line: Line, step, verb: str, part, library: str) -> str | None:
+    """`np.exp(average(log(col.price)))`, where one of god's words stands inside a function of another library's: god makes what is inside,
+    and the library the rest, `made = collect(sales >> summarize(g = average(log(col.price))))` and then `made["g"] = np.exp(made["g"])`.
+    None where the step has no such column by itself."""
+    keyword, head = line.above.get(part), line.head()
+    if verb not in ("add", "summarize") or line.pipe is None or not isinstance(keyword, ast.keyword) or line.above.get(keyword) is not step \
+            or library == "polars" or head is not None and type(head).__module__.partition(".")[0] != "pandas":
+        return None
+    asked = line.here if isinstance(line.here, ast.Call) else line.above.get(line.here)
+    if not isinstance(asked, ast.Call):
+        return None
+
+    def reads(node, but=None) -> bool:
+        if node is but:
+            return False
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and line.held(node.value) is col or isinstance(node, ast.Call) and _of_god(line.held(node.func)):
+            return True
+        return any(reads(each, but) for each in ast.iter_child_nodes(node))
+
+    given = [asked.func.value] if isinstance(asked.func, ast.Attribute) else []
+    inner = [each for each in [*given, *asked.args, *(word.value for word in asked.keywords)] if reads(each)]
+    if len(inner) != 1 or reads(part, inner[0]):
+        return None
+    calls = [each for each in ast.walk(inner[0]) if isinstance(each, ast.Call)]
+    one = any(getattr(each.func, "id", getattr(each.func, "attr", None)) in _ONE_ANSWER for each in calls)
+    if not one and (verb == "summarize" or not any(_of_god(line.held(each.func)) for each in calls)):
+        return None
+    made, inside = f'made["{keyword.arg}"]', line.text(inner[0])
+    try:
+        # `np.log(col.price).mean()` is `average(log(col.price))` here.
+        found = line.worked_out(inner[0], {})
+        inside = isinstance(found, Expr) and not _all_ours(found._text) and _in_our_words(found) or inside
+    except (_Unread, GodError, TypeError, AttributeError):
+        pass
+    table, rest = line.text(line.pipe, {part: inside or ""}), line.text(part, {inner[0]: made})
+    if table is None or rest is None or inside is None:
+        return None
+    return f". Let god make what stands inside it, and {library} the rest: `made = collect({table})`, then `{made} = {rest}`"
+
+
+def on_the_table(library: str, does: str, name: str = "") -> str | None:
+    """What another library does on the table before the pipeline, where the grammar has no word for it, in the reader's own line:
+    `, so let pandas make the column on the table first: `loans["x"] = loans["pages"].interpolate()``. None where the line does not show it."""
+    line = None if _asking else _read()
+    around = None if line is None else _in_a_step(line)
+    if around is None:
+        return None
+    step, verb = around
+    later = f". `collect` makes the table, and {library}'{'' if library.endswith('s') else 's'} own functions take it from there"
+    grouped = any(word.arg == "by" for word in step.keywords)
+    if verb not in ("add", "keep", "summarize") or grouped and verb == "keep":
+        return later
+    # The reader's own piece of the line, up to the function of god's around it.
+    part, reach = line.here, (ast.Attribute, ast.Call, ast.Subscript) if verb == "keep" else (ast.Attribute, ast.Call, ast.Subscript, ast.BinOp, ast.UnaryOp, ast.keyword)
+    while (up := line.above.get(part)) is not None and up is not step and isinstance(up, reach):
+        if isinstance(up, ast.keyword) and line.above.get(up) is step or isinstance(up, ast.Call) and _of_god(line.held(up.func)):
+            break
+        part = up
+    # A word of god's works on no column of the table itself, so it cannot stand in a line for the table.
+    ours = any(isinstance(each, ast.Call) and _of_god(line.held(each.func)) for each in ast.walk(part))
+    if ours or grouped or verb == "summarize":
+        told = _god_first(line, step, verb, part, library) if name != "explode" else None
+        if told is not None or ours or grouped:
+            return told or later
+    whole = line.above.get(part)
+    called = whole.arg if isinstance(whole, ast.keyword) and line.above.get(whole) is step and verb != "keep" else None
+    before = line.pipe.left if line.pipe is not None else step.args[0] if step.args else None
+    if before is None:
+        return None
+    held = line.held(before)
+    here = isinstance(before, ast.Name) and is_frame(held)
+    head = held if here else line.head()
+    if head is None or type(head).__module__.partition(".")[0] != "pandas" and here:
+        return None
+    table = before.id if here else "made"
+    columns = {}
+    for node in ast.walk(part):
+        named = node.attr if isinstance(node, ast.Attribute) else node.slice.value if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) else None
+        if isinstance(named, str) and line.held(node.value) is col:
+            columns[node] = f'{table}["{named}"]'
+    text = line.text(part, columns)
+    if not columns or text is None or '"' in "".join(columns.values()).replace(f'{table}["', "").replace('"]', ""):
+        return None
+    if verb == "summarize":
+        if called is None:
+            return later
+        return f", so let {library} work it out on the table: `{text}`" if here else \
+            f". Let `collect` make the table of the steps before this one, `made`, and {library} the answer: `{text}`"
+    if name == "explode":
+        # Its rows are more than the table's, so no column of the table can hold them.
+        inner = part
+        while isinstance(inner, (ast.Call, ast.Subscript)) or isinstance(inner, ast.Attribute) and inner.attr != "explode":
+            inner = inner.func if isinstance(inner, ast.Call) else inner.value
+        pieces = line.text(inner.value, columns) if isinstance(inner, ast.Attribute) else None
+        if pieces is None:
+            return None
+        new = called or "piece"
+        does, made = "make the rows", f'{table} = {table}.assign({new}={pieces}).explode("{new}")'
+    else:
+        made = f'{table}["{called or "answer"}"] = {text}'
+    then = "" if called else line.text(step, {part: "col.answer"})
+    after = f", then `{then}`" if then else ""
+    if here:
+        return f", so let {library} {does} on the table first: `{made}`{after}"
+    return f". Let `collect` make the table of the steps before this one, `made`, and {library} the {'rows' if name == 'explode' else 'column'}: `{made}`{after}"
+
+
+def asked_of_values(value) -> str | None:
+    """What is said of `{"day": 0.3, "night": 0.2}[col.tariff]` and of `col.tariff in {"day", "night"}`: values that a dictionary or a set
+    holds, asked by a column. None where the line does not show them."""
+    line = None if _asking else _read()
+    here = None if line is None else line.here
+    if isinstance(here, ast.Set):
+        columns = [line.text(each) for each in here.elts]
+        return None if None in columns else ("Python's braces make a set, which holds single values, and a column has one on every row. "
+                                             f"Several columns go in square brackets: `[{', '.join(columns)}]`")
+    if isinstance(here, ast.Dict):
+        return f"a dictionary's keys are single values, and a column has one on every row. The column's name can be a key: `{{{value._column!r}: ...}}`" \
+            .replace("'", '"') if value._column else None
+    if isinstance(here, ast.Subscript) or isinstance(here, ast.Call) and getattr(here.func, "attr", "") == "get" and here.args:
+        of, key = (here.value, here.slice) if isinstance(here, ast.Subscript) else (here.func.value, here.args[0])
+        asked = line.text(key)
+        try:
+            pairs = line.worked_out(of, {}) if not isinstance(of, ast.Dict) else dict(zip(map(ast.literal_eval, of.keys), map(ast.literal_eval, of.values)))
+        except (_Unread, GodError, ValueError):
+            return None
+        if asked is None or not isinstance(pairs, dict) or not 0 < len(pairs) <= 20:
+            return None
+        written = [_python_written(each) for pair in pairs.items() for each in pair]
+        if "..." in written:
+            return None
+        rest = "None" if isinstance(here, ast.Subscript) or len(here.args) < 2 else line.text(here.args[1])
+        return ("a dictionary is asked by one value, and a column has one on every row. The grammar's word is `look_up`: "
+                f"`look_up({asked}, {', '.join(written)}, otherwise = {rest})`")
+    if isinstance(here, ast.Compare) and len(here.ops) == 1 and isinstance(here.ops[0], (ast.In, ast.NotIn)):
+        asked, among = line.text(here.left), here.comparators[0]
+        listed = line.text(among)
+        if asked is None or listed is None:
+            return None
+        inside = listed[1:-1].strip() if isinstance(among, ast.Set) else listed
+        invert = "~" if isinstance(here.ops[0], ast.NotIn) else ""
+        return ("a set is asked for one value, and a column has one on every row. The grammar's word is `is_in`: "
+                f"`{invert}is_in({asked}, {inside})`")
+    return None
+
+
+def joined_by_python() -> str | None:
+    """The text between the pieces in `", ".join(col.note)`. None where the line does not show it."""
+    line = None if _asking else _read()
+    call = None if line is None else line.here
+    called = call.func if isinstance(call, ast.Call) else None
+    between = called.value if isinstance(called, ast.Attribute) and called.attr == "join" and len(call.args) == 1 else None
+    return between.value if isinstance(between, ast.Constant) and isinstance(between.value, str) else None
+
+
+def handed_table() -> str | None:
+    """The table whose column a method was handed, `members` in `.map(members.set_index("member")["kind"])`. None where the line does not show it."""
+    line = None if _asking else _read()
+    node = line.here.args[0] if line is not None and isinstance(line.here, ast.Call) and line.here.args else None
+    while isinstance(node, (ast.Attribute, ast.Subscript, ast.Call)):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return node.id if isinstance(node, ast.Name) and is_frame(line.held(node)) else None
 
 
 def handed_as(value, any_piece: bool = False) -> str | None:

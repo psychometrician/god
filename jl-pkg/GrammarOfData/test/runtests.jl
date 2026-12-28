@@ -216,16 +216,17 @@ end
             (() -> add(x = "no. $(col.revenue)")) => "`join_text(\"no. \", col.revenue)`",
             (() -> take(2.5)) => "a whole number of rows",
             (() -> nrow(sales |> take(1))) => "`nrow(collect(pipeline))`",
-            (() -> vcat(sales |> take(1), sales |> take(2))) => "god's step for it is `add_rows`, and the other table is one that `collect` makes: `west |> add_rows(collect(east))`",
-            (() -> vcat(sales, sales |> take(1))) => "`west |> add_rows(collect(east))`",
-            (() -> [sales |> take(1); sales]) => "`west |> add_rows(collect(east))`",
-            (() -> hcat(sales |> take(1), sales)) => "`hcat(collect(west), collect(east))` works on the tables they make",
+            (() -> vcat(sales |> take(1), sales |> take(2))) => "god's step for it is `add_rows`, and the other table is one that `collect` makes: `pipeline |> add_rows(collect(other))`",
+            (() -> vcat(sales, sales |> take(1))) => "`sales |> add_rows(collect(other))`",
+            (() -> [sales |> take(1); sales]) => "god's step for it is `add_rows`: `pipeline |> add_rows(sales)`",
+            (() -> hcat(sales |> take(1), sales)) => "`hcat(collect(pipeline), sales)` works on the tables they make",
             (() -> (sales |> take(1)).year = 2026) => "`.year =` changes a table. The step that makes a column is `add`: `pipeline |> add(year = 2026)`",
             (() -> (sales |> take(1))[!, "unit cost"] = col.cost / col.revenue) => "`pipeline |> add(var\"unit cost\" = col.cost / col.revenue)`",
             (() -> (sales |> take(1))[:, :shop] = ["a"]) => "`[:, :shop] =` changes a table. The step that makes a column is `add`: `pipeline |> add(shop = ...)`",
             (() -> (sales |> take(1))[1, :cost] = 0) => "`add`, with `when` for some of the rows, and `fill_missing` for the missing ones",
             (() -> keep(col.a > 1, col.b > 1)) => "keep((col.a > 1) & (col.b > 1))",
-            (() -> keep(sales, col.a > 1)) => "`sales |> keep(col.a > 1)`", (() -> take(sales, 2)) => "`sales |> take(2)`",
+            (() -> keep(sales, col.revenue > 100)) => "`keep` is a step, and the table goes in front of it: `sales |> keep(col.revenue > 100)`",
+            (() -> take(sales, 2)) => "`sales |> take(2)`", (() -> keep(sales, col.a > 1)) => "there is no column called `a`",
             (() -> take(2, col.region)) => "take(2, by = col.region)",
             (() -> join(products, [col.product, col.region], "none")) => "join(products, by = [col.product, col.region], unmatched = \"none\")",
             (() -> join(copy(products), col.product)) => "join(other, by = col.product)",
@@ -257,6 +258,21 @@ end
             dayofweek(col.region) => "the grammar's word for it is `weekday`. `weekday` reads part of a date, and this is text. Convert it first: `to_date(col.region)`")
         @test occursin(words, told(() -> collect(sales |> add(x = piece))))
     end
+    # **A dictionary asked by a column looked for the column itself** (2026-12-27): `get(rates, col.region, 0)` was 0 on every row.
+    rates = Dict("West" => 0.3, "East" => 0.2)
+    for (act, words) in (
+            (() -> rates[col.region]) => "`look_up(col.region, \"East\", 0.2, \"West\", 0.3, otherwise = missing)`",
+            (() -> get(rates, col.region, 0)) => "`look_up(col.region, \"East\", 0.2, \"West\", 0.3, otherwise = 0)`",
+            (() -> get.(Ref(rates), col.region, 0)) => "`look_up(col.region, \"East\", 0.2, \"West\", 0.3, otherwise = 0)`",
+            (() -> get(() -> 0, rates, col.region)) => "otherwise = 0)`", (() -> haskey(rates, col.region)) => "`is_in(col.region, \"East\", \"West\")`",
+            (() -> col.region in keys(rates)) => "`is_in(col.region, \"East\", \"West\")`",
+            (() -> isodd(col.revenue)) => "`remainder(col.revenue, 2) == 1`", (() -> iseven(col.revenue)) => "`remainder(col.revenue, 2) == 0`")
+        @test occursin(words, told(act))
+    end
+    # A function that god has no word for is Julia's to work out, on the table first.
+    @test occursin("let Julia make the column on the table first: `sales.answer = cor.(sales.revenue, sales.cost)`",
+                   try cor(col.revenue, col.cost) catch problem; sprint(showerror, problem) end)
+    @test rates["West"] == 0.3 && get(rates, "North", 1) == 1 && haskey(rates, "East") && "East" in keys(rates)
     # And with everything that the reader gave it, since the line that it is told runs as it stands.
     texts = DataFrame(id = 1:3, code = ["ab-12", "cd-34", "ab-56"], price = [10.26, missing, 30.5], day = Date(2026, 1, 5):Day(1):Date(2026, 1, 7))
     for (piece, words) in (
@@ -276,13 +292,13 @@ end
             contains(col.code, r"^ab") => "`starts_with(col.code, \"ab\")`", occursin(r"-12$", col.code) => "`ends_with(col.code, \"-12\")`",
             startswith(col.code, r"a|c") => "`starts_with(col.code, \"a\") | starts_with(col.code, \"c\")`",
             occursin(r"^AB"i, col.code) => "`starts_with(lower(col.code), \"ab\")`", match(r"[0-9]+", col.code) => "A test that needs a pattern is made in R, Python or Julia",
-            Dates.monthname(col.day) => "`month(col.day)`", dayofweek(col.day) => "`weekday(col.day)`",
+            Dates.monthname(col.day) => "1, \"January\", 2, \"February\"", Dates.dayname(col.day) => "`look_up(weekday(col.day), 1, \"Monday\", 2, \"Tuesday\"", dayofweek(col.day) => "`weekday(col.day)`",
             quarterofyear(col.day) => "`round_above(month(col.day) / 3)`", isnan(col.price) => "`is_missing(col.price)`", argmax(col.price) => "`|> sort(col.price, desc = true) |> take(1)`",
             # Said with the words the grammar has, since 2026-12-27.
             titlecase(col.code) => "`join_text(upper(first_characters(col.code, 1)), lower(characters_from(col.code, 2)))`",
             uppercasefirst(col.code) => "`join_text(upper(first_characters(col.code, 1)), characters_from(col.code, 2))`",
             lpad(col.id, 3, '0') => "`last_characters(join_text(\"00\", to_text(col.id)), 3)`", rpad(col.code, 7) => "`first_characters(join_text(col.code, \"      \"), 7)`",
-            Dates.week(col.day) => "`days_after(col.day, 1 - weekday(col.day))`. It gives the Monday of that week",
+            Dates.week(col.day) => "For the Monday of the week, which is a date: `days_after(col.day, 1 - weekday(col.day))`",
             # A length of time, and what stands beside one.
             col.day + Day(3) => "`days_after(col.day, 3)`", Week(2) + col.day => "`days_after(col.day, 14)`", col.day - Day(1) => "`days_after(col.day, -1)`",
             col.day + Day(col.id) => "`days_after(col.day, col.id)`", col.day + col.id * Day(1) => "`days_after(col.day, col.id)`",
@@ -299,7 +315,10 @@ end
     for (act, words) in (
             (() -> replace(col.code, "-" => "/")) => "a part of a text is changed by `replace_text(col.code, \"-\", \"/\")`, and a whole value by `look_up(col.code, \"-\", \"/\", otherwise = col.code)`",
             (() -> replace(col.code, "ab" => "x", "cd" => "y")) => "`replace_text(replace_text(col.code, \"ab\", \"x\"), \"cd\", \"y\")`",
-            (() -> replace(col.price, 1 => 2)) => "a whole value is changed by `look_up(col.price, 1, 2, otherwise = col.price)`",
+            (() -> collect(texts |> add(x = replace(col.price, 1 => 2)))) => "`look_up(col.price, 1, 2, otherwise = col.price)`",
+            # Another kind of value has nothing to keep where no pair names the one that is there.
+            (() -> collect(texts |> add(x = replace(col.price, 1 => "one", 2 => "two")))) =>
+                "`look_up(col.price, 1, \"one\", 2, \"two\", otherwise = to_text(col.price))`. A column holds one kind of value, so the rest become text too",
             (() -> replace(col.price, missing => 0)) => "a hole is filled with `first_present`: `first_present(col.price, 0)`",
             (() -> collect(texts |> rename(replace(name, "code" => "word")))) => "`replace_text(name, \"code\", \"word\")`",
             # What stands in a step without a name, or without all that it needs, is the engine's to mend.
@@ -408,6 +427,92 @@ end
             ("summarize(x = count(!in(col.customer, [\"Ana\", \"Cem\"])))", "total(", "orders |> summarize(x = {})", DataFrame(x = [2])))
         pasted("orders |> $step", starts, whole, right)
     end
+    # **A function of DataFrames.jl's with a pipeline in front**, `select(kept, :id)`, is told the whole step, and so is a verb of
+    # god's with the table in its parentheses. Each line is held to the answer of DataFrames.jl.
+    gold = DataFrame(customer = ["Ana"], tier = ["gold"])
+    Core.eval(Main, :(kept = $(orders |> keep(col.id > 0)); gold = $gold))
+    Core.eval(here, :(import Main: kept, gold))
+    known = dropmissing(orders, :price; disallowmissing = false)
+    for (asked, starts, right) in (
+            ("select(kept, :id, :price)", "kept |> pick(", select(orders, :id, :price)),
+            ("select(kept, Not(:price))", "kept |> pick(", select(orders, Not(:price))),
+            ("select(kept, r\"^c\")", "kept |> pick(", select(orders, r"^c")),
+            ("select(kept, Between(:customer, :day))", "kept |> pick(", select(orders, Between(:customer, :day))),
+            ("select(kept, :id, :price => ByRow(p -> p * 2) => :double)", "kept |> add(", select(orders, :id, :price => ByRow(p -> p * 2) => :double)),
+            ("select(kept, :customer => :who)", "kept |> add(", select(orders, :customer => :who)),
+            ("subset(kept, :price => ByRow(>(20)), skipmissing = true)", "kept |> keep(", subset(orders, :price => ByRow(>(20)), skipmissing = true)),
+            ("subset(kept, :id => ByRow(>(1)), :customer => ByRow(in([\"Ana\", \"Cem\"])))", "kept |> keep(", subset(orders, :id => ByRow(>(1)), :customer => ByRow(in(["Ana", "Cem"])))),
+            ("subset(kept, :id => x -> x .> mean(x))", "kept |> add(", transform(orders[4:6, :], :id => (x -> 3.5) => :average_id)),
+            ("filter(:id => >(3), kept)", "kept |> keep(", filter(:id => >(3), orders)),
+            ("filter(row -> (row.id > 3) & (row.customer == \"Ben\"), kept)", "kept |> keep(", orders[5:5, :]),
+            ("transform(kept, [:price, :id] => ByRow(+) => :both)", "kept |> add(", transform(orders, [:price, :id] => ByRow(+) => :both)),
+            ("transform(kept, :id => (x -> x ./ sum(x)) => :share)", "kept |> add(", transform(orders, :id => (x -> x ./ sum(x)) => :share)),
+            ("transform(kept, :customer => ByRow(uppercase) => :loud)", "kept |> add(", transform(orders, :customer => ByRow(uppercase) => :loud)),
+            ("transform(groupby(kept, :customer), :id => maximum => :last)", "kept |> add(", transform(groupby(orders, :customer), :id => maximum => :last)),
+            ("combine(kept, :price => sum ∘ skipmissing => :spent, nrow => :orders)", "kept |> summarize(", combine(orders, :price => sum ∘ skipmissing => :spent, nrow => :orders)),
+            ("combine(groupby(kept, :customer), :price => (p -> maximum(skipmissing(p)) - minimum(skipmissing(p))) => :range)", "kept |> summarize(",
+             combine(groupby(orders, :customer), :price => (p -> maximum(skipmissing(p)) - minimum(skipmissing(p))) => :range)),
+            ("combine(groupby(kept, [:customer, :id]), nrow => :rows)", "kept |> summarize(", sort(combine(groupby(orders, [:customer, :id]), nrow => :rows), [:customer, :id])),
+            ("sort(kept, :id, rev = true)", "kept |> sort(", sort(orders, :id, rev = true)),
+            ("sort(kept, [:customer, order(:id, rev = true)])", "kept |> sort(", sort(orders, [:customer, order(:id, rev = true)])),
+            ("rename(kept, :price => :cost)", "kept |> rename(", rename(orders, :price => :cost)),
+            ("rename(kept, Dict(:price => \"unit price\"))", "kept |> rename(", rename(orders, :price => "unit price")),
+            ("rename(uppercase, kept)", "kept |> rename(", rename(uppercase, orders)),
+            ("dropmissing(kept)", "kept |> drop_missing(", known), ("dropmissing(kept, :price)", "kept |> drop_missing(", known),
+            ("unique(kept)", "kept |> drop_duplicates(", orders), ("unique(kept, :customer)", "kept |> sort(", orders[[1, 2, 6], :]),
+            ("first(kept, 2)", "kept |> take(", orders[1:2, :]), ("insertcols(kept, :year => 2026)", "kept |> add(", insertcols(orders, :year => 2026)),
+            ("leftjoin(kept, gold, on = :customer)", "kept |> join(", transform(orders, :customer => ByRow(c -> c == "Ana" ? "gold" : missing) => :tier)),
+            ("innerjoin(kept, gold, on = :customer)", "kept |> join(", insertcols(orders[orders.customer .== "Ana", :], :tier => "gold")),
+            ("semijoin(kept, gold, on = :customer)", "kept |> keep(", orders[orders.customer .== "Ana", :]),
+            ("antijoin(kept, gold, on = :customer)", "kept |> keep(", orders[orders.customer .!= "Ana", :]),
+            ("stack(kept, [:price], variable_name = :what)", "kept |> lengthen(", insertcols(select(orders, Not(:price)), :what => "price", :value => orders.price)),
+            ("unstack(kept, :day, :customer, :price)", "kept |> widen(", unstack(orders, :day, :customer, :price)),
+            ("append!(kept, orders[:, :])", "kept |> add_rows(", nothing),
+            # A verb of god's, with the table where R has it too.
+            ("keep(kept, col.price > 20)", "kept |> keep(", subset(orders, :price => ByRow(>(20)), skipmissing = true)),
+            ("pick(kept, col.id, col.day)", "kept |> pick(", select(orders, :id, :day)), ("add(kept, year = 2026)", "kept |> add(", insertcols(orders, :year => 2026)),
+            ("summarize(kept, spent = total(col.price), by = col.customer)", "kept |> summarize(", DataFrame(customer = ["Ana", "Ben", "Cem"], spent = [60, 70, 60])),
+            ("sort(kept, col.id, desc = true)", "kept |> sort(", sort(orders, :id, rev = true)), ("take(kept, 2)", "kept |> take(", orders[1:2, :]),
+            ("rename(kept, cost = col.price)", "kept |> rename(", rename(orders, :price => :cost)), ("drop_missing(kept, col.price)", "kept |> drop_missing(", known),
+            ("fill_missing(kept, price = 0)", "kept |> fill_missing(", transform(orders, :price => ByRow(p -> coalesce(p, 0)) => :price)),
+            ("join(kept, gold, by = col.customer, unmatched = \"none\")", "kept |> join(", insertcols(orders[orders.customer .== "Ana", :], :tier => "gold")),
+            ("widen(kept, name = col.customer, value = col.price, by = col.day)", "kept |> widen(", unstack(orders, :day, :customer, :price)),
+            ("lengthen(kept, col.price)", "kept |> lengthen(", insertcols(select(orders, Not(:price)), :name => "price", :value => orders.price)))
+        right === nothing || pasted(asked, starts, "{}", right)
+        occursin(starts, told(() -> ask(asked))) || error("$asked: $(told(() -> ask(asked)))")
+    end
+    for (act, words) in (
+            (() -> select(Main.kept, :custmer)) => "`select` is not one of the verbs. The grammar's word for it is `pick`. There is no column called `custmer`. Did you mean `customer`?",
+            (() -> filter(row -> row.id > 3 && row.customer == "Ben", Main.kept)) => "`&` and `|` ask each row, with each question in its own parentheses: `keep((col.id > 3) & (...))`",
+            (() -> transform(Main.kept, :customer => ByRow(c -> string(c, "!")) => :loud)) => "`kept |> add(loud = ...)`",
+            (() -> select(Main.kept, :price, :)) => "`kept |> pick(col.price, all_but(col.price))`", (() -> nrow(Main.kept)) => "`nrow(collect(kept))` counts the table it makes",
+            (() -> (Main.kept.year = 2026)) => "The step that makes a column is `add`: `kept |> add(year = 2026)`",
+            (() -> length(groupby(Main.kept, :customer))) => "The groups go at the end of the step that works on them: `kept |> summarize(rows = row_count(), by = col.customer)`",
+            (() -> leftjoin(orders, Main.kept, on = :id)) => "`leftjoin` reads the rows of two tables. Nothing has run yet: `collect(kept)` makes this one",
+            (() -> leftjoin(Main.kept, orders |> take(1), on = :id)) => "`leftjoin` takes a table, and this is a pipeline",
+            (() -> select(orders |> keep(col.prise > 1), :id)) => "there is no column called `prise`. Did you mean `price`?")
+        @test occursin(words, told(act))
+    end
+    # `rename(orders, paid = col.price)`: DataFrames.jl's own function stops first, and god says where the table goes.
+    @test occursin("`rename` is a step, and the table goes in front of it: `your_data |> rename(paid = ...)`",
+        try rename(orders, paid = col.price) catch problem; sprint(showerror, problem) end)
+    # **A date as people write it**: the line is run on the table, where one row holds none, and reads every other.
+    days, months = [Date(2026, 12, 3), missing, Date(2026, 5, 9)], [Date(2026, 12, 1), missing, Date(2026, 5, 1)]
+    times = [DateTime(2026, 12, 3, 14, 30), missing, DateTime(2026, 5, 9, 0, 15)]
+    for (asked, way, right) in (("to_date(col.day)", "dd-u-yy", days), ("to_date(col.day)", "d-u-yyyy", days), ("to_date(col.day)", "d U yyyy", days), ("to_date(col.day)", "U d, yyyy", days),
+            ("to_date(col.day)", "dd.mm.yy", days), ("to_date(col.day, \"month first\")", "mm/dd/yy", days), ("to_date(col.day)", "u yyyy", months), ("to_date(col.day)", "yyyy-mm", months),
+            ("to_date(col.day)", "yyyymmdd", days), ("to_datetime(col.day)", "dd-u-yy HH:MM", times), ("to_datetime(col.day)", "U d, yyyy HH:MM:SS", times),
+            ("to_date(col.day; format = \"%d-%b-%y\")", "dd-u-yy", days), ("Date(col.day, dateformat\"dd-u-yyyy\")", "dd-u-yyyy", days))
+        Core.eval(Main, :(sent = $(DataFrame(id = 1:3, day = [ismissing(each) ? missing : Dates.format(each, way) for each in (right === times ? times : days)]))))
+        said = first(split(told(() -> collect(Core.eval(Main, Meta.parse("sent |> add(x = $asked)")))), "\n  |"))
+        line = [each[1] for each in eachmatch(r"`([^`]*)`", said) if startswith(each[1], "sent.day = ") || startswith(each[1], "to_date(join_text(")]
+        @test !isempty(line) || error("$way was told: $said")
+        read = startswith(last(line), "sent.day") ? Core.eval(Main, Meta.parse("$(last(line)); sent.day")) : collect(Core.eval(Main, Meta.parse("sent |> add(x = $(last(line)))"))).x
+        @test isequal(collect(read), right) || error("$way was told: $said\n$read")
+    end
+    @test sprint(show, groupby(Main.kept, :customer)) == "`groupby` is not one of the verbs. The groups go at the end of the step that works on them: `kept |> summarize(rows = row_count(), by = col.customer)`"
+    unread = try describe(Main.kept) catch problem; sprint(showerror, problem) end
+    @test occursin("`kept` is a pipeline, which is a plan for a table and not the table. `collect(kept)` makes the table", unread)
     for (act, words) in (
             (() -> collect(orders |> pick(all_but(["day", "price"])))) => "goes in as `pick(all_but(names...))`",
             (() -> orders |> pick(name)) => "A column that is called name is written `col.name`",
@@ -463,7 +568,8 @@ end
             (() -> sales |> rename(uppercase)) => "`rename(upper(name))`", (() -> sales |> summarize(n = nrow())) => "`row_count()`",
             (() -> sales |> combine(:revenue => sum => :sold)) => "`sales |> summarize(sold = total(col.revenue))`",
             (() -> sales |> rename(:revenue => :sold, :cost => :paid)) => "`rename` takes `new = old` pairs: rename(sold = col.revenue, paid = col.cost)",
-            (() -> sort(:revenue, rev = true)) => "`sales |> sort(col.revenue)`",
+            (() -> sort(:revenue, rev = true)) => "`sales |> sort(col.revenue)`. Largest first is `desc = true` in it",
+            (() -> sort(:revenue)) => "rather than `:revenue`: `sales |> sort(col.revenue)`",
             (() -> total(col.revenue, by = col.region)) => "summarize(answer = total(col.revenue), by = col.region)",
             (() -> round_to(col.revenue, digits = 2)) => "`round_to(column, places)`",
             (() -> exp(col.revenue)) => "`exp` works on values", (() -> collect(sales |> add(x = week(col.revenue)))) => "reads part of a date",
@@ -510,6 +616,65 @@ end
     # A prompt shows the refusal, and not Julia's words about showing a value.
     @test startswith(sprint(show, MIME"text/plain"(), sales |> pick(col.regoin)), "ERROR: ")
     @test occursin("<pre>ERROR: ", sprint(show, MIME"text/html"(), sales |> pick(col.regoin)))
+end
+
+# **A choice of columns in a place of the reader's own**: each way of writing it, the line it is told, and what that line answers.
+@testset "a choice of columns in a place of the reader's own" begin
+    survey = DataFrame(id = [1, 2, 3, 4], q1 = [1, missing, 5, missing], q2 = [2, missing, missing, 9], note = ["a", missing, missing, "b"])
+    wanted = ["q1", "q2"]
+    here = Module(:here)
+    Core.eval(here, :(using GrammarOfData, DataFrames, Statistics))
+    Core.eval(here, :(survey = $survey; wanted = $wanted))
+    ask(line) = collect(Core.eval(here, Meta.parse("survey |> $line")))
+    means = DataFrame(q1 = [3.0], q2 = [5.5])
+    doubled = DataFrame(id = survey.id .* 2, q1 = survey.q1 .* 2, q2 = survey.q2 .* 2, note = survey.note)
+    long = DataFrame(id = repeat(1:4, inner = 2), note = repeat(survey.note, inner = 2), item = repeat(["q1", "q2"], 4), answer = [1, 2, missing, missing, 5, missing, missing, 9])
+    for (line, right, ways) in (
+            ("summarize(where(kind == \"number\", average(value)))", DataFrame(id = [2.5], q1 = [3.0], q2 = [5.5]), (
+                "summarize(average(where(kind == \"number\")))", "summarize(where(kind == \"number\"), average(value))", "summarize(where(kind == \"number\", average))",
+                "summarize(where(kind == \"number\", mean))", "summarize(where(kind == \"number\", x -> mean(skipmissing(x))))", "summarize(where(kind == \"number\") => mean)",
+                "summarize(where(Number, average(value)))")),
+            ("summarize(where(is_in(name, \"q1\", \"q2\"), average(value)))", means, (
+                "summarize(average(col.q1, col.q2))", "summarize(average([col.q1, col.q2]))", "summarize(where([col.q1, col.q2], average(value)))",
+                "summarize(where([:q1, :q2], average(value)))", "summarize(where(wanted, average(value)))")),
+            ("summarize(where(starts_with(name, \"q\"), average(value)))", means, (
+                "summarize(where(starts_with(\"q\"), average(value)))", "summarize(where(startswith(\"q\"), average(value)))", "summarize(where(r\"^q\", average(value)))",
+                "summarize(where(Cols(startswith(\"q\")), average(value)))", "summarize(r\"^q\" => mean)")),
+            ("summarize(where(name != \"id\", unique_count(value)))", DataFrame(q1 = [2], q2 = [2], note = [2]), ("summarize(where(Not(:id), unique_count(value)))",)),
+            ("summarize(t = total(col.q1) + total(col.q2))", DataFrame(t = [17]), ("summarize(t = total(col.q1, col.q2))",)),
+            ("add(where(kind == \"number\", value * 2))", doubled, (
+                "add(where(kind == \"number\") * 2)", "add(where(kind == \"number\") .* 2)", "add(where(kind == \"number\"), value * 2)", "add(where(kind == \"number\", x -> x * 2))")),
+            ("add(mean = average(where(is_in(name, \"q1\", \"q2\"))))", insertcols(survey, :mean => [1.5, missing, 5, 9]), ("add(mean = average([col.q1, col.q2]))",)),
+            ("pick(col.id, where(starts_with(name, \"q\")))", survey[:, 1:3], ("pick(col.id, starts_with(\"q\"))", "pick(col.id, startswith(\"q\"))")),
+            ("pick(col.q1, col.q2)", survey[:, 2:3], ("pick(where([col.q1, col.q2]))",)),
+            ("rename(where(starts_with(name, \"q\"), upper(name)))", rename(survey, :q1 => :Q1, :q2 => :Q2), (
+                "rename(where(starts_with(name, \"q\")), upper(name))", "rename(where(starts_with(name, \"q\")), uppercase)", "rename(where(starts_with(name, \"q\"), uppercase))",
+                "rename(upper(where(starts_with(name, \"q\"))))", "rename(where(starts_with(\"q\"), upper(name)))")),
+            ("lengthen(col.q1, col.q2, name = col.item, value = col.answer)", long, ("lengthen(where([col.q1, col.q2]), name = col.item, value = col.answer)",)),
+            ("keep(where_any(starts_with(name, \"q\"), value > 3))", survey[3:4, :], (
+                "keep(any(where(starts_with(name, \"q\"), value > 3)))", "keep(any(where(starts_with(name, \"q\"))) > 3)", "keep(where(starts_with(name, \"q\"), value > 3))",
+                "keep(where(starts_with(name, \"q\")) > 3)", "keep(where_any(where(starts_with(name, \"q\")), value > 3))", "keep(where_any(starts_with(name, \"q\")) > 3)",
+                "keep(where_any(starts_with(\"q\"), value > 3))", "keep(where_any(starts_with(name, \"q\"), >(3)))", "keep(where_any(starts_with(name, \"q\"), x -> x > 3))")),
+            ("keep(where_every(starts_with(name, \"q\"), value < 3))", survey[1:1, :], ("keep(all(where(starts_with(name, \"q\"), value < 3)))",)),
+            ("keep(where_any(is_in(name, \"q1\", \"q2\"), value > 3))", survey[3:4, :], ("keep(where_any([col.q1, col.q2], value > 3))", "keep([col.q1, col.q2] > 3)")),
+            ("keep(where_any(is_in(name, \"q1\", \"q2\"), is_missing(value)))", survey[2:4, :], ("keep(is_missing([col.q1, col.q2]))", "keep(ismissing([col.q1, col.q2]))")),
+            ("keep(average(where(is_in(name, \"q1\", \"q2\"))) > 3)", survey[3:4, :], ("keep(average([col.q1, col.q2]) > 3)",)),
+            ("keep(where_every(starts_with(name, \"q\"), !is_missing(value)))", survey[1:1, :], ("drop_missing(where(starts_with(name, \"q\")))", "drop_missing(starts_with(\"q\"))")),
+            ("keep(where_any(kind == \"number\", value > 3))", survey[3:4, :], ("keep(value > 3)",)),
+            ("add(where(name != \"note\", value * 2))", doubled, ("add(where(all_but(col.note), value * 2))",)),
+            ("summarize(average_q1 = average(col.q1), average_q2 = average(col.q2))", DataFrame(average_q1 = [3.0], average_q2 = [5.5]), ("summarize([:q1, :q2] .=> mean)",)))
+        answer = ask(line)
+        @test names(answer) == names(right) && isequal(Matrix{Any}(answer), Matrix{Any}(right)) || error("$line\n$answer")
+        for way in ways
+            said = told(() -> ask(way))
+            @test occursin(line, said) || error("$way was told: $said")
+        end
+    end
+    @test occursin("`total(where(starts_with(name, \"q\")))`", told(() -> ask("add(t = sum(where(starts_with(name, \"q\"))))")))
+    @test occursin("`is_in(name, \"q1\", \"q2\")`", told(() -> ask("summarize(where(name == [\"q1\", \"q2\"], average(value)))")))
+    @test occursin("`(col.q1 > 3) | (col.q2 > 3)`", told(() -> ask("keep(any([col.q1, col.q2] .> 3))")))
+    joined = try ask("pick(where(kind == \"number\") && where(kind == \"text\"))") catch problem; sprint(showerror, problem) end
+    @test occursin("A `where` holds the whole question", joined)
 end
 
 @testset "the kinds a column may hold" begin
@@ -789,6 +954,16 @@ end
             @test G.library(again) === nothing
         end
     end
+end
+
+@testset "with no sort, first and last are the first row and the last one" begin
+    rows = DataFrame(v = [i * 37 % 61 for i in 1:60], shop = repeat(["c", "b", "a"], 20))
+    ends(steps) = (answer = collect(steps |> summarize(first = first(col.v), last = last(col.v))); [answer.first; answer.last])
+    @test ends(rows |> add(place = rank(col.v))) == [37, 24] && ends(rows |> add(part = col.v / total(col.v), by = col.shop)) == [37, 24]
+    sold = DataFrame(month = [3, 1, 2, 1, 3, 2, 4], price = [30, 5, 20, 5, 1, 2, 7])
+    index = collect(sold |> summarize(rev = total(col.price), by = col.month) |> add(base = first(col.rev), last = last(col.rev)))
+    @test index.rev == [10, 22, 31, 7] && all(==(10), index.base) && all(==(7), index.last)
+    @test Matrix(collect(DataFrame(i = 1:300_000) |> summarize(first = first(col.i), last = last(col.i)))) == [1 300_000]
 end
 
 # `god-core/tests/places.rs` holds that every step answers the same.

@@ -122,7 +122,7 @@ for (word, signature, said, example, table) in (
     (:first_characters, "first_characters(column, count)", "The first so many characters.", "sales |> add(code = first_characters(col.product, 3))", SALES),
     (:last_characters, "last_characters(column, count)", "The last so many characters.", "sales |> add(tail = last_characters(col.product, 2))", SALES),
     (:characters_from, "characters_from(column, start, count = nothing)", "The characters from a place on, counted from 1: to the end, or `count` of them.", "sales |> add(middle = characters_from(col.product, 2, 3))", SALES),
-    (:digits_of, "digits_of(column)", "The first number that is written in a text.", "sales |> add(label = join_text(\"No. \", to_text(col.revenue))) |> add(number = digits_of(col.label))", SALES),
+    (:digits_of, "digits_of(column)", "The first number that is written in a text. A comma is taken out first, as in 1,200, and a minus sign is not read.", "sales |> add(label = join_text(\"No. \", to_text(col.revenue))) |> add(number = digits_of(col.label))", SALES),
     # From one kind to another.
     (:to_number, "to_number(column)", "A value as a number.", "sales |> add(text = to_text(col.revenue)) |> add(number = to_number(col.text))", SALES),
     (:to_text, "to_text(column)", "A value as a text.", "sales |> add(text = to_text(col.revenue))", SALES),

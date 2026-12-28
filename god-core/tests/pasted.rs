@@ -193,9 +193,14 @@ fn another_librarys_call_keeps_its_arguments() {
         (r#"date_trunc("week", [day])"#, "date_trunc('week', day)::DATE".to_string()),
         (r#"format([day], "%Y-%m")"#, "strftime(day, '%Y-%m')".to_string()),
         (r#"format([day], "%m")"#, "month(day)".to_string()),
-        (r#"format([day], "%A")"#, "isodow(day)".to_string()),
-        ("weekdays([day])", "isodow(day)".to_string()),
-        ("months([day])", "month(day)".to_string()),
+        // A name is a `look_up` of the number, since 2026-12-27.
+        (r#"format([day], "%A")"#, "strftime(day, '%A')".to_string()),
+        (r#"format([day], "%a")"#, "strftime(day, '%a')".to_string()),
+        (r#"format([day], "%B")"#, "strftime(day, '%B')".to_string()),
+        ("weekdays([day])", "dayname(day)".to_string()),
+        ("months([day])", "monthname(day)".to_string()),
+        (".dt.day_name([day])", "dayname(day)".to_string()),
+        (".dt.month_name([day])", "monthname(day)".to_string()),
         (r#"extract("year", [day])"#, "year(day)".to_string()),
         (r#"date_part("quarter", [day])"#, "quarter(day)".to_string()),
         // A name given inside a sum, which is written another way there than alone.
@@ -309,6 +314,16 @@ fn a_word_of_another_library_is_said_in_the_grammars_own() {
         (".sum(.expanding([list]))", format!("CASE WHEN list IS NOT NULL THEN sum(list) {along} END")),
         // R's `sapply(price, function(x) round(x / 7, 1))`, which the binding hands on with what it makes.
         ("sapply([price], round([price] / 7, 1))", "round(price / 7, 1)".to_string()),
+        // pandas' `.transform(lambda s: s - s.mean())` and `.agg(lambda s: s.max() - s.min())`, handed on in the same way.
+        (".transform([price], [price] - .mean([price]))", "price - avg(price) OVER ()".to_string()),
+        (".transform([price], [price] / .sum([price]))", "price / sum(price) OVER ()".to_string()),
+        (".agg([price], .max([price]) - .min([price]))", "max(price) OVER () - min(price) OVER ()".to_string()),
+        (".pipe([price], np.sqrt([price]))", "sqrt(price)".to_string()),
+        ("cumcount()", "row_number() OVER (ORDER BY id) - 1".to_string()),
+        ("rescale([price])", "(price - min(price) OVER ()) / (max(price) OVER () - min(price) OVER ())".to_string()),
+        (r#"glue([customer], " paid ", [price])"#, "customer || ' paid ' || price::INT::VARCHAR".to_string()),
+        (".multiply([price], 2)", "price * 2".to_string()),
+        (".divide([price], [list])", "price / nullif(list, 0)".to_string()),
     ] {
         followed(&conn, &format!("orders then sort [id] then add [x] as {called}"), called, &format!("SELECT {sql} AS x FROM orders ORDER BY id"));
     }
@@ -317,14 +332,97 @@ fn a_word_of_another_library_is_said_in_the_grammars_own() {
         ("cumany([price] > 35)", "running_total(when([price] > 35, 1, otherwise 0)) > 0"),
         ("sapply([price], [mine])", "`sapply` runs a function on each value, and god runs none"),
         (r#".str.replace([code], "[A-Z]+", "", regex = yes)"#, r#"`replace_text([code], "...", "")`. `replace_text` takes plain text, not a pattern"#),
-        (r#"format([day], "%d %B %Y")"#, "The grammar has no names of its own for a month"),
-        (".str.isdigit([code])", "For a text the grammar has: lower, upper, trim"),
+        (r#"format([day], "%d %B %Y")"#, r#"The grammar has no names of months, and writes the day as "2026-12-05""#),
+        (".str.isdigit([code])", "`to_number([code]) is not missing`. It takes a sign and a point for a number too"),
         (".dt.isocalendar([day])", "For a date the grammar has: year, month, day"),
     ] {
         let message = refusal(&format!("orders then sort [id] then add [x] as {called}"));
         assert!(message.contains(says), "{called}: {message}");
     }
     assert!(!refusal("orders then add [x] as .str.isdigit([code])").contains("standard_deviation"), "a method of a text is told every function");
+}
+
+/// **A conversion stands inside the call that needs it** (2026-12-27). `mutate(len = nchar(id))` over a number was told
+/// `add(len = to_text(id))`, whole, and the count was gone.
+#[test]
+fn a_conversion_stands_inside_the_call() {
+    for (kind, value, whole) in [
+        (Type::Number, "nchar([id])", "characters(to_text([id]))"),
+        (Type::Number, "toupper(trimws([id]))", "upper(trim(to_text([id])))"),
+        (Type::Number, "mean(nchar([id])) + 1", "average(characters(to_text([id]))) + 1"),
+        (Type::Number, r#"gsub("a", "b", [id])"#, r#"replace_text(to_text([id]), "a", "b")"#),
+        (Type::Text, "mean(log([id]))", "average(log(to_number([id])))"),
+        (Type::Text, "mean(round([id], 1))", "average(round_to(to_number([id]), 1))"),
+        (Type::Text, "sum([id] * 2)", "total(to_number([id]) * 2)"),
+        (Type::Text, "sum(between([id], 1, 9))", "total(to_number(between(to_number([id]), 1, 9)))"),
+        (Type::Text, "max([id]) - min([id])", "largest(to_number([id])) - smallest(to_number([id]))"),
+        (Type::Text, "trunc([id])", "when([id] < 0, round_above([id]), otherwise round_below([id]))"),
+        (Type::Text, "ifelse([id] > 5, 1, 2)", "when([id] > 5, 1, otherwise 2)"),
+    ] {
+        let table = Schema::new([("id", kind)]);
+        for verb in ["add", "mutate"] {
+            let sentence = format!("t then {verb} [x] as {value}");
+            let message = compile_tables(&sentence, &table, &others(), "sql").map(|compiled| compiled.text).expect_err(&sentence).message;
+            let told = message.rsplit_once("The whole of it: `").map(|(_, line)| line.trim_end_matches('`').trim_start_matches("then ").to_string());
+            let expected = format!("add [x] as {}", if whole.starts_with("when") { whole.replace("[id]", "to_number([id])") } else { whole.to_string() });
+            assert_eq!(told.as_deref(), Some(expected.as_str()), "{sentence}\n  {message}");
+            compile_tables(&format!("t then {expected}"), &table, &others(), "sql").unwrap_or_else(|d| panic!("{expected}\n  {}", d.message));
+        }
+    }
+    // Arithmetic over a column of text, which a file often gives.
+    let table = Schema::new([("id", Type::Text), ("n", Type::Number)]);
+    let said = |sentence: &str| compile_tables(sentence, &table, &others(), "sql").map(|compiled| compiled.text).expect_err(sentence).message;
+    assert_eq!(said("t then add [x] as [id] * 2"), "`*` works on numbers, and this is text. Convert it first: `to_number([id])`");
+    assert_eq!(said(r#"t then add [x] as "3" + [n]"#), "`+` works on numbers, and this is text. Convert it first: `3`");
+    assert_eq!(said(r#"t then add [x] as "no " + [n]"#), r#"`+` works on numbers, and this is text. To put text together: `join_text("no ", to_text([n]))`"#);
+    assert_eq!(
+        said("t then add [x] as [id] + [n]"),
+        "`+` works on numbers, and this is text. Convert it first: `to_number([id])`. To put text together: `join_text([id], to_text([n]))`"
+    );
+    assert!(said("t then sort [n] then add [x] as running_total([id])").ends_with("Convert it first: `to_number([id])`"));
+    assert!(said("t then add [x] as remainder([id], 2)").ends_with("Convert it first: `to_number([id])`"));
+    assert!(said(r#"t then add [x] as look_up([id], 1, "North", 2, "South", otherwise [id])"#).ends_with(r#": `look_up([id], "1", "North", "2", "South", otherwise [id])`"#));
+    assert!(said(r#"t then add [x] as look_up([n], "1", "North", otherwise "South")"#).ends_with(r#": `look_up([n], 1, "North", otherwise "South")`"#));
+    let whole = said("t then keep where trunc([id]) > 3");
+    assert!(!whole.contains("`("), "brackets around a part that stands alone in its place: {whole}");
+    assert_eq!(whole.matches("The whole of it").count(), 1, "{whole}");
+    let both = said("t then add [x] as [id] - [id]");
+    assert!(both.ends_with("The whole of it: `then add [x] as to_number([id]) - to_number([id])`"), "{both}");
+    let dated = compile_tables("t then mutate [x] as mean(log([day]))", &Schema::new([("day", Type::Date)]), &others(), "sql");
+    assert!(!dated.map(|compiled| compiled.text).expect_err("a date").message.contains("The whole of it"), "one of a date's three parts is chosen for the reader");
+}
+
+/// **The number of a week**, held to DuckDB's own answer on every day of 32 years (2026-12-27): the first days of January can be in the
+/// last week of the year before, and the last of December in the first of the next.
+#[test]
+fn a_weeks_number_is_right_on_every_day() {
+    let conn = orders();
+    conn.execute_batch("CREATE TABLE days AS SELECT unnest(generate_series(DATE '2000-01-01', DATE '2031-12-31', INTERVAL 1 DAY))::DATE AS day")
+        .expect("the days");
+    let days = Schema::new([("day", Type::Date)]);
+    let asked = |sentence: &str| compile_tables(sentence, &days, &others(), "sql").map(|compiled| compiled.text);
+    let sunday = "(dayofyear(day + (3 - dayofweek(day))::INT) - 1) // 7 + 1";
+    for (called, sql) in [
+        ("isoweek([day])", "weekofyear(day)"),
+        ("week([day])", "weekofyear(day)"),
+        (".dt.isoweek([day])", "weekofyear(day)"),
+        ("isoyear([day])", "isoyear(day)"),
+        ("epiweek([day])", sunday),
+        (r#"format([day], "%V")"#, "strftime(day, '%V')::INT"),
+        (r#"format([day], "%U")"#, "strftime(day, '%U')::INT"),
+        (r#"format([day], "%W")"#, "strftime(day, '%W')::INT"),
+        ("weekdays([day])", "dayname(day)"),
+        ("months([day])", "monthname(day)"),
+    ] {
+        let sentence = format!("days then add [x] as {called}");
+        let message = asked(&sentence).expect_err(&sentence).message;
+        let mended = mended(&sentence, called, &line(&message));
+        let query = asked(&mended).unwrap_or_else(|d| panic!("{sentence}\n  {message}\n  became {mended}\n  {}", d.message));
+        let number = "CASE WHEN try_cast(x::VARCHAR AS DOUBLE) IS NULL THEN x::VARCHAR ELSE (x::VARCHAR::DOUBLE)::INT::VARCHAR END";
+        let apart = rows(&conn, &format!("SELECT day::VARCHAR || ' ' || {number} || ' ' || ({sql})::VARCHAR FROM ({query}) WHERE {number} IS DISTINCT FROM ({sql})::VARCHAR"));
+        assert!(apart.is_empty(), "{called}: {} days differ, as {:?}\n  {mended}", apart.len(), apart.first());
+        assert_eq!(rows(&conn, &format!("SELECT count(*)::VARCHAR FROM ({query})")), ["11688"], "{called}");
+    }
 }
 
 /// The same for a word that answers for many rows, and for two that take several steps.
@@ -413,9 +511,9 @@ fn a_call_that_does_more_says_what_is_left_out() {
         (r#"gsub("[aeiou]", "", [customer])"#, "`replace_text` takes plain text, not a pattern"),
         (r#"sub("-", "", [code])"#, "It changes every match. `sub` changes only the first"),
         (r#"ifelse([price] > 35, "big", "small")"#, "`when` gives the `otherwise` value, and `ifelse` gives a missing one"),
-        ("pmax([price], [list])", "It passes over a missing value, and `pmax` gives a missing answer"),
+        ("pmax([price], [list])", "It leaves a missing value out. `pmax` gives a missing answer"),
         ("dense_rank([price])", "the places after them are passed over. `dense_rank` goes on with the next place"),
-        (r#"difftime([day], [day], units = "hours")"#, "It counts days, and yours counts in `hours`"),
+        (r#"difftime([day], [day], units = "hours")"#, "The grammar counts in days: `days_between([day], [day]) * 24`"),
         (r#"dateadd("month", 1, [day])"#, "It counts days, and yours counts in `month`"),
         ("lag([price], order_by = [day])", "It reads the rows in the order they are in, so `sort [day]` goes before it"),
         ("quantile([price], c(0.25, 0.5))", "Each share is a column of its own, with a `percentile` for each"),
@@ -425,6 +523,14 @@ fn a_call_that_does_more_says_what_is_left_out() {
         let message = refusal(&format!("orders then add [x] as {called}"));
         assert!(message.contains(said), "{called}\n{message}");
     }
+}
+
+/// The grammar's clock is UTC, so `tz = "UTC"` is what it does anyway (2026-12-27).
+#[test]
+fn a_time_zone_that_would_move_the_hours_is_said_to_be_left_out() {
+    let told = |zone: &str| refusal(&format!("orders then add [x] as as.POSIXct([customer], tz = \"{zone}\")"));
+    assert!(!told("UTC").contains("leaves out"), "{}", told("UTC"));
+    assert!(told("America/New_York").contains("The example leaves out `tz`, because `to_datetime` takes nothing like it"), "{}", told("America/New_York"));
 }
 
 /// **A line for one part has the brackets that its place needs** (2026-12-27), and none where it needs none.
@@ -475,6 +581,13 @@ fn a_part_of_a_sum_keeps_its_brackets() {
         assert!(!refusal(&format!("orders then keep where {asked}")).contains("To keep it too"), "{asked}");
     }
     assert_eq!(said(Some(Language::Python), "orders then add [x] as .sub([price], 5) * 2"), "(col.price - 5)");
+    // `**` and `%` arrive as `power` and `remainder`, so in the languages that have the signs the part needs its brackets (2026-12-27).
+    for word in ["power", "remainder"] {
+        let sentence = format!("orders then add [x] as {word}(.sub([price], 5), 2)");
+        assert_eq!(said(Some(Language::Python), &sentence), "(col.price - 5)", "{word}");
+        assert_eq!(said(None, &sentence), "[price] - 5", "{word}");
+        assert!(said(Some(Language::R), &format!("orders then add [x] as {word}(scale([price]), 2)")).starts_with("((price - average(price))"), "{word}");
+    }
 }
 
 /// What base R has a function for and dplyr has none (2026-12-27).
@@ -546,8 +659,8 @@ fn any_and_all_are_told_the_words_that_join_questions() {
         );
     }
     // The grammar's own `any` with a comma for its `as`, and `where` for `any`.
-    assert!(refusal(r#"orders then keep where any(name starts with "p", value > 4)"#).ends_with(r#"`any name starts with "p" as value > 4`"#));
-    assert!(refusal(r#"orders then keep where where([name] starts with "p", [value] > 4)"#).ends_with(r#"`any name starts with "p" as value > 4`"#));
+    assert!(refusal(r#"orders then keep where any(name starts with "p", value > 4)"#).ends_with(r#"`keep where any name starts with "p" as value > 4`"#));
+    assert!(refusal(r#"orders then keep where where([name] starts with "p", [value] > 4)"#).ends_with(r#"`keep where any name starts with "p" as value > 4`"#));
     // With a `by`, the count is a column first.
     let steps = "`then add [result] as total(to_number([price] > 55)) by [customer] then keep where [result] > 0`";
     assert!(refusal("orders then keep where any([price] > 55) by [customer]").ends_with(steps));
@@ -876,6 +989,13 @@ fn a_step_in_another_librarys_words_is_told_whole() {
         ("slice_max [price], 1 by [shop]", format!("SELECT * FROM orders QUALIFY rank() {} = 1", each.replace(')', " ORDER BY price DESC NULLS LAST)"))),
         ("slice_min [price], 2 without ties", "SELECT * FROM orders ORDER BY price NULLS LAST LIMIT 2".to_string()),
         ("nlargest 2, [price]", "SELECT * FROM orders ORDER BY price DESC NULLS LAST LIMIT 2".to_string()),
+        ("nlargest [shop, price], 3", "SELECT * FROM orders ORDER BY shop DESC, price DESC NULLS LAST LIMIT 3".to_string()),
+        ("nsmallest [shop, price], 3", "SELECT * FROM orders ORDER BY shop, price NULLS LAST LIMIT 3".to_string()),
+        // dplyr reads each new column in the one behind it, and a `pick` leaves the others out.
+        ("mutate [double] as [price] * 2, [more] as [double] + 1", "SELECT *, price * 2 AS double, price * 2 + 1 AS more FROM orders".to_string()),
+        ("mutate [price] as [price] * 2, [more] as [price] + 1", "SELECT * REPLACE (price * 2 AS price), price * 2 + 1 AS more FROM orders".to_string()),
+        ("transmute [id], [double] as [price] * 2", "SELECT id, price * 2 AS double FROM orders".to_string()),
+        ("transmute [price] as [price] * 2, [more] as [price] + 1", "SELECT price * 2 AS price, price * 2 + 1 AS more FROM orders".to_string()),
         ("drop [price, list]", "SELECT * EXCLUDE (price, list) FROM orders".to_string()),
         ("drop_na [price]", "SELECT * FROM orders WHERE price IS NOT NULL".to_string()),
         ("replace_na [price] as 0", "SELECT * REPLACE (coalesce(price, 0) AS price) FROM orders".to_string()),
@@ -910,7 +1030,7 @@ fn a_step_in_another_librarys_words_is_told_whole() {
     // A rule for every name, and several columns that are filled.
     let made = |step: &str| refusal(&format!("orders then sort [id] then {step}"));
     assert!(made(r#"rename_with as paste0("x_", name)"#).ends_with(r#"The whole of it: `rename as join_text("x_", name)`"#), "{}", made(r#"rename_with as paste0("x_", name)"#));
-    assert!(made("fill [price, day]").ends_with("the value above it: `add [price] as latest([price]), [day] as latest([day])`"), "{}", made("fill [price, day]"));
+    assert!(made("fill [price, day]").ends_with("the value above it, use `latest`: `add [price] as latest([price]), [day] as latest([day])`"), "{}", made("fill [price, day]"));
     // What the one verb leaves out is said beside it.
     for (theirs, beside) in [
         ("inner_join vip by [customer]", "is `join`, and `unmatched \"none\"` keeps only the rows with a partner: `join vip by [customer] unmatched \"none\"`"),
@@ -930,11 +1050,11 @@ fn a_step_in_another_librarys_words_is_told_whole() {
     assert_eq!(refusal("orders then keep where [prce] > 30 then mutate [x] as [price] * 2"), "`mutate` is not one of the verbs. The grammar's word for it is `add`");
     // The line was written for any table before it was tried: a column or a key that is not there was in it.
     for (theirs, says) in [
-        ("count [shp]", "To count the rows of each group. There is no column called `shp`. Did you mean `shop`?"),
+        ("count [shp]", "To count the rows of each group, use `summarize`. There is no column called `shp`. Did you mean `shop`?"),
         ("slice_max [prce], 3", "The largest come first after a `sort`. There is no column called `prce`. Did you mean `price`?"),
-        ("drop [prce]", "To leave columns out. There is no column called `prce`. Did you mean `price`?"),
-        ("semi_join vip by [custmer]", "To keep the rows that have a match. "),
-        ("fill [price]", "To give an empty cell the value above it. `latest(...)` reads the rows in the order they are in, and nothing has said what that order is."),
+        ("drop [prce]", "To leave columns out, use `all_but`. There is no column called `prce`. Did you mean `price`?"),
+        ("semi_join vip by [custmer]", "To keep the rows that have a match, use `matching`. "),
+        ("fill [price]", "To give an empty cell the value above it, use `latest`. `latest(...)` reads the rows in the order they are in, and nothing has said what that order is."),
     ] {
         let message = refusal(&format!("orders then {theirs}"));
         assert!(message.contains(says), "{theirs}: {message}");
@@ -1310,6 +1430,7 @@ fn a_computed_key_keeps_the_keys_beside_it() {
     for (sentence, sql) in [
         ("orders then summarize [n] as row_count() by [shop], month([day])", "SELECT shop, count(*) AS n FROM orders GROUP BY shop, month(day)"),
         ("orders then summarize [n] as row_count() by month([day])", "SELECT count(*) AS n FROM orders GROUP BY month(day)"),
+        ("orders then summarize [n] as row_count() by [shop], [when] as month([day])", "SELECT shop, count(*) AS n FROM orders GROUP BY shop, month(day)"),
         ("orders then summarize [n] as row_count() by month([day]), weekday([day]), [shop]", "SELECT shop, count(*) AS n FROM orders GROUP BY month(day), isodow(day), shop"),
         ("orders then add [t] as total([price]) by [shop], month([day])", "SELECT id, sum(price) OVER (PARTITION BY shop, month(day)) AS t FROM orders"),
         ("orders then sort [price] then take 1 by month([day])", "SELECT arg_min(id, price) AS id FROM orders GROUP BY month(day)"),
@@ -1439,7 +1560,6 @@ fn a_length_of_time_is_told_in_days() {
         ("mean([due] - [day])", "avg(due - day) OVER ()"),
         (r#"ifelse([due] - [day] > 5, "late", "on time")"#, "CASE WHEN due - day > 5 THEN 'late' ELSE 'on time' END"),
         (".dt.days([due] - [day])", "due - day"),
-        (".dt.total_seconds([until] - [began])", "until::DATE - began::DATE"),
         (r#".dt.to_period([day], "M")"#, "date_trunc('month', day)::DATE"),
         ("yearmonth([day])", "date_trunc('month', day)::DATE"),
         (r#"floor([day], "month")"#, "date_trunc('month', day)::DATE"),
@@ -1457,11 +1577,188 @@ fn a_length_of_time_is_told_in_days() {
         ("[day] + months(1)", "a month has 28 to 31 of them"),
         ("[began] + days(30)", "with the time of day left out"),
         ("[until] - [began]", "For the calendar days between them, with the time of day dropped"),
-        (".dt.total_seconds([until] - [began])", "It counts whole days, and the grammar has no word for less"),
+        (".dt.total_seconds([until] - [began])", "The grammar counts whole days, with `days_between`, and has no word for seconds"),
+        (r#"difftime([until], [began], units = "hours")"#, "The grammar counts whole days, with `days_between`, and has no word for hours"),
         ("[began] + hours(2)", "The grammar counts time in whole days"),
     ] {
         let message = told(&format!("trips then add [x] as {called}"));
         assert!(message.contains(says), "{called}: {message}");
+    }
+}
+
+/// **Columns as a bank, a spreadsheet or a timing system writes them** (2026-12-27). Each line here ran and answered something else:
+/// three dots for one, a time with its clock where the day was asked for, the whole title for its first word.
+/// **What a column holds is known while `by` is read** (2026-12-27): with nothing known, a time was grouped by its minute, and
+/// `days_after` was told of a time, which it refuses. A column that the sentence makes over holds what it was made.
+#[test]
+fn a_value_in_by_fits_its_column() {
+    let schema = Schema::new([("id", Type::Number), ("at", Type::Timestamp), ("day", Type::Date)]);
+    for (asked, line) in [
+        (r#"d then summarize [n] as row_count() by format([at], "%Y-%m-%d")"#, "then add [key] as to_text(to_date([at])) then summarize [n] as row_count() by [key]"),
+        (r#"d then summarize [n] as row_count() by format([day], "%Y-%m-%d")"#, "then add [key] as to_text([day]) then summarize [n] as row_count() by [key]"),
+        (r#"d then summarize [n] as row_count() by floor_date([at], "month")"#, "then add [key] as days_after(to_date([at]), 1 - day(to_date([at]))) then summarize [n] as row_count() by [key]"),
+        (r#"d then summarize [n] as row_count() by floor_date([day], "month")"#, "then add [key] as days_after([day], 1 - day([day])) then summarize [n] as row_count() by [key]"),
+        (r#"d then add [at] as to_date([at]) then summarize [n] as row_count() by format([at], "%Y-%m-%d")"#, "then add [key] as to_text(to_date([at])) then summarize [n] as row_count() by [key]"),
+    ] {
+        let message = god_core::compile(asked, &schema, "god").map(|compiled| compiled.text).expect_err(asked).message;
+        assert!(message.contains(&format!("`{line}`")), "{asked}: {message}");
+        let steps = &asked[..asked.rfind(" then summarize").expect("its last step")];
+        assert!(god_core::compile(&format!("{steps} {line}"), &schema, "sql").is_ok(), "{steps} {line}");
+    }
+}
+
+#[test]
+fn texts_and_dates_as_a_bank_writes_them() {
+    use god_core::respell::{speaking, spoken};
+    use god_core::spelling::Language;
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    conn.execute_batch(
+        "CREATE TABLE bank (id DOUBLE, height VARCHAR, note VARCHAR, flat VARCHAR, \"at\" TIMESTAMP, day DATE, amount DOUBLE, open BOOLEAN);
+         INSERT INTO bank VALUES
+             (1, '1,72', 'the old River', '20261203', '2026-12-04 08:15:00', '2026-12-04', 3, true),
+             (2, '1.8', 'x-y', '20270115', '2026-12-05 09:15:00', '2026-12-05', 150, false),
+             (3, '2', 'a b-c d', '20260201', '2026-12-06 08:15:00', '2026-12-06', 100, true),
+             (4, '1,5', 'River', '20260228', '2027-02-01 00:00:00', '2027-02-01', -4, NULL),
+             (5, NULL, NULL, NULL, NULL, NULL, NULL, true);",
+    )
+    .expect("the bank's table");
+    let bank = Schema::new([
+        ("id", Type::Number),
+        ("height", Type::Text),
+        ("note", Type::Text),
+        ("flat", Type::Text),
+        ("at", Type::Timestamp),
+        ("day", Type::Date),
+        ("amount", Type::Number),
+        ("open", Type::Truth),
+    ]);
+    let asked = |sentence: &str| compile_tables(sentence, &bank, &others(), "sql").map(|compiled| compiled.text);
+    let told = |sentence: &str| asked(sentence).expect_err(sentence).message;
+    let last_day = "last_day(day)";
+    for (called, sql) in [
+        (r#"sub(",", ".", [height])"#, "replace(height, ',', '.')"),
+        (r#"gsub("-", ".", [note])"#, "replace(note, '-', '.')"),
+        (r#"gsub("-", " + ", [note])"#, "replace(note, '-', ' + ')"),
+        (r#"gsub("[.]", "-", [height])"#, "replace(height, '.', '-')"),
+        (r#"gsub("[[:space:]]", "", [note])"#, "replace(note, ' ', '')"),
+        (r#"gsub("\s+", "", [note])"#, "replace(note, ' ', '')"),
+        (r#"gsub("\s+", " ", [note])"#, "regexp_replace(note, ' +', ' ', 'g')"),
+        (r#"str_replace_all([note], "[[:space:]]+", " ")"#, "regexp_replace(note, ' +', ' ', 'g')"),
+        (r#"str_split_i([note], "-", -1)"#, "split_part(note, '-', -1)"),
+        ("word([note], 1)", "split_part(note, ' ', 1)"),
+        (".str.get(.str.split([note]), 0)", "split_part(note, ' ', 1)"),
+        (".str.len(.str.split([note]))", "length(note) - length(replace(note, ' ', '')) + 1"),
+        (".str.slice([note], stop = 3)", "left(note, 3)"),
+        (r#"format([at], "%Y-%m-%d")"#, "strftime(\"at\", '%Y-%m-%d')"),
+        (r#".dt.strftime([at], "%F")"#, "strftime(\"at\", '%Y-%m-%d')"),
+        (r#"format([day], "%u")"#, "isodow(day)"),
+        (r#"format([day], "%j")"#, "dayofyear(day)"),
+        (r#"as.Date([flat], "%Y%m%d")"#, "strptime(flat, '%Y%m%d')::DATE"),
+        ("wday([day], week_start = 1)", "isodow(day)"),
+        ("days_in_month([day])", "day(last_day(day))"),
+        ("rollback([day])", "date_trunc('month', day)::DATE - 1"),
+        ("rollforward([day])", last_day),
+        (r#"ceiling_date([day], "month")"#, "last_day(day) + 1"),
+        (r#"ceiling_date([day], "month") - 1"#, last_day),
+        (r#"ceiling_date([day], "year")"#, "make_date(year(day) + 1, 1, 1)"),
+        (r#"ceiling_date([day], "week")"#, "day + 7 - (isodow(day) % 7)::INT"),
+        (r#"ceiling_date([day], "week", week_start = 1)"#, "day + 8 - isodow(day)::INT"),
+        (r#"trunc([day], "month")"#, "date_trunc('month', day)::DATE"),
+        (r#"trunc([day], units = "years")"#, "date_trunc('year', day)::DATE"),
+        (r#"trunc([at], "days")"#, "\"at\"::DATE"),
+        // lubridate's week starts on a Sunday, and everybody else's on a Monday.
+        (r#"floor_date([day], "week")"#, "day - (isodow(day) % 7)::INT"),
+        (r#"floor_date([at], "week")"#, "\"at\"::DATE - (isodow(\"at\") % 7)::INT"),
+        (r#"floor_date([day], "week", week_start = 1)"#, "date_trunc('week', day)::DATE"),
+        (r#"floor_date([day], "week", week_start = "Saturday")"#, "day - ((isodow(day) + 1) % 7)::INT"),
+        (r#"date_trunc("week", [day])"#, "date_trunc('week', day)::DATE"),
+        (r#".dt.truncate([day], "1w")"#, "date_trunc('week', day)::DATE"),
+        (r#"cut([day], "week")"#, "date_trunc('week', day)::DATE"),
+        ("cut([amount], c(0, 100, [Inf]))", "CASE WHEN amount > 100 THEN '(100,Inf]' WHEN amount > 0 THEN '(0,100]' END"),
+        ("cut([amount], c(0, 5, 100), labels = no)", "CASE WHEN amount > 100 THEN NULL WHEN amount > 5 THEN 2 WHEN amount > 0 THEN 1 END"),
+        ("findInterval([amount], c(0, 100))", "CASE WHEN amount >= 100 THEN 2 WHEN amount >= 0 THEN 1 WHEN amount IS NOT NULL THEN 0 END"),
+        (r#".replace([open], yes, "a", no, "b")"#, "CASE WHEN open THEN 'a' WHEN NOT open THEN 'b' END"),
+        (r#".replace([id], 1, "one")"#, "CASE WHEN id = 1 THEN 'one' WHEN id IS NOT NULL THEN id::INT::VARCHAR END"),
+    ] {
+        let sentence = format!("bank then sort [id] then add [x] as {called}");
+        let message = told(&sentence);
+        let mended = mended(&sentence, called, &line(&message));
+        let query = asked(&mended).unwrap_or_else(|d| panic!("{sentence}\n  {message}\n  became {mended}\n  {}", d.message));
+        let shown = |from: &str| rows(&conn, &format!("SELECT CASE WHEN try_cast(x::VARCHAR AS DOUBLE) IS NULL THEN x::VARCHAR ELSE round(x::VARCHAR::DOUBLE, 9)::VARCHAR END FROM ({from})"));
+        assert_eq!(shown(&query), shown(&format!("SELECT {sql} AS x FROM bank ORDER BY id")), "{sentence}\n  {message}\n  became {mended}");
+    }
+    // The days of the week are counted from Monday here, which is 1, and the reader's own numbers are put into that count.
+    for (called, sql) in [
+        (".dt.is_month_start([day])", "day(day) = 1"),
+        (".dt.is_month_end([day])", "day(day + 1) = 1"),
+        ("wday([day]) is in {1, 7}", "isodow(day) IN (7, 6)"),
+        ("wday([day]) is 1", "isodow(day) = 7"),
+        (r#"str_detect([note], regex("river", ignore_case = yes))"#, "contains(lower(note), 'river')"),
+        ("leap_year([day])", "day(last_day(make_date(year(day), 2, 1))) = 29"),
+        ("am([at])", "hour(\"at\") < 12"),
+    ] {
+        let sentence = format!("bank then sort [id] then keep where {called}");
+        let message = told(&sentence);
+        let mended = mended(&sentence, called, &line(&message));
+        let query = asked(&mended).unwrap_or_else(|d| panic!("{sentence}\n  {message}\n  became {mended}\n  {}", d.message));
+        let shown = |from: &str| rows(&conn, &format!("SELECT id::INT::VARCHAR FROM ({from})"));
+        assert_eq!(shown(&query), shown(&format!("SELECT * FROM bank WHERE {sql} ORDER BY id")), "{sentence}\n  {message}\n  became {mended}");
+    }
+    // pandas counts them from 0, and polars as the grammar does. Python's binding says which of the two was asked.
+    for (called, line_of) in [
+        (".isin(.dt.weekday([day]), 5, 6)", "is_in(weekday(col.day), 6, 7)"),
+        (".isin(.dt.weekday([day], week_start = 1), 6, 7)", "is_in(weekday(col.day), 6, 7)"),
+        (".dt.dayofweek([day]) is 6", "weekday(col.day) == 7"),
+        (".between(.dt.dayofweek([day]), 5, 6)", "between(weekday(col.day), 6, 7)"),
+    ] {
+        let message = speaking(Some(Language::Python), || spoken(&told(&format!("bank then keep where {called}"))));
+        assert_eq!(line(&message), line_of, "{message}");
+    }
+    for (called, says) in [
+        (r#"ceiling_date([day], "months") - days(1)"#, "`add [x] as days_after(days_after([day], 32 - day([day])), 0 - day(days_after([day], 32 - day([day]))))`. It is the last day of that month"),
+        (r#"format([at], "%b %Y")"#, "writes this one as \"2026-12\", which sorts as the months do"),
+        (r#"parse_number([height], locale = locale(decimal_mark = ","))"#, "It leaves a minus sign out"),
+        (r#"as.Date([height], "%d-%b-%y")"#, "`to_date` does not read a month's name or a year in two digits"),
+    ] {
+        let message = told(&format!("bank then add [x] as {called}"));
+        assert!(message.contains(says), "{called}: {message}");
+    }
+}
+
+/// **The column that gives the order is never the one with the gaps, nor one of text** (2026-12-27). `latest([date])` was told
+/// `sort [date]`, which puts the missing ones last, so every gap got the last date of all.
+#[test]
+fn an_order_is_not_taken_from_the_column_that_is_filled() {
+    let asked = |sentence: &str, columns: Schema| {
+        compile_tables(sentence, &columns, &Tables::empty(), "sql").map(|compiled| compiled.text).expect_err(sentence).message
+    };
+    let page = || Schema::new([("text", Type::Text), ("date", Type::Date)]);
+    for sentence in ["page then add [date] as latest([date])", "page then add [date] as .ffill([date])", "page then fill [date]"] {
+        let message = asked(sentence, page());
+        assert!(!message.contains("sort [date]") && message.contains("sort [when]"), "{sentence}: {message}");
+    }
+    let beside = Schema::new([("nr", Type::Number), ("date", Type::Date), ("seen", Type::Date)]);
+    let message = asked("page then add [date] as latest([date])", beside);
+    assert!(message.contains("sort [seen]") || message.contains("sort [nr]"), "{message}");
+    let months = Schema::new([("month", Type::Text), ("sold", Type::Number)]);
+    let message = asked("sold then add [so_far] as cumsum([sold])", months);
+    assert!(!message.contains("sort [month]"), "{message}");
+}
+
+/// **A call with nothing in it** (2026-12-27). It was read again as the example of its own message, whose column the table has not.
+#[test]
+fn a_call_with_nothing_in_it_is_told_its_own_word() {
+    for (sentence, says) in [
+        ("orders then add sd()", "standard_deviation"),
+        ("orders then summarize sd()", "standard_deviation"),
+        ("orders then add list()", "`list`"),
+        ("orders then add yday()", "`yday`"),
+        ("orders then add sqrt()", "square_root"),
+    ] {
+        let said = answers(sentence).expect_err(sentence);
+        assert!(said.message.contains(says) && !said.message.contains("no column called"), "{sentence}: {}", said.message);
+        // The words and the place it points at go together, wherever the place is.
+        assert!(said.render(sentence).contains(&said.message), "{sentence}");
     }
 }
 
@@ -1510,6 +1807,87 @@ fn a_column_remade_and_read_again_is_noted() {
     assert!(said.contains("`then add [price] as first_present([price], 0) then add [twice] as [price] * 2`"), "{said}");
     // Two columns that change places read the table as it arrives, and that is what was meant.
     assert_eq!(noted("orders then add [price] as [list], [list] as [price]"), "");
+    // And one that takes itself is not made anew.
+    assert_eq!(noted("orders then add [price] as [price], [twice] as [price] * 2"), "");
     let grouped = noted("orders then add [share] as [price] / total([price]), [group_by] as [shop]");
     assert!(grouped.contains("`add [share] as [price] / total([price]) by [shop]`"), "{grouped}");
+}
+
+/// **A choice of columns in a place of the reader's own** (2026-12-27), `summarize(average(where(kind == "number")))`,
+/// `where(starts_with("q"), ...)` or `keep([q1, q2] > 3)`. Each is told the reader's own step put right, and that step is run.
+#[test]
+fn a_choice_of_columns_in_another_place_is_put_right() {
+    let conn = Connection::open_in_memory().expect("duckdb");
+    conn.execute_batch("CREATE TABLE survey AS SELECT * FROM (VALUES (1, 1.0, 2.0, 'a'), (2, NULL, NULL, NULL), (3, 5.0, NULL, NULL), (4, NULL, 9.0, 'b')) AS t(id, q1, q2, note)")
+        .expect("a table");
+    let survey = Schema::new([("id", Type::Number), ("q1", Type::Number), ("q2", Type::Number), ("note", Type::Text)]);
+    let asked = |sentence: &str| god_core::compile(sentence, &survey, "sql").map(|compiled| compiled.text);
+    let ids = "SELECT string_agg(id::INTEGER, ' ' ORDER BY id) FROM";
+    for (put_right, shown, answer, ways) in [
+        (r#"summarize where kind is "number" as average(value)"#, "SELECT concat_ws(' ', id, q1, q2) FROM", "2.5 3.0 5.5",
+         &["summarize average(where kind is \"number\")", "summarize where kind is \"number\", average(value)", "summarize where kind is \"number\" as average",
+           "summarize where kind is \"number\" as mean", "summarize where kind is \"number\" as function(mean(value))"][..]),
+        (r#"summarize where name is in {"q1", "q2"} as average(value)"#, "SELECT concat_ws(' ', q1, q2) FROM", "3.0 5.5",
+         &["summarize average([q1], [q2])", "summarize average([q1, q2])", "summarize where [q1, q2] as average(value)", "summarize where [q1, q2] as mean"]),
+        (r#"summarize where name starts with "q" as average(value)"#, "SELECT concat_ws(' ', q1, q2) FROM", "3.0 5.5",
+         &["summarize where starts_with(\"q\") as average(value)", "summarize average(name starts with \"q\")", "summarize average(starts_with(\"q\"))"]),
+        ("summarize [t] as total([q1]) + total([q2])", "SELECT concat_ws(' ', t) FROM", "17.0", &["summarize [t] as total([q1], [q2])", "summarize [t] as total([q1, q2])"]),
+        (r#"summarize [t] as largest(largest(where name is in {"q1", "q2"}))"#, "SELECT concat_ws(' ', t) FROM", "9.0",
+         &["summarize [t] as largest([q1], [q2])", "summarize [t] as max([q1], [q2])", "summarize [t] as max([q1, q2])"]),
+        // One name is one number, as dplyr's `t = sum(across(starts_with("q")))` is. With no name, each column keeps its own.
+        (r#"summarize [t] as total(total(where name starts with "q"))"#, "SELECT concat_ws(' ', t) FROM", "17.0",
+         &["summarize [t] as total(where name starts with \"q\")", "summarize [t] as sum(where name starts with \"q\")", "summarize [t] as total(where starts_with(\"q\"))"]),
+        (r#"summarize where name starts with "q" as total(value)"#, "SELECT concat_ws(' ', q1, q2) FROM", "6.0 11.0", &["summarize total(where name starts with \"q\")"]),
+        ("summarize [result] as total([q1]) + total([q2])", "SELECT concat_ws(' ', result) FROM", "17.0", &["summarize sum([q1], [q2])"]),
+        (r#"add where kind is "number" as value * 2"#, "SELECT concat_ws(' ', sum(id), sum(q1), sum(q2)) FROM", "20 12.0 22.0",
+         &["add (where kind is \"number\") * 2", "add where kind is \"number\", value * 2", "add where kind is \"number\" as function(value * 2)"]),
+        (r#"add [m] as average(where name is in {"q1", "q2"})"#, "SELECT concat_ws(' ', sum(m)) FROM", "15.5", &["add [m] as average([q1, q2])"]),
+        (r#"add [m] as average(where name starts with "q")"#, "SELECT concat_ws(' ', sum(m)) FROM", "15.5",
+         &["add [m] as average(name starts with \"q\")", "add [m] as average(starts_with(\"q\"))"]),
+        (r#"rename where name starts with "q" as upper(name)"#, "SELECT string_agg(column_name, ' ') FROM (DESCRIBE", "id Q1 Q2 note",
+         &["rename where name starts with \"q\", upper(name)", "rename where name starts with \"q\" as upper", "rename upper(where name starts with \"q\")",
+           "rename where name starts with \"q\" as [toupper]", "rename where starts_with(\"q\") as upper(name)"]),
+        (r#"keep where any name starts with "q" as value > 3"#, ids, "3 4",
+         &["keep where where name starts with \"q\" as value > 3", "keep where (where name starts with \"q\") > 3", "keep where any(where name starts with \"q\") > 3",
+           "keep where any(where name starts with \"q\" as value > 3)", "keep where any starts_with(\"q\") as value > 3", "keep where any name starts with \"q\" as function(value > 3)"]),
+        (r#"keep where every name starts with "q" as value < 3"#, ids, "1", &["keep where every(where name starts with \"q\" as value < 3)", "keep where all(where name starts with \"q\") < 3"]),
+        (r#"keep where any name is in {"q1", "q2"} as value > 3"#, ids, "3 4", &["keep where [q1, q2] > 3", "keep where any [q1, q2] as value > 3", "keep where any([q1, q2]) > 3"]),
+        (r#"keep where any name is in {"q1", "q2"} as value is missing"#, ids, "2 3 4", &["keep where [q1, q2] is missing"]),
+        (r#"keep where average(where name is in {"q1", "q2"}) > 3"#, ids, "3 4", &["keep where average([q1, q2]) > 3"]),
+        (r#"keep where every name starts with "q" as not (value is missing)"#, ids, "1", &["drop_missing where name starts with \"q\""]),
+        (r#"keep where any kind is "number" as value > 3"#, ids, "3 4", &["keep where value > 3"]),
+        ("pick [q1, q2]", "SELECT string_agg(column_name, ' ') FROM (DESCRIBE", "q1 q2", &["pick where [q1, q2]"]),
+        (r#"pick where name starts with "q""#, "SELECT string_agg(column_name, ' ') FROM (DESCRIBE", "q1 q2", &["pick where starts_with(\"q\")", "pick where (where name starts with \"q\")"]),
+        ("lengthen [q1, q2] as name [item], value [answer]", "SELECT string_agg(DISTINCT item, ' ' ORDER BY item) FROM", "q1 q2", &["lengthen where [q1, q2] as name [item], value [answer]"]),
+        (r#"lengthen where name starts with "q" as name [item], value [answer]"#, "SELECT string_agg(DISTINCT item, ' ' ORDER BY item) FROM", "q1 q2",
+         &["lengthen where starts_with(\"q\") as name [item], value [answer]"]),
+    ] {
+        let query = asked(&format!("survey then {put_right}")).unwrap_or_else(|d| panic!("{put_right}: {}", d.message));
+        let query = if shown.ends_with("DESCRIBE") { format!("{shown} {query})") } else { format!("{shown} ({query})") };
+        assert_eq!(rows(&conn, &query), [answer], "{put_right}");
+        for way in ways {
+            let said = asked(&format!("survey then {way}")).err().unwrap_or_else(|| panic!("this was accepted: {way}"));
+            assert!(said.message.contains(&format!("`{put_right}`")), "{way}\n  was told {}\n  and not {put_right}", said.message);
+            // The steps in front are read too, and the columns are the ones that the step receives.
+            let behind = asked(&format!("survey then keep where [id] > 0 then {way}")).err().expect("refused behind a step too");
+            assert_eq!(behind.message, said.message, "{way}");
+        }
+    }
+    // What has no line of its own keeps its message: no line is shown that would be refused.
+    for (way, says) in [
+        ("sort where name starts with \"q\"", "`sort` takes columns by name"),
+        // The second column of these is no second column to do the same with.
+        ("summarize [t] as n_distinct([q1], [q2])", "`then pick [q1, q2] then drop_duplicates then summarize [t] as row_count()`"),
+        ("summarize [t] as unique_count([q1], [note]) by [id]", "`then pick [id, q1, note] then drop_duplicates then summarize [t] as row_count() by [id]`"),
+        ("summarize [t] as np.average([q1], [q2])", "`total([q1] * [q2]) / total(when([q1] is not missing, [q2]))`"),
+        ("summarize [t] as first([q1], [q2])", "`first` takes one column, and 2 were written"),
+        // What stands beside a `where` and does not read `value` is a column of its own.
+        ("summarize where kind is \"number\", total([q1])", "`summarize where kind is \"number\" as average(value), [total_q1] as total([q1])`"),
+        ("add [t] as sum(where name starts with \"q\")", "the grammar's word for it is `total`: `total(where name starts with \"q\")`"),
+        ("add [t] as median(where name starts with \"q\")", "The words that do are `total`, `average`, `largest` and `smallest`"),
+        ("summarize where another_way((name is not \"\")) as average(value)", "columns are chosen by a question"),
+    ] {
+        let said = asked(&format!("survey then {way}")).err().unwrap_or_else(|| panic!("this was accepted: {way}")).message;
+        assert!(said.contains(says) || way.contains("another_way") && !said.contains("average(value)`"), "{way}: {said}");
+    }
 }

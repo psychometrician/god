@@ -192,7 +192,7 @@ function not_yet(plan, asked, repair)
     throw(GodError(connected(plan) ?
         "`$name` is a table in the connection, and none of its rows are here. Bring the rows you need with " *
         "`collect`: collect(god_table(\"$name\") |> take(5))" :
-        "a pipeline is a plan for a table, and $asked. Nothing has run yet: $repair"))
+        "a pipeline is a plan for a table, and $asked. Nothing has run yet: $(replace(repair, r"\bpipeline\b(?=\)| \|>)" => called(plan)))"))
 end
 Base.getproperty(plan::Pipeline, name::Symbol) =
     not_yet(plan, "`.$name` asks the plan for what the table has", "`collect(pipeline).$name` asks the table it makes")
@@ -202,26 +202,29 @@ Base.getindex(plan::Pipeline, _...) =
     not_yet(plan, "`[...]` asks the plan for rows or columns", "collect the pipeline first, then take them from the table")
 # **What DataFrames puts into a table is a step here.** Julia refused each by itself, with "immutable struct of type Pipeline
 # cannot be changed", which names no step.
-function no_new_column(name, value, written)
+function no_new_column(plan, name, value, written)
     shown = value isa Piece ? in_julia(value) : value isa Union{Number, AbstractString, Missing} ? repr(value) : "..."
     word = Base.isidentifier(name) ? name : "var\"$name\""
     throw(GodError("a pipeline is a plan for a table, and `$written` changes a table. The step that makes a column is `add`: " *
-        "`pipeline |> add($word = $shown)`"))
+        "`$(called(plan)) |> add($word = $shown)`"))
 end
-Base.setproperty!(::Pipeline, name::Symbol, value) = no_new_column(String(name), value, ".$name =")
-function Base.setindex!(::Pipeline, value, where...)
+Base.setproperty!(plan::Pipeline, name::Symbol, value) = no_new_column(plan, String(name), value, ".$name =")
+function Base.setindex!(plan::Pipeline, value, where...)
     name = isempty(where) ? nothing : last(where)
     name isa Union{Symbol, AbstractString} && length(where) == 2 && first(where) isa Union{Colon, typeof(!)} &&
-        no_new_column(String(name), value, "[$(first(where) isa Colon ? ":" : "!"), $(repr(name))] =")
+        no_new_column(plan, String(name), value, "[$(first(where) isa Colon ? ":" : "!"), $(repr(name))] =")
     throw(GodError("a pipeline is a plan for a table, and `[...] =` changes a table. The steps that change its values are `add`, " *
         "with `when` for some of the rows, and `fill_missing` for the missing ones"))
 end
 # Julia puts two things of any kind in a list, so `vcat(west, east)` was a list of two plans.
-Base.vcat(plan::Pipeline, more::Union{Pipeline, AbstractDataFrame}...) =
-    not_yet(plan, "`vcat` puts tables under one another", "god's step for it is `add_rows`, and the other table is one that `collect` makes: `west |> add_rows(collect(east))`")
-Base.vcat(::AbstractDataFrame, plan::Pipeline, _::Union{Pipeline, AbstractDataFrame}...) = vcat(plan)
-Base.hcat(plan::Pipeline, _::Union{Pipeline, AbstractDataFrame}...) =
-    not_yet(plan, "`hcat` puts tables beside one another", "`hcat(collect(west), collect(east))` works on the tables they make")
+its_table(each, nameless = "other") = each isa Pipeline ? "collect($(something(name_at_the_top(each), nameless)))" : something(name_at_the_top(each), NO_NAME)
+under_one_another(plan, front, more...) = not_yet(plan, "`vcat` puts tables under one another", "god's step for it is `add_rows`" *
+    (any(each -> each isa Pipeline, more) ? ", and the other table is one that `collect` makes" : "") *
+    (isempty(more) ? "" : ": `$(called(front)) |> $(join(("add_rows($(its_table(each)))" for each in more), " |> "))`"))
+Base.vcat(plan::Pipeline, more::Union{Pipeline, AbstractDataFrame}...) = under_one_another(plan, plan, more...)
+Base.vcat(table::AbstractDataFrame, plan::Pipeline, more::Union{Pipeline, AbstractDataFrame}...) = under_one_another(plan, table, plan, more...)
+Base.hcat(plan::Pipeline, more::Union{Pipeline, AbstractDataFrame}...) =
+    not_yet(plan, "`hcat` puts tables beside one another", "`hcat($(join((its_table(plan, "pipeline"), map(its_table, more)...), ", ")))` works on the tables they make")
 Base.length(plan::Pipeline) = not_yet(plan, "a plan has no rows to count", "`nrow(collect(pipeline))` counts the table it makes")
 Base.size(plan::Pipeline, _...) = not_yet(plan, "a plan has no size", "`size(collect(pipeline))` asks the table it makes")
 Base.names(plan::Pipeline, _...) = not_yet(plan, "a plan has no columns to name", "`names(collect(pipeline))` asks the table it makes")
@@ -257,6 +260,9 @@ keep(condition::Bool) = throw(GodError(
 keep(condition) = throw(GodError(something(no_parentheses(condition),
     "`keep` takes a question about a row, like col.region == \"West\"" *
     (is_table(condition) ? ", written in its parentheses after the table and `|>`" : ""))))
+# `keep(where(starts_with(name, "q"), value > 3))` goes on, and the engine says `where_any`.
+keep(rule::Marker; others...) = keep(in_a_value(rule); others...)
+keep(questions::AbstractVector{<:Piece}; others...) = length(questions) > 1 ? keep(questions...; others...) : keep(only(questions); others...)
 keep(; others...) = isempty(others) ?
     throw(GodError("`keep` takes a question about a row, like col.region == \"West\"")) : misfit("keep", (), others)
 function keep(questions...; others...)
@@ -302,6 +308,7 @@ What the engine reads for each part: `-[day]`, `([price], [cost])` for a list, a
 `by_name` is for a verb that takes no `where` and no `all_but`.
 """
 function whole_list(parts, verb; by_name = false)
+    parts = map(as_a_question, parts)
     theirs = false
     function part(one; listed = false)
         if in_a_list(one) && !isempty(one)
@@ -345,6 +352,67 @@ function whole_list(parts, verb; by_name = false)
 end
 
 in_a_list(value) = value isa Union{AbstractVector, Tuple, AbstractSet} && data_named(value) === nothing
+
+"""
+dplyr's `starts_with("q")` and Julia's `startswith("q")`, which look in the columns' names, as the question that each of them
+is. Anything else as it is.
+"""
+function as_a_question(value)
+    if value isa Base.Fix2 && value.x isa AbstractString
+        word = get(Dict(:startswith => "starts with", :endswith => "ends with", :contains => "contains"), nameof(value.f), nothing)
+        return word === nothing ? value : Piece("(name $word $(written(value.x)))")
+    end
+    found = value isa Piece ? match(r"^(starts_with|ends_with|contains)\((\"[^\"]*\")\)$", value.text) : nothing
+    return found === nothing ? value : Piece("(name $(replace(found[1], '_' => ' ')) $(found[2]))")
+end
+
+"""
+What `where` was given to choose the columns with, as the engine reads it, and `nothing` for what is no way to choose.
+
+A list of columns or of their names, `all_but(col.id)`, one more `where`, `starts_with("q")`, and what DataFrames.jl
+chooses with: `r"^q"`, `startswith("q")`, `Not(:id)`, `All()`, `:`, `Cols(...)` and a type, `Number`.
+"""
+function way_of_choosing(given)
+    given isa Piece && return given
+    given isa Marker && return in_a_value(given)
+    asked = given isa Regex ? question_of(given) : as_a_question(given)
+    asked isa Piece && return another_way(asked)
+    # A text is never empty, so this is every column.
+    (given isa Colon || given === true || nameof(typeof(given)) === :All) && return another_way(name != "")
+    given isa Union{Symbol, AbstractString} && return Piece("[$(bracket(String(given)))]")
+    if nameof(typeof(given)) === :Cols && length(given.cols) == 1
+        return way_of_choosing(only(given.cols))
+    elseif nameof(typeof(given)) === :InvertedIndex
+        away = taken_away(given)
+        away === nothing || return another_way(length(away) == 1 ? name != only(away) : !is_in(name, away))
+        asked = as_a_question(given.skip isa Regex ? question_of(given.skip) : given.skip)
+        return asked isa Piece ? another_way(!asked) : nothing
+    elseif given isa Type
+        word = given <: Bool ? "truth" : given <: Number ? "number" : given <: AbstractString ? "text" : given <: Date ? "date" : nothing
+        return word === nothing ? nothing : another_way(kind == word)
+    elseif in_a_list(given) && !isempty(given) && all(each -> each isa Union{Symbol, AbstractString} || each isa Piece && each.column !== nothing, given)
+        return Piece("[$(join((bracket(each isa Piece ? each.column : String(each)) for each in in_order(given)), ", "))]")
+    end
+    return nothing
+end
+
+"""
+What a function makes of each column, `where(kind == "number", mean)`, for the engine to say it with `value`, and `nothing`
+where it makes nothing of god's.
+"""
+function made_of_each(how)
+    nameof(typeof(how)) === :ByRow && (how = how.fun)
+    how isa ComposedFunction && how.inner === skipmissing && (how = how.outer)
+    how isa Function || return nothing
+    # A function by its own name, and not `x -> ...` or `>(3)`.
+    isdefined(typeof(how), :instance) && Base.isidentifier(nameof(how)) && return Piece(String(nameof(how)))
+    made = try
+        how(value)
+    catch
+        nothing
+    end
+    return made isa Piece ? Piece("function($(bare(made.text)))") : nothing
+end
 
 """The columns that `!col.day`, `-col.day` and DataFrames.jl's `Not(:day)` leave out, or `nothing`."""
 function taken_away(value)
@@ -424,6 +492,14 @@ make: the engine shows the reader's own line with what is missing in it,
 `summarize(average_price = average(col.price))`.
 """
 function made(across, values, verb, by)
+    # `[:q1, :q2] .=> mean` is a list of pairs by now.
+    across = [one for rule in across for one in (rule isa AbstractVector{<:Pair} ? rule : (rule,))]
+    # `where(kind == "number") => mean`, and `r"^q" => mean`, choose the columns and say what to make of each.
+    across = map(across) do rule
+        chosen = rule isa Pair && !(rule.first isa Union{Symbol, AbstractString, Piece, Function, AbstractVector}) ? way_of_choosing(rule.first) : nothing
+        made = chosen === nothing ? nothing : made_of_each(rule.second)
+        made === nothing ? rule : Where(rule.first isa Where ? rule.first.condition : chosen, made, nothing)
+    end
     pairs = [rule for rule in across if rule isa Pair]
     isempty(pairs) || throw(GodError(from_dataframes(pairs, verb, by)))
     parts = String[]
@@ -462,7 +538,7 @@ function Base.sort(key::Union{Piece, Marker}, more...; desc = false, missing = "
     isempty(others) || misfit("sort", (:desc, :missing), others, (key, more...))
     missing isa AbstractString && missing in ("last", "first") || throw(GodError(
         "`sort(missing=)` takes \"last\" or \"first\", saying where the rows with no value go, and this is $(handed(missing))"))
-    keys = (key, more...)
+    keys = map(as_a_question, (key, more...))
     # A key that is worked out, and keys in a list, are the engine's to put right, with the way each of them runs.
     apart = keys_apart(keys, desc)
     apart === nothing || return Verb("sort", "sort $apart$(missing == "first" ? " missing first" : "")")
@@ -611,8 +687,8 @@ answers with the step that asks the question of each column. A regular expressio
 """
 function asked_among(names)
     for each in names
-        asked = each isa Regex ? question_of(each) : nothing
-        asked === nothing || return "where $(asked.text)"
+        asked = each isa Regex ? question_of(each) : as_a_question(each)
+        asked isa Piece && asked !== each && return "where $(asked.text)"
         each isa Where && return "where $(each.condition.text)" * (each.value === nothing ? "" : " as $(each.value.text)")
     end
     return nothing
@@ -666,6 +742,14 @@ function DataFrames.rename(rule::Piece, more...; pairs...)
         "a `rename` takes one rule and nothing beside it. Rename the rest in a step of its own: rename(margin = col.profit)"))
     rule.column === nothing || throw(GodError("`rename` takes `new = old` pairs: rename(margin = col.profit)"))
     return Verb("rename", "rename as $(rule.text)")
+end
+
+# `rename(where(starts_with(name, "q")), upper(name))`, with the rule beside the `where` that it goes in.
+function DataFrames.rename(chosen::Where, rule)
+    made = rule isa Piece ? rule : made_of_each(rule)
+    made === nothing && throw(GodError("`rename` makes each new name from the old one, `name`, inside the `where` that chooses the columns: " *
+        "rename(where($(in_julia(chosen.condition)), upper(name)))"))
+    return Verb("rename", "rename where $(chosen.condition.text), $(made.text)")
 end
 
 function DataFrames.rename(rule::Where)
@@ -727,7 +811,9 @@ const kind = Piece("kind")
 where(condition; value = nothing, name = nothing) = where(condition, value; name)
 
 function where(condition, value; name = nothing)
-    condition isa Piece || throw(GodError("`where` takes a question about a column's name, like starts_with(name, \"q\")"))
+    condition = way_of_choosing(condition)
+    condition === nothing && throw(GodError("`where` takes a question about a column's name, like starts_with(name, \"q\")"))
+    value = something(made_of_each(value), Some(value))
     # A written value goes in as it does everywhere: `where(kind == "number", 0)`.
     value isa Union{Function, AbstractArray, Tuple, AbstractDict, Marker} && throw(GodError(
         "`where` takes what to make of each column second, with `value` standing for it: where(starts_with(name, \"q\"), value * 2)"))
@@ -739,8 +825,19 @@ end
 
 where_any(condition, test) = quantified(condition, test, "any")
 where_every(condition, test) = quantified(condition, test, "every")
+# With nothing said of what is asked of each, `where_any(starts_with(name, "q")) > 3`, the engine has the whole question.
+where_any(condition) = quantified(condition, "any")
+where_every(condition) = quantified(condition, "every")
+
+function quantified(condition, word)
+    chosen = way_of_choosing(condition)
+    chosen === nothing && throw(GodError("`where_$word` takes a question about a column's name first, like starts_with(name, \"q\")"))
+    return Piece("$word($(condition isa Where ? bare(chosen.text) : chosen.text))")
+end
 
 function quantified(condition, test, word)
+    condition = something(way_of_choosing(condition), Some(condition))
+    test = something(made_of_each(test), Some(test))
     condition isa Piece || throw(GodError(
         "`where_$word` takes a question about a column's name first, like starts_with(name, \"q\")"))
     test isa Piece || throw(GodError(
@@ -751,6 +848,7 @@ end
 
 function all_but(columns...)
     isempty(columns) && throw(GodError("`all_but` needs at least one column"))
+    columns = map(as_a_question, columns)
     any(each -> in_a_list(each) || each isa Union{Where, Regex} || asks_of_columns(each) || taken_away(each) !== nothing, columns) &&
         return AllBut(String[], columns)
     return AllBut([name_of(each, "all_but") for each in columns])
@@ -778,6 +876,8 @@ end
 
 for word in (:total, :average, :smallest, :largest, :standard_deviation, :unique_count)
     @eval $word(column) = aggregate($(String(word)), column)
+    # Several columns at once, which the engine has the `where` for.
+    @eval $word(column, more...) = called($(String(word)), column, more...)
 end
 Base.first(column::Union{Piece, Where}) = aggregate("first", column)
 Base.last(column::Union{Piece, Where}) = aggregate("last", column)
@@ -806,7 +906,11 @@ row_number() = Piece("row_number()")
 # An argument that may be left out goes in by its place or by its name, as in R and Python.
 for word in (:to_date, :to_datetime)
     @eval $word(column, order) = called($(String(word)), column, order)
-    @eval $word(column; order = nothing) = order === nothing ? called($(String(word)), column) : $word(column, order)
+    # `format` is what other packages call the way a date is written. The engine reads it, and tells how such a text is read.
+    @eval function $word(column; order = nothing, format = order, others...)
+        isempty(others) || misfit($(String(word)), (:order,), others, (column,))
+        return format === nothing ? called($(String(word)), column) : $word(column, format)
+    end
 end
 for word in (:previous, :following)
     @eval $word(column, how_far) = how_far === 1 ? called($(String(word)), column) : called($(String(word)), column, how_far)
@@ -849,6 +953,9 @@ end
 
 starts_with(column, text) = Piece("($(written(column)) starts with $(written(text)))")
 ends_with(column, text) = Piece("($(written(column)) ends with $(written(text)))")
+# dplyr's, which looks in the columns' names. The engine says what it looks in.
+starts_with(text::AbstractString) = Piece("starts_with($(written(text)))")
+ends_with(text::AbstractString) = Piece("ends_with($(written(text)))")
 Base.contains(column::Piece, text) = Piece("($(column.text) contains $(written(text)))")
 Base.contains(column::AbstractString, text::Piece) = Piece("($(written(column)) contains $(text.text))")
 is_missing(column) = Piece("($(written(column)) is missing)"; negation = "($(written(column)) is not missing)")

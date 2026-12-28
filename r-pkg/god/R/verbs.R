@@ -101,6 +101,12 @@ god_keep_condition <- function(e) {
     word <- as.character(e[[1L]])
     if (identical(word, "where_any") || identical(word, "where_every")) {
       parts <- god_match_arguments(word, as.list(e)[-1L])
+      # `where_any(starts_with(name, "q")) > 3`, with nothing said of what is asked of each (2026-12-27).
+      if (length(parts) == 1L) {
+        only <- god_ungroup(parts[[1L]])
+        chosen <- if (is.call(only) && identical(god_called(only), "where")) god_argument(only) else god_bare(god_pick_condition(only))
+        return(sprintf("%s(%s)", if (identical(word, "where_every")) "every" else "any", chosen))
+      }
       if (length(parts) != 2L) {
         god_stop(
           sprintf(
@@ -931,10 +937,17 @@ drop_duplicates <- function(.data, ...) {
 # `rename(where(starts_with(name, "q"), join_text("old_", name)))`, or a rule for
 # every column, `rename(lower(name))`. NULL where the pairs were named instead.
 god_renaming <- function(pairs, pipeline, here) {
+  # `rename(where(Q), upper(name))` and `rename(where(Q), toupper)`, with the rule beside its `where` (2026-12-27).
+  if (length(pairs) == 2L && is.null(names(pairs)) && is.call(pairs[[1L]]) && identical(god_called(pairs[[1L]]), "where") && length(pairs[[1L]]) == 2L) {
+    whole <- god_renaming(list(as.call(c(as.list(pairs[[1L]]), pairs[[2L]]))), pipeline, here)
+    return(sub(" as ", ", ", whole, fixed = TRUE))
+  }
   if (length(pairs) != 1L || !is.null(names(pairs)) || !is.call(pairs[[1L]])) return(NULL)
   asked <- god_asked(pipeline, here, "rename")
   asked$words <- "name"
   rule <- god_settle(pairs[[1L]], asked)
+  # `rename(orders$price)` names a column, and no rule for one.
+  if (!is.call(rule)) return(NULL)
   if (!identical(rule[[1L]], as.name("where"))) {
     if (!"name" %in% all.names(rule)) return(NULL)
     return(sprintf("rename as %s", god_argument(god_mark_name(rule))))
@@ -975,6 +988,12 @@ rename <- function(.data, ...) {
   names <- names(pairs)
   rule <- god_renaming(pairs, pipeline, parent.frame())
   if (!is.null(rule)) return(god_step(pipeline, rule))
+  # **`rename(c(margin = "profit"))`, the pairs in a vector** (2026-12-27).
+  held <- if (length(pairs) == 1L && god_called_c(pairs[[1L]])) as.list(pairs[[1L]])[-1L]
+  if (length(held) && !is.null(names(held)) && all(nzchar(names(held))) && all(vapply(held, function(x) is.symbol(x) || is.character(x), NA))) {
+    line <- as.call(c(list(as.name("rename")), lapply(held, function(x) as.name(as.character(x)))))
+    god_stop(sprintf("`rename` takes the pairs themselves, and no `c` around them: %s", god_coded(god_shown(line))), call. = FALSE)
+  }
   if (!length(pairs) || is.null(names) || any(!nzchar(names))) {
     # `rename(toupper)`, a function of a name, is told the rule that asks it.
     word <- if (length(pairs) == 1L && is.symbol(pairs[[1L]])) {
@@ -1113,6 +1132,7 @@ god_filled <- function(given) {
 #' @export
 lengthen <- function(.data, ..., name, value) {
   pipeline <- god_head(.data, substitute(.data), "lengthen")
+  god_in_our_words("lengthen")
   chosen <- as.list(substitute(list(...)))[-1L]
   god_columns_only(chosen, "lengthen", c("name", "value"))
   chosen <- god_settle_questions(chosen, pipeline, parent.frame(), "lengthen")
@@ -1210,8 +1230,9 @@ lengthen <- function(.data, ..., name, value) {
 #' #> 2     bob  4  5
 #' @export
 widen <- function(.data, name, value, by, missing, giving, ...) {
-  god_nothing_else(as.list(substitute(list(...)))[-1L], "widen")
   pipeline <- god_head(.data, substitute(.data), "widen")
+  god_in_our_words("widen")
+  god_nothing_else(as.list(substitute(list(...)))[-1L], "widen")
 
   settled <- function(e) god_settle(e, god_asked(pipeline, here, "widen"))
   here <- parent.frame()
@@ -1684,6 +1705,8 @@ god_head <- function(data, expr, verb) {
   force(data)
   # The reader's own call and where it was written, for a refusal that shows it put right.
   .god$call <- sys.call(-1L)
+  # A verb called by its value, as `do.call(add, ...)` does, is shown by its name.
+  if (is.function(.god$call[[1L]])) .god$call[[1L]] <- as.name(verb)
   .god$here <- parent.frame(2L)
   .god$own <- NULL
   god_note_held(as.list(.god$call)[-(1:2)], .god$here)

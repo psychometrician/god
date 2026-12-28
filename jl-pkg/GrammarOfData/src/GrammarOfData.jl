@@ -32,6 +32,7 @@ include("tables.jl")
 include("columns.jl")
 include("verbs.jl")
 include("habits.jl")
+include("theirs.jl")
 include("docs.jl")
 
 function __init__()

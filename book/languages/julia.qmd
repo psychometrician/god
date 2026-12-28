@@ -338,9 +338,9 @@ silently change the result for every half.
 
 A function that the grammar has no word for, such as `titlecase` or `exp`, stops
 with Julia's own `MethodError`, and god adds a line under it. The function works
-on values, and a column in a pipeline has none until the pipeline runs. So
-`collect` the pipeline first, and use the function on the table that comes back,
-as in `titlecase.(answer.region)`.
+on values, and a column in a pipeline has none until the pipeline runs. So the
+line shows how to make the column on the table first, as in
+`sales.answer = titlecase.(sales.region)`, and the pipeline uses the new column.
 
 ## What DataFrames.jl writes differently
 
@@ -403,8 +403,22 @@ knitr::kable(data.frame(as_code(made$theirs), as_code(made$ours)),
 
 If you write one of the names on the left in a pipeline, such as
 `sales |> select(:region)`, Julia stops with a `MethodError`, and god adds a line
-under it that names its own step. The appendix [The verb you
-know](../appendices/d-the-verb-you-know.qmd) puts more vocabularies side by side.
+under it that names its own step.
+
+A function of DataFrames.jl has its table first, and you can put a pipeline there. The
+message then shows god's whole step, with the name of your pipeline in front. `groupby` is
+a step of its own in DataFrames.jl. In god the groups are part of the step that uses them,
+so the message shows the two steps as one:
+
+```{julia}
+#| error: true
+west = sales |> keep(col.region == "West")
+combine(groupby(west, :product), :revenue => sum => :takings)
+```
+
+To go on with DataFrames.jl, `collect` the pipeline first. That gives a `DataFrame`. The
+appendix [The verb you know](../appendices/d-the-verb-you-know.qmd) puts more
+vocabularies side by side.
 
 ## What Julia decides before god sees it
 

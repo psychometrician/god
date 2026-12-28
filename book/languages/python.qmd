@@ -342,12 +342,15 @@ Reading one as the other would silently change the result for every half.
 
 Some pandas methods missing from the table are refused the same way, such as
 `.abs()`, which names `absolute`, and so are polars' own, such as `.is_null()`
-and `.over()`. The rest raise Python's own `AttributeError`, as on any object
-without that method. A function the grammar has no word for, such as `np.exp`,
-is refused with the list of every function the grammar has. For a step like
-that, the [What it wrote](../chapters/what-it-wrote.qmd) chapter shows another
-route: god writes the pipeline as pandas code, and you write that step in
-pandas.
+and `.over()`. Any name that neither library has raises Python's own
+`AttributeError`, as on any object without that method.
+
+The grammar has no word for some functions, such as `np.exp` and pandas'
+`.interpolate()`. The message then shows the line that makes the column on the
+table first, `sales["x"] = np.exp(sales["revenue"])`, and the pipeline uses the
+new column. The [What it wrote](../chapters/what-it-wrote.qmd) chapter shows
+another route: god writes the pipeline as pandas code, and you write that step
+in pandas.
 
 ## What pandas and polars write differently
 
@@ -371,6 +374,34 @@ try:
 except GodError as refusal:
     print(refusal)
 ```
+
+A step of pandas or polars goes after a dot. A pipeline has no such steps, because it is a
+plan and not yet a table. The message shows god's step for it, with the name of your
+pipeline in front:
+
+```{python}
+#| classes: refusal
+west = sales >> keep(col.region == "West")
+try:
+    west.sort_values("revenue", ascending=False)
+except GodError as refusal:
+    print(refusal)
+```
+
+`groupby` is a step of its own in pandas. In god the groups are part of the step that uses
+them, so the message shows the two steps as one:
+
+```{python}
+#| classes: refusal
+try:
+    west.groupby("product")["revenue"].sum()
+except GodError as refusal:
+    print(refusal)
+```
+
+What you ask in brackets is answered in the same way. For `west[["product", "revenue"]]`
+the message shows `west >> pick(col.product, col.revenue)`. To go on in pandas, `collect`
+the pipeline first. That gives a pandas DataFrame, with all of its methods.
 
 The appendix [The verb you know](../appendices/d-the-verb-you-know.qmd) puts the
 vocabularies side by side, one name to a row.

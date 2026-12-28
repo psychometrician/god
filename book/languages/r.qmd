@@ -316,9 +316,11 @@ collect(sales |> keep(grepl("^W", product)))
 
 `round` is refused rather than read for a reason of its own. R's `round` rounds
 a half to the even number, and `round_to` rounds it away from zero, as the
-[Numbers](../chapters/numbers.qmd) chapter shows. A function missing from the
-table above, such as `exp`, is refused with a list of every function the grammar
-has.
+[Numbers](../chapters/numbers.qmd) chapter shows.
+
+The grammar has no word for some functions, such as `exp`. The message then
+shows the line that makes the column on the table first,
+`sales$x <- exp(sales$revenue)`, and the pipeline uses the new column.
 
 ## What dplyr and tidyr write differently
 

@@ -608,7 +608,8 @@ impl Dialect {
                 }
                 Step::Add { values, by, .. } => {
                     let entered = entering.get(i).map(|s| s.names()).unwrap_or_default();
-                    let (once, groups) = self.once_a_group(values, by, &from, entered);
+                    let stand = sorted.filter(|_| super::as_they_stand(plan, entering, i));
+                    let (once, groups) = self.once_a_group(values, by, stand, &from, entered);
                     let added: Vec<String> = values
                         .iter()
                         .map(|v| {
@@ -735,7 +736,7 @@ impl Dialect {
                     let mut parked: Vec<(*const Expr, String)> = Vec::new();
                     // Where no two rows share the order, the first and the last of a group are
                     // its least and its most, which one pass finds.
-                    let apart = !super::still_settled(plan, entering, i).is_empty();
+                    let apart = numbered.tells_apart(plan, entering, i);
                     if let Some((keys, missing_first)) = sorted.filter(|_| !apart) {
                         let over = Over {
                             partition: by,
@@ -1748,6 +1749,14 @@ impl Dialect {
         format!("create_sort_key({})", keys.join(", "))
     }
 
+    /// The value in the first or the last row of an order in which no two rows tie, found in one pass.
+    /// DuckDB's own.
+    fn at_an_end(&self, name: &str, args: &[Expr], keys: &[SortKey], missing_first: bool) -> String {
+        let best = if name == "first" { "arg_min_null" } else { "arg_max_null" };
+        let value = args.first().map(|a| self.expr(a)).unwrap_or_default();
+        format!("{best}({value}, {})", self.sort_key(keys, missing_first))
+    }
+
     /// The column that numbers the rows the step at `i` is handed, as they stand, and what numbers
     /// them. `None` where it does not.
     fn numbered_where_they_stand(&self, plan: &Plan, entering: &[Schema], i: usize) -> Option<(String, String)> {
@@ -1755,7 +1764,8 @@ impl Dialect {
         let (keys, missing_first) = super::stood(plan, entering, i, i, None)?;
         let keys: Vec<String> =
             keys.iter().map(|k| window_key(&self.name(&k.column.text), k.descending, k.missing_first.unwrap_or(missing_first))).collect();
-        Some((self.name(&name), format!("ROW_NUMBER() OVER (ORDER BY {})", keys.join(", "))))
+        let order = if keys.is_empty() { String::new() } else { format!("ORDER BY {}", keys.join(", ")) };
+        Some((self.name(&name), format!("ROW_NUMBER() OVER ({order})")))
     }
 
     /// The places of the rows the step at `i` is handed and of those it adds, as the two halves of a
@@ -1800,7 +1810,7 @@ impl Dialect {
     /// that ends its query. A column in `remade` is one the step writes over,
     /// so it is named with `from`, the step it was read from.
     fn said_again(&self, standing: Option<(Vec<SortKey>, bool)>, from: &str, remade: &[String]) -> String {
-        let Some((keys, missing_first)) = standing else {
+        let Some((keys, missing_first)) = standing.filter(|(keys, _)| !keys.is_empty()) else {
             return String::new();
         };
         let written: Vec<String> = keys
@@ -1886,15 +1896,109 @@ impl Dialect {
     /// to the end of its line, since the driver writes lines of its own after
     /// it, so `"N/A\r\n"` cut the message at the value and lost what to write
     /// instead.
-    fn converted(&self, x: &str, attempt: &str, cast: &str, before: &str, after: &str) -> String {
+    ///
+    /// **What to write instead is told by the look of the text** (2026-12-27), where `shapes` has one for it. `"43,20"` was told
+    /// `digits_of(price)`, which runs and answers 4320, and `"-$45.00"` the same, which answers 45.
+    fn converted(&self, x: &str, attempt: &str, cast: &str, before: &str, after: &str, looks: &[Look]) -> String {
+        let told = |text: &str| self.text(&crate::respell::spoken(text));
+        let each: Vec<String> = looks
+            .iter()
+            .map(|look| {
+                let said = crate::respell::spoken(&look.said);
+                let said = match (&look.put, said.split_once("{}")) {
+                    (Some(put), Some((front, behind))) => format!("{} || {put} || {}", self.text(front), self.text(behind)),
+                    _ => self.text(&said),
+                };
+                format!("WHEN {} THEN {said}", self.looks(x, look.like))
+            })
+            .collect();
         format!(
             "CASE WHEN {x} IS NOT NULL AND {attempt} IS NULL THEN {raise}({said} || replace(replace(left({x}, 40), chr(10), {n}), chr(13), {r}) || {rest}) ELSE {cast} END",
             raise = self.raise,
             said = self.refusal(before),
             n = self.text("\\n"),
             r = self.text("\\r"),
-            rest = self.text(&crate::respell::spoken(after)),
+            rest = if each.is_empty() { told(after) } else { format!("CASE {} ELSE {} END", each.join(" "), told(after)) },
         )
+    }
+
+    /// Whether a text has a part that looks so.
+    fn looks(&self, x: &str, like: &str) -> String {
+        format!("regexp_extract({x}, {}, 0) <> {}", self.text(like), self.text(""))
+    }
+
+    /// What is said of a text that `to_date` or `to_datetime` cannot read, by the look of it, with a line that reads it.
+    ///
+    /// **The pattern in the line is the one that the text is written in, which the query works out from the text** (2026-12-27).
+    /// Every month's name was told `"%d-%b-%y"`, as Excel writes it. By that R reads `3-Dec-2026` as the third of December 2020,
+    /// with no word, and `December 3, 2026` as no date at all.
+    fn dates_by_their_look(&self, x: &str, args: &[Expr], fname: &str, order: Option<super::DateOrder>, not_so: &str) -> Vec<Look> {
+        use crate::habits::{date_marks, dates_read_before, months_read_before};
+        let (with_time, of) = (fname != "to_date", super::god::expr(&args[0]));
+        let marks = |pattern: &str| self.text(&date_marks(pattern));
+        // What stands between the parts is the reader's own, and `/` in a pattern is put as that.
+        let between = format!("regexp_extract({x}, {}, 0)", self.text("[^0-9A-Za-z]"));
+        let divided = |pattern: &str| format!("replace({}, {}, {between})", marks(pattern), self.text("/"));
+        let clock = match with_time {
+            false => String::new(),
+            true => format!(
+                " || CASE WHEN {} THEN {} WHEN {} THEN {} ELSE {} END",
+                self.looks(x, ":[0-9]+:"), marks(" %H:%M:%S"), self.looks(x, ":"), marks(" %H:%M"), self.text(""),
+            ),
+        };
+        // The pipeline made the column, or a name is not a plain one.
+        let unread = |why: &str| (format!("{not_so}. {why}, make it a column of dates before the pipeline"), None);
+        let look = |like: &'static str, (said, put): (String, Option<String>)| Look { like, said, put };
+        // A name goes in front, `December 3, 2026`, or between the two numbers.
+        let named = |year: &str| {
+            let front = |behind: &str| marks(&format!("%b %d{behind} {year}"));
+            let pattern = format!(
+                "CASE WHEN {} THEN {} WHEN {} THEN {} ELSE {} END",
+                self.looks(x, "^[A-Za-z].*,"), front(","), self.looks(x, "^[A-Za-z]"), front(""), divided(&format!("%d/%b/{year}")),
+            );
+            self.whole_names(x, &pattern) + &clock
+        };
+        let line = |two_digits: bool| dates_read_before(&args[0], "{}", with_time, two_digits);
+        let read = |why: &str, line: Option<String>, pattern: String, more: &str| match line {
+            Some(line) => (format!("{not_so}. {why}, read the column before the pipeline: `{line}`{more}"), Some(pattern)),
+            None => unread(why),
+        };
+        let why = "Where the month is a name";
+        let mut told = Vec::new();
+        // pandas reads a month's name with no pattern at all, and `Jan 2026` as the first of the month.
+        if crate::respell::language() == Some(crate::spelling::Language::Python) {
+            let said = dates_read_before(&args[0], "", with_time, false).map(|line| format!("{not_so}. {why}, read the column before the pipeline: `{line}`"));
+            told.push(look("^[0-9][0-9]?[^0-9A-Za-z][A-Za-z][A-Za-z][A-Za-z][^0-9A-Za-z][0-9][0-9]($|[^0-9])", read(why, line(true), divided("%d/%b/%y") + &clock, "")));
+            told.push(look("[A-Za-z][A-Za-z][A-Za-z][^A-Za-z]*[0-9]", said.map_or_else(|| unread(why), |said| (said, None))));
+        } else {
+            let first = months_read_before(&args[0], "{}", with_time).map(|line| format!("{not_so}. It has no day. The first of each month is read before the pipeline: `{line}`"));
+            let pattern = self.whole_names(x, &divided("%b/%Y"));
+            told.push(look("^[A-Za-z]+[^0-9A-Za-z][0-9][0-9][0-9][0-9]$", first.map_or_else(|| unread("Where it has no day"), |said| (said, Some(pattern)))));
+            told.push(look("[A-Za-z][A-Za-z][A-Za-z].*[0-9][0-9][0-9][0-9]", read(why, line(false), named("%Y"), "")));
+            told.push(look("[A-Za-z][A-Za-z][A-Za-z][^A-Za-z]*[0-9]", read(why, line(true), named("%y"), "")));
+        }
+        let (day_first, other) = match order {
+            Some(super::DateOrder::MonthFirst) => ("%m/%d/%y", String::new()),
+            Some(super::DateOrder::DayFirst) => ("%d/%m/%y", String::new()),
+            None => ("%d/%m/%y", format!(". Where the month comes first, `{}` goes before `{}`", date_marks("%m"), date_marks("%d"))),
+        };
+        let two_digits = read("Where the year has two digits", line(true), divided(day_first) + &clock, &other);
+        told.push(look("^[0-9][0-9]?[^0-9][0-9][0-9]?[^0-9][0-9][0-9]($|[^0-9])", two_digits));
+        told.push(look("^[0-9][0-9][0-9][0-9]-[0-9][0-9]?$", (format!("{not_so}. It has no day. For the first of each month: `{fname}(join_text({of}, \"-01\"))`"), None)));
+        if !with_time {
+            let parts = format!("to_date(join_text(first_characters({of}, 4), \"-\", characters_from({of}, 5, 2), \"-\", characters_from({of}, 7, 2)))");
+            told.push(look("^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]$", (format!("{not_so}. With nothing between its parts, each is found by its place: `{parts}`"), None)));
+        }
+        told
+    }
+
+    /// A pattern as the query works it out, with Julia's mark for a month's whole name where the text has one: R's `%b` reads both.
+    fn whole_names(&self, x: &str, pattern: &str) -> String {
+        if crate::respell::language() != Some(crate::spelling::Language::Julia) {
+            return pattern.to_string();
+        }
+        let whole = self.looks(x, "[A-Za-z][A-Za-z][A-Za-z][A-Za-z]");
+        format!("replace({pattern}, {short}, CASE WHEN {whole} THEN {} ELSE {short} END)", self.text("U"), short = self.text("u"))
     }
 
     fn name(&self, text: &str) -> String {
@@ -2331,9 +2435,7 @@ impl Dialect {
                         return format!("max({})", self.name(held));
                     }
                     if let ("first" | "last", true) = (fname.as_str(), in_order.apart) {
-                        let best = if fname == "first" { "arg_min_null" } else { "arg_max_null" };
-                        let value = args.first().map(|a| self.expr(a)).unwrap_or_default();
-                        return format!("{best}({value}, {})", self.sort_key(in_order.keys, in_order.missing_first));
+                        return self.at_an_end(fname, args, in_order.keys, in_order.missing_first);
                     }
                     if fname == "join_rows" && !super::in_own_order() {
                         let order: Vec<String> = in_order
@@ -2527,8 +2629,16 @@ impl Dialect {
     /// a table of its own, and cannot over one that a host holds. So this is for a host alone, and a
     /// database is given the window, which it plans as it likes.
     ///
-    /// What reads the group in an order is a window still.
-    fn once_a_group(&self, values: &[Named], by: &[Name], from: &str, mut taken: Vec<String>) -> (Vec<(*const Expr, String)>, String) {
+    /// What reads the group in an order is a window still, but for the first and the last of all the rows as
+    /// they stand: `stand` is the order they stand in, in which no two of them tie.
+    fn once_a_group(
+        &self,
+        values: &[Named],
+        by: &[Name],
+        stand: Option<(&[SortKey], bool)>,
+        from: &str,
+        mut taken: Vec<String>,
+    ) -> (Vec<(*const Expr, String)>, String) {
         let (mut once, mut asked) = (Vec::new(), Vec::<(String, String)>::new());
         if !super::for_a_host() {
             return (once, String::new());
@@ -2542,10 +2652,14 @@ impl Dialect {
         for value in values {
             value.value.walk(&mut |e: &Expr| {
                 let Expr::Call { name, args, .. } = e else { return };
-                if !vocabulary::is_aggregate(name) || matches!(name.as_str(), "first" | "last" | "join_rows") || args.iter().any(|a| a.windows() || a.aggregates()) {
+                if !vocabulary::is_aggregate(name) || args.iter().any(|a| a.windows() || a.aggregates()) {
                     return;
                 }
-                let call = self.call(name, args);
+                let call = match (name.as_str(), stand) {
+                    ("first" | "last", Some((keys, missing_first))) => self.at_an_end(name, args, keys, missing_first),
+                    ("first" | "last" | "join_rows", _) => return,
+                    _ => self.call(name, args),
+                };
                 let held = match asked.iter().find(|(said, _)| *said == call) {
                     Some((_, held)) => held.clone(),
                     None => named("__god_once"),
@@ -2644,16 +2758,32 @@ impl Dialect {
             // do, and Spark without ANSI answered missing instead. A number or
             // a truth always converts, so only text is guarded.
             "to_number" if args.first().is_some_and(super::holds_text) => {
-                let x = arg(0);
+                let (x, of) = (arg(0), super::god::expr(&args[0]));
+                let no_number = "\", which is not a number";
                 self.converted(
                     &x,
                     &format!("TRY_CAST({x} AS DOUBLE)"),
                     &format!("CAST({x} AS DOUBLE)"),
-                    &format!("`{}` met the text \"", format!("{fname}({})", super::god::expr(&args[0]))),
+                    &format!("`{fname}({of})` met the text \""),
                     &format!(
-                        "\", which is not a number. To read the digits out of text such as \"$1,200\", write `digits_of({})`, which is missing where there are none",
-                        super::god::expr(&args[0])
+                        "{no_number}. To read the digits out of text such as \"$1,200\", write `digits_of({of})`, which is missing where there are none. It leaves a minus sign out"
                     ),
+                    &[
+                        // A comma with one or two digits behind it, behind a point, or behind a 0 that begins the number.
+                        Look::plain(
+                            "[.][0-9]+,|(^|[^0-9])0,|,[0-9][0-9]?($|[^0-9])",
+                            format!("{no_number}. Where a comma stands for the decimal point: `to_number(replace_text(replace_text({of}, \".\", \"\"), \",\", \".\"))`"),
+                        ),
+                        // A minus before the digits or after them, and none between two numbers or in a code.
+                        Look::plain(
+                            "(^|[^0-9A-Za-z])-[^0-9]*[0-9]|[0-9] *-$",
+                            format!("{no_number}. `digits_of({of})` reads the digits and leaves the minus out. With it: `when({of} contains \"-\", -1, otherwise 1) * digits_of({of})`"),
+                        ),
+                        Look::plain(
+                            "^[^0-9A-Za-z]*[(][^0-9]*[0-9]",
+                            format!("{no_number}. Where parentheses say that a number is below zero: `when({of} contains \"(\", -1, otherwise 1) * digits_of({of})`"),
+                        ),
+                    ],
                 )
             }
             "to_number" => format!("CAST({} AS DOUBLE)", arg(0)),
@@ -2802,12 +2932,17 @@ impl Dialect {
                         ),
                     };
                     let zone = if fname == "to_date" { "" } else { ". A time zone other than UTC is not read" };
+                    // **What no word here reads is read before the pipeline** (2026-12-27): `"3-Dec-26"`, as Excel writes it, was told
+                    // the four digits of a year, and nothing more.
+                    let not_so = format!("\", which is not {whole}");
+                    let looks = self.dates_by_their_look(&x, args, fname, order, &not_so);
                     self.converted(
                         &x,
                         &attempt,
                         &cast,
                         &format!("`{fname}({of}{told})` met the text \""),
-                        &format!("\", which is not {whole}. {how}{zone}"),
+                        &format!("{not_so}. {how}{zone}"),
+                        &looks,
                     )
                 } else {
                     format!("CAST({} AS {kind})", arg(0))
@@ -2852,6 +2987,20 @@ impl Dialect {
                 .replace("{over}", ""),
             other => unreachable!("`{other}` reached the SQL backend without a spelling"),
         }
+    }
+}
+
+/// What is said of a text that a word cannot read, by the look of it: a pattern that the text is held to, what is said, and what
+/// the query puts in the place of `{}` in it.
+struct Look {
+    like: &'static str,
+    said: String,
+    put: Option<String>,
+}
+
+impl Look {
+    fn plain(like: &'static str, said: String) -> Look {
+        Look { like, said, put: None }
     }
 }
 

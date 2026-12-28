@@ -248,8 +248,8 @@ fn a_line_means_the_same_with_brackets_around_it() {
                     }
                     let sentence = format!("orders then {}", each.replace("{}", &call));
                     let Err(message) = query(&sentence) else { continue };
-                    // This line stands for the `not` around the call too.
-                    if message.contains("To keep it too") {
+                    // This line stands for the `not` around the call too, and a line for a part of the call has the whole step behind it.
+                    if message.contains("To keep it too") || message.contains("The whole of it: `") {
                         continue;
                     }
                     // A line that has the rest of the question in it takes the place of all of it.
@@ -273,6 +273,7 @@ fn a_line_means_the_same_with_brackets_around_it() {
             }
         }
     }
-    assert!(asked > 3_000, "only {asked} lines were put where the call stood");
+    // One in ten is asked, by chance, of the 28,776 there were on 2026-12-27.
+    assert!(asked > 2_500, "only {asked} lines were put where the call stood");
     assert!(wrong.is_empty(), "{} of {asked} mean something else without brackets:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
 }

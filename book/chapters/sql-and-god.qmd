@@ -1,0 +1,434 @@
+---
+title: "SQL and god, side by side"
+---
+
+{{< include ../_setup.qmd >}}
+
+```{r}
+#| include: false
+# Every SQL query on this page runs here, and `same_answer` stops the page if god's answer is another one.
+managers <- god_table("managers")
+con <- DBI::dbConnect(duckdb::duckdb())
+for (name in c("sales", "products", "managers")) DBI::dbWriteTable(con, name, as.data.frame(get(name)))
+same_answer <- function(theirs, ours) {
+  ours <- as.data.frame(collect(ours))
+  stopifnot(nrow(theirs) > 0L, setequal(names(theirs), names(ours)),
+            isTRUE(all.equal(theirs, ours[names(theirs)], check.attributes = FALSE)))
+}
+```
+
+```{python}
+#| include: false
+managers = god_table("managers")
+```
+
+```{julia}
+#| include: false
+managers = god_table("managers")
+```
+
+What does an everyday question look like in SQL, and what does it look like in god?
+For a simple one, SQL is easy to learn and easy to read, and there is little to
+choose between the two. Analysis is seldom that simple. You need one result before you
+can calculate the next, and in SQL that often means a query inside another query.
+
+This page asks four questions that come up at work every week. Each one is written in
+SQL and in god. Every query here ran when the page was built, and the two answers were
+compared. They are the same each time.
+
+## The best seller in each region
+
+In each region, which product sold the most, and what share of the region's sales was
+it? Here is one way to ask that in SQL:
+
+```{sql, connection=con, output.var="theirs"}
+SELECT region, product, sold, share
+FROM (
+  SELECT *,
+    row_number() OVER (PARTITION BY region ORDER BY sold DESC) AS place
+  FROM (
+    SELECT *, 100 * sold / sum(sold) OVER (PARTITION BY region) AS share
+    FROM (
+      SELECT region, product, sum(quantity) AS sold
+      FROM sales
+      GROUP BY region, product
+    )
+  )
+)
+WHERE place = 1
+ORDER BY sold DESC
+```
+
+The first thing that happens is in the middle: the quantities are added up for each
+product. Then the share is calculated, one level out. Then the products get a place in
+their region, one more level out. The last step, keeping the first place, is near the
+end. So you find the innermost query and read from there to the outside. That takes time,
+even for a person who has written SQL for years.
+
+In god, the same steps stand one under the other:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then summarize [sold] as total([quantity]) by [region, product]
+    then add [share] as 100 * [sold] / total([sold]) by [region]
+    then sort [sold] descending
+    then take 1 by [region]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  summarize(sold = total(quantity), by = c(region, product)) |>
+  add(share = 100 * sold / total(sold), by = region) |>
+  sort(sold, desc = TRUE) |>
+  take(1, by = region)
+```
+
+### Python
+
+```{python}
+(sales
+  >> summarize(sold = total(col.quantity), by = [col.region, col.product])
+  >> add(share = 100 * col.sold / total(col.sold), by = col.region)
+  >> sort(col.sold, desc = True)
+  >> take(1, by = col.region))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  summarize(sold = total(col.quantity), by = [col.region, col.product]) |>
+  add(share = 100 * col.sold / total(col.sold), by = col.region) |>
+  sort(col.sold, desc = true) |>
+  take(1, by = col.region)
+```
+
+:::
+
+*`sales then summarize [sold] as total([quantity]) by [region, product] then add [share] as 100 * [sold] / total([sold]) by [region] then sort [sold] descending then take 1 by [region]`*
+
+```{r}
+#| include: false
+same_answer(theirs, sales |>
+  summarize(sold = total(quantity), by = c(region, product)) |>
+  add(share = 100 * sold / total(sold), by = region) |>
+  sort(sold, desc = TRUE) |>
+  take(1, by = region))
+```
+
+Add up the quantities, calculate the share, sort, and take the first of each region. If
+you are not sure of a step, end the sentence after it and look at the table that you
+have there. In the SQL, you would have to take the query apart to do that.
+
+## Revenue month by month
+
+How much came in each month, how much more or less was it than the month before, and
+what is the total so far? Many monthly reports begin with this table. In SQL:
+
+```{sql, connection=con, output.var="theirs"}
+SELECT *,
+       sold - lag(sold) OVER (ORDER BY year, month) AS change,
+       sum(sold) OVER (ORDER BY year, month) AS so_far
+FROM (
+  SELECT year, month, sum(revenue) AS sold
+  FROM (
+    SELECT *,
+           year(CAST(date AS DATE)) AS year,
+           month(CAST(date AS DATE)) AS month
+    FROM sales
+  )
+  GROUP BY year, month
+)
+ORDER BY year, month
+```
+
+And in god:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [day] as to_date([date])
+    then add [year] as year([day]), [month] as month([day])
+    then summarize [sold] as total([revenue]) by [year, month]
+    then sort [year], [month]
+    then add [change] as [sold] - previous([sold]),
+             [so_far] as running_total([sold])
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(day = to_date(date)) |>
+  add(year = year(day), month = month(day)) |>
+  summarize(sold = total(revenue), by = c(year, month)) |>
+  sort(year, month) |>
+  add(change = sold - previous(sold),
+      so_far = running_total(sold))
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(day = to_date(col.date))
+  >> add(year = year(col.day), month = month(col.day))
+  >> summarize(sold = total(col.revenue), by = [col.year, col.month])
+  >> sort(col.year, col.month)
+  >> add(change = col.sold - previous(col.sold),
+         so_far = running_total(col.sold)))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(day = to_date(col.date)) |>
+  add(year = year(col.day), month = month(col.day)) |>
+  summarize(sold = total(col.revenue), by = [col.year, col.month]) |>
+  sort(col.year, col.month) |>
+  add(change = col.sold - previous(col.sold),
+      so_far = running_total(col.sold))
+```
+
+:::
+
+*`sales then add [day] as to_date([date]) then add [year] as year([day]), [month] as month([day]) then summarize [sold] as total([revenue]) by [year, month] then sort [year], [month] then add [change] as [sold] - previous([sold]), [so_far] as running_total([sold])`*
+
+```{r}
+#| include: false
+same_answer(theirs, sales |>
+  add(day = to_date(date)) |>
+  add(year = year(day), month = month(day)) |>
+  summarize(sold = total(revenue), by = c(year, month)) |>
+  sort(year, month) |>
+  add(change = sold - previous(sold),
+      so_far = running_total(sold)))
+```
+
+The order of the months is said once, in `sort`, and the two calculations after it use
+it. In SQL each calculation says the order again, and so does the end of the query.
+
+## The latest order of each product
+
+When was each product last ordered, where, and who makes it? "The latest one for each"
+is one of the most common questions there is: the latest visit of each patient, the
+latest payment of each customer. In SQL:
+
+```{sql, connection=con, output.var="theirs"}
+SELECT latest.product, maker, date, region, revenue
+FROM (
+  SELECT *
+  FROM (
+    SELECT *,
+      row_number() OVER (PARTITION BY product ORDER BY date DESC) AS place
+    FROM sales
+  )
+  WHERE place = 1
+) AS latest
+LEFT JOIN products ON latest.product = products.product
+ORDER BY date DESC
+```
+
+And in god:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then sort [date] descending
+    then take 1 by [product]
+    then join products by [product]
+    then pick [product, maker, date, region, revenue]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  sort(date, desc = TRUE) |>
+  take(1, by = product) |>
+  join(products, by = product) |>
+  pick(product, maker, date, region, revenue)
+```
+
+### Python
+
+```{python}
+(sales
+  >> sort(col.date, desc = True)
+  >> take(1, by = col.product)
+  >> join(products, by = col.product)
+  >> pick(col.product, col.maker, col.date, col.region, col.revenue))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  sort(col.date, desc = true) |>
+  take(1, by = col.product) |>
+  join(products, by = col.product) |>
+  pick(col.product, col.maker, col.date, col.region, col.revenue)
+```
+
+:::
+
+*`sales then sort [date] descending then take 1 by [product] then join products by [product] then pick [product, maker, date, region, revenue]`*
+
+```{r}
+#| include: false
+same_answer(theirs, sales |>
+  sort(date, desc = TRUE) |>
+  take(1, by = product) |>
+  join(products, by = product) |>
+  pick(product, maker, date, region, revenue))
+```
+
+Put the newest first, and take one of each product. No column of places is made, so there
+is none to take out again. The maker of Sprocket is missing, because Sprocket is not in
+`products`.
+
+## These six months against the six before
+
+How did each region do from May to October, against the six months before, and who is its
+manager? In SQL:
+
+```{sql, connection=con, output.var="theirs"}
+SELECT halves.*, 100 * (second - first) / first AS change, manager
+FROM (
+  SELECT region,
+    sum(CASE WHEN date < '2026-05-01' THEN revenue ELSE 0 END) AS first,
+    sum(CASE WHEN date >= '2026-05-01' THEN revenue ELSE 0 END) AS second
+  FROM sales
+  GROUP BY region
+) AS halves
+LEFT JOIN managers ON halves.region = managers.area
+ORDER BY change DESC
+```
+
+And in god:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then add [first] as when([date] < "2026-05-01", [revenue],
+                             otherwise 0)
+    then add [second] as [revenue] - [first]
+    then summarize [first] as total([first]),
+                   [second] as total([second]) by [region]
+    then add [change] as 100 * ([second] - [first]) / [first]
+    then join managers by [region] is [area]
+    then sort [change] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  add(first = when(date < "2026-05-01", revenue, otherwise = 0)) |>
+  add(second = revenue - first) |>
+  summarize(first = total(first), second = total(second),
+            by = region) |>
+  add(change = 100 * (second - first) / first) |>
+  join(managers, by = region == area) |>
+  sort(change, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> add(first = when(col.date < "2026-05-01", col.revenue,
+                      otherwise = 0))
+  >> add(second = col.revenue - col.first)
+  >> summarize(first = total(col.first), second = total(col.second),
+               by = col.region)
+  >> add(change = 100 * (col.second - col.first) / col.first)
+  >> join(managers, by = col.region == col.area)
+  >> sort(col.change, desc = True))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(first = when(col.date < "2026-05-01", col.revenue,
+                   otherwise = 0)) |>
+  add(second = col.revenue - col.first) |>
+  summarize(first = total(col.first), second = total(col.second),
+            by = col.region) |>
+  add(change = 100 * (col.second - col.first) / col.first) |>
+  join(managers, by = col.region == col.area) |>
+  sort(col.change, desc = true)
+```
+
+:::
+
+*`sales then add [first] as when([date] < "2026-05-01", [revenue], otherwise 0) then add [second] as [revenue] - [first] then summarize [first] as total([first]), [second] as total([second]) by [region] then add [change] as 100 * ([second] - [first]) / [first] then join managers by [region] is [area] then sort [change] descending`*
+
+```{r}
+#| include: false
+same_answer(theirs, sales |>
+  add(first = when(date < "2026-05-01", revenue, otherwise = 0)) |>
+  add(second = revenue - first) |>
+  summarize(first = total(first), second = total(second),
+            by = region) |>
+  add(change = 100 * (second - first) / first) |>
+  join(managers, by = region == area) |>
+  sort(change, desc = TRUE))
+```
+
+Here the two are closer, because the SQL needs only one query inside another. The
+difference is again the order. In god you split the revenue in two, add up each half,
+compare them, and look up the manager, in that order.
+
+## What this page does and does not say
+
+It does not say that god is better than SQL for every task. For a simple question the two
+are equally easy, and some tasks have a word in SQL and none in god. It says that a
+sentence of steps is easier to read than a query inside a query, and that this matters
+more as the question grows.
+
+It also asks less of a person who is learning. In god, a harder question needs more steps,
+and not a new way to write. If you can read a sentence of two steps, you can read one of
+six.
+
+SQL has an answer of its own to queries inside queries. `WITH` gives each one a name and
+puts them one after another. It helps a great deal, and god writes its own SQL in that
+way. In DuckDB, `QUALIFY` makes the first and the third question shorter. But both are
+usually taught after the basics. A person who can write a simple query may not know them
+yet, and everyday questions like these four do not wait for that.
+
+People who work on SQL see the same problem. In 2024, a group at Google wrote a paper
+called [SQL Has Problems. We Can Fix
+Them](https://research.google/pubs/sql-has-problems-we-can-fix-them-pipe-syntax-in-sql/).
+It says that in a nested query the data starts in the middle, and that this makes the
+query hard to follow. Their answer is to give SQL a pipe, written `|>`.
+
+So if SQL is what you know and what your team reads, keep it. god is for the person who
+wants to write the steps in the order they happen, and to write them the same way in R,
+in Python and in Julia. The SQL is never lost: `show_as` prints it for any sentence, as
+the chapter [What it wrote](what-it-wrote.qmd) shows.

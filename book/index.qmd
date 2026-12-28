@@ -103,11 +103,30 @@ ordinary data frame, and your own table is not changed. The appendix [The
 machine underneath](appendices/h-the-machine-underneath.qmd) says why god uses
 it.
 
-If your table is still in a file, such as a CSV or an Excel file, open it with
-R, Python or Julia first. If it is in a database, connect to that database
-first: Databricks, PostgreSQL, SQL Server, MySQL, SQLite or DuckDB. After that,
-the sentence is the same. The part [Your own data](parts/your-own-data.qmd)
-shows every step.
+## Where god begins and ends
+
+The first task in any work with data is to open a file or to connect to a
+database. god leaves that task to R, Python and Julia, because each of them has
+good packages for it. god begins after that task, and it ends when you have the
+answer:
+
+| The task | What does it |
+|---|---|
+| Open a file: CSV, Excel, Parquet, JSON, SPSS, SAS or Stata | R, Python or Julia, often with a package for that kind of file |
+| Connect to a database | a package that connects your language to it |
+| Open a table in that database | god |
+| Correct a column that arrived as the wrong kind, such as a date that is text | god |
+| Keep rows, choose or add columns, sort | god |
+| Summarize, join tables, change the shape of a table | god |
+| Save the answer to a file | R, Python or Julia |
+| Draw the answer | a package for drawing, such as [gog](https://psychometrician.github.io/gog-book/) |
+
+So your work often starts with a line from another package, and god's sentences
+follow it. The chapter [A file on your
+computer](chapters/a-file-on-your-computer.qmd) has that line for each kind of
+file, in each language. The part [Your own data](parts/your-own-data.qmd) shows
+how to connect to Databricks, PostgreSQL, SQL Server, MySQL, SQLite and DuckDB.
+Wherever the table came from, the sentence is the same.
 
 ## One sentence, four ways
 
@@ -220,10 +239,30 @@ form. An arrow leads from it to god's engine, which checks the sentence and
 writes it as SQL. The next arrow leads to DuckDB, which runs the SQL on your
 table. The last arrow leads to the answer, which is a table."}
 
-R, Python or Julia first turns a pipe spelling into the text form. A sentence in
-`run` is in that form already. Next, god's engine checks the sentence and writes
-it as SQL, the language that databases read. Then DuckDB runs the SQL on your
-table, and the answer comes back as a table.
+Four parts share the work, and each one has its own task:
+
+| The part | What it does |
+|----|---------|
+| R, Python or Julia | It holds your table, and it is where you write the sentence. |
+| god's package for that language | It turns a pipe spelling into the text form and gives it to the engine. Then it sends the engine's SQL to DuckDB, and it brings you the answer as a table. |
+| god's engine, written in Rust | It checks the sentence and tells you if something is wrong. Then it writes the sentence as SQL, the language that databases read. |
+| DuckDB | It does the heavy work: it reads your rows, runs the SQL and calculates the answer. |
+
+You install R, Python or Julia yourself, and the other three parts come together
+when you install god. You never start the engine or DuckDB, and you do not need to
+know Rust or SQL. A sentence in `run` is in the text form already, so the package
+has nothing to turn.
+
+Why is there an engine in the middle? DuckDB reads SQL, and it does not know god's
+words. So something has to check your sentence and write it as SQL. If R, Python and
+Julia each did that, every rule would be written three times, and over the years the
+three would become different. In the engine, each rule is written once. That is why a
+sentence means the same thing in all three.
+
+Why not write the SQL yourself? If you know SQL well, that is a good choice. god is for
+you if you want to write the steps in the order in which they happen, with one word for
+one task, and to use the same sentence in each language. The section [Why not write
+SQL?](chapters/why-god-exists.qmd#why-not-write-sql) puts the two side by side.
 
 The engine gets your sentence, and the names and kinds of your columns. It never gets
 your rows. So it finds a mistake, such as a column that is not there, before DuckDB
@@ -407,6 +446,7 @@ you have its question:
 |---|---|
 | How do I use god on my own file or database? | [Your own data](parts/your-own-data.qmd) |
 | Why build another tool for this? | [Why god exists](chapters/why-god-exists.qmd) |
+| What does the same question look like in SQL? | [SQL and god, side by side](chapters/sql-and-god.qmd) |
 | Why is it *a* grammar, and what is the face on the cover? | [What the cover says](chapters/what-the-cover-says.qmd) |
 | What changes between R, Python and Julia? | [One sentence, four spellings](languages/three-spellings.qmd) |
 | Why does the grammar refuse what it refuses? | [The laws](chapters/design-laws.qmd) |

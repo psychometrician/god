@@ -1223,6 +1223,9 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
     let refused = |sentence: &str| compile_tables(sentence, &schema, &others, "sql").err().unwrap_or_else(|| panic!("{sentence} answered"));
     let last_example = |message: &str| message.rsplit('`').nth(1).expect("an example").to_string();
 
+    // Columns by their names need no `where`, and the whole step is shown.
+    assert!(refused("sales then pick where [region]").message.ends_with("need no `where`: `pick [region]`"));
+
     // Each example replaces exactly what its caret covers, and put there it
     // answers on `sales`.
     for (sentence, told) in [
@@ -1235,7 +1238,6 @@ fn round_ten_examples_say_the_cause_and_answer_where_they_point() {
         ("sales then keep where matching(products 3)", "`matching(products)`"),
         ("sales then keep where [revenue] and [cost] > 1", "Write the question for each of them: `[revenue] > 1 and [cost] > 1`"),
         (r#"sales then keep where [region] is "West" or "East""#, r#"To ask for any of several values: `[region] is in {"West", "East"}`"#),
-        ("sales then pick where [region]", r#"`name is "region"`"#),
         ("sales then pick where name starts with [region]", r#"`name starts with "region"`"#),
         ("sales then sort [revenue] then add [x] as rolling(first([cost]), 1)", "the row's own: `[cost]`"),
     ] {
@@ -3387,7 +3389,7 @@ fn a_word_over_chosen_columns_reads_across_each_row() {
         ("add [s] as total(where name is in {\"q1\", \"q3\"})", "there is no column called `q3`"),
         ("add [s] as total(where name starts with \"q\" as 1)", "with `value` standing for it"),
         ("add [s] as total(where name starts with \"q\" as average(value))", "reads many"),
-        ("summarize [s] as total(where name starts with \"q\")", "`average(total(where name starts with \"q\"))`"),
+        ("summarize [s] as total(where name starts with \"q\")", "`summarize [s] as total(total(where name starts with \"q\"))`"),
         ("add [s] as pmax([q1], [q2], yes)", "`largest(where name is in {\"q1\", \"q2\"})`"),
         ("add [s] as total([q1], [q2])", "`[q1] + [q2]`"),
     ] {

@@ -261,6 +261,49 @@ march |> add(paid = col.price - first_present(col.discount, 0))
 Next month the column will hold numbers, and the same sentence reads them. It
 would have worked beside text or a date in the same way.
 
+## When no value is there to add up
+
+`total` passes over a missing value. If a group has no value at all, its total is
+missing too, and so are its average, its smallest value and its largest. Only
+`unique_count` has an answer, which is 0. Gadget has one row, and its revenue is
+missing:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  patchy
+    then summarize [revenue] as total([revenue]) by [product]
+')
+```
+
+### R
+
+```{r}
+patchy |> summarize(revenue = total(revenue), by = product)
+```
+
+### Python
+
+```{python}
+patchy >> summarize(revenue = total(col.revenue), by = col.product)
+```
+
+### Julia
+
+```{julia}
+patchy |> summarize(revenue = total(col.revenue), by = col.product)
+```
+
+:::
+
+*`patchy then summarize [revenue] as total([revenue]) by [product]`*
+
+`sum(revenue, na.rm = TRUE)` in R and `.sum()` in pandas give 0 here. If 0 is what
+you want, write `first_present(total([revenue]), 0)`.
+
 ## Asking whether a value is missing
 
 Which rows have a hole? `is missing` asks that of each row, and `is not missing`

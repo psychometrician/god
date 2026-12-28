@@ -39,6 +39,22 @@ end
 
 AllBut(names) = AllBut(names, nothing)
 
+"""
+A choice of columns as the engine reads it where a value belongs, `where(kind == "number") * 2`. The engine answers with the
+reader's own step put right.
+"""
+in_a_value(rule::Where) = Piece("(where $(rule.condition.text)$(rule.value === nothing ? "" : " as $(rule.value.text)"))")
+function in_a_value(rule::AllBut)
+    rule.given === nothing && return Piece("(all_but [$(join(rule.names, ", "))])")
+    asked = length(rule.given) == 1 && asks_of_columns(only(rule.given)) ? only(rule.given) : nothing
+    asked === nothing && throw(GodError("god writes a value here, and `$(repr(rule))` is a word about the columns"))
+    return another_way(!asked)
+end
+in_a_value(value) = value
+
+"""A question about the columns that was asked in the reader's own way, `r"^q"` or `Not(:id)`, for the engine to say so."""
+another_way(asked::Piece) = Piece("another_way($(asked.text))")
+
 # -- naming a column ---------------------------------------------------------------
 
 struct Columns end
@@ -122,6 +138,11 @@ end
 
 function infix(left, word, right)
     left, right = as_a_length(left), as_a_length(right)
+    # `name == ["q1", "q2"]`: one `==` asks about one value.
+    word in ("is", "is not") && left isa Piece && in_a_list(right) && !isempty(right) && throw(GodError(
+        "one `$(word == "is" ? "==" : "!=")` asks about one value, and this is a list of $(length(right)). Whether a value is one of them is `is_in`: " *
+        "`$(word == "is" ? "" : "!")is_in($(shown_value(left)), " *
+        "$(join((left.text == "name" && each isa Piece && each.column !== nothing ? repr(each.column) : shown_value(each) for each in in_order(right)), ", ")))`"))
     pair = word == "is" && left isa Piece && right isa Piece && left.column !== nothing && right.column !== nothing ?
         (left.column, right.column) : nothing
     return Piece("($(operand(left)) $word $(operand(right)))"; pair)
@@ -191,6 +212,20 @@ for (symbol, word) in ((:(==), "is"), (:(!=), "is not"), (:<, "<"), (:<=, "<="),
     @eval Base.$symbol(left::Piece, right::Missing) = infix(left, $word, right)
     @eval Base.$symbol(left::Missing, right::Piece) = infix(left, $word, right)
 end
+# `where(kind == "number") * 2`, and `[col.q1, col.q2] > 3`: a choice of columns where one value belongs.
+const OneValue = Union{Number, AbstractString, Date, DateTime}
+for symbol in (:(==), :(!=), :<, :<=, :>, :>=, :&, :|, :+, :-, :*, :/)
+    for (left, right) in ((Marker, Any), (Any, Marker), (Marker, Marker), (Marker, Piece), (Piece, Marker), (Marker, Missing), (Missing, Marker))
+        @eval Base.$symbol(left::$left, right::$right) = $symbol(in_a_value(left), in_a_value(right))
+    end
+    symbol in (:&, :|, :+, :-, :*, :/) && continue
+    @eval Base.$symbol(left::AbstractVector{<:Piece}, right::OneValue) = $symbol(Piece(written(left)), right)
+    @eval Base.$symbol(left::OneValue, right::AbstractVector{<:Piece}) = $symbol(left, Piece(written(right)))
+end
+Base.:(==)(left::Marker, right::WeakRef) = in_a_value(left) == right
+Base.:(==)(left::WeakRef, right::Marker) = left == in_a_value(right)
+Base.broadcastable(rule::Marker) = Ref(rule)
+
 Base.:(==)(left::Piece, right::WeakRef) = infix(left, "is", right)
 Base.:(==)(left::WeakRef, right::Piece) = infix(left, "is", right)
 
@@ -222,6 +257,7 @@ end
 # **`ismissing(col.cost)` would be `false`**, a plain answer about the piece and not
 # about the column, and the pipeline would keep no row without a word.
 Base.ismissing(piece::Piece) = is_missing(piece)
+Base.ismissing(columns::Union{Marker, AbstractVector{<:Piece}}) = is_missing(columns)
 
 # A dot in front of an operator is a habit from working on whole columns: `col.a .> 1`.
 # One piece is one value to it, so the dotted line writes the same sentence.
@@ -277,6 +313,7 @@ end
 # -- a value, as the grammar writes it ---------------------------------------------
 
 written(value::Piece) = value.text
+written(rule::Marker) = in_a_value(rule).text
 written(value::Bool) = value ? "yes" : "no"
 written(::Union{Missing, Nothing}) = "missing"
 written(value::Integer) = string(BigInt(value))
@@ -331,6 +368,9 @@ function written(value)
     value isa Function && Base.isidentifier(String(nameof(value))) && return "$(nameof(value))()"
     data = data_named(value)
     data === nothing || throw(GodError("god writes a value here, and this is $data"))
+    # Several columns where one value belongs, which the engine has the `where` for.
+    value isa Union{AbstractVector, Tuple} && length(value) > 1 && all(each -> each isa Piece && each.column !== nothing, value) &&
+        return "[$(join((bracket(each.column) for each in value), ", "))]"
     value isa Union{AbstractArray, Tuple, AbstractSet} && throw(GodError(
         "god writes one value here, and this is a list of $(length(value)). " *
         "To ask whether a column holds one of several values, write `is_in(col.name, ...)`"))

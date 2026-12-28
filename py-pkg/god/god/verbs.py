@@ -28,7 +28,8 @@ import sys
 
 from .columns import Expr, GodError, data_named, handed, is_frame as _is_frame, name_of, piece, _value
 from .columns import _argument, _bare, _each, _refuse_polars, _refuse_python_compared, _refuse_python_is
-from .columns import _Columns, _Marker, _column_of_data, _in_python, _spelled_name, asked_of_col, is_lazy_frame, no_parentheses
+from .columns import _Columns, _Marker, _column_of_data, _in_python, _python_written, _spelled_name, asked_of_col, is_lazy_frame
+from .columns import no_parentheses
 
 __all__ = [
     "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join",
@@ -102,17 +103,24 @@ class Pipeline:
         # and were told `collect(pipeline).collect`, which the answer has not got.
         called = _name_in_caller(self, "pipeline")
         answer = f"collect({called})"
-        step = _step_after_a_dot(name)
-        if step is not None:
-            raise _NotYetATable(f"a step goes after `>>`, and not after a dot{step[0]}: `{called} >> {step[1]}`")
+        from .theirs import After, inside_a_step, put_right
+
+        if _step_after_a_dot(name) is not None:
+            # What stands in its parentheses is a part of what is said.
+            return After(self, name)
         if name in _ASKS_FOR_IT:
             raise _NotYetATable(f"a pipeline is a plan for a table, and nothing has run yet. `{answer}` runs it and gives the table")
+        if name == "reset_index":
+            raise _NotYetATable("a table that god makes has no index, and its groups are columns, so there is nothing to reset. Leave `.reset_index()` out")
         if name in _ASKS_FOR_POLARS:
             raise _NotYetATable("a pipeline is a plan for a table, and nothing has run yet. "
                                 f"`{answer}` runs it and gives a pandas table, and `pl.from_pandas({answer})` a polars one")
+        said = put_right(self)
+        if said is not None:
+            raise _NotYetATable(said)
         raise self._not_yet(
             f"`.{name}` asks the plan for what the table has",
-            f"`collect(pipeline).{name}` asks the table it makes",
+            f"`{answer}.{name}` asks the table it makes{inside_a_step(self, name)}",
         )
 
     def _not_yet(self, asked: str, repair: str) -> "_NotYetATable":
@@ -121,10 +129,9 @@ class Pipeline:
         )
 
     def __getitem__(self, key):
-        raise self._not_yet(
-            "`[...]` asks the plan for rows or columns",
-            "collect the pipeline first, then take them from the table",
-        )
+        from .theirs import taken_from
+
+        raise _NotYetATable(taken_from(self, key))
 
     # **What pandas puts into a table is a step here** (2026-12-27). Python refused each of these by itself, with
     # "'Pipeline' object does not support item assignment", which names no step.
@@ -180,6 +187,25 @@ class Pipeline:
     def __bool__(self) -> bool:
         # Defined so that `if pipeline:` does not fall back to `__len__`.
         return True
+
+    # **numpy and pandas read the values of what they are handed** (2026-12-27), and of a plan they made one thing with no
+    # value missing: `pd.isna(west)` was False, and `np.shape(west)` was `()`.
+    def __array__(self, *_, **__):
+        raise self._not_yet(
+            "numpy and pandas read the values that a table holds",
+            "ask it of `collect(pipeline)`, the table it makes",
+        )
+
+    def __eq__(self, other):
+        """Whether this is the same plan, and for a value what a table is asked with `==`: `west == 20` was False."""
+        if other is self or other is None or isinstance(other, Pipeline):
+            return other is self
+        raise self._not_yet(
+            "`==` asks for the values that a table holds",
+            f"a question about each row goes in `keep`, as in `{_name_in_caller(self, 'pipeline')} >> keep(col.price == {_python_written(other)})`",
+        )
+
+    __hash__ = object.__hash__
 
     # Materialize on first use, which is printing or converting. A person at a
     # prompt should never have to think about this.
@@ -267,6 +293,9 @@ _IN_OTHER_STEPS = {
     "groupby": _GROUPS, "group_by": _GROUPS, "nlargest": _LARGEST, "top_k": _LARGEST, "nsmallest": _SMALLEST, "bottom_k": _SMALLEST,
     "value_counts": (". The rows of each group are counted in a `summarize`", "summarize(rows = row_count(), by = ...)"),
     "drop": (". A `pick` leaves columns out", "pick(all_but(...))"),
+    "ffill": (". An empty cell is given the value above it by `latest`, after a `sort`", "sort(col.when) >> add(where(name != \"\", latest(value)))"),
+    "bfill": (". `latest` gives an empty cell the value above it, so for the one below the order is turned round",
+              "sort(col.when, desc = True) >> add(where(name != \"\", latest(value)))"),
     "merge": ('. god\'s word for `.merge` is `join`, and `unmatched="none"` keeps only the rows with a partner, as pandas does',
               'join(..., unmatched="none")'),
 }
@@ -579,6 +608,8 @@ def keep(condition):
         _refuse_python_is(condition, "keep")
         _refuse_python_compared(condition, "keep")
         return _Verb("keep", lambda: f"keep where {_value(condition)}")
+    if isinstance(condition, _Where):
+        condition = Expr(condition._in_a_value())
     if not isinstance(condition, Expr):
         raise GodError(_not_a_question(condition))
     # Nor one Python's `and` or `or` read past it (round 22's finding 2).
@@ -607,9 +638,15 @@ def _not_a_question(value) -> str:
             "`keep` takes a question about a row, and this is a whole column of values. A sentence names the "
             f"column instead: `keep({asks.removesuffix(')')})`{',' + where if where else ''}"
         )
-    asked = asked_of_col(value)
+    asked, what = asked_of_col(value, "keep"), "a function"
+    if asked is None and isinstance(value, str):
+        # pandas' `query("price > 5")`, written in a `keep`.
+        from .theirs import asked_in_quotes
+
+        asked, what = asked_in_quotes(value), "one in quotes"
     if asked is not None:
-        return f"`keep` takes a question about a row, and this is a function. What it asks is written `keep({asked})`"
+        return f"`keep` takes a question about a row, and this is {what}. " + (
+            asked[1] if asked[1] else f"What it asks is written `keep({asked[0]})`")
     alone = no_parentheses(value)
     if alone is not None:
         return alone
@@ -1148,7 +1185,7 @@ def _taken_away(value):
 
 def _asks_of_columns(value) -> bool:
     """Whether an expression asks about a column's name or what it holds, `starts_with(name, "q")`."""
-    return isinstance(value, Expr) and value._column is None and value._text not in ("name", "kind", "value") and \
+    return isinstance(value, _Looked) or isinstance(value, Expr) and value._column is None and value._text not in ("name", "kind", "value") and \
         re.search(r"\b(name|kind)\b", re.sub(r'\[[^\]]*\]|"[^"]*"', "", value._text)) is not None
 
 
@@ -1175,7 +1212,8 @@ def _whole_list(parts, verb: str, by_name: bool = False):
             return f"-[{away}]"
         if _asks_of_columns(one):
             theirs = True
-            return one._text if one._text.startswith("(") else f"({one._text})"
+            asked = one.asked if isinstance(one, _Looked) else one._text
+            return asked if asked.startswith("(") else f"({asked})"
         if isinstance(one, _Where):
             _only_chooses(one, verb)
             theirs = theirs or by_name
@@ -1372,6 +1410,9 @@ def _renaming_function(function) -> str:
 def _renaming(rule, pairs):
     """`rename(lower(name))`, or the same of the columns a `where` chooses."""
     one = rule[0]
+    # `rename(where(Q), upper(name))`, with the rule beside its `where` (2026-12-27).
+    if len(rule) == 2 and not pairs and isinstance(one, _Where) and isinstance(rule[1], Expr):
+        return _Verb("rename", lambda: f"rename {_bare(one._in_a_value())}, {rule[1]}")
     if len(rule) > 1 or pairs:
         raise GodError(
             "a `rename` takes one rule and nothing beside it. Rename the rest in a "
@@ -1453,7 +1494,7 @@ def fill_missing(*columns, **values):
         turn = ", desc = True" if way == "up" else ""
         raise GodError(
             "`fill_missing` fills each hole from its own row. To carry a value over the holes, name the column, and `latest` "
-            f"does it in `add`, after a `sort`: `>> sort(col.day{turn}) >> add(price = latest(col.price))`"
+            f"does it in `add`, after a `sort`: `>> sort(col.when{turn}) >> add(price = latest(col.price))`"
         )
     # **A column given without its value** (2026-12-05), `fill_missing(col.revenue)`,
     # was Python's own `TypeError`, "takes 0 positional arguments". It is told
@@ -1676,15 +1717,92 @@ class _Where(_Marker):
 
     def __repr__(self) -> str:
         given = [self.condition] + ([] if self.value is None else [self.value])
-        parts = [_in_python(part._text) or "..." for part in given]
+        parts = [_in_python(part._text) or (part._text if part._text.isidentifier() else "...") for part in given]
         if self.name is not None:
             parts.append(f'name="{self.name}"')
         return f"where({', '.join(parts)})"
+
+    def _in_a_value(self) -> str:
+        """The choice as the engine reads it where a value belongs, `where(kind == "number") * 2` (2026-12-27). The engine
+        answers with the reader's own step put right."""
+        return f"(where {self.condition}{'' if self.value is None else f' as {self.value}'})"
+
+    def __iter__(self):
+        """What Python's own `any`, `all`, `sum`, `max` and `min` ask of it."""
+        from .line import called_by_python
+
+        called = called_by_python()
+        ours = {"any": "where_any", "all": "where_every", "sum": "total", "max": "largest", "min": "smallest"}
+        python = called[0] if called is not None else None
+        if python in ("sum", "max", "min"):
+            raise GodError(f"`{python}` is Python's own and goes through values one by one, where `where` chooses columns. "
+                           f"The grammar's word reads them across each row: `{ours[python]}({self!r})`")
+        asked, test = _in_python(self.condition._text) or 'starts_with(name, "q")', "value > 3"
+        if self.value is not None:
+            test = _in_python(_bare(self.value._text)) or test
+        lead = f"`{python}` is Python's own, and wants one yes or no." if python in ours else "A `where` chooses columns, and has no values to go through."
+        raise GodError(f"{lead} A question about several columns of a row is `where_any`, or `where_every` where each of them has "
+                       f"to answer yes: `{ours.get(python, 'where_any')}({asked}, {test})`")
 
     def __invert__(self):
         # polars' `~cs.starts_with("q")` (2026-12-27), which Python answered with its own `TypeError`.
         asked = _in_python((~self.condition)._text) or '~starts_with(name, "q")'
         raise GodError(f"`~` turns a question round, and goes in front of the question: where({asked})")
+
+
+def _chosen_another_way(condition):
+    """What chooses columns in a way of the reader's own, as the engine reads it (2026-12-27): a list of them, `all_but(...)`,
+    or one more `where`. Anything else as it is."""
+    if isinstance(condition, _Marker):
+        return Expr(condition._in_a_value())
+    columns = _several_columns(condition)
+    return condition if columns is None else Expr(columns)
+
+
+def _signs_of_a_choice() -> None:
+    """`where(...) * 2` and `where(...) > 3`, which Python answered with its own `TypeError` (2026-12-27)."""
+    def sign(name):
+        def asked(self, other):
+            return getattr(Expr(self._in_a_value()), name)(other)
+
+        asked.__name__ = name
+        return asked
+
+    for each in ("add", "radd", "sub", "rsub", "mul", "rmul", "truediv", "rtruediv", "floordiv", "mod", "pow",
+                 "eq", "ne", "lt", "le", "gt", "ge", "and", "or"):
+        setattr(_Marker, f"__{each}__", sign(f"__{each}__"))
+    _Marker.__hash__ = object.__hash__
+
+
+_signs_of_a_choice()
+
+
+class _Looked(Expr):
+    """dplyr's and polars' `starts_with("q")`, which looks in the columns' names (2026-12-27). Where a value belongs it goes on
+    to the engine as it was written, and in a list of columns as the question that it is."""
+
+    __slots__ = ("asked",)
+
+    def __init__(self, word: str, text: str):
+        super().__init__(f"{word}({_value(text)})")
+        self.asked = f"(name {word.replace('_', ' ')} {_value(text)})"
+
+
+def _several_columns(value) -> "str | None":
+    """`[q1, q2]` for a list of columns, or of names in quotes, and None for anything else."""
+    listed = _in_a_list(value)
+    if not listed or not all(isinstance(each, str) or isinstance(each, Expr) and each._column is not None for each in listed):
+        return None
+    return f"[{', '.join(name_of(each, 'where') for each in listed)}]"
+
+
+def _made_of_each(function) -> "Expr | None":
+    """What `lambda x: x.mean()` makes of `value`, and None where it makes nothing of god's."""
+    try:
+        made = function(value)
+    except Exception:  # noqa: BLE001 - only an example is lost
+        return None
+    return made if isinstance(made, Expr) else None
 
 
 def _only_chooses(rule, verb: str) -> None:
@@ -1747,6 +1865,8 @@ def where_every(condition, test):
 
 
 def _quantified(condition, test, word):
+    # A list of columns, or a `where` around the question, goes on to the engine (2026-12-27).
+    condition = _chosen_another_way(condition)
     if not isinstance(condition, Expr):
         raise GodError(
             f"`where_{word}` takes a question about a column's name first, "
@@ -1811,6 +1931,7 @@ def where(condition, value=None, name=None):
     1      120
     2      150
     """
+    condition = _chosen_another_way(condition)
     if not isinstance(condition, Expr):
         raise GodError(
             "`where` takes a question about a column's name, "
@@ -1819,12 +1940,19 @@ def where(condition, value=None, name=None):
     # **A written value goes in as it does everywhere** (2026-12-27): `where(kind == "number", 0)` was
     # refused here and answered in R.
     if value is not None and not isinstance(value, Expr):
-        if callable(value) or isinstance(value, (list, tuple, set, dict, _Marker)):
+        # `where(kind == "number", average)`, the word with nothing behind it, and `np.mean` (2026-12-27).
+        word = getattr(value, "__name__", "") if callable(value) and not isinstance(value, type) else ""
+        if re.fullmatch(r"[A-Za-z]\w*", word):
+            value = Expr(word)
+        elif word == "<lambda>" and (made := _made_of_each(value)) is not None:
+            value = Expr(f"function({_bare(made._text)})")
+        elif callable(value) or isinstance(value, (list, tuple, set, dict, _Marker)):
             raise GodError(
                 "`where` takes what to make of each column second, "
                 "with `value` standing for it: where(starts_with(name, \"q\"), value * 2)"
             )
-        value = Expr(_value(value))
+        else:
+            value = Expr(_value(value))
     if name is not None and (not isinstance(name, str) or '"' in name):
         raise GodError(
             "`name` says what to call each answer, in quotes, with `{name}` for "
@@ -2382,6 +2510,9 @@ def _column_or_word(column, verb: str) -> str:
     if data_named(column) is not None:
         return f"[{name_of(column, verb)}]"
     if isinstance(column, (list, tuple, set)):
+        columns = _several_columns(column) if len(column) > 1 else None
+        if columns is not None:
+            return columns
         raise GodError(f"`{verb}` takes one value, and this is a list. A column is written `col.name`")
     # **A plain value is a value, as it is in R and in every other function
     # here**: `upper("x")` was read as a column called `x` in Python and as the
@@ -3116,6 +3247,9 @@ class _AllBut(_Marker):
 
     def __repr__(self) -> str:
         return f"all_but({', '.join(_spelled_name(n) for n in self.names) or '...'})"
+
+    def _in_a_value(self) -> str:
+        return f"(all_but [{', '.join(self.names)}])" if self.names else super()._in_a_value()
 
     def __invert__(self):
         named = ", ".join(_spelled_name(n) for n in self.names)

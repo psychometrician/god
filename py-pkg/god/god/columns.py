@@ -735,8 +735,18 @@ class Expr:
         if asking is not None:
             self._refuse_host(asking, "a list")
         subject, where = self._spelled("the column")
-        from .line import called_by_python
+        from .line import called_by_python, chosen_as_polars
 
+        if _asked_from("polars", "when"):
+            whole = chosen_as_polars() or f'when({subject}, "yes", otherwise = "no")'
+            raise GodError("polars' `pl.when` works on polars' own columns. The grammar's word is `when`, which takes its questions "
+                           f"and answers in one place, and the rest by name: `{whole}`{where if whole.startswith('when(...') else ''}")
+        from .line import joined_by_python
+
+        between = joined_by_python()
+        if between is not None:
+            raise GodError("Python's `join` reads a list of texts, and a column in a pipeline is not one. The grammar's word is `join_rows`, "
+                           f"which puts the values of several rows into one text: `join_rows({subject}, {json.dumps(between, ensure_ascii=False)})`{where}")
         called = called_by_python()
         word = {"max": "largest", "min": "smallest", "sum": "total"}.get(called[0]) if called and len(called[1]) == 1 else None
         if word is not None:
@@ -766,6 +776,15 @@ class Expr:
         if isinstance(key, int) and self._text.startswith(_ANSWERS_SEVERAL):
             return self
         subject, where = self._spelled("the column")
+        # `note[:3]` is the first rows of a pandas column and the first characters of a text of Python's.
+        if isinstance(key, slice) and key.step is None:
+            start, stop = key.start, key.stop
+            some = (stop, "first", "take", "first_characters") if start in (None, 0) and isinstance(stop, int) and stop > 0 else \
+                (-start, "last", "take_last", "last_characters") if stop is None and isinstance(start, int) and start < 0 else None
+            if some is not None:
+                n, end, rows, letters = some
+                raise GodError(f"a column has no positions in Python, so `[...]` has nothing to read. The {end} {n} rows are the step "
+                               f"`{rows}({n})`, and the {end} {n} characters of each text are `{letters}({subject}, {n})`{where}")
         raise GodError(
             "a column has no positions in Python, so `[...]` has nothing to read. The grammar "
             f"takes rows with `take(3)`, `first({subject})` or `last({subject})`{where}"
@@ -835,6 +854,20 @@ class Expr:
     def _refuse_host(self, asking, what):
         """pandas' own function of a column, told the grammar's word for it."""
         subject, where = self._spelled("the column")
+        if asking is not None and asking not in _PANDAS_WORDS and asking not in ("cut", "qcut", "to_timedelta"):
+            # `sales[col.price > 5]` and `sales.assign(double = col.price * 2)`, a plain table that was handed god's columns.
+            from .theirs import asked_of_a_table
+
+            said = asked_of_a_table()
+            if said is not None:
+                raise GodError(said)
+        if asking in _PANDAS_WORDS and asking != "to_datetime" and self._column is None and not _all_ours(self._text):
+            # `pd.to_numeric(col.fine.str.replace("$", ""))`, with another library's method inside.
+            told = _told_by_the_engine(f"pd.{asking}({_bare(self._text)})", kinds=("text", "date", "number"), whole=True)
+            told = told and re.sub(r"^there is no function called `[^`]+`(?:; |\. )", "", told)
+            if told is not None:
+                raise GodError(f"pandas' `{asking}` reads the values a table holds, and a column in a pipeline holds none until the pipeline runs. "
+                               + told[:1].upper() + told[1:])
         if asking is None:
             raise GodError(
                 f"a column is not {what} of values in Python, so numpy and pandas have nothing "
@@ -867,7 +900,11 @@ class Expr:
         # pandas reader uses the one name for both.
         note = ""
         if asking == "to_datetime":
-            subject = f"{subject}{_date_order_of(*_pandas_dates_asked())}"
+            pattern, day_first = _pandas_dates_asked()
+            told = _told_of_a_pattern(self._text, pattern)
+            if told is not None:
+                raise GodError(f"{lead} {told}")
+            subject = f"{subject}{_date_order_of(pattern, day_first)}"
             note = f". Where only the day is wanted, `to_date({subject})`"
         raise GodError(f"{lead} The grammar asks it of every row: `{word.format(subject)}`{where}{note}")
 
@@ -913,7 +950,11 @@ class Expr:
         a_name = self._text in ("name", "kind")
         told = None if a_name else _TOLD_HERE.get(name)
         if told is None and name not in _METHODS and not (a_name and name == "replace"):
-            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+            # `col.day.year` and `col.title.split(";")`, with no `.dt` and no `.str` between: the engine has a word for the most of them.
+            behind = None if a_name else "dt" if name in _OF_A_DATE else "str" if name in _OF_A_TEXT else None
+            if behind is not None:
+                return _Asked(f".{behind}.{name}", self)
+            raise _no_word_for(self, name)
 
         # **With no parentheses it is the same method** (2026-12-27): `summarize(m = col.price.mean)` was told that god does
         # not know how to write `<function Expr.__getattr__.<locals>.method at 0x10ff0cf60>`, and so was pandas' `.is_unique`,
@@ -922,6 +963,14 @@ class Expr:
             return _Asked(f".{name}", self)
 
         def method(*args, **kwargs):
+            # **A function of the reader's own is read** (2026-12-27): `.apply(lambda p: "long" if p > 300 else "short")` was told
+            # three examples of what such a function might do, and is told its own `when`.
+            made = _made_by(self, name, args, kwargs) if name in _RUNS_A_FUNCTION and args else None
+            if made is not None:
+                return Expr(f".{name}({_bare(self._text)}, {_bare(made._text)})")
+            handed_on = _of_another_kind(self, name, args, kwargs)
+            if handed_on is not None:
+                return handed_on
             # **What stands behind it goes into one line with it** (2026-12-27): `.map({...}).fillna(0)` was told the `look_up`
             # alone, and that line in place of the whole left the holes as they were.
             whole = _values_changed(self, name, args, kwargs) if name in ("map", "replace") and _another_behind() else None
@@ -929,6 +978,11 @@ class Expr:
                 return whole
             whose, said = told
             subject, where = self._spelled("the column")
+            joined = _told_of_a_table(subject, args[0]) if name == "map" and args and "..." not in subject else None
+            if joined is not None:
+                word, example, *more = joined
+                raise GodError(f"`.map()` is pandas' method, and a column in a pipeline holds no values until the pipeline runs. "
+                               f"The grammar's word for it is {word}: `{example}`{''.join(more)}")
             word, example = said(subject, self._column, args, kwargs)
             if word is None:
                 raise GodError(f"`.{name}()` is {whose} method. {example}{where if '...' in example else ''}")
@@ -973,10 +1027,44 @@ class Expr:
             return f"col.{self._column}", ""
         return f"col[{self._column!r}]", ""
 
-    # An expression is not a value, so it has no meaningful hash. Defining
-    # `__eq__` already removed the inherited one; saying so here is for the
-    # reader rather than for Python.
-    __hash__ = None
+    def __hash__(self):
+        """What a dictionary or a set is told: `{"day": 0.3, "night": 0.2}[col.tariff]` and `col.tariff in {"day", "night"}`."""
+        # An expression is not a value, so it has no hash. Python's own `TypeError` said that and named `god.columns.Expr`
+        # (2026-12-27). This is one too, for whoever asks whether a value has a hash.
+        from .line import asked_of_values
+
+        if _pandas_asking() is not None:
+            # `sales.sort_values(col.price)` ended in pandas' `KeyError: god expression: [price]`.
+            from .theirs import asked_of_a_table
+
+            said = asked_of_a_table()
+            if said is not None:
+                raise GodError(said)
+        subject, where = self._spelled("the column")
+        raise _NoHash(asked_of_values(self) or (
+            "a dictionary and a set are asked by one value, and a column has one on every row. Values changed one by one are "
+            f'`look_up({subject}, "W", "West", otherwise = None)`, and one of several values is `is_in({subject}, "W", "E")`{where}'))
+
+    def __call__(self, *args, **kwargs):
+        """What `col.notna()` and `col.groupby("shop")` are told: `col` is not the table, and a column is no function."""
+        library = _module_name(_caller(1)).partition(".")[0]
+        if library == "pandas":
+            # pandas calls whatever it is handed that can be called, and goes on with what comes back.
+            if _caller(1).f_code.co_name == "apply_if_callable":
+                return self
+            self._refuse_host(_pandas_asking(), "a function")
+        if self._column is None:
+            raise GodError("a value in a pipeline is not a function, so no parentheses go behind it")
+        name = self._column
+        lead = f"`{self._spelled('')[0]}` is the column called `{name}`, because `col` stands for the table's columns and is not the table"
+        if name in ("groupby", "group_by", "over"):
+            by = [f"col.{each}" if isinstance(each, str) and each.isidentifier() else _python_written(each) for each in _flat_list(args)]
+            by = "..." if not by or "..." in by else by[0] if len(by) == 1 else f"[{', '.join(by)}]"
+            raise GodError(f"{lead}. The group goes in the verb, after its values: `by = {by}`")
+        told = _told_by_the_engine(f".{name}([price])", whole=True) if name in _METHODS and not args else None
+        example = re.search(r"`([^`]*col\.price[^`]*)`\.?", told or "")
+        raise GodError(f"{lead}. " + (f"The grammar's word goes around one column: `{example.group(1)}`" if example else
+                                     "A column is named without parentheses, and what is done with it goes around it, as in `average(col.price)`"))
 
 
 class _Behind(Expr):
@@ -1018,10 +1106,49 @@ class _Asked(Expr):
         self._name, self._of = name, of
 
     def __call__(self, *args, **kwargs):
+        if self._name == ".dt.isocalendar" and not args and not kwargs:
+            return _Calendar(self._of)
         if self._name in (".isin", ".is_in") and len(args) == 1 and not kwargs:
             self._of._refuse_many(self._name[1:], args[0])
+        # `.transform(lambda s: s - s.mean())` was told the list of every word (2026-12-27).
+        if self._name in _GIVES_THE_COLUMN and args and callable(args[0]) and not isinstance(args[0], (Expr, type)):
+            return self._made_of_all(args[0], args[1:], kwargs)
         given = [_carried(a) for a in args] + [f"{word} = {_carried(value)}" for word, value in kwargs.items()]
+        # polars' `.dt.weekday()` counts from Monday, which is 1, as god does, and pandas' `.dt.weekday` from 0 (2026-12-27).
+        if self._name == ".dt.weekday" and not given:
+            given = ["week_start = 1"]
         return Expr(f"{self._name}({', '.join([_bare(self._of._text), *given])})")
+
+    def _made_of_all(self, function, more, named):
+        """What a function that pandas gives the whole column makes of it, in the grammar's words."""
+        from .each import made_of
+        from .line import on_the_table
+
+        made = made_of(function, self._of, *more, all_of_it=True, **named)
+        if made is not None:
+            return Expr(f"{self._name}({_bare(self._of._text)}, {_bare(made._text)})")
+        first = on_the_table("pandas", "run it")
+        raise GodError(f"`{self._name}()` is pandas' method. god runs no function of Python's on a column, because the whole sentence is "
+                       "worked out in one place" + (first or ". Write what it does in the grammar's words, as `largest(col.price) - smallest(col.price)`"))
+
+
+class _Calendar(Expr):
+    """pandas' `col.day.dt.isocalendar()`, a table of the year, the week and the day of the week, one of which stands behind it."""
+
+    __slots__ = ("_of",)
+
+    def __init__(self, of: Expr):
+        super().__init__(f".dt.isocalendar({_bare(of._text)})")
+        self._of = of
+
+    def __getattr__(self, name):
+        part = {"week": "isoweek", "year": "isoyear", "day": "isoweekday"}.get(name)
+        if part is None:
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+        return _Asked(f".dt.{part}", self._of)
+
+    def __getitem__(self, name):
+        return getattr(self, name) if name in ("week", "year", "day") else super().__getitem__(name)
 
 
 def _goes_on() -> bool:
@@ -1111,18 +1238,44 @@ def _date_order_of(pattern, day_first=False) -> str:
     return ', "month first"' if first in ("m", "b") else ""
 
 
-def _told_by_the_engine(asked: str) -> str | None:
+def _told_of_a_pattern(text: str, pattern) -> str | None:
+    """What is told of a column whose dates are written by a pattern that the grammar has no word for: a month's name, a year in two
+    digits, or nothing between the parts (2026-12-27). None where which part comes first is all there is to say.
+
+    The line is of the reader's own table, where their source shows its name."""
+    from .line import table_in_front
+
+    if not isinstance(pattern, str) or "\"" in pattern or "\\" in pattern or not re.search(r"%-?[bByh]|%Y%m%d|%d%m%Y|%m%d%Y", pattern):
+        return None
+    return _told_by_the_engine(f"to_date({_bare(text)}, \"{pattern}\")", table=table_in_front() or "your_data", kinds=("text",), whole=True)
+
+
+def _columns_in(text: str) -> list[str]:
+    """The columns that a piece of a sentence names. A bracket in a quoted text, `"[$,]"`, names none."""
+    return list(dict.fromkeys(re.findall(r"\[([^\[\]]*)\]", re.sub(r'"[^"]*"', '""', text))))
+
+
+def _told_by_the_engine(asked: str, step: str = "add [x] as", table: str = "table", kinds=("number", "text", "date"), whole: bool = False) -> str | None:
     """What the engine says of a call of another library's, `max([price], 10)`, after the name of it: the grammar's own
-    words, with the reader's columns in them. None where it answers, or a column's name cannot be handed over."""
+    words, with the reader's columns in them. None where it answers, or a column's name cannot be handed over.
+
+    What the columns hold is not known here. The first kind is taken whose answer ends in a line. With `whole`, all that is said."""
     from .engine import ask
     from .run import _binary
 
-    columns = ",".join(f"{name}:number" for name in dict.fromkeys(re.findall(r"\[([^\[\]]*)\]", asked)))
-    if not columns or any(mark in columns for mark in "\"'\\"):
+    names = _columns_in(asked)
+    if not names or any(mark in name for name in names for mark in "\"'\\"):
         return None
-    _, said, code = ask(_binary(), ["--language", "python", "--columns", columns], f"table then add [x] as {asked}")
-    told = said.split("\n  |")[0].split("\n   |")[0].partition(". ")[2].strip()
-    return told if code and told else None
+    first = None
+    for kind in kinds:
+        columns = ",".join(f"{name}:{kind}" for name in names)
+        _, said, code = ask(_binary(), ["--language", "python", "--columns", columns], f"{table} then {step} {asked}")
+        said = said.split("\n  |")[0].split("\n   |")[0]
+        told = (said.partition("illegal: ")[2] if whole else said.partition(". ")[2]).strip()
+        if code and told.endswith("`"):
+            return told
+        first = first or (told if code else None)
+    return first or None
 
 
 def _told_as_a_call(text: str, asking: str) -> str | None:
@@ -1144,7 +1297,9 @@ def _told_as_a_call(text: str, asking: str) -> str | None:
 
     given = frame.f_locals
     pieces = [plain(given.get("bins" if asking == "cut" else "q"))]
-    if given.get("labels") is not None and given.get("labels") is not False:
+    if given.get("labels") is False:
+        pieces.append("labels = no")
+    elif given.get("labels") is not None:
         pieces.append(plain(given["labels"]))
     if not all(pieces):
         return None
@@ -2336,6 +2491,17 @@ def _pandas_asking():
     found = found.rsplit(".", 1)[-1]
     return "" if found.startswith("_") or found == "wrapper" else found
 
+
+def _asked_from(package: str, name: str) -> bool:
+    """Whether another package's function of this name is what handed the column on, `pl.when(col.price > 10)`."""
+    frame = _caller(2)
+    while frame is not None and _module_name(frame).partition(".")[0] == package:
+        if frame.f_code.co_name == name:
+            return True
+        frame = frame.f_back
+    return False
+
+
 # numpy's four that mean what a word of the grammar means, read as that word,
 # as R reads its own `abs()`, `sqrt()` and `log()`. `power` is read in its
 # own arm, since it takes two.
@@ -2367,8 +2533,18 @@ _METHODS = frozenset("""
     astype cast fillna fill_null fill_nan ffill bfill forward_fill backward_fill
     filter where mask over rolling rolling_mean rolling_sum rolling_min rolling_max rolling_median rolling_std
     upper lower strip startswith starts_with starts endswith ends_with ends contains size is_last_distinct
-    expanding groupby group_by transform agg aggregate any all combine_first dropna drop_nulls
+    expanding groupby group_by transform agg aggregate pipe any all combine_first dropna drop_nulls
     nlargest nsmallest top_k bottom_k to_list tolist implode sign log1p log2 trunc cut qcut
+    cumcount argmax argmin max_by min_by case_when drop_nans multiply subtract divide null_count exp xor
+""".split())
+
+# What a date and a text are asked behind `.dt` and `.str`, where a reader wrote it of the column itself.
+_OF_A_DATE = frozenset("""
+    year month day hour minute second quarter weekday isoweekday dayofweek day_of_week dayofyear day_of_year days_in_month daysinmonth
+    day_name month_name weekofyear isocalendar strftime to_period date time normalize total_seconds is_month_start is_month_end is_leap_year
+""".split())
+_OF_A_TEXT = frozenset("""
+    split title capitalize casefold zfill ljust rjust lstrip rstrip removeprefix removesuffix isdigit isnumeric isdecimal
 """.split())
 
 
@@ -2395,14 +2571,88 @@ def _name_in_the_verb(s, column, args, kwargs):
     return None, f"A new column's name goes in front of its value: `add({name} = {s})`"
 
 
+# pandas' and polars' methods that run a function on each value.
+_RUNS_A_FUNCTION = ("apply", "map", "map_elements")
+# pandas' methods that hand a function the whole column.
+_GIVES_THE_COLUMN = (".agg", ".aggregate", ".transform", ".pipe")
+# What those methods take beside the function and what the function is given.
+_NOT_FOR_IT = ("na_action", "return_dtype", "skip_nulls", "strategy", "convert_dtype", "by_row", "pass_name", "returns_scalar")
+
+
+def _made_by(of, name: str, args, kwargs):
+    """What the function in `.apply(size)` makes of the column, in the grammar's words. None where it is no function, or cannot be read."""
+    if not callable(args[0]) or isinstance(args[0], Expr):
+        return None
+    from .each import made_of
+
+    more = (*args[1:], *kwargs.get("args", ())) if name == "apply" else ()
+    named = {word: value for word, value in kwargs.items() if word != "args" and word not in _NOT_FOR_IT}
+    return made_of(args[0], of, *more, **named)
+
+
 def _told_function(s, column, args, kwargs):
-    """A function of the reader's own, `.apply(lambda x: x * 2)`."""
+    """A function of the reader's own that is not read, `.apply(size)` with a loop in it."""
+    from .line import on_the_table
+
     s = s if column or s == "..." or re.fullmatch(r"\w+(\(.*\))?", s) else f"({s})"
+    first = on_the_table("pandas", "run it")
     return None, (
-        "god runs no function of Python's on each row, because the whole sentence is worked out in one place. Write what it "
-        f"does in the grammar's words: `{s} * 2` for a sum, `when({s} > 10, \"big\", otherwise = \"small\")` for a choice, "
-        f'and `look_up({s}, "W", "West", otherwise = {s})` for values changed one by one'
+        "god runs no function of Python's on each row, because the whole sentence is worked out in one place"
+        + (f"{first}. In" if first else ". Write what it does in")
+        + f" the grammar's words{', what a function does is' if first else ':'} `{s} * 2` for a sum, `when({s} > 10, \"big\", otherwise = \"small\")` "
+        f'for a choice, and `look_up({s}, "W", "West", otherwise = {s})` for values changed one by one'
     )
+
+
+def _no_word_for(of, name: str) -> AttributeError:
+    """What `col.pages.interpolate()` is told, a method of pandas' or of polars' that the grammar has no word for: what the library does
+    on the table first, in the reader's own line. Any other name is Python's own `AttributeError`, and so is one that code of a library's
+    asks about."""
+    plain = AttributeError(f"{type(of).__name__!r} object has no attribute {name!r}")
+    if name.startswith("_") or not _readers_own(_caller(2)):
+        return plain
+    pandas, polars = sys.modules.get("pandas"), sys.modules.get("polars")
+    library = "pandas" if hasattr(getattr(pandas, "Series", None), name) else "polars" if hasattr(getattr(polars, "Expr", None), name) else None
+    if library is None:
+        return plain
+    from .line import on_the_table
+
+    lead = f"`.{name}` is {library}' own, and the grammar has no word for it"
+    rows = _ABOUT_ROWS.get(name)
+    if rows is not None:
+        return _PandasMethod(f"`.{name}` is about the rows of the table, and a column in a pipeline has none of its own. {rows.format(s=of._spelled('')[0])}")
+    first = on_the_table(library, "make the column" if name not in _MAKES_ONE_ANSWER else "work it out", name)
+    return _PandasMethod(lead + (first or f", so let {library} make the column on the table before the pipeline, and name it here"))
+
+
+# pandas' methods of a column that are steps on the table.
+_ABOUT_ROWS = {
+    "head": "The step that takes the first rows is `take(3)`", "tail": "The step that takes the last rows is `take_last(3)`",
+    "take": "The step that takes the first rows is `take(3)`", "sort_values": "The step that puts them in order is `sort({s})`",
+    "sort": "The step that puts them in order is `sort({s})`", "sort_index": "The step that puts them in order is `sort({s})`",
+    "drop_duplicates": "The steps that keep each value once are `pick({s}) >> drop_duplicates()`",
+}
+# pandas' methods that answer once for a whole column.
+_MAKES_ONE_ANSWER = frozenset("corr cov skew kurt kurtosis sem prod product autocorr describe".split())
+
+
+def _told_of_a_table(s, values) -> tuple | None:
+    """`.map(members.set_index("member")["kind"])`, whose values are another table's column: the step is a `join`. None where what was handed
+    over is no such column."""
+    of_pandas = type(values).__module__.partition(".")[0] == "pandas" and type(values).__name__ == "Series"
+    if not of_pandas:
+        return None
+    from .line import handed_table
+
+    key, brought = getattr(values.index, "name", None), getattr(values, "name", None)
+    if not isinstance(key, str):
+        plain = {k: v for k, v in list(values.items())[:11]} if len(values) <= 10 else None
+        return _told_map(s, None, (plain,), {}) if plain and _maps(plain) and all(isinstance(v, (str, int, float)) for v in plain.values()) else None
+    theirs = _spelled_name(key)
+    table = handed_table() or "other_table"
+    by = theirs if s == theirs else f"{s} == {theirs}"
+    return "`join`, which brings the columns of the other table", f"join({table}, by = {by})", (
+        f". Every column of `{table}` comes with `{brought}`" if isinstance(brought, str) else "")
 
 
 def _maps(given) -> bool:
@@ -2460,6 +2710,24 @@ def _replaces(args, kwargs):
     return None
 
 
+def _of_another_kind(of, name: str, args, kwargs):
+    """`.replace({True: "yes", False: "no"})` as the call that the engine tells (2026-12-27). A column holds one kind of value, so
+    what the other rows become hangs on both kinds, and `otherwise = col.paid` was refused. None where each new value is of the
+    kind of the old one. polars' `.replace_strict` says itself what the others become."""
+    def kind(value):
+        return bool if isinstance(value, bool) else str if isinstance(value, str) else float
+
+    pairs = _replaces(args, kwargs) if name in ("replace", "replace_strict") else None
+    if not pairs or kwargs.get("regex") is True or any(_is_hole(old) for old, _ in pairs):
+        return None
+    if name == "replace" and all(_is_hole(new) or kind(new) is kind(old) for old, new in pairs):
+        return None
+    given = [_carried(None if _is_hole(each) else each) for pair in pairs for each in pair]
+    if kwargs.get("default") is not None:
+        given.append(f"default = {_carried(kwargs['default'])}")
+    return Expr(f".{name}({', '.join([_bare(of._text), *given])})")
+
+
 def _told_replace(s, column, args, kwargs):
     """`shop.replace("Ulm", "Aachen")`, which changes whole values, with a hole, a list and a dictionary each in the
     words that they take (2026-12-27). `price.replace(np.nan, 0)` was told a `look_up` of `nan`."""
@@ -2509,6 +2777,7 @@ _TOLD_HERE = {
     "apply": ("pandas'", _told_function),
     "map_elements": ("polars'", _told_function),
     "replace": ("another library's", _told_replace),
+    "replace_strict": ("polars'", _told_replace),
     "then": ("polars'", _choice),
     "otherwise": ("polars'", _choice),
 }
@@ -2539,7 +2808,73 @@ def _numpy_named(name: str, args, by_name=None) -> Expr:
     name, so the engine refuses it at the reader's line and tells the word:
     `np.mean([revenue])` is told `average([revenue])`."""
     given = [_argument(a) for a in args] + [f"{word} = {_carried(value)}" for word, value in (by_name or {}).items()]
-    return Expr(f"np.{name}({', '.join(given)})")
+    asked = Expr(f"np.{name}({', '.join(given)})")
+    if not _has_a_word(asked._text):
+        # `np.exp(col.price)` was told the list of every word (2026-12-27).
+        from .line import on_the_table
+
+        first = on_the_table("numpy", "make the column")
+        if first is not None:
+            raise GodError(f"the grammar has no word for numpy's `{name}`{first}")
+    return asked
+
+
+def _has_a_word(text: str) -> bool:
+    """Whether the engine tells a word of the grammar's for a call of another library's, and not the list of them all."""
+    from .engine import ask
+    from .run import _binary
+
+    names = _columns_in(text)
+    if not names or any(mark in name for name in names for mark in "\"'\\"):
+        return True
+    _, said, _ = ask(_binary(), ["--language", "python", "--columns", ",".join(f"{name}:number" for name in names)], f"table then add [x] as {text}")
+    return "The grammar has: " not in said
+
+
+def _in_our_words(value) -> str | None:
+    """A value of several calls in the grammar's own words, asked of the engine where one of them is another library's.
+
+    **All of it, or nothing.** The engine gives the whole step where the columns are of the kinds that the calls ask for, and else a
+    line for the first call alone: `not shop.str.startswith("a")` was told `starts_with(col.shop, "a")` (2026-12-27). So the kinds
+    are tried, and the shortest line is the one with no `to_number` or `to_text` that only another kind needs. A line for one call is
+    taken only where the value is one call."""
+    from itertools import product
+
+    if _all_ours(value._text):
+        return _in_python(value._text)
+    from .engine import ask
+    from .run import _binary
+
+    names, kinds = _columns_in(value._text), ("number", "text", "date")
+    if not names or any(mark in name for name in names for mark in "\"'\\"):
+        return None
+    found = []
+    for each in product(kinds, repeat=len(names)) if len(names) <= 3 else [(kind,) * len(names) for kind in kinds]:
+        columns = ",".join(f"{name}:{kind}" for name, kind in zip(names, each))
+        _, said, code = ask(_binary(), ["--language", "python", "--columns", columns], f"table then mutate [x] as {value._text}")
+        whole = re.search(r"`(?:>> )?add\(x = ([^`]*)\)`", said.split("\n")[0]) if code else None
+        if whole:
+            found.append(whole.group(1))
+    if found:
+        return min(found, key=len)
+    told = re.findall(r"`([^`]+)`", _told_by_the_engine(value._text, "mutate [x] as") or "") if _is_one_call(value._text) else None
+    return told[-1] if told else None
+
+
+def _is_one_call(text: str) -> bool:
+    """Whether a value is one call and nothing beside it, `.str.len([shop])`: the parenthesis behind its name closes at its end."""
+    plain, deep = re.sub(r'\[[^\]]*\]|"[^"]*"', "_", text), 0
+    if not re.match(r"[\w.]+\(", plain):
+        return False
+    for at, mark in enumerate(plain):
+        deep += (mark == "(") - (mark == ")")
+        if mark == ")" and not deep:
+            return at == len(plain) - 1
+    return False
+
+
+def _flat_list(given) -> list:
+    return [each for one in given for each in (one if isinstance(one, (list, tuple)) else [one])]
 
 
 class GodError(Exception):
@@ -2597,6 +2932,13 @@ class GodError(Exception):
         return [f"{type(self).__qualname__}: {self}"]
 
 
+class _NoHash(GodError, TypeError):
+    """A column handed to a dictionary or a set. A `TypeError` as well, which is how Python and pandas ask whether a value has a hash."""
+
+    __module__ = "god"
+    __qualname__ = "GodError"
+
+
 class _PandasMethod(GodError, AttributeError):
     """pandas' `.str` or `.dt`, asked of a column in a pipeline.
 
@@ -2627,19 +2969,25 @@ def _door(function):
         try:
             return function(*args, **kwargs)
         except GodError as refusal:
-            raise refusal.with_traceback(None) from None
+            from .habits import table_inside
+
+            told = table_inside(function, args, kwargs)
+            if told is None:
+                raise refusal.with_traceback(None) from None
         except TypeError:
             # **An argument the function does not take** (2026-12-22) was
             # Python's own error, which names it and says nothing of what god
             # calls the same thing. Only that one: a `TypeError` from inside is
             # somebody else's, and goes on as it is.
-            from .habits import Misfit, misfit
+            from .habits import misfit, table_inside
 
-            told = misfit(function, args, kwargs)
+            told = table_inside(function, args, kwargs) or misfit(function, args, kwargs)
             if told is None:
                 raise
         if not isinstance(told, str):
             return told
+        from .habits import Misfit
+
         raise Misfit(told)
 
     try:
@@ -2734,6 +3082,18 @@ def _infix(left, word: str, right) -> Expr:
         and right._column is not None
     ):
         pair = (left._column, right._column)
+    # **One `==` asks about one value** (2026-12-27): `name == ["q1", "q2"]` was told `is_in(col.name, ...)`.
+    if word in ("is", "is not") and isinstance(left, Expr) and isinstance(right, (list, tuple, set, frozenset)) and right:
+        from .line import said_of_several
+
+        asked = left._column is None and left._text or None
+        # The names of the columns that were written stand in quotes beside `name`.
+        told = None if asked == "name" and any(isinstance(v, Expr) for v in right) else said_of_several(right)
+        if told is None:
+            each = [f'"{v._column}"' if asked == "name" and isinstance(v, Expr) and v._column else _python_written(v) for v in right]
+            told = (f"one `{'==' if word == 'is' else '!='}` asks about one value, and this is a list of {len(right)}. Whether a value is one of them is "
+                    f"`is_in`: `{'' if word == 'is' else '~'}is_in({_in_python(_bare(left._text)) or 'col.name'}, {', '.join(each)})`")
+        raise GodError(told)
     subject = left._column if word == "is" and isinstance(left, Expr) else None
     return Expr(f"({_operand(left)} {word} {_operand(right)})", pair=pair, subject=subject)
 
@@ -2844,6 +3204,8 @@ def _value(value) -> str:
         return value._text
 
     _refuse_polars(value)
+    if isinstance(value, _Marker):
+        return value._in_a_value()
     # `bool` before `int`, because in Python a bool **is** an int and the wrong
     # order would write `yes` as `1`. One Python's `is` made of a column is
     # refused here, wherever it was handed (round 22's findings 2 and 3).
@@ -2950,6 +3312,16 @@ def _value(value) -> str:
     # **A list is named by its length, never printed** (round 14): every
     # value was written back, one line of 4,937 characters for a thousand.
     if isinstance(value, (list, tuple, set)):
+        # Several columns where one belongs go on to the engine, which has the `where` for them (2026-12-27).
+        if len(value) > 1 and all(isinstance(each, Expr) and each._column is not None for each in value):
+            return f"[{', '.join(piece(each._column) for each in value)}]"
+        # `summarize(pages = [col.pages.min(), col.pages.max()])` (2026-12-27).
+        if len(value) > 1 and isinstance(value, (list, tuple)) and all(isinstance(each, Expr) for each in value):
+            written = [_in_our_words(each) or "..." for each in value]
+            named = [re.sub(r"^(\w+)\(col\.(\w+)\)$", r"\1_\2", one) if re.match(r"^\w+\(col\.\w+\)$", one) else f"answer_{k + 1}"
+                     for k, one in enumerate(written)]
+            raise GodError(f"god makes one column of each value here, and this is a list of {len(value)}. Give each its own name: "
+                           + "`" + ", ".join(f"{name} = {one}" for name, one in zip(named, written)) + "`")
         raise GodError(said_of_several(value) or (
             f"god writes one value here, and this is a list of {len(value)}. "
             "To ask whether a column holds one of several values, write `is_in(col.name, ...)`"
@@ -2957,8 +3329,8 @@ def _value(value) -> str:
     # pandas' `assign(total=lambda d: d.price * 2)`.
     asked = asked_of_col(value)
     if asked is not None:
-        raise GodError(f"god writes a value here, and this is a function. What it works out is written `{asked}`")
-    alone = no_parentheses(value)
+        raise GodError("god writes a value here, and this is a function. " + (asked[1] or f"What it works out is written `{asked[0]}`"))
+    alone = no_parentheses(value) or _function_alone(value)
     if alone is not None:
         raise GodError(alone)
     written = repr(value)
@@ -2979,6 +3351,24 @@ def no_parentheses(value) -> "str | None":
     inside = "..." if signature(value).parameters else ""
     what = ", and what it works on goes in its parentheses" if inside else ", so it is written with its parentheses"
     return f"`{value.__name__}` is a function{what}: `{value.__name__}({inside})`"
+
+
+def _function_alone(value) -> "str | None":
+    """What `summarize(avg = np.mean)` is told, a function of numpy's or of Python's that was handed over without being called
+    (2026-12-27). The message had its address in memory. None for anything else."""
+    if not callable(value) or isinstance(value, (type, Expr)):
+        return None
+    name = getattr(value, "__name__", None) or ""
+    if not name.isidentifier():
+        return ("god writes a value here, and this is a function of Python's. What it works out is written in the grammar's words, "
+                "as in `col.price * 2`")
+    from .engine import ask
+    from .run import _binary
+
+    _, said, _ = ask(_binary(), ["--language", "python", "--columns", "price:number"], f"table then add [x] as {name}([price])")
+    word = re.search(r"grammar's word for it is (`[^`]+`(?:: `[^`]+`)?)", said)
+    told = f"The grammar's word for it is {word.group(1)}" if word else "What it works out is written in the grammar's words, as in `col.price * 2`"
+    return f"god writes a value here, and `{name}` is a function. {told}"
 
 
 def _numpy_moment(value):
@@ -3106,16 +3496,28 @@ def data_named(value):
     return None
 
 
-def asked_of_col(value):
-    """What a function written in place, pandas' `lambda d: d.price * 2`, makes of god's own columns,
-    as a reader writes it, and None for anything else. A `lambda` is one expression, asked once."""
+def asked_of_col(value, verb: str = "add"):
+    """What a function written in place, pandas' `lambda d: d.price * 2`, makes of god's own columns, and None for anything
+    else. A `lambda` is one expression, asked once."""
     if getattr(value, "__name__", "") != "<lambda>" or getattr(value.__code__, "co_argcount", 0) != 1:
         return None
     try:
         made = value(col)
     except Exception:  # noqa: BLE001 - only an example is lost
         return None
-    return _in_python(made._text) if isinstance(made, Expr) else None
+    return as_a_reader_writes(made, verb) if isinstance(made, Expr) else None
+
+
+def as_a_reader_writes(made: Expr, verb: str = "add") -> tuple[str, str | None]:
+    """An expression in Python's words, and what the engine says of it where one of them is another library's: `lambda d:
+    d.price.mean()` was told `col.price.mean()`, which was refused in its turn (2026-12-27).
+
+    The engine tells the whole of a step that is in another library's word, so it is asked in one."""
+    told = None if _all_ours(made._text) else _told_by_the_engine(made._text, "filter where" if verb == "keep" else "mutate [x] as")
+    told = told and re.sub(r"^The grammar's word for it is `\w+`[.:] ?", "", told)
+    # The column is called `x` for this question alone.
+    told = told and re.sub(r"`(?:>> )?add\(x = (.*)\)`", r"`\1`", told)
+    return _in_python(made._text) or "...", told and re.sub(r"(`[^`]+`)\. The whole of it: \1$", r"\1", told)
 
 
 def _number(value) -> str:
@@ -3263,6 +3665,20 @@ class _Marker:
 
     __slots__ = ()
 
+    def _in_a_value(self) -> str:
+        """The word as the engine reads it where a value belongs, for the ones that it has an answer to."""
+        raise GodError(f"god writes a value here, and `{self!r}` is a word about the columns")
+
+    def __getattr__(self, name):
+        """`where(kind == "number").mean()` (2026-12-27), a method of the columns that it chooses, which the engine has the word for."""
+        if name.startswith("_"):
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+        return getattr(Expr(self._in_a_value()), name)
+
+    def __bool__(self):
+        """Python's `and`, `or`, `not` and `if`, as they are told of a column."""
+        return bool(Expr(self._in_a_value()))
+
 
 def _spelled_name(written: str) -> str:
     """A column name as a bracket holds it, `region` or `"price (USD)"`,
@@ -3277,20 +3693,26 @@ def _refuse_polars(value):
     `pl.col("revenue")` was shown by its `repr`, an address in memory, and said
     not to be something god can write."""
     library = {"polars": "polars", "pyspark": "PySpark"}.get((type(value).__module__ or "").split(".")[0])
-    if library is None or type(value).__name__ not in ("Expr", "Column"):
+    if library is None or type(value).__name__ not in ("Expr", "Column", "When", "Then", "ChainedWhen", "ChainedThen"):
         return
     named = None
     if library == "polars":
         try:
-            names = value.meta.root_names()
-            named = names[0] if len(names) == 1 else None
+            named = next(iter(value.meta.root_names()), None)
         except Exception:  # noqa: BLE001 - only an example is lost
             named = None
     whose = "polars'" if library == "polars" else "PySpark's"
-    raise GodError(
-        f"this is {whose} column, which only {library} reads. "
-        f"god's is written `{_spelled_name(named) if named else 'col.revenue'}`"
-    )
+    said, step = f"this is {whose} column, which only {library} reads", None
+    ours = f"{said}. god's is written `{_spelled_name(named) if named else 'col.revenue'}`"
+    if library == "polars":
+        from .theirs import with_gods_columns
+
+        try:
+            step = with_gods_columns(ours.removeprefix(f"{said}. "))
+        except GodError as refusal:
+            first = str(refusal).strip().splitlines()[0].removeprefix("illegal: ")
+            raise GodError(f"{ours}. {first[:1].upper()}{first[1:]}") from None
+    raise GodError(f"{said}. {step}" if step else ours)
 
 
 def name_of(value, where: str) -> str:

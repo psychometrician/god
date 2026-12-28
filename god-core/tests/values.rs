@@ -393,6 +393,75 @@ fn text_a_conversion_cannot_read_is_refused_by_name() {
     );
 }
 
+/// **What to write instead is told by the look of the text** (2026-12-27). `"43,20"` was told `digits_of`, which runs and answers 4320,
+/// and `"-$45.00"` the same, which answers 45. Each line here is put where the call stood, and answers.
+#[test]
+fn a_text_that_is_no_number_is_told_by_its_look() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    for (texts, line, right) in [
+        (["43,20", "1.480,00", "-12,5"], r#"to_number(replace_text(replace_text([t], ".", ""), ",", "."))"#, ["43.2", "1480.0", "-12.5"]),
+        (["1.250,5 ", "0,99", "7"], r#"to_number(replace_text(replace_text([t], ".", ""), ",", "."))"#, ["1250.5", "0.99", "7.0"]),
+        (["-$45.00", "$12.50", "-12 kg"], r#"when([t] contains "-", -1, otherwise 1) * digits_of([t])"#, ["-45.0", "12.5", "-12.0"]),
+        (["45.00-", "3", "9"], r#"when([t] contains "-", -1, otherwise 1) * digits_of([t])"#, ["-45.0", "3.0", "9.0"]),
+        (["(45.00)", "3", "9"], r#"when([t] contains "(", -1, otherwise 1) * digits_of([t])"#, ["-45.0", "3.0", "9.0"]),
+        (["$1,200", "$3", "about 9"], "digits_of([t])", ["1200.0", "3.0", "9.0"]),
+        (["1,200", "12,345", "9"], "digits_of([t])", ["1200.0", "12345.0", "9.0"]),
+    ] {
+        let values = texts.iter().enumerate().map(|(i, text)| format!("({i}, '{text}')")).collect::<Vec<_>>().join(", ");
+        conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES {values};")).expect("the texts");
+        let message = refusal(&conn, "sums", "sums then add [x] as to_number([t])");
+        assert!(message.contains(&format!("`{line}`")), "{texts:?}: {message}");
+        let (_, found) = run(&conn, "sums", &format!("sums then sort [id] then add [x] as {line} then pick [x]"));
+        let numbers = |texts: &[&str]| texts.iter().map(|t| t.parse::<f64>().expect("a number")).collect::<Vec<_>>();
+        assert_eq!(numbers(&found.iter().map(|row| row[0].as_str()).collect::<Vec<_>>()), numbers(&right), "{texts:?}");
+    }
+    // A date as Excel writes it, and one with nothing between its parts.
+    for (text, called, says) in [
+        ("3-Dec-26", r#"to_date([t], "day first")"#, "Where the month is a name"),
+        ("15/01/26", r#"to_date([t], "day first")"#, "Where the year has two digits"),
+        ("20261203", "to_date([t])", r#"`to_date(join_text(first_characters([t], 4), "-", characters_from([t], 5, 2), "-", characters_from([t], 7, 2)))`"#),
+    ] {
+        conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES (1, '{text}');")).expect("the text");
+        let message = refusal(&conn, "sums", &format!("sums then add [x] as {called}"));
+        assert!(message.contains(says), "{text}: {message}");
+    }
+    // **The pattern in the line is the one that the text is written in.** By `%d-%b-%y` R reads `3-Dec-2026` as a day of 2020.
+    use god_core::spelling::Language::{Julia, Python, R};
+    for (text, language, line) in [
+        ("3-Dec-26", R, r#"sums$t <- as.Date(sums$t, "%d-%b-%y")"#),
+        ("3-Dec-2026", R, r#"sums$t <- as.Date(sums$t, "%d-%b-%Y")"#),
+        ("3 December 2026", R, r#"sums$t <- as.Date(sums$t, "%d %b %Y")"#),
+        ("December 3, 2026", R, r#"sums$t <- as.Date(sums$t, "%b %d, %Y")"#),
+        ("Dec 3 2026", R, r#"sums$t <- as.Date(sums$t, "%b %d %Y")"#),
+        ("Dec 2026", R, r#"sums$t <- as.Date(paste(1, sums$t), "%d %b %Y")"#),
+        ("5.12.26", R, r#"sums$t <- as.Date(sums$t, "%d.%m.%y")"#),
+        ("3-Dec-26", Python, r#"sums["t"] = pd.to_datetime(sums["t"], format="%d-%b-%y")"#),
+        ("3-Dec-2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"])"#),
+        ("December 3, 2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"])"#),
+        ("5/12/26", Python, r#"sums["t"] = pd.to_datetime(sums["t"], format="%d/%m/%y")"#),
+        ("3-Dec-26", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"dd-u-yy") .+ Year(2000)"#),
+        ("3-Dec-2026", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"dd-u-yyyy")"#),
+        ("3 December 2026", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"dd U yyyy")"#),
+        ("December 3, 2026", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"U dd, yyyy")"#),
+        ("Dec 2026", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"u yyyy")"#),
+        ("5.12.26", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"dd.mm.yy") .+ Year(2000)"#),
+        ("2026-12", R, r#"to_date(join_text(t, "-01"))"#),
+    ] {
+        conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES (1, '{text}');")).expect("the text");
+        let message = god_core::respell::speaking(Some(language), || refusal(&conn, "sums", "sums then add [x] as to_date([t])"));
+        assert!(message.contains(&format!("`{line}`")), "{text}: {message}");
+    }
+    // A pattern given to the grammar's own word is told the same before a row is read.
+    for (called, says) in [
+        (r#"to_date([t], "%d-%b-%y")"#, r#"`sums$t <- as.Date(sums$t, "%d-%b-%y")`"#),
+        (r#"to_date([t], "%Y%m%d")"#, r#"`to_date(join_text(first_characters(t, 4), "-", characters_from(t, 5, 2), "-", characters_from(t, 7, 2)))`"#),
+        (r#"to_date([t], "%m/%d/%Y")"#, r#"`to_date(t, "month first")`"#),
+    ] {
+        let message = god_core::respell::speaking(Some(R), || god_core::respell::spoken(&refusal(&conn, "sums", &format!("sums then add [x] as {called}"))));
+        assert!(message.contains(says), "{called}: {message}");
+    }
+}
+
 #[test]
 fn text_functions_refuse_a_number_and_name_the_conversion() {
     let conn = messy();

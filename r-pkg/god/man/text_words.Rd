@@ -33,7 +33,8 @@ and -1 is the last.
 \item \code{replace_text(column, old, new)}: a text with one part changed for another, everywhere it stands.
 \item \code{first_characters(column, count)} and \code{last_characters(column, count)}: the first so many characters, and the last.
 \item \code{characters_from(column, start, count)}: the characters from a place on, counted from 1: to the end, or \code{count} of them.
-\item \code{digits_of(column)}: the first number that is written in a text.
+\item \code{digits_of(column)}: the first number that is written in a text. A comma is taken out first, as in 1,200, and a minus sign is not
+read.
 }
 }
 \examples{

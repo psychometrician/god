@@ -786,7 +786,7 @@ _WITHOUT_A_ZONE = {
     # A column on Arrow's kinds: pandas 2 takes the zone away from it there and leaves the hours in UTC.
     "pandas on Arrow": "{table}[{column}] = pd.to_datetime({table}[{column}]).dt.tz_localize(None)",
     "polars": "{table} = {table}.with_columns(pl.col({column}).dt.replace_time_zone(None))",
-    "pyarrow": "{table} = {table}.set_column({place}, {column}, pc.local_timestamp({table}[{column}]))",
+    "pyarrow": "import pyarrow.compute as pc; {table} = {table}.set_column({place}, {column}, pc.local_timestamp({table}[{column}]))",
 }
 
 

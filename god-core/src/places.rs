@@ -26,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::backend::{
-    brought_places, comes_again, keeps_the_order, leaves_its_places, moves_the_rows, numbered_by_the_host, reads_the_order, says_the_order, settles_an_order, stand_in_places,
+    brought_places, comes_again, keeps_the_order, leaves_its_places, moves_the_rows, numbered_by_the_host, reads_an_end, reads_the_order, says_the_order, settles_an_order, stand_in_places,
     still_settled, stood, ties_settled, Places, Rows,
 };
 use crate::carried::{carried, followed, Origin};
@@ -164,7 +164,9 @@ pub(crate) fn asked(checked: &Checked, input: &Schema, others: &Tables, host: &H
     let stand = whole_rows || matches!(plan.steps[lost], Step::AddRows { .. });
     let moved = |until: usize| leaves_its_places(&plan.steps[..until]);
     let taken = plan.steps[..lost].iter().rposition(|step| matches!(step, Step::Take { .. }));
-    let first = placed || goes_on || sorts || (stand && moved(lost)) || taken.is_some_and(moved);
+    // And the first and the last of all the rows are found by them.
+    let end = plan.steps.iter().take(lost + 1).any(reads_an_end);
+    let first = placed || goes_on || sorts || end || (stand && moved(lost)) || taken.is_some_and(moved);
 
     let mut asked = Asked { checked: checked.clone(), host: held_by_host, columns: None, order, sorted, answer: None };
     if !first {
@@ -466,6 +468,7 @@ fn settled(checked: &Checked, lost: usize) -> Option<Order> {
             // Which rows are taken, and which of two that tie comes first, the arrival decided.
             (_, Stand::Lost) => return None,
             (_, Stand::Said) if !says_the_order(plan, entering, i) => return None,
+            (_, Stand::Arrived) if reads_an_end(step) => return None,
             (
                 Step::Keep { .. }
                 | Step::Pick { .. }

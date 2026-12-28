@@ -63,25 +63,22 @@ knit_print.god_steps <- function(x, ...) {
 # because the fix is finished when the attach order stops being observable.
 god_dplyr_collect <- function(x, ...) collect(x)
 
-god_dplyr_rename <- function(.data, ...) rename(.data, ...)
+# **Nothing can be forwarded, because the grammar reads it unevaluated.**
+# `summarize(.data, ..., by = by)` would hand it the symbol `by` rather than
+# the column the caller named, and `summarize(.data, ...)` looked for the
+# caller's own values from in here: `cutoff` in a function of theirs was told
+# to be no column (2026-12-27). So the call is rebuilt from the expressions the
+# caller wrote, with god's own verb as its head — the name would resolve
+# back to dplyr's out here — and with the pipeline spliced in as the object
+# dplyr's generic already evaluated in order to dispatch on it, so nothing the
+# caller wrote is evaluated a second time.
+god_dplyr_rename <- function(.data, ...) {
+  eval(as.call(c(list(rename, .data), as.list(substitute(list(...)))[-1L])), parent.frame())
+}
 
 god_dplyr_summarise <- function(.data, ..., by) {
-  if (missing(by)) {
-    return(summarize(.data, ...))
-  }
-  # **`by` cannot be forwarded, because the grammar reads it unevaluated.**
-  # `summarize(.data, ..., by = by)` would hand it the symbol `by` rather than
-  # the column the caller named. So the call is rebuilt from the expressions the
-  # caller wrote, with god's own `summarize` as its head — the name would resolve
-  # back to dplyr's out here — and with the pipeline spliced in as the object
-  # dplyr's generic already evaluated in order to dispatch on it, so nothing the
-  # caller wrote is evaluated a second time.
-  call <- as.call(c(
-    list(summarize, .data),
-    as.list(substitute(list(...)))[-1L],
-    list(by = substitute(by))
-  ))
-  eval(call, parent.frame())
+  grouped <- if (!missing(by)) list(by = substitute(by))
+  eval(as.call(c(list(summarize, .data), as.list(substitute(list(...)))[-1L], grouped)), parent.frame())
 }
 
 god_register_with_dplyr <- function(...) {
@@ -136,7 +133,7 @@ god_register_with_knitr <- function(...) {
   god_register_with_dplyr()
   setHook(packageEvent("dplyr", "onLoad"), god_register_with_dplyr)
   # The verbs of these packages, for a pipeline that is given to one. See `theirs.R`.
-  for (package in names(god_their_steps)) {
+  for (package in c(names(god_their_steps), "vctrs")) {
     god_register_their_words(package)
     setHook(packageEvent(package, "onLoad"), local({ theirs <- package; function(...) god_register_their_words(theirs) }))
   }

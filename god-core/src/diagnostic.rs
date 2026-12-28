@@ -61,11 +61,13 @@ pub struct Diagnostic {
     /// Whether the message's line has been put where it goes and tried. The refusal of a step put into the
     /// grammar's words has its caret under the first of those words, which may be another place.
     pub(crate) tried: bool,
+    /// Whether the message's first example is for a part of what the caret is under, so it cannot stand in the whole's place.
+    pub(crate) for_a_part: bool,
 }
 
 impl Diagnostic {
     fn new(kind: Kind, message: impl Into<String>, span: Option<Span>) -> Self {
-        Diagnostic { kind, message: message.into(), span, tried: false }
+        Diagnostic { kind, message: message.into(), span, tried: false, for_a_part: false }
     }
 
     pub fn illegal(message: impl Into<String>, span: Span) -> Self {
@@ -91,7 +93,11 @@ impl Diagnostic {
     /// characters. Tabs become single spaces first, so the caret lands where the
     /// eye expects rather than where the byte count says.
     pub fn render(&self, source: &str) -> String {
-        let Some(span) = self.span else {
+        // A place that this text does not have gets no caret, and the message is said without one.
+        let stands_here = |span: &Span| {
+            source.is_char_boundary(span.start) && source.is_char_boundary((span.start + span.len).min(source.len()))
+        };
+        let Some(span) = self.span.filter(stands_here) else {
             return format!("{}: {}", self.kind.label(), self.message);
         };
         let span = bracketed(source, span);

@@ -303,6 +303,7 @@ goal is that you can still write a sentence a year after the last one.
 |---|---|---|
 | `god-core/src/parse.rs` | Text to a plan | ✅ |
 | `god-core/src/parse/lists.rs` | A list of columns as another library writes it, and the line that says it in the grammar's words | ✅ |
+| `god-core/src/parse/chosen.rs` | A `where` that stands in another place, or a list of columns where one value goes, and the reader's own step put right | ✅ |
 | `god-core/src/plan.rs` | What a pipeline means, and where each piece was written | ✅ |
 | `god-core/src/check.rs` | Validation and diagnostics. The largest file | ✅ |
 | `god-core/src/vocabulary.rs` | Every word, in one place. Tests enumerate it | ✅ |
@@ -334,7 +335,7 @@ Inside the R package, which is the one with files a reader has to tell apart:
 | `src/god.c` | The parts of that work that go over every row, and the call to the engine as a library |
 | `R/connection.R` | The connection to a database, and a table it holds |
 | `R/tables.R` | `god_table`: the book's tables and your own CSV files |
-| `R/theirs.R` | The verbs of dplyr, tidyr, data.table and R itself for a pipeline that is given to one: what the same step is in god |
+| `R/theirs.R` | The verbs of dplyr, tidyr, data.table and R itself for a pipeline that is given to one: what the same step is in god. `theirs.py` does this for pandas and polars, and `theirs.jl` for DataFrames.jl |
 | `R/zzz.R` | How a pipeline prints inside a rendered document |
 | `NAMESPACE` | Hand maintained, not roxygen generated |
 | `man/` | roxygen's output. Regenerate it; see below |

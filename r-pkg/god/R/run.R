@@ -950,13 +950,14 @@ god_groups <- function(table) {
 # the line that takes the zone away.
 #
 # **A time made with no zone has the session's** (2026-12-27). `as.POSIXct("2026-01-15 08:30")` is 14:30 in UTC to a reader in
-# Chicago, so `hour` said 14 of it, and nothing said why. The engine says so where a sentence reads such a clock.
+# Chicago, so `hour` said 14 of it, and nothing said why. The engine says so where a sentence reads such a clock. `strptime` gives a
+# `POSIXlt`, which is the same time in another form.
 god_clocks <- function(tables) {
   args <- character()
   for (name in names(tables)) {
     table <- tables[[name]]
     if (god_is_there(table)) next
-    for (j in which(vapply(table, inherits, logical(1), "POSIXct"))) {
+    for (j in which(vapply(table, inherits, logical(1), "POSIXt"))) {
       zone <- attr(table[[j]], "tzone")[1L]
       # `TZ` first, as R itself reads it: `Sys.timezone()` goes on saying the first zone that it found.
       if (is.null(zone) || is.na(zone) || !nzchar(zone)) zone <- Sys.getenv("TZ")

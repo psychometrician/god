@@ -6,6 +6,16 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The first task, opening a file
+
+- **The preface has a table of which tasks are god's, and which belong to another package.** Opening a file, connecting to a database, saving an
+  answer and drawing it are for other packages. god begins after the first two, and ends with the answer. The README says so too.
+- **"A file on your computer" lists the package for each kind of file**, in R, in Python and in Julia. It has two new sections, one on JSON files
+  and one on files from SPSS, SAS and Stata, with their labels. It says that lost zeros have to be kept while the file is opened, and that a number
+  that arrived as text can wait for the sentence.
+- The appendix on the book's tables says first that a file of your own is opened with a package that you know, and that `god_table` is made for the
+  tables of the book.
+
 ### dplyr beside god, in R
 
 - **The next step in dplyr's word is told god's, with the step put right.** With both packages loaded, `sales |> keep(region == "West") |>
@@ -15,15 +25,35 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   `pull` and `nest`, the message has the line that collects first.
 - **`group_by()` is told together with the step behind it**, because the groups are part of a step here. `group_by(shop) |>
   summarise(spent = sum(price))` is told `summarize(spent = total(price), by = shop)`, and `group_by(shop) |> filter(n() > 1)` is told
-  `add(rows = row_count(), by = shop) |> keep(rows > 1)`. An `arrange` or a `filter` between the two is read, and so are groups that are
-  worked out: `group_by(year = year(day))`.
+  `add(rows = row_count(), by = shop) |> keep(rows > 1)`. The steps between the two stand in the line: `group_by(shop) |> filter(price > 8) |>
+  summarise(n = n())` is told `keep(price > 8) |> summarize(n = row_count(), by = shop)`. So do groups that are worked out,
+  `group_by(year = year(day))`, and a pipeline of `%>%` is told the same.
 - **Another library's verb in the text form is told the whole step as well.** `filter where [price] > mean([price])` was told `keep`, then
   `average`, and then that a `keep` reads one row at a time, one message after another. One message has all three now, and ends with the steps
   that do it. Every line that it shows has been tried on the table, so a column that is not there is told at once.
 - **The word alone was not always the same step.** `inner_join` is told `join` with `unmatched "none"`, because a `join` keeps every row.
   `transmute` is told `add` and then `pick`, and `relocate` is told `pick` with `all_but` for the other columns. `slice_max` keeps ties, so its
-  line does too. `count [price] > 3` was told to count the rows of each `price`, and makes the column first now.
+  line does too. `count [price] > 3` was told to count the rows of each `price`, and makes the column first now. In dplyr each value of a `mutate`
+  reads the ones in front of it, so `mutate(price = price * 2, more = price + 1)` is told two steps. `top_n(-2, price)` is told the two
+  smallest, and `slice_max(price, n = n_top)` the number that `n_top` holds.
 - `ungroup`, `add_count`, `rename_with`, `fill` and `slice(1:3)` have an answer of the grammar's.
+- **tidyr's `pivot_longer` and `pivot_wider` are told as whole steps.** `pivot_longer(c(q1, q2), names_to = "quarter", values_to = "sold")` is
+  told `lengthen(q1, q2, name = quarter, value = sold)`. `names_sep`, `names_prefix`, `names_glue`, `values_fn` and several columns in
+  `values_from` are in the line as well, and `values_drop_na` and `names_transform` are the steps that stand behind it. The same arguments
+  given to god's own `lengthen` and `widen` were told one by one, and are told so too.
+- `subset(price > 8, select = c(id, shop))` is told a `keep` and a `pick`. `relocate(price, .before = shop)` is told the `pick` that puts the
+  column there, and `relocate(starts_with("q"))` one that keeps the other columns, which its line left out. `inner_join(vip, "customer")`
+  and `left_join(vip, c("customer" = "id"))` have their keys in the line.
+- `group_by(across(where(is.character)))`, `group_by(shop) |> distinct(customer)`, a second `group_by()` and `arrange(price, .by_group = TRUE)`
+  have the reader's own steps in their line, where they had a count of the rows for an example.
+- **A column that a text names is told how its name goes in.** `.data[[wanted]]`, `!!sym(wanted)` and `get(wanted)` ask for the column whose
+  name `wanted` holds. They were told the name that it holds today, or to let R answer `get(wanted)` first. The message has R's own way
+  now, in the reader's step: `eval(bquote(sales |> add(double = .(as.name(wanted)) * 2)))`. `{{ column }}` in a function of the reader's
+  has the same, with the name that its caller writes.
+- **dplyr's `summarise` and `rename` find a value that belongs to a function.** With dplyr attached after god, `summarize(spent = total(price *
+  rate))` inside a function was told that there is no column called `rate`.
+- **purrr's `map` over a pipeline is told to collect first.** `west |> map(class)` went through the parts of the plan and answered for each of them. So
+  did dplyr's `bind_rows`, which is told `add_rows`, and other functions that look at a table through the vctrs package.
 - `arrange(across(c(shop, day)))`, `arrange(across(c(shop, day), desc))` and `by = pick(shop, day)` are told the columns by themselves:
   `sort(shop, day)`.
 - `select(-starts_with("d"), distance)` is told a line that keeps `distance`: each part of a list has its say after the one before it, as in
@@ -35,12 +65,81 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   `summarize(spent = total(price), by = customer)`. `add`, `add_combinations`, and a `take` after a `sort` have it too, and a step that
   the groups make no difference to has none. No answer changed. Python and Julia refuse a table in groups, with the same step.
 
+### pandas' and polars' steps behind a pipeline, in Python
+
+- **A step written after a dot is told god's step, whole.** `west.sort_values("price", ascending=False)` was told that god's word is `sort`, with `...` for
+  what goes in it. It is told `west >> sort(col.price, desc = True)` now, with the reader's own name for the pipeline. So are `query("price > @limit")`, `assign`,
+  `merge`, `melt`, `pivot_table`, `drop_duplicates`, `fillna`, `value_counts` and the rest, and polars' `filter`, `with_columns`, `group_by(...).agg(...)` and
+  `unpivot`. `west.groupby("shop")["price"].sum()` is told `west >> summarize(price = total(col.price), by = col.shop)`. `dropna(how="all")` is told the `keep`
+  that asks about every column, and `ffill()` the `sort` and the `add` that fill every column down.
+- **What is asked in brackets is told its step as well.** `west[west.price > 5]` is a `keep`, `west[["id", "price"]]` a `pick`, and `west[:5]` a `take`.
+  `west["double"] = west.price * 2` is told `west >> add(double = col.price * 2)`, and `west.loc[west.price > 20, "size"] = "big"` an `add` with a `when`.
+- **A column of polars' inside a step of god's is told the step with god's columns.** `keep(pl.col("price") > 3)` is told `keep(col.price > 3)`, and `pl.when`,
+  `pl.coalesce`, `pl.concat_str`, `pl.max_horizontal` and `pl.exclude` have god's words in the line. So are a question in quotes, `keep("price > 5")`, and a
+  function, `add(share=lambda d: d.price / d.price.sum())`.
+- Each of these lines is held to pandas' own answer in the tests.
+
+### The table inside a step's parentheses, in Python and Julia
+
+- **`keep(west, col.price > 5)` is told `west >> keep(col.price > 5)`**, and in Julia `west |> keep(col.price > 5)`. R takes both ways of writing it. The
+  message was about the first value of the step, which is a table there.
+
+### DataFrames.jl's functions with a pipeline in front, in Julia
+
+- **`subset(west, :price => ByRow(>(5)))` is told god's step, whole**: `west |> keep(col.price > 5)`. Julia's own answer was a `MethodError`. So are `select`,
+  `transform`, `combine(groupby(west, :shop), :price => sum => :spent)`, `leftjoin`, `stack`, `unstack`, `dropmissing`, `unique`, `first` and the others.
+
 ### Files from Julia
 
 - **"A file on your computer" opens CSV, Excel and Parquet files in Julia too**, and says which kinds the columns come in with.
   Every example in the book has a Julia tab now, but for the chapter with gog.
 - `book/check_tabs.R` fails on an example with no Julia tab, and `book/check_prose.R` on a sentence that says "in both
   languages".
+
+### A choice of columns, written where it does not go
+
+- **A `where` in the wrong place is told the reader's own step, put right.** `where(question, value)` says which columns, and then what to make of each.
+  There are other ways to write it, and people try them first. Each is told the whole step now, in R, Python and Julia. In R's spelling:
+
+  | written | told |
+  |---|---|
+  | `summarize(average(where(kind == "number")))` | `summarize(where(kind == "number", average(value)))` |
+  | `summarize(average(q1, q2))` | `summarize(where(is_in(name, "q1", "q2"), average(value)))` |
+  | `add(where(starts_with("q"), value * 2))` | `add(where(starts_with(name, "q"), value * 2))` |
+  | `add(mean = average(c(q1, q2)))` | `add(mean = average(where(is_in(name, "q1", "q2"))))` |
+  | `rename(where(starts_with(name, "q")), upper(name))` | `rename(where(starts_with(name, "q"), upper(name)))` |
+  | `keep(where(kind == "number") > 3)` | `keep(where_any(kind == "number", value > 3))` |
+
+  So are dplyr's `where(is.numeric, mean)`, a function in place of `average(value)`, `np.mean` in Python, and `where(r"^q", ...)` and
+  `[:q1, :q2] .=> mean` in Julia. The tests run each of these lines and look at what it answers.
+- **In a `summarize`, one name is one number.** `t = total(q1, q2)` is told `total(q1) + total(q2)`, and `t = largest(q1, q2)` the largest value of the two
+  columns. `unique_count(shop, customer)` is told the steps that count the pairs.
+- **`keep(value > 3)` is told `keep(where_any(kind == "number", value > 3))`**, and that `value` is what a column holds where a `where` chooses it.
+
+### What another library makes of a value
+
+- **A small function is read, and told in god's words, in Python.** `col.pages.apply(lambda p: "long" if p > 300 else "short")` was told three examples of what
+  a function might do. It is told `when(col.pages > 300, "long", otherwise = "short")` now. So is a function with a name of its own and several `if`s, `len`,
+  `str.upper`, `np.sqrt`, `"{:05d}".format`, and a dictionary asked inside one. A function in `.agg`, `.transform` or `.pipe` is given the whole column, and
+  `col.price.transform(lambda s: s - s.mean())` is told `col.price - average(col.price)`. A function with a loop in it cannot be read, and the message has the line
+  that lets pandas run it on the table first. The tests run each line and hold it to what the function itself gives.
+- **`keep(not col.shop.str.startswith("a"))` is told `~starts_with(col.shop, "a")`**, and a question of several parts with `and` or `or` is told whole, with god's
+  words in each part.
+- **A function that god has no word for is told the line that makes the column on the table first**: `meters$z <- signif(meters$kwh, 2)` in R,
+  `sales["n"] = sales["price"].interpolate()` in Python and `sales.answer = cor.(sales.price, sales.cost)` in Julia. The message was a list of every function.
+  Where one of god's words stands inside it, as in the geometric mean `exp(average(log(price)))`, R and Python are told two lines: god makes what is inside, with
+  the reader's own `by`, and the language does the rest on the table that comes back.
+- **The name of a day or a month is told as a `look_up` of its number.** `format(day, "%A")`, `.dt.day_name()` and `Dates.monthname(col.day)` were told the number
+  alone. The message also says that a name sorts by its letters.
+- **The number of a week is told as a line that is right on every day of the year.** `isoweek`, `epiweek`, `.dt.isocalendar().week`, `Dates.week`, and `format`
+  with `%V`, `%U` or `%W` were checked against DuckDB and lubridate on every day from 2000 to 2030.
+- **A dictionary asked by a column is told `look_up`.** In Julia `get(rates, col.shelf, 0)` was 0 on every row and `haskey(rates, col.shelf)` was no, and
+  neither said anything. `rates[col.shelf]` in Python, and `c(a = 0.3, b = 0.2)[shelf]` in R, ended in the language's own error.
+- **god's columns handed to a plain pandas table are told the step**: `sales[col.price > 5]` is `sales >> keep(col.price > 5)`, and
+  `sales.groupby(col.shop).price.sum()` is a `summarize`. `col.kind.map(members.set_index("shop")["kind"])` is told the `join`.
+- **In R, `glue("{a}-{b}")` is told `join_text(a, "-", b)`**, and `Sys.Date() - day`, `c(NA, diff(x))`, `members$kind[match(id, members$id)]` and
+  `day %within% interval(from, to)` each have a line of their own.
+- Hours, minutes and seconds between two times have no word in the grammar, which counts whole days, and the messages say so.
 
 ### The line to write instead is the reader's own, put right
 
@@ -60,6 +159,19 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   | `(col.price > 8).mul(col.cost)` in Python | the parentheses |
   | `col.price.sub(5) * 2` in Python, `IQR(price) / 2` in R, `dayofyear(col.day) * 2` in Julia | the parentheses that its place needs |
 
+- **A conversion stands inside the call that needs it.** `mutate(len = nchar(id))`, where `id` is a number, was told `add(len = to_text(id))` as the whole of
+  the step, and the count was gone. It is told `add(len = characters(to_text(id)))`. The same holds for `mean(round(price))` and the others over a column of text.
+- **Arithmetic over a column of text is told its line.** `price * 2`, where a file gave `price` as text, said "Convert it first" with nothing to paste. It says
+  `to_number(price)`, and so do `round_above`, `round_below`, `remainder` and `running_total`. `largest(price) - smallest(price)` is told
+  `largest(to_number(price))`, because the largest of a text goes by its letters, "9" before "10". A number written in quotes, `n + "3"`, is told `3`, and words in quotes,
+  `"no " + id`, `join_text("no ", to_text(id))`. `look_up(code, 1, "North")` over a column of text is told with the quotes in it.
+- **`by = c(month = month(day))` in R is told to make the column first**, `add(month = month(day)) |> summarize(..., by = month)`. It was told `rename(month = month(day))`,
+  which cannot run.
+- **A test closes the SQLite connection it opens.** Python's warning about it could arrive in a later test and fail that one.
+- **The preface says what each part does**: R, Python or Julia, god's package for it, the engine and DuckDB, in a table under the drawing.
+- **A new chapter, "SQL and god, side by side"**: four everyday questions, each in SQL and in god. The SQL runs when the page is built, and the page stops if the answers differ.
+- **"Why god exists" begins with the answer**, and has two new sections: "Why not write SQL?", one question in SQL and in god side by side, and "Why there is an engine in the middle".
+- **The book says what a total is where every value is missing**, in "Missing values": missing, where R's `sum(x, na.rm = TRUE)` and pandas' `sum()` give 0.
 - **`pick(all_but(c(day, cost)))` is told `pick(all_but(day, cost))`.** The line was `pick(day, cost)`, which keeps the two
   columns that were to go.
 - **`summarize(t = total(price), avg = t / row_count(), by = shop)` is told a line that counts the rows.** In the two steps it
@@ -87,6 +199,34 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   Python and Julia, and `price > 5` in R. A test puts 73,000 lines where their call stood, once with parentheses around them and once without, and holds the two to
   one query.
 - **`complete.cases(price, cost)`, `is.element(shop, wanted)` and `diff(range(price))` in R have lines**, and `keep(complete.cases(.))` is told `drop_missing()`.
+- **The line for a column that is filled down never sorts by that column.** `fill(date)`, `col.date.ffill()` and `add(date = latest(date))` were told
+  `sort(date)` where `date` was the only date of the table. The rows with no date went last, and each got the last date there is. The message names
+  `when`, a column that holds the order, and shows the line that makes one: `k$when <- seq_len(nrow(k))`, or the same in Python or Julia.
+- **Where another library's step needs an order, the message has the line that numbers the rows.** `tail(2)`, `fill(price)` and `lag(price)` read the rows as
+  the table has them, and here a `sort` says the order. With no column to sort by, `sales$when <- seq_len(nrow(sales))` makes one before the pipeline.
+- **A column of text is not the order that a line sorts by.** A `month` of "Jan", "Feb" and "Mar" begins with "Feb" when it is sorted.
+- **A day of the week keeps its meaning.** lubridate's `wday(day) %in% c(1, 7)` is Saturday and Sunday, and pandas' `.dt.weekday >= 5` is too. Both lines had
+  the reader's numbers in them, where `weekday` counts from Monday, which is 1. The lines have 6 and 7 now.
+- **lubridate's week begins on a Sunday, and the line for it does too.** `floor_date(day, "week")` was told the Monday before. SQL's `date_trunc`, `cut(day, "week")`
+  and polars' `.dt.truncate("1w")` begin on a Monday, and keep their line. `ceiling_date(day, "month") - 1` is told the last day of the month, and `trunc(day, "month")`
+  and pandas' `.dt.is_month_end` have lines too.
+- **A `by` that is worked out from a time is told a line that runs.** `by = format(at, "%Y-%m-%d")` was told a key with the time of day in it, so each minute was a
+  group. `by = floor_date(at, "month")` was told a line that is refused.
+- **`sub(",", ".", price)` and `price.str.replace(",", ".")` are told that every comma changes**, and `.str.split()` with nothing in it is cut at the spaces.
+  `.str.split().str.len()` counts the words. It counted the letters of the first one. `gsub("\\s+", " ", title)`, which makes one space of several, is told
+  `replace_text(title, "  ", " ")`.
+- **A date that is written another way is read before the pipeline.** `as.Date(day, "%d %B %Y")`, `pd.to_datetime(col.day, format="%d.%m.%y")` and
+  `DateFormat("d u yyyy")` were told `to_date(day)`, which refuses such a text. The message shows the line for the table itself, `k$day <- as.Date(k$day, "%d %B %Y")`.
+- **`cut` with a last class that has no end is told its classes in R**: `cut(price, c(0, 100, Inf))`. The ends can be the name of a value in the session. `labels = FALSE`,
+  `findInterval` and `cut(day, "month")` have lines too, and polars' `.cut` has the classes that polars makes.
+- `.str.slice(stop=3)`, `str_split_i(code, "-", -1)`, `.str.replace_all(...)`, `.dt.offset_by("30d")`, `word(title, 1)`, `quarters(day)`, `difftime(..., units = "weeks")` and
+  `factor(x, levels, labels)` are told lines that answer what they ask. `replace` with whole values in it, `col.paid.replace({True: "yes", False: "no"})`,
+  is told `look_up`.
+- **A time zone in another package's call is said to be left out.** `as.POSIXct(at, tz = "America/New_York")` was told `to_datetime(at)`, which reads the
+  clock as UTC, and nothing more. UTC itself needs no word.
+- `nlargest(3, ["price", "cost"])` is told a `sort` by both columns, and SQL's way to write it, `sort(price, desc)`, is told `sort(price, desc = TRUE)`.
+  `rename(orders$price)` in R ended in an error of R's own, and is told that a new name goes in front.
+- **A call with nothing in its parentheses is told its word.** `add(sd())` said that the table has no column `x`, or stopped the engine.
 - **A function without its parentheses is told them.** `summarize(n = row_count)`, `add(u = lower)`, and `col.price.mean` in Python said that there is no
   such column, or showed an object of Python's. Julia answered `row_count` without them, and refuses it now, as R and Python do.
 - **A length of time is told in days.** `day + months(1)` is told that the grammar counts days, with the line for 30 of them. `due - day > 5`,
@@ -100,6 +240,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   Python, keep such a row, and the grammar's words do not. So do `col.price.ne(5)` and `~col.price.gt(5)` in pandas and `!isequal(col.price, 5)` in Julia.
   The message gives the line that keeps it. The pages of `keep` and `is_in` say it for `!shop %in% wanted`, which is answered.
 - **`max(limit, 15)` in R, where neither is a column, is told to let R answer it first.** The line was `largest(20)`.
+- **In Python, `pl.when(col.price > 5).then("big").otherwise("small")` is told `when` with the same question and answers**, and `summarize(m = np.mean)` is told
+  `average(...)`. `pd.isna(west)` and `west == 20`, where `west` is a pipeline, answered about the plan. They are told `collect` now.
 - In Julia, `col[["jan", "feb"]]`, `Int(...)`, `Day(col.n)`, `floor(col.day, Month)`, `yearmonth` and others have an answer, and `&&` and `? :` show the
   question with `&` or with `when`.
 - `drop missing [price]` in the text form is told `drop_missing [price]`.
@@ -109,6 +251,14 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ### What god passed over, it says or refuses
 
+- **`to_number` says what stood in the text.** "43,20" was told to use `digits_of`, which reads 4320. A comma where a decimal point goes, a minus sign and a
+  number in parentheses each have a line of their own now. The line for the comma takes out the points between the thousands first,
+  `to_number(replace_text(replace_text(price, ".", ""), ",", "."))`. The table of repairs in "Converting one kind to another" has a row for "43,20".
+- **`to_date` shows the pattern that the reader's own text is written in.** It showed one pattern for every text with a month's name, `"%d-%b-%y"`, and by
+  that one R reads "3-Dec-2026" as a day of 2020. "3-Dec-2026", "December 3, 2026", "5.12.26" and "Dec 2026" each have the line that reads them now, as do
+  "2026-12" and "20261203". So does `to_datetime`. A pattern given to the grammar's own word, `to_date(day, "%d-%b-%y")`, is told the same line.
+- `add(share = price / total(price), group_by = "shop")`, with the column in quotes, has the note on `by` too.
+- `sort(price, desc)` is told `sort(price, desc = TRUE)`. It said that the table has no column called `desc`.
 - **`NULL` is refused in R.** `add(profit = price - cost, cost = NULL)` kept `cost` and said nothing. The message shows
   `pick(all_but(cost))`. 0.2.3 refused it too, in other words.
 - **`group_by = shop` in place of `by = shop` is told the `by`.** In a `summarize` it is refused. In an `add` it makes a column called `group_by`, over the
@@ -131,6 +281,9 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ### Orders that were still not settled
 
+- **`first` and `last` with no `sort` read the first row and the last one, as the table stands.** After a `rank`, or an `add` with a `by`, `add(base = first(price))` gave
+  another row's price, even in a table of 60 rows. `summarize(final = last(price))` did the same from about 120,000 rows on, and could change from one run to
+  the next. 0.2.3 does both. In a database, where rows stand in no order, write a `sort` in front.
 - **`take(5)` in the middle of a sentence takes the first five.** `orders |> keep(matching(vip, by = customer)) |> take(5) |> summarize(spent = total(price))` added up
   five other rows wherever `vip` was the longer table. So did `add(share = price / total(price)) |> take(5) |> summarize(...)` in a long table, on some runs.
 - **`sort(paid, missing = "first")` after `add_rows` leaves tied rows where they were**, this table's first and the added ones behind. The added rows came first.
@@ -198,9 +351,7 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   holds numbers too.
 - **In Python and Julia, `pick(where(starts_with(name, "q"), value * 2))` is refused, as in R.** It gave the columns as they were, and nothing said that the
   `value * 2` was passed over. This is so in 0.2.3. `where(kind == "number", 0)` takes a written value in both now, as it does in R.
-- **In Python, a step written after a dot is told `>>`.** `(orders >> keep(...)).sort_values("price")` is told that god's word is `sort`, and
-  `orders >> keep(...).sort(...)`, where Python reads the dot first, no longer ends in an error about `_Verb`. `.groupby`, `.drop`,
-  `.value_counts` and `.nlargest`, which no one verb does, are told the steps that do it.
+- **In Python, `orders >> keep(...).sort(...)`, where Python reads the dot first, is told `>>`.** It ended in an error about `_Verb`.
 - **In the text form, another library's verb is told the grammar's**: `filter` is `keep`, `mutate` is `add`, `group_by` is a `by` at the end of the step. It was
   told the list of all the verbs. `add [double] = [price] * 2` is told `as`, where it was told `is`, the word for a question.
 - **In Julia, a message shows a question as the call that asks it**, `where(starts_with(name, "q"))`. It showed the text form's `name starts with "q"`, which
@@ -224,6 +375,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   step mixes them. This holds for a table in the session. A table in a database has no order of its own.
 - **A `sort` holds when a later step takes its column away.** `sort(day) |> pick(id, customer) |> join(customers, by = customer)`
   lost the order of the days where `customers` was the larger table.
+- **What is joined to one row stays in its own order.** `sales |> summarize(day = largest(day)) |> join(sales, by = day)` is all rows of the latest day, and in
+  a table of 120,000 rows or more they came back in another order. 0.2.3 has this fault too.
 - **`take(1, by = day)` after a `summarize` and a `join` gives one row for each day.** Since the sentences became faster it could give
   several. No release has this fault.
 - **Printed code leaves the columns where they were too.** Printed PySpark put the key first after a `join` or an `add_combinations`,

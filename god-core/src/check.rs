@@ -234,13 +234,34 @@ pub fn check_tables(
     input: &Schema,
     others: &Tables,
 ) -> Result<Checked, Diagnostic> {
-    habits::begin();
+    habits::begin(&plan.source, input);
     let mut at = 0;
     check_steps(plan, input, others, &mut at).map_err(|refusal| {
         let refusal = remade_first(plan, at, input, others).unwrap_or(refusal);
         let refusal = if refusal.tried { refusal } else { followed(refusal, plan, at, input, others) };
         Diagnostic { tried: true, ..refusal }
     })
+}
+
+/// The refusal with what a reader does whose table has no column that says which row came first (2026-12-27).
+///
+/// The rows of a table that somebody typed stand in an order that no column holds, and a sentence cannot number them: that is a `sort` by
+/// nothing. `[when]` stands in the line, so the table is given a `when`, and then the line runs as it is. Only for a table that R, Python
+/// or Julia holds: one in a database is given no column from here, and its rows stand in no order.
+pub(crate) fn with_a_number_for_each_row(refusal: Diagnostic, table: &str, input: &Schema) -> Diagnostic {
+    const NUMBER: &str = ". Where no column holds it, number the rows before the pipeline";
+    if !refusal.message.contains("sort [when]") || refusal.message.contains(NUMBER) || input.get("when").is_some() {
+        return refusal;
+    }
+    let plain = !table.is_empty() && table.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.')) && !table.starts_with(|c: char| c.is_ascii_digit());
+    use crate::spelling::Language;
+    let line = match crate::respell::language().filter(|_| plain) {
+        Some(Language::R) => format!(": `{table}$when <- seq_len(nrow({table}))`"),
+        Some(Language::Python) => format!(": `{table}[\"when\"] = range(len({table}))`"),
+        Some(Language::Julia) => format!(": `{table}.when = 1:nrow({table})`"),
+        None => String::new(),
+    };
+    Diagnostic { message: format!("{}{NUMBER}{line}", refusal.message), ..refusal }
 }
 
 /// **A line that would be refused in turn is followed to the steps that run** (2026-12-27).
@@ -336,10 +357,16 @@ fn first_example(message: &str) -> Option<String> {
 /// The first example of a message, or the whole steps where they stand after a part of one.
 pub(crate) fn line_of(refusal: &Diagnostic, step: &Step) -> Option<Line> {
     let message = refusal.message.as_str();
+    // `year([day])`, `month([day])` or `day([day])`: which of them is the reader's to say.
+    if message.contains("Its parts are numbers: ") {
+        return None;
+    }
     let quoted = |from: usize| message[from..].split('`').next().unwrap_or_default().to_string();
     let mut text = first_example(message)?;
     if let Some(at) = message.find(": `then ").filter(|_| !text.starts_with("then ")) {
         text = quoted(at + 3);
+    } else if refusal.for_a_part {
+        return None;
     }
     if let Some(steps) = steps_in(text.strip_prefix("then ").unwrap_or(&text)) {
         return Some(Line { text, is_a_value: false, steps });
@@ -351,7 +378,8 @@ pub(crate) fn line_of(refusal: &Diagnostic, step: &Step) -> Option<Line> {
     let mut around = None;
     values_in(&step).into_iter().for_each(|v| {
         v.walk(&mut |e| {
-            if held.is_none() && Some(e.span()) == refusal.span {
+            // The caret under a bare column takes in its brackets.
+            if held.is_none() && (Some(e.span()) == refusal.span || Some(caret_of(e)) == refusal.span) {
                 (held, around) = (Some(e.clone()), Some(v.clone()));
             }
         })
@@ -366,7 +394,7 @@ pub(crate) fn line_of(refusal: &Diagnostic, step: &Step) -> Option<Line> {
 
 /// The refusal with brackets around its line, where the place under the caret needs them.
 fn with_its_brackets(refusal: Diagnostic, step: &Step) -> Diagnostic {
-    let (Some(text), Some(at)) = (first_example(&refusal.message), refusal.span) else { return refusal };
+    let (Some(text), Some(at), false) = (first_example(&refusal.message), refusal.span, refusal.for_a_part) else { return refusal };
     let Some(value) = crate::parse::value_in(&text) else { return refusal };
     // The line that keeps a row with a missing value stands for the `not` around the call as well, and `habits.rs` gave it the
     // brackets that it needs.
@@ -409,6 +437,14 @@ fn needs_brackets(whole: &Expr, at: Span, value: &Expr) -> bool {
     if crate::respell::language().is_none() && asked_of && matches!(value, Expr::Logic { .. }) {
         return true;
     }
+    // `x ** 2`, `x ^ 2` and `x % 7` reach the engine as `power(x, 2)` and `remainder(x, 7)`, whose own brackets the reader never wrote.
+    let mut as_a_sign = false;
+    whole.walk(&mut |e| {
+        as_a_sign |= matches!(e, Expr::Call { name, args, .. } if matches!(name.as_str(), "power" | "remainder") && args.iter().any(|arg| arg.span() == at));
+    });
+    if as_a_sign && crate::respell::language().is_some() {
+        return matches!(value, Expr::Arithmetic { .. } | Expr::Compare { .. } | Expr::Logic { .. } | Expr::Not { .. });
+    }
     let part = Expr::Column(Name { text: "the_part_that_is_told".to_string(), span: at });
     let (Some(column), Some(alone), Some(around), Some(filled)) = (spelled(&part), spelled(value), put(&part), put(value)) else {
         return false;
@@ -444,7 +480,7 @@ pub(crate) fn one_after_another(all: &[String]) -> String {
 }
 
 /// The columns that a value reads, the one that a `rank` goes by among them.
-fn columns_read(value: &Expr) -> Vec<String> {
+pub(crate) fn columns_read(value: &Expr) -> Vec<String> {
     let mut found = Vec::new();
     value.walk(&mut |e| match e {
         Expr::Column(n) => found.push(n.text.clone()),
@@ -460,7 +496,7 @@ fn remade_first(plan: &Plan, at: usize, input: &Schema, others: &Tables) -> Opti
     let before = Plan { steps: plan.steps[..at].to_vec(), ..plan.clone() };
     let schema = check_steps(&before, input, others, &mut 0).ok()?.schema;
     let step = plan.steps.get(at)?;
-    let (reads, column, span) = reads_a_remade(step, &schema)?;
+    let (reads, column, span) = reads_a_remade(step, &schema, true)?;
     let line = split_at(step, &schema)?;
     let steps = steps_in(line.strip_prefix("then ")?)?;
     let whole = Plan { steps: before.steps.into_iter().chain(steps).collect(), ..plan.clone() };
@@ -472,6 +508,15 @@ fn remade_first(plan: &Plan, at: usize, input: &Schema, others: &Tables) -> Opti
         ),
         span,
     ))
+}
+
+/// The last step of a plan as several, where a value of it reads a column that the same step makes anew in front of it, and each value
+/// is meant to read the ones before: dplyr's `mutate(price = price * 2, z = price + 1)`.
+pub(crate) fn one_after_another_step(plan: &Plan, input: &Schema, others: &Tables) -> Option<String> {
+    let (step, before) = plan.steps.split_last()?;
+    let schema = check_steps(&Plan { steps: before.to_vec(), ..plan.clone() }, input, others, &mut 0).ok()?.schema;
+    reads_a_remade(step, &schema, false)?;
+    split_at(step, &schema)?.strip_prefix("then ").map(str::to_string)
 }
 
 /// One value of a step, or one rule that makes a value of each column it reaches, with the columns that it makes and
@@ -519,8 +564,8 @@ fn makers(step: &Step, schema: &Schema) -> Option<Vec<Maker>> {
 /// the value's name, the column's, and where the value stands.
 ///
 /// Behind the reading, dplyr and pandas read the old column too, so nothing is said of `add [a] as [b], [b] as 0`. Nor of
-/// `add [a] as [b], [b] as [a]`, where two columns change places and only the old ones can be meant.
-fn reads_a_remade(step: &Step, schema: &Schema) -> Option<(String, String, Span)> {
+/// `add [a] as [b], [b] as [a]`, where two columns change places and only the old ones can be meant, unless `change_places` is false.
+fn reads_a_remade(step: &Step, schema: &Schema, change_places: bool) -> Option<(String, String, Span)> {
     if matches!(step, Step::Summarize { .. }) {
         return None;
     }
@@ -533,8 +578,10 @@ fn reads_a_remade(step: &Step, schema: &Schema) -> Option<(String, String, Span)
         let remade = |name: &String| {
             schema.get(name).is_some()
                 && !m.made.contains(name)
+                // `add [price] as [price]` leaves it as it was.
+                && !takes(name, name)
                 && makers[..i].iter().any(|before| before.made.contains(name))
-                && !m.made.iter().any(|own| takes(own, name) && takes(name, own))
+                && !(change_places && m.made.iter().any(|own| takes(own, name) && takes(name, own)))
         };
         let at = m.read.iter().position(remade)?;
         let own = m.made.get(if at < m.reached { at } else { 0 })?;
@@ -643,7 +690,11 @@ fn check_steps(
         if nameless.is_none() {
             if let Some(theirs) = in_the_grammars_words(step, &schema)? {
                 let steps = plan.steps[..at].iter().cloned().chain([theirs.step.clone()]).collect();
-                let refusal = theirs.refusal(check_tables(&Plan { steps, ..plan.clone() }, input, others).err());
+                let needs = check_tables(&Plan { steps, ..plan.clone() }, input, others).err();
+                let refusal = theirs.refusal(needs, |ours| {
+                    let steps = plan.steps[..at].iter().chain(ours).cloned().collect();
+                    check_tables(&Plan { steps, ..plan.clone() }, input, others).is_ok()
+                });
                 return Err(with_its_brackets(refusal, step));
             }
         }
@@ -724,7 +775,7 @@ fn check_steps(
                     Some(steps) => steps.iter().map(|s| said(&typed_step(s, &schema))).collect::<Vec<_>>().join(" then "),
                     None => said(&typed_step(&reader, &schema)),
                 };
-                let (when, by_what) = order_by_inside(&schema, &order_groups(&reader));
+                let (when, by_what) = order_by_inside(&schema, &[order_groups(&reader), filled(std::slice::from_ref(&reader), &schema)].concat());
                 // `rank` is `row_number`'s neighbour, the place that carries
                 // its own order; beside `running_total` or `latest` it named
                 // a word that answers another question.
@@ -1252,6 +1303,15 @@ fn reach_across(e: &mut Expr, by: &[Name], schema: &Schema) -> Result<(), Diagno
             } else {
                 String::new()
             };
+            // Another library's `sum(where(...))`, `max` and `mean` have a word that does.
+            let asked = Expr::Call { name: agg.clone(), args: vec![Expr::ColumnValue { span: *span }], span: *span };
+            let ours = crate::habits::in_words_of_ours(&asked, schema).map(|(ours, _)| ours);
+            if let Some(Expr::Call { name: ours, .. }) = ours.filter(|_| !crate::vocabulary::is_function(agg)) {
+                if matches!(ours.as_str(), "total" | "average" | "largest" | "smallest") {
+                    let put = Expr::AcrossRow { agg: ours.clone(), selector: selector.clone(), value: value.clone(), parts: Vec::new(), span: *span };
+                    return Err(Diagnostic::illegal(format!("there is no function called `{agg}`; the grammar's word for it is `{ours}`: `{}`", written(&put)), *span));
+                }
+            }
             return Err(Diagnostic::illegal(
                 format!("`{agg}` does not read across a row. The words that do are `total`, `average`, `largest` and `smallest`: `average(where {})`{more}", written(selector)),
                 *span,
@@ -1313,6 +1373,11 @@ fn date_order_asked(word: &str, of: &Expr, order: &Expr, span: Span) -> Result<(
     };
     if matches!(order, Expr::Text { value, .. } if value == "month first" || value == "day first") {
         return Ok(());
+    }
+    if let Expr::Text { value, .. } = order {
+        if let Some(told) = habits::another_pattern(word, of, value) {
+            return Err(Diagnostic::illegal(told, span));
+        }
     }
     let of = written(of);
     let first = said.trim_start_matches(['%', '-']).chars().next();
@@ -1980,19 +2045,32 @@ struct InTheGrammarsWords {
 
 impl InTheGrammarsWords {
     /// What the reader is told, with whatever else the step needs in the grammar's own words.
-    fn refusal(self, needs: Option<Diagnostic>) -> Diagnostic {
+    ///
+    /// **A line for a part of the step stands inside it** (2026-12-27). `nchar([id])` over a number is `characters(to_text([id]))`, and was
+    /// told `to_text([id])` alone, which the reader put where the whole call was. So the step stands behind such a line, where `runs` says
+    /// that nothing else is wrong with it.
+    fn refusal(self, needs: Option<Diagnostic>, runs: impl Fn(&[Step]) -> bool) -> Diagnostic {
+        let line = needs.as_ref().and_then(|needs| line_of(needs, &self.step));
+        let for_a_part = needs.is_some() && line.as_ref().is_none_or(|line| {
+            let whole = |value: &Expr| crate::parse::value_in(&line.text).is_some_and(|told| written(&told) == written(value));
+            let behind_a_part = || needs.as_ref().and_then(|needs| first_example(&needs.message)).is_some_and(|first| first != line.text);
+            if line.is_a_value { !line.steps.iter().flat_map(values_in).any(whole) } else { behind_a_part() }
+        });
+        let inside = line.filter(|line| for_a_part && line.is_a_value && runs(&line.steps));
+        let whole = inside.map(|line| line.steps.iter().map(said).collect::<Vec<_>>().join(" then "));
         let habits::PutInOurs { says, note, at, alone } = self.theirs;
         let refusal = match (needs, alone) {
-            (Some(needs), _) if needs.message.starts_with("there is no column called") => needs,
+            (Some(needs), _) if needs.message.starts_with("there is no column called") => return Diagnostic { tried: true, ..needs },
             (Some(needs), _) => {
                 let note = if needs.message.contains(&note) { String::new() } else { note };
-                Diagnostic::illegal(format!("{says}. {}{note}", habits::begun(&needs.message)), at)
+                let whole = whole.map_or_else(String::new, |step| format!(". The whole of it: `then {step}`"));
+                Diagnostic::illegal(format!("{says}. {}{note}{whole}", habits::begun(&needs.message)), at)
             }
             (None, Some(alone)) => Diagnostic::illegal(alone, at),
             (None, None) => Diagnostic::illegal(format!("{says}. The step in the grammar's words: `{}`{note}", said(&self.step)), at),
         };
         // The step in those words has been checked, and a line for a part of it was tried there.
-        Diagnostic { tried: true, ..refusal }
+        Diagnostic { tried: true, for_a_part, ..refusal }
     }
 }
 
@@ -3138,7 +3216,7 @@ pub(crate) fn after_a_sort(steps: &[Step], groups: &[String], schema: &Schema) -
     if rows_in_order() || !steps.iter().any(|s| window_needing_order(s).is_some()) {
         return (format!("then {steps_written}"), String::new());
     }
-    let (when, by_what) = order_by_inside(schema, groups);
+    let (when, by_what) = order_by_inside(schema, &[groups.to_vec(), filled(steps, schema)].concat());
     (format!("then sort {when} then {steps_written}"), format!(", after a `sort`{}", by_what.trim_start_matches(',')))
 }
 
@@ -3220,13 +3298,13 @@ pub(crate) fn rows_in_order() -> bool {
 
 /// The `sort` that an example needs before a step which reads its rows in order, one way or
 /// the other: the reader's own where they have one, and one by the column that holds the
-/// order where they have not. With what to say of the column.
-pub(crate) fn a_sort(turned: bool, schema: &Schema) -> (String, &'static str) {
+/// order where they have not. With what to say of the column, which is none of `gaps`, the ones that are filled.
+pub(crate) fn a_sort(turned: bool, gaps: &[String], schema: &Schema) -> (String, &'static str) {
     if let Some(Step::Sort { keys, missing_first, all_but, span }) = IN_ORDER.with(|held| held.borrow().clone()) {
         let keys = keys.into_iter().map(|k| SortKey { descending: k.descending != turned, ..k }).collect();
         return (said(&Step::Sort { keys, missing_first, all_but, span }), "");
     }
-    let (when, by_what) = order_by_inside(schema, &read_groups());
+    let (when, by_what) = order_by_inside(schema, &[read_groups(), gaps.to_vec()].concat());
     (format!("sort {when}{}", if turned { " descending" } else { "" }), by_what)
 }
 
@@ -3289,6 +3367,12 @@ fn reads_a_column(e: &Expr) -> bool {
 fn converted(e: &Expr, how: &str) -> String {
     match e {
         Expr::Whole { .. } | Expr::Decimal { .. } if how == "to_text" => format!("\"{}\"", written(e)),
+        // A number in quotes needs only its quotes taken off.
+        Expr::Text { value, .. } if how == "to_number" && matches!(crate::parse::value_in(value), Some(Expr::Whole { .. } | Expr::Decimal { .. })) => value.clone(),
+        // **The largest of a text is by its letters**, "9" before "10" (2026-12-27), so the column is converted and not what was found in it.
+        Expr::Call { name, args, .. } if how != "to_text" && matches!(name.as_str(), "largest" | "smallest") && args.len() == 1 => {
+            format!("{name}({})", converted(&args[0], how))
+        }
         _ => format!("{how}({})", written(e)),
     }
 }
@@ -3465,6 +3549,33 @@ fn order_by(schema: &Schema) -> (String, &'static str) {
     }
 }
 
+/// The columns that these steps fill from the row above. Each has the gaps, so it cannot hold the order (2026-12-27).
+///
+/// `add [date] as latest([date])` was told to sort by `[date]`, the only date of its table. That puts the rows with no date last, and
+/// `latest` gave each of them the last date there is.
+fn filled(steps: &[Step], schema: &Schema) -> Vec<String> {
+    let reads = |value: &Expr| {
+        let mut found = Vec::new();
+        value.walk(&mut |e| match e {
+            Expr::Call { name, args, .. } if name == "latest" => found.extend(args.iter().flat_map(columns_read)),
+            _ => {}
+        });
+        found
+    };
+    let of_a_rule = |rule: &Across| {
+        let mut carries = false;
+        rule.value.walk(&mut |e| carries |= matches!(e, Expr::Call { name, .. } if name == "latest"));
+        if carries { columns_matching(&rule.selector, schema).unwrap_or_default() } else { Vec::new() }
+    };
+    steps
+        .iter()
+        .flat_map(|step| match step {
+            Step::Add { values, across, .. } => values.iter().flat_map(|v| reads(&v.value)).chain(across.iter().flat_map(of_a_rule)).collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 /// [`order_by`] among the columns that differ inside a step's groups: a sort
 /// by a group's own column says nothing about the order inside one, so an
 /// example that offered it was refused again when it was followed.
@@ -3529,11 +3640,12 @@ fn order_column(schema: &Schema) -> Option<String> {
             || ["_date", "_time", "_at", "_on", "_year", "_month", "_day"].iter().any(|end| name.ends_with(end))
             || ["date_", "time_"].iter().any(|start| name.starts_with(start))
     };
+    // A `month` of `"Jan"` and `"Feb"` is in the order of its letters, and a running total by it was wrong without a word (2026-12-27).
     schema
         .columns
         .iter()
         .find(|(_, kind)| matches!(kind, Type::Date | Type::Timestamp))
-        .or_else(|| schema.columns.iter().find(|(name, _)| timed(name)))
+        .or_else(|| schema.columns.iter().find(|(name, kind)| timed(name) && !matches!(kind, Type::Text | Type::Truth)))
         .map(|(name, _)| name.clone())
 }
 
@@ -3573,7 +3685,8 @@ fn or_list(choices: &[String]) -> String {
 /// of them the wish. The whole chain is one `join_text`, its pieces in the
 /// reader's order, with a number among them written as text first. `None`
 /// where fewer than two pieces are text: `[price] + 1` with the price held as
-/// text is a reader who wants a number, and is told to convert it.
+/// text is a reader who wants a number, and is told to convert it. One piece is
+/// enough where it is words in quotes, `"no " + [id]`, which hold no number.
 fn text_chain(expr: &Expr, joining: Arith, schema: &Schema) -> Option<String> {
     fn pieces<'a>(e: &'a Expr, joining: Arith, out: &mut Vec<&'a Expr>) {
         match e {
@@ -3588,6 +3701,7 @@ fn text_chain(expr: &Expr, joining: Arith, schema: &Schema) -> Option<String> {
     pieces(expr, joining, &mut all);
     let mut text = 0;
     let mut said = Vec::new();
+    let words = all.iter().any(|piece| matches!(piece, Expr::Text { value, .. } if value.trim().parse::<f64>().is_err()));
     for piece in all {
         match type_of(piece, schema).ok()? {
             Type::Text => {
@@ -3597,7 +3711,18 @@ fn text_chain(expr: &Expr, joining: Arith, schema: &Schema) -> Option<String> {
             _ => said.push(format!("to_text({})", written(piece))),
         }
     }
-    (text >= 2).then(|| format!("join_text({})", said.join(", ")))
+    (text >= 2 || words).then(|| format!("join_text({})", said.join(", ")))
+}
+
+/// The other thing that `[shop] + [id]` can mean, a text and a number: the two put together. The kinds do not say which.
+fn or_joined(expr: &Expr, schema: &Schema) -> String {
+    let Expr::Arithmetic { op: Arith::Add, left, right, .. } = expr else { return String::new() };
+    let column = |e: &Expr| matches!(e, Expr::Column(_)).then(|| type_of(e, schema).ok()).flatten();
+    let put = |e: &Expr, kind: Type| if kind == Type::Text { written(e) } else { converted(e, "to_text") };
+    match (column(left), column(right)) {
+        (Some(l), Some(r)) => format!(". To put text together: `join_text({}, {})`", put(left, l), put(right, r)),
+        _ => String::new(),
+    }
 }
 
 /// `first(col.code, 3)`, which in Julia is the first letters of a text and in data.table the first
@@ -3684,13 +3809,19 @@ fn date_chain(expr: &Expr, schema: &Schema) -> Option<String> {
 /// `[due] - [day] > 5`, and pandas' `(end - start) / pd.Timedelta(days=1)`.
 ///
 /// The subtraction alone was told `days_between`, and the length beside it, once that was pasted, was told `days_after`.
+///
+/// Python's `(due - day) // pd.Timedelta(weeks=1)` arrives as a division with `round_below` around it, and both are in its line.
 fn a_stretch_measured(whole: &Expr, schema: &Schema) -> Option<String> {
-    let (Expr::Compare { left, right, .. } | Expr::Arithmetic { op: Arith::Divide, left, right, .. }) = whole else { return None };
+    let divided = match whole {
+        Expr::Call { name, args, .. } if name == "round_below" => args.first()?,
+        _ => whole,
+    };
+    let (Expr::Compare { left, right, .. } | Expr::Arithmetic { op: Arith::Divide, left, right, .. }) = divided else { return None };
     let kind = |e: &Expr| type_of(e, schema).ok();
     let stretch = |e: &Expr| matches!(e, Expr::Arithmetic { .. }).then(|| habits::stretch(e, &kind)).flatten();
     let (days, between, other) = match (stretch(left), stretch(right)) {
         (Some(days), None) => (days, left, right),
-        (None, Some(days)) if matches!(whole, Expr::Compare { .. }) => (days, right, left),
+        (None, Some(days)) if matches!(divided, Expr::Compare { .. }) => (days, right, left),
         _ => return None,
     };
     let timed = matches!(between.as_ref(), Expr::Arithmetic { left, right, .. } if [left, right].iter().any(|e| kind(e) == Some(Type::Timestamp)));
@@ -3701,7 +3832,12 @@ fn a_stretch_measured(whole: &Expr, schema: &Schema) -> Option<String> {
         None if kind(other) != Some(Type::Number) => return None,
         _ => {
             let (ours, _) = habits::in_words_of_ours(whole, schema)?;
-            format!("these are two dates, not numbers. For the {which} between them{dropped}: `{}`", written(&ours))
+            // The days are whole already where nothing divides them.
+            let ours = match &ours {
+                Expr::Call { name, args, .. } if name == "round_below" && matches!(args.as_slice(), [Expr::Call { .. }]) => &args[0],
+                _ => &ours,
+            };
+            format!("these are two dates, not numbers. For the {which} between them{dropped}: `{}`", written(ours))
         }
     };
     Some(format!("`-` works on numbers, and {said}{}", and_a_column_first(&said, whole.span(), schema)))
@@ -4855,7 +4991,7 @@ fn check_step(
             }
             made_here_is_not_visible(values, schema, "add")?;
             assumptions.extend(remade_and_read(schema));
-            if let Some((says, at)) = groups_by_another_word(values, by, *span, false) {
+            if let Some((says, at)) = groups_by_another_word(values, by, *span, false, schema) {
                 assumptions.push(Diagnostic::assumption(says, at));
             }
             let mut out = schema.clone();
@@ -4890,7 +5026,7 @@ fn check_step(
             }
             duplicate_names(values)?;
             made_here_is_not_visible(values, schema, "summarize")?;
-            if let Some((says, at)) = groups_by_another_word(values, by, *span, true) {
+            if let Some((says, at)) = groups_by_another_word(values, by, *span, true, schema) {
                 return Err(Diagnostic::illegal(says, at));
             }
 
@@ -5050,8 +5186,9 @@ fn check_step(
         }
 
         Step::Sort { keys, missing_first, all_but, span } => {
-            for key in keys.iter() {
-                known(&key.column, schema)?;
+            for (at, key) in keys.iter().enumerate() {
+                let way = |told| if *all_but { told } else { way_as_a_column(at, keys, *missing_first, *span, schema).unwrap_or(told) };
+                known(&key.column, schema).map_err(way)?;
             }
             // **The other columns, which only the checker can name**
             // (2026-12-06): the parser's example sorted by the very column
@@ -6417,7 +6554,7 @@ fn no_such_function(name: &str, args: &[Expr], span: Span, schema: &Schema) -> D
     // SQL writes the name their hands know, and the nearest spelling of god's own was rarely it: `mean`
     // was offered nothing, and `paste` was offered `last`.
     if let Some(message) = habits::told(name, args, span, schema) {
-        return Diagnostic::illegal(message, span);
+        return Diagnostic::illegal(message, habits::about(span));
     }
     // What stands inside is told first, where that is what has no word here (2026-12-27).
     if let Some(Expr::Call { name, args, span }) = habits::with_no_word(args, schema) {
@@ -6509,7 +6646,7 @@ fn sign_of(op: Compare) -> &'static str {
 /// that the first value takes off.
 fn remade_and_read(schema: &Schema) -> Option<Diagnostic> {
     let step = read_step()?;
-    let (reads, column, span) = reads_a_remade(&step, schema)?;
+    let (reads, column, span) = reads_a_remade(&step, schema, true)?;
     let steps = split_at(&step, schema).map(|line| format!(", take two steps: `{line}`")).unwrap_or_else(|| ", make it in a step before this one".to_string());
     Some(Diagnostic::assumption(
         format!("`[{reads}]` reads `[{column}]` as it was before this `{}`. To read the new one{steps}", step.verb()),
@@ -6523,17 +6660,22 @@ fn remade_and_read(schema: &Schema) -> Option<Diagnostic> {
 /// `add(share = price / total(price), group_by = shop)` made a column called `group_by`, and its `total` was the whole
 /// table's. A column may have any name, so `add` says it in a note. `summarize` refuses a plain column anyway, and was
 /// told to wrap it, `largest([shop])`, which makes one row of the whole table.
-fn groups_by_another_word(values: &[Named], by: &[Name], span: Span, summarized: bool) -> Option<(String, Span)> {
+///
+/// pandas' reader names the column in quotes, `group_by="shop"`, and that is a text here. It is the groups where the table has a column
+/// of that name.
+fn groups_by_another_word(values: &[Named], by: &[Name], span: Span, summarized: bool, schema: &Schema) -> Option<(String, Span)> {
+    let one = |e: &Expr| match e {
+        Expr::Column(one) => Some(one.clone()),
+        Expr::Text { value, span } if schema.get(value).is_some() => Some(Name { text: value.clone(), span: *span }),
+        _ => None,
+    };
     let theirs = |v: &&Named| {
         matches!(v.name.text.as_str(), "group_by" | "groupby" | "partition_by" | "over") || (summarized && matches!(v.name.text.as_str(), "group" | "groups"))
     };
     let named = values.iter().find(theirs)?;
     let groups: Vec<Name> = match &named.value {
-        Expr::Column(one) => vec![one.clone()],
-        Expr::Call { name, args, .. } if name == "c" => {
-            args.iter().map(|a| if let Expr::Column(one) = a { Some(one.clone()) } else { None }).collect::<Option<_>>()?
-        }
-        _ => return None,
+        Expr::Call { name, args, .. } if name == "c" => args.iter().map(one).collect::<Option<_>>()?,
+        value => vec![one(value)?],
     };
     let rest: Vec<Named> = values.iter().filter(|v| v.name.text != named.name.text).cloned().collect();
     if !by.is_empty() || !rest.iter().any(|v| v.value.aggregates() || v.value.windows()) {
@@ -6775,6 +6917,26 @@ fn as_quoted_text(e: &Expr, schema: &Schema) -> Option<Expr> {
     (absent && !name.text.contains('"')).then(|| Expr::Text { value: name.text.clone(), span: name.span })
 }
 
+/// SQL's `order by price desc`, read as a second column: `sort(price, desc)` in R and `sort(col.price, "desc")` in Python
+/// (2026-12-27). It was told that the table has no column called `desc`.
+fn way_as_a_column(at: usize, keys: &[SortKey], missing_first: bool, span: Span, schema: &Schema) -> Option<Diagnostic> {
+    let way = &keys[at].column;
+    let turned = match way.text.to_lowercase().as_str() {
+        "desc" | "descending" | "decreasing" => true,
+        "asc" | "ascending" => false,
+        _ => return None,
+    };
+    let mut keys = keys.to_vec();
+    keys.remove(at);
+    keys.get_mut(at.checked_sub(1)?)?.descending = turned;
+    if !keys.iter().all(|key| schema.get(&key.column.text).is_some()) {
+        return None;
+    }
+    let line = said(&Step::Sort { keys, missing_first, all_but: false, span });
+    let how = if turned { "To put the largest first" } else { "The smallest comes first without a word for it" };
+    Some(Diagnostic::illegal(format!("there is no column called `{}`. {how}: `{line}`", way.text), way.span))
+}
+
 fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     if let Some(kind) = schema.get(&name.text) {
         return Ok(kind);
@@ -6855,12 +7017,44 @@ fn known(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     ))
 }
 
+/// R reads a bare `value` as a column outside a `where`, so `keep(value > 3)` was told only that there is none (2026-12-27). Shown
+/// with the `where` that it goes in, where nothing else in the value names a column.
+fn value_of_no_column(name: &Name, refusal: &Diagnostic, schema: &Schema) -> Option<String> {
+    use crate::spelling::Language;
+    if name.text != "value" || crate::respell::language() != Some(Language::R) || refusal.message.contains("Did you mean") {
+        return None;
+    }
+    let of_each = |e: &Expr| {
+        let mut others = false;
+        e.walk(&mut |e| others |= matches!(e, Expr::Column(c) if c.text != "value") || matches!(e, Expr::Quantified { .. } | Expr::AcrossRow { .. }));
+        (!others).then(|| crate::parse::chosen::in_its_words(e, schema))
+    };
+    let step = read_step()?;
+    let whole = match &step {
+        Step::Keep { condition, .. } => format!("keep where any kind is \"number\" as {}", written(&of_each(condition)?)),
+        Step::Add { values, .. } | Step::Summarize { values, .. } => {
+            let verb = if matches!(step, Step::Add { .. }) { "add" } else { "summarize" };
+            let read = |e: &Expr| {
+                let mut read = false;
+                e.walk(&mut |e| read |= e.span() == name.span);
+                read
+            };
+            let made = values.iter().find(|v| read(&v.value))?;
+            format!("{verb} where kind is \"number\" as {}", written(&of_each(&made.value)?))
+        }
+        _ => return None,
+    };
+    Some(format!(" Inside a `where`, `value` is what each chosen column holds: `{whole}`. The table has:"))
+}
+
 /// A column that a value reads. **A function with no parentheses is read as a column in R** (2026-12-27), `summarize(n =
 /// row_count)`, so a name that the table has not and the grammar has is told both.
 fn read_as_a_value(name: &Name, schema: &Schema) -> Result<Type, Diagnostic> {
     known(name, schema).map_err(|mut refusal| {
         let word = &name.text;
-        let hint = if crate::vocabulary::takes_nothing(word) {
+        let hint = if let Some(told) = value_of_no_column(name, &refusal, schema) {
+            told
+        } else if crate::vocabulary::takes_nothing(word) {
             format!(" `{word}` is a function, so it is written with its parentheses: `{word}()`. The table has:")
         } else if crate::vocabulary::is_function(word) && !refusal.message.contains("Did you mean") {
             format!(" `{word}` is also a function, with what it works on in its parentheses: `{word}(...)`. The table has:")
@@ -7059,8 +7253,8 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
                 }
                 if !kind.agrees_with(Type::Number) {
                     return Err(Diagnostic::illegal(
-                        format!("`{op}` works on numbers, and this is {}. Convert it first, or compare it instead: `is`, `>`, `<`", kind.name()),
-                        side.span(),
+                        format!("`{op}` works on numbers, and this is {}. Convert it first: `{}`{}", kind.name(), converted(side, "to_number"), or_joined(expr, schema)),
+                        caret_of(side),
                     ));
                 }
             }
@@ -7330,18 +7524,28 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
 
         // Reaching here means `value` is outside an `add where`, a
         // `summarize where` or an `any … as`, because those expand it before
-        // this runs. The example is the reader's step with a column there.
-        Expr::ColumnValue { span } => Err(Diagnostic::illegal(
-            match reading_with(*span, &made("column")) {
-                Some(step) => format!(
-                    "`value` means the column being worked on, and only `add where`, `summarize where` and `any … as` have one. Name the column you mean: `{step}`"
+        // this runs. The example is the reader's step with a column of the table there, and a `keep` that asks of
+        // nothing else can be meant for several.
+        Expr::ColumnValue { span } => {
+            let named = schema.columns.iter().rfind(|(_, kind)| *kind == Type::Number).or(schema.columns.first());
+            let one = named.and_then(|(name, _)| reading_with(*span, &made(name)));
+            let several = read_step().and_then(|step| match step {
+                Step::Keep { condition, .. } => {
+                    let mut own = false;
+                    condition.walk(&mut |e| own |= matches!(e, Expr::Column(_) | Expr::Quantified { .. }));
+                    (!own).then(|| format!(". For several columns, say which: `keep where any kind is \"number\" as {}`", written(&condition)))
+                }
+                _ => None,
+            });
+            Err(Diagnostic::illegal(
+                format!(
+                    "`value` is what a column holds where a `where` chooses the columns, and here none does. Name the column you mean{}{}",
+                    one.map_or(" in its place".to_string(), |step| format!(": `{step}`")),
+                    several.unwrap_or_default()
                 ),
-                // "In brackets" was the text form's spelling, beside an example
-                // respelled in the reader's (2026-12-08, found by a review).
-                None => "`value` means the column being worked on, and only `add where`, `summarize where` and `any … as` have one. Name the column you mean in its place".to_string(),
-            },
-            *span,
-        )),
+                *span,
+            ))
+        }
 
         // Reaching here means `name` is somewhere other than a `pick where`,
         // because that case resolves the whole condition before this runs.
@@ -7456,14 +7660,20 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
                 }
                 let from_kind = check_expr(from, schema)?;
                 if !from_kind.agrees_with(subject_kind) {
+                    // A code is a number in the reader's list and text in the column, or the other way round.
+                    let how = if subject_kind == Type::Text { "to_text" } else { "to_number" };
+                    let put: Vec<String> = pairs.iter().map(|(from, to)| format!("{}, {}", if matches!(type_of(from, schema), Ok(k) if k == subject_kind) { written(from) } else { converted(from, how) }, written(to))).collect();
+                    let whole = format!("look_up({}, {}, otherwise {})", written(subject), put.join(", "), written(otherwise));
+                    let written_out = !put.iter().any(|pair| pair.starts_with("to_")) && matches!(subject_kind, Type::Text | Type::Number);
                     return Err(Diagnostic::illegal(
                         format!(
-                            "this looks up {} in a column holding {}, so it could never match. Write the value as {}",
+                            "this looks up {} in a column holding {}, so it could never match. Write the value as {}{}",
                             from_kind.name(),
                             subject_kind.name(),
-                            subject_kind.name()
+                            subject_kind.name(),
+                            if written_out { format!(": `{whole}`") } else { String::new() }
                         ),
-                        from.span(),
+                        if written_out { *span } else { from.span() },
                     ));
                 }
                 let key = key_of(from);
@@ -7720,6 +7930,9 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
         }
 
         Expr::Call { name, args, span } => {
+            if let Some(message) = (name == "round_below").then(|| a_stretch_measured(expr, schema)).flatten() {
+                return Err(Diagnostic::illegal(message, *span));
+            }
             let Some(function) = vocabulary::lookup(name) else {
                 return Err(no_such_function(name, args, *span, schema));
             };
@@ -7739,6 +7952,7 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
                 }
                 .map(|example| format!(". Across the columns of each row, the grammar writes it out: {example}"))
                 .or_else(|| a_count_of_them(name, args, schema))
+                .or_else(|| if name == "unique_count" { habits::pairs_of(args) } else { None })
                 .unwrap_or_default();
                 return Err(Diagnostic::illegal(
                     format!(
@@ -8029,7 +8243,7 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
                         let then = if matches!(kinds[0], Type::Date | Type::Timestamp) {
                             format!(", which holds no number. {}", date_parts(&args[0]))
                         } else {
-                            ". Convert it first with `to_number`".to_string()
+                            format!(". Convert it first: `{}`", converted(&args[0], "to_number"))
                         };
                         // Under the whole argument, brackets and all, which
                         // is what the example replaces (round 14).
@@ -8227,6 +8441,17 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
                 // between two numbers is a question with no answer.
                 "between" => {
                     let mut settled = kinds[0];
+                    if settled == Type::Text && kinds[1..].iter().all(|kind| *kind == Type::Number) {
+                        let ends: Vec<String> = args[1..].iter().map(written).collect();
+                        return Err(Diagnostic::illegal(
+                            format!(
+                                "`between` compares one thing against two ends, and this is text between two numbers. Make the text a number: `between({}, {})`",
+                                converted(&args[0], "to_number"),
+                                ends.join(", ")
+                            ),
+                            *span,
+                        ));
+                    }
                     for (i, kind) in kinds.iter().enumerate().skip(1) {
                         if !settled.agrees_with(*kind) {
                             return Err(Diagnostic::illegal(
@@ -8314,9 +8539,14 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
 
                 "running_total" => {
                     if !kinds[0].agrees_with(Type::Number) {
+                        let then = if matches!(kinds[0], Type::Date | Type::Timestamp) {
+                            "Only numbers add up".to_string()
+                        } else {
+                            format!("Convert it first: `{}`", converted(&args[0], "to_number"))
+                        };
                         return Err(Diagnostic::illegal(
-                            format!("`running_total` adds values up as it goes, and this is {}. Only numbers add up", kinds[0].name()),
-                            args[0].span(),
+                            format!("`running_total` adds values up as it goes, and this is {}. {then}", kinds[0].name()),
+                            caret_of(&args[0]),
                         ));
                     }
                     Ok(Type::Number)
@@ -8334,7 +8564,11 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
                                 if matches!(kinds[i], Type::Date | Type::Timestamp) {
                                     format!("`remainder` divides one number by another and hands back what is left over, and this is {}, which holds no number. {}", kinds[i].name(), date_parts(&args[i]))
                                 } else {
-                                    format!("`remainder` divides one number by another and hands back what is left over, and this is {}", kinds[i].name())
+                                    format!(
+                                        "`remainder` divides one number by another and hands back what is left over, and this is {}. Convert it first: `{}`",
+                                        kinds[i].name(),
+                                        converted(&args[i], "to_number")
+                                    )
                                 },
                                 caret_of(&args[i]),
                             ));

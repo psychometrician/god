@@ -231,7 +231,8 @@ NULL
 #' * `replace_text(column, old, new)`: a text with one part changed for another, everywhere it stands.
 #' * `first_characters(column, count)` and `last_characters(column, count)`: the first so many characters, and the last.
 #' * `characters_from(column, start, count)`: the characters from a place on, counted from 1: to the end, or `count` of them.
-#' * `digits_of(column)`: the first number that is written in a text.
+#' * `digits_of(column)`: the first number that is written in a text. A comma is taken out first, as in 1,200, and a minus sign is not
+#'   read.
 #'
 #' @name text_words
 #' @aliases lower upper trim characters starts_with ends_with contains join_text split_text replace_text first_characters

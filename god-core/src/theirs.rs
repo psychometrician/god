@@ -6,7 +6,7 @@
 
 use crate::check::{self, Schema, Tables};
 use crate::diagnostic::Diagnostic;
-use crate::plan::{Name, Plan, Step, Unmatched};
+use crate::plan::{Choice, Expr, Name, Plan, Step, Unmatched};
 use crate::{habits, parse};
 
 /// The plan with the reader's step in the grammar's words, for a sentence whose last step begins with a verb that is another's.
@@ -16,8 +16,12 @@ pub(crate) struct Mended {
     pub(crate) plan: Plan,
     /// How many of the plan's last steps are the reader's one.
     own: usize,
+    /// All the columns of a `transmute`, in the order that they were written.
+    all: Option<String>,
     /// What is told of the word, without the line where the refusal had one already.
     refusal: Diagnostic,
+    /// The same where something else is said behind it. `To leave columns out` is no sentence alone.
+    aside: Diagnostic,
     /// The refusal as it is where these steps do not run. The parser had a line for one step of several, and these are all of them.
     otherwise: Option<Diagnostic>,
 }
@@ -33,8 +37,11 @@ pub(crate) fn read(source: &str, refusal: &Diagnostic) -> Result<Option<Mended>,
     };
     let word = word.0.to_string();
     let mut refusal = refusal.clone();
+    let mut aside = refusal.clone();
+    // `transmute(id, x = price * 2)` keeps the first column as it is, and an `add` has to say what a column is.
+    let (made, all) = Some(()).filter(|()| word == "transmute").and_then(|()| parse::kept_and_made(source, at)).unzip();
     let step = match habits::verb_for(&word) {
-        Some(verb) => parse::step_from(source, at, verb),
+        Some(verb) => made.or_else(|| parse::step_from(source, at, verb)),
         None => {
             let message = refusal.message.clone();
             let line = message.strip_suffix('`').and_then(|m| m.rsplit_once(": `"));
@@ -42,6 +49,13 @@ pub(crate) fn read(source: &str, refusal: &Diagnostic) -> Result<Option<Mended>,
             let any = ["[group]", "[column]", "[when]", "other_table"];
             let line = line.filter(|(_, line)| !any.iter().any(|any| line.contains(any) && !source.contains(any)));
             refusal.message = line.map_or(message.clone(), |(head, _)| head.to_string());
+            if let Some((_, line)) = line.filter(|(head, _)| head.contains(". To ") && !head.contains(", use `")) {
+                let words = ["latest", "matching", "all_but"];
+                let used = words.into_iter().find(|word| line.contains(word)).or_else(|| line.split(' ').next()).unwrap_or(line);
+                aside.message = format!("{}, use `{used}`", refusal.message);
+            } else {
+                aside.message = refusal.message.clone();
+            }
             line.map(|(_, line)| line.to_string())
         }
     };
@@ -49,16 +63,16 @@ pub(crate) fn read(source: &str, refusal: &Diagnostic) -> Result<Option<Mended>,
     let sentence = |step: &str| format!("{}{step}", &source[..at.start]);
     let own = |step: &str| check::steps_in(step).map_or(1, |steps| steps.len());
     let next = match parse::parse(&sentence(&step)) {
-        Ok(plan) => return Ok(Some(Mended { word, plan, own: own(&step), refusal, otherwise: None })),
+        Ok(plan) => return Ok(Some(Mended { word, plan, own: own(&step), all, refusal, aside, otherwise: None })),
         Err(next) => next,
     };
-    let told = behind(&refusal, &next.message);
+    let told = behind(&aside, &next.message);
     let followed = || {
         let (head, line) = told.message.strip_suffix('`')?.rsplit_once(": `then ")?;
         let step = format!("{line} {}", parse::steps_behind(&sentence(&step), next.span?)?);
         let plan = parse::parse(&sentence(&step)).ok()?;
         let refusal = Diagnostic { message: head.to_string(), ..told.clone() };
-        Some(Mended { word: word.clone(), plan, own: own(&step), refusal, otherwise: Some(told.clone()) })
+        Some(Mended { word: word.clone(), plan, own: own(&step), all: all.clone(), aside: refusal.clone(), refusal, otherwise: Some(told.clone()) })
     };
     followed().map(Some).ok_or(told.clone())
 }
@@ -67,7 +81,7 @@ pub(crate) fn read(source: &str, refusal: &Diagnostic) -> Result<Option<Mended>,
 ///
 /// **No line is shown that was not tried.** `count [price] > 3` was told to count the rows of each `price`.
 pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &Tables) -> Diagnostic {
-    let Mended { word, plan, own, refusal, otherwise } = match read(source, &refusal) {
+    let Mended { word, plan, own, all, refusal, aside, otherwise } = match read(source, &refusal) {
         Ok(Some(mended)) => mended,
         Ok(None) => return refusal,
         Err(told) => return told,
@@ -80,7 +94,14 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
     // The steps in the reader's place, where they do what theirs does.
     let same = |steps: &[Step]| {
         let line = match steps {
-            [step] if own == 1 => doing_the_same(&word, step),
+            [step] if own == 1 => {
+                // Each value of a `mutate` reads the ones in front of it, and an `add` reads the table as it arrives.
+                let parted = matches!(word.as_str(), "mutate" | "transmute").then(|| {
+                    let steps = before.iter().chain([step]).cloned().collect();
+                    check::one_after_another_step(&Plan { steps, ..plan.clone() }, input, others)
+                });
+                doing_the_same(&word, step, parted.flatten(), all.as_deref())
+            }
             _ => Some(steps.iter().map(check::said).collect::<Vec<_>>().join(" then ")),
         };
         line.filter(runs)
@@ -88,8 +109,15 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
     let next = match check::check_tables(&plan, input, others) {
         Ok(_) => {
             let lead = if otherwise.is_some() { "then " } else { "" };
-            let line = same(theirs).map(|line| format!(": `{lead}{line}`")).unwrap_or_default();
-            return Diagnostic { message: refusal.message.clone() + &line, ..refusal };
+            if let Some(line) = same(theirs) {
+                return Diagnostic { message: format!("{}: `{lead}{line}`", refusal.message), ..refusal };
+            }
+            // A column that a `transmute` keeps can be one that is not there.
+            let kept = all.and_then(|all| check::steps_in(&format!("pick {all}"))).map(|pick| Plan { steps: [plan.steps.clone(), pick].concat(), ..plan.clone() });
+            return match kept.map(|plan| check::check_tables(&plan, input, others)) {
+                Some(Err(next)) => behind(&aside, &next.message),
+                _ => refusal,
+            };
         }
         Err(next) => next,
     };
@@ -112,7 +140,7 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
         }
         None => next.message,
     };
-    behind(&refusal, &text)
+    behind(&aside, &text)
 }
 
 /// The refusal, and a second thing to say behind it. `god` keeps its small letter.
@@ -131,18 +159,29 @@ fn behind(refusal: &Diagnostic, text: &str) -> Diagnostic {
 ///
 /// **A line that runs and answers something else is worse than no line.** `inner_join(vip, by = customer)` keeps the rows with a
 /// partner alone, and `join(vip, by = customer)` keeps every row.
-fn doing_the_same(word: &str, step: &Step) -> Option<String> {
-    let line = check::said(step);
+///
+/// `parted` is the step as several of them, for a `mutate` in which a value reads another that it makes.
+fn doing_the_same(word: &str, step: &Step, parted: Option<String>, all: Option<&str>) -> Option<String> {
+    let line = parted.unwrap_or_else(|| check::said(step));
     let bracket = |names: &[Name]| format!("[{}]", names.iter().map(|n| parse::piece(&n.text)).collect::<Vec<_>>().join(", "));
     match (word, step) {
         ("inner_join" | "innerjoin" | "merge", Step::Join { unmatched: Unmatched::This, .. }) => Some(line + " unmatched \"none\""),
         ("full_join" | "outer_join" | "outerjoin", Step::Join { unmatched: Unmatched::This, .. }) => Some(line + " unmatched \"both\""),
         ("transmute", Step::Add { values, across, .. }) => {
             let names: Vec<Name> = values.iter().map(|value| value.name.clone()).collect();
-            across.is_empty().then(|| format!("{line} then pick {}", bracket(&names)))
+            across.is_empty().then(|| format!("{line} then pick {}", all.map_or_else(|| bracket(&names), str::to_string)))
         }
         ("relocate", Step::Pick { names, all_but: false, condition: None, parts, .. }) if parts.is_empty() => {
             Some(format!("{line}, all_but {}", bracket(names)))
+        }
+        // `relocate(starts_with("q"))` was told a `pick` of those columns alone (2026-12-27). Each column is taken once, by the first
+        // part that names it, so the columns behind them are the ones that the question does not choose.
+        ("relocate", Step::Pick { all_but: false, condition, parts, span, .. }) => {
+            let questions = parts.iter().filter_map(|part| if let Choice::Where(asked) = part { Some(asked) } else { None }).chain(condition);
+            let [asked] = questions.collect::<Vec<_>>()[..] else { return None };
+            let rest = Expr::Not { inner: Box::new(asked.clone()), span: *span };
+            let rest = Step::Pick { names: Vec::new(), all_but: false, condition: Some(rest), parts: Vec::new(), span: *span };
+            Some(format!("{line}, {}", check::said(&rest).strip_prefix("pick ")?))
         }
         ("relocate" | "right_join" | "rightjoin" | "union" | "expand" | "crossing", _) => None,
         _ => Some(line),

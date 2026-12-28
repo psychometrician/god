@@ -544,6 +544,10 @@ _long = {
     "a join with a table of no rows": (rides >> god.join(stations.iloc[:0], by=_col.zone) >> god.pick(_col.id, _col.tall), lambda: rides[["id"]].assign(tall=np.nan)),
     "the rows with a partner": (rides >> god.keep(god.matching(stations, by=_col.zone)), lambda: rides[rides.zone < 90].reset_index(drop=True)),
     "a few of them": (rides >> god.keep(god.matching(pd.DataFrame({"id": [250_000, 7, 130_000]}), by=_col.id)), lambda: rides.iloc[[7, 130_000, 250_000]].reset_index(drop=True)),
+    # With no `sort`, `first` and `last` are the first row and the last one, as the table stands (2026-12-27).
+    "its two ends, with no sort": (rides >> god.summarize(first=god.first(_col.fare), last=god.last(_col.id)), lambda: pd.DataFrame({"first": rides.fare.iloc[:1], "last": [_n - 1]})),
+    "its two ends behind a rank": (rides >> god.add(place=god.rank(_col.fare)) >> god.add(first=god.first(_col.fare), last=god.last(_col.id)) >> god.pick(_col.id, _col.first, _col.last),
+                                   lambda: rides[["id"]].assign(first=rides.fare.iloc[0], last=_n - 1)),
 }
 
 
@@ -559,6 +563,14 @@ def _alike(got, wanted):
 
 for _what, (_plan, _wanted) in _long.items():
     check(f"a long answer in its order: {_what}", _alike(god.collect(_plan), _wanted()), True)
+_sold = pd.DataFrame({"month": [3, 1, 2, 1, 3, 2, 4], "price": [30, 5, 20, 5, 1, 2, 7]})
+check("an index against the first month, with no sort",
+      god.collect(_sold >> god.summarize(rev=god.total(_col.price), by=_col.month) >> god.add(base=god.first(_col.rev), end=god.last(_col.rev))).astype(int).values.tolist(),
+      [[1, 10, 10, 7], [2, 22, 10, 7], [3, 31, 10, 7], [4, 7, 10, 7]])
+_rows_60 = pd.DataFrame({"v": [i * 37 % 61 for i in range(1, 61)], "shop": ["c", "b", "a"] * 20})
+for _what, _step in (("a rank", god.add(place=god.rank(_col.v))), ("an answer for each group", god.add(part=_col.v / god.total(_col.v), by=_col.shop))):
+    check(f"the first row and the last with no sort, behind {_what}",
+          god.collect(_rows_60 >> _step >> god.summarize(first=god.first(_col.v), last=god.last(_col.v))).astype(int).values.tolist(), [[37, 24]])
 
 # **Text whose letters a query never reads goes to DuckDB by number** (2026-12-26), numbered in the
 # order of its letters. `god-core/tests/places.rs` holds that every step answers the same.
@@ -948,9 +960,9 @@ for _label, _thunk, _told, _paste in [
      'keep((col.v > 1) & (col.g == "a"))', lambda: _patchy >> keep((col.v > 1) & (col.g == "a"))),
     ("a group given to the function", lambda: _patchy >> summarize(m=average(col.v, by=col.g)),
      "summarize(answer=average(col.v), by=col.g)", lambda: _patchy >> summarize(answer=average(col.v), by=col.g)),
-    ("two columns in total", lambda: _patchy >> add(m=total(col.v, col.w)), "col.v + col.w",
+    ("two columns in total", lambda: collect(_patchy >> add(m=total(col.v, col.w))), "col.v + col.w",
      lambda: _patchy >> add(m=col.v + col.w)),
-    ("two columns in largest", lambda: _patchy >> add(m=god.largest(col.v, col.w)),
+    ("two columns in largest", lambda: collect(_patchy >> add(m=god.largest(col.v, col.w))),
      'largest(where(is_in(name, "v", "w")))', lambda: _patchy >> add(m=god.largest(where(is_in(name, "v", "w"))))),
     ("pandas' named aggregates", lambda: _patchy >> summarize(m=("v", "mean")), "summarize(m=average(col.v))",
      lambda: _patchy >> summarize(m=average(col.v))),
@@ -1131,8 +1143,8 @@ check_error("a date read in the wrong order says what it met",
 print("\na pipeline answers no question a table answers, and says so")
 plan = sales >> keep(col.region == "West")
 check_error("a column asked of a plan points at collect",
-            lambda: plan.region, "`collect(pipeline).region` asks the table it makes")
-check_error("so does subsetting one", lambda: plan["region"], "`[...]` asks the plan")
+            lambda: plan.region, "`collect(plan).region` asks the table it makes")
+check_error("so does subsetting one", lambda: plan["region"], '`plan["region"]` asks the plan for a column')
 check_error("and counting its rows", lambda: len(plan), "`len(collect(pipeline))`")
 check("hasattr still answers as Python expects", hasattr(plan, "shape"), False)
 check("and a plan is still true in an if", bool(plan), True)
@@ -1392,7 +1404,7 @@ except god.GodError as e:
     _stopped_said = str(e)
 check("text to_number cannot read is refused in god's words", _stopped_said,
       "\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. To read the digits out of "
-      "text such as \"$1,200\", write `digits_of([product])`, which is missing where there are none")
+      "text such as \"$1,200\", write `digits_of([product])`, which is missing where there are none. It leaves a minus sign out")
 check_error("and in Python's spelling, from Python",
             lambda: collect(pd.DataFrame({"day": ["soon"]}) >> add(d = god.to_date(col.day))),
             "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. A date is read written year first, as \"2026-01-15\"")
@@ -1502,7 +1514,8 @@ try:
     _twice = _arrow_clock.Table.from_pandas(visits.assign(end=visits["at"]))
     check("two such columns in one Arrow table are each told the reader's own table",
           re.findall("first: (.*)", "\n".join(_noted(lambda: god.run("_twice then add [h] as hour([at]), [e] as hour([end])", _twice=_twice)))),
-          ['_twice = _twice.set_column(1, "at", pc.local_timestamp(_twice["at"]))', '_twice = _twice.set_column(2, "end", pc.local_timestamp(_twice["end"]))'])
+          [f'import pyarrow.compute as pc; _twice = _twice.set_column({place}, "{name}", pc.local_timestamp(_twice["{name}"]))'
+           for place, name in ((1, "at"), (2, "end"))])
 except ImportError as gone:
     print(f"  arrow: not checked here, because {gone.name} is not installed. A skip is not a pass.")
 check("a table the reader gave no name is `your_data`",
@@ -2643,7 +2656,7 @@ check("and a when can answer with the value itself",
 
 check_error("value is not a word outside where",
             lambda: collect(survey >> add(x = value * 2)),
-            "only `add where`, `summarize where` and `any … as` have one")
+            "`value` is what a column holds where a `where` chooses the columns, and here none does. Name the column you mean: `add(x = col.")
 check_error("a pattern matching nothing makes nothing",
             lambda: collect(survey >> add(where(starts_with(name, "zzz"), value * 2))),
             "no column's name matches")
@@ -2821,7 +2834,7 @@ check_error("matching needs a table rather than a value",
 # mentioned `collect`; since 2026-10-28 they say what R's methods say.
 check_error("a plan has no length", lambda: len(sales >> take(1)), "a plan has no rows to count")
 check_error("a plan cannot be subscripted",
-            lambda: (sales >> take(1))["revenue"], "`[...]` asks the plan")
+            lambda: (sales >> take(1))["revenue"], '`collect(pipeline)["revenue"]` asks the table it makes. Inside a step the column is `col.revenue`')
 check_error("a plan does not iterate", lambda: list(sales >> take(1)), "no rows to go through")
 
 
@@ -2841,6 +2854,15 @@ def _taken_out(name):
     del west[name]
 
 
+# Where Python kept no source, the line is made of what the step was handed.
+for _asked, _act, _told in (
+        ("a condition", lambda: keep(sales, col.revenue > 100), "`keep` is a step, and the table goes in front of it: `sales >> keep(col.revenue > 100)`"),
+        ("a pipeline and a number", lambda: take(sales >> keep(col.revenue > 100), 2), "`table >> take(2)`"),
+        ("a list and a word", lambda: sort(sales, col.region, col.revenue, desc=col.revenue), "`sales >> sort(col.region, col.revenue, desc = col.revenue)`"),
+        ("a second table", lambda: join(sales, products, by=col.product), "`sales >> join(products, by = col.product)`")):
+    check_error(f"a table inside a step, {_asked}", lambda: _unread(_act), _told)
+check_error("one table alone is what the other verbs say", lambda: sales >> pick(sales), "`pick` names a column, and this is a whole table")
+
 for _asked, _act, _told in (
         ("a column put into a plan", lambda: _put("year", 2026),
          '`west["year"] =` changes a table. The step that makes a column is `add`: `west >> add(year=2026)`'),
@@ -2852,12 +2874,63 @@ for _asked, _act, _told in (
         ("a column taken out of a plan", lambda: _taken_out("cost"), '`del west["cost"]` changes a table. The step that leaves a column out is `pick`: `west >> pick(all_but(col.cost))`')):
     check_error(f"{_asked} is told the step", _act, _told)
 
+# **god makes what stands inside, and numpy the rest** (2026-12-27). The line had god's word on the table's own column, `average(log(sales["price"]))`.
+_plain = pd.DataFrame({"shop": ["Ulm", "Hof", "Ulm", "Hof", "Jena"], "price": [10.0, 40, 5, 50, 30], "pages": [3, 1, 4, 1, 5]})
+_groups = _plain.groupby("shop")
+for _asked, _right in (
+        ("_plain >> summarize(g = np.exp(average(log(col.price))))", pd.DataFrame({"g": [np.exp(np.log(_plain.price).mean())]})),
+        ("_plain >> summarize(g = np.exp(np.log(col.price).mean()), by = col.shop)", np.exp(np.log(_plain.price).groupby(_plain.shop).mean()).reset_index(name="g")),
+        ("_plain >> summarize(g = 100 * (np.exp(average(log(col.price))) - 1), n = row_count(), by = col.shop)",
+         pd.DataFrame({"g": 100 * (np.exp(np.log(_plain.price).groupby(_plain.shop).mean()) - 1), "n": _groups.size()}).reset_index()),
+        ("_plain >> keep(col.price > 5) >> add(g = np.exp(round_to(col.price / 10, 0)))", _plain[_plain.price > 5].assign(g=lambda d: np.exp(np.floor(d.price / 10 + 0.5)))),
+        ("_plain >> add(z = np.tanh(average(col.pages)), by = col.shop)", _plain.assign(z=np.tanh(_groups.pages.transform("mean"))))):
+    _names = {**{word: getattr(god, word) for word in god.__all__}, "np": np, "_plain": _plain}
+    _kept = f"<{_asked}>"
+    linecache.cache[_kept] = (len(_asked), None, [_asked + "\n"], _kept)
+    try:
+        _said = f"it was accepted: {collect(eval(compile(_asked, _kept, 'eval'), _names))}"
+    except god.GodError as refusal:
+        _said = str(refusal)
+    try:
+        for _line in re.findall("`(made[^`]*)`", _said):
+            exec(_line, _names)
+        pd.testing.assert_frame_equal(_names["made"].reset_index(drop=True), _right.reset_index(drop=True), check_dtype=False)
+        _apart = ""
+    except Exception as problem:
+        _apart = f"{_said}\n{problem}"
+    check(f"both lines run: {_asked}", _apart, "")
+
+# What cannot be read is told to run on the table first, and a function that god reads runs nothing of the reader's.
+_ran = []
+
+
+def _counted(p):
+    _ran.append(p)
+    return p * 2
+
+
+for _named, _act, _told in (
+        ("a loop in it", lambda: col.cost.apply(lambda p: [each for each in str(p)]), "god runs no function of Python's on each row"),
+        ("a list that it changes", lambda: col.cost.apply(_counted), "god runs no function of Python's on each row"),
+        ("a function of the whole column that is not read", lambda: col.cost.agg(lambda s: s.iloc[0]), "god runs no function of Python's on a column")):
+    check_error(f"a function with {_named} is told so", _act, _told)
+check("and it was not run", _ran, [])
+
 print("\nthe line a refusal gives, pasted and run")
 
 # **A line that runs and answers another question is worse than no line** (2026-12-27). Each call here is
 # one that pandas answers. It is refused, the refusal's own line is put where the reader's words were, and
 # the rows are held to what pandas gives for what was asked. R's suite asks its own.
-_asked_of = {"orders": pd.DataFrame({"id": range(1, 7), "customer": ["Ana", "Ben", "Ana", "Ana", "Ben", "Cem"], "price": [10, 40, None, 50, 30, 60],
+def _size(i):
+    if i > 4:
+        return "large"
+    elif i > 2:
+        return "middle"
+    return "small"
+
+
+_asked_of = {"size": _size, "rates": {"Ana": 0.3, "Ben": 0.2, "Cem": 0.1},
+             "orders": pd.DataFrame({"id": range(1, 7), "customer": ["Ana", "Ben", "Ana", "Ana", "Ben", "Cem"], "price": [10, 40, None, 50, 30, 60],
                                      "day": pd.to_datetime("2026-01-30") + pd.to_timedelta([0, 3, 9, 20, 40, 41], "D")}),
              "vip": pd.DataFrame({"customer": ["Ana", "Zoe"], "level": [20, 90]}), "wanted": ["Ana", "Cem"], "pd": pd, "np": np,
              **{_word: getattr(god, _word) for _word in god.__all__}}
@@ -2887,7 +2960,9 @@ def _pasted(asked, starts, whole, right):
     given = re.findall("`([^`]*)`", said) + [re.split(": |write ", said)[-1]]
     mended = whole.replace("{}", next((each for each in given if each.startswith(starts)), "nothing"))
     try:
-        pd.testing.assert_frame_equal(_answer_to(mended), right.reset_index(drop=True), check_dtype=False)
+        # pandas 2 counts a date in nanoseconds and 3 in microseconds, and one day is the same day in both.
+        plain = lambda table: table.assign(**{name: held.astype("datetime64[ns]") for name, held in table.items() if str(held.dtype).startswith("datetime64[") and held.dt.tz is None})
+        pd.testing.assert_frame_equal(plain(_answer_to(mended)), plain(right.reset_index(drop=True)), check_dtype=False)
         apart = ""
     except Exception as problem:
         apart = f"{said}\n{mended}\n{problem}"
@@ -2915,6 +2990,19 @@ for _case in (
     ("orders >> summarize(m = average(orders.price), by = col.customer)", "summarize(", "orders >> {}", _o.groupby("customer", as_index=False).agg(m=("price", "mean"))),
     ("orders >> summarize(m = orders.price.mean(), by = orders.customer)", "average(", "orders >> summarize(m = {}, by = col.customer)", _o.groupby("customer", as_index=False).agg(m=("price", "mean"))),
     ("orders >> sort(orders.price)", "col.", "orders >> sort({})", _o.sort_values("price", kind="stable")),
+    # A table inside the parentheses, where R takes it and a function of pandas' own does.
+    ("keep(orders, col.price > 30)", "orders >>", "{}", _o[_o.price > 30]),
+    ('take(sort(keep(orders, (col.price > 5) & (col.customer != "Cem")), col.price, desc = True), 2)', "orders >>", "{}",
+     _o[_o.customer != "Cem"].nlargest(2, "price")),
+    ("join(orders, vip, by = col.customer, unmatched = 'none')", "orders >>", "{}", _o.merge(_v, on="customer")),
+    ("join(keep(orders, col.price > 30), vip, by = col.customer)", "orders >>", "{}", _o[_o.price > 30].merge(_v, on="customer", how="left")),
+    ("summarize(orders, spent = total(col.price), by = col.customer)", "orders >>", "{}",
+     _o.groupby("customer", as_index=False).agg(spent=("price", "sum"))),
+    ("add_rows(vip, vip)", "vip >>", "{}", pd.concat([_v, _v])),
+    ("rename(vip, points = col.level)", "vip >>", "{}", _v.rename(columns={"level": "points"})),
+    ("drop_missing(orders)", "orders >>", "{}", _o.dropna()),
+    ("fill_missing(orders, price = 0)", "orders >>", "{}", _o.fillna({"price": 0})),
+    ("add(orders, double = col.price * 2, by = col.customer)", "orders >>", "{}", _o.assign(double=_o.price * 2)),
     # A question about many rows.
     ("orders >> keep(orders.price > orders.price.mean()) >> pick(col.id)", ">> add", "orders {} >> pick(col.id)", _o[_o.price > _mean][["id"]]),
     ("orders >> keep(col.price == col.price.max()) >> pick(col.id)", ">> add", "orders {} >> pick(col.id)", _o[_o.price == _o.price.max()][["id"]]),
@@ -2948,6 +3036,34 @@ for _case in (
         ("col.day.dt.dayofyear", "days_between(", _o.day.dt.dayofyear),
         ('col.price.combine_first(col.id)', "first_present(", _o.price.combine_first(_o.id)),
     )),
+    # **A function of the reader's own is read** (2026-12-27), and was told that god runs none.
+    *((f"orders >> add(x = {_asks})", _starts, "orders >> add(x = {})", _o.assign(x=_right)) for _asks, _starts, _right in (
+        ('col.id.apply(lambda i: "even" if i % 2 == 0 else "odd")', "when(", _o.id.map(lambda i: "even" if i % 2 == 0 else "odd")),
+        ("col.id.apply(size)", "when(", _o.id.map(_size)),
+        ("col.id.map(lambda i: 2 < i < 5)", "(col.id", _o.id.between(3, 4)),
+        ("col.id.map(lambda i: i < 2 or i > 4)", "(col.id", (_o.id < 2) | (_o.id > 4)),
+        ("col.customer.apply(len)", "characters(", _o.customer.map(len)),
+        ("col.customer.map(str.upper)", "upper(", _o.customer.str.upper()),
+        ('col.customer.apply(lambda c: c in {"Ana", "Cem"})', "is_in(", _o.customer.isin(["Ana", "Cem"])),
+        ('col.customer.apply(lambda c: f"{c}!")', "join_text(", _o.customer + "!"),
+        ('col.id.map("{:03d}".format)', "last_characters(", _o.id.map("{:03d}".format)),
+        ("col.customer.apply(lambda c: rates[c])", "look_up(", _o.customer.map({"Ana": 0.3, "Ben": 0.2, "Cem": 0.1})),
+        ("col.customer.apply(lambda c: rates.get(c, 0) * 2)", "look_up(", _o.customer.map({"Ana": 0.6, "Ben": 0.4, "Cem": 0.2})),
+        ("col.price.apply(np.sqrt)", "square_root(", np.sqrt(_o.price)),
+        ("col.price.apply(lambda p: 0 if pd.isna(p) else p)", "first_present(", _o.price.fillna(0)),
+        ("col.day.apply(lambda d: d.year)", "year(", _o.day.dt.year),
+        ("col.price.transform(lambda s: s - s.mean())", "col.price - average(", _o.price - _mean),
+        ("col.price.transform(lambda s: (s - s.mean()) / s.std())", "(col.price", (_o.price - _mean) / _o.price.std()),
+        ("col.price.pipe(np.sqrt)", "square_root(", np.sqrt(_o.price)),
+    )),
+    ("orders >> summarize(x = col.price.agg(lambda s: s.max() - s.min()), by = col.customer)", "largest(", "orders >> summarize(x = {}, by = col.customer)",
+     _o.groupby("customer", as_index=False).agg(x=("price", lambda s: s.max() - s.min()))),
+    ("orders >> summarize(x = col.id.agg(lambda s: (s > 2).sum()), by = col.customer)", "total(", "orders >> summarize(x = {}, by = col.customer)",
+     _o.groupby("customer", as_index=False).agg(x=("id", lambda s: (s > 2).sum()))),
+    # **`not`, `and` and `or` around a call of pandas'** are put right whole: `not col.shop.str.startswith("a")` was told without its `~`.
+    ('orders >> keep(not col.customer.str.startswith("A"))', "~starts_with(", "orders >> keep({})", _o[~_o.customer.str.startswith("A")]),
+    ('orders >> keep(col.price.isna() or col.customer.str.startswith("B"))', "is_missing(", "orders >> keep({})", _o[_o.price.isna() | _o.customer.str.startswith("B")]),
+    ("orders >> keep(col.id > 1 and col.customer.str.len() == 3 and col.day.dt.month == 2)", "(col.id", "orders >> keep({})", _o[(_o.id > 1) & (_o.day.dt.month == 2)]),
     # A group in pandas' own places, and an answer that pandas names in quotes.
     ('orders >> add(x = col.price.groupby("customer").transform("mean"))', ">> add", "orders {}", _o.assign(x=_o.groupby("customer").price.transform("mean"))),
     ('orders.groupby("customer") >> summarize(n = row_count())', "orders >>", "{}", _o.groupby("customer", as_index=False).agg(n=("id", "size"))),
@@ -3048,6 +3164,9 @@ for _case in (
         ("is_missing(col.price) | col.id > 4", "is_missing(", _o.price.isna() | (_o.id > 4)),
     )),
     ('orders >> keep(col.customer.isin(["Ana"]) & (col.id > 1))', "is_in(", "orders >> keep({} & (col.id > 1))", _o[_o.customer.isin(["Ana"]) & (_o.id > 1)]),
+    # The line stands where the call stood, so it has the brackets that the place needs.
+    *((f"orders >> add(x=col.price.sub(5){_sign})", "(col.price - 5)", f"orders >> add(x={{}}{_sign}) >> pick(col.id, col.x)", _o[["id"]].assign(x=_right))
+      for _sign, _right in ((" ** 2", (_o.price - 5) ** 2), (" % 7", (_o.price - 5) % 7), (" // 2", (_o.price - 5) // 2), (" * 2", (_o.price - 5) * 2))),
     ("orders >> add(x=pd.cut(col.id, [0, 2, 6]))", "when(", "orders >> add(x={}) >> pick(col.id, col.x)", _o[["id"]].assign(x=pd.cut(_o.id, [0, 2, 6]).astype(str))),
     ("orders >> summarize(m=col.price.mean)", "average(", "orders >> summarize(m={})", pd.DataFrame({"m": [_o.price.mean()]})),
     ("orders >> summarize(u=col.id.is_unique)", ">> summarize(", "orders {}", pd.DataFrame({"u": [_o.id.is_unique]})),
@@ -3060,6 +3179,82 @@ for _case in (
      _o[["id"]].assign(x=pd.cut(_o.id, [0, 2, 6], labels=["low", "high"]).astype(str))),
 ):
     _pasted(*_case)
+# Columns as a bank or a spreadsheet writes them (2026-12-27). Each of these lines ran and gave another answer: 4320 for "43,20", 45 for
+# "-$45.00", the whole title for its first word, one group for each second, Friday for Saturday.
+_bank = pd.DataFrame({"id": range(1, 7), "paid": ["43,20", "1.480,00", "-12,5", "7", "0,99", None], "back": ["-$45.00", "$12.50", "-12 kg", "8", "45-", None],
+                      "note": ["the old River", "x-y", "a b-c d", "River", "one  two", None], "kind_of": ["Ulm", "Bonn", "Ulm", "Bonn", "Ulm", None],
+                      "at": [*(pd.Timestamp("2026-12-04 08:15:00") + pd.to_timedelta([0, 1, 24, 48, 1464], "h")), pd.NaT], "cost": [3.0, 150.0, 100.0, 1.0, None, 20.0],
+                      "open": [True, False, True, True, False, True]})
+_asked_of["bank"] = _bank
+try:
+    import polars as _asked_of_polars
+
+    _asked_of["pl"] = _asked_of_polars
+except ImportError:
+    print("  note: polars is not installed, so its own `pl.when` is not asked")
+_day = _bank["at"].dt.normalize()
+for _asks, _starts, _right in (
+        ("to_number(col.paid)", "to_number(replace_text(", [43.2, 1480, -12.5, 7, 0.99, None]),
+        ("to_number(col.back)", "when(", [-45, 12.5, -12, 8, -45, None]),
+        ('col.note.str.replace("-", ".", regex=True)', "replace_text(", _bank.note.str.replace("-", ".")),
+        ('col.note.str.replace_all("-", " ")', "replace_text(", _bank.note.str.replace("-", " ")),
+        ('col.note.str.replace(r"\\s+", " ", regex=True)', "replace_text(", _bank.note.str.replace(r"\s+", " ", regex=True)),
+        ('col.note.str.replace(r"\\s", "", regex=True)', "replace_text(", _bank.note.str.replace(r"\s", "", regex=True)),
+        ("col.note.str.split().str[0]", "split_text(", _bank.note.str.split().str[0]),
+        ('col.note.str.split(" ").str.len()', "characters(", _bank.note.str.split(" ").str.len()),
+        ("col.note.str.slice(stop=3)", "first_characters(", _bank.note.str[:3]),
+        ('col.at.dt.strftime("%Y-%m-%d")', "to_text(", _bank["at"].dt.strftime("%Y-%m-%d")),
+        ("np.where(col.at.dt.dayofweek < 5, 'work', 'free')", "when(", ["work" if each.dayofweek < 5 else "free" for each in _day]),
+        ('col.open.replace({True: "yes", False: "no"})', "look_up(", _bank.open.map({True: "yes", False: "no"})),
+        ('col.kind_of.replace({"Ulm": 1, "Bonn": 2})', "look_up(", _bank.kind_of.map({"Ulm": 1, "Bonn": 2})),
+        ('col.id.replace_strict({1: "one", 2: "two"}, default="other")', "look_up(", _bank.id.map({1: "one", 2: "two"}).fillna("other")),
+        ("pd.cut(col.cost, [0, 5, np.inf])", "when(", pd.cut(_bank.cost, [0, 5, np.inf]).astype(str).replace("nan", None)),
+        ("pd.cut(col.cost, [0, 5, 100, 200], labels=False)", "when(", pd.cut(_bank.cost, [0, 5, 100, 200], labels=False)),
+        ("col.cost.cut([5, 100])", "when(", [None if pd.isna(each) else "(-inf, 5]" if each <= 5 else "(5, 100]" if each <= 100 else "(100, inf]" for each in _bank.cost]),
+        ('col.at.dt.offset_by("30d")', "days_after(", _day + pd.Timedelta(days=30)),
+        ("(col.at - pd.Timestamp('2026-12-01')) // pd.Timedelta(weeks=1)", "round_below(", ((_day - pd.Timestamp("2026-12-01")).dt.days // 7)),
+        *((('pl.when(col.cost > 5).then(pl.lit("big")).otherwise(pl.lit("small"))', "when(",
+            ["big" if each > 5 else "small" for each in _bank.cost]),) if "pl" in _asked_of else ())):
+    _pasted(f"bank >> add(x={_asks}) >> pick(col.id, col.x)", _starts, "bank >> add(x={}) >> pick(col.id, col.x)", pd.DataFrame({"id": _bank.id, "x": _right}))
+for _asks, _starts, _right in (
+        ("col.at.dt.weekday.isin([5, 6])", "is_in(", _day.dt.weekday.isin([5, 6])), ("col.at.dt.dayofweek.between(5, 6)", "between(", _day.dt.dayofweek.between(5, 6)),
+        ("col.at.dt.weekday == 6", "weekday(", _day.dt.weekday == 6), ("col.at.dt.dayofweek.eq(4)", "weekday(", _day.dt.dayofweek.eq(4))):
+    _pasted(f"bank >> keep({_asks}) >> pick(col.id)", _starts, "bank >> keep({}) >> pick(col.id)", _bank[_right][["id"]])
+_pasted("bank >> summarize(m=np.mean, by=col.kind_of)", "average(", "bank >> keep(~is_missing(col.kind_of)) >> summarize(m={}, by=col.kind_of)".replace("{}", "average(col.cost)"),
+        _bank.groupby("kind_of", as_index=False).agg(m=("cost", "mean")).sort_values("m", ascending=False))
+# A page where a date stands on the first of its rows alone, and one in the order of months that are written as words.
+_page = pd.DataFrame({"text": ["rent", "bread", "train", "books"], "date": pd.to_datetime(["2026-11-30", None, "2026-12-01", None])})
+for _asks in ("col.date.ffill()", "latest(col.date)"):
+    _said_there = _said_of(lambda: _answer_to(f"page >> add(date={_asks})")) if _asked_of.setdefault("page", _page) is _page else ""
+    check(f"a filled column is not the one to sort by: {_asks}", ['page["when"] = range(len(page))' in _said_there, "sort(col.date)" in _said_there], [True, False])
+# A date as people write it: the line that the message shows is run on the table, and reads every one of them.
+_days = pd.Series(pd.to_datetime(["2026-12-03", "2027-01-15", None, "2026-05-09"]))
+_times = pd.Series(pd.to_datetime(["2026-12-03 14:30", "2027-01-15 09:05", None, "2026-05-09 00:15"]))
+_months = pd.Series(pd.to_datetime(["2026-12-01", "2027-01-01", None, "2026-05-01"]))
+for _asks, _way, _right in (
+        ("to_date(col.day)", "%d-%b-%y", _days), ("to_date(col.day)", "%d-%b-%Y", _days), ("to_date(col.day)", "%d %B %Y", _days), ('to_date(col.day, "day first")', "%d.%b.%Y", _days),
+        ("to_date(col.day)", "%B %d, %Y", _days), ("to_date(col.day)", "%b %d %Y", _days), ("to_date(col.day)", "%d.%m.%y", _days), ('to_date(col.day, "month first")', "%m/%d/%y", _days),
+        ("to_datetime(col.day)", "%d %B %Y %H:%M", _times), ("to_datetime(col.day)", "%B %d, %Y %H:%M:%S", _times), ("to_datetime(col.day)", "%d/%m/%y %H:%M", _times),
+        ('to_date(col.day, format="%d-%b-%y")', "%d-%b-%y", _days), ('to_date(col.day, "%d %B %Y")', "%d %B %Y", _days), ('pd.to_datetime(col.day, format="%d-%b-%y")', "%d-%b-%y", _days)):
+    _asked_of["sent"] = pd.DataFrame({"id": range(1, 5), "day": [None if pd.isna(each) else each.strftime(_way) for each in (_times if "%H" in _way else _days)]})
+    _said_there = _said_of(lambda: _answer_to(f"sent >> add(x={_asks})"))
+    try:
+        exec(next(each for each in re.findall("`([^`]*)`", _said_there) if each.startswith('sent["day"] = ')), _asked_of)
+        _reads = [str(each) for each in _asked_of["sent"]["day"]]
+    except Exception as _problem:
+        _reads = [_said_there, repr(_problem)]
+    check(f"a date written {_way} is read before the pipeline: {_asks}", _reads, [str(each) for each in _right])
+for _asks, _way, _right in (("to_date(col.day)", "%Y-%m", _months), ("to_date(col.day)", "%Y%m%d", _days), ('pd.to_datetime(col.day, format="%Y%m%d")', "%Y%m%d", _days)):
+    _asked_of["sent"] = pd.DataFrame({"id": range(1, 5), "day": [None if pd.isna(each) else each.strftime(_way) for each in _days]})
+    _pasted(f"sent >> add(x={_asks}) >> pick(col.id, col.x)", "to_date(join_text(", "sent >> add(x={}) >> pick(col.id, col.x)", pd.DataFrame({"id": range(1, 5), "x": _right}))
+_sold = pd.DataFrame({"month": ["Jan", "Feb", "Mar", "Apr"], "sold": [10, 20, 30, 40]})
+_asked_of["sold"] = _sold
+_said_there = _said_of(lambda: _answer_to("sold >> add(so_far=col.sold.cumsum())"))
+check("a column of text is not the one to sort by", ['sold["when"] = range(len(sold))' in _said_there, "sort(col.month)" in _said_there], [True, False])
+# A question asked of the plan itself, which pandas and numpy answered with one False, or with nothing at all.
+for _asked, _act in (("pd.isna", lambda: pd.isna(sales >> keep(col.revenue > 100))), ("np.shape", lambda: np.shape(sales >> keep(col.revenue > 100)))):
+    check_error(f"{_asked} of a pipeline says that `collect` makes the table", _act, "collect(")
+check_error("a pipeline beside `==` is told the step that asks each row", lambda: (sales >> keep(col.revenue > 100)) == 20, "a question about each row goes in `keep`")
 # A row with no value is neither in a set nor out of it, and pandas keeps it. So the message says what becomes of it.
 _town = pd.DataFrame({"id": range(1, 5), "town": ["Ulm", None, "Bonn", None]})
 _asked_of["towns"] = _town
@@ -3105,9 +3300,150 @@ for _word, _said in (("sort", "a step goes after `>>`, and not after a dot: `dea
                      ("nlargest", "The largest come first after a `sort`: `dear >> sort(..., desc=True) >> take(...)`"),
                      ("nsmallest", "The smallest come first after a `sort`: `dear >> sort(...) >> take(...)`"),
                      ("drop", "A `pick` leaves columns out: `dear >> pick(all_but(...))`"),
-                     ("columns", "`collect(pipeline).columns` asks the table it makes"),
+                     ("columns", "`collect(dear).columns` asks the table it makes"),
+                     ("price", "`collect(dear).price` asks the table it makes. Inside a step the column is `col.price`"),
+                     ("reset_index", "has no index, and its groups are columns, so there is nothing to reset"),
                      ("collect", "`collect(dear)` runs it and gives the table")):
-    check_error(f"a pipeline's .{_word}", (lambda word: lambda: getattr(dear, word))(_word), _said)
+    # Shown at a prompt, a word without its parentheses says what it is.
+    check_error(f"a pipeline's .{_word}", (lambda word: lambda: repr(getattr(dear, word)))(_word), _said)
+# With its parentheses it is the reader's whole step, and the line does what pandas does.
+_asked_of |= {"kept": _o >> keep(col.id > 0), "limit": 20}
+for _case in (
+    ('kept.sort_values("price", ascending=False)', "kept >> sort(", "{}", _o.sort_values("price", ascending=False, kind="stable")),
+    ('kept.sort_values(["customer", "price"], ascending=[True, False])', "kept >> sort(", "{}", _o.sort_values(["customer", "price"], ascending=[True, False])),
+    ('kept.sort_values("price", na_position="first")', "kept >> sort(", "{}", _o.sort_values("price", na_position="first")),
+    ("kept.head(2)", "kept >> take(", "{}", _o.head(2)),
+    ('kept.nlargest(2, "price")', "kept >> sort(", "{}", _o.nlargest(2, "price")),
+    ('kept.query("price > 20 and customer == \'Ana\'")', "kept >> keep(", "{}", _o.query("price > 20 and customer == 'Ana'")),
+    ('kept.query("price > @limit")', "kept >> keep(", "{}", _o[_o.price > 20]),
+    ('kept.query("customer in @wanted and not (10 < price < 50)")', "kept >> keep(", "{}", _o[_o.customer.isin(["Ana", "Cem"]) & ((_o.price <= 10) | (_o.price >= 50))]),
+    ('kept.filter(["id", "price"])', "kept >> pick(", "{}", _o[["id", "price"]]),
+    ('kept.filter(like="pri")', "kept >> pick(", "{}", _o[["price"]]),
+    ('kept.drop(columns=["day", "id"])', "kept >> pick(", "{}", _o.drop(columns=["day", "id"])),
+    ("kept.assign(double=lambda d: d.price * 2, more=lambda d: d.double + 1)", "kept >> add(", "{}", _o.assign(double=_o.price * 2, more=_o.price * 2 + 1)),
+    ("kept.assign(share=lambda d: d.price / d.price.sum())", "kept >> add(", "{}", _o.assign(share=_o.price / _o.price.sum())),
+    ('kept.rename(columns={"price": "cost", "day": "on this day"})', "kept >> rename(", "{}", _o.rename(columns={"price": "cost", "day": "on this day"})),
+    ('kept.fillna({"price": 0})', "kept >> fill_missing(", "{}", _o.fillna({"price": 0})),
+    ("kept.fillna(0)", "kept >> add(where(", "{}", _o.assign(price=_o.price.fillna(0))),
+    ('kept.dropna(subset=["price"])', "kept >> drop_missing(", "{}", _o.dropna(subset=["price"])),
+    ("kept.dropna()", "kept >> drop_missing(", "{}", _o.dropna()),
+    ('kept.dropna(how="all", subset=["price", "customer"])', "kept >> keep(", "{}", _o.dropna(how="all", subset=["price", "customer"])),
+    ('kept.dropna(how="all")', "kept >> keep(", "{}", _o),
+    ('kept.drop_duplicates(subset=["customer"])', "kept >> sort(", "{}", _o.drop_duplicates("customer")),
+    ('kept.groupby("customer")["price"].sum()', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False)["price"].sum()),
+    ('kept.groupby("customer").price.max()', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False)["price"].max()),
+    ('kept.groupby(["customer", "day"], as_index=False)[["price", "id"]].mean()', "kept >> summarize(", "{}", _o.groupby(["customer", "day"], as_index=False)[["price", "id"]].mean()),
+    ('kept.groupby("customer").agg({"price": "sum", "id": ["min", "max"]})', "kept >> summarize(", "{}",
+     _o.groupby("customer", as_index=False).agg(price=("price", "sum"), id_min=("id", "min"), id_max=("id", "max"))),
+    ('kept.groupby("customer").agg(spent=("price", "sum"), most=("price", "max"))', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False).agg(spent=("price", "sum"), most=("price", "max"))),
+    ('kept.groupby("customer")["price"].agg(lambda s: s.max() - s.min())', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False).agg(price=("price", lambda s: s.max() - s.min()))),
+    ('kept.groupby("customer").size()', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False).size().rename(columns={"size": "rows"})),
+    ('kept.groupby("customer")["price"].quantile(0.5)', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False)["price"].median()),
+    ('kept.groupby("customer")["price"].transform("mean")', "kept >> add(", "{}", _o.assign(average_price=_o.groupby("customer").price.transform("mean"))),
+    ('kept.groupby("customer").filter(lambda d: d.price.mean() > 32)', "kept >> add(", "{} >> pick(all_but(col.average_price))", _o.groupby("customer").filter(lambda d: d.price.mean() > 32)),
+    ('kept.value_counts("customer")', "kept >> summarize(", "{}", _o.value_counts("customer").reset_index()),
+    ('kept.agg({"price": "mean"})', "kept >> summarize(", "{}", pd.DataFrame({"price": [_mean]})),
+    ('kept.merge(vip, on="customer")', "kept >> join(", "{}", _o.merge(_v, on="customer")),
+    ('kept.merge(vip, on="customer", how="left")', "kept >> join(", "{}", _o.merge(_v, on="customer", how="left")),
+    ('kept.join(vip, on="customer", how="anti")', "kept >> keep(", "{}", _o[_o.customer != "Ana"]),
+    ("kept.append(orders)", "kept >> add_rows(", "{}", pd.concat([_o, _o])),
+    ('kept.melt(id_vars="id", value_vars=["price"], value_name="paid")', "kept >> pick(", "{}", _o.melt(id_vars="id", value_vars=["price"], value_name="paid")),
+    ('kept.pivot_table(index="customer", values="price", aggfunc="sum")', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False)["price"].sum()),
+    # A verb of god's behind a dot, and what is asked in brackets.
+    ("kept.keep(col.price > 20)", "kept >> keep(", "{}", _o[_o.price > 20]),
+    ("kept.summarize(spent=total(col.price), by=col.customer)", "kept >> summarize(", "{}", _o.groupby("customer", as_index=False).agg(spent=("price", "sum"))),
+    ("kept[kept.price > 20]", "kept >> keep(", "{}", _o[_o.price > 20]),
+    ('kept[(kept["price"] > 20) & kept.customer.isin(["Ana"])]', "kept >> keep(", "{}", _o[(_o.price > 20) & (_o.customer == "Ana")]),
+    ("kept.loc[kept.price > 20]", "kept >> keep(", "{}", _o[_o.price > 20]),
+    ('kept[["id", "price"]]', "kept >> pick(", "{}", _o[["id", "price"]]),
+    ("kept[:2]", "kept >> take(", "{}", _o[:2]),
+    # The same questions asked of god's own step.
+    ('orders >> keep("price > 20")', "keep(", "orders >> {}", _o[_o.price > 20]),
+    ("orders >> keep(lambda d: d.price > 20)", "keep(", "orders >> {}", _o[_o.price > 20]),
+    ("orders >> add(share=lambda d: d.price / d.price.sum())", "col.price /", "orders >> add(share={})", _o.assign(share=_o.price / _o.price.sum())),
+    ("orders >> add(loud=lambda d: d.customer.str.upper())", "upper(", "orders >> add(loud={})", _o.assign(loud=_o.customer.str.upper())),
+):
+    _pasted(*_case)
+
+
+# **A choice of columns in a place of the reader's own** (2026-12-27): each way of writing it, the line it is told, and what that line answers.
+_survey = pd.DataFrame({"id": [1, 2, 3, 4], "q1": [1, None, 5, None], "q2": [2, None, None, 9], "note": ["a", None, None, "b"]})
+_numbers = ["id", "q1", "q2"]
+_asked_here = {**{each: getattr(god, each) for each in god.__all__}, "survey": _survey, "np": np, "pd": pd}
+_long = pd.DataFrame({"id": [1, 1, 2, 2, 3, 3, 4, 4], "note": ["a", "a", None, None, None, None, "b", "b"], "item": ["q1", "q2"] * 4,
+                      "answer": [1, 2, None, None, 5, None, None, 9]})
+for _line, _right, _ways in (
+    ('summarize(where(kind == "number", average(value)))', pd.DataFrame({"id": [2.5], "q1": [3.0], "q2": [5.5]}), (
+        'summarize(average(where(kind == "number")))', 'summarize(where(kind == "number"), average(value))', 'summarize(where(kind == "number", average))',
+        'summarize(where(kind == "number", np.mean))', 'summarize(where(kind == "number", lambda x: x.mean()))', 'summarize(where(kind == "number").mean())')),
+    ('summarize(where(is_in(name, "q1", "q2"), average(value)))', pd.DataFrame({"q1": [3.0], "q2": [5.5]}), (
+        "summarize(average(col.q1, col.q2))", "summarize(average([col.q1, col.q2]))", "summarize(where([col.q1, col.q2], average(value)))",
+        'summarize(where(["q1", "q2"], average(value)))')),
+    ('summarize(where(starts_with(name, "q"), average(value)))', pd.DataFrame({"q1": [3.0], "q2": [5.5]}), ('summarize(where(starts_with("q"), average(value)))',)),
+    ("summarize(t = total(col.q1) + total(col.q2))", pd.DataFrame({"t": [17]}), ("summarize(t=total(col.q1, col.q2))",)),
+    ('add(where(kind == "number", value * 2))', _survey.assign(**{each: _survey[each] * 2 for each in _numbers}), (
+        'add(where(kind == "number") * 2)', 'add(where(kind == "number"), value * 2)', 'add(where(kind == "number", lambda x: x * 2))')),
+    ('add(mean = average(where(is_in(name, "q1", "q2"))))', _survey.assign(mean=[1.5, None, 5, 9]), ("add(mean=average([col.q1, col.q2]))",)),
+    ('add(mean = average(where(starts_with(name, "q"))))', _survey.assign(mean=[1.5, None, 5, 9]), ('add(mean=average(starts_with(name, "q")))',)),
+    ('pick(col.id, where(starts_with(name, "q")))', _survey[_numbers], ('pick(col.id, starts_with("q"))',)),
+    ("pick(col.q1, col.q2)", _survey[["q1", "q2"]], ("pick(where([col.q1, col.q2]))",)),
+    ('rename(where(starts_with(name, "q"), upper(name)))', _survey.rename(columns={"q1": "Q1", "q2": "Q2"}), (
+        'rename(where(starts_with(name, "q")), upper(name))', 'rename(where(starts_with(name, "q"), upper))', 'rename(upper(where(starts_with(name, "q"))))',
+        'rename(where(starts_with("q"), upper(name)))', 'rename(where(starts_with(name, "q"), lambda each: upper(each)))')),
+    ("lengthen(col.q1, col.q2, name = col.item, value = col.answer)", _long, ("lengthen(where([col.q1, col.q2]), name=col.item, value=col.answer)",)),
+    ('lengthen(where(starts_with(name, "q")), name = col.item, value = col.answer)', _long, ('lengthen(where(starts_with("q")), name=col.item, value=col.answer)',)),
+    ('keep(where_any(starts_with(name, "q"), value > 3))', _survey[2:], (
+        'keep(where(starts_with(name, "q"), value > 3))', 'keep(where(starts_with(name, "q")) > 3)', 'keep(where_any(where(starts_with(name, "q")), value > 3))',
+        'keep(where_any(starts_with(name, "q")) > 3)', 'keep(where_any(starts_with("q"), value > 3))')),
+    ('keep(where_any(is_in(name, "q1", "q2"), value > 3))', _survey[2:], ("keep(where_any([col.q1, col.q2], value > 3))",)),
+    ('keep(where_any(is_in(name, "q1", "q2"), is_missing(value)))', _survey[1:], ("keep(is_missing([col.q1, col.q2]))",)),
+    ('keep(average(where(is_in(name, "q1", "q2"))) > 3)', _survey[2:], ("keep(average([col.q1, col.q2]) > 3)",)),
+    ('keep(where_every(starts_with(name, "q"), ~is_missing(value)))', _survey[:1], ('drop_missing(where(starts_with(name, "q")))', 'drop_missing(starts_with("q"))')),
+    ('keep(where_any(kind == "number", value > 3))', _survey[2:], ("keep(value > 3)",)),
+    ('add(where(name != "note", value * 2))', _survey.assign(**{each: _survey[each] * 2 for each in _numbers}), ("add(where(all_but(col.note), value * 2))",)),
+):
+    try:
+        pd.testing.assert_frame_equal(god.collect(eval(f"survey >> {_line}", dict(_asked_here))), _right.reset_index(drop=True), check_dtype=False)
+        _apart = ""
+    except Exception as problem:
+        _apart = str(problem)
+    check(f"the line answers: {_line}", _apart, "")
+    for _way in _ways:
+        # A space beside the `=` of an argument is the engine's, and the reader's own is read alike.
+        check_error(f"told whole: {_way}", lambda: god.collect(eval(f"survey >> {_way}", dict(_asked_here))), f"`{_line}`")
+check_error("Python's own any of a choice", lambda: any(where(god.starts_with(name, "q"), god.value > 3)), '`where_any(starts_with(name, "q"), value > 3)`')
+check_error("and its sum", lambda: sum(where(god.starts_with(name, "q"))), '`total(where(starts_with(name, "q")))`')
+check_error("a list beside the name", lambda: where(name == [col.q1, col.q2], average(god.value)), '`is_in(name, "q1", "q2")`')
+check_error("a choice asked for a yes or no", lambda: where(god.kind == "number") and 1, "asks for one yes or no")
+
+
+def _changes(asked):
+    """A statement that changes a table, asked of a pipeline."""
+    _kept = f"<{asked}>"
+    linecache.cache[_kept] = (len(asked), None, [asked + "\n"], _kept)
+    exec(compile(asked, _kept, "exec"), dict(_asked_of))
+
+
+for _asked, _told in (
+        ('kept["double"] = kept.price * 2', '`kept["double"] =` changes a table. The step that makes a column is `add`: `kept >> add(double = col.price * 2)`'),
+        ('kept["price"] *= 2', '`kept["price"] *=` changes a table. The step that makes a column is `add`: `kept >> add(price = col.price * 2)`'),
+        ('kept.loc[kept.price > 20, "size"] = "big"', '`kept >> add(size = when(col.price > 20, "big"))`'),
+        ('kept.loc[kept.price > 20, "price"] = 0', "`kept >> add(price = when(col.price > 20, 0, otherwise = col.price))`"),
+        ('kept["price"] = kept.price.fillna(0)', "`kept >> fill_missing(price = 0)`"),
+        ('kept["mean"] = kept.groupby("customer")["price"].transform("mean")', "`kept >> add(mean = average(col.price), by = col.customer)`"),
+        ('kept["place"] = kept.groupby("customer")["price"].rank()', "`kept >> add(place = rank(col.price), by = col.customer)`")):
+    check_error(f"a table's own way to change it: {_asked}", lambda: _changes(_asked), _told)
+for _asked, _told in (
+        ('kept.query("prise > 20")', "There is no column called `prise`. Did you mean `price`?"),
+        ('kept["prise"]', '`kept["prise"]` asks the plan for a column. There is no column called `prise`. Did you mean `price`?'),
+        ('kept.groupby("customer")', "`kept >> summarize(rows = row_count(), by = col.customer)`"),
+        ('kept.groupby("customer").apply(len)', "`kept >> summarize(rows = row_count(), by = col.customer)`"),
+        ('[name for name, rows in kept.groupby("customer")]', "`kept >> summarize(rows = row_count(), by = col.customer)`"),
+        ('kept.filter(regex="^pr")', "the grammar reads no patterns"),
+        ('kept.dropna(thresh=2)', "god's word for `.dropna` is `drop_missing`: `kept >> drop_missing(...)`"),
+        ('kept.merge(kept, on="id")', "`join` takes a table, and `kept` is a pipeline. `collect(kept)` runs it and gives its table")):
+    check_error(f"asked of a pipeline: {_asked}", lambda: repr(eval(_asked, dict(_asked_of))), _told)
+check("a word of theirs is there to be asked", [hasattr(dear, each) for each in ("sort_values", "groupby", "shape", "nothing")], [True, True, False, False])
 check_error("a dot after a verb is read before the `>>`", lambda: _o >> keep(col.price > 20).sort(col.price),
             "a step goes after `>>`, and not after a dot: `>> keep(...) >> sort(...)`")
 check_error("and pandas' method there", lambda: _o >> keep(col.price > 20).sort_values("price"), "`>> keep(...) >> sort(...)`")
@@ -3130,15 +3466,61 @@ check_error("in a sort too", _asks_orders("orders >> sort(col.price / 2)"), "`>>
 check_error("and a question", _asks_orders('orders >> summarize(n = row_count(), by = col.customer == "Ana")'), '`>> add(key = col.customer == "Ana") >> summarize(n = row_count(), by = col.key)`')
 check_error("a method of pandas' goes into the line as god's word", _asks_orders("orders >> summarize(n = row_count(), by = col.day.dt.year)"),
             "`>> add(key = year(col.day)) >> summarize(n = row_count(), by = col.key)`")
-check_error("a method of a text that no word answers is told the words for a text", _asks_orders("orders >> add(x = col.customer.str.isdigit())"),
-            "a column has no method called `str.isdigit`. For a text the grammar has: lower, upper, trim")
-check("and not every function", "standard_deviation" in _said_of(_asks_orders("orders >> add(x = col.customer.str.isdigit())")), False)
+check_error("a method of a text that no word answers is told the words for a text", _asks_orders("orders >> add(x = col.customer.str.swapcase())"),
+            "a column has no method called `str.swapcase`. For a text the grammar has: lower, upper, trim")
+check("and not every function", "standard_deviation" in _said_of(_asks_orders("orders >> add(x = col.customer.str.swapcase())")), False)
+check_error("a text that is a number is asked of `to_number`", _asks_orders("orders >> keep(col.customer.str.isdigit())"), "`~is_missing(to_number(col.customer))`")
 check_error("a pattern is not shown as itself", _asks_orders('orders >> add(x = col.customer.str.replace("[A-Z]+", "", regex=True))'), "`replace_text` takes plain text, not a pattern")
 try:
     import polars as _polars_column
 
     _asked_of["pl"] = _polars_column
-    check_error("polars' own column is told god's", _asks_orders('orders >> keep(pl.col("price") > 3)'), "this is polars' column, which only polars reads. god's is written `col.price`")
+    check_error("polars' own column is told god's", _asks_orders('orders >> keep(pl.col("price") > 3)'),
+                "this is polars' column, which only polars reads. With god's columns the step is `keep(col.price > 3)`")
+    check_error("and god's alone where Python kept no line", lambda: _unread(lambda: _o >> keep(_polars_column.col("price") > 3)), "god's is written `col.price`")
+    check_error("the first column where it reads two", _asks_orders('orders >> add(m=pl.col("price").mean().over("customer"))'),
+                "god's is written `col.price`. A column has no method called `over`. The group goes in the verb, after its values: `add(m = average(col.price), by = col.customer)`")
+    for _case in (
+        ('orders >> keep((pl.col("price") > limit) & pl.col("customer").is_in(["Ana"]))', "keep(", "orders >> {}", _o[(_o.price > 20) & (_o.customer == "Ana")]),
+        ('orders >> add((pl.col("price") * 2).alias("double"), (pl.col("id") + 1).alias("next"))', "add(", "orders >> {}", _o.assign(double=_o.price * 2, next=_o.id + 1)),
+        ('orders >> add(size=pl.when(pl.col("price") > 20).then(pl.lit("big")).otherwise(pl.lit("small")))', "add(", "orders >> {}", _o.assign(size=np.where(_o.price > 20, "big", "small"))),
+        ('orders >> summarize(spent=pl.col("price").sum(), by="customer")', "summarize(", "orders >> {}", _o.groupby("customer", as_index=False).agg(spent=("price", "sum"))),
+        ('orders >> add(year=pl.col("day").dt.year())', "add(", "orders >> {}", _o.assign(year=_o.day.dt.year)),
+        ('kept.filter(pl.col("price") > 20, pl.col("customer") == "Ana")', "kept >> keep(", "{}", _o[(_o.price > 20) & (_o.customer == "Ana")]),
+        ('kept.with_columns((pl.col("price") * 2).alias("double"))', "kept >> add(", "{}", _o.assign(double=_o.price * 2)),
+        ('kept.with_columns([pl.col("price") * 2, (pl.col("id") + 1).alias("next")])', "kept >> add(", "{}", _o.assign(price=_o.price * 2, next=_o.id + 1)),
+        ('kept.with_columns(pl.col("price").mean().over("customer").alias("mean"))', "kept >> add(", "{}", _o.assign(mean=_o.groupby("customer").price.transform("mean"))),
+        ('kept.select("id", (pl.col("price") * 2).alias("double"))', "kept >> add(", "{}", _o.assign(double=_o.price * 2)[["id", "double"]]),
+        ('kept.group_by("customer").agg(pl.col("price").sum().alias("spent"), pl.len())', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False).agg(spent=("price", "sum"), rows=("id", "size"))),
+        ('kept.group_by("customer").agg(pl.sum("price"))', "kept >> summarize(", "{}", _o.groupby("customer", as_index=False)["price"].sum()),
+        ('kept.sort(pl.col("price"), descending=True)', "kept >> sort(", "{}", _o.sort_values("price", ascending=False)),
+        ('orders >> add(size=pl.when(pl.col("price") > 20).then(pl.lit("big")))', "add(", "orders >> {}", _o.assign(size=np.where(_o.price > 20, "big", None))),
+        ('orders >> add(size=pl.when(pl.col("price") > 45).then(pl.lit("big")).when(pl.col("price") > 20).then(pl.lit("middle")).otherwise(pl.lit("small")))', "add(", "orders >> {}",
+         _o.assign(size=np.select([_o.price > 45, _o.price > 20], ["big", "middle"], "small"))),
+        ('orders >> add(x=pl.coalesce("price", "id"))', "add(", "orders >> {}", _o.assign(x=_o.price.fillna(_o.id))),
+        ('orders >> add(x=pl.coalesce(pl.col("price"), pl.lit(0)))', "add(", "orders >> {}", _o.assign(x=_o.price.fillna(0))),
+        ('orders >> add(x=pl.concat_str([pl.col("customer"), pl.lit("-"), pl.col("id")]))', "add(", "orders >> {}", _o.assign(x=_o.customer + "-" + _o.id.astype(str))),
+        ('orders >> add(x=pl.concat_str("customer", "id", separator="-"))', "add(", "orders >> {}", _o.assign(x=_o.customer + "-" + _o.id.astype(str))),
+        ('orders >> add(x=pl.max_horizontal("price", "id"))', "add(", "orders >> {}", _o.assign(x=_o[["price", "id"]].max(axis=1))),
+        ('orders >> pick(pl.exclude("day", "price"))', "pick(", "orders >> {}", _o[["id", "customer"]]),
+    ):
+        _pasted(*_case)
+    # **The table is polars' too, where a reader of polars writes such a step** (2026-12-27). It was taken for something of theirs that has
+    # no words here, and the message had the column alone.
+    _asked_of["towns"] = _polars_column.DataFrame({"id": [1, 2, 3], "shop": ["Ulm", "Bonn", None], "price": [3.0, 9.0, None]})
+    _t = _asked_of["towns"].to_pandas()
+    for _case in (
+        ('towns >> keep(pl.col("price") > 5)', "keep(", "towns >> {}", _t[_t.price > 5]),
+        ('towns >> add(double=pl.col("price") * 2)', "add(", "towns >> {}", _t.assign(double=_t.price * 2)),
+        ('towns >> add(size=pl.when(pl.col("price") > 5).then(pl.lit("big")).otherwise(pl.lit("small")))', "add(", "towns >> {}", _t.assign(size=np.where(_t.price > 5, "big", "small"))),
+        # polars' sum of no value is 0, and god's `total` of none is missing.
+        ('towns >> summarize(spent=pl.col("price").sum(), by=pl.col("shop"))', "summarize(", "towns >> {}",
+         _t.groupby("shop", as_index=False, dropna=False).agg(spent=("price", lambda each: each.sum(min_count=1)))),
+        ('towns >> keep(pl.col("shop").is_in(["Ulm"]))', "keep(", "towns >> {}", _t[_t.shop == "Ulm"]),
+        ('towns >> sort(pl.col("price"), desc=True)', "sort(", "towns >> {}", _t.sort_values("price", ascending=False)),
+        ('towns >> pick(pl.exclude("id"))', "pick(", "towns >> {}", _t[["shop", "price"]]),
+    ):
+        _pasted(*_case)
 except ImportError:
     print("  note: polars is not installed, so its own column was not tried")
 
@@ -4604,9 +4986,11 @@ check_error("and a refusal inside it is god's own",
 import sqlite3 as _sqlite3  # noqa: E402
 
 check_error("DuckDB is not Spark", lambda: god.use_engine(_con, dialect="spark"), "Leave `dialect` out")
+_lite = _sqlite3.connect(":memory:")
 check_error("SQLite is refused, with the way there",
-            lambda: god.use_engine(_sqlite3.connect(":memory:")),
+            lambda: god.use_engine(_lite),
             "this connection is to SQLite.\n  DuckDB can attach that database")
+_lite.close()
 check_error("a table is not a connection", lambda: god.use_engine(people), "takes a database connection")
 check_error("nor is a dialect god lacks", lambda: god.use_engine(_con, dialect="mssql"), 'takes "sql" or "spark"')
 check("a refused connection leaves the one in use", len(collect(god.god_table("far.shop.orders"))), 3)

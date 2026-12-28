@@ -14,8 +14,8 @@ import difflib
 import inspect
 import keyword
 
-from .columns import Expr, GodError, _date_order_of, _in_python, _in_python_value, _spelled_name, piece
-from .verbs import _name_in_caller, _ordered
+from .columns import Expr, GodError, _argument, _date_order_of, _in_python, _in_python_value, _spelled_name, _told_of_a_pattern, is_frame, piece
+from .verbs import Pipeline, _name_in_caller, _ordered
 
 
 class Misfit(GodError, TypeError):
@@ -27,6 +27,43 @@ class Misfit(GodError, TypeError):
 
     __module__ = "god"
     __qualname__ = "GodError"
+
+
+# The verbs that a table can stand in front of, and the two that take another table in their parentheses.
+_STEPS = frozenset({
+    "keep", "pick", "add", "summarize", "sort", "take", "take_last", "join", "add_rows", "add_combinations", "drop_duplicates",
+    "drop_missing", "fill_missing", "rename", "lengthen", "widen",
+})
+_OF_TWO_TABLES = frozenset({"join", "add_rows"})
+
+
+def table_inside(function, args, given) -> str | None:
+    """What is said of a table written inside the parentheses of a step, or None where the first thing in them is none.
+
+    **R's reader writes it there, and R takes it** (2026-12-27): `keep(orders, price > 5)` is what `orders |> keep(price > 5)` hands to
+    `keep`. In Python the step was told that it takes one question, and `join(orders, vip, by=col.id)` was shown a `join` with the first
+    table in it. A function of pandas' or polars' own takes its table first as well."""
+    from .line import with_the_table_in_front
+
+    verb = function.__name__
+    if verb not in _STEPS or not args or not _is_a_table(args[0]):
+        return None
+    more = args[1:]
+    if not (more or given or verb in ("drop_duplicates", "drop_missing")) or (verb in _OF_TWO_TABLES and not (more and _is_a_table(more[0]))):
+        return None
+    written = with_the_table_in_front(_STEPS)
+    if written is None:
+        parts = [*map(_table_or_value, more), *(f"{name} = {_table_or_value(value)}" for name, value in given.items())]
+        written = f"{_name_in_caller(args[0])} >> {verb}({', '.join(parts)})"
+    return f"`{verb}` is a step, and the table goes in front of it: `{written}`"
+
+
+def _is_a_table(value) -> bool:
+    return is_frame(value) or isinstance(value, Pipeline)
+
+
+def _table_or_value(value) -> str:
+    return _name_in_caller(value, "other_table") if _is_a_table(value) else _shown(value)
 
 
 def _shown(value) -> str:
@@ -140,16 +177,17 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
     elif verb == "lengthen":
         tell(("id_vars", "index"), f"The columns that stay go in `all_but`: lengthen(all_but({_listed(of('id_vars', 'index'))}))")
         tell(("value_vars", "on"), f"The columns that become rows go in unnamed: lengthen({_listed(of('value_vars', 'on'))})")
-        tell(("var_name", "variable_name"), f"The column of names is `name`: name={_column(of('var_name', 'variable_name'))}")
-        tell("value_name", f"The column of values is `value`: value={_column(of('value_name'))}")
+        # pandas' names for the two, and tidyr's.
+        tell(("var_name", "variable_name", "names_to"), f"The column of names is `name`: name={_column(of('var_name', 'variable_name', 'names_to'))}")
+        tell(("value_name", "values_to"), f"The column of values is `value`: value={_column(of('value_name', 'values_to'))}")
     elif verb == "widen":
-        tell(("columns", "on"), f"The column the new names come from is `name`: name={_column(of('columns', 'on'))}")
-        tell("values", f"What fills the cells is `value`: value={_column(of('values'))}")
-        tell("index", f"The columns that say which rows go together are `by`: by={_column(of('index'))}")
+        tell(("columns", "on", "names_from"), f"The column the new names come from is `name`: name={_column(of('columns', 'on', 'names_from'))}")
+        tell(("values", "values_from"), f"What fills the cells is `value`: value={_column(of('values', 'values_from'))}")
+        tell(("index", "id_cols"), f"The columns that say which rows go together are `by`: by={_column(of('index', 'id_cols'))}")
         # Named by the reader's own `values`, or by `value` where they wrote god's.
         cells = _column(of("values")) if "values" in given else "col.value"
         made = of("aggfunc", "aggregate_function")
-        made = _aggregate_of(made if isinstance(made, str) or callable(made) else "mean", cells) or f"average({cells})"
+        made = _aggregate_of(made if isinstance(made, str) or callable(made) and not isinstance(made, Expr) else "mean", cells) or f"average({cells})"
         tell(("aggfunc", "aggregate_function"), f"What to do with several values in one cell goes in `value`: value={made}")
         tell("fill_value", f"What an empty cell holds is missing={_shown(of('fill_value'))}. It needs `giving` beside it, "
                            "with the names of the columns that `widen` makes")
@@ -167,7 +205,10 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
         tell("fill_value", "Fill the new rows in the next step, with `fill_missing`")
     elif verb in ("to_date", "to_datetime"):
         order = _date_order_of(of("format"), of("dayfirst", "day_first") is True)
-        if "format" in given or order:
+        told = _told_of_a_pattern(positional[0]._text, of("format")) if positional and isinstance(positional[0], Expr) else None
+        if told is not None:
+            tell("format", told)
+        elif "format" in given or order:
             tell(("format", "dayfirst", "day_first"),
                  f"Which part comes first is said in words, and year first needs none: {verb}({first or 'col.date'}{order})")
     elif verb in _REDUCES and "by" in given:
@@ -210,6 +251,10 @@ def _by_name(verb: str, args: tuple) -> str:
 _REDUCES = ("total", "average", "median", "smallest", "largest", "standard_deviation",
             "first", "last", "unique_count", "row_count", "join_rows", "rank", "running_total",
             "previous", "following", "rolling", "latest")
+
+
+# The ones that read one column and nothing beside it.
+_OF_A_COLUMN = ("total", "average", "median", "smallest", "largest", "standard_deviation", "unique_count")
 
 
 # The other libraries' words most often misspelled, by the verb they reach.
@@ -290,20 +335,22 @@ def misfit(function, args: tuple, kwargs: dict):
             told = _by_name(name, args)
             if told:
                 return told
-        if name == "total" and all(isinstance(a, Expr) for a in args):
-            return ("`total` adds one column down its rows. Across the columns of each row, the grammar writes it "
-                    f"out: {' + '.join(_shown(a) for a in args)}")
-        if name in ("average", "smallest", "largest") and all(isinstance(a, Expr) and a._column is not None for a in args):
-            listed = ", ".join(f'"{a._column}"' for a in args)
-            return (f"`{name}` reads one column down its rows. To read across the columns of each row, ask for them "
-                    f"with `where`: {name}(where(is_in(name, {listed})))")
-        if name in ("smallest", "largest") and len(args) == 2 and all(isinstance(a, Expr) for a in args):
-            a, b = (_shown(x) for x in args)
-            sign = ">" if name == "largest" else "<"
-            return (f"`{name}` reads one column down its rows. Across the columns of each row, the grammar writes it "
-                    f"out: when(({a} {sign} {b}) | is_missing({b}), {a}, otherwise={b})")
+        # **Several columns go on to the engine** (2026-12-27), which knows the step they stand in: in a `summarize` each of them
+        # has an answer of its own, and `average(where(...))` across the row was told there as well.
+        if name in _OF_A_COLUMN and all(isinstance(a, Expr) for a in args):
+            return Expr(f"{name}({', '.join(map(_argument, args))})")
         words = ", ".join(f"`{p.name}`" for p in takes.values())
         return f"`{name}` was handed more than it takes. It takes {words}" if words else f"`{name}` takes nothing"
+    # `starts_with("q")`, and a question about several columns with nothing to ask of them (2026-12-27).
+    if name in ("starts_with", "ends_with", "contains") and len(args) == 1 and isinstance(args[0], str) and not kwargs:
+        from .verbs import _Looked
+
+        return _Looked(name, args[0])
+    if name in ("where_any", "where_every") and len(args) == 1 and not kwargs:
+        from .verbs import _Where, _several_columns
+
+        columns = args[0]._in_a_value() if isinstance(args[0], _Where) else _several_columns(args[0]) or _argument(args[0])
+        return Expr(f"{name.removeprefix('where_')}({columns})")
     # A place left empty: Python names it, and its words are plain enough.
     return f"`{name}`" + plain.removeprefix(name) if plain.startswith(name) else f"`{name}`: {plain}"
 

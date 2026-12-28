@@ -167,6 +167,9 @@ god_columns_asked <- function(e) {
   e <- god_unprefixed(god_ungroup(e))
   one_of <- function(names) if (length(names) == 1L) call("==", quote(name), names[[1L]]) else as.call(c(quote(is_in), quote(name), as.list(names)))
   if (is.symbol(e) || (is.character(e) && length(e) == 1L)) return(one_of(as.character(e)))
+  # `pick(!!sym(wanted))` and `pick(!!!syms(wanted))` ask for the columns whose names `wanted` holds.
+  if (is.symbol(named <- god_column_named_by(e))) return(call("is_in", quote(name), named))
+  if (!is.null(several <- god_columns_named_by(e))) return(call("is_in", quote(name), several))
   if (!is.null(run <- god_columns_run(e))) return(one_of(run))
   if (!is.call(e) || !is.symbol(e[[1L]])) return(NULL)
   op <- as.character(e[[1L]])
@@ -174,6 +177,7 @@ god_columns_asked <- function(e) {
   if (identical(op, "matches") && length(args) == 1L) return(god_pattern_question(args[[1L]]))
   # A question of god's own, with no `where` around it.
   if ((op %in% names(god_text_tests) && length(args) == 2L || op %in% c("is_in", "%in%") && length(args) > 1L) && identical(args[[1L]], quote(name))) return(e)
+  if (op %in% c("==", "!=") && length(args) == 2L && (identical(args[[1L]], quote(name)) || identical(args[[1L]], quote(kind)))) return(e)
   if (op %in% c("&", "|") && length(args) == 2L) {
     asked <- lapply(args, god_columns_asked)
     return(if (!any(vapply(asked, is.null, NA))) as.call(c(as.name(op), asked)))
@@ -250,6 +254,10 @@ god_listed <- function(chosen, asked, by_name = FALSE) {
       said <- lapply(args, away)
       return(if (length(said) && !given && !any(vapply(said, is.null, NA))) paste(unlist(said), collapse = ", "))
     }
+    if (is.symbol(god_column_named_by(e)) || !is.null(god_columns_named_by(e))) {
+      theirs <<- TRUE
+      return(question(god_columns_asked(e)))
+    }
     if (op %in% c("-", "!") && length(args) == 1L) {
       theirs <<- TRUE
       return(away(args[[1L]]))
@@ -268,7 +276,7 @@ god_listed <- function(chosen, asked, by_name = FALSE) {
       if (by_name) theirs <<- TRUE
       return(sprintf("%s%s", if (by_name) "" else "where ", question(asks)))
     }
-    asks <- if (op %in% c("starts_with", "ends_with", "contains", "matches", "all_of", "any_of", "where", "&", "|")) god_columns_asked(e)
+    asks <- if (op %in% c("starts_with", "ends_with", "contains", "matches", "all_of", "any_of", "where", "&", "|", "==", "!=", "is_in", "%in%")) god_columns_asked(e)
     if (is.null(asks)) return(NULL)
     theirs <<- TRUE
     question(asks)
@@ -319,8 +327,8 @@ god_word_for_names <- function(e, here) {
   if (!is.call(e) || is.null(here)) return(NULL)
   op <- god_called(e)
   if (op %in% c("across", "pick") && length(e) == 2L) return(god_word_for_names(e[[2L]], here))
-  word <- if (op %in% c("all_of", "any_of") && length(e) == 2L) e[[2L]]
-          else if (identical(op, "[[") && length(e) == 3L && identical(e[[2L]], quote(.data))) e[[3L]]
+  one <- god_column_named_by(e)
+  word <- if (op %in% c("all_of", "any_of") && length(e) == 2L) e[[2L]] else if (is.symbol(one)) one else god_columns_named_by(e)
   held <- if (length(all.vars(word))) tryCatch(eval(word, here), error = function(error) NULL)
   if (is.character(held) && length(held)) list(word = word, names = held)
 }
@@ -400,6 +408,31 @@ god_applied <- function(op, e) {
   sprintf("%s(%s)", op, paste(vapply(c(columns, list(made)), god_argument, ""), collapse = ", "))
 }
 
+# **`glue("{meter}-{tariff}")` and stringr's `str_glue`** (2026-12-27) go on with their pieces apart, `glue([meter], "-", [tariff])`, and the
+# engine tells `join_text`. R was to answer it first, and R has no `meter`. NULL where a piece is no code, or the call says more.
+god_glued <- function(op, args) {
+  if (!op %in% c("glue", "str_glue") || !length(args) || any(nzchar(names(args))) || !all(vapply(args, is.character, NA))) return(NULL)
+  text <- paste(unlist(args), collapse = "")
+  parts <- regmatches(text, gregexpr("\\{[^{}]+\\}", text), invert = NA)[[1L]]
+  pieces <- lapply(parts[nzchar(parts)], function(part) {
+    if (!grepl("^\\{[^{}]+\\}$", part)) return(part)
+    tryCatch(str2lang(substring(part, 2L, nchar(part) - 1L)), error = function(error) NULL)
+  })
+  if (any(vapply(pieces, is.null, NA)) || !any(vapply(pieces, is.language, NA))) return(NULL)
+  sprintf("%s(%s)", op, paste(vapply(pieces, god_argument, ""), collapse = ", "))
+}
+
+# slider's `slide_dbl(price, mean, .before = 2)` and `~ mean(.x)`: the function goes on by its name, as a text.
+god_function_named <- function(args) {
+  lapply(args, function(arg) {
+    of <- if (is.call(arg) && identical(arg[[1L]], as.name("~")) && length(arg) == 2L) arg[[2L]]
+          else if (is.call(arg) && identical(arg[[1L]], as.name("function"))) arg[[3L]]
+    if (is.call(of) && identical(of[[1L]], as.name("{")) && length(of) == 2L) of <- of[[2L]]
+    name <- if (is.symbol(arg)) as.character(arg) else if (is.call(of) && length(of) >= 2L && is.symbol(of[[2L]])) god_called(of) else ""
+    if (name %in% c("mean", "sum", "min", "max", "median", "sd")) name else arg
+  })
+}
+
 # **`pick(where(starts_with(name, "q"), value * 2))`** (2026-12-27): a `where` only chooses the
 # columns there, and the verb that makes something of each is another one.
 god_only_chooses <- function(rule, verb) {
@@ -466,6 +499,8 @@ god_pick_condition <- function(e) {
   if (identical(op, "(")) {
     return(god_pick_condition(args[[1L]]))
   }
+  # What `god_chosen_another_way` left.
+  if (identical(op, ".god_chosen")) return(args[[1L]])
   if (op %in% names(god_logic) && length(args) == 2L) {
     return(sprintf(
       "(%s %s %s)",
@@ -668,6 +703,15 @@ god_call_expr <- function(e) {
   if (identical(op, ".god_name")) {
     return("name")
   }
+  if (identical(op, ".god_chosen")) return(args[[1L]])
+  if (identical(op, ".god_function")) return(sprintf("function(%s)", god_argument(args[[1L]])))
+  # Several columns where one value belongs, which the engine has the `where` for (2026-12-27).
+  if (identical(op, "c") && length(args) > 1L && all(vapply(args, is.symbol, NA))) {
+    return(sprintf("[%s]", paste(vapply(args, function(x) god_piece(as.character(x)), ""), collapse = ", ")))
+  }
+  if (identical(op, "all_but") && length(args) && all(vapply(args, is.symbol, NA))) {
+    return(sprintf("(all_but [%s])", paste(vapply(args, function(x) god_piece(as.character(x)), ""), collapse = ", ")))
+  }
 
   # **A quantifier anywhere but a `keep`'s whole condition is written out
   # anyway**, so the grammar can say where it stands. Read only there, R called
@@ -732,6 +776,16 @@ god_call_expr <- function(e) {
   }
 
   if (!is.null(applied <- god_applied(op, e))) return(applied)
+  if (!is.null(glued <- god_glued(op, args))) return(glued)
+  if (grepl("^(slide|rollapply|frollapply)", op)) args <- god_function_named(args)
+
+  # `scale(price)[, 1]` takes the values out of the matrix that R's `scale` makes of them, and `str_split_fixed(name, ", ", 2)[, 1]` one
+  # piece of each text.
+  if (identical(op, "[") && length(args) == 3L && identical(args[[2L]], quote(expr = )) && is.numeric(args[[3L]]) && is.call(args[[1L]])) {
+    made <- args[[1L]]
+    if (identical(god_called(made), "scale") && args[[3L]] == 1) return(god_expr(made))
+    if (identical(god_called(made), "str_split_fixed") && length(made) == 4L) return(god_expr(as.call(c(as.list(made), args[[3L]]))))
+  }
 
   # **Square brackets behind a column take some of its values** (2026-12-26), as in
   # `price[customer == "Ana"]` and `customer[which.max(price)]`. The engine has the words for each.
@@ -739,6 +793,8 @@ god_call_expr <- function(e) {
   if (op %in% c("[", "[[") && length(args) == 2L && !identical(args[[2L]], quote(expr = ))) {
     # `strsplit(code, "-")[[1]][2]` is the second piece of a text.
     cut <- if (is.call(args[[1L]]) && identical(args[[1L]][[1L]], as.name("[[")) && is.numeric(args[[2L]])) args[[1L]][[2L]]
+    # `str_split(tags, ";")[[1]]` alone is what a reader writes for the first piece (2026-12-27).
+    if (is.null(cut) && identical(op, "[[") && is.numeric(args[[2L]])) cut <- args[[1L]]
     if (is.call(cut) && god_called(cut) %in% c("strsplit", "str_split") && length(cut) >= 3L) {
       return(sprintf("strsplit(%s, %s, %s)", god_argument(cut[[2L]]), god_argument(cut[[3L]]), god_argument(args[[2L]])))
     }
@@ -1033,21 +1089,52 @@ god_other_ways <- function(op, name, args) {
     return(sprintf("`rank` takes no `%s`. Rows that tie share the first of their places, and a row with no value has none: %s", name,
                    god_mended(written, if (down) call("rank", key, desc = TRUE) else call("rank", key))))
   }
-  if (name %in% c("label", "abbr") && op %in% c("month", "weekday")) {
-    names <- if (identical(op, "month")) c("Jan", "Feb") else c("Mon", "Tue")
-    return(sprintf("`%s` takes no `%s`, because its answer is a number. `look_up` gives each number a name: look_up(%s(%s), 1, \"%s\", 2, \"%s\", otherwise = NA)",
-                   op, name, op, god_shown(args[[1L]]), names[[1L]], names[[2L]]))
-  }
+  if (name %in% c("label", "abbr") && op %in% c("month", "weekday")) return(god_named_days(op, args))
   if (name %in% c("order_by", ".order_by") && op %in% c("first", "last", "previous", "following", "running_total", "latest", "rolling")) {
     by <- god_ungroup(args[[name]])
     down <- is.call(by) && god_called(by) %in% c("desc", "-") && length(by) == 2L
-    return(sprintf("`%s` takes no `%s`. The order goes in a step before this one: %s", op, name,
-                   god_ordered(god_shown(if (down) by[[2L]] else by), down)))
+    written <- as.call(c(list(as.name(op)), args))
+    step <- god_swapped(.god$call, written, as.call(c(list(as.name(op)), unname(args[names(args) != name]))))
+    line <- c(god_ordered(god_shown(if (down) by[[2L]] else by), down), if (!identical(step, .god$call) && length(step) > 2L) god_shown(step[-2L]))
+    return(sprintf("`%s` takes no `%s`. The order goes in a step before this one: %s", op, name, god_coded(paste(line, collapse = " |> "))))
   }
   NULL
 }
 
+# **`month(day, label = TRUE)`, lubridate's way to the name of the month** (2026-12-27): all twelve names, or the number where the name is
+# only compared. It was told a `look_up` with the first two.
+god_named_days <- function(op, args) {
+  written <- as.call(c(list(as.name(op)), args))
+  bare <- as.call(list(as.name(op), args[[1L]]))
+  whole <- identical(args[["abbr"]], FALSE) || identical(args[["abbr"]], quote(F))
+  names <- if (identical(op, "month")) month.name else c("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+  if (!whole) names <- substr(names, 1L, 3L)
+  number <- function(e) {
+    if (is.character(e) && length(e) == 1L && e %in% names) return(as.numeric(match(e, names)))
+    if (god_called_c(e)) for (i in seq_along(e)[-1L]) e[[i]] <- number(e[[i]])
+    e
+  }
+  compared <- function(e) {
+    if (!is.call(e)) return(e)
+    if (length(e) == 3L && god_called(e) %in% c("==", "!=", "%in%", "is_in") && (identical(e[[2L]], written) || identical(e[[3L]], written))) {
+      for (i in 2:3) e[[i]] <- if (identical(e[[i]], written)) bare else number(e[[i]])
+      return(e)
+    }
+    for (i in seq_along(e)) if (!identical(e[[i]], quote(expr = )) && !is.null(e[[i]])) e[[i]] <- compared(e[[i]])
+    e
+  }
+  says <- sprintf("`%s` takes no `label`, because its answer is a number", op)
+  put <- compared(.god$call)
+  if (!identical(put, .god$call)) return(sprintf("%s. Ask about the number: %s", says, god_call_shown(put, god_coded(god_shown(bare)))))
+  pairs <- unlist(lapply(seq_along(names), function(i) list(as.numeric(i), names[[i]])), recursive = FALSE)
+  sprintf("%s. `look_up` gives each number a name: %s. A text sorts by its letters, and the number sorts as the %s do", says,
+          god_coded(god_shown(as.call(c(list(as.name("look_up"), bare), pairs, list(otherwise = NA))))), if (identical(op, "month")) "months" else "days")
+}
+
 god_match_arguments <- function(op, args) {
+  # `format` is base R's name for how a date is written, and what it holds is told of as the `order` that it stands for.
+  pattern <- names(args) %in% c("format", "tryFormats", "orders")
+  if (op %in% c("to_date", "to_datetime") && any(pattern) && !"order" %in% names(args)) names(args)[pattern] <- "order"
   given <- names(args)
   if (is.null(given) || !any(nzchar(given))) return(args)
   takes <- god_arguments[[op]]
@@ -1200,6 +1287,8 @@ god_asked <- function(pipeline, here, verb, made = character()) {
   asked$made <- made
   asked$words <- character()
   asked$set <- FALSE
+  # Whether this stands inside dplyr's `across`, `pick` or `if_any`, or in a step of theirs.
+  asked$theirs <- isTRUE(.god$theirs)
   # Whether one value is wanted here, which is so of a function's argument only where it is god's.
   asked$one <- TRUE
   # The other side of the comparison a value stands in, and the function of R's around it.
@@ -1214,6 +1303,12 @@ god_settle <- function(e, asked) {
   if (!is.call(e)) return(e)
   op <- god_called(e)
 
+  # `!!sym("price") > 5` has the two marks round the whole of it.
+  marked <- identical(op, "!") && is.call(e[[2L]]) && identical(e[[2L]][[1L]], as.name("!"))
+  first <- if (marked) god_unmarked(e) else e
+  while (marked && is.call(first) && length(first) == 3L && is.null(god_column_named_by(first))) first <- first[[2L]]
+  if ((marked || !identical(op, "!")) && !is.null(god_column_it_names(first, asked))) god_stop(god_told_how_named(e, asked), call. = FALSE)
+
   # `matching` names a table and its keys, a function's arguments are its own,
   # and `{{ }}` is refused where the call is read.
   if (op %in% c("matching", "function", "{")) return(e)
@@ -1227,14 +1322,16 @@ god_settle <- function(e, asked) {
     # `price[customer == who]` takes some of a column, and what is in the brackets is read on.
     if (!op %in% c("[", "[[") || asked$set || !identical(settled, e)) return(settled)
     god_looked_up(e, asked)
+    god_matched(e, asked)
     if (god_reads_a_table(e[[2L]], asked)) return(e)
   }
+  god_holes_of_each_row(e, asked)
   if (op %in% c("unname", "as.vector") && length(e) == 2L && is.call(e[[2L]])) god_looked_up(e[[2L]], asked, e)
   # Each value of `vip$customer` once is told as the whole column is.
   if (identical(op, "unique") && length(e) == 2L && is.null(asked$outer) && !is.null(god_column_of(e[[2L]], asked$here)) &&
       is.null(god_own_column(e[[2L]], asked))) return(god_settle(e[[2L]], asked))
   # `!!limit` is refused where it is read, and the refusal says the name.
-  if (identical(op, "!") && is.call(e[[2L]]) && identical(e[[2L]][[1L]], as.name("!"))) return(e)
+  if (marked) return(e)
   god_note_call(e, op, asked)
   # **`Sys.Date()` alone was taken out of `day > Sys.Date() - 30`** (2026-12-27), and what was left, a date less a number, was
   # refused next. R answers the whole of what reads nothing from the table.
@@ -1243,13 +1340,16 @@ god_settle <- function(e, asked) {
   # **`across(all_of(wanted), mean)`** (2026-12-27) was told that `wanted` holds two values where one goes, or to let R answer
   # `all_of(wanted)` first, which R refuses. It asks whether a column's name is one of them.
   if (op %in% c("across", "c_across", "pick", "if_any", "if_all")) e <- god_names_asked_for(e)
+  # A `where(is.numeric)` inside dplyr's `across` is dplyr's own, and is read with the `across`.
+  if (op %in% c("where", "where_any", "where_every") && !isTRUE(asked$theirs)) e <- god_chosen_another_way(e, asked)
 
   words <- asked$words
   set <- asked$set
   one <- asked$one
   beside <- asked$beside
   outer <- asked$outer
-  on.exit({ asked$words <- words; asked$set <- set; asked$one <- one; asked$beside <- beside; asked$outer <- outer }, add = TRUE)
+  theirs <- asked$theirs
+  on.exit({ asked$words <- words; asked$set <- set; asked$one <- one; asked$beside <- beside; asked$outer <- outer; asked$theirs <- theirs }, add = TRUE)
   if (is.null(outer) && god_is_rs_own(e, op, asked)) {
     asked$outer <- e
     # `nrow(orders)`, `unique(limits)` in a set: no value of the table's is in it. `max(limit, 15)` was told `largest(20)`,
@@ -1257,10 +1357,11 @@ god_settle <- function(e, asked) {
     if (set || god_reads_a_table(e, asked) || (op %in% god_over_many && !god_reads_its_own(e, asked))) god_answered_first(e)
   }
   written <- e
-  if (identical(op, "cut")) e <- god_ends_written(e)
+  if (op %in% c("cut", "findInterval")) e <- god_ends_written(e, asked)
   compared <- op %in% c("==", "!=", "<", "<=", ">", ">=") && length(e) == 3L
   # Inside a `where`, these three are the grammar's words for the column in hand.
   if (op %in% c("where", "where_any", "where_every", "across", "c_across", "pick", "if_any", "if_all")) asked$words <- c("name", "kind", "value")
+  if (op %in% c("across", "c_across", "pick", "if_any", "if_all")) asked$theirs <- TRUE
   for (i in seq_along(e)[-1L]) {
     if (identical(e[[i]], quote(expr = ))) next
     # **R's `NULL` is no value at all** (2026-12-27), so `total(price, NULL)` lost its second argument here and answered.
@@ -1282,6 +1383,60 @@ god_settle <- function(e, asked) {
     e[[i]] <- god_settle(e[[i]], asked)
   }
   e
+}
+
+# **dplyr's ways to choose columns, inside god's own `where`** (2026-12-27): `where(starts_with("q"), average(value))`,
+# `where(c(q1, q2), ...)`, `where(is.numeric, ...)` and `where_any(-id, ...)`, with `\\(x) mean(x)` or `~ mean(.x)` for what is
+# made of each. Every one was told `pick(where(starts_with(name, "q")))`, or that god cannot read a list of 1. Each goes on as
+# what it chooses and what it makes, and the engine writes the reader's own step.
+god_chosen_another_way <- function(e, asked) {
+  parts <- as.list(e)[-1L]
+  given <- if (is.null(names(parts))) rep("", length(parts)) else names(parts)
+  at <- c(which(given == "condition"), which(!nzchar(given)))[1L]
+  if (is.na(at) || identical(parts[[at]], quote(expr = ))) return(e)
+  said <- god_way_of_choosing(god_unprefixed(god_ungroup(parts[[at]])), asked)
+  if (!is.null(said)) e[[at + 1L]] <- call(".god_chosen", said)
+  made <- c(which(given %in% c("value", "test")), setdiff(which(!nzchar(given)), at))[1L]
+  if (is.na(made) || identical(parts[[made]], quote(expr = ))) return(e)
+  rule <- god_ungroup(parts[[made]])
+  if (is.call(rule) && (identical(rule[[1L]], as.name("function")) || (identical(rule[[1L]], as.name("~")) && length(rule) == 2L))) {
+    of <- if (identical(asked$verb, "rename")) quote(name) else quote(value)
+    e[[made + 1L]] <- call(".god_function", god_of_each(rule, columns = list(of)))
+  }
+  e
+}
+
+# What chooses the columns in another package's way, as the engine reads it, or NULL where it is a question of god's.
+god_way_of_choosing <- function(e, asked) {
+  own <- function(x) {
+    x <- god_unprefixed(god_ungroup(x))
+    if (!is.call(x)) return(FALSE)
+    op <- god_called(x)
+    if (op %in% c("&", "|", "!")) return(all(vapply(as.list(x)[-1L], own, NA)))
+    if (op %in% c("==", "!=", "is_in", "%in%", "grepl", names(god_text_tests))) return(any(c("name", "kind") %in% all.names(x)))
+    FALSE
+  }
+  if (own(e)) return(NULL)
+  bracketed <- function(names) sprintf("[%s]", paste(vapply(names, god_piece, ""), collapse = ", "))
+  plain <- function(parts) length(parts) && all(vapply(parts, function(x) is.symbol(x) || is.character(x), NA))
+  another <- function(question) if (!is.null(question)) sprintf("another_way(%s)", god_pick_condition(god_settle(call("where", question), asked)[[2L]]))
+  if (is.symbol(e)) {
+    name <- as.character(e)
+    if (name %in% god_columns_now(asked)) return(bracketed(name))
+    if (is.character(god_held(name, asked$here))) return(another(call("is_in", quote(name), e)))
+    return(another(god_columns_asked(call("where", e))))
+  }
+  if (isTRUE(e)) return(another(quote(name != "")))
+  if (is.character(e) && length(e) == 1L) return(bracketed(e))
+  if (!is.call(e)) return(NULL)
+  op <- god_called(e)
+  args <- unname(as.list(e)[-1L])
+  if (op %in% c("starts_with", "ends_with", "contains") && length(args) == 1L && is.character(args[[1L]])) return(sprintf("%s(%s)", op, god_text(args[[1L]])))
+  if (identical(op, "c") && length(args) > 1L && plain(args)) return(bracketed(vapply(args, as.character, "")))
+  if (identical(op, "all_but") && plain(args)) return(sprintf("(all_but %s)", bracketed(vapply(args, as.character, ""))))
+  # One more `where` around the question.
+  if (identical(op, "where") && length(args) == 1L && own(args[[1L]])) return(sprintf("(where %s)", god_pick_condition(god_settle(e, asked)[[2L]])))
+  another(god_columns_asked(e))
 }
 
 # `across(all_of(wanted), mean)` with the question that chooses its columns, `is_in(name, wanted)`.
@@ -1346,6 +1501,14 @@ god_other_operator <- function(e, op) {
     "%flike%" = call("contains", left, right),
     "%between%" = , "%inrange%" = if (is.call(right) && god_called(right) %in% c("c", "list", ".") && length(right) == 3L)
       as.call(c(quote(between), list(left), unname(as.list(right)[-1L]))),
+    # lubridate's `day %within% interval(start, end)`.
+    "%within%" = if (is.call(right) && god_called(right) %in% c("interval", "%--%") && length(right) == 3L) {
+      end <- function(of) {
+        if (is.call(of) && god_called(of) %in% c("ymd", "as.Date", "as_date") && length(of) == 2L && is.character(of[[2L]])) of <- of[[2L]]
+        if (is.character(of)) call(if (grepl(":", of, fixed = TRUE)) "to_datetime" else "to_date", of) else of
+      }
+      call("&", call(">=", left, end(right[[2L]])), call("<=", left, end(right[[3L]])))
+    },
     "%chin%" = one_of,
     "%nin%" = , "%notin%" = , "%!in%" = , "%ni%" = call("!", one_of),
     "%||%" = call("first_present", left, right))
@@ -1353,7 +1516,8 @@ god_other_operator <- function(e, op) {
     god_stop(sprintf(paste0("the grammar has no operator `%s`. It has `+`, `-`, `*`, `/`, `%%%%` and `%%/%%`, the comparisons `==`, `!=`, ",
                             "`<`, `<=`, `>` and `>=`, and `%%in%%`, `&`, `|` and `!`"), op), call. = FALSE)
   }
-  god_stop(sprintf("the grammar has no operator `%s`, and says it with a word: %s", op, god_mended(e, ours)), call. = FALSE)
+  how <- if (identical(op, "%within%")) "asks about the two ends" else "says it with a word"
+  god_stop(sprintf("the grammar has no operator `%s`, and %s: %s", op, how, god_mended(e, ours)), call. = FALSE)
 }
 
 # `labels[customer]`, which takes each row's value from a vector by its name, told `look_up`
@@ -1362,11 +1526,13 @@ god_other_operator <- function(e, op) {
 # **It is how base R replaces one value with another** (2026-12-26), and it was told that there is
 # no column called `labels`.
 god_looked_up <- function(e, asked, whole = e) {
-  if (!god_called(e) %in% c("[", "[[") || length(e) != 3L || !is.symbol(e[[2L]]) || !is.language(e[[3L]]) ||
+  # `c(day = 0.3, night = 0.2)[tariff]`, with the vector written in its place (2026-12-27).
+  written <- god_called_c(e[[2L]]) && !is.null(names(e[[2L]])) && all(vapply(as.list(e[[2L]])[-1L], is.atomic, NA))
+  if (!god_called(e) %in% c("[", "[[") || length(e) != 3L || !(is.symbol(e[[2L]]) || written) || !is.language(e[[3L]]) ||
       identical(e[[3L]], quote(expr = ))) return(invisible(NULL))
   key <- god_ungroup(e[[3L]])
-  name <- as.character(e[[2L]])
-  held <- god_held(name, asked$here)
+  name <- if (written) "" else as.character(e[[2L]])
+  held <- if (written) eval(e[[2L]], baseenv()) else god_held(name, asked$here)
   if (is.null(held) && name %in% c("letters", "LETTERS", "month.abb", "month.name")) held <- get(name, envir = baseenv())
   if (!is.atomic(held) || is.object(held) || length(held) < 2L || name %in% god_columns_now(asked) ||
       !any(god_names_read(key) %in% god_columns_now(asked)) ||
@@ -1377,7 +1543,7 @@ god_looked_up <- function(e, asked, whole = e) {
     numbers <- suppressWarnings(as.numeric(keys))
     if (!anyNA(numbers)) keys <- numbers
   }
-  said <- sprintf("`%s` takes each row's value from a vector your session holds", god_shown(e))
+  said <- sprintf(if (written) "`%s` takes each row's value from a vector by its name" else "`%s` takes each row's value from a vector your session holds", god_shown(e))
   if (length(held) > 12L) {
     column <- if (is.symbol(key)) as.character(key) else "key"
     god_stop(sprintf("%s. Make a table of the two and join it: pairs <- data.frame(%s = %s, value = unname(%s)), then `join(pairs, by = %s)`",
@@ -1389,13 +1555,57 @@ god_looked_up <- function(e, asked, whole = e) {
                    god_mended(whole, as.call(c(list(as.name("look_up"), key), pairs, list(otherwise = NA))))), call. = FALSE)
 }
 
+# **`members$kind[match(member, members$member)]` brings a column over from another table** (2026-12-27), as base R does it, and was told
+# that `$` means nothing. A `join` is the step, by the two columns that `match` reads.
+god_matched <- function(e, asked) {
+  if (length(e) != 3L || !is.call(e[[3L]])) return(invisible(NULL))
+  found <- god_ungroup(e[[3L]])
+  if (!god_called(e) %in% c("[", "[[") || !is.call(found) || !identical(god_called(found), "match") || length(found) < 3L) return(invisible(NULL))
+  brought <- god_column_of(e[[2L]], asked$here)
+  key <- god_column_of(god_ungroup(found[[3L]]), asked$here)
+  own <- god_ungroup(found[[2L]])
+  if (!is.null(mine <- god_own_column(own, asked))) own <- as.name(mine)
+  if (is.null(brought) || is.null(key) || !identical(brought$table, key$table) || !is.symbol(own)) return(invisible(NULL))
+  by <- if (identical(as.character(own), key$column)) god_r_name(key$column) else sprintf("%s == %s", god_r_name(as.character(own)), god_r_name(key$column))
+  god_stop(sprintf("`%s` brings a column over from another table, and god's word for that is `join`: %s. Every column of `%s` comes with it, so `%s` is there for the next step",
+                   god_shown(e), god_coded(sprintf("join(%s, by = %s)", god_r_name(brought$table), by)), brought$table, brought$column), call. = FALSE)
+}
+
+# **`rowSums(is.na(sales)) == 0`, base R's way to the rows with nothing missing** (2026-12-27): R was to answer it first, which gives a value
+# for each row of the table. As a condition it is a step of the grammar's, and as a number a `total` across each row.
+god_holes_of_each_row <- function(e, asked) {
+  counts <- function(x) {
+    if (!is.call(x) || !identical(god_called(x), "rowSums") || length(x) != 2L) return(FALSE)
+    of <- god_ungroup(x[[2L]])
+    is.call(of) && identical(god_called(of), "is.na") && length(of) == 2L && is.symbol(of[[2L]]) && god_is_own(as.character(of[[2L]]), asked)
+  }
+  asks <- length(e) == 3L && god_called(e) %in% c("==", ">", "!=") && counts(god_ungroup(e[[2L]])) && identical(e[[3L]], 0)
+  if (!asks && !counts(e)) return(invisible(NULL))
+  says <- sprintf("`%s` counts the missing values in each row", god_shown(if (asks) god_ungroup(e[[2L]]) else e))
+  alone <- asks && identical(asked$verb, "keep") && length(.god$call) == 3L && identical(god_ungroup(.god$call[[3L]]), e)
+  if (alone && identical(god_called(e), "==")) god_stop(sprintf("%s. The step that keeps the rows with none is `drop_missing()`", says), call. = FALSE)
+  each <- if (asks) quote(where_any(name != "", is_missing(value))) else quote(total(where(name != "", to_number(is_missing(value)))))
+  if (asks && identical(god_called(e), "==")) each <- quote(where_every(name != "", !is_missing(value)))
+  # A `where_any` is the whole condition of a `keep`.
+  if (asks && !alone) return(invisible(NULL))
+  god_stop(sprintf("%s, and the grammar asks each column with a `where`: %s", says, god_mended(e, each)), call. = FALSE)
+}
+
 # `cut(price, breaks = seq(0, 100, 20))` with the numbers written out, for the example it is told.
-god_ends_written <- function(e) {
+#
+# **A class with no end goes on as `Inf`** (2026-12-27), which no number of the grammar's is: `cut(price, c(0, 100, Inf))` was told that god
+# cannot write it, and the example it is told has no need of it. Ends or labels that a name holds are written out as well.
+god_ends_written <- function(e, asked) {
   written <- function(x) is.numeric(x) || (is.call(x) && god_called(x) %in% c("-", "seq", ":", "c") && all(vapply(as.list(x)[-1L], written, NA)))
-  for (i in seq_along(e)[-1L]) {
-    if (is.call(e[[i]]) && god_called(e[[i]]) %in% c("seq", ":") && written(e[[i]])) {
-      ends <- tryCatch(eval(e[[i]], baseenv()), error = function(error) NULL)
-      if (length(ends) %in% 2:12) e[[i]] <- as.call(c(list(as.name("c")), as.list(as.numeric(ends))))
+  end <- function(n) if (is.na(n) || is.finite(n)) n else if (n > 0) as.name("Inf") else call("-", as.name("Inf"))
+  for (i in seq_along(e)[-(1:2)]) {
+    if (is.symbol(e[[i]]) && !as.character(e[[i]]) %in% c("", god_held_columns(asked$pipeline))) {
+      held <- god_held(as.character(e[[i]]), asked$here)
+      if ((is.character(held) || is.numeric(held)) && length(held) %in% 2:12) e[[i]] <- as.call(c(list(as.name("c")), as.list(unname(held))))
+    }
+    if (is.call(e[[i]]) && god_called(e[[i]]) %in% c("seq", ":", "c") && written(e[[i]])) {
+      ends <- tryCatch(as.numeric(eval(e[[i]], baseenv())), error = function(error) NULL)
+      if (length(ends) %in% 2:12 && (!identical(god_called(e[[i]]), "c") || any(is.infinite(ends)))) e[[i]] <- as.call(c(list(as.name("c")), lapply(ends, end)))
     }
   }
   e
@@ -1511,6 +1721,11 @@ god_settle_piece <- function(e, asked) {
   if (asked$set && is.symbol(e[[2L]]) && god_is_a_table(god_held(as.character(e[[2L]]), asked$here)) && !identical(e[[1L]], as.name("["))) return(e)
   if (!reads(e)) {
     if (identical(e[[1L]], as.name("c"))) {
+      columns <- vapply(as.list(e)[-1L], function(x) is.symbol(x) && as.character(x) %in% god_columns_now(asked), NA)
+      if (length(columns) > 1L && all(columns)) return(e)
+      # `c(NA, diff(price))` and `c(price[-1], NA)` set each row beside the one before it or after it (2026-12-27).
+      if (length(e) == 3L && any(vapply(as.list(e)[-1L], function(x) is.call(x) && god_called(x) %in% c("diff", "head", "tail", "["), NA)) &&
+          any(vapply(as.list(e)[-1L], is.atomic, NA))) return(e)
       god_stop(sprintf("`%s` is several values, and this place takes one. Each of them can be a column of its own", god_shown(e)), call. = FALSE)
     }
     # `vip$customer[vip$level > 1]` reads nothing from the table.
@@ -1598,7 +1813,7 @@ god_is_rs_own <- function(e, op, asked) {
   # `max(c_across(all_of(wanted)))` reads the columns that `wanted` names.
   grepl("^[[:alpha:].]", op) && length(e) > 1L && !any(c("across", "c_across", "pick") %in% setdiff(all.names(e), all.vars(e))) &&
     !op %in% c(getNamespaceExports("god"), "c", "abs", "sqrt", "tolower", "toupper", "is.na", "startsWith", "endsWith", "grepl") &&
-    (is.call(e[[1L]]) || exists(op, envir = asked$here, mode = "function")) && god_is_rs(e, asked)
+    (is.call(e[[1L]]) || exists(op, envir = asked$here, mode = "function")) && god_is_rs(e, asked) && !god_names_one_inside(e, asked)
 }
 
 # **A call that reads nothing from the table is R's to answer first**, as
@@ -1607,9 +1822,88 @@ god_is_rs_own <- function(e, op, asked) {
 # refusal say where the answer goes.
 god_note_call <- function(e, op, asked) {
   if (!grepl("^[[:alpha:].]", op)) return(invisible(NULL))
-  .god$calls <- c(.god$calls[setdiff(names(.god$calls), op)],
-                  if (god_is_rs(e, asked)) stats::setNames(god_first_by_r(e), op))
+  said <- if (god_is_rs(e, asked)) god_first_by_r(e) else god_on_the_table(e, op, asked)
+  .god$calls <- c(.god$calls[setdiff(names(.god$calls), op)], if (!is.null(said)) stats::setNames(said, op))
   invisible(NULL)
+}
+
+# A step as the reader wrote it, with the table and the steps before it in front: `meters |> keep(kwh > 1) |> add(...)`. NULL where the
+# table has no name of its own, as behind magrittr's pipe.
+god_piped <- function(call) {
+  if (is.symbol(call)) return(if (!identical(call, quote(.))) god_shown(call))
+  if (!is.call(call) || length(call) < 2L || identical(call[[2L]], quote(expr = )) || !god_called(call) %in% getNamespaceExports("god") ||
+      !(is.null(names(call)) || names(call)[[2L]] %in% c("", ".data"))) return(NULL)
+  before <- god_piped(call[[2L]])
+  if (!is.null(before)) paste(before, "|>", god_shown(call[-2L]))
+}
+
+# **`exp(mean(log(kwh)))`, where a word of god's or one answer of many rows stands inside a function of R's** (2026-12-27): god makes what is
+# inside, and R the rest, `made <- collect(meters |> summarize(g = mean(log(kwh))))` and then `made$g <- exp(made$g)`. NULL where the step has
+# no such column by itself.
+god_first_then_r <- function(e, asked, ours) {
+  given <- as.list(.god$call)[-(1:2)]
+  reads <- function(part) !identical(part, quote(expr = )) &&
+    (any(god_names_read(part) %in% god_columns_now(asked)) || any(setdiff(all.names(part), all.vars(part)) %in% c("row_count", "row_number", "n")))
+  inner <- Filter(reads, as.list(e)[-1L])
+  if (isTRUE(.god$inside) || !asked$verb %in% c("add", "summarize") || length(inner) != 1L || is.null(names(given))) return(NULL)
+  whole <- which(nzchar(names(given)) & !names(given) %in% c("by", ".by") & vapply(given, function(each) !identical(god_swapped(each, e, quote(made)), each), NA))
+  if (length(whole) != 1L || reads(god_swapped(given[[whole]], e, quote(made)))) return(NULL)
+  of_many <- c(god_over_many, "average", "percentile", "smallest", "largest", "total", "standard_deviation", "first", "last", "unique_count", "row_count",
+               "join_rows", "n", "n_distinct")
+  if (!any(setdiff(all.names(inner[[1L]]), all.vars(inner[[1L]])) %in% of_many) && (identical(asked$verb, "summarize") || !ours)) return(NULL)
+  name <- names(given)[[whole]]
+  made <- call("$", quote(made), as.name(name))
+  rest <- god_swapped(given[[whole]], e, god_swapped(e, inner[[1L]], made))
+  before <- if (length(.god$call) > 1L) god_piped(.god$call[[2L]])
+  if (is.null(before)) return(NULL)
+  # The step without the call, put in god's words and tried on the table: `summarize(g = average(log(kwh)), n = row_count())`.
+  given[[whole]] <- inner[[1L]]
+  was <- mget(c("call", "calls", "here", "own", "now", "theirs"), envir = .god, ifnotfound = list(NULL))
+  on.exit({ list2env(was, envir = .god); .god$inside <- FALSE })
+  .god$inside <- TRUE
+  step <- tryCatch(god_put_right(asked$verb, asked$pipeline, god_given(given), asked$here), error = function(e) NULL)
+  if (is.null(step) || nchar(before) + nchar(step$line) > 160L) return(NULL)
+  sprintf(". Let god make what stands inside it, and R the rest: %s, then %s", god_coded(sprintf("made <- collect(%s |> %s)", before, step$line)),
+          god_coded(sprintf("%s <- %s", god_shown(made), god_shown(rest))))
+}
+
+# **What is said of a function of R's that reads the table's columns, and that the grammar has no word for** (2026-12-27): R works it out on
+# the table itself, before the pipeline. Its reader was told the grammar's fifty words. NULL where R has no such function either, so the words
+# are all there is to say.
+god_on_the_table <- function(e, op, asked) {
+  if (!is.symbol(e[[1L]]) || op %in% getNamespaceExports("god") || !exists(op, envir = asked$here, mode = "function")) return(NULL)
+  read <- unique(god_names_read(e))
+  none <- "god runs no function of R's in a pipeline"
+  # A word that R itself does not know, as `round_to`, cannot stand in a line for the table.
+  ours <- any(vapply(setdiff(all.names(e), all.vars(e)), function(word) {
+    held <- get0(word, envir = asked$here, mode = "function")
+    is.null(held) || identical(environment(held), asNamespace("god"))
+  }, NA))
+  grouped <- any(c("by", ".by") %in% names(.god$call))
+  if (ours || grouped || identical(asked$verb, "summarize")) {
+    told <- god_first_then_r(e, asked, ours)
+    return(paste0(none, if (is.null(told)) ". `collect` makes the table, and R's own functions take it from there" else told))
+  }
+  if (!asked$verb %in% c("add", "keep") || any(c("by", ".by") %in% names(.god$call)) || !any(read %in% god_columns_now(asked)) ||
+      !all(read %in% c(god_columns_now(asked), asked$made) | vapply(read, function(name) !is.null(god_held(name, asked$here)), NA))) {
+    return(sprintf("%s. `collect` makes the table, and R's own functions take it from there", none))
+  }
+  steps <- length(.subset2(asked$pipeline, "steps"))
+  source <- .subset2(asked$pipeline, "source")
+  table <- if (steps) "made" else if (god_is_a_table(god_held(source, asked$here))) source else "your_data"
+  # The part of the call that no other function stands around, and the name of the column it makes.
+  given <- as.list(.god$call)[-(1:2)]
+  whole <- vapply(given, identical, NA, e)
+  name <- if (identical(asked$verb, "add") && any(whole) && nzchar(names(given)[whole][[1L]])) names(given)[whole][[1L]] else "answer"
+  put <- e
+  for (column in intersect(read, god_columns_now(asked))) put <- god_swapped(put, as.name(column), call("$", as.name(table), as.name(column)))
+  line <- god_coded(sprintf("%s <- %s", god_shown(call("$", as.name(table), as.name(name))), god_shown(put)))
+  after <- if (identical(name, "answer")) sprintf(", then %s", god_mended(e, quote(answer), "`answer` in its place")) else ""
+  if (steps) {
+    sprintf("%s. Let `collect` make the table of the steps before this one, `made`, and R the column: %s%s", none, line, after)
+  } else {
+    sprintf("%s, so let R make the column on the table first: %s%s", none, line, after)
+  }
 }
 
 # Whether what day or time it is stands anywhere in an expression.
@@ -1785,6 +2079,86 @@ god_columns_now <- function(asked) {
 
 # `!` is the one operator where the grammar has a better word than a wrapper.
 #
+# -- a column that a text names ------------------------------------------------
+#
+# `.data[[wanted]]`, `!!sym(wanted)`, `get(wanted)` and `{{ wanted }}` are how a function is written round another package's verbs, because a
+# bare name in one is a column. It is a column here too, and no word of the grammar takes its name from a value. R's own `bquote` puts the
+# name into the pipeline as it is built, and the line that is told has it in the reader's own step (2026-12-27).
+
+# A call without rlang's `!!` in front of it.
+god_unmarked <- function(e) {
+  e <- god_ungroup(e)
+  while (is.call(e) && identical(god_called(e), "!") && length(e) == 2L) e <- god_ungroup(e[[2L]])
+  e
+}
+
+# What a call names one column by: the text in `sym("price")` and `.data[["price"]]`, or the name that holds one, in `get(wanted)`. NULL for
+# any other call.
+god_column_named_by <- function(e) {
+  e <- god_unprefixed(god_unmarked(e))
+  if (!is.call(e)) return(NULL)
+  op <- god_called(e)
+  by <- if (op %in% c("sym", "ensym", "as.name", "as.symbol", "get") && length(e) == 2L) e[[2L]]
+        else if (identical(op, "[[") && length(e) == 3L && identical(e[[2L]], quote(.data))) e[[3L]]
+  if (is.symbol(by) || (is.character(by) && length(by) == 1L)) by
+}
+
+# What rlang's `!!!syms(wanted)` names several columns by, or NULL.
+god_columns_named_by <- function(e) {
+  e <- god_unprefixed(god_unmarked(e))
+  if (is.call(e) && identical(god_called(e), "syms") && length(e) == 2L) e[[2L]]
+}
+
+# The argument in `{{ column }}`, or NULL.
+god_embraced <- function(e) {
+  if (!is.call(e) || !identical(god_called(e), "{") || length(e) != 2L || !is.call(e[[2L]]) || !identical(god_called(e[[2L]]), "{")) return(NULL)
+  if (length(e[[2L]]) == 2L && is.symbol(e[[2L]][[2L]])) e[[2L]][[2L]]
+}
+
+# The column that a call names today: what the text says, what the name holds, or what the caller of the reader's function wrote, in
+# `f <- function(table, column) table |> sort({{ column }})` and `f(sales, price)`. NULL where it is no column of the table at this step.
+god_column_it_names <- function(e, asked) {
+  if (!is.call(e) || is.null(asked)) return(NULL)
+  handed <- god_embraced(e)
+  by <- if (is.null(handed)) god_column_named_by(e)
+  named <- if (!is.null(handed)) {
+    given <- tryCatch(eval(call("substitute", handed), asked$here), error = function(error) NULL)
+    if (is.symbol(given) && !identical(given, handed)) as.character(given)
+  } else if (is.symbol(by)) {
+    god_held(as.character(by), asked$here)
+  } else {
+    by
+  }
+  if (is.character(named) && length(named) == 1L && named %in% god_columns_now(asked)) named
+}
+
+# Whether such a call stands anywhere in an expression.
+god_names_one_inside <- function(e, asked) {
+  if (!is.call(e)) return(FALSE)
+  if (!is.null(god_column_it_names(e, asked))) return(TRUE)
+  any(vapply(seq_along(e)[-1L], function(i) !identical(e[[i]], quote(expr = )) && god_names_one_inside(e[[i]], asked), NA))
+}
+
+# What is said of one. `part` is what goes when the name takes its place: the call, with rlang's two marks and with what they stand before
+# in R's reading, `!!sym("price") > 5`.
+god_told_how_named <- function(part, asked) {
+  handed <- god_embraced(part)
+  inside <- if (is.null(handed)) god_unmarked(part) else part
+  named <- inside
+  while (is.null(handed) && is.call(named) && length(named) == 3L && is.null(god_column_named_by(named))) named <- named[[2L]]
+  shown <- if (is.null(handed)) paste0(if (!identical(inside, god_ungroup(part))) "!!", god_shown(named)) else sprintf("{{ %s }}", as.character(handed))
+  line <- function(column, otherwise) god_mended(part, god_swapped(inside, named, column), otherwise)
+  text <- if (is.null(handed)) god_column_named_by(named)
+  if (is.character(text)) {
+    return(sprintf("`%s` names a column by a text. A bare name is always a column here: %s", shown, line(as.name(text), god_coded(god_r_name(text)))))
+  }
+  built <- call(".", if (is.null(handed)) call("as.name", text) else call("substitute", handed))
+  step <- gsub("^`+ ?| ?`+$", "", line(built, sprintf("sort(%s)", god_shown(built))))
+  before <- paste0(.subset2(asked$pipeline, "source"), if (length(.subset2(asked$pipeline, "steps"))) " |> ...")
+  sprintf("`%s` is the column whose name %s. god has no word for that, so put the name into the pipeline as you build it: %s", shown,
+          if (is.null(handed)) sprintf("`%s` holds", as.character(text)) else "the caller writes there", god_coded(sprintf("eval(bquote(%s |> %s))", before, step)))
+}
+
 # `!is_missing(x)` and `!is_in(x, y)` have their own spellings — `is not missing`
 # and `is not in` — and reaching them here rather than emitting `not (… is missing)`
 # matters because it is what a person would have written by hand.
@@ -2205,6 +2579,7 @@ god_name <- function(e, where, beside = FALSE) {
     god_stop(sprintf("`%s` names a column, and %s is a whole column of values. Name the column alone: `%s`",
                      where, god_handed(e), god_r_name(part$column)), call. = FALSE)
   }
+  if (!is.null(god_column_it_names(e, .god$now))) god_stop(god_told_how_named(e, .god$now), call. = FALSE)
   if (where %in% c("sort", "by") && !is.null(held <- god_word_for_names(e, .god$here))) {
     word <- god_shown(held$word)
     god_stop(sprintf("`%s` takes each column by its name, and %s stands for the ones that `%s` holds: %s. The text form can take them from `%s`: %s",
@@ -2704,8 +3079,11 @@ god_names <- function(e, where) {
     # region)` grouped by `region` and called the column `region`, saying
     # nothing about the name that was asked for.
     given <- names(parts)
-    if (!is.null(given) && any(nzchar(given))) {
-      i <- which(nzchar(given))[[1L]]
+    # `by = c(month = month(day))` makes the column first, and it has the name that was given.
+    named <- if (is.null(given)) integer(0) else which(nzchar(given))
+    if (identical(where, "by")) named <- named[!vapply(parts[named], god_is_computed, NA)]
+    if (length(named)) {
+      i <- named[[1L]]
       theirs <- if (is.symbol(parts[[i]]) || is.character(parts[[i]])) {
         god_r_name(as.character(parts[[i]])[[1L]])
       } else {
@@ -2722,7 +3100,9 @@ god_names <- function(e, where) {
       )
     }
     if (identical(where, "by") && any(vapply(parts, function(p) god_is_computed(p) || length(god_every_one_but(p)), NA))) {
-      return(structure(vapply(parts, god_key, "", where = where), class = "god_keys"))
+      keys <- vapply(parts, god_key, "", where = where)
+      called <- if (is.null(given)) character(length(parts)) else given
+      return(structure(unname(ifelse(nzchar(called), sprintf("[%s] as %s", called, keys), keys)), class = "god_keys"))
     }
     return(vapply(parts, god_name, character(1), where = where))
   }

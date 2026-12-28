@@ -530,7 +530,9 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     };
 
     if names_only {
-        let names = god_core::columns_after(&pipeline, &schema, &others).map_err(|d| Failure::Refused(said(d)))?;
+        let here = |d| if places { god_core::respell::speaking(language, || god_core::held_here(d, &pipeline, &schema)) } else { d };
+        let names = god_core::respell::speaking(language, || god_core::columns_after(&pipeline, &schema, &others));
+        let names = names.map_err(|d| Failure::Refused(said(here(d))))?;
         return Ok(names
             .iter()
             .map(|n| n.replace('%', "%25").replace('\n', "%0A").replace('\r', "%0D") + "\n")

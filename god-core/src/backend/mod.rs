@@ -184,6 +184,25 @@ pub(crate) fn settles_an_order(step: &Step) -> bool {
     )
 }
 
+/// Whether a step reads the first or the last of all its rows: `summarize [newest] as last([price])`.
+pub(crate) fn reads_an_end(step: &Step) -> bool {
+    match step {
+        Step::Add { values, by, .. } | Step::Summarize { values, by, .. } => by.is_empty() && values.iter().any(|v| reads_first_or_last(&v.value)),
+        _ => false,
+    }
+}
+
+/// Whether the step at `at` reads the first or the last of the rows as they stand, because no `sort` says
+/// which those are, or because a step since the `sort` put them in an order of its own.
+///
+/// **The query says that order, as it does a `sort`'s** (2026-12-27). It was left to the engine, which hands
+/// the rows of a group on in any order, and reads a table from several places at once. So `summarize [spent]
+/// as total([price]) by [month] then add [index] as [spent] / first([spent])` divided by another month, and
+/// `summarize [newest] as last([price])` gave a row from the middle of 200,000.
+pub(crate) fn as_they_stand(plan: &Plan, entering: &[Schema], at: usize) -> bool {
+    reads_an_end(&plan.steps[at]) && order_in_force(plan, entering, at).is_none()
+}
+
 /// Whether an engine moves the rows to work a step out, so that the order they
 /// were in has to be said again after it: a window, a group's answer handed to
 /// every row, and a question asked of another table.
@@ -309,8 +328,8 @@ fn places_in_order(at: usize) -> Vec<String> {
 ///
 /// Back through each step that settled an order: a `sort`, whose ties the one before it settles, a
 /// group or a reshape, which has a row for each, a step that numbered its rows, or the first table,
-/// and at last the places. `None` where it can no longer be said: the engine alone knows where the
-/// rows of a table joined twice stand, or a column that ordered them is gone.
+/// and at last the places. No keys where there is one row. `None` where it can no longer be said: the
+/// engine alone knows where the rows of a table joined twice stand, or a column that ordered them is gone.
 pub(crate) fn stood(plan: &Plan, entering: &[Schema], before: usize, at: usize, mut end: Option<bool>) -> Option<(Vec<SortKey>, bool)> {
     HOST.with_borrow(Option::is_some).then_some(())?;
     let mut found = Vec::new();
@@ -323,7 +342,10 @@ pub(crate) fn stood(plan: &Plan, entering: &[Schema], before: usize, at: usize, 
         if !settles_an_order(&plan.steps[i]) || brought_places(i) {
             continue;
         }
-        let (keys, missing_first) = order_settled_by(&plan.steps[i], entering.get(i))?;
+        // **One row is in order, with nothing to say it by** (2026-12-27). `summarize [day] as largest([day]) then join sales by [day]`
+        // has the rows of that day where `sales` has them, and was taken for a table whose order is lost.
+        let one_row = matches!(&plan.steps[i], Step::Summarize { by, .. } | Step::Widen { by, .. } if by.is_empty());
+        let (keys, missing_first) = if one_row { (Vec::new(), end.unwrap_or(false)) } else { order_settled_by(&plan.steps[i], entering.get(i))? };
         let elsewhere = (*end.get_or_insert(missing_first) != missing_first).then_some(missing_first);
         let mut here: Vec<Option<String>> = keys.iter().map(|k| Some(k.column.text.clone())).collect();
         for between in i + 1..at {
@@ -634,15 +656,18 @@ impl Numbered {
     /// Follow the columns an order goes by to each step that puts rows back in
     /// it, and hold on to one that a step on the way takes away.
     fn keep(&mut self, plan: &Plan, entering: &[Schema], (at, end): (usize, usize), mut keys: Vec<SortKey>, missing_first: bool) {
+        // The step with an order of its own asks where the rows stood, where it reads the first of them.
+        let asked = !matches!(plan.steps[at], Step::Sort { .. }) && plan.steps.get(end).is_some_and(reads_an_end);
         // Past a step that numbered them, the rows go back by that number.
-        let end = (at + 1..end).find(|i| numbered_its_rows(*i)).map_or(end, |i| i + 1);
-        let Some(last) = (at + 1..end).rev().find(|i| moves_the_rows(&plan.steps[*i])) else { return };
+        let end = (at + 1..end).find(|i| numbered_its_rows(*i)).map_or(end + usize::from(asked), |i| i + 1);
+        let says = |i: usize| moves_the_rows(&plan.steps[i]) || reads_an_end(&plan.steps[i]);
+        let Some(last) = (at + 1..end).rev().find(|i| says(*i)) else { return };
         let mut taken: std::collections::HashSet<String> =
             beside(plan, entering, at + 1, last).iter().map(|name| name.to_lowercase()).collect();
         // Under its own name still, and nowhere once it is held.
         let mut here: Vec<Option<String>> = keys.iter().map(|k| Some(k.column.text.clone())).collect();
         for i in at + 1..=last {
-            if moves_the_rows(&plan.steps[i]) {
+            if says(i) {
                 self.standing[i] = Some((keys.clone(), missing_first));
             }
             if i == last {
@@ -703,11 +728,24 @@ impl Numbered {
 
     /// The order the rows a step receives are in, with the number as its last
     /// key where they have one: [`sort_in_force`], settled.
+    ///
+    /// For a step that reads the first or the last of them [`as_they_stand`], it is the one that the step
+    /// before left them in: a group's or a reshape's, or the places of a host's table. `None` where only the
+    /// engine knows, which is so of a table in a database.
     pub(crate) fn order(&self, plan: &Plan, entering: &[Schema], step: usize) -> Option<(Vec<SortKey>, bool)> {
+        if as_they_stand(plan, entering, step) {
+            return self.standing[step].clone().or_else(|| stood(plan, entering, step, step, None)).filter(|(keys, _)| !keys.is_empty());
+        }
         let (keys, missing_first) = sort_in_force(plan, entering, step)?;
         let mut keys = keys.to_vec();
         keys.extend(self.numbers(plan, entering, step));
         Some((keys, missing_first))
+    }
+
+    /// Whether the order that a step reads its rows in tells every two of them apart. The first of them is then
+    /// the least and the last the most, which one pass finds. Only where a host holds the tables.
+    pub(crate) fn tells_apart(&self, plan: &Plan, entering: &[Schema], step: usize) -> bool {
+        !still_settled(plan, entering, step).is_empty() || (for_a_host() && as_they_stand(plan, entering, step))
     }
 
     /// The keys that settle the ties of the `sort` a step's rows are in: [`still_settled`], or the

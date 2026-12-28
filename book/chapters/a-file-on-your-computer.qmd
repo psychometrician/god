@@ -24,6 +24,33 @@ if not os.path.exists("data/sales.csv"):
 You have a file with a table in it. How do you ask it a question? You open the file with
 R, Python or Julia, give the table a name, and start a sentence with that name.
 
+## Which package opens which file
+
+god does not open files. R, Python and Julia do, with a package for almost every kind of
+file. This page uses these:
+
+| The file | In R | In Python | In Julia |
+|---|---|---|---|
+| CSV | R itself | pandas | CSV.jl |
+| Excel | readxl | pandas and openpyxl | XLSX.jl |
+| Parquet | nanoparquet | pandas | DuckDB |
+| JSON | jsonlite | pandas | DuckDB |
+| SPSS | haven | pandas and pyreadstat | ReadStatTables.jl |
+| SAS or Stata | haven | pandas | ReadStatTables.jl |
+| one too large for memory | DuckDB | DuckDB | DuckDB |
+
+Other packages open these files too, such as readr and data.table in R, and polars in
+Python. god works on the table that any of them gives you, so use the one you know. The
+chapter [The table you already have](the-table-you-already-have.qmd) lists the kinds of
+table that god reads.
+
+Once the file is open, the work is god's. You correct a column that arrived as the wrong
+kind, and you ask your question. Those sentences are the same for every kind of file.
+
+`god_table` is different. It opens the tables of this book, so that you can run the
+examples. It also opens a table of a database, once you are connected to one. The section
+[A file too large to open](#a-file-too-large-to-open) uses it so, at the end of this page.
+
 ## Open a CSV file
 
 A **CSV file** is a table kept as plain text, with one row on each line and commas
@@ -193,7 +220,9 @@ describe(members, :eltype)
 In R, `chr` means text, and `int` and `num` mean numbers. In Python, `str` or `object` means
 text, and `int64` and `float64` mean numbers. In Julia, a kind with `String` in its name is
 text, and `Int64` and `Float64` are numbers. Two columns here are of the wrong kind: `zip`
-is a number, and `fee` is text.
+is a number, and `fee` is text. Correct the first while you open the file, because the
+number no longer holds the zeros. The second can wait, because god changes it inside the
+sentence.
 
 ## A code that lost its zeros
 
@@ -370,6 +399,9 @@ Python, and write `"orders"` in the place of `1` in Julia. When a title stands a
 table, skip its lines: `skip = 2` in R, `skiprows = 2` in Python, and `first_row = 3` in
 Julia, which is the line that the table begins on.
 
+The name of an older Excel file ends in `.xls`. R opens it with the same line. For Python
+and Julia, save it from Excel as `.xlsx` first.
+
 ## Open a Parquet file
 
 A **Parquet file** holds a table with the kind of each column written in it, so nothing has
@@ -414,6 +446,123 @@ sales |> take(3)
 :::
 
 These lines were run on a file of that kind too, and they gave the first three orders.
+
+## Open a JSON file
+
+A **JSON file** writes the name of the column beside each value. Many websites send their
+data in this form. R needs the package `jsonlite`, which you install once:
+
+```r
+install.packages("jsonlite")
+```
+
+In Python, pandas opens the file, and in Julia DuckDB does. This page has no JSON file, so
+these lines were run on one that held the `members` table:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+members <- jsonlite::fromJSON("data/members.json")
+members |> take(3)
+```
+
+### Python
+
+```{python}
+#| eval: false
+members = pd.read_json("data/members.json", dtype = {"zip": "str"})
+members >> take(3)
+```
+
+### Julia
+
+```{julia}
+#| eval: false
+members = DataFrame(DuckDB.query(DuckDB.DB(), "FROM 'data/members.json'"))
+members |> take(3)
+```
+
+:::
+
+pandas makes a number of any text that holds only digits. So `dtype` names the column that
+has to stay text, and the zip codes keep their zeros. These lines open a file that is a
+plain list of rows. If a value in yours holds a table of its own, the manual of the package
+shows how to take it out.
+
+## Open a file from SPSS, SAS or Stata
+
+In R, the package `haven` opens all three kinds. Install it once:
+
+```r
+install.packages("haven")
+```
+
+In Python, pandas opens them. For SPSS it needs one more package, `pyreadstat`, which you
+install in a terminal:
+
+```bash
+pip install pyreadstat
+```
+
+In Julia, it is ReadStatTables.jl:
+
+```julia
+using Pkg
+Pkg.add("ReadStatTables")
+```
+
+SPSS often keeps a number for each answer, and a **label** that says what the number means,
+such as `1` for `control`. These lines open such a file with its labels. This page has no
+file from SPSS, so they were run on one with a column called `group`:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| eval: false
+answers <- haven::as_factor(haven::read_sav("data/answers.sav"))
+answers |> summarize(people = row_count(), by = group)
+```
+
+### Python
+
+```{python}
+#| eval: false
+answers = pd.read_spss("data/answers.sav")
+answers >> summarize(people = row_count(), by = col.group)
+```
+
+### Julia
+
+```{julia}
+#| eval: false
+using ReadStatTables
+answers = DataFrame(readstat("data/answers.sav"))
+answers.group = valuelabels(answers.group)
+answers |> summarize(people = row_count(), by = col.group)
+```
+
+:::
+
+With the labels, a sentence says `group == "control"`. Without them, the column holds the
+numbers, and a sentence says `group == 1`. To keep the numbers, leave out `as_factor` in R,
+add `convert_categoricals = False` in Python, and leave out the line with `valuelabels` in
+Julia.
+
+A file from SAS or Stata needs another call:
+
+| The file | In R | In Python | In Julia |
+|---|---|---|---|
+| SPSS, `.sav` | `read_sav` | `read_spss` | `readstat` |
+| SAS, `.sas7bdat` | `read_sas` | `read_sas` | `readstat` |
+| Stata, `.dta` | `read_dta` | `read_stata` | `readstat` |
+
+For a SAS file in Python, add `encoding = "infer"`. Without it, pandas gives the text of the
+file as codes and not as letters.
 
 ## Save the answer
 

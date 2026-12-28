@@ -123,7 +123,10 @@ pub(crate) fn told_a_verb(word: &str, behind: &Behind) -> Option<String> {
     let table = said(&behind.table, "other_table") + if by.is_empty() { "" } else { "," } + &by;
     let first = |order: &str, ties: bool| {
         let ties = if ties && !behind.no_ties { " with ties" } else { "" };
-        format!("`sort {column}{order} then take {}{by}{ties}`", said(&behind.number, "5"))
+        // `nlargest(3, ["price", "id"])` sorts by each of them the same way round.
+        let named = behind.columns.as_deref().and_then(|columns| columns.strip_prefix('[')?.strip_suffix(']')).filter(|names| behind.several && !names.contains('['));
+        let keys = named.map_or(format!("{column}{order}"), |names| names.split(", ").map(|name| format!("[{name}]{order}")).collect::<Vec<_>>().join(", "));
+        format!("`sort {keys} then take {}{by}{ties}`", said(&behind.number, "5"))
     };
     let rows = said(&behind.called, "[rows]");
     let counted = behind.value.as_ref().map_or("row_count()".to_string(), |value| format!("total({value})"));
@@ -131,8 +134,13 @@ pub(crate) fn told_a_verb(word: &str, behind: &Behind) -> Option<String> {
     Some(match word {
         "group_by" | "groupby" | "groupBy" => format!("The groups go at the end of the step that works on them: `{made}summarize [rows] as row_count() by {group}`"),
         "ungroup" => "The groups are named in the step that works on them, so there is nothing to undo. Leave it out".to_string(),
+        // dplyr's `tally(price)` adds up that column, and `count(price)` counts the rows of each price.
+        "tally" if behind.columns.is_some() && !behind.several && behind.value.is_none() => {
+            format!("To add up a column: `summarize {rows} as total({column}){by}`")
+        }
         "count" | "value_counts" | "tally" => match (&behind.columns, &behind.value) {
-            (None, _) => format!("To count the rows: `summarize {rows} as {counted}`, with a `by` for the ones of each group"),
+            (None, Some(_)) => format!("To add up a column: `summarize {rows} as {counted}`, with a `by` for the ones of each group"),
+            (None, None) => format!("To count the rows: `summarize {rows} as {counted}`, with a `by` for the ones of each group"),
             (_, None) => format!("To count the rows of each group: `{made}summarize {rows} as {counted} by {group}{sorted}`"),
             _ => format!("To add up the values of each group: `{made}summarize {rows} as {counted} by {group}{sorted}`"),
         },
@@ -147,8 +155,8 @@ pub(crate) fn told_a_verb(word: &str, behind: &Behind) -> Option<String> {
                     "`latest` gives an empty cell the value above it. For the one below, the order is turned round first: `sort [when] descending then add {each}{by}`"
                 ));
             }
-            let sorted = if behind.columns.is_none() { ", after a `sort`" } else { "" };
-            format!("To give an empty cell the value above it{sorted}: `add {each}{by}`")
+            let sorted = if behind.columns.is_none() { " after a `sort`" } else { "" };
+            format!("To give an empty cell the value above it, use `latest`{sorted}: `add {each}{by}`")
         }
         "semi_join" | "semijoin" => format!("To keep the rows that have a match: `keep where matching({table})`"),
         "anti_join" | "antijoin" => format!("To keep the rows that have no match: `keep where not matching({table})`"),
@@ -165,7 +173,7 @@ pub(crate) fn verb_for(word: &str) -> Option<&'static str> {
     Some(match word {
         "filter" | "where" | "query" | "subset" | "having" => "keep",
         "select" | "relocate" => "pick",
-        "mutate" | "transmute" | "assign" | "with_columns" | "with_column" | "withColumn" | "transform" => "add",
+        "mutate" | "transmute" | "assign" | "with_columns" | "with_column" | "withColumn" | "transform" | "insertcols" => "add",
         "arrange" | "order" | "order_by" | "orderBy" | "sort_values" | "sort_by" => "sort",
         "summarise" | "aggregate" | "agg" | "combine" => "summarize",
         "distinct" | "unique" | "dropDuplicates" => "drop_duplicates",
@@ -188,7 +196,7 @@ fn runs_a_function(name: &str) -> bool {
     matches!(
         name,
         "sapply" | "lapply" | "vapply" | "mapply" | "map" | "map_dbl" | "map_int" | "map_chr" | "map_lgl" | "map_vec"
-            | "map2" | "map2_dbl" | "map2_int" | "map2_chr" | "map2_lgl" | "map2_vec"
+            | "map2" | "map2_dbl" | "map2_int" | "map2_chr" | "map2_lgl" | "map2_vec" | "apply" | "map_elements"
     )
 }
 
@@ -197,11 +205,146 @@ thread_local! {
     static TOLD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How many were told for this sentence.
     static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// What the last message is about, where that is more than the call it was asked for.
+    static ABOUT: std::cell::Cell<Option<Span>> = const { std::cell::Cell::new(None) };
+    /// The table that the sentence starts from, and its columns, for a line that a reader runs before it.
+    static FROM: std::cell::RefCell<(String, Schema)> = const { std::cell::RefCell::new((String::new(), Schema { columns: Vec::new() })) };
 }
 
 /// A new sentence is checked, and nothing of it has been told.
-pub(crate) fn begin() {
+pub(crate) fn begin(table: &str, input: &Schema) {
     ASKED.with(|n| n.set(0));
+    FROM.with(|from| *from.borrow_mut() = (table.to_string(), input.clone()));
+}
+
+/// The columns of the table that the sentence starts from, with what each holds, but for those that the sentence `made` over.
+///
+/// **What is told while a sentence is read knows no more of its columns than this** (2026-12-27). With nothing known,
+/// `by = format(at, "%Y-%m-%d")` was told `to_text(at)`, which has the clock in it, and counted each minute for itself.
+pub(crate) fn known_but(made: &[String]) -> Schema {
+    FROM.with(|from| Schema { columns: from.borrow().1.columns.iter().filter(|(name, _)| !made.contains(name)).cloned().collect() })
+}
+
+/// A column of the table that the sentence starts from as the reader's own language names it, `d$t`, `d["t"]` or `d.t`, with
+/// that language. `None` where the pipeline made the column, or where one of the two has no plain name.
+pub(crate) fn before_the_pipeline(column: &Expr) -> Option<(String, Language)> {
+    let Expr::Column(column) = column else { return None };
+    let plain = |name: &str| !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit());
+    let (table, ours) = FROM.with(|from| (from.borrow().0.clone(), from.borrow().1.columns.iter().any(|(name, _)| *name == column.text)));
+    let language = respell::language()?;
+    if !ours || !plain(&table) || !plain(&column.text) {
+        return None;
+    }
+    let held = match language {
+        Language::R => format!("{table}${}", column.text),
+        Language::Python => format!("{table}[\"{}\"]", column.text),
+        Language::Julia => format!("{table}.{}", column.text),
+    };
+    Some((held, language))
+}
+
+/// The line that changes a column of text to dates before the pipeline, with the pattern that its dates are written in.
+///
+/// pandas needs none where it is empty. Julia reads `26` as the year 26, so the thousands are added there.
+pub(crate) fn dates_read_before(column: &Expr, pattern: &str, with_time: bool, two_digits: bool) -> Option<String> {
+    let (held, language) = before_the_pipeline(column)?;
+    let pattern = date_marks(pattern);
+    Some(match (language, with_time) {
+        (Language::R, false) => format!("{held} <- as.Date({held}, \"{pattern}\")"),
+        (Language::R, true) => format!("{held} <- as.POSIXct({held}, format = \"{pattern}\", tz = \"UTC\")"),
+        (Language::Python, _) if pattern.is_empty() => format!("{held} = pd.to_datetime({held})"),
+        (Language::Python, _) => format!("{held} = pd.to_datetime({held}, format=\"{pattern}\")"),
+        (Language::Julia, _) => {
+            let word = if with_time { "DateTime" } else { "Date" };
+            let thousands = if two_digits { " .+ Year(2000)" } else { "" };
+            format!("{held} = passmissing({word}).({held}, dateformat\"{pattern}\"){thousands}")
+        }
+    })
+}
+
+/// The same for a month and its year, `Jan 2026`, which is read as the first of the month. R reads no date without a day.
+pub(crate) fn months_read_before(column: &Expr, pattern: &str, with_time: bool) -> Option<String> {
+    let (held, language) = before_the_pipeline(column)?;
+    if language != Language::R {
+        return dates_read_before(column, pattern, with_time, false);
+    }
+    dates_read_before(column, &format!("%d {pattern}"), with_time, false).map(|line| line.replacen(&format!("({held}, "), &format!("(paste(1, {held}), "), 1))
+}
+
+/// The marks of a date's pattern as the reader's language writes them: `%d-%b-%Y`, and `dd-u-yyyy` in Julia.
+pub(crate) fn date_marks(pattern: &str) -> String {
+    if respell::language() != Some(Language::Julia) {
+        return pattern.to_string();
+    }
+    [("%Y", "yyyy"), ("%y", "yy"), ("%m", "mm"), ("%d", "dd"), ("%b", "u"), ("%B", "U"), ("%H", "HH"), ("%M", "MM"), ("%S", "SS")]
+        .iter()
+        .fold(pattern.to_string(), |text, (from, to)| text.replace(from, to))
+}
+
+/// `as.Date(t, "%d-%b-%y")`, and the same of pandas' and of Julia's: a date written with a month's name or with two digits of the
+/// year, which `to_date` does not read (2026-12-27).
+///
+/// It was told `to_date(t, "day first")`, which was refused at the first row with the four digits of a year, and nothing more. The
+/// format is in the reader's own call, so what to do is known before a row is read.
+fn a_date_to_read_before(name: &str, args: &[Expr], by_name: &[(String, Expr)]) -> Option<String> {
+    let given = |a: &Expr| match a {
+        Expr::Text { value, .. } => Some(value.clone()),
+        _ => None,
+    };
+    let texts: Vec<String> = args.iter().skip(1).chain(by_name.iter().filter(|(n, _)| n == "format").map(|(_, v)| v)).filter_map(given).collect();
+    // polars says which of the two it makes in front of the pattern, `.str.strptime(pl.Date, "%d-%b-%y")`.
+    let kind = texts.iter().find(|text| matches!(text.as_str(), "Date" | "Datetime"));
+    let word = if kind.is_some_and(|kind| kind == "Date") { "to_date" } else { date_word(name)? };
+    // `pd.to_datetime` is told in Python itself, so a name that comes here is a method of polars'.
+    read_by_a_pattern(word, args.first()?, texts.iter().find(|text| Some(*text) != kind)?, true).map(|told| format!("={told}"))
+}
+
+/// What is told of a pattern, `"%d-%b-%y"` or `"%Y%m%d"`, given to a word of the grammar that takes which part comes first.
+pub(crate) fn another_pattern(word: &str, of: &Expr, pattern: &str) -> Option<String> {
+    let flat = || each_by_its_place(&written(of), &pattern.trim_start_matches(['%', '-']).to_lowercase());
+    read_by_a_pattern(word, of, pattern, false)
+        .or_else(|| flat().map(|line| format!("`{word}` reads the parts of a date with something between them. Each of yours is found by its place: `{line}`")))
+}
+
+/// What is told of a pattern that the grammar has no word for, with a month's name or two digits of the year in it.
+fn read_by_a_pattern(word: &str, of: &Expr, pattern: &str, polars: bool) -> Option<String> {
+    let julia = respell::language() == Some(Language::Julia) && !pattern.contains('%');
+    let month = if julia { pattern.contains(['u', 'U']) } else { ["%b", "%B", "%h"].iter().any(|mark| pattern.contains(mark)) };
+    let year = if julia { pattern.contains("yy") && !pattern.contains("yyyy") } else { pattern.contains("%y") };
+    if !month && !year {
+        return None;
+    }
+    let what = match (month, year) {
+        (true, true) => "a month's name or a year in two digits",
+        (true, false) => "a month's name",
+        _ => "a year in two digits",
+    };
+    let line = match respell::language() {
+        Some(Language::Python) if polars => FROM.with(|from| {
+            let table = from.borrow().0.clone();
+            let Expr::Column(column) = of else { return None };
+            before_the_pipeline(of)?;
+            Some(format!("{table} = {table}.with_columns(pl.col(\"{}\").str.{word}(\"{pattern}\"))", column.text))
+        }),
+        Some(Language::Julia) if julia => before_the_pipeline(of).map(|(held, _)| {
+            let thousands = if year { " .+ Year(2000)" } else { "" };
+            format!("{held} = passmissing({}).({held}, dateformat\"{pattern}\"){thousands}", if word == "to_date" { "Date" } else { "DateTime" })
+        }),
+        _ => dates_read_before(of, pattern, word == "to_datetime", year),
+    };
+    Some(match line {
+        Some(line) => format!("`{word}` does not read {what}. Read the column before the pipeline: `{line}`"),
+        None => format!("`{word}` does not read {what}. Make it a column of dates before the pipeline"),
+    })
+}
+
+/// The grammar's word for another library's that reads a date, or a date and a time, out of a text.
+fn date_word(name: &str) -> Option<&'static str> {
+    match name {
+        "Date" | "as.Date" | "as_date" | "parse_date" | "as.IDate" => Some("to_date"),
+        "DateTime" | "to_datetime" | "as.POSIXct" | "as.POSIXlt" | "as_datetime" | "strptime" | "fast_strptime" | "to_timestamp" | "parse_datetime" => Some("to_datetime"),
+        _ => None,
+    }
 }
 
 /// The whole of the message for a function the grammar has not, where another library has
@@ -220,16 +363,33 @@ pub(crate) fn told(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Op
     said
 }
 
+/// The part that the last message is about: `wday(day) == 1`, where the refusal was asked for `wday(day)`.
+pub(crate) fn about(asked: Span) -> Span {
+    ABOUT.with(|about| about.take()).unwrap_or(asked)
+}
+
 fn told_of(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Option<String> {
     let kind: KindOf = &|e| type_of(e, schema).ok();
+    ABOUT.with(|about| about.set(None));
+    // `day.dt.weekday.isin([5, 6])`: the numbers are other days here.
+    let asked = Expr::Call { name: name.to_string(), args: args.to_vec(), span };
+    if let Some((_, args)) = its_first_is_a_weekday(&asked) {
+        let counts = holds_a_weekday(&args).then(|| format!(". `weekday`{COUNTS_FROM_MONDAY}")).unwrap_or_default();
+        return told_of(name, &args, span, schema).map(|said| format!("{said}{counts}"));
+    }
     let method = name.starts_with('.');
     let none = if method {
         format!("a column has no method called `{}`", name.trim_start_matches('.'))
     } else if name == SOME_OF {
         BRACKETS.to_string()
+    } else if name == "c" {
+        ONE_AFTER_ANOTHER.to_string()
     } else {
         format!("there is no function called `{name}`")
     };
+    if let Some(said) = the_clock_first(name, args, schema) {
+        return Some(format!("{none}{said}"));
+    }
     let name = bare_name(name);
     let (ordered, by_name) = in_their_order(name, args);
     // pandas' `code.str.cat(sep = "-")`, with no other column, puts the rows together.
@@ -281,6 +441,28 @@ fn told_of(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Option<Str
     if let Some(steps) = in_steps(name, args, kind) {
         return Some(format!("{none}. {steps}"));
     }
+    // `wday(day) == 1`: the number beside the call is told with it.
+    if let Some((asked, ours)) = read_step().and_then(|step| beside_a_number(&step, span)) {
+        let mut ours = ours;
+        let mut inner = String::new();
+        in_our_words(&mut ours, &mut inner, kind);
+        if !holds_theirs(&ours) {
+            ABOUT.with(|about| about.set(Some(asked)));
+            let (says, counts) = match asked_of(&ours) {
+                Some("weekday") => ("; the grammar's word for it is `weekday`", format!(". It{COUNTS_FROM_MONDAY}")),
+                Some("month") => ("; the grammar's word for it is `month`", ". It gives a number".to_string()),
+                _ => (". The grammar says it with the words it has", String::new()),
+            };
+            return Some(format!("{none}{says}: `{}`{counts}{inner}", written(&ours)));
+        }
+    }
+    // `ceiling_date(day, "month") - 1` is told whole, because the two together mean the last day of a month.
+    if let Some((asked, last)) = read_step().and_then(|step| the_day_before(&step, span, kind)) {
+        let Expr::Call { name, args, .. } = &last else { return None };
+        let told = in_gods_words(name, args, kind)?;
+        ABOUT.with(|about| about.set(Some(asked)));
+        return Some(format!("{none}. The grammar says it with the words it has: `{}`{}", told.example, told.note));
+    }
     let told = match in_gods_words(if method { of_a_method(name) } else { name }, args, kind) {
         None if name == SOME_OF => return Some(format!("{BRACKETS}. A question in `when` chooses among a column's values, and `first` and `last` take the two ends")),
         None if runs_a_function(name) => {
@@ -322,7 +504,9 @@ fn told_of(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Option<Str
         Some(word) => format!("; the grammar's word for it is `{word}`"),
         None => ". The grammar says it with the words it has".to_string(),
     };
-    Some(keeping_the_holes(name, format!("{none}{sign}{says}: `{}`", told.example), span) + &told.note)
+    // `split(";")` inside a call that counts the pieces leaves no `split_text` in the line (2026-12-27).
+    let note = if told.example.contains("split_text(") { told.note } else { told.note.replace(". The last number says which piece", "") };
+    Some(keeping_the_holes(name, format!("{none}{sign}{says}: `{}`", told.example), span) + &note)
 }
 
 /// The call inside these that the grammar has no words for, the innermost first, for the message to be about.
@@ -426,6 +610,8 @@ fn keeping_the_holes(name: &str, message: String, span: Span) -> String {
 fn another_step(name: &str, args: &[Expr], by_name: &[(String, Expr)], span: Span, schema: &Schema) -> Option<String> {
     let kind: KindOf = &|e| type_of(e, schema).ok();
     many_columns(name, args, span, schema)
+        .or_else(|| a_date_to_read_before(name, args, by_name))
+        .or_else(|| finer_than_a_day(name, args, by_name, kind))
         .or_else(|| beside_an_end(name, args, span, schema))
         .or_else(|| each_one_once(name, args, by_name, span))
         .or_else(|| each_one_once_first(args, span, schema))
@@ -439,6 +625,86 @@ fn another_step(name: &str, args: &[Expr], by_name: &[(String, Expr)], span: Spa
         .or_else(|| each_its_own(name, args, kind))
         .or_else(|| a_later_row(name, args, schema))
         .or_else(|| rows_with_no_hole(name, args, span))
+}
+
+/// The hours, minutes or seconds between two times, of which the grammar counts the days alone: pandas'
+/// `(back - taken).dt.total_seconds()` and R's `difftime(back, taken, units = "hours")` (2026-12-27).
+///
+/// `(back - taken).dt.total_seconds() / 3600` was told `days_between(...)`, and the line with it in its place divided days by 3,600.
+/// The two libraries work it out on the table itself, so the reader is told that line where both dates are columns of it.
+fn finer_than_a_day(name: &str, args: &[Expr], by_name: &[(String, Expr)], kind: KindOf) -> Option<String> {
+    let bare = bare_name(name);
+    let named = |given: &[(String, Expr)], positional: &[Expr]| {
+        given
+            .iter()
+            .filter(|(n, _)| matches!(n.as_str(), "units" | "unit"))
+            .map(|(_, v)| v)
+            .chain(positional)
+            .find_map(|e| if let Expr::Text { value, .. } = e { Some(value.to_lowercase()) } else { None })
+    };
+    // The two dates, the later one first, and the unit.
+    let (later, sooner, unit) = match (bare, args) {
+        ("seconds_of" | "minutes_of" | "hours_of", [between, ..]) => {
+            let mut between = between.clone();
+            in_our_words_of_rows(&mut between, kind);
+            let Expr::Arithmetic { op: Arith::Subtract, left, right, .. } = between else { return None };
+            (*left, *right, bare.trim_end_matches("_of").to_string())
+        }
+        ("difftime", [later, sooner, rest @ ..]) => (later.clone(), sooner.clone(), named(by_name, rest)?),
+        ("as.numeric" | "as.double" | "as.integer" | "round" | "abs", [Expr::Call { name, args, .. }, ..]) if bare_name(name) == "difftime" => {
+            let (given, given_by_name) = in_their_order("difftime", args);
+            let [later, sooner, rest @ ..] = given.as_slice() else { return None };
+            (later.clone(), sooner.clone(), named(&given_by_name, rest).or_else(|| named(by_name, &[]))?)
+        }
+        ("as.numeric" | "as.double", [Expr::Arithmetic { op: Arith::Subtract, left, right, .. }]) => {
+            (left.as_ref().clone(), right.as_ref().clone(), named(by_name, &[])?)
+        }
+        _ => return None,
+    };
+    let (unit, short, in_a_day) = match unit.trim_end_matches('s') {
+        "hour" => ("hours", "hours", 24),
+        "minute" | "min" => ("minutes", "mins", 1_440),
+        "second" | "sec" => ("seconds", "secs", 86_400),
+        _ => return None,
+    };
+    let (Some(last), Some(first)) = (kind(&later), kind(&sooner)) else { return None };
+    match (first, last) {
+        // Two dates with no time of day are whole days apart.
+        (Type::Date, Type::Date) => return Some(format!(". The grammar counts in days: `days_between({}, {}) * {in_a_day}`", written(&sooner), written(&later))),
+        (Type::Date | Type::Timestamp, Type::Date | Type::Timestamp) => {}
+        _ => return None,
+    }
+    let says = format!(". The grammar counts whole days, with `days_between`, and has no word for {unit}");
+    let line = before_the_pipeline(&later).zip(before_the_pipeline(&sooner)).and_then(|((later, language), (sooner, _))| {
+        let table = FROM.with(|from| from.borrow().0.clone());
+        Some(match language {
+            Language::R => format!("{table}${unit} <- as.numeric(difftime({later}, {sooner}, units = \"{short}\"))"),
+            Language::Python => format!("{table}[\"{unit}\"] = ({later} - {sooner}).dt.total_seconds(){}", match unit {
+                "hours" => " / 3600",
+                "minutes" => " / 60",
+                _ => "",
+            }),
+            Language::Julia => return None,
+        })
+    });
+    Some(match line {
+        Some(line) => format!("{says}. Make that column before the pipeline, and use it as `[{unit}]`: `{line}`"),
+        None => says,
+    })
+}
+
+/// `taken.diff()` as the difference that it is, `[taken] - previous([taken])`, and nothing made of the two dates in it.
+fn in_our_words_of_rows(e: &mut Expr, kind: KindOf) {
+    if let Expr::Call { name, args, .. } = &*e {
+        let bare = bare_name(name);
+        if let ("diff", Some(of)) = (bare, args.first()) {
+            if matches!(kind(of), Some(Type::Date | Type::Timestamp)) {
+                if let Some(ours) = crate::parse::value_in(&format!("{0} - previous({0})", written(of))) {
+                    *e = ours;
+                }
+            }
+        }
+    }
 }
 
 /// `keep(complete.cases(.))`: every column of the table is asked, which is a step of its own (2026-12-27).
@@ -530,11 +796,29 @@ pub(crate) fn put_in_ours(values: Vec<&mut Expr>, schema: &Schema) -> Option<Put
         ours.push(one);
     }
     let message = told(&name, &args, at, schema)?;
+    let at = about(at);
     let says = if names.len() == 1 || calls == 1 { message.split_once(": `")?.0.to_string() } else { none_of_those(&names) };
+    // **The line of the call alone is told where it is all that changes** (2026-12-27). `as.Date("2026-04-30") - read_on` was told
+    // `to_date("2026-04-30")`, and the two dates, one taken from the other, were refused in turn.
+    let alone = calls == 1
+        && values.iter().zip(&ours).all(|(value, one)| {
+            let mut put = (**value).clone();
+            in_ours_at(&mut put, at, kind);
+            crate::parse::value_in(&written(&put)).is_some_and(|put| written(&put) == written(one))
+        });
     for (value, one) in values.into_iter().zip(ours) {
         *value = one;
     }
-    Some(PutInOurs { says, note, at, alone: (calls == 1).then_some(message) })
+    Some(PutInOurs { says, note, at, alone: alone.then_some(message) })
+}
+
+/// The part of a value that stands at `at` put into the grammar's words, with everything around it as it was.
+fn in_ours_at(e: &mut Expr, at: Span, kind: KindOf) -> bool {
+    if e.span() == at {
+        in_our_words(e, &mut String::new(), kind);
+        return true;
+    }
+    e.children_mut().into_iter().any(|part| in_ours_at(part, at, kind))
 }
 
 /// Whether a value calls a function that the grammar does not have.
@@ -568,16 +852,18 @@ fn is_foreign(e: &Expr) -> bool {
 /// What another library's call holds in one of its own: the values of `c(0, 20, 50)`, the column of
 /// `desc(price)`. It is a part of that call, and has no word here.
 fn is_a_part(e: &Expr) -> bool {
-    matches!(e, Expr::Call { name, .. } if matches!(name.as_str(), "c" | "desc" | "fixed" | "which"))
+    matches!(e, Expr::Call { name, .. } if matches!(name.as_str(), "c" | "desc" | "fixed" | "coll" | "regex" | "boundary" | "which"))
 }
 
 /// What is said of square brackets behind a column.
 const BRACKETS: &str = "square brackets take no part of a column here";
+const ONE_AFTER_ANOTHER: &str = "`c` puts values one after another, and a column here is worked out row by row";
 
 /// Several names that the grammar has not: "there is no function called `mean`, `sd` or `n`".
 fn none_of_those(names: &[String]) -> String {
     let brackets = names.iter().any(|n| n == SOME_OF).then(|| BRACKETS.to_string());
-    let names: Vec<String> = names.iter().filter(|n| *n != SOME_OF).cloned().collect();
+    let after_another = names.iter().any(|n| n == "c").then(|| ONE_AFTER_ANOTHER.to_string());
+    let names: Vec<String> = names.iter().filter(|n| *n != SOME_OF && *n != "c").cloned().collect();
     let either = |names: Vec<&str>| {
         let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
         match quoted.split_last() {
@@ -593,6 +879,7 @@ fn none_of_those(names: &[String]) -> String {
         .filter(|(_, names)| !names.is_empty())
         .map(|(start, names)| format!("{start} {}", either(names)))
         .chain(brackets)
+        .chain(after_another)
         .collect();
     said.join(", and ")
 }
@@ -1042,15 +1329,20 @@ fn bare_name(name: &str) -> &str {
         ("str", "to_decimal") => "as.numeric",
         ("str", "head") => "left",
         ("str", "tail") => "right",
+        ("str", "replace_all") => "str_replace_all",
         // pandas counts these from 0, and the grammar's word from 1.
         ("dt", "weekday") => "dayofweek",
-        ("dt", "floor" | "truncate") => "floor_date",
+        ("dt", "floor" | "truncate") => "date_trunc",
         // A number's words, and a date has none like them.
         ("dt", "round" | "ceil") => "to_a_nearer_time",
         ("dt", "to_string") => "strftime",
         ("dt", "normalize") => "date",
         ("dt", "days" | "total_days") => "days_of",
-        ("dt", "seconds" | "total_seconds" | "total_minutes" | "total_hours") => "hours_of",
+        ("dt", "seconds" | "total_seconds") => "seconds_of",
+        ("dt", "total_minutes") => "minutes_of",
+        ("dt", "total_hours") => "hours_of",
+        ("dt", "time") => "time_of_day",
+        ("str", "isdigit" | "isnumeric" | "isdecimal") => "all_digits",
         _ => method,
     }
 }
@@ -1078,11 +1370,13 @@ fn of_a_method(name: &str) -> &str {
     }
     match name {
         "add" => "plus",
-        "sub" => "minus",
-        "mul" => "times",
-        "div" | "truediv" => "over_it",
+        "sub" | "subtract" => "minus",
+        "mul" | "multiply" => "times",
+        "div" | "truediv" | "divide" => "over_it",
         "where" => "kept_where",
         "size" | "len" | "length" => "how_many",
+        // A column of polars' has a `cut`, with a class below its first end and one above its last. One of pandas' has none.
+        "cut" => "cut_all",
         other => other,
     }
 }
@@ -1201,9 +1495,10 @@ fn carried_along(name: &str, by_name: &[(String, Expr)], span: Span, schema: &Sc
             _ => Step::FillMissing { values: others, span },
         }));
     }
+    let gaps: Vec<String> = carried.iter().flat_map(|v| crate::check::columns_read(&v.value)).collect();
     let add = said(&Step::Add { values: carried, by, across: Vec::new(), span });
-    let (sort, by_what) = a_sort(false, schema);
-    let (back, _) = a_sort(true, schema);
+    let (sort, by_what) = a_sort(false, &gaps, schema);
+    let (back, _) = a_sort(true, &gaps, schema);
     let in_order = rows_in_order();
     let first = if in_order { Vec::new() } else { vec![sort.clone()] };
     steps.extend(match way {
@@ -1325,7 +1620,7 @@ fn a_later_row(name: &str, args: &[Expr], schema: &Schema) -> Option<String> {
     let at = args.get(1).and_then(Expr::written_whole).filter(|at| *at > 1 && name == "nth")?;
     let groups = read_groups();
     let by = if groups.is_empty() { String::new() } else { format!(" by [{}]", bracketed(&groups)) };
-    let (sort, by_what) = a_sort(false, schema);
+    let (sort, by_what) = a_sort(false, &[], schema);
     let (first, by_what) = if rows_in_order() { (String::new(), "") } else { (format!("then {sort} "), by_what) };
     let place = crate::parse::piece(&free_name("place", schema));
     Some(format!(
@@ -1362,9 +1657,16 @@ fn over_groups(name: &str, args: &[Expr], by_name: &[(String, Expr)], span: Span
         }
     }
     let mut step = read_step()?;
-    let (mut value, mut note) = (value.clone(), String::new());
+    let (mut value, mut note, mut at) = (value.clone(), String::new(), span);
+    crate::check::values_in(&step).into_iter().for_each(|whole| {
+        whole.walk(&mut |e| {
+            if let Some(ours) = counted_from_one(e, span) {
+                (value, at) = (ours, e.span());
+            }
+        })
+    });
     in_our_words(&mut value, &mut note, kind);
-    if names.is_empty() || !replace_in_step(&mut step, span, &value) {
+    if names.is_empty() || !replace_in_step(&mut step, at, &value) {
         return None;
     }
     match &mut step {
@@ -1390,10 +1692,24 @@ fn over_groups(name: &str, args: &[Expr], by_name: &[(String, Expr)], span: Span
 /// A value with each call of another library's in the grammar's words, `average([price])` for
 /// `mean([price])`, and what is to be said of it. Its parts stand where the example has them, so
 /// each can be told from the others, and nowhere in the reader's sentence.
+///
+/// **`None` where the example has a column of its own** (2026-12-27). `add(sd())` was read again as
+/// `standard_deviation([x])`, and the reader was told that the table has no `x`.
 pub(crate) fn in_words_of_ours(value: &Expr, schema: &Schema) -> Option<(Expr, String)> {
     let kind: KindOf = &|e| type_of(e, schema).ok();
     let (mut ours, mut note) = (value.clone(), String::new());
     in_our_words(&mut ours, &mut note, kind);
+    // A column of theirs can stand in quotes: `.sum("price")`.
+    let mut theirs = Vec::new();
+    value.walk(&mut |e| match e {
+        Expr::Column(Name { text, .. }) | Expr::Text { value: text, .. } => theirs.push(text.clone()),
+        _ => {}
+    });
+    let mut own = true;
+    ours.walk(&mut |e| if let Expr::Column(column) = e { own &= theirs.contains(&column.text) });
+    if !own {
+        return None;
+    }
     Some((crate::parse::value_in(&written(&ours))?, note))
 }
 
@@ -1409,6 +1725,19 @@ pub(crate) fn holds_theirs(value: &Expr) -> bool {
 /// the example, and `mean([price], na.rm = yes) * 100` writes it another way than it stands alone, so
 /// `round(mean(price, na.rm = TRUE) * 100, 1)` was told `round_to(mean([price],  na.rm(yes)) * 100, 1)`.
 fn in_our_words(e: &mut Expr, note: &mut String, kind: KindOf) {
+    let last = match &*e {
+        Expr::Arithmetic { op, left, right, .. } => last_of_a_month(left, *op, right, kind),
+        _ => None,
+    };
+    if let Some(last) = last {
+        *e = last;
+    }
+    if let Some(ours) = days_of_the_week(e) {
+        *e = ours;
+        if holds_a_weekday(std::slice::from_ref(e)) && !note.contains(COUNTS_FROM_MONDAY) {
+            note.push_str(&format!(". `weekday`{COUNTS_FROM_MONDAY}"));
+        }
+    }
     // `[day] + days(30)` is one call here, `days_after([day], 30)`.
     let dated = match &*e {
         Expr::Arithmetic { op, left, right, .. } => days_from(left, *op, right, kind).and_then(|(_, example)| crate::parse::value_in(&example)),
@@ -1456,6 +1785,353 @@ fn in_our_words(e: &mut Expr, note: &mut String, kind: KindOf) {
         }
         *e = days;
     }
+}
+
+/// How the grammar counts the days of a week.
+const COUNTS_FROM_MONDAY: &str = " counts from Monday, which is 1, to Sunday, which is 7";
+
+/// Whether the grammar's `weekday` stands in one of these.
+fn holds_a_weekday(values: &[Expr]) -> bool {
+    let mut found = false;
+    values.iter().for_each(|value| value.walk(&mut |e| found |= matches!(e, Expr::Call { name, .. } if name == "weekday")));
+    found
+}
+
+/// The word that a question is asked of: `month` for `month([day]) is 3`.
+fn asked_of(question: &Expr) -> Option<&str> {
+    match question {
+        Expr::Compare { left, right, .. } => asked_of(left).or_else(|| asked_of(right)),
+        Expr::In { left, .. } => asked_of(left),
+        Expr::Call { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+/// The days of a week and the months of a year by their names, as the other libraries write them.
+const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// A date's day or month asked for by its name: pandas' `day.dt.day_name()`, R's `weekdays(day)`, lubridate's
+/// `wday(day, label = TRUE)`, Julia's `monthabbr(day)` and `format(day, "%b")`.
+///
+/// **The number alone was told for the name** (2026-12-27), and nothing could be put beside it: `weekdays(day) %in% c("Saturday",
+/// "Sunday")` was told that the set holds text while the column is a number.
+struct ByName {
+    /// The grammar's word for the number of it, `weekday` or `month`.
+    word: &'static str,
+    /// The first three letters alone, `Mon` and `Jan`.
+    short: bool,
+    date: Expr,
+}
+
+impl ByName {
+    fn names(&self) -> Vec<&'static str> {
+        let every: &[&'static str] = if self.word == "month" { &MONTHS } else { &DAYS };
+        every.iter().map(|name| if self.short { &name[..3] } else { *name }).collect()
+    }
+
+    /// The number of a name, or `None` where nothing is called so.
+    fn number_of(&self, name: &Expr) -> Option<Expr> {
+        let Expr::Text { value, span } = name else { return None };
+        let at = self.names().iter().position(|one| one == value)?;
+        Some(Expr::Whole { value: at as i64 + 1, span: *span })
+    }
+
+    /// The numbers of several, the first one first.
+    fn numbers_of(&self, names: &[Expr]) -> Option<Vec<Expr>> {
+        let mut numbers = names.iter().map(|name| self.number_of(name)).collect::<Option<Vec<Expr>>>()?;
+        numbers.sort_by_key(Expr::written_whole);
+        Some(numbers)
+    }
+
+    /// The number that the date has, `weekday([day])`.
+    fn number(&self, span: Span) -> Expr {
+        Expr::Call { name: self.word.to_string(), args: vec![self.date.clone()], span }
+    }
+
+    /// Each number beside its name, as the value that the reader asked for.
+    fn written_out(&self) -> String {
+        let pairs: Vec<String> = self.names().iter().enumerate().map(|(at, name)| format!("{}, \"{name}\"", at + 1)).collect();
+        format!("look_up({}, {}, otherwise missing)", written(&self.number(Span::new(0, 0))), pairs.join(", "))
+    }
+}
+
+/// The name that a call asks for, where it asks for one, and what it says of it taken out of `by_name`.
+fn by_its_name(bare: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) -> Option<ByName> {
+    let yes = |e: Option<&Expr>| matches!(e, Some(Expr::Truth { value: true, .. }));
+    let date = args.first()?.clone();
+    let (word, short) = match (bare, args.get(1)) {
+        ("day_name" | "dayname", None) => ("weekday", false),
+        ("dayabbr", None) => ("weekday", true),
+        ("month_name" | "monthname", None) => ("month", false),
+        ("monthabbr", None) => ("month", true),
+        // lubridate's `months(1)` is a length of time.
+        ("weekdays" | "months", short) if date.written_number().is_none() => {
+            let short = yes(short) || yes(taken(by_name, "abbreviate").as_ref());
+            (if bare == "months" { "month" } else { "weekday" }, short)
+        }
+        ("wday", second) if yes(second) || by_name.iter().any(|(n, v)| n == "label" && yes(Some(v))) => {
+            taken(by_name, "label");
+            // Its names are the same whichever day the week starts on.
+            taken(by_name, "week_start");
+            ("weekday", !matches!(taken(by_name, "abbr"), Some(Expr::Truth { value: false, .. })))
+        }
+        ("format" | "strftime" | "date_format" | "format_date" | "to_char", Some(Expr::Text { value, .. })) => a_name_asked_for(value)?,
+        _ => return None,
+    };
+    Some(ByName { word, short, date })
+}
+
+/// The name that one mark of a pattern asks for, `%A`: the word for its number, and whether it is the first three letters alone.
+fn a_name_asked_for(pattern: &str) -> Option<(&'static str, bool)> {
+    let julia = respell::language() == Some(Language::Julia);
+    Some(match pattern {
+        "%A" => ("weekday", false),
+        "%a" => ("weekday", true),
+        "%B" => ("month", false),
+        "%b" | "%h" => ("month", true),
+        "E" if julia => ("weekday", false),
+        "e" if julia => ("weekday", true),
+        "U" if julia => ("month", false),
+        "u" if julia => ("month", true),
+        "EEEE" if !julia => ("weekday", false),
+        "E" | "EE" | "EEE" if !julia => ("weekday", true),
+        "MMMM" if !julia => ("month", false),
+        "MMM" if !julia => ("month", true),
+        _ => return None,
+    })
+}
+
+/// The same of a value, with nothing else said in the call.
+fn name_of_theirs(e: &Expr) -> Option<ByName> {
+    let Expr::Call { name, args, .. } = e else { return None };
+    let bare = bare_name(name);
+    let (args, mut by_name) = in_their_order(bare, args);
+    let named = by_its_name(bare, &args, &mut by_name)?;
+    (is_foreign(e) && by_name.is_empty()).then_some(named)
+}
+
+/// A question about the name of a day or of a month asked of its number, `weekday([day]) is 1` for `day.dt.day_name() == "Monday"`,
+/// and one about a period beside a text, `day.dt.to_period("M") == "2026-02"` (2026-12-27), asked of the text.
+fn by_its_number(e: &Expr) -> Option<Expr> {
+    match e {
+        Expr::In { left, set, negated, span } => {
+            if let Some(named) = name_of_theirs(left) {
+                let set = named.numbers_of(set)?;
+                return Some(Expr::In { left: Box::new(named.number(left.span())), set, negated: *negated, span: *span });
+            }
+            let left = Box::new(a_period_beside(left, set)?);
+            Some(Expr::In { left, set: set.clone(), negated: *negated, span: *span })
+        }
+        Expr::Compare { op, left, right, span } => {
+            let turned = name_of_theirs(right).is_some() || a_period_beside(right, std::slice::from_ref(left)).is_some();
+            let (asked, beside) = if turned { (right, left) } else { (left, right) };
+            let (asked, beside) = match name_of_theirs(asked) {
+                Some(named) if matches!(op, Compare::Is | Compare::IsNot) => (named.number(asked.span()), named.number_of(beside)?),
+                Some(_) => return None,
+                None => (a_period_beside(asked, std::slice::from_ref(beside))?, beside.as_ref().clone()),
+            };
+            let (left, right) = if turned { (beside, asked) } else { (asked, beside) };
+            Some(Expr::Compare { op: *op, left: Box::new(left), right: Box::new(right), span: *span })
+        }
+        _ => None,
+    }
+}
+
+/// `day.dt.to_period("M")` beside a month written as pandas writes one, `"2026-02"`, or a quarter, `"2026Q1"`: the text of that part.
+fn a_period_beside(period: &Expr, beside: &[Expr]) -> Option<Expr> {
+    let Expr::Call { name, args, span } = period else { return None };
+    let (given, _) = in_their_order("to_period", args);
+    let ([date, Expr::Text { value: unit, .. }], "to_period") = (given.as_slice(), bare_name(name)) else { return None };
+    let shaped = |form: &str| {
+        !beside.is_empty()
+            && beside.iter().all(|e| {
+                matches!(e, Expr::Text { value, .. } if value.len() == form.len()
+                    && value.chars().zip(form.chars()).all(|(c, f)| if f == '0' { c.is_ascii_digit() } else { c == f }))
+            })
+    };
+    let x = written(date);
+    let text = match unit.to_lowercase().as_str() {
+        "m" if shaped("0000-00") => format!("first_characters(to_text({x}), 7)"),
+        "q" if shaped("0000Q0") => a_quarter(&x),
+        "y" | "a" if shaped("0000") => format!("first_characters(to_text({x}), 4)"),
+        _ => return None,
+    };
+    let mut ours = crate::parse::value_in(&text)?;
+    if let Expr::Call { span: at, .. } = &mut ours {
+        *at = *span;
+    }
+    Some(ours)
+}
+
+/// How another library counts the days of a week.
+#[derive(Clone, Copy, PartialEq)]
+enum Week {
+    /// From Monday, which is 1: Julia, polars, and lubridate with `week_start = 1`.
+    AsHere,
+    /// From Monday, which is 0: pandas.
+    FromZero,
+    /// From Sunday, which is 1: lubridate and data.table.
+    FromSunday,
+}
+
+impl Week {
+    /// The number of the same day here, or `None` where the week has no day of that number.
+    fn here(self, day: i64) -> Option<i64> {
+        match self {
+            Week::AsHere => (1..=7).contains(&day).then_some(day),
+            Week::FromZero => (0..=6).contains(&day).then_some(day + 1),
+            Week::FromSunday => (1..=7).contains(&day).then_some(if day == 1 { 7 } else { day - 1 }),
+        }
+    }
+}
+
+/// The day of the week as another library asks for it, with how it counts them, and the date.
+///
+/// **A number beside it means another day here** (2026-12-27). `filter(wday(day) %in% c(1, 7))`, lubridate's weekend, was told
+/// `keep(is_in(weekday(day), 1, 7))`, which keeps Monday and Sunday, and pandas' `.dt.weekday.isin([5, 6])` Friday and Saturday.
+fn weekday_of_theirs(e: &Expr) -> Option<(Week, Expr)> {
+    let Expr::Call { name, args, .. } = e else { return None };
+    let (given, mut by_name) = in_their_order("weekday", args);
+    let [date] = given.as_slice() else { return None };
+    let starts = taken(&mut by_name, "week_start").map(|start| start.written_whole());
+    let week = match (bare_name(name), respell::language(), starts) {
+        ("wday" | "dayofweek", _, Some(Some(1))) => Week::AsHere,
+        ("wday", _, None | Some(Some(7))) => Week::FromSunday,
+        ("dayofweek" | "day_of_week", Some(Language::Python), None) => Week::FromZero,
+        ("dayofweek", Some(Language::Julia), None) => Week::AsHere,
+        _ => return None,
+    };
+    // `label = TRUE` asks for the names of the days.
+    (is_foreign(e) && by_name.is_empty()).then(|| (week, date.clone()))
+}
+
+/// The call of a question whose first value is such a day, `.isin(.dt.weekday([day]), c(5, 6))`, with its values as they are here.
+fn its_first_is_a_weekday(e: &Expr) -> Option<(String, Vec<Expr>)> {
+    let Expr::Call { name, args, span } = e else { return None };
+    let asks = bare_name(name);
+    let several = matches!(asks, "isin" | "is_in" | "is.element");
+    let (first, rest) = args.split_first()?;
+    if let Some(named) = name_of_theirs(first) {
+        let rest = match rest {
+            [Expr::Call { name: list, args: names, span }] if several && list == "c" => {
+                vec![Expr::Call { name: "c".to_string(), args: named.numbers_of(names)?, span: *span }]
+            }
+            names if several && !names.is_empty() => named.numbers_of(names)?,
+            [one] if matches!(asks, "eq" | "ne") => vec![named.number_of(one)?],
+            _ => return None,
+        };
+        return Some((name.clone(), std::iter::once(named.number(first.span())).chain(rest).collect()));
+    }
+    if several {
+        let texts = match rest {
+            [Expr::Call { name: list, args, .. }] if list == "c" => args.as_slice(),
+            texts => texts,
+        };
+        if let Some(text) = a_period_beside(first, texts) {
+            return Some((name.clone(), std::iter::once(text).chain(rest.iter().cloned()).collect()));
+        }
+    }
+    let (week, date) = weekday_of_theirs(first)?;
+    let ours = Expr::Call { name: "weekday".to_string(), args: vec![date], span: first.span() };
+    let number = |value: i64| Expr::Whole { value, span: *span };
+    let rest = match rest {
+        [Expr::Call { name: list, args: days, span }] if several && list == "c" => {
+            vec![Expr::Call { name: "c".to_string(), args: in_order(week, days)?.into_iter().map(number).collect(), span: *span }]
+        }
+        days if several && !days.is_empty() => in_order(week, days)?.into_iter().map(number).collect(),
+        [day] if matches!(asks, "eq" | "ne") => vec![number(week.here(day.written_whole()?)?)],
+        // The days of a week that starts on a Sunday stand in another order here.
+        days if matches!(asks, "gt" | "ge" | "lt" | "le" | "between" | "is_between") && !days.is_empty() => {
+            let days = days.iter().map(Expr::written_whole).collect::<Option<Vec<i64>>>()?;
+            let moved = in_the_same_order(week, &days)?;
+            moved.into_iter().map(number).collect()
+        }
+        _ => return None,
+    };
+    Some((name.clone(), std::iter::once(ours).chain(rest).collect()))
+}
+
+/// The days of a set, as they are counted here, Monday first.
+fn in_order(week: Week, days: &[Expr]) -> Option<Vec<i64>> {
+    let mut here = days.iter().map(|day| week.here(day.written_whole()?)).collect::<Option<Vec<i64>>>()?;
+    here.sort_unstable();
+    Some(here)
+}
+
+/// Numbers that days are held against, before or after: each moves by as much. Not where Sunday is among them and comes first there.
+fn in_the_same_order(week: Week, days: &[i64]) -> Option<Vec<i64>> {
+    match week {
+        Week::AsHere => Some(days.to_vec()),
+        Week::FromZero => Some(days.iter().map(|day| day + 1).collect()),
+        Week::FromSunday => None,
+    }
+}
+
+/// A question about the day of the week, with the numbers as the grammar counts the days. `None` for any other value.
+fn days_of_the_week(e: &Expr) -> Option<Expr> {
+    if let Some(asked) = by_its_number(e) {
+        return Some(asked);
+    }
+    let weekday = |date: Expr, span: Span| Box::new(Expr::Call { name: "weekday".to_string(), args: vec![date], span });
+    let number = |value: i64, span: Span| Box::new(Expr::Whole { value, span });
+    // lubridate's own number, for a question of before and after: its Sunday is 1, and Monday 2.
+    let as_theirs = |date: Expr| crate::parse::value_in(&format!("remainder(weekday({}), 7) + 1", written(&date))).map(Box::new);
+    match e {
+        Expr::In { left, set, negated, span } => {
+            let (week, date) = weekday_of_theirs(left)?;
+            let set = in_order(week, set)?.into_iter().map(|day| Expr::Whole { value: day, span: *span }).collect();
+            Some(Expr::In { left: weekday(date, left.span()), set, negated: *negated, span: *span })
+        }
+        Expr::Compare { op, left, right, span } => {
+            let turned = weekday_of_theirs(right).is_some();
+            let (asked, day) = if turned { (right, left) } else { (left, right) };
+            let ((week, date), day) = (weekday_of_theirs(asked)?, day.written_whole()?);
+            let (asked, day) = match (op, in_the_same_order(week, &[day])) {
+                (Compare::Is | Compare::IsNot, _) => (weekday(date, asked.span()), number(week.here(day)?, *span)),
+                (_, Some(moved)) => (weekday(date, asked.span()), number(moved[0], *span)),
+                (_, None) => (as_theirs(date)?, number(day, *span)),
+            };
+            let (left, right) = if turned { (day, asked) } else { (asked, day) };
+            Some(Expr::Compare { op: *op, left, right, span: *span })
+        }
+        Expr::Call { span, .. } => {
+            let (name, args) = its_first_is_a_weekday(e)?;
+            Some(Expr::Call { name, args, span: *span })
+        }
+        _ => None,
+    }
+}
+
+/// The question that holds the call at `at` beside a number, and the same with the number as it is here.
+fn beside_a_number(step: &Step, at: Span) -> Option<(Span, Expr)> {
+    let mut found = None;
+    crate::check::values_in(step).into_iter().for_each(|value| {
+        value.walk(&mut |e| {
+            let holds = match e {
+                Expr::In { left, .. } => left.span() == at,
+                Expr::Compare { left, right, .. } => left.span() == at || right.span() == at,
+                _ => false,
+            };
+            if holds && found.is_none() {
+                found = days_of_the_week(e).map(|ours| (e.span(), ours));
+            }
+            if found.is_none() {
+                found = counted_from_one(e, at).map(|ours| (e.span(), ours));
+            }
+        })
+    });
+    found
+}
+
+/// pandas' `cumcount() + 1` is the number of the row, which `row_number()` gives as it stands (2026-12-27).
+fn counted_from_one(e: &Expr, at: Span) -> Option<Expr> {
+    let Expr::Arithmetic { op: Arith::Add, left, right, span } = e else { return None };
+    let (call, one) = if left.span() == at { (left, right) } else { (right, left) };
+    let counts = matches!(call.as_ref(), Expr::Call { name, .. } if bare_name(name) == "cumcount");
+    (counts && call.span() == at && one.written_whole() == Some(1))
+        .then(|| Expr::Call { name: "row_number".to_string(), args: Vec::new(), span: *span })
 }
 
 /// `due - day > days(5)` and pandas' `(end - start) / pd.Timedelta(days = 7)`: the length of time beside the days between two
@@ -1688,7 +2364,7 @@ fn their_names(name: &str) -> &'static [&'static str] {
         "ave" | "switch" | "sprintf" | "put_together" => &[],
         "clip" | "clamp" => &["x", "lower", "upper"],
         "log" => &["x", "base"],
-        "strip" | "str_strip" | "strip_chars" => &["x", "characters"],
+        "strip" | "str_strip" | "strip_chars" | "lstrip" | "rstrip" | "strip_chars_start" | "strip_chars_end" => &["x", "characters"],
         "astype" | "cast" => &["x", "dtype"],
         "round" | "signif" => &["x", "digits"],
         "substr" | "SubString" => &["x", "start", "stop"],
@@ -1707,15 +2383,16 @@ fn their_names(name: &str) -> &'static [&'static str] {
         "difftime" => &["time1", "time2"],
         "ifelse" => &["test", "yes", "no"],
         "if_else" => &["condition", "true", "false", "missing"],
-        "cut" => &["x", "breaks", "labels"],
+        "cut" | "cut_all" => &["x", "breaks", "labels"],
+        "findInterval" => &["x", "vec"],
         "mask" | "kept_where" => &["x", "cond", "other"],
         "na_if" => &["x", "y"],
         "mean" => &["x", "trim"],
         "weighted.mean" => &["x", "w"],
-        "as.Date" | "as_date" | "as.POSIXct" | "as.POSIXlt" | "strptime" | "format" | "strftime" => &["x", "format"],
-        "floor_date" | "to_period" => &["x", "unit"],
+        "as.Date" | "as_date" | "as.POSIXct" | "as.POSIXlt" | "strptime" | "fast_strptime" | "parse_date" | "parse_datetime" | "as.IDate" | "format" | "strftime" => &["x", "format"],
+        "floor_date" | "ceiling_date" | "date_trunc" | "trunc" | "to_period" => &["x", "unit"],
         // Every name comes after the values these join.
-        "paste" | "paste0" | "str_c" | "recode" | "case_match" | "recode_values" | "replace_values" => &[],
+        "paste" | "paste0" | "str_c" | "glue" | "str_glue" | "recode" | "case_match" | "recode_values" | "replace_values" => &[],
         "rolling" => &["x", "window"],
         "str_remove" | "str_remove_all" => &["string", "pattern"],
         "str_flatten" => &["x", "collapse"],
@@ -1742,22 +2419,29 @@ fn same_argument(name: &str) -> &str {
         "left" => "low",
         "right" => "high",
         "bins" => "breaks",
-        "freq" | "every" => "unit",
+        "freq" | "every" | "units" => "unit",
         other => other,
     }
 }
 
 /// The names that change nothing in what the grammar's word answers: it passes over a
 /// missing value without being told.
-const CHANGES_NOTHING: &[&str] = &["na.rm", "skipna", "axis", "numeric_only", "fixed", "useBytes", "names", "quiet", "tz"];
+const CHANGES_NOTHING: &[&str] = &["na.rm", "skipna", "axis", "numeric_only", "fixed", "useBytes", "names", "quiet"];
 
 /// `skipna = False` asks for what the grammar's words do not do, and `skipna = True` for
 /// what they do anyway.
 fn changes_nothing(name: &str, value: &Expr) -> bool {
     // R's `na.rm = FALSE` asks for a missing answer where a value is missing, as `skipna = False` does.
     let kept = matches!(name, "skipna" | "na.rm" | "na_rm") && matches!(value, Expr::Truth { value: false, .. });
+    // The grammar's clock is UTC, so another zone would move the hours.
+    let in_utc = match value {
+        Expr::Text { value, .. } => name == "tz" && matches!(value.as_str(), "UTC" | "GMT" | "Etc/UTC"),
+        Expr::Truth { value, .. } => name == "utc" && *value,
+        _ => false,
+    };
     // The grammar's `between` takes in both of its ends.
-    (matches!(name, "inclusive" | "closed") && matches!(value, Expr::Text { value, .. } if value == "both"))
+    in_utc
+        || (matches!(name, "inclusive" | "closed") && matches!(value, Expr::Text { value, .. } if value == "both"))
         || CHANGES_NOTHING.contains(&name) && !kept
 }
 
@@ -1794,7 +2478,9 @@ fn in_their_order(name: &str, args: &[Expr]) -> (Vec<Expr>, Vec<(String, Expr)>)
             Some(value) => by_name.push((places[at].to_string(), value)),
             // One row back, or from the first character, where the reader wrote neither.
             None if matches!(places[at], "n" | "start") && last > Some(at) => {
-                ordered.push(Expr::Whole { value: 1, span: Span::new(0, 0) })
+                // pandas and polars count the characters from 0: `slice(stop = 3)` is the first three (2026-12-27).
+                let first = if name == "slice_text" { 0 } else { 1 };
+                ordered.push(Expr::Whole { value: first, span: Span::new(0, 0) })
             }
             None => open = true,
         }
@@ -1829,7 +2515,13 @@ fn in_gods_words(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
             return in_gods_words(so_far, of, kind);
         }
     }
-    if let Some(told) = a_period_as_text(name, &args, kind) {
+    if let Some(told) =
+        a_period_as_text(name, &args, kind)
+            .or_else(|| how_many_pieces(name, &args, kind))
+            .or_else(|| pieces_joined(name, &args, kind))
+            .or_else(|| digits_left(name, &args, kind))
+            .or_else(|| moved_by_a_row(name, &args, kind))
+    {
         return Some(told);
     }
     let of_some = matches!(args.first(), Some(Expr::Call { name, .. }) if matches!(name.as_str(), SOME_OF | ".filter"));
@@ -1848,12 +2540,10 @@ fn in_gods_words(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
         told = told.also(rows_with_no_answer(name, asked));
     }
     // `seq_len(length(shop))` says how many, and `row_number()` asks for no count. An answer in hours says itself that it is days.
-    if name == "seq_len" || bare_name(name) == "hours_of" {
+    if name == "seq_len" {
         inner.clear();
     }
-    if !told.note.contains(&inner) {
-        told.note.push_str(&inner);
-    }
+    told.note = said_once(&told.note, &inner);
     let left: Vec<String> = args
         .iter()
         .skip(told.holds)
@@ -1862,6 +2552,33 @@ fn in_gods_words(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
         .chain(by_name.into_iter().filter(|(n, v)| !changes_nothing(n, v)).map(|(n, _)| n))
         .collect();
     Some(told.leaving_out(left))
+}
+
+/// Two notes as one, with each sentence in it once (2026-12-27). `as.numeric(difftime(due, day, units = "weeks"))` was told twice
+/// that the earlier date goes first. Each sentence of a note begins with a full stop and a space.
+fn said_once(first: &str, then: &str) -> String {
+    if !(first.is_empty() || first.starts_with(". ")) || !(then.is_empty() || then.starts_with(". ")) {
+        return if first.contains(then) { first.to_string() } else { format!("{first}{then}") };
+    }
+    let mut all: Vec<String> = Vec::new();
+    for note in [first, then] {
+        let mut sentence = String::new();
+        for part in note.split(". ").skip(1) {
+            if !sentence.is_empty() {
+                sentence.push_str(". ");
+            }
+            sentence.push_str(part);
+            // A line of code can hold the same two signs.
+            if sentence.matches('`').count() % 2 == 0 && sentence.matches('"').count() % 2 == 0 {
+                all.push(std::mem::take(&mut sentence));
+            }
+        }
+        all.extend((!sentence.is_empty()).then_some(sentence));
+    }
+    let said = |(at, one): &(usize, &String)| {
+        !all.iter().enumerate().any(|(i, other)| i < *at && other == *one || other.len() > one.len() && other.starts_with(one.as_str()))
+    };
+    all.iter().enumerate().filter(said).map(|(_, one)| format!(". {one}")).collect()
 }
 
 /// pandas' `day.dt.to_period("M").astype(str)`, the month of a date as a text (2026-12-27). The period alone is a date here,
@@ -1886,9 +2603,141 @@ fn a_period_as_text(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
     Some(Told::words(example, 2).saying(note))
 }
 
+/// **What day it is, or what time**: R's `Sys.Date()`, which R answers before the pipeline, and the step with that answer in it, in the
+/// grammar's words (2026-12-27).
+///
+/// `add(days = Sys.Date() - read_on)` was told `add(days = answer - read_on)`, and one date taken from another was refused in turn. Python and
+/// Julia work the day out before god sees it.
+fn the_clock_first(name: &str, args: &[Expr], schema: &Schema) -> Option<String> {
+    let made = match name {
+        "Sys.Date" | "today" => Type::Date,
+        "Sys.time" | "now" => Type::Timestamp,
+        _ => return None,
+    };
+    if !args.is_empty() || respell::language() != Some(Language::R) {
+        return None;
+    }
+    let mut step = read_step()?;
+    let answer = Name { text: crate::check::free_name("answer", schema), span: Span::new(0, 0) };
+    let mut asked = Vec::new();
+    crate::check::values_in(&step).into_iter().for_each(|value| {
+        value.walk(&mut |e| if let Expr::Call { name: called, args, span } = e {
+            if called == name && args.is_empty() {
+                asked.push(*span);
+            }
+        })
+    });
+    if asked.is_empty() || !asked.into_iter().all(|at| replace_in_step(&mut step, at, &Expr::Column(answer.clone()))) {
+        return None;
+    }
+    let mut known = schema.clone();
+    known.columns.push((answer.text.clone(), made));
+    let note = the_rest_in_our_words(&mut step, &known);
+    if crate::check::values_in(&step).into_iter().any(|value| holds_another_librarys(value) || type_of(value, &known).is_err()) {
+        return None;
+    }
+    let answer = &answer.text;
+    Some(format!(
+        ". god runs no function of R's in a pipeline, so let R answer it first and use the name: `{answer} <- {name}()`, then `{}`{note}",
+        said(&step)
+    ))
+}
+
+/// R's `c(NA, diff(price))`, `c(NA, head(price, -1))`, `c(NA, price[-n()])` and `c(price[-1], NA)`, by which base R sets each row beside
+/// the one before it or after it (2026-12-27).
+fn moved_by_a_row(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
+    let ("c", [first, last]) = (name, args) else { return None };
+    let fills = |e: &Expr| matches!(e, Expr::Missing { .. } | Expr::Text { .. } | Expr::Truth { .. }) || e.written_number().is_some();
+    let (fill, moved, in_front) = match (fills(first), fills(last)) {
+        (true, false) => (first, last, true),
+        (false, true) => (last, first, false),
+        _ => return None,
+    };
+    let Expr::Call { name: call, args: of, .. } = moved else { return None };
+    let (of, _) = in_their_order(bare_name(call), of);
+    let without = of.get(1);
+    let one = without.and_then(Expr::written_whole) == Some(-1);
+    // `price[-n()]` and `price[-length(price)]` leave the last row out.
+    let the_last = matches!(without, Some(Expr::Arithmetic { op: Arith::Subtract, left, right, .. })
+        if left.written_whole() == Some(0) && matches!(&**right, Expr::Call { name, .. } if matches!(name.as_str(), "n" | "length" | "row_count")));
+    let x = of.first()?.clone();
+    let at = Span::new(0, 0);
+    let filled = |word: &str, args: Vec<Expr>| {
+        let given = Expr::Call { name: format!("{GIVEN_BY_NAME}default"), args: vec![fill.clone()], span: at };
+        let args: Vec<Expr> = if matches!(fill, Expr::Missing { .. }) { args } else { args.into_iter().chain([given]).collect() };
+        in_gods_words(word, &args, kind).map(|told| Told { holds: 2, ..told })
+    };
+    match (in_front, bare_name(call)) {
+        (true, "diff") if without.is_none() => {
+            let told = in_gods_words("diff", &[x], kind)?;
+            Some(match fill {
+                Expr::Missing { .. } => Told { holds: 2, ..told },
+                fill => Told { example: format!("when(row_number() is 1, {}, otherwise {})", written(fill), told.example), holds: 2, ..told },
+            })
+        }
+        (true, "head") if one => filled("lag", vec![x]),
+        (true, SOME_OF) if the_last => filled("lag", vec![x]),
+        (false, "tail" | SOME_OF) if one => filled("lead", vec![x]),
+        _ => None,
+    }
+}
+
+/// `as.integer(gsub("[A-Z]", "", shelf))`: the number in a text, once its letters are out (2026-12-27). A pattern of letters was
+/// told `replace_text([shelf], "...", "")`.
+fn digits_left(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
+    let numbers = |e: Option<&Expr>| {
+        matches!(e, Some(Expr::Text { value, .. }) if ["int", "uint", "float", "double", "number"].iter().any(|s| value.to_lowercase().starts_with(s)))
+    };
+    let made_a_number = match name {
+        "astype" | "cast" => numbers(args.get(1)),
+        name => matches!(name.trim_start_matches("pd."), "as.numeric" | "as.integer" | "as.double" | "as_integer" | "to_numeric" | "float" | "int"),
+    };
+    let (true, Some(Expr::Call { name: changes, args: given, .. })) = (made_a_number, args.first()) else { return None };
+    let changes = bare_name(changes);
+    let (given, by_name) = in_their_order(changes, given);
+    let (x, pattern) = match (changes, given.as_slice()) {
+        ("gsub" | "sub", [pattern, Expr::Text { value, .. }, x]) if value.is_empty() => (x, pattern),
+        ("str_replace" | "str_replace_all" | "replace", [x, pattern, Expr::Text { value, .. }]) if value.is_empty() => (x, pattern),
+        ("str_remove" | "str_remove_all", [x, pattern]) => (x, pattern),
+        _ => return None,
+    };
+    let as_itself = by_name.iter().any(|(n, v)| matches!((n.as_str(), v), ("fixed", Expr::Truth { value: true, .. }) | ("regex", Expr::Truth { value: false, .. })));
+    let Expr::Text { value: pattern, .. } = pattern else { return None };
+    let letters = matches!(
+        pattern.trim_end_matches('+'),
+        "[A-Z]" | "[a-z]" | "[A-Za-z]" | "[a-zA-Z]" | "[[:alpha:]]" | "[A-Za-z ]" | "[a-zA-Z ]" | "[^0-9.]" | "[^0-9.-]" | "[^0-9\\.]" | "[^\\d.]"
+    );
+    if !letters || as_itself {
+        return None;
+    }
+    let (mut x, mut note) = (x.clone(), String::new());
+    in_our_words(&mut x, &mut note, kind);
+    Some(Told::word("digits_of", format!("digits_of({})", written(&x)), args.len()).saying(format!("{note}. It leaves a minus sign out")))
+}
+
 /// The quarter of a year as a text, `2026Q1`, which sorts as the quarters do.
 fn a_quarter(x: &str) -> String {
     format!("join_text(to_text(year({x})), \"Q\", to_text(round_above(month({x}) / 3)))")
+}
+
+/// The first of January of a date's year.
+fn first_of_its_year(x: &str) -> String {
+    format!("to_date(join_text(to_text(year({x})), \"-01-01\"))")
+}
+
+/// The Monday and the Thursday of a date's week. The week belongs to the year that its Thursday is in, by ISO's rule.
+fn monday_of(date: &str) -> String {
+    format!("days_after({date}, 1 - weekday({date}))")
+}
+
+fn thursday_of(date: &str) -> String {
+    format!("days_after({date}, 4 - weekday({date}))")
+}
+
+/// The number of a week by the day of it that says which year it belongs to: how many sevens of days that year has had by then
+/// (2026-12-27). The Monday alone was told for it, which is a date.
+fn number_of_the_week(day: &str) -> String {
+    format!("round_below(days_between({}, {day}) / 7) + 1", first_of_its_year(day))
 }
 
 /// What is said where a question is counted (2026-12-27). To R's `%in%` and to pandas a row with no value answers no,
@@ -1903,6 +2752,9 @@ fn rows_with_no_answer(name: &str, asked: &Expr) -> &'static str {
     }
 }
 
+/// The mark of a window that zoo or RcppRoll lays around the row, where the reader's call says nothing of it.
+const IN_THE_MIDDLE: &str = "\u{2}";
+
 /// An answer over the last few rows, `rolling(average([price]), 7)`. What the reader said of the window that changes
 /// nothing, or that the line holds, is taken out of `options`, and the rest is named as left out.
 ///
@@ -1911,12 +2763,13 @@ fn rows_with_no_answer(name: &str, asked: &Expr) -> &'static str {
 fn over_the_last(of: &str, value: &Expr, rows: &Expr, options: &mut Vec<(String, Expr)>, kind: KindOf) -> Option<Told> {
     let answer = in_gods_words(of, std::slice::from_ref(value), kind)?;
     let window = format!("rolling({}, {})", answer.example, written(rows));
+    let in_the_middle = taken(options, IN_THE_MIDDLE).is_some();
     let enough = |n: &str| matches!(n, "min_periods" | "min_samples");
     options.retain(|(n, v)| {
         !(matches!(v, Expr::Missing { .. })
             || enough(n) && v.written_whole().is_some() && v.written_whole() == rows.written_whole()
             || matches!((n.as_str(), v), ("center", Expr::Truth { value: false, .. }))
-            || matches!((n.as_str(), v), ("closed", Expr::Text { value, .. }) if value == "right")
+            || matches!((n.as_str(), v), ("closed" | "align", Expr::Text { value, .. }) if value == "right")
             || matches!(n.as_str(), "axis" | "method"))
     });
     // One row is enough: every row so far, until the window is full.
@@ -1938,7 +2791,9 @@ fn over_the_last(of: &str, value: &Expr, rows: &Expr, options: &mut Vec<(String,
     }
     let told = Told::word("rolling", window, 2).saying(answer.note);
     Some(match () {
-        _ if options.iter().any(|(n, _)| n == "center") => told.also(". `rolling` answers for a row and the ones before it"),
+        _ if in_the_middle || options.iter().any(|(n, _)| n == "center" || n == "align") => {
+            told.also(". `rolling` answers for a row and the ones before it, and yours for the rows on both sides")
+        }
         _ if options.iter().any(|(n, _)| enough(n)) => told.also(format!(". `rolling` is missing until there are {} rows", written(rows))),
         _ => told,
     })
@@ -2122,6 +2977,10 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         _ => written(e),
     };
     let date = args.first().map(day_of).unwrap_or_else(|| "[x]".to_string());
+    if let Some(named) = by_its_name(bare, args, by_name) {
+        let (number, each) = (written(&named.number(Span::new(0, 0))), if named.word == "month" { "months" } else { "days" });
+        return Some(Told::words(named.written_out(), args.len()).saying(format!(". A text sorts by its letters, and `{number}`, a number, sorts as the {each} do")));
+    }
 
     Some(match bare {
         // -- one word for one -----------------------------------------------------------
@@ -2181,12 +3040,19 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         "str_trim" | "strip" | "strip_chars" | "str_strip" | "trimws" => match args.get(1) {
             // Python's `strip("$,")` takes each of those characters off the two ends.
             Some(Expr::Text { value, .. }) if name != "trimws" && value.chars().any(|c| !c.is_whitespace()) => {
-                let gone = value.chars().fold(x.clone(), |inside, c| format!("replace_text({inside}, \"{c}\", \"\")"));
+                let gone = value.chars().try_fold(x.clone(), |inside, c| Some(format!("replace_text({inside}, {}, \"\")", quoted(&c.to_string())?)))?;
                 Told::word("replace_text", gone, 2).saying(format!(". It takes out every one of them, and `{bare}` only those at the two ends"))
             }
             _ => one("trim"),
         },
-        "lstrip" | "rstrip" | "ltrim" | "rtrim" => one("trim").saying(format!(". It takes the spaces off both ends, and `{bare}` takes them off one")),
+        // `.str.lstrip("$")`: a sign that is no space, at the one end.
+        "lstrip" | "rstrip" | "ltrim" | "rtrim" | "strip_chars_start" | "strip_chars_end" => match args.get(1) {
+            Some(Expr::Text { value, .. }) if value.chars().any(|c| !c.is_whitespace()) => {
+                let gone = value.chars().try_fold(x.clone(), |inside, c| Some(format!("replace_text({inside}, {}, \"\")", quoted(&c.to_string())?)))?;
+                Told::word("replace_text", gone, 2).saying(format!(". It takes out every one of them, and `{bare}` only those at one end"))
+            }
+            _ => one("trim").saying(format!(". It takes the spaces off both ends, and `{bare}` takes them off one")),
+        },
         "first" => one("first"),
         "last" => one("last"),
         "between" | "is_between" => match args {
@@ -2197,6 +3063,11 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         "astype" | "cast" => {
             let theirs = text(1).unwrap_or_default().to_lowercase();
             let is = |starts: &[&str]| starts.iter().any(|s| theirs.starts_with(s));
+            // The number that it is asked for is there already.
+            let number = |e: &Expr| !matches!(e, Expr::Column(_)) && e.written_number().is_none() && kind(e) == Some(Type::Number);
+            if is(&["int", "uint"]) && args.first().is_some_and(is_whole) || is(&["float", "double", "decimal"]) && args.first().is_some_and(number) {
+                return Some(Told::words(written(&args[0]), 2));
+            }
             let word = if is(&["str", "object", "utf8", "categor", "enum"]) {
                 "to_text"
             } else if is(&["datetime", "timestamp"]) {
@@ -2245,14 +3116,40 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
                 }
             }
         }
-        "parse_number" | "extract_numeric" => one("digits_of"),
+        // `parse_number(paid, locale = locale(decimal_mark = ","))` reads "1.480,50".
+        "parse_number" | "extract_numeric" => {
+            let comma = |e: &Expr| {
+                matches!(e, Expr::Call { name, args, .. } if name.strip_prefix(GIVEN_BY_NAME) == Some("decimal_mark")
+                    && matches!(args.as_slice(), [Expr::Text { value, .. }] if value == ","))
+            };
+            let at = by_name.iter().position(|(n, v)| n == "locale" && matches!(v, Expr::Call { args, .. } if args.iter().any(comma)));
+            let read = match at {
+                Some(at) => {
+                    by_name.remove(at);
+                    Told::word("digits_of", format!("digits_of(replace_text(replace_text({x}, \".\", \"\"), \",\", \".\"))"), 1)
+                }
+                None => one("digits_of"),
+            };
+            read.saying(". It leaves a minus sign out")
+        }
         // `as.numeric(day - lag(day))`: the days from one date to the other are a number.
         "as.numeric" | "as_numeric" | "as.double" | "as.integer" | "as_integer" | "to_numeric" | "float" | "int" | "days" | "Dates.value" | "Dates.days"
             if between_dates(args, kind).is_some() =>
         {
             let unit: Vec<Expr> = taken(by_name, "units").into_iter().collect();
-            Told::word("days_between", between_dates(args, kind)?, 1)
-                .saying(format!(". The earlier date goes first, and the answer is a number{}", other_unit(&unit)))
+            let days = between_dates(args, kind)?;
+            if in_weeks(&unit) && !days.ends_with("/ 7") && whole_days(args, kind).is_empty() {
+                return Some(Told::words(format!("{days} / 7"), 1).saying(". The earlier date goes first. The answer is a number"));
+            }
+            Told::word("days_between", days, 1)
+                .saying(format!(". The earlier date goes first. The answer is a number{}", unit_of_an_answer(&unit)))
+        }
+        // `ceiling(id / 3)` is a whole number in the grammar's words, and `scale(price)` a number (2026-12-27).
+        "as.integer" | "as_integer" | "int" | "Int" if args.first().is_some_and(is_whole) => Told::words(x.clone(), 1),
+        "as.numeric" | "as_numeric" | "as.double" | "to_numeric" | "float" | "Float64"
+            if args.first().is_some_and(|e| !matches!(e, Expr::Column(_)) && e.written_number().is_none() && kind(e) == Some(Type::Number)) =>
+        {
+            Told::words(written(&args[0]), 1)
         }
         // A whole number made of a number leaves the rest of it out (2026-12-27).
         "as.integer" | "as_integer" | "int" | "Int" if args.first().map(kind) == Some(Some(Type::Number)) => {
@@ -2274,30 +3171,64 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         }
         "isnull" if args.len() < 2 => Told::word("is missing", format!("{x} is missing"), 1),
         "notna" | "notnull" | "is_not_null" | "is_not_nan" => Told::word("is not missing", format!("{x} is not missing"), 1),
-        "dayofweek" | "day_of_week" | "wday" => one("weekday").saying(". It counts from Monday, which is 1, to Sunday, which is 7"),
-        "weekdays" | "day_name" | "dayname" | "dayabbr" => {
-            one("weekday").saying(format!(". It gives a number, from 1 for Monday to 7 for Sunday, and `{bare}` gives the name"))
-        }
-        // lubridate's `months(1)` is a length of time, told where the date it is put on is known.
-        "months" if number(0).is_some() => return None,
-        "months" | "month_name" | "monthname" | "monthabbr" => one("month").saying(format!(". It gives a number, and `{bare}` gives the name")),
+        "dayofweek" | "day_of_week" | "wday" => match by_name.iter().position(|(n, v)| n == "week_start" && v.written_whole() == Some(1)) {
+            Some(same) => {
+                by_name.remove(same);
+                one("weekday")
+            }
+            None => one("weekday").saying(format!(". It{COUNTS_FROM_MONDAY}")),
+        },
+        "isoweekday" => one("weekday"),
         "mday" | "day_of_month" | "dayofmonth" => one("day"),
         "date" => one("to_date"),
         // The text of a time is always `2026-01-05 10:20:30`, so each part of it has a place.
         "minute" => Told::words(format!("to_number(characters_from(to_text({x}), 15, 2))"), 1),
         "second" => Told::words(format!("to_number(characters_from(to_text({x}), 18, 2))"), 1),
-        "week" | "isoweek" | "weekofyear" | "epiweek" => Told::words(format!("days_after({date}, 1 - weekday({date}))"), 1)
-            .saying(format!(". It gives the Monday of that week. `{bare}` gives the number of the week")),
+        // lubridate's and data.table's `week` counts sevens of days from the first of January, whatever day that is.
+        "week" if respell::language() == Some(Language::R) => Told::words(number_of_the_week(&date), 1)
+            .saying(format!(". It counts seven days at a time from the first of January. For the Monday of the week: `{}`", monday_of(&date))),
+        "week" | "isoweek" | "weekofyear" | "week_of_year" => Told::words(number_of_the_week(&thursday_of(&date)), 1)
+            .saying(format!(". The first days of January can be in the last week of the year before. For the Monday of the week, which is a date: `{}`", monday_of(&date))),
+        "epiweek" => Told::words(number_of_the_week(&format!("days_after({date}, 3 - remainder(weekday({date}), 7))")), 1),
+        "isoyear" | "iso_year" => Told::words(format!("year({})", thursday_of(&date)), 1),
         "yday" | "dayofyear" | "day_of_year" | "ordinal_day" => {
-            Told::words(format!("days_between(to_date(join_text(to_text(year({x})), \"-01-01\")), {date}) + 1"), 1)
+            Told::words(format!("days_between({}, {date}) + 1", first_of_its_year(&x)), 1)
         }
         "semester" => Told::words(format!("when(month({x}) <= 6, 1, otherwise 2)"), 1),
+        // The 32nd day from the first of a month is in the next one, and its day says how long the month is.
+        "days_in_month" | "daysinmonth" => Told::words(format!("32 - day(days_after({date}, 32 - day({date})))"), 1),
+        "leap_year" | "is_leap_year" | "isleapyear" => {
+            Told::words(format!("day(days_after(to_date(join_text(to_text(year({x})), \"-02-28\")), 1)) is 29"), 1)
+        }
+        "rollback" | "rollbackward" => Told::words(format!("days_after({date}, 0 - day({date}))"), 1).saying(". It is the last day of the month before"),
+        "rollforward" | "month_end" | "lastdayofmonth" => {
+            let next = format!("days_after({date}, 32 - day({date}))");
+            Told::words(format!("days_after({next}, 0 - day({next}))"), 1).saying(". It is the last day of that month")
+        }
+        "am" => Told::words(format!("hour({x}) < 12"), 1),
+        "pm" => Told::words(format!("hour({x}) >= 12"), 1),
+        "is_month_start" => Told::words(format!("day({x}) is 1"), 1),
+        "is_month_end" => Told::words(format!("day(days_after({date}, 1)) is 1"), 1),
         "month_start" | "firstdayofmonth" => Told::words(format!("days_after({date}, 1 - day({date}))"), 1),
         "firstdayofweek" => Told::words(format!("days_after({date}, 1 - weekday({date}))"), 1).saying(". The week begins on Monday"),
         // `(sent - ordered).dt.days`: the two dates arrive in the difference they stand in.
         "days_of" => Told::word("days_between", between_dates(args, kind)?, 1),
-        // A time between two dates in anything shorter than a day.
-        "hours_of" => Told::words(between_dates(args, kind)?, 1).saying(". It counts whole days, and the grammar has no word for less"),
+        // A time between two dates in anything shorter than a day, where neither of them has a time of day.
+        "hours_of" | "minutes_of" | "seconds_of" if whole_days(args, kind).is_empty() => {
+            let in_a_day = match bare { "hours_of" => 24, "minutes_of" => 1_440, _ => 86_400 };
+            Told::words(format!("{} * {in_a_day}", between_dates(args, kind)?), 1)
+        }
+        // lubridate's `time_length(back - taken, "day")`.
+        "time_length" => {
+            let unit = text(1).or_else(|| by_name.iter().find_map(|(n, v)| match v {
+                Expr::Text { value, .. } if n == "unit" => Some(value.as_str()),
+                _ => None,
+            }))?;
+            let each = match unit.trim_end_matches('s') { "day" => "", "week" => " / 7", _ => return None };
+            let told = Told::words(format!("{}{each}", between_dates(&args[..1], kind)?), args.len());
+            taken(by_name, "unit");
+            told.saying(whole_days(&args[..1], kind))
+        }
         "interval" => match args {
             [from, to] => Told::word("days_between", format!("days_between({}, {})", on_its_day(from, kind), on_its_day(to, kind)), 2),
             _ => return None,
@@ -2316,9 +3247,21 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         "factor" | "as.factor" | "as_factor" | "ordered" | "as.ordered" => match taken(by_name, "levels") {
             // An order of the reader's own.
             Some(Expr::Call { name, args: levels, .. }) if name == "c" && !levels.is_empty() => {
-                let places: Vec<String> = levels.iter().enumerate().map(|(i, level)| format!("{}, {}", written(level), i + 1)).collect();
-                Told::word("look_up", format!("look_up({x}, {}, otherwise missing)", places.join(", ")), args.len())
-                    .saying(". The numbers say the order, and `sort` reads them")
+                // `factor(paid, levels = c(0, 1), labels = c("no", "yes"))`: the names are the answer (2026-12-27).
+                let named = match taken(by_name, "labels") {
+                    Some(Expr::Call { name, args: labels, .. }) if name == "c" && labels.len() == levels.len() => Some(labels),
+                    Some(other) => {
+                        by_name.push(("labels".to_string(), other));
+                        None
+                    }
+                    None => None,
+                };
+                let answer = |at: usize| named.as_ref().map_or_else(|| (at + 1).to_string(), |labels| written(&labels[at]));
+                let places: Vec<String> = levels.iter().enumerate().map(|(i, level)| format!("{}, {}", written(level), answer(i))).collect();
+                Told::word("look_up", format!("look_up({x}, {}, otherwise missing)", places.join(", ")), args.len()).saying(match named {
+                    Some(_) => ". It is a text, which sorts by its letters",
+                    None => ". The numbers give the order, and `sort` can use them",
+                })
             }
             _ => one("to_text").saying(". A column of text needs nothing done to it"),
         },
@@ -2364,12 +3307,20 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             let of = bare.trim_start_matches("rolling_").trim_start_matches("roll_").trim_start_matches("froll").trim_start_matches("roll");
             let given = args.get(1).cloned().or_else(|| taken(by_name, "window_size")).or_else(|| taken(by_name, "k"));
             let rows = given.filter(|n| n.written_whole().is_some_and(|n| n > 0))?;
+            // **zoo's and RcppRoll's look at the rows on both sides**, where nothing says `align = "right"` (2026-12-27).
+            if (bare.starts_with("rollm") || bare.starts_with("rolls") || bare.starts_with("roll_")) && !by_name.iter().any(|(n, _)| n == "align") {
+                by_name.push((IN_THE_MIDDLE.to_string(), Expr::Missing { span: Span::new(0, 0) }));
+            }
             over_the_last(of, args.first()?, &rows, by_name, kind)?
         }
 
         // R's `sapply(price, function(x) x * 2)` and purrr's `map_dbl(price, ~ .x * 2)`, handed on with
         // what the function makes of the column behind the column.
-        name if runs_a_function(name) => {
+        // pandas' `.transform(lambda s: s - s.mean())` gives its function the whole column, and is handed on in the same way.
+        name if runs_a_function(name)
+            || matches!((name, args), ("agg" | "aggregate" | "transform" | "pipe", [_, made])
+                if !matches!(made, Expr::Text { .. }) && !matches!(made, Expr::Call { name, .. } if name == "c")) =>
+        {
             let made = args.last().filter(|_| args.len() > 1)?;
             let mut theirs = matches!(made, Expr::Column(_));
             made.walk(&mut |e| theirs |= is_foreign(e));
@@ -2447,15 +3398,15 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             [_, _, ..] => Told::word("first_present", format!("first_present({})", listed(args)), args.len()),
             _ => with("first_present", None, "0"),
         },
-        "Date" | "as.Date" | "as_date" | "ymd" | "mdy" | "dmy" => read_as_a_date("to_date", bare, &x, args),
+        "Date" | "as.Date" | "as_date" | "parse_date" | "as.IDate" | "anydate" | "ymd" | "mdy" | "dmy" => read_as_a_date("to_date", bare, &x, args),
         "strptime" if text(1) == Some("Date") => {
             let given: Vec<Expr> = args.iter().take(1).chain(&args[2..]).cloned().collect();
             let mut told = read_as_a_date("to_date", bare, &x, &given);
             told.holds = args.len();
             told
         }
-        "DateTime" | "to_datetime" | "as.POSIXct" | "as.POSIXlt" | "as_datetime" | "strptime" | "to_timestamp" | "parse_date_time"
-        | "ymd_hms" | "ymd_hm" | "mdy_hms" | "mdy_hm" | "dmy_hms" | "dmy_hm" => {
+        "DateTime" | "to_datetime" | "as.POSIXct" | "as.POSIXlt" | "as_datetime" | "strptime" | "fast_strptime" | "to_timestamp" | "parse_date_time"
+        | "parse_datetime" | "anytime" | "ymd_hms" | "ymd_hm" | "mdy_hms" | "mdy_hm" | "dmy_hms" | "dmy_hm" => {
             read_as_a_date("to_datetime", bare, &x, args).saying(". Where only the day is wanted, `to_date`")
         }
 
@@ -2465,6 +3416,8 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         "seq_along" | "seq_len" => Told::word("row_number", "row_number()".to_string(), 1),
         // pandas counts from 0.
         "cumcount" => Told::words("row_number() - 1".to_string(), 1),
+        "time_of_day" => Told::words(format!("characters_from(to_text({x}), 12)"), 1).saying(". It is text"),
+        "all_digits" => Told::words(format!("to_number({x}) is not missing"), 1).saying(". It takes a sign and a point for a number too"),
         "nrow" if args.is_empty() => Told::word("row_count", "row_count()".to_string(), 1),
         // **SQL's, pandas' and polars' `count` of a column leaves out the rows with none**, and
         // Julia's of a question counts the rows that answer yes.
@@ -2486,7 +3439,24 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         },
         "lag" | "shift" | "lead" => a_row_away(bare, args, by_name),
         "rank" | "min_rank" | "dense_rank" => a_place(bare, args, by_name),
-        "percent_rank" | "cume_dist" | "ntile" | "qcut" => {
+        // pandas' and polars' `qcut` parts the rows where a quarter of them ends, and a row at that place is in the lower part (2026-12-27).
+        "qcut" => {
+            let (x, down) = which_way(args.first());
+            let groups = whole(1).filter(|n| *n > 1)?;
+            let place = if down { format!("rank({x} descending)") } else { format!("rank({x})") };
+            let part = format!("round_above(({place} - 1) * {groups} / (total(to_number({x} is not missing)) - 1))");
+            let numbered = |first: i64| format!("when({place} is 1, {first}, otherwise {part}{})", if first == 0 { " - 1" } else { "" });
+            match taken(by_name, "labels").or_else(|| args.get(2).cloned()) {
+                Some(Expr::Truth { value: false, .. }) => Told::words(numbered(0), args.len()),
+                Some(Expr::Call { name, args: labels, .. }) if name == "c" && labels.len() as i64 == groups => {
+                    let pairs: Vec<String> = labels.iter().enumerate().map(|(at, label)| format!("{}, {}", at + 1, written(label))).collect();
+                    Told::words(format!("look_up({}, {}, otherwise missing)", numbered(1), pairs.join(", ")), args.len())
+                }
+                Some(_) => return None,
+                None => Told::words(numbered(1), args.len()).saying(". It is the number of the part, from 1, and `qcut` gives the two ends of it"),
+            }
+        }
+        "percent_rank" | "cume_dist" | "ntile" => {
             let (x, down) = which_way(args.first());
             let place = |down: bool| if down { format!("rank({x} descending)") } else { format!("rank({x})") };
             let present = format!("total(to_number({x} is not missing))");
@@ -2554,13 +3524,19 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
                     _ => written(e),
                 })
                 .collect();
-            let rest = match given {
-                Some(other) => written(&other),
+            let (answers, of) = (kind(&args[2]), kind(&args[0]));
+            let keeps = matches!(bare, "recode" | "replace_values");
+            let (rest, note) = match given {
+                Some(other) => (written(&other), ""),
                 // The rest stay as they are, where one column can hold both.
-                None if matches!(bare, "recode" | "replace_values") && kind(&args[2]) == kind(&args[0]) => x.clone(),
-                None => "missing".to_string(),
+                None if keeps && answers == of => (x.clone(), ""),
+                None if keeps && answers == Some(Type::Text) && of.is_some_and(|of| of != Type::Truth) => {
+                    (format!("to_text({x})"), ". A column holds one kind of value, so the rest become text too")
+                }
+                None if keeps && of != Some(Type::Truth) => ("missing".to_string(), ". A column holds one kind of value, so the rest become missing"),
+                None => ("missing".to_string(), ""),
             };
-            Told::word("look_up", format!("look_up({x}, {}, otherwise {rest})", pairs.join(", ")), args.len())
+            Told::word("look_up", format!("look_up({x}, {}, otherwise {rest})", pairs.join(", ")), args.len()).saying(note)
         }
         // R's `switch(region, W = "West", "other")`: each name is a value, and what has none is for the rest.
         "switch" if !by_name.is_empty() => {
@@ -2590,7 +3566,20 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             [_, gone] => Told::words(format!("when({x} is not {}, {x})", written(gone)), 2),
             _ => return None,
         },
-        "cut" => bands(&x, args, by_name),
+        // R's `cut(day, "month")` is the first day of each month (2026-12-27).
+        "cut" if matches!(args.get(1), Some(Expr::Text { .. })) => return the_word("date_trunc", args, by_name, kind),
+        // R's `findInterval(price, c(0, 10, 50))` counts the ends that a value has reached.
+        "findInterval" => match args {
+            [_, Expr::Call { name, args: ends, .. }] if name == "c" => {
+                let numbers = ends.iter().map(Expr::written_number).collect::<Option<Vec<f64>>>()?;
+                let first = numbers.first().filter(|_| numbers.windows(2).all(|two| two[0] < two[1]))?;
+                let each: Vec<String> = ends.iter().enumerate().rev().map(|(at, end)| format!("{x} >= {}, {}", written(end), at + 1)).collect();
+                Told::words(format!("when({}, {x} < {}, 0)", each.join(", "), first), 2)
+            }
+            _ => return None,
+        },
+        "cut" => bands(&x, args, by_name, false),
+        "cut_all" => bands(&x, args, by_name, true),
         "clip" | "clamp" => {
             let (low, high) = (args.get(1), args.get(2).cloned().or_else(|| taken(by_name, "upper")));
             let given = |e: &Expr| (!matches!(e, Expr::Missing { .. })).then(|| written(e));
@@ -2602,6 +3591,87 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             Told::words(format!("when({}{}otherwise {x})", low.unwrap_or_default(), high.unwrap_or_default()), 3)
         }
         "sign" => Told::words(format!("when({x} > 0, 1, {x} < 0, -1, {x} is 0, 0)"), 1),
+        // R's `nzchar(code)`, whether a text has anything in it. It says yes to a missing one.
+        "nzchar" => Told::words(format!("{} is not \"\"", in_front_of_is(args.first()?)), 1)
+            .saying(format!(". Where `{x}` is missing it has no answer, and `nzchar` says yes")),
+        // scales' `rescale(price)`, from 0 for the smallest to 1 for the largest.
+        "rescale" if args.len() == 1 && !by_name.iter().any(|(n, _)| n == "to" || n == "from") => {
+            Told::words(format!("({inside} - smallest({x})) / (largest({x}) - smallest({x}))"), 1)
+        }
+        // forcats' words about the levels of a factor. A text has none here.
+        "fct_relevel" if args.len() > 1 && args[1..].iter().all(|level| matches!(level, Expr::Text { .. })) => {
+            let pairs: Vec<String> = args[1..].iter().enumerate().map(|(at, level)| format!("{}, {}", written(level), at + 1)).collect();
+            Told::word("look_up", format!("look_up({x}, {}, otherwise {})", pairs.join(", "), args.len()), args.len())
+                .saying(". A text has no order of its own here. The numbers give one, and `sort` can use them")
+        }
+        "fct_recode" if !by_name.is_empty() && by_name.iter().all(|(_, old)| matches!(old, Expr::Text { .. })) => {
+            let pairs: Vec<String> = by_name.drain(..).map(|(new, old)| Some(format!("{}, {}", written(&old), quoted(&new)?))).collect::<Option<_>>()?;
+            Told::word("look_up", format!("look_up({x}, {}, otherwise {x})", pairs.join(", ")), args.len())
+        }
+        "fct_collapse" if !by_name.is_empty() => {
+            let mut pairs = Vec::new();
+            for (new, old) in by_name.iter() {
+                let old = match old {
+                    Expr::Call { name, args, .. } if name == "c" => args.as_slice(),
+                    one => std::slice::from_ref(one),
+                };
+                for one in old {
+                    pairs.push(format!("{}, {}", written(one), quoted(new)?));
+                }
+            }
+            by_name.clear();
+            Told::word("look_up", format!("look_up({x}, {}, otherwise {x})", pairs.join(", ")), args.len())
+        }
+        "fct_other" => {
+            let (kept, gone) = (taken(by_name, "keep"), taken(by_name, "drop"));
+            let other = taken(by_name, "other_level").map_or_else(|| "\"Other\"".to_string(), |other| written(&other));
+            let several = |e: &Expr| match e {
+                Expr::Call { name, args, .. } if name == "c" => listed(args),
+                one => written(one),
+            };
+            match (kept.as_ref().map(several), gone.as_ref().map(several)) {
+                (Some(kept), None) => Told::word("when", format!("when({x} is in {{{kept}}}, {x}, otherwise {other})"), args.len()),
+                (None, Some(gone)) => Told::word("when", format!("when({x} is in {{{gone}}}, {other}, otherwise {x})"), args.len()),
+                _ => return None,
+            }
+        }
+        "fct_explicit_na" | "fct_na_value_to_level" => {
+            let level = args.get(1).cloned().or_else(|| taken(by_name, "na_level")).or_else(|| taken(by_name, "level"))?;
+            Told::word("first_present", format!("first_present({x}, {})", written(&level)), args.len())
+        }
+        "fct_infreq" | "fct_rev" | "fct_inorder" | "fct_inseq" | "fct_reorder" | "fct_reorder2" | "fct_drop" | "fct_shift" | "fct_expand" | "droplevels" => {
+            by_name.clear();
+            Told::word("to_text", format!("to_text({x})"), args.len())
+                .saying(". A text has no order of its own here. `sort` puts the rows in order, and a column of numbers can say which")
+        }
+        // slider's `slide_dbl(price, mean, .before = 2)`, and zoo's `rollapply(price, 3, mean)`: the function arrives by its name.
+        "slide_dbl" | "slide_vec" | "slide_int" | "slide_mean" | "slide_sum" | "slide_max" | "slide_min" => {
+            let of = match (bare, text(1)) {
+                ("slide_mean" | "slide_sum" | "slide_max" | "slide_min", _) => bare.trim_start_matches("slide_").to_string(),
+                (_, Some(function)) => function.to_string(),
+                _ => return None,
+            };
+            let rows = taken(by_name, "before")?.written_whole().filter(|n| *n > 0)? + 1;
+            let rows = Expr::Whole { value: rows, span: Span::new(0, 0) };
+            // slider answers with fewer rows at the start, where nothing says `.complete = TRUE`.
+            if !matches!(taken(by_name, "complete"), Some(Expr::Truth { value: true, .. })) {
+                by_name.push(("min_periods".to_string(), Expr::Whole { value: 1, span: Span::new(0, 0) }));
+            }
+            let told = over_the_last(&of, args.first()?, &rows, by_name, kind)?;
+            Told { holds: args.len(), ..told }
+        }
+        "rollapply" | "rollapplyr" | "frollapply" => {
+            let (rows, of) = (args.get(1).cloned().or_else(|| taken(by_name, "width"))?, text(2).map(String::from).or_else(|| match taken(by_name, "FUN") {
+                Some(Expr::Text { value, .. }) => Some(value),
+                _ => None,
+            })?);
+            // zoo's `rollapply` looks at the rows on both sides, unless it is told `align = "right"`.
+            if bare == "rollapply" && !by_name.iter().any(|(n, _)| n == "align") {
+                by_name.push((IN_THE_MIDDLE.to_string(), Expr::Missing { span: Span::new(0, 0) }));
+            }
+            let told = over_the_last(&of, args.first()?, &rows, by_name, kind)?;
+            Told { holds: args.len(), ..told }
+        }
         "trunc" | "fix" if args.len() < 2 => {
             Told::words(format!("when({x} < 0, round_above({x}), otherwise round_below({x}))"), 1)
         }
@@ -2651,6 +3721,20 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         // -- text ----------------------------------------------------------------------------
         "substr" | "substring" | "str_sub" | "mid" | "SubString" => part_of_a_text(bare, &x, args),
         "slice_text" => sliced(&x, args)?,
+        // stringr's `word(title, 1)`, and `word(title, -1)` for the last one.
+        "word" => {
+            let between = match taken(by_name, "sep").or_else(|| args.get(3).cloned()) {
+                None => "\" \"".to_string(),
+                Some(Expr::Text { value, .. }) => quoted(&only_text(&value)?)?,
+                Some(_) => return None,
+            };
+            let piece = if args.len() < 2 { 1 } else { whole(1).filter(|n| *n != 0)? };
+            if args.get(2).is_some_and(|end| end.written_whole() != Some(piece)) {
+                return None;
+            }
+            Told::word("split_text", format!("split_text({x}, {between}, {piece})"), args.len())
+                .saying(if piece < 0 { ". The last number says which piece, and -1 is the last one" } else { ". The last number says which piece" })
+        }
         "text_at" => a_piece(&x, args.first(), whole(1)?, args.len())?,
         "first_piece" => a_piece(&x, args.first(), 0, 1)?,
         "last_piece" => a_piece(&x, args.first(), -1, 1)?,
@@ -2658,8 +3742,7 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             let kept = whole(1).filter(|n| *n > 0)?;
             Told::word("first_characters", format!("first_characters({x}, {kept})"), 2).saying(". It writes no dots at the end")
         }
-        "str_squish" => Told::words(format!("replace_text(trim({x}), \"  \", \" \")"), 1)
-            .saying(". It makes one space of two, so it is asked again where more stand together"),
+        "str_squish" => Told::words(format!("replace_text(trim({x}), \"  \", \" \")"), 1).saying(TWO_SPACES),
         "str_to_title" | "str_to_sentence" | "title" | "to_titlecase" | "titlecase" | "toTitleCase" | "capitalize" | "initcap"
         | "uppercasefirst" => {
             let rest = format!("characters_from({x}, 2)");
@@ -2706,7 +3789,7 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             told.holds = args.len();
             told
         }
-        "paste" | "paste0" | "str_c" | "concat" | "concat_ws" | "concat_str" => put_together(bare, args, by_name, kind),
+        "paste" | "paste0" | "str_c" | "glue" | "str_glue" | "concat" | "concat_ws" | "concat_str" => put_together(bare, args, by_name, kind),
         name if puts_together(name) => {
             let between = args.get(1).cloned().or_else(|| taken(by_name, "collapse")).or_else(|| taken(by_name, "sep"));
             let between = between.unwrap_or(Expr::Text { value: ", ".to_string(), span: Span::new(0, 0) });
@@ -2729,6 +3812,10 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             told.holds = 2;
             told
         }
+        // pandas' `paid.replace({True: "yes"})` and Julia's `replace(paid, true => "yes")` change whole values, and polars'
+        // `replace_strict` says what the others become (2026-12-27).
+        "replace" if whole_values(args) => return the_word("replace_values", args, by_name, kind),
+        "replace_strict" => return the_word("recode_values", args, by_name, kind),
         // R's own `replace(price, is.na(price), 0)` asks which values to change (2026-12-27), and was told to look for a text.
         "replace" if args.len() == 3 && asked_where(&args[1], kind).is_some() => {
             let (asked, new) = (asked_where(&args[1], kind)?, written(&args[2]));
@@ -2743,7 +3830,23 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         "str_split" | "split_part" | "str_split_i" | "str_split_fixed" | "strsplit" | "split" => cut_text(bare, &x, args),
 
         // -- dates ---------------------------------------------------------------------------
+        // polars' `day.dt.offset_by("30d")`.
+        "offset_by" => {
+            let Some(Expr::Text { value, .. }) = args.get(1) else { return None };
+            let (count, unit) = value.split_at(value.find(char::is_alphabetic)?);
+            let count: i64 = count.parse().ok()?;
+            let (days, long) = match unit {
+                "d" => (1, ""),
+                "w" => (7, ""),
+                "mo" => (30, ". The grammar counts time in days, and a month has 28 to 31 of them"),
+                "q" => (91, ". The grammar counts time in days, and a quarter has 90 to 92 of them"),
+                "y" => (365, ". The grammar counts time in days, and a year has 365 or 366 of them"),
+                _ => return None,
+            };
+            Told::word("days_after", format!("days_after({date}, {})", count * days), 2).saying(long)
+        }
         "quarter" | "quarterofyear" => Told::words(format!("round_above(month({x}) / 3)"), 1),
+        "quarters" => Told::words(format!("join_text(\"Q\", to_text(round_above(month({x}) / 3)))"), 1),
         "datediff" | "date_diff" | "difftime" | "timestampdiff" => days_apart(bare, args, by_name, kind),
         "date_add" | "dateadd" | "adddate" | "date_sub" | "subdate" => {
             // SQL Server's and Snowflake's `dateadd` names the unit first, and the date last.
@@ -2764,7 +3867,33 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             let length = Expr::Call { name: bare.to_string(), args: args.to_vec(), span: Span::new(0, 0) };
             Told::word("days_after", format!("days_after([date], {})", in_days(&length)?.1), 1)
         }
-        "floor_date" | "date_trunc" | "floor" => {
+        // The first day of the next one. A date that begins a month goes to the next too, as lubridate has it for dates (2026-12-27).
+        "ceiling_date" if kind(args.first()?) == Some(Type::Date) => {
+            let next = format!("days_after({x}, 32 - day({x}))");
+            match text(1)?.trim_end_matches('s') {
+                "month" => Told::words(format!("days_after({next}, 1 - day({next}))"), 2).saying(". It is the first day of the next month"),
+                "week" => {
+                    let start = week_start(by_name)?;
+                    Told::words(format!("days_after({x}, 7 - {})", into_its_week(&x, start)), 2)
+                }
+                "year" => Told::words(format!("to_date(join_text(to_text(year({x}) + 1), \"-01-01\"))"), 2),
+                _ => return None,
+            }
+        }
+        // **lubridate's week starts on a Sunday** where nothing else is said (2026-12-27). It was told a line that starts on Monday,
+        // so each week of a report had another Sunday in it.
+        "floor_date" if matches!(text(1), Some("week" | "weeks" | "1 week")) => {
+            let says = by_name.iter().any(|(n, _)| n == "week_start");
+            let start = week_start(by_name)?;
+            let monday = format!("days_after({date}, 1 - weekday({date}))");
+            let line = if start == 1 { monday.clone() } else { format!("days_after({date}, 0 - {})", into_its_week(&date, start)) };
+            Told::words(line, 2).saying(if says {
+                String::new()
+            } else {
+                format!(". The week starts on a Sunday, as it does in `floor_date`. For one that starts on a Monday: `{monday}`")
+            })
+        }
+        "floor_date" | "date_trunc" | "floor" | "trunc" => {
             let (of, unit) = match (text(0), text(1)) {
                 (Some(unit), _) => (args.get(1)?, unit),
                 (_, Some(unit)) => (args.first()?, unit),
@@ -2814,17 +3943,28 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         "format" | "strftime" | "date_format" | "format_date" | "to_char" => match text(1)? {
             "MM" if respell::language() == Some(Language::Julia) => return None,
             "%Y-%m" | "yyyy-MM" | "YYYY-MM" | "yyyy-mm" => Told::words(format!("first_characters(to_text({x}), 7)"), 2),
-            "%Y-%m-%d" | "%F" | "yyyy-MM-dd" | "YYYY-MM-DD" | "yyyy-mm-dd" => Told::word("to_text", format!("to_text({x})"), 2),
+            // **The day alone** (2026-12-27): of a date and a time, `to_text` writes the clock too, and the rows of one day were as
+            // many groups as they had seconds.
+            "%Y-%m-%d" | "%F" | "yyyy-MM-dd" | "YYYY-MM-DD" | "yyyy-mm-dd" => {
+                let day = if args.first().is_some_and(|of| kind(of).is_none()) { format!("to_date({x})") } else { date };
+                Told::word("to_text", format!("to_text({day})"), 2)
+            }
             "%Y" | "yyyy" | "YYYY" => Told::word("year", format!("year({x})"), 2).saying(not_text),
             "%m" | "MM" | "mm" => Told::word("month", format!("month({x})"), 2).saying(not_text),
             "%d" | "dd" | "DD" => Told::word("day", format!("day({x})"), 2).saying(not_text),
             "%H" | "HH" | "HH24" => Told::word("hour", format!("hour({x})"), 2).saying(not_text),
-            // The name of the month or of the day.
-            "%B" | "%b" | "U" | "u" => Told::word("month", format!("month({x})"), 2).saying(not_text),
-            "%A" | "%a" | "E" | "e" => Told::word("weekday", format!("weekday({x})"), 2).saying(". It counts from Monday, which is 1, to Sunday, which is 7"),
-            pattern => match a_date_as_text(&x, pattern) {
+            "%u" => Told::word("weekday", format!("weekday({x})"), 2).saying(not_text),
+            "%j" => Told::words(format!("days_between({}, {date}) + 1", first_of_its_year(&x)), 2).saying(not_text),
+            // ISO's week, and the two that begin with the first Sunday of the year or its first Monday.
+            "%V" => Told::words(number_of_the_week(&thursday_of(&date)), 2).saying(not_text),
+            "%G" => Told::words(format!("year({})", thursday_of(&date)), 2).saying(not_text),
+            "%U" => Told::words(format!("round_below((days_between({}, {date}) + 7 - remainder(weekday({date}), 7)) / 7)", first_of_its_year(&x)), 2)
+                .saying(not_text),
+            "%W" => Told::words(format!("round_below((days_between({}, {date}) + 8 - weekday({date})) / 7)", first_of_its_year(&x)), 2)
+                .saying(not_text),
+            pattern => match a_month_of_a_year(&x, &date, pattern) {
                 Some(told) => told,
-                None => named_part(&x, pattern)?,
+                None => a_date_as_text(&x, pattern)?,
             },
         },
         _ => return None,
@@ -2968,6 +4108,23 @@ fn sliced(x: &str, args: &[Expr]) -> Option<Told> {
     })
 }
 
+/// Whether a value of the grammar's is a whole number as it stands: `round_above([id] / 3)`, `characters([code]) + 1`.
+fn is_whole(e: &Expr) -> bool {
+    match e {
+        Expr::Whole { .. } => true,
+        Expr::Arithmetic { op: Arith::Add | Arith::Subtract | Arith::Multiply, left, right, .. } => is_whole(left) && is_whole(right),
+        Expr::Call { name, args, .. } => match name.as_str() {
+            "round_to" => args.get(1).and_then(Expr::written_whole) == Some(0),
+            word => matches!(
+                word,
+                "round_below" | "round_above" | "characters" | "year" | "month" | "day" | "weekday" | "hour" | "row_number" | "row_count"
+                    | "unique_count" | "rank" | "days_between"
+            ),
+        },
+        _ => false,
+    }
+}
+
 /// What is said of `round_below` in the place of a conversion to a whole number, which goes towards zero.
 const GOES_DOWN: &str = ". It always goes down: -3.5 becomes -4, and a conversion to a whole number gives -3";
 
@@ -3002,6 +4159,14 @@ fn off_the_front(x: &str, start: &str, holds: usize) -> Option<Told> {
         format!("when({x} starts with {written}, characters_from({x}, {}), otherwise {x})", start.chars().count() + 1),
         holds,
     ))
+}
+
+/// Whether a `replace` was handed values and what each becomes, `replace(paid, true, "yes")`, and not a part of a text. R's own takes
+/// the places of the values in the column.
+fn whole_values(args: &[Expr]) -> bool {
+    let written = |e: &Expr| matches!(e, Expr::Text { .. } | Expr::Truth { .. } | Expr::Missing { .. }) || e.written_number().is_some();
+    let several = args.len() > 2 && args.len() % 2 == 1;
+    several && respell::language() != Some(Language::R) && args[1..].iter().all(written) && args[1..].iter().any(|e| !matches!(e, Expr::Text { .. }))
 }
 
 /// Whether a pattern asks for the digits of a text and no more.
@@ -3127,20 +4292,20 @@ fn joined(pieces: Vec<String>, holds: usize) -> Option<Told> {
     }
 }
 
-/// `format(day, "%b %Y")`: the grammar has no names of months and of weekdays.
-fn named_part(x: &str, pattern: &str) -> Option<Told> {
+/// `format(day, "%b %Y")`: a month by its name with the year beside it is told by its number, which sorts (2026-12-27).
+/// `"%b %Y"` was told the names of the months alone, so December 2025 and December 2026 were one group.
+fn a_month_of_a_year(x: &str, date: &str, pattern: &str) -> Option<Told> {
     let asks = |marks: &[&str]| marks.iter().any(|mark| pattern.contains(mark));
-    let (word, first, second) = if asks(&["%B", "%b", "MMM"]) {
-        ("month", "January", "February")
-    } else if asks(&["%A", "%a", "EEE"]) {
-        ("weekday", "Monday", "Tuesday")
-    } else {
+    let month = asks(&["%B", "%b", "%h", "MMM"]) || respell::language() == Some(Language::Julia) && !pattern.contains('%') && asks(&["u", "U"]);
+    if !month || !asks(&["%Y", "%y", "yy", "YY"]) || asks(&["%A", "%a", "EEE"]) {
         return None;
-    };
-    Some(
-        Told::word("look_up", format!("look_up({word}({x}), 1, \"{first}\", 2, \"{second}\", otherwise missing)"), 2)
-            .saying(format!(". The grammar has no names of its own for a {word}, so each one is written once")),
-    )
+    }
+    Some(if asks(&["%d", "%e", "dd", "DD"]) {
+        Told::word("to_text", format!("to_text({date})"), 2).saying(". The grammar has no names of months, and writes the day as \"2026-12-05\"")
+    } else {
+        Told::words(format!("first_characters(to_text({x}), 7)"), 2)
+            .saying(". The grammar has no names of months, and writes this one as \"2026-12\", which sorts as the months do")
+    })
 }
 
 /// `format(day, "%d/%m/%Y")`: the parts of a date in an order of the reader's own, each from its place
@@ -3148,6 +4313,10 @@ fn named_part(x: &str, pattern: &str) -> Option<Told> {
 fn a_date_as_text(x: &str, pattern: &str) -> Option<Told> {
     let from = |start: usize, count: usize| Some(format!("characters_from(to_text({x}), {start}, {count})"));
     let year = format!("first_characters(to_text({x}), 4)");
+    let named = |mark: &str| {
+        let ((word, short), date) = (a_name_asked_for(mark)?, crate::parse::value_in(x)?);
+        Some(ByName { word, short, date }.written_out())
+    };
     let percent = pattern.contains('%');
     let julia = respell::language() == Some(Language::Julia);
     let (mut pieces, mut between, mut letters) = (Vec::new(), String::new(), pattern.chars().peekable());
@@ -3158,6 +4327,15 @@ fn a_date_as_text(x: &str, pattern: &str) -> Option<Told> {
         }
         let part = if percent {
             match letters.next()? {
+                // `%-d` is the day with no zero in front.
+                '-' => match letters.next()? {
+                    'd' => Some(format!("to_text(day({x}))")),
+                    'm' => Some(format!("to_text(month({x}))")),
+                    'H' => Some(format!("to_text(hour({x}))")),
+                    _ => None,
+                },
+                mark @ ('A' | 'a' | 'B' | 'b' | 'h') => named(&format!("%{mark}")),
+                'R' => from(12, 5),
                 'Y' => Some(year.clone()),
                 'm' => from(6, 2),
                 'd' => from(9, 2),
@@ -3183,7 +4361,9 @@ fn a_date_as_text(x: &str, pattern: &str) -> Option<Told> {
                 ('m', 2) => if julia { from(6, 2) } else { from(15, 2) },
                 ('M', 2) => if julia { from(15, 2) } else { from(6, 2) },
                 ('s' | 'S', 2) => from(18, 2),
-                _ => None,
+                ('d', 1) => Some(format!("to_text(day({x}))")),
+                ('m', 1) if julia => Some(format!("to_text(month({x}))")),
+                (letter, long) => named(&letter.to_string().repeat(long)),
             }
         }?;
         if !between.is_empty() {
@@ -3231,6 +4411,12 @@ fn a_row_away(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) -> T
             .saying(format!(". It reads the rows in the order they are in, so `sort {}` goes before it", written(&order))),
         None => Told::word(word, example, holds),
     }
+}
+
+/// The grammar's own `unique_count` with several columns behind it, whose reader counts the pairs.
+pub(crate) fn pairs_of(args: &[Expr]) -> Option<String> {
+    let told = different_rows(args).filter(|_| args.len() > 1)?;
+    Some(format!(". The different rows that several columns make are counted in steps: `{}`", told.example))
 }
 
 /// `n_distinct(a, b)`: how many different rows those columns make.
@@ -3286,8 +4472,9 @@ fn arms(pairs: &[Expr], otherwise: Option<String>) -> Option<String> {
 /// high one.
 ///
 /// R's `right = FALSE` and polars' `left_closed = True` put a band's low end into it, and `include.lowest = TRUE` the one end
-/// of all that no band holds. R's `Inf` is no end at all.
-fn bands(x: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) -> Told {
+/// of all that no band holds. R's `Inf` is no end at all. With `every`, what is below the first end and above the last has a
+/// band too, as in polars. `labels = FALSE` asks for the number of the band, from 1 in R and from 0 in pandas.
+fn bands(x: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, every: bool) -> Told {
     let is = |e: Option<Expr>, wanted: bool| matches!(e, Some(Expr::Truth { value, .. }) if value == wanted);
     let low = is(taken(by_name, "right"), false) || is(taken(by_name, "left_closed"), true);
     let both = is(taken(by_name, "include.lowest"), true) || is(taken(by_name, "include_lowest"), true);
@@ -3302,11 +4489,28 @@ fn bands(x: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) -> Told {
         Some(Expr::Call { name, args, .. }) if name == "c" => args.as_slice(),
         _ => &[],
     };
-    let ends: Vec<f64> = several(1).iter().filter_map(|e| e.written_number().or_else(|| infinite(e))).collect();
+    let mut ends: Vec<f64> = several(1).iter().filter_map(|e| e.written_number().or_else(|| infinite(e))).collect();
+    if every && ends.first().is_some_and(|first| first.is_finite()) {
+        ends.insert(0, f64::NEG_INFINITY);
+        ends.push(f64::INFINITY);
+    }
     // With no names of the reader's, R's own, `(50,100]`, or `(50, 100]` as pandas and polars have it.
     let (comma, no_end) = if respell::language() == Some(Language::Python) { (", ", "inf") } else { (",", "Inf") };
-    let end = |n: f64| if n.is_finite() { n.to_string() } else if n > 0.0 { no_end.to_string() } else { format!("-{no_end}") };
+    // **R writes `[0, Inf)` where `-Inf` is one of the ends**, to make the two as wide, and `(100,Inf]` where it is not.
+    let wider = respell::language() == Some(Language::R) && ends.contains(&f64::NEG_INFINITY);
+    let end = |n: f64| match (n.is_finite(), n > 0.0) {
+        (true, _) => n.to_string(),
+        (false, true) => format!("{}{no_end}", if wider { " " } else { "" }),
+        (false, false) => format!("-{no_end}"),
+    };
+    // **pandas writes `(0.0, 5.0]` where one of the ends is no whole number**, and `(0, 5]` where all are. polars writes `(-inf, 5]`.
+    let point = respell::language() == Some(Language::Python) && !every && !both && ends.iter().any(|n| !n.is_finite() || n.fract() != 0.0);
+    let shown = |n: f64| if point && n.is_finite() && n.fract() == 0.0 { format!("{n:.1}") } else { end(n) };
+    let first = if respell::language() == Some(Language::Python) { 0 } else { 1 };
     let names: Vec<String> = match several(2) {
+        [] if matches!(args.get(2), Some(Expr::Truth { value: false, .. })) => {
+            (0..ends.len().saturating_sub(1)).map(|at| (at + first).to_string()).collect()
+        }
         [] => {
             let last = ends.len().saturating_sub(2);
             let one = |(at, two): (usize, &[f64])| {
@@ -3314,7 +4518,7 @@ fn bands(x: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) -> Told {
                     false => (if both && at == 0 { '[' } else { '(' }, ']'),
                     true => ('[', if both && at == last { ']' } else { ')' }),
                 };
-                format!("\"{open}{}{comma}{}{close}\"", end(two[0]), end(two[1]))
+                format!("\"{open}{}{comma}{}{close}\"", shown(two[0]), shown(two[1]))
             };
             ends.windows(2).enumerate().map(one).collect()
         }
@@ -3335,7 +4539,27 @@ fn bands(x: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) -> Told {
         });
         return Told::words(format!("when({})", above.into_iter().chain(bands).collect::<Vec<_>>().join(", ")), args.len());
     }
-    Told::words(format!("when({x} > 100, \"high\", {x} > 50, \"middle\", otherwise \"low\")"), 1)
+    let told = Told::words(format!("when({x} > 100, \"high\", {x} > 50, \"middle\", otherwise \"low\")"), 1);
+    // `cut(price, 3)`: as many classes, each as wide as the others.
+    match args.get(1).and_then(Expr::written_whole) {
+        Some(_) => told.saying(". Say where each class begins, with numbers of your own. `cut` works them out from the smallest value and the largest"),
+        None => told,
+    }
+}
+
+/// `%Y%m%d`, with nothing between its parts: each part is found by its place (2026-12-27). `pattern` is in small letters, without its first `%`.
+fn each_by_its_place(x: &str, pattern: &str) -> Option<String> {
+    let part = |start: usize, count: usize| match (start, count) {
+        (1, count) => format!("first_characters({x}, {count})"),
+        (start, count) => format!("characters_from({x}, {start}, {count})"),
+    };
+    let [year, month, day] = match pattern {
+        "y%m%d" | "yyyymmdd" => [part(1, 4), part(5, 2), part(7, 2)],
+        "d%m%y" | "ddmmyyyy" => [part(5, 4), part(3, 2), part(1, 2)],
+        "m%d%y" | "mmddyyyy" => [part(5, 4), part(1, 2), part(3, 2)],
+        _ => return None,
+    };
+    Some(format!("to_date(join_text({year}, \"-\", {month}, \"-\", {day}))"))
 }
 
 /// A date read from text, with which part of it comes first where the reader's pattern or
@@ -3345,6 +4569,9 @@ fn read_as_a_date(word: &'static str, name: &str, x: &str, args: &[Expr]) -> Tol
         Expr::Text { value, .. } => Some(value.trim_start_matches(['%', '-']).to_lowercase()),
         _ => None,
     });
+    if let Some(example) = pattern.as_deref().and_then(|pattern| each_by_its_place(x, pattern)) {
+        return Told::word("to_date", example, args.len()).saying(". It reads the parts of a date with something between them");
+    }
     let first = |letters: [char; 2]| pattern.as_ref().is_some_and(|p| p.starts_with(letters));
     let order = if name.starts_with("mdy") || first(['m', 'b']) {
         ", \"month first\""
@@ -3454,6 +4681,43 @@ fn a_piece_left(pattern: &str) -> Option<(String, i64)> {
     Some((quoted(&only_text(to)?)?, -1))
 }
 
+/// The texts that a pattern looks for, where a `replace_text` for each, one inside the other, does what it does (2026-12-27):
+/// `[.]` is a dot, and `[$,]` and `\\$|,` are a dollar sign and a comma. With nothing put in, `[$,]+` is no different.
+fn each_text(pattern: &str, put: &str) -> Option<Vec<String>> {
+    let whole = if put.is_empty() { pattern.strip_suffix('+').filter(|p| !p.ends_with('\\')).unwrap_or(pattern) } else { pattern };
+    let of_a_set = |set: &str| {
+        let mut signs: Vec<char> = Vec::new();
+        let mut rest = set.chars().peekable();
+        while let Some(sign) = rest.next() {
+            let sign = match sign {
+                '\\' => rest.next().filter(|c| !c.is_alphanumeric())?,
+                // `[^,]` is every other sign, `[a-z]` a run of them and `[[:space:]]` a kind.
+                '^' | '[' | ']' if signs.is_empty() || sign != '^' => return None,
+                '-' if !signs.is_empty() && rest.peek().is_some() => return None,
+                sign => sign,
+            };
+            if !signs.contains(&sign) {
+                signs.push(sign);
+            }
+        }
+        Some(signs.into_iter().map(String::from).collect::<Vec<_>>())
+    };
+    let texts = match whole.strip_prefix('[').and_then(|set| set.strip_suffix(']')) {
+        _ if matches!(whole, "\\s" | "[[:space:]]") && put.is_empty() => vec![" ".to_string()],
+        Some(set) if !set.is_empty() => of_a_set(set)?,
+        _ => {
+            // `kg+` takes the `g` again, and not the `kg`.
+            let whole = if whole.chars().count() == 1 || whole.starts_with('\\') && whole.chars().count() == 2 { whole } else { pattern };
+            whole.split('|').map(only_text).collect::<Option<Vec<_>>>()?
+        }
+    };
+    // One after the other is as good as all at once where what is put in is none of them, and none is a part of another.
+    let one_of_them = texts.iter().any(|text| text == put && text.chars().count() == 1);
+    let apart = texts.iter().enumerate().all(|(i, a)| texts.iter().enumerate().all(|(j, b)| i == j || !a.contains(b.as_str())));
+    let holds_none = one_of_them || texts.iter().all(|text| !put.contains(text.as_str()));
+    (matches!(texts.len(), 1..=4) && apart && holds_none).then_some(texts).map(|texts| texts.into_iter().filter(|text| text != put).collect())
+}
+
 /// Whether a text says no more to another library's pattern than its own letters.
 fn plain(value: &str) -> bool {
     !value.contains(['\\', '^', '$', '[', '(', '*', '|', '+', '?', '.', '{'])
@@ -3469,8 +4733,9 @@ fn asked_where(which: &Expr, kind: KindOf) -> Option<Expr> {
 
 /// The days from one date to the other, for a subtraction of two dates.
 fn between_dates(args: &[Expr], kind: KindOf) -> Option<String> {
-    // What stands inside a call is in the grammar's words already.
-    if matches!(args, [Expr::Call { name, .. }] if name == "days_between") {
+    // What stands inside a call is in the grammar's words already: the days, or the weeks as a seventh of them.
+    let days = |e: &Expr| matches!(e, Expr::Call { name, .. } if name == "days_between");
+    if matches!(args, [asked] if days(asked) || matches!(asked, Expr::Arithmetic { op: Arith::Divide, left, right, .. } if days(left) && right.written_number() == Some(7.0))) {
         return args.first().map(written);
     }
     let [Expr::Arithmetic { op: Arith::Subtract, left, right, .. }] = args else { return None };
@@ -3506,11 +4771,12 @@ fn changed_text(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) ->
     };
     // stringr's `fixed("a.b")` and R's `fixed = TRUE` say that the pattern is a text.
     let (old, mut as_itself) = match old {
-        Some(Expr::Call { name, args, .. }) if name == "fixed" && args.len() == 1 => (args.first(), true),
+        Some(Expr::Call { name, args, .. }) if matches!(name.as_str(), "fixed" | "coll") && !args.is_empty() => (args.first(), true),
+        Some(Expr::Call { name, args, .. }) if name == "regex" && args.len() == 1 => (args.first(), false),
         other => (other, false),
     };
     let truth = |e: Option<Expr>| if let Some(Expr::Truth { value, .. }) = e { Some(value) } else { None };
-    as_itself |= match (truth(taken(by_name, "fixed")), truth(taken(by_name, "regex"))) {
+    as_itself |= match (truth(taken(by_name, "fixed")).or_else(|| truth(taken(by_name, "literal"))), truth(taken(by_name, "regex"))) {
         (Some(fixed), _) => fixed,
         (_, Some(pattern)) => !pattern,
         _ => name == "replace",
@@ -3520,22 +4786,40 @@ fn changed_text(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) ->
         if put.is_empty() && matches!(value.as_str(), "[^0-9]" | "[^0-9]+" | "\\D" | "\\D+" | "[^[:digit:]]" | "[^[:digit:]]+") {
             return Told::word("digits_of", format!("digits_of({})", written(x)), args.len()).saying(". It answers with a number, and keeps a decimal point");
         }
+        // Several spaces made one.
+        if put == " " && matches!(value.as_str(), "\\s+" | " +" | "[[:space:]]+" | "\\s{2,}" | " {2,}" | "[ ]+") {
+            return Told::word("replace_text", format!("replace_text({}, \"  \", \" \")", written(x)), args.len()).saying(TWO_SPACES);
+        }
+        // `gsub("[0-9]", "", shelf)` leaves what is no digit: ten signs, each taken out by one word (2026-12-27).
+        if put.is_empty() && matches!(value.trim_end_matches('+'), "[0-9]" | "\\d" | "[[:digit:]]") && !matches!(name, "sub" | "str_replace" | "str_remove") {
+            let gone = (0..10).fold(written(x), |inside, digit| format!("replace_text({inside}, \"{digit}\", \"\")"));
+            return Told::word("replace_text", gone, args.len()).saying(". Each digit is taken out by itself");
+        }
         if let Some((between, piece)) = a_piece_left(value).filter(|_| put.is_empty()) {
             return Told::word("split_text", format!("split_text({}, {between}, {piece})", written(x)), args.len())
                 .saying(if piece < 0 { ". The last number says which piece, and -1 is the last one" } else { ". The last number says which piece" });
         }
     }
-    let held = |e: Option<&Expr>| match e {
-        Some(Expr::Text { value, .. }) if as_itself || plain(value) => Some(written(e?)),
+    let subject = x.map(written).unwrap_or_else(|| "[x]".to_string());
+    // **The text that is put in is no pattern** (2026-12-27), and only a backslash is read in it, as in `\\1`.
+    // `sub(",", ".", price)`, the usual way in R to read a decimal comma, was told `replace_text(price, ",", "...")`.
+    let to = match new {
+        Some(Expr::Text { value, .. }) if as_itself || !value.contains('\\') => new.map(written),
+        Some(Expr::Text { .. }) | None => None,
+        Some(_) => new.map(written),
+    };
+    let from: Option<Vec<String>> = match (old, new) {
+        (Some(Expr::Text { value, .. }), _) if as_itself || plain(value) => old.map(|old| vec![written(old)]),
+        (Some(Expr::Text { value, .. }), Some(Expr::Text { value: put, .. })) => {
+            each_text(value, put).and_then(|texts| texts.iter().map(|text| quoted(text)).collect())
+        }
         _ => None,
     };
-    let subject = x.map(written).unwrap_or_else(|| "[x]".to_string());
-    let (from, to) = (held(old), held(new));
-    let example = format!(
-        "replace_text({subject}, {}, {})",
-        from.clone().unwrap_or_else(|| "\"...\"".to_string()),
-        to.clone().unwrap_or_else(|| "\"...\"".to_string())
-    );
+    let to_put = to.unwrap_or_else(|| "\"...\"".to_string());
+    let example = match &from {
+        Some(texts) => texts.iter().fold(subject, |inside, text| format!("replace_text({inside}, {text}, {to_put})")),
+        None => format!("replace_text({subject}, \"...\", {to_put})"),
+    };
     let mut told = Told::word("replace_text", example, args.len());
     if matches!(old, Some(Expr::Text { .. })) && from.is_none() {
         told.note.push_str(". `replace_text` takes plain text, not a pattern");
@@ -3546,24 +4830,91 @@ fn changed_text(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>) ->
     told
 }
 
+/// What a text is cut at. pandas' `title.str.split()` names nothing, and cuts at the spaces (2026-12-27).
+fn cut_at(name: &str, args: &[Expr]) -> Option<String> {
+    match args.get(1) {
+        None | Some(Expr::Missing { .. }) if name == "split" => Some(" ".to_string()),
+        Some(Expr::Text { value, .. }) if matches!(name, "split" | "split_part") || plain(value) => quoted(value).map(|_| value.clone()),
+        Some(Expr::Text { value, .. }) if matches!(value.as_str(), "\\s" | "\\s+" | " +" | "[[:space:]]" | "[[:space:]]+") => Some(" ".to_string()),
+        Some(Expr::Text { value, .. }) => only_text(value).filter(|text| quoted(text).is_some()),
+        Some(Expr::Call { name: said, args: given, .. }) => match (said.as_str(), given.first()) {
+            ("boundary", _) => Some(" ".to_string()),
+            ("fixed" | "coll", Some(Expr::Text { value, .. })) => quoted(value).map(|_| value.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// How many pieces a text is cut into, which is one more than what it is cut at comes in it: pandas' `title.str.split().str.len()`,
+/// R's `lengths(strsplit(title, " "))` and Julia's `length.(split.(title))` (2026-12-27).
+fn how_many_pieces(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
+    let [Expr::Call { name: cut, args: of, .. }] = args else { return None };
+    let cut = bare_name(cut);
+    if !matches!(bare_name(name), "nchar" | "length" | "len" | "lengths" | "how_many") || !matches!(cut, "split" | "strsplit" | "str_split") {
+        return None;
+    }
+    let (mut of, _) = in_their_order(cut, of);
+    let between = cut_at(cut, &of).filter(|between| of.len() < 3 && !between.is_empty())?;
+    let mut note = String::new();
+    in_our_words(of.first_mut()?, &mut note, kind);
+    let x = written(&of[0]);
+    let fewer = format!("characters({x}) - characters(replace_text({x}, \"{between}\", \"\"))");
+    let long = between.chars().count();
+    let pieces = if long == 1 { format!("{fewer} + 1") } else { format!("({fewer}) / {long} + 1") };
+    Some(Told::words(pieces, 1).saying(note).also(if between == " " { ". It counts the spaces, and one more" } else { "" }))
+}
+
 /// `str_split_i`, `split_part` and the rest: a text cut into pieces, and one of them.
 fn cut_text(name: &str, x: &str, args: &[Expr]) -> Told {
-    let by = match args.get(1) {
-        Some(Expr::Text { value, .. }) if matches!(name, "split" | "split_part") || plain(value) => args.get(1).map(written),
-        _ => None,
-    };
+    let by = cut_at(name, args).map(|at| format!("\"{at}\""));
+    // R's `str_split_fixed(name, ", ", 2)[, 1]`, whose last number is the column that is taken.
+    if let ("str_split_fixed", [_, _, pieces, one], Some(by)) = (name, args, &by) {
+        if let (Some(pieces), Some(one)) = (pieces.written_whole(), one.written_whole()) {
+            let told = Told::word("split_text", format!("split_text({x}, {by}, {one})"), 4);
+            return if one == pieces { told.saying(". `str_split_fixed` puts the rest of the text into its last piece") } else { told };
+        }
+    }
     // Which piece is a number that some of them take, and R's own `strsplit(x, "-")[[1]][2]` comes as
     // `strsplit(x, "-", 2)`. The others give every piece.
     let names_one = matches!(name, "split_part" | "str_split_i" | "split" | "strsplit");
-    let piece = args.get(2).and_then(Expr::written_whole).filter(|n| *n > 0 && names_one);
+    let from_the_end = matches!(name, "split_part" | "str_split_i");
+    let piece = args.get(2).and_then(Expr::written_whole).filter(|n| (*n > 0 || *n < 0 && from_the_end) && names_one);
     let holds = 1 + by.is_some() as usize + (by.is_some() && piece.is_some()) as usize;
     let told = Told::word(
         "split_text",
         format!("split_text({x}, {}, {})", by.unwrap_or_else(|| "\"-\"".to_string()), piece.unwrap_or(1)),
         holds,
     );
-    if piece.is_none() { told.saying(". The last number says which piece") } else { told }
+    match piece {
+        None => told.saying(". The last number says which piece"),
+        Some(-1) => told.saying(". The last piece is -1"),
+        Some(_) => told,
+    }
 }
+
+/// pandas' `x.str.split("-").str.join("+")`: what stands between the pieces is changed, and no row is joined to another
+/// (2026-12-27). It was told `join_rows`, which wrote the whole column into every row.
+fn pieces_joined(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
+    let [Expr::Call { name: cut, args: of, .. }, Expr::Text { value: between, .. }] = args else { return None };
+    let cut = bare_name(cut);
+    if !matches!(bare_name(name), "str_flatten" | "join") || !matches!(cut, "split" | "strsplit" | "str_split") {
+        return None;
+    }
+    let (mut of, _) = in_their_order(cut, of);
+    let (at, put) = (cut_at(cut, &of).filter(|at| of.len() < 3 && !at.is_empty())?, quoted(between)?);
+    let mut note = String::new();
+    in_our_words(of.first_mut()?, &mut note, kind);
+    let x = written(&of[0]);
+    // `x.str.split().str.join(" ")` makes one space of several.
+    if at == " " && between == " " {
+        return Some(Told::words(format!("replace_text(trim({x}), \"  \", \" \")"), 2).saying(note).also(TWO_SPACES));
+    }
+    Some(Told::word("replace_text", format!("replace_text({x}, \"{at}\", {put})"), 2).saying(note))
+}
+
+/// What is said of a `replace_text` that takes one of two spaces away.
+const TWO_SPACES: &str = ". It turns two spaces into one. Where more than two stand together, a second `replace_text` goes around it";
 
 /// A length of time as its unit and how many of them (2026-12-27): lubridate's `days(30)`, Julia's `Day(30)`, and what Python
 /// says by name, `pd.Timedelta(days = 30)` and `pd.DateOffset(months = 1)`. What is shorter than a day is an `hour` here.
@@ -3623,6 +4974,52 @@ pub(crate) fn length_of_days(length: &Expr) -> Option<bool> {
 /// A date for a word that counts days: a date and a time is made a date first.
 fn on_its_day(e: &Expr, kind: KindOf) -> String {
     if kind(e) == Some(Type::Timestamp) { format!("to_date({})", written(e)) } else { written(e) }
+}
+
+/// `ceiling_date(day, "month") - 1`, which is how lubridate's readers write the last day of a month, as the one call that means it
+/// (2026-12-27). `None` for anything else, and for a time: one at the very start of a month stays there in `ceiling_date`.
+fn last_of_a_month(left: &Expr, op: Arith, right: &Expr, kind: KindOf) -> Option<Expr> {
+    let Expr::Call { name, args, span } = left else { return None };
+    let day_before = op == Arith::Subtract && (right.written_whole() == Some(1) || in_days(right).is_some_and(|(_, days)| days == "1"));
+    let (given, by_name) = in_their_order("ceiling_date", args);
+    let [date, Expr::Text { value: unit, .. }] = given.as_slice() else { return None };
+    let is_it = name == "ceiling_date" && day_before && by_name.is_empty() && unit.trim_end_matches('s') == "month" && kind(date) == Some(Type::Date);
+    is_it.then(|| Expr::Call { name: "rollforward".to_string(), args: vec![date.clone()], span: *span })
+}
+
+/// The sum around the call at `at` that asks for the last day of a month, and the one call that means it.
+fn the_day_before(step: &Step, at: Span, kind: KindOf) -> Option<(Span, Expr)> {
+    let mut found = None;
+    crate::check::values_in(step).into_iter().for_each(|value| {
+        value.walk(&mut |e| match e {
+            Expr::Arithmetic { op, left, right, span } if left.span() == at && found.is_none() => {
+                found = last_of_a_month(left, *op, right, kind).map(|last| (*span, last));
+            }
+            _ => {}
+        })
+    });
+    found
+}
+
+/// The day that lubridate's week starts on, from 1 for Monday. It is a Sunday where nothing is said.
+fn week_start(by_name: &mut Vec<(String, Expr)>) -> Option<i64> {
+    let Some(given) = taken(by_name, "week_start") else { return Some(7) };
+    match &given {
+        Expr::Text { value, .. } => {
+            let days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+            days.iter().position(|day| value.to_lowercase().starts_with(day)).map(|at| at as i64 + 1)
+        }
+        _ => given.written_whole().filter(|day| (1..=7).contains(day)),
+    }
+}
+
+/// How many days of its week a date has behind it, where the week starts on the day `start`.
+fn into_its_week(date: &str, start: i64) -> String {
+    match start {
+        1 => format!("(weekday({date}) - 1)"),
+        7 => format!("remainder(weekday({date}), 7)"),
+        _ => format!("remainder(weekday({date}) + {}, 7)", 7 - start),
+    }
 }
 
 /// `[day] + days(30)`, told `days_after` with the reader's own date.
@@ -3689,6 +5086,20 @@ fn other_unit(args: &[Expr]) -> String {
     unit.map_or(String::new(), |unit| format!(". It counts days, and yours counts in `{unit}`"))
 }
 
+/// The same of an answer: `. The answer is a number of days, and yours is in `hours``.
+fn unit_of_an_answer(args: &[Expr]) -> String {
+    let other = other_unit(args);
+    match other.strip_prefix(". It counts days, and yours counts in ") {
+        Some(unit) => format!(" of days, and yours is in {unit}"),
+        None => String::new(),
+    }
+}
+
+/// Whether a length of time is asked for in weeks, `units = "weeks"`.
+fn in_weeks(units: &[Expr]) -> bool {
+    matches!(units, [Expr::Text { value, .. }] if matches!(value.to_lowercase().as_str(), "week" | "weeks"))
+}
+
 /// `difftime`, `datediff` and the rest: how far two dates are apart.
 ///
 /// Most say the later date first, as a subtraction does, and the grammar the earlier. The
@@ -3698,11 +5109,19 @@ fn days_apart(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind
         [Expr::Text { .. }, start, end] | [end, start, ..] => (start, end),
         _ => return Told::word("days_between", "days_between([start], [end])".to_string(), args.len()),
     };
-    let theirs: Vec<Expr> = args.iter().cloned().chain(taken(by_name, "units")).collect();
+    let units: Vec<Expr> = taken(by_name, "units").into_iter().collect();
+    let theirs: Vec<Expr> = args.iter().chain(&units).cloned().collect();
     let turned = !matches!(args.first(), Some(Expr::Text { .. })) && name != "timestampdiff";
     let first = if turned { ". The earlier date goes first" } else { "" };
-    Told::word("days_between", format!("days_between({}, {})", on_its_day(start, kind), on_its_day(end, kind)), args.len())
-        .saying(format!("{first}{}", other_unit(&theirs)))
+    let days = format!("days_between({}, {})", on_its_day(start, kind), on_its_day(end, kind));
+    // A week is 7 days, and R's `difftime(due, day, units = "weeks")` is so many of them.
+    let timed = |e: &Expr| kind(e) == Some(Type::Timestamp);
+    if in_weeks(&units) && !timed(start) && !timed(end) {
+        return Told::words(format!("{days} / 7"), args.len()).saying(first);
+    }
+    let unit = unit_of_an_answer(&theirs);
+    let unit = if unit.is_empty() { unit } else { format!(". The answer is a number{unit}") };
+    Told::word("days_between", days, args.len()).saying(format!("{first}{unit}"))
 }
 
 /// **A function handed several columns is asked of each row** (2026-12-22).
@@ -3732,7 +5151,7 @@ pub(crate) fn across_the_row(name: &str, args: &[Expr]) -> Option<String> {
     let across = |word: &str| (named.len() == args.len()).then(|| format!("`{word}(where name is in {{{}}})`", named.join(", ")));
     let choice = |word: &str, sign: &str, other: &str| match across(word) {
         Some(example) if passes => example,
-        Some(example) => format!("{example}. It passes over a missing value, and `{name}` gives a missing answer"),
+        Some(example) => format!("{example}. It leaves a missing value out. `{name}` gives a missing answer"),
         None => {
             // The number is put in where the column falls short of it, so a hole in the column
             // stays one. A word that passes over holes takes the number there too. A second
@@ -3762,6 +5181,30 @@ pub(crate) fn across_the_row(name: &str, args: &[Expr]) -> Option<String> {
     })
 }
 
+/// `names(which.max(table(title)))`, `title.value_counts().idxmax()`: the value that comes most often is asked for, and not how many
+/// rows each has (2026-12-27).
+fn asks_for_the_top(counts: &str) -> bool {
+    let Some(step) = read_step() else { return false };
+    let holds = |e: &Expr| {
+        let mut found = false;
+        e.walk(&mut |e| found |= matches!(e, Expr::Call { name, .. } if name.trim_start_matches('.') == counts));
+        found
+    };
+    let mut top = false;
+    crate::check::values_in(&step).into_iter().for_each(|value| {
+        value.walk(&mut |e| {
+            let Expr::Call { name, args, .. } = e else { return };
+            let one = args.get(1).and_then(Expr::written_whole).is_some_and(|n| n.abs() <= 1);
+            top |= match name.trim_start_matches('.') {
+                "which.max" | "idxmax" | "argmax" | "arg_max" => args.iter().any(holds),
+                SOME_OF | "head" | "tail" | "get" => one && args.iter().any(holds),
+                _ => false,
+            };
+        })
+    });
+    top
+}
+
 /// **What another library has a function for and the grammar says in steps**
 /// (2026-12-26). The value that comes most often is a count of each, put in
 /// order, and the first of them, and each of the three steps is a word that a
@@ -3783,7 +5226,8 @@ fn in_steps(name: &str, args: &[Expr], kind: KindOf) -> Option<String> {
             crate::parse::piece(&column.text)
         ));
     }
-    let counted = matches!(name, "value_counts" | "countmap" | "table");
+    let counted = matches!(name, "value_counts" | "countmap" | "table") && !asks_for_the_top(name);
+    let name = if !counted && matches!(name, "value_counts" | "countmap" | "table") { "mode" } else { name };
     if !counted && !matches!(name, "mode" | "Mode" | "commonest") {
         return None;
     }
@@ -3844,10 +5288,17 @@ pub(crate) fn pattern_test(name: &str, args: &[Expr]) -> Option<String> {
         "Regex" if args.len() == 2 => (&args[0], &args[1], false, false, false),
         _ => return None,
     };
-    // stringr's `fixed("W")` says the pattern is text, as R's `fixed = TRUE`.
-    let (pattern, fixed) = match pattern {
-        Expr::Call { name, args, .. } if name == "fixed" && args.len() == 1 => (&args[0], true),
-        other => (other, fixed),
+    // stringr's `fixed("W")` says the pattern is text, as R's `fixed = TRUE`, and `regex("w", ignore_case = TRUE)` that a capital
+    // is no other letter.
+    let (pattern, fixed, ignore) = match pattern {
+        Expr::Call { name, args, .. } if matches!(name.as_str(), "fixed" | "coll" | "regex") && !args.is_empty() => {
+            let (given, by_name) = in_their_order("regex", args);
+            let any_case = |e: &Expr| matches!(e, Expr::Truth { value: true, .. });
+            let any_case = given.get(1).is_some_and(any_case) || by_name.iter().any(|(n, v)| n == "ignore_case" && any_case(v));
+            let at = args.iter().position(|a| matches!(a, Expr::Text { .. })).unwrap_or(0);
+            (&args[at], name != "regex", ignore || any_case)
+        }
+        other => (other, fixed, ignore),
     };
     let subject = if ignore { format!("lower({})", written(subject)) } else { written(subject) };
     let (called, before, after) = match name {

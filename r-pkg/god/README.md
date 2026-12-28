@@ -147,6 +147,9 @@ sales >> fill_missing(cost = 0)
 
 ## Where your table can be
 
+**In a file.** Open it with the package you know, and god begins with the table it gives you: readr,
+readxl or haven in R, pandas or polars in Python. The manual has the line for each kind of file.
+
 **In your session.** In R, a data frame, a tibble, a data.table or an Arrow table works as it is. In
 Python, a pandas or polars DataFrame or an Arrow table does. `collect()` gives you the answer as a
 data frame in R and as a pandas DataFrame in Python.

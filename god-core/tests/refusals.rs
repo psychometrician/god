@@ -810,8 +810,8 @@ fn a_text_test_needs_text_on_both_sides() {
 #[test]
 fn value_is_only_a_word_where_a_column_is_being_worked_on() {
     let message = refusal(r#"sales then add [x] as value * 2"#);
-    assert!(message.contains("`add where`, `summarize where` and `any … as`"), "{message}");
-    assert!(message.contains("Name the column you mean: `add [x] as [column] * 2`"), "{message}");
+    assert!(message.contains("`value` is what a column holds where a `where` chooses the columns, and here none does"), "{message}");
+    assert!(message.contains("Name the column you mean: `add [x] as [cost] * 2`"), "{message}");
 }
 
 #[test]
@@ -1193,12 +1193,12 @@ fn a_sort_is_asked_for_by_a_column_the_table_has() {
     // own order (2026-12-05); beside `previous` it answered another question.
     assert!(told(gapminder, "g then add [n] as row_number()")
         .contains("Sort before it: `then sort [year] then add [n] as row_number()`. `rank([year] descending)` is the one that says what it goes by"));
-    // A date held as text, as the book's sales holds it.
-    let texted = vec![("date", Type::Text), ("revenue", Type::Number)];
-    assert!(told(texted, "s then add [r] as running_total([revenue])").contains("`then sort [date] then add [r]"));
-    // A date held as text under a name with an underscore, as the book's diary holds it.
-    let diary = vec![("g", Type::Text), ("on_", Type::Text), ("x", Type::Number)];
-    assert!(told(diary, "d then add [s] as running_total([x])").contains("`then sort [on_] then add [s]"));
+    // Text goes by its letters, whatever its column is called: a `month` of "Jan", "Feb" and "Mar" begins with "Feb" (2026-12-27).
+    for name in ["date", "month", "on_"] {
+        let texted = vec![(name, Type::Text), ("revenue", Type::Number)];
+        let message = told(texted, "s then add [r] as running_total([revenue])");
+        assert!(message.contains("by the column that holds the order: `then sort [when] then add [r]"), "{message}");
+    }
     // No column says it holds the time.
     let plain = vec![("a", Type::Number), ("b", Type::Text)];
     assert!(told(plain, "t then add [c] as previous([a])")

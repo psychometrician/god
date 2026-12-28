@@ -304,6 +304,7 @@ These are the repairs you will need most often:
 |---|---|---|
 | `12` as text | a number | `to_number([x])` |
 | `$1,200` | a number | `digits_of([x])` |
+| `43,20`, with a comma for the decimal point | a number | `to_number(replace_text([x], ",", "."))` |
 | `45%` | a share, 0.45 | `digits_of([x]) / 100` |
 | numbers, and `n/a` where there is none | a number, or missing | `digits_of([x])` |
 | `Y` and `N` | yes or no | `[x] is "Y"` |

@@ -18,6 +18,7 @@ for (home, words) in (
                   :yearmonth, :firstdayofmonth, :firstdayofweek, :Day, :Week, :Month, :Quarter, :Year, :Hour, :Minute, :Second)),
     word in words
     @eval $home.$word(column::Piece; how...) = foreign($(String(word)), column; how...)
+    @eval $home.$word(rule::Marker; how...) = $word(in_a_value(rule); how...)
 end
 # `count(ismissing, col.price)` asks first, and then counts.
 for (home, words) in (Base => (:sum, :maximum, :minimum, :count, :any, :all), Statistics => (:mean,)), word in words
@@ -25,6 +26,13 @@ for (home, words) in (Base => (:sum, :maximum, :minimum, :count, :any, :all), St
 end
 Base.any(question::Piece) = foreign("any", question)
 Base.all(question::Piece) = foreign("all", question)
+Base.any(rule::Marker) = any(in_a_value(rule))
+Base.all(rule::Marker) = all(in_a_value(rule))
+# `any([col.q1, col.q2] .> 3)` has a question for each of them by now.
+for (word, sign) in ((:any, "|"), (:all, "&"))
+    @eval Base.$word(questions::AbstractVector{<:Piece}) = throw(GodError($("Julia's `$word` asks for one yes or no, and a column has one on every row. " *
+        "`$sign` asks each row: ") * "`$(join(("($(in_julia(each)))" for each in questions), $(" $sign ")))`"))
+end
 # These two make a text of whatever they are given, and a column has none.
 for word in (:lpad, :rpad)
     @eval Base.$word(column::Piece, width::Integer, with::Union{AbstractChar, AbstractString} = ' ') =
@@ -91,8 +99,10 @@ function Base.replace(column::Piece, pairs::Pair...; how...)
     of_whole = "look_up($shown, $(join((shown_value(each) for pair in pairs for each in pair), ", ")), otherwise = $shown)"
     any(pair -> pair.first === missing, pairs) && throw(GodError(
         "a hole is filled with `first_present`: `first_present($shown, $(shown_value(last(pairs[findfirst(pair -> pair.first === missing, pairs)]))))`"))
+    # Whole values, and the engine knows what becomes of the others: a column of truths that is given texts has nothing to keep.
+    texts || isempty(pairs) || return foreign("replace", column, (each for pair in pairs for each in pair)...; how...)
     throw(GodError(texts ? "a part of a text is changed by `$of_part`, and a whole value by `$of_whole`" :
-        isempty(pairs) ? "a part of a text is changed by `replace_text($shown, \"old\", \"new\")`" : "a whole value is changed by `$of_whole`"))
+        "a part of a text is changed by `replace_text($shown, \"old\", \"new\")`"))
 end
 Base.coalesce(column::Piece, others...) = foreign("coalesce", column, others...)
 Base.ifelse(question::Piece, yes, no) = foreign("ifelse", question, yes, no)
@@ -116,6 +126,31 @@ Base.:(//)(left::Piece, right::Union{Piece, Number}) = a_fraction(left, right)
 Base.:(//)(left::Number, right::Piece) = a_fraction(left, right)
 a_fraction(left, right) = throw(GodError(
     "`//` makes a fraction in Julia, and god has one kind of number, which `/` divides: $(shown_value(left)) / $(shown_value(right))"))
+
+# **A dictionary asked by a column looks for the column itself**, which is none of its keys, so `get(rates, col.shelf, 0)` was 0 on
+# every row without a word, and `haskey(rates, col.shelf)` was no (2026-12-27).
+Base.getindex(held::Dict{K, V}, column::Piece) where {K <: OneValue, V} = asked_a_dictionary(held, column, missing)
+Base.get(held::Dict{K, V}, column::Piece, otherwise) where {K <: OneValue, V} = asked_a_dictionary(held, column, otherwise)
+Base.get(otherwise::Base.Callable, held::Dict{K, V}, column::Piece) where {K <: OneValue, V} = asked_a_dictionary(held, column, otherwise())
+Base.haskey(held::Dict{K, V}, column::Piece) where {K <: OneValue, V} = asked_its_keys(held, column)
+Base.in(column::Piece, held::Base.KeySet{K, <:Dict}) where {K <: OneValue} = asked_its_keys(held.dict, column)
+
+"""The keys of a dictionary, in an order that is the same each time, and at most ten of them."""
+sorted_keys(held) = first(sort!(collect(keys(held)); by = each -> (each isa Number ? each : 0, string(each))), 10)
+
+function asked_a_dictionary(held, column, otherwise)
+    pairs = join(("$(shown_value(each)), $(shown_value(held[each]))" for each in sorted_keys(held)), ", ")
+    throw(GodError("a dictionary is asked by one value, and a column has one on every row. The grammar's word is `look_up`: " *
+        "`look_up($(shown_value(column)), $pairs$(length(held) > 10 ? ", ..." : ""), otherwise = $(shown_value(otherwise)))`"))
+end
+
+asked_its_keys(held, column) = throw(GodError("a dictionary is asked for one key, and a column has a value on every row. The grammar's word is `is_in`: " *
+    "`is_in($(shown_value(column)), $(join(map(shown_value, sorted_keys(held)), ", "))$(length(held) > 10 ? ", ..." : ""))`"))
+
+for (word, rest) in ((:isodd, 1), (:iseven, 0))
+    @eval Base.$word(column::Piece) = throw(GodError("the grammar has no function called `" * $(String(word)) *
+        "`. It asks what is left after a division by 2: `remainder(" * shown_value(column) * ", 2) == " * $(string(rest)) * "`"))
+end
 
 # How many there are is not known here either, so a list made from them asks for the first one.
 Base.IteratorSize(::Type{Piece}) = Base.SizeUnknown()
@@ -148,8 +183,11 @@ Julia's `&&`, `||`, `? :`, `if` and `1 < x < 3` ask for a plain true or false, a
 Julia hands over the first question alone, so the lines have that one and dots for the rest.
 """
 function hint_and(io::IO, problem)
-    problem isa TypeError && problem.expected === Bool && problem.got isa Piece || return
+    problem isa TypeError && problem.expected === Bool && problem.got isa Union{Piece, Marker} || return
     asked = problem.got
+    asked isa Where && return print(io, "\n\nA `where` holds the whole question, with `&` and `|` inside it and each part in its own parentheses: ",
+                                    "where(($(in_julia(asked.condition))) & (...))")
+    asked = in_a_value(asked)
     # `col.price > 100 & col.cost < 200` arrives as `col.price > (100 & col.cost)`.
     apart = match(r"^\((\[[^\]]*\]|[\w.]+) (<=?|>=?|is not|is) \((\[[^\]]*\]|[\w.]+|\"[^\"]*\") (and|or) (.*)\)\)$", asked.text)
     if apart !== nothing
@@ -368,6 +406,10 @@ all the same, because no table is there.
 function hint_method(io::IO, problem, _, named)
     f, given = problem.f, problem.args
     given isa Tuple || return
+    plan = findfirst(each -> each isa Pipeline, given)
+    # `eachrow(west)`: what has a step here is told it by a method of its own, in theirs.jl.
+    plan === nothing || return print(io, "\n\n`$(called(given[plan]))` is a pipeline, which is a plan for a table and not the table. ",
+        "`collect($(called(given[plan])))` makes the table")
     f isa AbstractString && return hint_text(io, given)
     # `sales |> first(3)`: Julia's own `first(3)` is 3, so a number is the step.
     f isa Integer && length(given) == 1 && is_table(only(given)) && return print(io, "\n\nThis step is the number $f. ",
@@ -377,7 +419,14 @@ function hint_method(io::IO, problem, _, named)
         "\n\nThis step is a list of names, which Julia's own `sort` puts in order. A column is written with `col`, and the first ",
         "one decides first: `sales |> sort(col.region, col.revenue)`")
     f isa Union{Function, Type} || return hint_covered(io, f)
-    f === Base.join && !isempty(intersect((:by, :unmatched), map(first, collect(named)))) && return hint_join(io, given)
+    # `rename(sales, sold = col.revenue)`. Julia says here what kind each argument is, and not what was given.
+    given_names = map(first, collect(named))
+    if !isempty(given) && first(given) isa AbstractDataFrame && !isempty(given_names) && all(is_table, given) &&
+            (f === DataFrames.rename || f === Base.widen || f === Base.join && length(given) == 2 && issubset(given_names, (:by, :unmatched)))
+        parts = [map(called, collect(given)[2:end]); ["$each = ..." for each in given_names]]
+        return print(io, "\n\n`$(nameof(f))` is a step, and the table goes in front of it: `$(called(first(given))) |> $(nameof(f))($(join(parts, ", ")))`")
+    end
+    f === Base.join && !isempty(intersect((:by, :unmatched), given_names)) && return hint_join(io, given)
     word = nameof(f)
     f === DataFrames.nrow && isempty(given) && return print(io, "\n\nHow many rows there are is `row_count()`: `sales |> summarize(orders = row_count())`")
     if haskey(JOINS, word) && length(given) == 1 && is_table(only(given))
@@ -405,7 +454,9 @@ function hint_method(io::IO, problem, _, named)
               verb in ("pick", "keep", "sort", "drop_missing", "drop_duplicates") ? join(columns, ", ") :
               verb in ("add", "summarize") && !isempty(made) && length(made) == length(given) ? join(made, ", ") : "...", ")`")
     elseif haskey(SIGNATURES, word) && all(each -> each isa Symbol, given)
-        print(io, "In god a column is written `$(columns[1])` rather than `:$(given[1])`: `sales |> $word($(join(columns, ", ")))`")
+        # Julia says that `rev` was given, and not which way.
+        down = word === :sort && :rev in map(first, collect(named)) ? ". Largest first is `desc = true` in it" : ""
+        print(io, "In god a column is written `$(columns[1])` rather than `:$(given[1])`: `sales |> $word($(join(columns, ", ")))`$down")
     elseif word === :rename && !isempty(given) && all(each -> each isa Pair, given)
         print(io, from_dataframes(given, "rename"))
     elseif haskey(SIGNATURES, word) && :by in map(first, collect(named))
@@ -415,8 +466,13 @@ function hint_method(io::IO, problem, _, named)
     elseif haskey(SIGNATURES, word)
         print(io, "god's `$word` is written `$(SIGNATURES[word])`")
     else
+        plain = [match(r"^col\.(\w+)$", each) for each in columns]
         print(io, "`$word` works on values, and a column of a pipeline has none until the pipeline runs. ",
-              "Use one of god's functions, or `collect` the pipeline first and use `$word` on the table it makes")
+              isempty(plain) || nothing in plain ?
+                  "Use one of god's functions, or `collect` the pipeline first and use `$word` on the table it makes" :
+                  # `cumprod(col.pages)` and `band(col.pages)`, a function of the reader's own (2026-12-27).
+                  "Where none of god's functions does it, let Julia make the column on the table first: `sales.answer = $word.($(join(("sales.$(each[1])" for each in plain), ", ")))`. " *
+                  "With the dot `$word` is given one value after another, and without it the whole column")
     end
 end
 

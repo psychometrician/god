@@ -158,6 +158,8 @@ impl Parser<'_> {
     pub(super) fn a_column_first(&mut self, what: &str) -> Option<Diagnostic> {
         let from = self.at;
         let mut keys: Vec<(What, bool)> = Vec::new();
+        // What the reader calls each of them, `by [month] as month([day])`, which is how R's `by = c(month = month(day))` arrives.
+        let mut called: Vec<Option<String>> = Vec::new();
         let mut list = false;
         // `by = -shop` and `by = all_but(shop)`, which `by` has no word for.
         let mut but: Vec<Name> = Vec::new();
@@ -174,8 +176,13 @@ impl Parser<'_> {
                     continue;
                 }
             }
+            let name = match (self.peek(), self.tokens.get(self.at + 1).map(|t| &t.tok)) {
+                (Some(Tok::Columns(names)), Some(Tok::Word(word))) if what == "by" && word == "as" && names.len() == 1 => Some(names[0].text.clone()),
+                _ => None,
+            };
+            self.at += if name.is_some() { 2 } else { 0 };
             let part = match self.peek() {
-                Some(Tok::Columns(names)) if self.key_ends(self.at + 1) => {
+                Some(Tok::Columns(names)) if name.is_none() && self.key_ends(self.at + 1) => {
                     let names = names.clone();
                     self.at += 1;
                     Some(What::Columns(names))
@@ -194,6 +201,7 @@ impl Parser<'_> {
             };
             let Some(part) = part else { break false };
             keys.push((part, self.eat_word("descending")));
+            called.push(name);
             if !matches!(self.peek(), Some(Tok::Comma)) {
                 break self.key_ends(self.at);
             }
@@ -218,14 +226,14 @@ impl Parser<'_> {
         let mut names: Vec<String> = Vec::new();
         let mut unknown = false;
         let mut first: Option<String> = None;
-        for (key, descending) in &keys {
+        for ((key, descending), called) in keys.iter().zip(called) {
             let columns: Vec<String> = match key {
                 What::Columns(held) => held.iter().map(|n| piece(&n.text)).collect(),
                 What::Asked(value) => {
-                    let name = if made.is_empty() { "key".to_string() } else { format!("key_{}", made.len() + 1) };
+                    let name = called.map_or_else(|| if made.is_empty() { "key".to_string() } else { format!("key_{}", made.len() + 1) }, |name| piece(&name));
                     let mut value = value.clone();
                     if habits::holds_another_librarys(&value) {
-                        unknown |= habits::put_in_ours(vec![&mut value], &crate::check::Schema { columns: Vec::new() }).is_none();
+                        unknown |= habits::put_in_ours(vec![&mut value], &habits::known_but(&self.made_so_far())).is_none();
                     }
                     let value = written(&value);
                     made.push(format!("[{name}] as {value}"));
@@ -248,6 +256,19 @@ impl Parser<'_> {
         Some(Diagnostic::illegal(format!("`{what}` takes columns, and `{value}` is a computed value. Make it a column first{steps}"), at))
     }
 
+    /// The columns that the sentence has made so far, `[day] as ...`, which may not hold what the table's own of that name does.
+    fn made_so_far(&self) -> Vec<String> {
+        self.tokens[..self.at]
+            .windows(2)
+            .filter_map(|two| match (&two[0].tok, &two[1].tok) {
+                (Tok::Columns(names), Tok::Word(word)) if word == "as" => Some(names),
+                _ => None,
+            })
+            .flatten()
+            .map(|name| name.text.clone())
+            .collect()
+    }
+
     /// `rank([price] / [list])`, with the parser after its `(`: the value a column of its own first.
     pub(super) fn rank_of_a_value(&mut self, word: Span, open: usize) -> Option<Diagnostic> {
         let from = self.at;
@@ -258,7 +279,7 @@ impl Parser<'_> {
         let mut value = value.filter(|_| closed)?;
         let at = self.call_through(word, open);
         if habits::holds_another_librarys(&value) {
-            habits::put_in_ours(vec![&mut value], &crate::check::Schema { columns: Vec::new() })?;
+            habits::put_in_ours(vec![&mut value], &habits::known_but(&self.made_so_far()))?;
         }
         let line = self.step_with(at, if descending { "rank([key] descending)" } else { "rank([key])" })?;
         let value = written(&value);
@@ -596,7 +617,7 @@ fn nowhere() -> Span {
 }
 
 /// `name is "a"`, or `name is in {"a", "b"}`.
-fn is_one_of(names: &[Name]) -> Expr {
+pub(super) fn is_one_of(names: &[Name]) -> Expr {
     let text = |n: &Name| Expr::Text { value: n.text.clone(), span: nowhere() };
     let name = Box::new(Expr::ColumnName { span: nowhere() });
     match names {
@@ -605,7 +626,7 @@ fn is_one_of(names: &[Name]) -> Expr {
     }
 }
 
-fn negated(e: Expr) -> Expr {
+pub(super) fn negated(e: Expr) -> Expr {
     match e {
         Expr::Not { inner, .. } => *inner,
         Expr::Compare { op: Compare::Is, left, right, span } => Expr::Compare { op: Compare::IsNot, left, right, span },

@@ -326,6 +326,9 @@ fn made_up() -> Vec<String> {
         "drop_duplicates",
         "summarize [n] as row_count(), [fare] as total([fare]) by [zone]",
         "summarize [fare] as first([fare]), [end] as last([id]) by [zone]",
+        "summarize [fare] as first([fare]), [zone] as last([zone]), [n] as row_count()",
+        "add [index] as [fare] / first([fare]), [end] as last([id])",
+        "add [placed] as rank([fare]), [fare] as [fare] - last([fare])",
         "summarize [zone] as join_rows([zone], \",\") by [day]",
         "summarize [n] as unique_count([zone])",
         "lengthen [fare, day] as name [what], value [fare]",
@@ -905,9 +908,9 @@ fn a_take_before_a_group_takes_the_rows_that_stood_first() {
 }
 
 /// A sentence with every order in it said whole: each `sort` by all the columns there are, and one
-/// before a `take` that has none. Two rows that still tie are the same row twice, so what the
-/// sentence answers no longer depends on which of two comes first. `None` where the grammar then
-/// refuses it.
+/// before a `take`, or a `first` or `last` of all the rows, that has none. Two rows that still tie are
+/// the same row twice, so what the sentence answers no longer depends on which of two comes first.
+/// `None` where the grammar then refuses it.
 fn every_order_said(sentence: &str) -> Option<String> {
     let mut steps = sentence.split(" then ");
     let mut said = steps.next()?.to_string();
@@ -920,7 +923,8 @@ fn every_order_said(sentence: &str) -> Option<String> {
             said += &format!(" then sort {}{first}", std::iter::once(keys.to_string()).chain(rest).collect::<Vec<_>>().join(", "));
             continue;
         }
-        if step.strip_prefix("take ").is_some_and(|count| count.parse::<u32>().is_ok()) && !sorted {
+        let end = (step.contains("first(") || step.contains("last(")) && !step.contains(" by ");
+        if (end || step.strip_prefix("take ").is_some_and(|count| count.parse::<u32>().is_ok())) && !sorted {
             let all: Vec<String> = columns(&said)?.iter().map(|c| format!("[{c}]")).collect();
             said += &format!(" then sort {}", all.join(", "));
         }
@@ -1139,16 +1143,22 @@ impl Plain {
 
     /// A row for each group, in the order of the columns that make it, missing last.
     fn summarize(&mut self, by: &[&'static str], values: &[(&'static str, &'static str, &'static str)]) {
-        let groups = self.groups(by);
+        let mut groups = self.groups(by);
+        // A table with no rows is one group where no `by` is said.
+        if by.is_empty() && groups.is_empty() {
+            groups.push(Vec::new());
+        }
         let made = groups.iter().map(|group| {
             let value = |(_, word, of): &(&str, &str, &str)| match *word {
                 "row_count" => Value::BigInt(group.len() as i64),
+                "first" | "last" if group.is_empty() => Value::Null,
                 "first" => self.rows[group[0]][self.at(of)].clone(),
                 "last" => self.rows[group[group.len() - 1]][self.at(of)].clone(),
                 "largest" => different(group.iter().map(|i| self.rows[*i][self.at(of)].clone())).pop().unwrap_or(Value::Null),
                 other => panic!("{other}"),
             };
-            self.of(&self.rows[group[0]], by).into_iter().chain(values.iter().map(value)).collect()
+            let own = if by.is_empty() { Vec::new() } else { self.of(&self.rows[group[0]], by) };
+            own.into_iter().chain(values.iter().map(value)).collect()
         });
         self.rows = made.collect();
         self.columns = by.iter().copied().chain(values.iter().map(|(name, _, _)| *name)).collect();
@@ -1181,6 +1191,8 @@ enum Does {
     Previous(&'static [&'static str]),
     Nth(&'static [&'static str]),
     Of(&'static [&'static str]),
+    /// What stands in the first and in the last of all the rows, beside each of them.
+    Ends,
     Matching(bool),
     Past(&'static str, i32),
     Pick(&'static [&'static str]),
@@ -1214,6 +1226,7 @@ impl Does {
             Does::Previous(groups) => format!("add [before] as previous([id]){}", by(groups)),
             Does::Nth(groups) => format!("add [nth] as row_number(){}", by(groups)),
             Does::Of(groups) => format!("add [of] as row_count(){}", by(groups)),
+            Does::Ends => "add [opens] as first([id]), [ends] as last([id])".into(),
             Does::Matching(wanted) => format!("keep where {}matching(zones, by [zone])", if *wanted { "" } else { "not " }),
             Does::Past(column, number) => format!("keep where [{column}] > {number}"),
             Does::Pick(columns) => format!("pick [{}]", columns.join(", ")),
@@ -1252,6 +1265,12 @@ impl Does {
             }
             Does::Nth(by) => t.add("nth", t.beside(by, |_, at| Value::BigInt(at as i64 + 1))),
             Does::Of(by) => t.add("of", t.beside(by, |group, _| Value::BigInt(group.len() as i64))),
+            Does::Ends => {
+                let id = t.at("id");
+                let (opens, ends) = (t.beside(&[], |group, _| t.rows[group[0]][id].clone()), t.beside(&[], |group, _| t.rows[group[group.len() - 1]][id].clone()));
+                t.add("opens", opens);
+                t.add("ends", ends);
+            }
             Does::Matching(wanted) => t.keep_rows(|t, i| zones.rows.iter().any(|zone| zone[0] == t.rows[i][t.at("zone")]) == *wanted),
             Does::Past(column, number) => t.keep_rows(|t, i| {
                 let held = &t.rows[i][t.at(column)];
@@ -1312,6 +1331,8 @@ fn a_row_stands_where_the_steps_leave_it() {
         Nth(&["zone"]),
         Of(&["day"]),
         Of(&[]),
+        Ends,
+        Ends,
         Matching(true),
         Matching(false),
         Past("id", 20),
@@ -1331,6 +1352,8 @@ fn a_row_stands_where_the_steps_leave_it() {
         Summarize(&["zone", "day"], &[("n", "row_count", ""), ("id", "largest", "id")]),
         Summarize(&["zone"], &[("n", "row_count", ""), ("id", "first", "id"), ("day", "largest", "day")]),
         Summarize(&["day"], &[("id", "last", "id"), ("n", "row_count", "")]),
+        Summarize(&[], &[("id", "first", "id"), ("day", "last", "day"), ("n", "row_count", "")]),
+        Summarize(&[], &[("id", "last", "id"), ("n", "row_count", "")]),
     ];
     let given = |name: &str| std::env::var(name).ok().and_then(|held| held.parse::<u64>().ok());
     let (seed, tried) = (given("GOD_SEED").unwrap_or(20261227), given("GOD_TRIED").unwrap_or(2_400));
@@ -1403,6 +1426,102 @@ fn a_row_stands_where_the_steps_leave_it() {
     // The shortest sentences say most.
     apart.sort_by_key(|said| said.matches(" then ").count());
     assert!(apart.is_empty(), "{} of {tried} sentences:\n{}", apart.len(), apart.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// **With no `sort`, `first` and `last` read the rows where they stand**, whichever step left them there, and
+/// not where an engine that reads a table from several places at once meets them. Each answer is held to a
+/// query that finds the row by its place, over a table of several blocks whose rows are stored in no order.
+#[test]
+fn the_first_and_the_last_are_the_rows_that_stand_there() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    tables(&conn, 300_000);
+    conn.execute_batch(
+        "SET threads = 4;
+         CREATE TABLE t AS SELECT * FROM held_trips ORDER BY hash(id + 7); DROP TABLE held_trips; ALTER TABLE t RENAME TO held_trips;",
+    )
+    .expect("the rows mixed");
+    let there = "zone IN (SELECT zone FROM held_zones)";
+    // The first and the last `id` of these rows, in this order.
+    let ends = |rows: &str, order: &str| {
+        format!("SELECT (SELECT id FROM ({rows}) ORDER BY {order} LIMIT 1), (SELECT id FROM ({rows}) ORDER BY {} DESC LIMIT 1)", order.replace(", ", " DESC, "))
+    };
+    let held = "SELECT * FROM held_trips";
+    let grouped = |of: &str| format!("SELECT {of} AS key, sum(day) AS id FROM held_trips GROUP BY ALL");
+    for (steps, query) in [
+        ("", ends(held, "place")),
+        ("keep where [day] > 0 then ", ends("SELECT * FROM held_trips WHERE day > 0", "place")),
+        ("keep where matching(zones, by [zone]) then ", ends(&format!("SELECT * FROM held_trips WHERE {there}"), "place")),
+        ("add [usual] as average([fare]) by [zone] then ", ends(held, "place")),
+        ("add [placed] as rank([fare]) then ", ends(held, "place")),
+        ("add [placed] as rank([fare]), [share] as [fare] / total([fare]) by [day] then pick [id] then ", ends(held, "place")),
+        ("add_rows more then ", format!("SELECT (SELECT id FROM held_trips ORDER BY place LIMIT 1), (SELECT id FROM held_more ORDER BY place DESC LIMIT 1)")),
+        // A `sort` that a step since has put another table's rows behind.
+        ("sort [fare] then add_rows more then ", format!("SELECT (SELECT id FROM held_trips ORDER BY fare, place LIMIT 1), (SELECT id FROM held_more ORDER BY place DESC LIMIT 1)")),
+        // The order of the groups, and not of the `sort` before them, nor of the values.
+        ("summarize [id] as total([day]) by [fare] then ", ends(&grouped("fare"), "key IS NULL, key")),
+        ("sort [fare] descending then summarize [id] as total([day]) by [fare] then ", ends(&grouped("fare"), "key IS NULL, key")),
+        ("summarize [id] as total([day]) by [fare] then pick [id] then ", ends(&grouped("fare"), "key IS NULL, key")),
+        ("summarize [id] as total([day]) by [fare] then rename [cost] as [fare] then add [cost] as 0 - [cost] then ", ends(&grouped("fare"), "key IS NULL, key")),
+        ("pick [id] then drop_duplicates then ", ends("SELECT DISTINCT id FROM held_trips", "id")),
+        ("pick [id, day] then lengthen [day] as name [what], value [n] then ", ends(held, "id")),
+    ] {
+        let wanted = by_hand(&conn, &query);
+        let wanted = &wanted[0];
+        for (read, shape) in [("summarize [f] as first([id]), [l] as last([id])", ""), ("add [f] as first([id]), [l] as last([id])", " then pick [f, l] then drop_duplicates")] {
+            let sentence = format!("trips then {steps}{read}{shape}");
+            for _ in 0..2 {
+                let found = whole_rows(&conn, &sentence);
+                assert_eq!(found, [wanted.clone()], "{sentence}\n{}", written(&sentence, &Host { any_order: true, ..Host::default() }).0);
+            }
+        }
+    }
+}
+
+/// **A table of one row is in order, with nothing to say it by**: the rows that a step brings to it stay where they stand in their own table.
+#[test]
+fn what_is_joined_to_one_row_stays_in_its_order() {
+    let conn = Connection::open_in_memory().expect("an in-memory database");
+    tables(&conn, 300_000);
+    conn.execute_batch(
+        "SET threads = 4;
+         CREATE TABLE t AS SELECT * FROM held_trips ORDER BY hash(id + 7); DROP TABLE held_trips; ALTER TABLE t RENAME TO held_trips;",
+    )
+    .expect("the rows mixed");
+    let latest = "SELECT day, id, zone, fare, place FROM held_trips WHERE day = (SELECT max(day) FROM held_trips)";
+    let joined = format!("SELECT t.day, t.id, coalesce(t.zone, z.zone) AS zone, t.fare, z.borough, z.size, t.place AS p, z.place AS q FROM ({latest}) t FULL JOIN held_zones z ON t.zone = z.zone");
+    let one = "SELECT max(id) AS id, arg_min_null(zone, place) AS zone, sum(fare) AS fare, max(day) AS day, 0 AS half, 0 AS place FROM held_trips";
+    for (steps, query) in [
+        ("summarize [day] as largest([day]) then join trips by [day]", format!("SELECT * EXCLUDE (place) FROM ({latest}) ORDER BY place")),
+        ("summarize [day] as largest([day]) then sort [day] then join trips by [day] then add [n] as row_count() by [zone]", format!("SELECT * EXCLUDE (place), count(*) OVER (PARTITION BY zone) FROM ({latest}) ORDER BY place")),
+        ("summarize [day] as largest([day]) then join trips by [day] then join zones by [zone] unmatched \"both\"", format!("SELECT * EXCLUDE (p, q) FROM ({joined}) ORDER BY p NULLS LAST, q NULLS LAST")),
+        (
+            "summarize [id] as largest([id]), [zone] as first([zone]), [fare] as total([fare]), [day] as largest([day]) then add_rows more then add [n] as row_count() by [day]",
+            format!("SELECT * EXCLUDE (half, place), count(*) OVER (PARTITION BY day) FROM ({one} UNION ALL SELECT id, zone, fare, day, 1, place FROM held_more) ORDER BY half, place"),
+        ),
+        // One row read again, and written over: no order is said, for there is none to say.
+        ("summarize [n] as total([day]) then add [share] as [n] / total([n]), [f] as first([n])", "SELECT sum(day), 1.0::DOUBLE, sum(day) FROM held_trips".to_string()),
+    ] {
+        let sentence = format!("trips then {steps}");
+        let (found, wanted) = (whole_rows(&conn, &sentence), by_hand(&conn, &query));
+        let apart = found.iter().zip(&wanted).position(|(a, b)| a != b);
+        assert!(found.len() == wanted.len() && apart.is_none(), "{sentence}\n  {} rows and {}, first apart at {apart:?}: {:?} and {:?}\n{}", found.len(), wanted.len(),
+            apart.map(|at| &found[at]), apart.map(|at| &wanted[at]), written(&sentence, &Host { any_order: true, ..Host::default() }).0);
+    }
+}
+
+/// A database is given the order that a group leaves its rows in, and of a table of its own it knows the order alone.
+#[test]
+fn a_database_is_told_which_group_is_the_first() {
+    let query = |steps: &str, target: &str| compile(&format!("trips then {steps}"), &trips(), target).expect("legal").text;
+    let window = r#"OVER (ORDER BY "zone" NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)"#;
+    for read in ["add [index] as [n] / first([n])", "summarize [f] as first([n])", "sort [n] then drop_duplicates then rename [m] as [n] then add [f] as last([m])"] {
+        let steps = format!("summarize [n] as row_count() by [zone] then {read}");
+        let said = query(&steps, "sql");
+        assert!(said.contains(&window[..window.len() - 1]) || said.contains(r#"OVER (ORDER BY "zone" NULLS LAST, "m" NULLS LAST ROWS"#), "{steps}\n{said}");
+        assert!(query(&steps, "spark").contains("ORDER BY `zone` NULLS LAST"), "{steps}");
+        assert!(query(&steps, "pyspark").contains(r#"orderBy(F.col("zone").asc_nulls_last()"#), "{steps}\n{}", query(&steps, "pyspark"));
+    }
+    assert!(query("add [f] as first([fare])", "sql").contains(r#"first("fare") OVER ()"#));
 }
 
 /// Two groups joined to one row of a table share that row's place, so it tells no two rows apart.

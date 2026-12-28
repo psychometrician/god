@@ -75,8 +75,45 @@ pub struct Compiled {
 
 /// The plan that a pipeline's text means. A step that begins with another library's verb is refused with the reader's own step in the
 /// grammar's words. See [`theirs`].
+///
+/// **A sentence that is refused is read a second time, with what its columns hold in reach**, so that a line in the refusal fits them.
+/// The parser asks nothing else of them, and a sentence that reads well has no need of it.
 fn read(source: &str, schema: &Schema, others: &check::Tables) -> Result<Plan, Diagnostic> {
-    parse::parse(source).map_err(|refusal| theirs::told(source, refusal, schema, others))
+    parse::parse(source).or_else(|_| {
+        habits::begin("", schema);
+        parse::parse(source).map_err(|refusal| {
+            let told = theirs::told(source, refusal.clone(), schema, others);
+            if told.message == refusal.message { with_its_choice(source, refusal, schema, others) } else { told }
+        })
+    })
+}
+
+/// The sentence read, and checked against its tables.
+fn checked(source: &str, schema: &Schema, others: &check::Tables) -> Result<check::Checked, Diagnostic> {
+    let plan = read(source, schema, others)?;
+    check::check_tables(&plan, schema, others).map_err(|refusal| with_its_choice(source, refusal, schema, others))
+}
+
+/// The refusal of a step that chooses its columns in a place of the reader's own, with that step put right where it runs. See
+/// [`parse::chosen`].
+fn with_its_choice(source: &str, refusal: Diagnostic, schema: &Schema, others: &check::Tables) -> Diagnostic {
+    let put_right = || {
+        let (before, step) = parse::chosen::step_at(source, refusal.span?)?;
+        let front = check::check_tables(&parse::parse(before).ok()?, schema, others).ok()?.schema;
+        let put = parse::chosen::read(step, &front)?;
+        let plan = parse::parse(&format!("{before} then {}", put.line)).ok()?;
+        check::check_tables(&plan, schema, others).ok()?;
+        Some(format!("{}: `{}`", put.why, put.line))
+    };
+    match put_right() {
+        Some(message) => Diagnostic { message, ..refusal },
+        None => refusal,
+    }
+}
+
+/// A refusal with what a reader does whose table stands in R, Python or Julia and has no column that says which row came first.
+pub fn held_here(refusal: Diagnostic, source: &str, schema: &Schema) -> Diagnostic {
+    check::with_a_number_for_each_row(refusal, source.split_whitespace().next().unwrap_or_default(), schema)
 }
 
 /// The tables that a pipeline names, the one it begins with first, for a host that has to describe them.
@@ -131,8 +168,7 @@ pub fn compile_for_host(
     backend_name: &str,
     host: Option<&places::Host>,
 ) -> Result<Compiled, Diagnostic> {
-    let plan = read(source, schema, others)?;
-    let checked = check::check_tables(&plan, schema, others)?;
+    let checked = checked(source, schema, others).map_err(|refusal| if host.is_some() { held_here(refusal, source, schema) } else { refusal })?;
 
     let Some(backend) = backend::find(backend_name) else {
         let suggestion = diagnostic::nearest(backend_name, backend::names())
@@ -230,7 +266,7 @@ pub fn compile_for_host(
 /// `keep(revenue > limit)` as the value its session holds, unless a step before
 /// it made a column of that name.
 pub fn columns_after(source: &str, schema: &Schema, others: &check::Tables) -> Result<Vec<String>, Diagnostic> {
-    Ok(check::check_tables(&read(source, schema, others)?, schema, others)?.schema.names())
+    Ok(checked(source, schema, others)?.schema.names())
 }
 
 /// The columns of the answer that are a table's own, untouched, and whose they were.

@@ -23,6 +23,7 @@
 //! two: the brackets delimit a sub-expression, and a name written in front of
 //! them applies that name to what is inside.
 
+pub(crate) mod chosen;
 mod lists;
 
 use crate::diagnostic::{nearest, Diagnostic};
@@ -32,7 +33,7 @@ use lists::Listed;
 
 pub fn parse(source: &str) -> Result<Plan, Diagnostic> {
     let tokens = lex(source)?;
-    Parser { tokens, at: 0, source }.plan()
+    Parser { tokens, at: 0, source, loose: false }.plan()
 }
 
 /// The steps behind the one that `at` is in, with the `then` in front of them. `None` where it is the last.
@@ -50,9 +51,21 @@ pub(crate) fn step_from(source: &str, at: Span, verb: &str) -> Option<String> {
     Some(format!("{verb}{}", &source[at.start + at.len..behind.start + behind.len]))
 }
 
+/// A `transmute` at `at`, as the step that makes its values and all its columns in their order: `[id], [x] as [price] * 2` is
+/// `add [x] as [price] * 2` and `[id, x]`. `None` where a value has no name.
+pub(crate) fn kept_and_made(source: &str, at: Span) -> Option<(String, String)> {
+    let tokens = lex(source).ok()?;
+    let at = tokens.iter().position(|t| t.span.start == at.start)?;
+    let behind = Parser { tokens, at, source, loose: false }.behind();
+    let columns = behind.columns.filter(|columns| lex(columns).is_ok_and(|read| read.len() == 1))?;
+    let by = behind.by.map(|keys| format!(" by {keys}")).unwrap_or_default();
+    let step = behind.made.map_or_else(|| format!("pick {columns}"), |made| format!("add {made}{by}"));
+    Some((step, columns))
+}
+
 /// The value that an example writes, read back.
 pub(crate) fn value_in(example: &str) -> Option<Expr> {
-    let mut parser = Parser { tokens: lex(example).ok()?, at: 0, source: example };
+    let mut parser = Parser { tokens: lex(example).ok()?, at: 0, source: example, loose: false };
     let value = parser.expression().ok()?;
     (parser.at == parser.tokens.len()).then_some(value)
 }
@@ -510,6 +523,8 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     at: usize,
     source: &'a str,
+    /// Whether a choice of columns is read wherever it stands, for a refusal to put right. See [`chosen`].
+    loose: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -2648,6 +2663,16 @@ impl<'a> Parser<'a> {
                         span: start.to(end),
                     })
                 }
+                // Python's `[-1]` counts from the end, and so does a reader who writes `take(-1)`.
+                Some(Token { tok: Tok::Minus, span }) if matches!(self.peek(), Some(Tok::Whole(_))) => {
+                    let Some(Token { tok: Tok::Whole(n), span: number }) = self.next() else { unreachable!() };
+                    let (end, other, from) = if word == "take" { ("last", "take_last", "top") } else { ("first", "take", "bottom") };
+                    let rows = if n == 1 { format!("The {end} row is") } else { format!("The {end} {n} rows are") };
+                    Err(Diagnostic::illegal(
+                        format!("`{word}` counts rows from the {from}, so its number is not below 0. {rows} `{other} {n}`"),
+                        span.to(number),
+                    ))
+                }
                 Some(Token { span, .. }) => Err(Diagnostic::illegal(
                     format!("`{word}` needs a whole number of rows: `{word} 10`"),
                     span,
@@ -3351,7 +3376,7 @@ impl<'a> Parser<'a> {
             }
             .unwrap_or_else(|| "keep where any name starts with \"q\" as value > 3".to_string());
             return Err(Diagnostic::illegal(
-                format!("a question asked of many columns needs the question after `as`: `{example}`"),
+                format!("a question about several columns also says what to ask of each of them, with `value` for what the column holds: `{example}`"),
                 self.peek_span(),
             ));
         }
@@ -3375,7 +3400,11 @@ impl<'a> Parser<'a> {
         // a `keep`, `keep where not any …` fell through to the parser's general
         // shapes, and the reader was told to close a parenthesis that was
         // already closed.
-        if self.at_quantifier() {
+        if self.loose {
+            if let Some(read) = self.loosely() {
+                return read;
+            }
+        } else if self.at_quantifier() {
             return self.quantified();
         }
         match self.peek().cloned() {
@@ -3607,7 +3636,7 @@ impl<'a> Parser<'a> {
 
         // `total(where name starts with "q")`: the columns are chosen by a question,
         // as `pick` chooses them, and are read across each row (2026-12-22).
-        if self.at_word("where") {
+        if self.at_word("where") && !self.loose {
             return self.across_row(word, span, open);
         }
 

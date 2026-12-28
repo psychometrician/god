@@ -10,11 +10,15 @@ line before it, which gives your table a name. So most of these chapters ask one
 question of one table, `sales`, and you know the answer already. Compare the line that
 opens the table, and see that the sentence under it stays the same.
 
+A package of your own language opens the file or connects to the database, and each chapter
+names the one to use. god begins after that. In the preface, the section [Where god begins
+and ends](../index.qmd#where-god-begins-and-ends) lists which tasks are god's.
+
 You need only the chapter for the place where your data is:
 
 | Your data is in | The chapter |
 |---|---|
-| a CSV, Excel or Parquet file | [A file on your computer](../chapters/a-file-on-your-computer.qmd) |
+| a CSV, Excel, Parquet or JSON file, or one from SPSS, SAS or Stata | [A file on your computer](../chapters/a-file-on-your-computer.qmd) |
 | R, Python or Julia already, as a data frame or another kind of table | [The table you already have](../chapters/the-table-you-already-have.qmd) |
 | Databricks | [Tables in Databricks](../chapters/tables-in-databricks.qmd) |
 | PostgreSQL | [Tables in PostgreSQL](../chapters/tables-in-postgresql.qmd) |

@@ -2,6 +2,18 @@
 title: "Why god exists"
 ---
 
+{{< include ../_setup.qmd >}}
+
+god exists so that you can learn one set of words for work with tables, use it in
+R, in Python and in Julia, and still know it a year later.
+
+Calculating the answer is not the reason. DuckDB does that for god, and it is very
+good at it. What was missing is a way for a person to say what to calculate: the same
+way in each language, and easy to remember. The rest of this chapter gives the
+reasons, and it begins with the tools that are here already.
+
+## One operation, five spellings
+
 You have probably met at least one tool for working with tables already. Here is one operation,
 grouping and totaling, written five ways:
 
@@ -51,6 +63,147 @@ What that list does not cross is a language. Every one of those backends is
 reached from R, so a person who opens a Python notebook starts again from the
 beginning. That gap is the whole of what this project is aimed at, and it is the
 reason a sixth spelling is worth learning.
+
+## Why not write SQL?
+
+DuckDB reads SQL, and you can send it SQL from R, Python or Julia. So why not leave
+god out, and write the SQL yourself?
+
+If you know SQL well, and still know it after a few months without it, that is a good
+choice. SQL is about fifty years old, and almost every database reads it. For a short
+question, it is as short as god.
+
+The difference shows when a question has several steps. Which products brought in more
+than 200 in the West? In SQL:
+
+```sql
+SELECT product, sum(revenue) AS sold
+FROM sales
+WHERE region = 'West'
+GROUP BY product
+HAVING sum(revenue) > 200
+ORDER BY sold DESC
+```
+
+```{r}
+#| include: false
+# The SQL above is shown and not run, so this holds it to the answer below it.
+local({
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "sales", as.data.frame(sales))
+  theirs <- DBI::dbGetQuery(con, "SELECT product, sum(revenue) AS sold FROM sales WHERE region = 'West'
+                                  GROUP BY product HAVING sum(revenue) > 200 ORDER BY sold DESC")
+  ours <- collect(sales |> keep(region == "West") |> summarize(sold = total(revenue), by = product) |>
+                    keep(sold > 200) |> sort(sold, desc = TRUE))
+  stopifnot(nrow(ours) == 2L, identical(theirs$product, ours$product), all(theirs$sold == ours$sold))
+})
+```
+
+And in god:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [region] is "West"
+    then summarize [sold] as total([revenue]) by [product]
+    then keep where [sold] > 200
+    then sort [sold] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(region == "West") |>
+  summarize(sold = total(revenue), by = product) |>
+  keep(sold > 200) |>
+  sort(sold, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.region == "West")
+  >> summarize(sold = total(col.revenue), by = col.product)
+  >> keep(col.sold > 200)
+  >> sort(col.sold, desc = True))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(col.region == "West") |>
+  summarize(sold = total(col.revenue), by = col.product) |>
+  keep(col.sold > 200) |>
+  sort(col.sold, desc = true)
+```
+
+:::
+
+*`sales then keep where [region] is "West" then summarize [sold] as total([revenue]) by [product] then keep where [sold] > 200 then sort [sold] descending`*
+
+The two answers are the same. Five things are different.
+
+**The order of the steps.** SQL begins with the columns of the answer, which are
+calculated near the end. In god, you write each step in the place where it happens, so
+you can read the sentence from top to bottom.
+
+**A query inside a query.** This question needs only one query. When you need one result
+before you can calculate the next, SQL often puts one query inside another, and you read
+it from the inside to the outside. In god, one more step is one more line. The chapter
+[SQL and god, side by side](sql-and-god.qmd) shows four everyday questions of that kind.
+
+**One word for one task.** SQL keeps rows with `WHERE` before the groups and with
+`HAVING` after them. To keep rows by their place in an order, DuckDB has a third word,
+`QUALIFY`. In god, the word is `keep` each time.
+
+**A question that is not complete.** Ask DuckDB for the `first` product in each region
+without an order, and it gives you one. On a large table, it can give you a different
+one the next time. In a test with two million rows, the same query was asked 25 times
+and gave eight different answers, with no warning. god does not answer that question.
+It asks you to say the order first.
+
+**The same sentence in another place.** Databases do not all write SQL in the same
+way. For the number of a weekday, god writes `isodow` for DuckDB and `DAYOFWEEK_ISO`
+for Databricks. So a query often has to change when the work moves. A sentence of god stays the same, and god
+writes the SQL that each of the two reads.
+
+Choosing god does not close the door on SQL. `show_as(answer, "sql")` prints the SQL of
+any sentence, and you can keep it and run it without god. The chapter [What it
+wrote](what-it-wrote.qmd) shows how. And when a task has no word in god, SQL is often the
+right tool for it.
+
+## Why there is an engine in the middle
+
+R, Python and Julia can each send SQL to DuckDB. But DuckDB does not know the words
+`keep` and `summarize`. Something has to check your sentence and write it as SQL, and
+that is the work of god's engine. It does nothing else. It never runs the SQL and never
+reads your rows. It gives the SQL back to R, Python or Julia, which sends it to DuckDB.
+
+Why does each language not do this for itself? Then every rule of the grammar would be
+written three times, once for each language. Over the years the three would become
+different, and one sentence could mean one thing in R and another in Python. With one
+engine, each rule is written once, in one place.
+
+The engine is written in Rust, because all three languages must be able to use it. If
+it were written in Python, everyone who works in R would need Python too. A program in
+Rust becomes a small file that needs neither, and that file is inside god's package.
+It is also fast. The appendix [Where the speed
+lives](../appendices/g-where-the-speed-lives.qmd) measures it: writing the SQL takes a few
+milliseconds.
+
+So each part does what it is good at. DuckDB calculates, the engine holds the rules, and
+your language is where you work. The section [What happens to your
+sentence](../index.qmd#what-happens-to-your-sentence) in the preface has a drawing of
+all of it.
 
 ## Where this one came from
 
