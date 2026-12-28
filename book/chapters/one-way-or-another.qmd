@@ -145,6 +145,37 @@ pupils |> add(top = when(col.score >= 90, "yes", otherwise = missing))
 You write an empty cell as `missing` in the text form and in Julia, as `NA` in R and
 as `None` in Python, where the table then shows it as `NaN`.
 
+Leave `otherwise` out, and god shows you the line to write, so no row is left empty by
+accident:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+#| error: true
+collect(pupils |> add(top = when(score >= 90, "yes")))
+```
+
+### Python
+
+```{python}
+#| classes: refusal
+try:
+    collect(pupils >> add(top = when(col.score >= 90, "yes")))
+except GodError as refusal:
+    print(refusal)
+```
+
+### Julia
+
+```{julia}
+#| error: true
+collect(pupils |> add(top = when(col.score >= 90, "yes")))
+```
+
+:::
+
 Every answer has to be the same kind of thing, because they all go into one
 column:
 
