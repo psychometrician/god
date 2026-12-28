@@ -191,6 +191,8 @@ class _All(_Each):
             raise AttributeError(name)
         if name == "values":
             return _Values(self)
+        if name == "dropna":
+            return lambda: _Filled(self)
         if name == "is_unique":
             # One yes or no of the whole column. It was read as a question of each row, which kept the rows of a kind that is there once.
             asked = self._put(f".is_unique({_bare(self._text)})")
@@ -261,6 +263,23 @@ class _Values:
         return bool(self._of.isin(sorted(values, key=repr)).all())
 
 
+class _Filled:
+    """`g.price.dropna()`, whose length is how many prices there are. What else is asked of it is read in another place."""
+
+    def __init__(self, of: _All):
+        self._of = of
+
+    def _count(self) -> _All:
+        return self._of._put(f"total(to_number({_bare(self._of._text)} is not missing))")
+
+    def __getattr__(self, name):
+        if name == "size":
+            return self._count()
+        if name == "shape":
+            return (self._count(),)
+        raise _Unsaid
+
+
 class _EachGroup(_EachRow):
     """The rows of a group, `g` in `.filter(lambda g: g.price.sum() > 20)`, whose parts are whole columns."""
 
@@ -315,7 +334,7 @@ def _there(value) -> _Each:
 
 _OWN = {
     "set": lambda *x: _Values(x[0]) if x and isinstance(x[0], _All) else set(*x),
-    "len": lambda x: _All("row_count()", x._way) if isinstance(x, (_All, _EachGroup)) else
+    "len": lambda x: x._count() if isinstance(x, _Filled) else _All("row_count()", x._way) if isinstance(x, (_All, _EachGroup)) else
                      x._put(f".str.len({_bare(x._text)})") if isinstance(x, _Each) else len(x),
     "str": _of_a_value(str, lambda x: x._put(f".astype({_bare(x._text)}, \"str\")")),
     "int": _of_a_value(int, lambda x: x._put(f".astype({_bare(x._text)}, \"int\")")),
@@ -519,11 +538,17 @@ def _said(tree) -> str:
 def _joined(question, yes, no):
     """A question with its two sides, where `a and b` and `a or b` are one question again."""
     # `5 < p < 9` and `a and b` hand on the question itself, whose answer is known on each of its sides.
-    yes, no = (True if _same_question(yes, question) else yes), (False if _same_question(no, question) else no)
+    turned = _turned(question)
+    yes = True if _same_question(yes, question) else False if _same_question(yes, turned) else yes
+    no = False if _same_question(no, question) else True if _same_question(no, turned) else no
     # `a and not b`: the `not` is one question too, and was told as a `when` with a question for its answer.
     if yes is False and no is True:
-        turned = ~_plain(question)
-        return _Each(turned._text, question._way, True, negation=turned._negation)
+        return turned
+    # `not (a and b)` and `not a and b`, of a whole group, are one question as well, whose parts have an answer each (2026-12-28).
+    if isinstance(question, _All) and no is True and _is_question(yes):
+        return _turned(_both(question, _turned(yes))) if yes._negation is not None else _either(turned, yes)
+    if isinstance(question, _All) and yes is False and _is_question(no):
+        return _both(turned, no)
     if no is False and _is_question(yes):
         return _both(question, yes)
     if yes is True and _is_question(no):
@@ -541,20 +566,25 @@ def _is_question(leaf) -> bool:
     return isinstance(leaf, _Each) and leaf._asks
 
 
+def _turned(question):
+    """The question with a `not` in front of it, whose own `not` is the question again."""
+    return type(question)((~_plain(question))._text, question._way, True, negation=question._text)
+
+
 def _same_question(leaf, question) -> bool:
     return _is_question(leaf) and leaf._text == question._text
 
 
 def _both(one, other):
-    return _Each((_plain(one) & _plain(other))._text, one._way, True)
+    return type(one)((_plain(one) & _plain(other))._text, one._way, True)
 
 
 def _either(one, other):
     """One question or the other, which is `is_in` where each asks whether the same thing is a value."""
     if one._equal is not None and other._equal is not None and one._equal[0] == other._equal[0]:
         values = f"{one._equal[1]}, {other._equal[1]}"
-        return _Each(f"({_bare(one._equal[0])} is in {{{values}}})", one._way, True, equal=(one._equal[0], values))
-    return _Each((_plain(one) | _plain(other))._text, one._way, True)
+        return type(one)(f"({_bare(one._equal[0])} is in {{{values}}})", one._way, True, equal=(one._equal[0], values))
+    return type(one)((_plain(one) | _plain(other))._text, one._way, True)
 
 
 def _plain(question) -> Expr:

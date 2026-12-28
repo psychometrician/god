@@ -554,13 +554,16 @@ end
     Core.eval(Main, :(open_visits = $(visits |> keep(col.id > 0)); visits = $visits))
     told_line(asked) = (said = told(() -> Core.eval(Main, Meta.parse(asked))); last([String(each[1]) for each in eachmatch(r"`([^`]*)`", said) if startswith(each[1], "open_visits |> ")]))
     for asked in ("!any(skipmissing(g.fee .> 45))", "any(skipmissing(g.fee .> 45))", "all(skipmissing(g.fee .> 30))", "!all(skipmissing(g.fee .> 30))", "nrow(g) > 1", "!(maximum(skipmissing(g.id)) > 5)",
-                  "!(sum(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) < 70", "!(mean(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) > 50")
+                  "!(sum(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) < 70", "!(mean(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) > 50",
+                  "!(maximum(skipmissing(g.fee), init = 0) > 50)", "maximum(skipmissing(g.fee), init = 0) == 0", "minimum(skipmissing(g.fee); init = 99) > 30", "sum(skipmissing(g.fee), init = 0) < 50",
+                  "sum(skipmissing(g.fee)) < sum(g.id)", "sum(skipmissing(g.fee)) / nrow(g) < 40", "count(!ismissing, g.fee) > 1")
         asked = "filter(g -> $asked, groupby(open_visits, :vet))"
         line, right = told_line(asked), Core.eval(Main, Meta.parse("DataFrames.DataFrame($(replace(asked, "open_visits" => "visits"))).id"))
         answer = try collect(Core.eval(Main, Meta.parse(line))).id catch problem; sprint(showerror, problem) end
         @test sort(answer) == sort(right) || error("$asked was told $line\n$answer for $right")
     end
-    for (asked, starts) in (("combine(groupby(open_visits, :vet), :fee => (f -> all(skipmissing(f .> 30))) => :ok)", "open_visits |> summarize("),
+    for (asked, starts) in (("combine(groupby(open_visits, :vet), :fee => (f -> maximum(skipmissing(f), init = 0)) => :most)", "open_visits |> summarize("),
+                            ("combine(groupby(open_visits, :vet), :fee => (f -> all(skipmissing(f .> 30))) => :ok)", "open_visits |> summarize("),
                             ("combine(groupby(open_visits, :vet), :fee => (f -> any(skipmissing(f .> 30))) => :ok)", "open_visits |> summarize("),
                             ("combine(groupby(open_visits, :vet, skipmissing = true), :id => sum => :ids)", "open_visits |> drop_missing(col.vet) |> summarize("))
         line, right = told_line(asked), Core.eval(Main, Meta.parse(replace(asked, "open_visits" => "visits")))

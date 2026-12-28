@@ -197,7 +197,7 @@ impl Parser<'_> {
                     self.at += 3;
                     Some(What::Columns(names))
                 }
-                _ => self.expression().ok().filter(is_computed).map(What::Asked),
+                _ => self.to_show().filter(is_computed).map(What::Asked),
             };
             let Some(part) = part else { break false };
             keys.push((part, self.eat_word("descending")));
@@ -276,7 +276,7 @@ impl Parser<'_> {
     /// `rank([price] / [list])`, with the parser after its `(`: the value a column of its own first.
     pub(super) fn rank_of_a_value(&mut self, word: Span, open: usize) -> Option<Diagnostic> {
         let from = self.at;
-        let value = self.expression().ok().filter(is_computed);
+        let value = self.to_show().filter(is_computed);
         let descending = self.eat_word("descending");
         let closed = matches!(self.peek(), Some(Tok::CloseParen));
         self.at = from;
@@ -352,7 +352,7 @@ impl Parser<'_> {
             return one(What::Everything, Some(Theirs::Everything));
         }
         if self.eat_word("where") {
-            return one(What::Asked(self.expression().ok()?), None);
+            return one(What::Asked(self.to_show()?), None);
         }
         let run = self.at_word("run") && matches!(next, Some(Tok::OpenParen));
         self.at += usize::from(run);

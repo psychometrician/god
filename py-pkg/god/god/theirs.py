@@ -151,6 +151,8 @@ def _first_line(refusal: GodError) -> str:
 def _of(plan: Pipeline, step: _Step, front: str) -> tuple[str | None, str]:
     """God's verb for the step, or None where several do it, and what the engine says behind that word, with `front`, the
     pipeline, in front of each line."""
+    if step.word == "query":
+        step = _beside_an_empty_one(plan, step)
     if step.only and set(_columns_of(plan)) - set(step.only):
         # pandas' `melt` leaves out every column that it was not given.
         plan = plan._then(f"pick [{', '.join(step.only)}]")
@@ -729,7 +731,7 @@ def _with_every_answer(plan: Pipeline, text: str, in_groups: str = "", gone: lis
     if in_groups and in_groups in text:
         empty, holds = list(dict.fromkeys([*empty, *gone])), [*holds, in_groups]
     answers: list[bool] = []
-    said = _answered(text, holds, answers) if empty else text
+    said = _answered(text, holds, answers, plan) if empty else text
     if not answers:
         return name + text, ""
     gives = f"`{answers[0]}`" if len(set(answers)) == 1 else "yes or no"
@@ -753,28 +755,61 @@ _ASKS_ONE = re.compile(r" (?:is|[<>]=?) |\b(?:is_?in|between|eq|ne|gt|ge|lt|le|c
 _HELD = re.compile(r"\.(eq|ne)\((.*)\)")
 
 
-def _two_questions(bare: str) -> tuple[str, str, str] | None:
-    """The two of `([fee] > 40) is not ([kg] > 20)`, with the words between them."""
+# A question whose missing answer the reader has filled: `.fillna([paid], no)`.
+_FILLED = re.compile(r"\.?(?:first_present|fillna|fill_null)\(.*, (?:value = )?(?:yes|no)\)")
+
+
+def _two_questions(bare: str, plan: Pipeline | None = None) -> tuple[str, str, str] | None:
+    """The two of `([fee] > 40) is not ([kg] > 20)`, with the words between them. A column of yes and no is one of two as well, and so is
+    a question that has been filled (2026-12-28)."""
     if (called := _HELD.fullmatch(bare)) and len(parts := _parts_of(called[2], ", ")) == 2:
         parts, word = [f"({each})" for each in parts], " is not " if called[1] == "ne" else " is "
     else:
         word = next((word for word in (" is not ", " is ") if len(_parts_of(bare, word)) == 2), None)
         parts = _parts_of(bare, word) if word else []
     asks = [each.startswith("(") and _ASKS_ONE.search(each) is not None for each in parts]
-    return (parts[0], word, parts[1]) if any(asks) and all(a or each in ("yes", "no") for a, each in zip(asks, parts)) else None
+    held = [each in ("yes", "no") or _FILLED.fullmatch(_bare_question(each)) is not None or _is_yes_or_no(plan, each) for each in parts]
+    return (parts[0], word, parts[1]) if any(asks) and all(a or b for a, b in zip(asks, held)) else None
 
 
-def _answered(text: str, empty: list[str], answers: list[bool]) -> str:
+def _beside_an_empty_one(plan: Pipeline, step: _Step) -> _Step:
+    """`west[(west.price > 5) != west.paid]`, where `paid` is empty in some rows: pandas says that nothing is not a no (2026-12-28)."""
+    held = re.findall(r"\) is (?:not )?\[([^\[\]]+)\]", step.rest) + re.findall(r"\[([^\[\]]+)\] is (?:not )?\(", step.rest)
+    if not any(_is_yes_or_no(plan, f"[{each}]") and _is_empty_somewhere(plan, each) and not _answers_with_nothing(plan, each) for each in held):
+        return step
+    said, beside = _with_every_answer(plan, step.rest.removeprefix("where "))
+    return step._replace(rest=f"where {_bare_question(said)}", beside=step.beside + beside)
+
+
+def _is_yes_or_no(plan: Pipeline | None, text: str) -> bool:
+    """Whether it is a column of the reader's own table that holds yes and no."""
+    if plan is None or not (named := re.fullmatch(r"\(?\[([^\[\]]+)\]\)?", text)):
+        return False
+    table = plan.tables.get(plan.source)
+    kinds = getattr(table, "dtypes", None)
+    kind = kinds.get(named[1]) if hasattr(kinds, "get") else None
+    if str(kind) == "object":
+        # pandas keeps yes, no and None as objects.
+        return any(each is True or each is False for each in table[named[1]].dropna().head(1))
+    return str(kind) in ("bool", "boolean", "bool[pyarrow]")
+
+
+def _answered(text: str, empty: list[str], answers: list[bool], plan: Pipeline | None = None) -> str:
     """A question of the text form with pandas' answer in each part of it that has none where a value is missing: a no, and a yes where it
     asks whether one is not another. The answers go into `answers`. `empty` is what has no value in some rows, as it is written."""
     bare = _bare_question(text)
     for word in (" or ", " and "):
         if len(parts := _parts_of(bare, word)) > 1:
-            return "(" + word.join(_answered(each, empty, answers) for each in parts) + ")"
+            return "(" + word.join(_answered(each, empty, answers, plan) for each in parts) + ")"
     if bare.startswith("not "):
-        return f"(not {_answered(bare[4:], empty, answers)})"
-    if two := _two_questions(bare):
-        return f"({_answered(two[0], empty, answers)}{two[1]}{_answered(two[2], empty, answers)})"
+        return f"(not {_answered(bare[4:], empty, answers, plan)})"
+    if two := _two_questions(bare, plan):
+        both = f"({_answered(two[0], empty, answers, plan)}{two[1]}{_answered(two[2], empty, answers, plan)})"
+        # A column of yes and no that is empty is not the other answer, and is not it.
+        if any(each in empty for each in (two[0].strip("()"), two[2].strip("()"))):
+            answers.append(two[1] == " is not ")
+            return f"first_present({_bare_question(both)}, {'yes' if answers[-1] else 'no'})"
+        return both
     if _CHOOSES.search(bare) or not _ASKS_ONE.search(bare) or not any(each in bare for each in empty):
         return text
     answers.append(re.search(r"\] is not |\.ne\(", bare) is not None)
@@ -980,6 +1015,11 @@ def _groups_kept(columns: tuple, asked, **others) -> _Step:
 _OF_A_GROUP = re.compile(r"\.(mean|sum|max|min|median|quantile|first|last|std|var)\(\[([^\[\]]+)\]")
 
 
+_SUM_OF_A_GROUP = re.compile(r"\.sum\(\[[^\[\]]+\]\)")
+_FILLED_SUM = re.compile(r"first_present\(\.sum\(\[[^\[\]]+\]\), 0\)")
+_SUM_TO_A_NUMBER = re.compile(r"\.sum\(\[[^\[\]]+\]\) (?:is not|is|[<>]=?) -?\d+(?:\.\d+)?")
+
+
 def _groups_answered(plan: Pipeline, step: _Step) -> _Step:
     """`groupby("shop").filter(lambda d: not d.price.max() > 5)`, with pandas' answer for a shop that has no price.
 
@@ -987,6 +1027,7 @@ def _groups_answered(plan: Pipeline, step: _Step) -> _Step:
     for the `not` in front of it."""
     answers: list[bool] = []
     empty: list[str] = []
+    sums: list[str] = []
 
     def nothing(bare: str) -> list[str]:
         return [column for word, column in _OF_A_GROUP.findall(bare) if word in ("std", "var") or _is_empty_somewhere(plan, column)]
@@ -998,10 +1039,25 @@ def _groups_answered(plan: Pipeline, step: _Step) -> _Step:
                 return "(" + word.join(put(each, kept) for each in parts) + ")"
         if bare.startswith("not "):
             return f"(not {put(bare[4:], False)})"
-        held = re.fullmatch(r"(.+?) (is not|is|[<>]=?) (.+)", bare)
-        if held is None or len(_parts_of(bare, f" {held[2]} ")) != 2 or _CHOOSES.search(bare) or not (columns := nothing(bare)):
+        if two := _two_questions(bare):
+            return f"({put(two[0], False)}{two[1]}{put(two[2], False)})"
+        if _CHOOSES.search(bare) or not nothing(bare):
             return text
-        yes = _of_no_values(held)
+        held = re.fullmatch(r"(.+?) (is not|is|[<>]=?) (.+)", bare)
+        if held is not None and len(_parts_of(bare, f" {held[2]} ")) != 2:
+            held = None
+        if held is None or not _SUM_TO_A_NUMBER.fullmatch(bare):
+            # `g.price.sum() / len(g) < 20`: the sum of no prices is 0 there, and the 0 is given to the `total` itself.
+            filled = _SUM_OF_A_GROUP.sub(lambda sum: f"first_present({sum[0]}, 0)" if nothing(sum[0]) else sum[0], bare)
+            if filled != bare:
+                sums.append(bare)
+                text = f"({filled})"
+                if not nothing(_FILLED_SUM.sub("", filled)):
+                    return text
+                bare = filled
+        if held is None:
+            return text
+        columns, yes = nothing(_FILLED_SUM.sub("", bare)), _of_no_values(held)
         if kept and not yes:
             # A `keep` leaves out what has no answer, as it does a no.
             return text
@@ -1010,11 +1066,16 @@ def _groups_answered(plan: Pipeline, step: _Step) -> _Step:
         return f"first_present({bare}, {'yes' if yes else 'no'})"
 
     asked = put(step.rest.removeprefix("where "), True)
-    if not answers:
+    if not answers and not sums:
         return step
-    gives = f"`{answers[0]}`" if len(set(answers)) == 1 else "yes or no"
-    return step._replace(rest=f"where {_bare_question(asked)}", beside=f"{step.beside}. pandas answers {gives} for a group with no "
-                         f"{' or no '.join(f'`{each}`' for each in dict.fromkeys(empty))}, and god gives no answer, so `first_present` gives it")
+    beside = step.beside
+    if answers:
+        gives = f"`{answers[0]}`" if len(set(answers)) == 1 else "yes or no"
+        beside += (f". pandas answers {gives} for a group with no {' or no '.join(f'`{each}`' for each in dict.fromkeys(empty))}, "
+                   "and god gives no answer, so `first_present` gives it")
+    if sums:
+        beside += ". A sum of no values is 0 in pandas and missing here, so `first_present` gives the 0"
+    return step._replace(rest=f"where {_bare_question(asked)}", beside=beside)
 
 
 def _of_no_values(held: re.Match) -> bool:

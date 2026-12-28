@@ -51,13 +51,18 @@ def working_directory(directory: Path):
     published copy — a table not yet published is then a `NameError` here and a
     rendered page there. Matching knitr is the fix rather than special-casing
     the walk: a guard that executes chunks should execute them where they run.
+
+    A database that a chunk makes there is removed again.
     """
-    was = Path.cwd()
+    was, held = Path.cwd(), set(directory.iterdir())
     os.chdir(directory)
     try:
         yield
     finally:
         os.chdir(was)
+        for made in set(directory.iterdir()) - held:
+            if made.suffix in (".db", ".duckdb", ".wal"):
+                made.unlink(missing_ok=True)
 
 
 def python_chunks(lines: list[str]) -> list[dict]:

@@ -2650,7 +2650,9 @@ fn answered(question: Expr, all_of_it: bool) -> Expr {
         (_, Expr::Not { inner, span }) => Expr::Not { inner: Box::new(answered(*inner, all_of_it)), span },
         (_, question) if !of_two_questions(&question) => question,
         (_, Expr::Compare { op, left, right, span }) => {
-            Expr::Compare { op, left: Box::new(answered(*left, all_of_it)), right: Box::new(answered(*right, all_of_it)), span }
+            // A column has no answer of its own to give where it is empty.
+            let side = |e: Expr| if matches!(e, Expr::Column(_)) { e } else { answered(e, all_of_it) };
+            Expr::Compare { op, left: Box::new(side(*left)), right: Box::new(side(*right)), span }
         }
         (_, question) => question,
     }
@@ -2665,7 +2667,9 @@ fn made_of_none(e: &Expr) -> Option<f64> {
     let mut of = (*of).clone();
     let past = past_the_gaps(&mut of)
         || given.iter().any(|a| matches!(a, Expr::Call { name, args, .. } if name.ends_with("na.rm") && matches!(args[..], [Expr::Truth { value: true, .. }])));
-    if !past || is_question(&of) || !reads_a_gap(&of) {
+    // Where the reader says it with Julia's `init`, the line has that number in it.
+    let said = given.iter().any(|a| matches!(a, Expr::Call { name, .. } if name.ends_with("init")));
+    if !past || said || is_question(&of) || !reads_a_gap(&of) {
         return None;
     }
     match (bare_name(name), respell::language()?) {
@@ -2681,19 +2685,33 @@ fn made_of_none(e: &Expr) -> Option<f64> {
 ///
 /// **Such a group was left out** (2026-12-28). `filter(!(sum(fee, na.rm = TRUE) > 50))` keeps a vet with no fee at all, whose sum is 0 in R
 /// and in Julia. A `total` of no values is missing, and so is the `not` in front of it.
+///
+/// Where the sum is not held to a plain number, `sum(fee, na.rm = TRUE) / n() < 20`, the 0 is given to the `total` itself.
 pub(crate) fn with_groups_of_no_values(condition: &mut Expr) -> Option<String> {
-    fn put(e: &mut Expr, kept: bool, answers: &mut Vec<bool>, empty: &mut Vec<String>) {
+    fn sums(e: &mut Expr) -> bool {
+        if made_of_none(e) == Some(0.0) {
+            let span = e.span();
+            *e = Expr::Call { name: "first_present".to_string(), args: vec![e.clone(), Expr::Whole { value: 0, span }], span };
+            return true;
+        }
+        e.children_mut().into_iter().fold(false, |found, part| sums(part) || found)
+    }
+    fn put(e: &mut Expr, kept: bool, answers: &mut Vec<bool>, empty: &mut Vec<String>, zero: &mut bool) {
         match e {
             Expr::Logic { left, right, .. } => {
-                put(left, kept, answers, empty);
-                put(right, kept, answers, empty);
+                put(left, kept, answers, empty, zero);
+                put(right, kept, answers, empty, zero);
             }
-            Expr::Not { inner, .. } => put(inner, false, answers, empty),
+            Expr::Not { inner, .. } => put(inner, false, answers, empty, zero),
             Expr::Compare { op, left, right, .. } => {
-                let (Some(one), Some(other)) = (made_of_none(left).or(left.written_number()), made_of_none(right).or(right.written_number())) else { return };
-                if left.written_number().is_some() == right.written_number().is_some() {
+                let (Some(one), Some(other), true) = (
+                    made_of_none(left).or(left.written_number()),
+                    made_of_none(right).or(right.written_number()),
+                    left.written_number().is_some() != right.written_number().is_some(),
+                ) else {
+                    *zero |= sums(e);
                     return;
-                }
+                };
                 let answer = match op {
                     Compare::Is => one == other,
                     Compare::IsNot => one != other,
@@ -2715,27 +2733,33 @@ pub(crate) fn with_groups_of_no_values(condition: &mut Expr) -> Option<String> {
                 answers.push(answer);
                 *e = or_else(e.clone(), answer);
             }
-            _ => {}
+            _ => *zero |= sums(e),
         }
     }
-    let (mut answers, mut empty) = (Vec::new(), Vec::new());
+    let (mut answers, mut empty, mut zero) = (Vec::new(), Vec::new(), false);
     // The groups of a `keep` are held round its question.
     let condition = match condition {
         Expr::Call { name, args, .. } if name == crate::check::STRAY_BY => args.first_mut()?,
         other => other,
     };
-    put(condition, true, &mut answers, &mut empty);
-    let first = answers.first()?;
+    put(condition, true, &mut answers, &mut empty, &mut zero);
+    let whose = if respell::language() == Some(Language::R) { "R" } else { "Julia" };
+    let of_sums = if zero {
+        format!(". A sum of no values is 0 in {whose} and missing here, so `first_present` gives the 0")
+    } else {
+        String::new()
+    };
+    let Some(first) = answers.first() else { return zero.then_some(of_sums) };
     let answer = if answers.iter().all(|each| each == first) { format!("`{}`", in_their_word(*first)) } else { "yes or no".to_string() };
-    let whose = if respell::language() == Some(Language::R) { "R" } else { "yours" };
     let columns = empty.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(" or ");
-    Some(format!(". For a group with no {columns} at all, `first_present` gives {answer}, as {whose} does"))
+    Some(format!(". For a group with no {columns} at all, `first_present` gives {answer}, as {whose} does{of_sums}"))
 }
 
 /// Whether an `is` or an `is not` holds two questions to each other, `([fee] > 40) is not ([kg] > 20)`, or a question to a yes or a no.
 fn of_two_questions(e: &Expr) -> bool {
     let Expr::Compare { op: Compare::Is | Compare::IsNot, left, right, .. } = e else { return false };
-    let answer = |e: &Expr| matches!(e, Expr::Truth { .. });
+    // A column of yes and no is one side of it too (2026-12-28): `(fee > 40) != ok` was told a line that keeps other rows.
+    let answer = |e: &Expr| matches!(e, Expr::Truth { .. }) || matches!(e, Expr::Column(_)) && type_of(e, &known_but(&[])).ok() == Some(Type::Truth);
     is_question(left) && (is_question(right) || answer(right)) || is_question(right) && answer(left)
 }
 
@@ -3283,6 +3307,28 @@ fn in_gods_words(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
         && matches!(name, "sum" | "mean" | "max" | "min" | "median" | "sd" | "maximum" | "minimum" | "std")
         && !by_name.iter().any(|(n, _)| n == "na.rm")
         && matches!(args.as_slice(), [of] if !of_some && !is_question(of) && reads_a_gap(of) && !past_the_gaps(&mut of.clone()));
+    // `length(na.omit(fee))` counts the values, and `row_count()` counts the rows with none too (2026-12-28).
+    if let ("length" | "len" | "size" | "how_many" | "nrow" | "NROW" | "n", [of]) = (name, args.as_slice()) {
+        let mut value = of.clone();
+        if past_the_gaps(&mut value) && !matches!(value, Expr::Call { .. }) {
+            return Some(Told::words(format!("total(to_number({} is not missing))", in_front_of_is(&value)), 1));
+        }
+    }
+    // `maximum(skipmissing(fine), init = 0)`: Julia stops at a group with no fine at all where nothing says what it gets, and the line left that
+    // out (2026-12-28). A `sum` that begins at another number than 0 adds it to every group.
+    let begins = |word: &str, given: &(String, Expr)| given.0 == "init" && given.1.written_number().is_some_and(|n| word != "total" || n == 0.0);
+    let word = match name { "maximum" => "largest", "minimum" => "smallest", "sum" => "total", _ => "" };
+    if let (true, Some(Language::Julia), [of]) = (!word.is_empty(), respell::language(), args.as_slice()) {
+        let mut value = of.clone();
+        if let (true, Some(at)) = (past_the_gaps(&mut value), by_name.iter().position(|given| begins(word, given))) {
+            let init = written(&by_name.remove(at).1);
+            return Some(
+                Told::words(format!("first_present({word}({}), {init})", written(&value)), 1)
+                    .saying(format!(". `first_present` gives the {init} to a group with no values, as `init` does"))
+                    .leaving_out(by_name.into_iter().map(|(n, _)| n).collect()),
+            );
+        }
+    }
     // `all(skipmissing(fine .> 2))` says it in another way than `na.rm = TRUE` does.
     if matches!(name, "any" | "all" | "every") && args.iter_mut().fold(false, |found, arg| past_the_gaps(arg) || found) {
         by_name.push(("na.rm".to_string(), Expr::Truth { value: true, span: Span::new(0, 0) }));

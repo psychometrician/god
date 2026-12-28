@@ -2670,7 +2670,8 @@ god_name <- function(e, where, beside = FALSE) {
       (god_called(worked) %in% c(names(god_arithmetic), names(god_comparisons)) || grepl("^[[:alpha:].]", god_called(worked)))) {
     # Another package's function is told its word where it stands, so no line with one is shown.
     called <- setdiff(all.names(worked), all.vars(worked))
-    ours <- all(called %in% c(god_words, god_read_as_ours))
+    # A `when` without its `otherwise` is not a line to show.
+    ours <- all(called %in% c(god_words, god_read_as_ours)) && !("when" %in% called && !grepl("otherwise", god_shown(worked), fixed = TRUE))
     god_stop(sprintf("`%s` names a column, and %s is a computed value. %s", where, god_handed(e), if (ours) {
       sprintf("Make it a column in a step before this one: add(key = %s), and then %s",
               god_shown(worked), if (identical(where, "by")) "by = key" else sprintf("%s(key)", where))

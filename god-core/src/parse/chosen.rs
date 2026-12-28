@@ -48,7 +48,7 @@ pub(crate) fn step_at(source: &str, at: Span) -> Option<(&str, &str)> {
 pub(crate) fn read(step: &str, schema: &Schema) -> Option<Chosen> {
     let tokens = lex(step).ok()?;
     let Some(Tok::Word(verb)) = tokens.first().map(|t| t.tok.clone()) else { return None };
-    let mut loose = Parser { tokens, at: 1, source: step, loose: true };
+    let mut loose = Parser { tokens, at: 1, source: step, loose: true, unfinished: false };
     let (why, line) = match verb.as_str() {
         "add" | "summarize" => loose.made_of_each(&verb, schema)?,
         "keep" => loose.asked_of_each(schema)?,

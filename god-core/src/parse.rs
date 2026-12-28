@@ -33,7 +33,7 @@ use lists::Listed;
 
 pub fn parse(source: &str) -> Result<Plan, Diagnostic> {
     let tokens = lex(source)?;
-    Parser { tokens, at: 0, source, loose: false }.plan()
+    Parser { tokens, at: 0, source, loose: false, unfinished: false }.plan()
 }
 
 /// The steps behind the one that `at` is in, with the `then` in front of them. `None` where it is the last.
@@ -56,7 +56,7 @@ pub(crate) fn step_from(source: &str, at: Span, verb: &str) -> Option<String> {
 pub(crate) fn kept_and_made(source: &str, at: Span) -> Option<(String, String)> {
     let tokens = lex(source).ok()?;
     let at = tokens.iter().position(|t| t.span.start == at.start)?;
-    let behind = Parser { tokens, at, source, loose: false }.behind();
+    let behind = Parser { tokens, at, source, loose: false, unfinished: false }.behind();
     let columns = behind.columns.filter(|columns| lex(columns).is_ok_and(|read| read.len() == 1))?;
     let by = behind.by.map(|keys| format!(" by {keys}")).unwrap_or_default();
     let step = behind.made.map_or_else(|| format!("pick {columns}"), |made| format!("add {made}{by}"));
@@ -65,7 +65,7 @@ pub(crate) fn kept_and_made(source: &str, at: Span) -> Option<(String, String)> 
 
 /// The value that an example writes, read back.
 pub(crate) fn value_in(example: &str) -> Option<Expr> {
-    let mut parser = Parser { tokens: lex(example).ok()?, at: 0, source: example, loose: false };
+    let mut parser = Parser { tokens: lex(example).ok()?, at: 0, source: example, loose: false, unfinished: false };
     let value = parser.expression().ok()?;
     (parser.at == parser.tokens.len()).then_some(value)
 }
@@ -526,9 +526,22 @@ struct Parser<'a> {
     source: &'a str,
     /// Whether a choice of columns is read wherever it stands, for a refusal to put right. See [`chosen`].
     loose: bool,
+    /// Whether a `when` with no `otherwise` is read, for a refusal that shows the value and says something else of it. See [`Parser::to_show`].
+    unfinished: bool,
 }
 
 impl<'a> Parser<'a> {
+    /// A value that a refusal shows with the rest of its line, where the step takes none.
+    ///
+    /// **A `when` without its `otherwise` stopped the reading** (2026-12-28), and `sort(when(kind == "dog", 1))` was told `sort(when)`. It is
+    /// read here as the `when` that the line then has whole.
+    fn to_show(&mut self) -> Option<Expr> {
+        let before = std::mem::replace(&mut self.unfinished, true);
+        let value = self.expression().ok();
+        self.unfinished = before;
+        value
+    }
+
     // **An expression built from operands runs from its first token to the
     // last token read**, in `or`, `and`, `comparison`, `additive` and
     // `multiplicative`, as `not` already did. A column's own span is its name,
@@ -1308,7 +1321,7 @@ impl<'a> Parser<'a> {
         let named = matches!(self.peek(), Some(Tok::Columns(_)))
             && (self.value_ends(at + 1) || matches!(self.tokens.get(at + 1).map(|t| &t.tok), Some(Tok::Word(w)) if w == "as"));
         if !named {
-            if let Ok(value) = self.expression() {
+            if let Some(value) = self.to_show() {
                 if self.value_ends(self.at) {
                     return Some(Named { name: Name { text: String::new(), span: value.span() }, value });
                 }
@@ -3786,6 +3799,10 @@ impl<'a> Parser<'a> {
             let test = self.expression()?;
             // `when([cost] > 90, "high", "low")`: the last answer is for the rest, and only its word is not there.
             if !arms.is_empty() && matches!(self.peek(), Some(Tok::CloseParen)) && !crate::habits::is_question(&test) {
+                if self.unfinished {
+                    otherwise = Some(Box::new(test));
+                    break;
+                }
                 let said: Vec<String> = arms.iter().map(|(t, v)| format!("{}, {}", crate::check::written(t), crate::check::written(v))).collect();
                 return Err(Diagnostic::illegal(
                     format!(
@@ -3839,7 +3856,20 @@ impl<'a> Parser<'a> {
         }
         self.at += 1;
 
+        // `case_when(kg > 20 ~ "big", TRUE ~ "small")` is an old habit, and what stands beside the `TRUE` is for the rows that are left (2026-12-28).
+        let the_rest = otherwise.is_none() && arms.len() > 1 && matches!(arms.last(), Some((Expr::Truth { value: true, .. }, _)));
+        let the_rest = if the_rest { arms.pop().map(|(_, rest)| Box::new(rest)) } else { None };
+        if self.unfinished && otherwise.is_none() && !arms.is_empty() {
+            return Ok(Expr::When { arms, otherwise: the_rest, span: span.to(close) });
+        }
         let Some(otherwise) = otherwise else {
+            if let Some(rest) = the_rest {
+                let whole = Expr::When { arms, otherwise: Some(rest), span };
+                return Err(Diagnostic::illegal(
+                    format!("`when` says with `otherwise` what the rows that are left get: `{}`", crate::check::written(&whole)),
+                    span.to(close),
+                ));
+            }
             let said: Vec<String> = arms.iter().map(|(t, v)| format!("{}, {}", crate::check::written(t), crate::check::written(v))).collect();
             let said = if said.is_empty() { "[score] >= 90, \"A\"".to_string() } else { said.join(", ") };
             return Err(Diagnostic::illegal(

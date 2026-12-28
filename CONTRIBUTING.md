@@ -80,18 +80,17 @@ Ask four questions, in this order, before anything is added:
 
 ### A sentence is built as English builds one
 
-god is a grammar, so its words have the parts of speech that English has.
+god is a grammar, so a step has parts, as an English sentence has.
 
-| In English | In god | Examples |
+| Part | What it is | Examples |
 |---|---|---|
-| Noun | A table, a column or a value | `sales`, `[revenue]`, `total([revenue])` |
-| Verb | A step | `keep`, `sort`, `join` |
-| Adjective | What is true of the rows you want | `where [region] is "West"` |
-| Adverb | How the step is done | `descending`, `by [product]`, `with ties` |
+| Verb | The task, and always the first word of the step | `keep`, `sort`, `join` |
+| Noun | What the task works on: a column, a number of rows, the rows that fit a question, another table, or something calculated | `[revenue]`, `3`, `where [region] is "West"`, `total([revenue])` |
+| Detail | How the task is done | `descending`, `by [product]`, `with ties` |
 
-A new task is a verb. A new way to do a task that is here is an adverb on its verb, and not a
+A new task is a verb. A new way to do a task that is here is a detail on its verb, and not a
 second verb: there is one `join`, and `unmatched` says which kind. A sentence is complete without
-its adverbs, so each one has a default. Then read the line aloud. It should say in English what
+its details, so each one has a default. Then read the line aloud. It should say in English what
 it does, as closely as it can. English has many exceptions and god has none, so where the two pull
 apart, god stays consistent.
 

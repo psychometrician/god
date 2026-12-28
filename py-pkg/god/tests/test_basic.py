@@ -3410,13 +3410,28 @@ for _asks, _whole, _right in (
         ('open_visits[~(open_visits.fee > open_visits.groupby("vet").fee.transform("mean"))]', "{} >> pick(col.id)", _vs[~(_vs.fee > _by_vet.fee.transform("mean"))][["id"]]),
         *((f'open_visits.groupby("vet").filter(lambda g: {_asked})', "{} >> pick(col.id)", _by_vet.filter(eval(f"lambda g: {_asked}"))[["id"]]) for _asked in (
             "not g.fee.max() > 50", "not (g.fee.mean() > 50)", "g.fee.max() != 45", "not g.fee.sum() > 50", "not g.fee.sum() < 50", "g.fee.sum() < 70", "not g.fee.std() > 5", "not g.fee.count() > 1",
-            "g.fee.max() > 40", "g.id.min() > 2 and not g.fee.min() < 30", "g.kind.is_unique", "not g.kind.is_unique")),
+            "g.fee.max() > 40", "g.id.min() > 2 and not g.fee.min() < 30", "g.kind.is_unique", "not g.kind.is_unique",
+            # Two questions inside one `not`, a sum that is not held to a plain number, and how many fees there are.
+            "not (g.fee.max() > 50 and len(g) > 1)", "not (len(g) > 1 and g.fee.max() > 50)", "not (g.fee.sum() > 50 and len(g) > 1)", "not (g.fee.max() > 50 or len(g) > 2)",
+            "not (g.fee.max() > 50) and len(g) > 1", "not (g.fee.max() > 50) or g.id.sum() < 12", "g.fee.sum() < g.id.sum()", "not g.fee.sum() < g.id.sum()", "g.fee.sum() / len(g) < 40",
+            "g.fee.sum() - 10 < 50", "g.fee.sum() < g.fee.max()", "not g.fee.sum() < g.fee.max()", "0 <= g.fee.sum() <= 80", "g.fee.dropna().size > 1", "len(g.fee.dropna()) > 1",
+            "(g.fee.max() > 50) != (len(g) > 2)", "(g.fee.max() > 50) == (g.id.max() > 6)")),
         ('open_visits.groupby("vet").kind.agg(lambda s: s.is_unique)', "{}", _by_vet.kind.agg(lambda s: s.is_unique).reset_index()),
         *((f"open_visits[{_asked.replace('_vs.', 'open_visits.')}]", "{} >> pick(col.id)", _vs[eval(_asked, {"_vs": _vs})][["id"]]) for _asked in (
             "(_vs.fee > 40) != (_vs.id > 4)", "(_vs.fee > 40) == (_vs.id > 4)", "~((_vs.fee > 40) == (_vs.id > 4))", "(_vs.fee > 40) == False", "(_vs.fee > 40).ne(_vs.id > 4)",
             '((_vs.fee > 40) != (_vs.kind == "cat")) & (_vs.id > 2)', "(_vs.id > 4) == (_vs.id > 7)")),
         ("open_visits.assign(odd=(open_visits.fee > 40) != (open_visits.id > 4))", "{}", _vs.assign(odd=(_vs.fee > 40) != (_vs.id > 4)))):
     _pasted(_asks, "open_visits >> ", _whole, _right)
+# A column of yes and no is one side of it, `paid` with gaps and `ok` without.
+_kept = _visits.assign(ok=[True, False, True, True, False, True, False, False, True], paid=[True, None, False, None, True, False, None, None, True])
+_asked_of["open_kept"], _asked_of["kept"] = _kept >> keep(col.id > 0), _kept
+for _asked in ("(_k.fee > 40) != _k.ok", "(_k.fee > 40) == _k.ok", "_k.ok != (_k.fee > 40)", "~((_k.fee > 40) == _k.ok)", "(_k.kind == 'dog') == _k.ok", "((_k.fee > 40) != _k.ok) & (_k.id > 2)",
+               "(_k.fee > 40) != _k.paid", "(_k.fee > 40) == _k.paid", "(_k.fee > 40) != _k.paid.fillna(False)", "_k.paid.fillna(False) == (_k.fee > 40)", "~((_k.fee > 40) == _k.paid.fillna(True))"):
+    _pasted(f"open_kept[{_asked.replace('_k.', 'open_kept.')}]", "open_kept >> ", "{} >> pick(col.id)", _kept[eval(_asked, {"_k": _kept})][["id"]])
+for _asked in ("(fee > 40) != ok", "(fee > 40) == ok"):
+    _pasted(f'open_kept.query("{_asked}")', "open_kept >> ", "{} >> pick(col.id)", _kept.query(_asked)[["id"]])
+for _asked in ("(_k.fee > 40) != _k.ok", "(_k.fee > 40) != _k.paid", "(_k.fee > 40) != _k.paid.fillna(False)"):
+    _pasted(f"open_kept.assign(odd={_asked.replace('_k.', 'open_kept.')})", "open_kept >> ", "{} >> pick(col.id, col.odd)", _kept.assign(odd=eval(_asked, {"_k": _kept}))[["id", "odd"]])
 for _asks, _parts in (
         ('open_visits.merge(rooms, on="vet", how="left", indicator=True)', ["`open_visits >> join(rooms, by = col.vet)`", "There is no `_merge` here", "`matching(rooms, by = col.vet)`"]),
         ('open_visits.merge(rooms, on="vet", how="outer", indicator=True)', ['`open_visits >> join(rooms, by = col.vet, unmatched = "both")`']),

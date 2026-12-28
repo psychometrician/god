@@ -1894,6 +1894,33 @@ fn the_second_review_of_order_is_told_where_to_mend_it() {
     );
 }
 
+/// **A `when` without its `otherwise` where no value goes was told as the word alone** (2026-12-28), `sort(when)`. The line has it whole.
+#[test]
+fn an_unfinished_when_is_made_a_column_first() {
+    for (sentence, line) in [
+        ("sales then sort when([region] is \"West\", 1)", "then add [key] as when([region] is \"West\", 1, otherwise missing) then sort [key]"),
+        ("sales then sort when([region] is \"West\", 1, 2) descending", "then add [key] as when([region] is \"West\", 1, otherwise 2) then sort [key] descending"),
+        (
+            "sales then summarize [n] as row_count() by when([revenue] > 100, \"big\")",
+            "then add [key] as when([revenue] > 100, \"big\", otherwise missing) then summarize [n] as row_count() by [key]",
+        ),
+    ] {
+        let said = refusal(sentence);
+        assert!(said.ends_with(&format!("Make it a column first: `{line}`")), "{sentence}\n{said}");
+        assert!(compile(&format!("sales {line}"), &sales(), "sql").is_ok(), "{line}");
+    }
+    // R's `case_when` ends in `TRUE ~ "small"`, and the line says it with the word.
+    for rest in ["\"small\"", "[cost]", "missing"] {
+        let said = refusal(&format!("sales then add [k] as when([revenue] > 100, \"big\", yes, {rest})"));
+        let line = said.split('`').rev().nth(1).unwrap().to_string();
+        assert!(said.starts_with("`when` says with `otherwise` what the rows that are left get: `when([revenue] > 100, \"big\", otherwise "), "{said}");
+        assert!(line.ends_with(&format!("{rest})")), "{said}");
+    }
+    assert!(refusal("sales then sort when([revenue] > 100, 1, yes, 2)").ends_with("`then add [key] as when([revenue] > 100, 1, otherwise 2) then sort [key]`"));
+    // A step that is right in every other way still asks for it.
+    assert!(refusal("sales then add [k] as when([revenue] > 100, 1)").contains("so it ends with `otherwise`"));
+}
+
 /// **`join_rows` after a sort by its own group's columns is refused, as
 /// `first` is** (2026-12-08, found by a review). Every row of a group holds the
 /// same `[region]`, so the sort orders nothing inside one, and the values were

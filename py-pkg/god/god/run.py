@@ -752,7 +752,7 @@ def _needs(pipeline: str) -> list[str]:
 # What another library asks of many rows at once, whose line in god's words depends on whether a column has gaps (2026-12-28). No sentence
 # of god's own has one of them, so the columns are looked through only on the way to a refusal.
 # Two questions held to each other, `([fee] > 40) is not ([kg] > 20)`, are the same case.
-_ASKS_OF_MANY = re.compile(r"(?<![\w\"])(?:any|all|every|sum|mean|duplicated|is_unique|(?<=\.)(?:rank|eq|ne))\(|\) is (?:not )?(?:\(|yes\b|no\b)")
+_ASKS_OF_MANY = re.compile(r"(?<![\w\"])(?:any|all|every|sum|mean|duplicated|is_unique|(?<=\.)(?:rank|eq|ne))\(|\) is (?:not )?(?:\(|\[|\.\w+\(|first_present\(|yes\b|no\b)|\] is (?:not )?\(")
 
 
 def _columns_args(tables: dict, source: str, reads=None, own=None, asked: str = "") -> list[str]:
