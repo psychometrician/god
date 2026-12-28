@@ -39,11 +39,11 @@ races
 ### run
 
 ```{r}
-run('
+run("
   races
     then add [place] as rank([score])
     then sort [place]
-')
+")
 ```
 
 ### R
@@ -87,10 +87,10 @@ it appears.
 ### run
 
 ```{r}
-run('
+run("
   races
     then add [place] as rank([score] descending)
-')
+")
 ```
 
 ### R
@@ -120,11 +120,11 @@ races |> add(place = rank(col.score, desc = true))
 ### run
 
 ```{r}
-run('
+run("
   races
     then add [place] as rank([score] descending) by [heat]
     then sort [heat], [place]
-')
+")
 ```
 
 ### R
@@ -163,12 +163,12 @@ from `rank` only where rows tie, and it shows on the same table.
 ### run
 
 ```{r}
-run('
+run("
   races
     then sort [score], [name]
     then add [n] as row_number()
     then sort [n]
-')
+")
 ```
 
 ### R
@@ -247,13 +247,13 @@ This keeps every third one:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date]
     then add [n] as row_number()
     then keep where remainder([n], 3) is 0
     then pick [n, product, revenue]
-')
+")
 ```
 
 ### R
@@ -304,11 +304,11 @@ The two words treat that row differently:
 ### run
 
 ```{r}
-run('
+run("
   patchy
     then sort [revenue]
     then add [n] as row_number(), [place] as rank([revenue])
-')
+")
 ```
 
 ### R
@@ -382,11 +382,11 @@ Make the column first, then filter on it like any other column.
 ### run
 
 ```{r}
-run('
+run("
   races
     then add [place] as rank([score] descending)
     then keep where ([place] <= 2)
-')
+")
 ```
 
 ### R
@@ -417,11 +417,11 @@ says it in one step and leaves no extra column behind.
 ### run
 
 ```{r}
-run('
+run("
   races
     then sort [score] descending
     then take 1 by [heat]
-')
+")
 ```
 
 ### R

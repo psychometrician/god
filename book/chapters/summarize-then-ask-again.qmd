@@ -18,11 +18,11 @@ First count the regions of each product. There are three regions, so then keep t
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [regions] as unique_count([region]) by [product]
     then keep where [regions] < 3
-')
+")
 ```
 
 ### R
@@ -170,14 +170,14 @@ the `add` comes after the `summarize`:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [total_revenue] as total([revenue]),
          [total_cost] as total([cost])
          by [region]
     then add [share] as 1 - [total_cost] / [total_revenue]
     then sort [share] descending
-')
+")
 ```
 
 ### R
@@ -222,12 +222,12 @@ for each order first, and then the average of the shares:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [share] as 1 - [cost] / [revenue]
     then summarize [average_share] as average([share]) by [region]
     then sort [average_share] descending
-')
+")
 ```
 
 ### R
@@ -279,12 +279,12 @@ each region, and then the largest one of each region:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [sold] as total([quantity]) by [region, product]
     then sort [sold] descending
     then take 1 by [region]
-')
+")
 ```
 
 ### R
@@ -334,11 +334,11 @@ How much does a product usually bring in? A second `summarize` can read the firs
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [total] as total([revenue]) by [product]
     then summarize [usual] as average([total])
-')
+")
 ```
 
 ### R

@@ -725,9 +725,10 @@ sentence = show_as(answer, "god")
 run(sentence)
 ```
 
-You can write the sentence yourself too. A text in Julia goes in double quotes, and
-so do the texts inside a sentence. So put three double quotes on each side of it,
-`run("""…""")`, and the ones inside need nothing. Where the sentence ends with a
+You can write the sentence yourself too, as in `run("sales then take 2")`, on one line
+or on several. A text inside a sentence has double quotes of its own. Then put three
+double quotes on each side of the sentence, `run("""…""")`, and the ones inside need
+nothing. Where the sentence ends with a
 double quote, leave a space before the last three. The [Your first
 sentence](../chapters/first-pipeline.qmd) chapter has examples.
 

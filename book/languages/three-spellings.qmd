@@ -134,8 +134,8 @@ name is being used. A bracket separates names with commas, so a name with a
 comma in it goes in quotes inside the bracket, `["price (USD, net)"]`, and so
 does a name with a space at either end.
 
-The two quote marks divide the same way: double quotes belong to the grammar,
-for a text value, and single ones to the host, around a sentence. The [What it
+Quotes divide the same way. Inside a sentence, double quotes are the grammar's, for a
+text value. The quotes around a sentence are your language's. The [What it
 wrote](../chapters/what-it-wrote.qmd) chapter gathers the whole quoting story in one
 place.
 

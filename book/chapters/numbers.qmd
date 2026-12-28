@@ -42,13 +42,13 @@ Here the share is each sale's cost divided by its revenue:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [share] as round_to([cost] / [revenue], 2),
          [hundreds] as round_to([revenue], -2)
     then pick [product, revenue, cost, share, hundreds]
     then take 4
-')
+")
 ```
 
 ### R
@@ -105,12 +105,12 @@ peek(edges)
 ### run
 
 ```{r}
-run('
+run("
   edges
     then add [below] as round_below([n]),
          [above] as round_above([n]),
          [nearest] as round_to([n], 0)
-', edges = edges)
+", edges = edges)
 ```
 
 ### R
@@ -158,12 +158,12 @@ and keeps the distance:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [gap] as absolute([revenue] - median([revenue]))
     then pick [product, revenue, gap]
     then take 5
-')
+")
 ```
 
 ### R
@@ -210,12 +210,12 @@ times 1.05, three times over, which is `power(1.05, 3)`:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [in_three_years] as round_to([revenue] * power(1.05, 3), 2)
     then pick [product, revenue, in_three_years]
     then take 4
-')
+")
 ```
 
 ### R
@@ -264,12 +264,12 @@ puts numbers of very different sizes on one short scale:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [base_ten] as log([revenue], 10), [natural] as log([revenue])
     then pick [product, revenue, base_ten, natural]
     then take 4
-')
+")
 ```
 
 ### R
@@ -318,13 +318,13 @@ peek(steps)
 ### run
 
 ```{r}
-run('
+run("
   steps
     then add [size] as absolute([n]),
          [root] as square_root([n]),
          [base_ten] as log([n], 10),
          [split] as 12 / [n]
-', steps = steps)
+", steps = steps)
 ```
 
 ### R
@@ -379,14 +379,14 @@ reads, and the sentence is the same sentence:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [gap] as absolute([revenue] - median([revenue])),
          [squared] as power([quantity], 2),
          [root] as square_root([quantity])
     then pick [quantity, revenue, gap, squared, root]
     then take 4
-')
+")
 ```
 
 ### R
@@ -502,12 +502,12 @@ three of the four answers are too large for the small size:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [large] as [revenue] * 20000000
     then pick [product, revenue, large]
     then take 4
-')
+")
 ```
 
 ### R

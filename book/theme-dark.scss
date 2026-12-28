@@ -137,6 +137,14 @@ $input-placeholder-color: $paper-soft;
   white-space: nowrap;
 }
 
+/* The line under a `run` tab's code that says which quotes Python or Julia needs. It is
+ * a note on the code above it, so it is small, quiet and close to it. */
+.run-quotes p {
+  font-size: 0.8em;
+  opacity: 0.75;
+  margin: -0.6rem 0 0.9rem;
+}
+
 /* A footer is not allowed to expand with the glass. Left alone it ran the
  * full width of the window, licences at one horizon and icons at the other,
  * while the writing sat in a column between them. So the contents are held

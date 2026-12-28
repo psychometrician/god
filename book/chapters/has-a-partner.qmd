@@ -61,10 +61,10 @@ stocked
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where matching(stocked, by [product])
-')
+")
 ```
 
 ### R
@@ -97,10 +97,10 @@ partner, so it is one of those.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where (not matching(stocked, by [product]))
-')
+")
 ```
 
 ### R
@@ -209,11 +209,11 @@ listed
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where matching(listed, by [product] is [item])
     then take 3
-')
+")
 ```
 
 ### R
@@ -243,10 +243,10 @@ With no `by` at all, god says which column it used:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where matching(stocked)
-')
+")
 ```
 
 ### R
@@ -317,12 +317,12 @@ first, ask, and then take. These are the two largest orders of a product in `sto
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue] descending, [date]
     then keep where matching(stocked, by [product])
     then take 2
-')
+")
 ```
 
 ### R
@@ -401,11 +401,11 @@ collect(sales |>
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where matching(products, by [product])
     then keep where ([revenue] > 100)
-')
+")
 ```
 
 ### R

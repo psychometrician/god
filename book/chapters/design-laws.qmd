@@ -62,7 +62,7 @@ tab:
 
 ```{r}
 #| message: true
-run('marks then widen name [question], value [mark]')
+run("marks then widen name [question], value [mark]")
 ```
 
 ### Python
@@ -158,12 +158,12 @@ Here is a sentence about it that nobody needs:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [loud] as upper(lower(upper([product])))
     then pick [product, loud]
     then take 2
-')
+")
 ```
 
 ### R

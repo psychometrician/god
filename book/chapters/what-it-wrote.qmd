@@ -454,11 +454,10 @@ one rule each:
   sentence is the grammar's, and the grammar has one spelling. Inside a
   bracket, the same quotes hold a column's name exactly, for a name a bare
   bracket would cut at a comma or trim: `["price (USD, net)"]`.
-- **Around a sentence.** Single quotes, by convention: the double quotes
-  inside need no escape, in a shell, in R, or in Python. When the sentence takes
-  several lines, Python needs three on each side, `run('''…''')`. In Julia, put
-  three double quotes on each side, `run("""…""")`, whether it is one line or
-  several.
+- **Around a sentence.** Double quotes, `run("…")`, if there is no text inside. A
+  text inside has double quotes already. Then use single quotes in R and in a shell,
+  `run('…')`, and three double quotes on each side in Python and Julia,
+  `run("""…""")`. Python needs those three for every sentence of several lines.
 
 Look at the first place, because the rule about double quotes is easy to
 over-apply. In the native spellings, your language's quotes are your

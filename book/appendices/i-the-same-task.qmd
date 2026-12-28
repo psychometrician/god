@@ -184,10 +184,10 @@ Which orders brought in more than 150?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then keep where ([revenue] > 150)
-')
+")
 ```
 
 ### god: R
@@ -249,10 +249,10 @@ What did each product earn in total, and across how many orders?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then summarize [earned] as total([revenue]), [orders] as row_count() by [product]
-')
+")
 ```
 
 ### god: R
@@ -328,10 +328,10 @@ peek(marks)
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   marks
     then widen name [question], value [mark] by [student]
-')
+")
 ```
 
 ### god: R
@@ -467,10 +467,10 @@ Just the product and what it earned.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then pick [product, revenue]
-')
+")
 ```
 
 ### god: R
@@ -531,10 +531,10 @@ Everything except what it cost.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then pick all_but [cost]
-')
+")
 ```
 
 ### god: R
@@ -595,11 +595,11 @@ What did each order make?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then add [margin] as ([revenue] - [cost])
     then pick [product, margin]
-')
+")
 ```
 
 ### god: R
@@ -663,10 +663,10 @@ What is the typical order in each region?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then summarize [typical] as average([revenue]) by [region]
-')
+")
 ```
 
 ### god: R
@@ -733,12 +733,12 @@ The five biggest orders.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then sort [revenue] descending, [product]
     then take 5
     then pick [product, revenue]
-')
+")
 ```
 
 ### god: R
@@ -817,12 +817,12 @@ The three smallest orders, smallest last.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then sort [revenue] descending
     then take_last 3
     then pick [product, revenue]
-')
+")
 ```
 
 ### god: R
@@ -896,11 +896,11 @@ peek(products)
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then join products by [product]
     then pick [product, maker, revenue]
-')
+")
 ```
 
 ### god: R
@@ -972,11 +972,11 @@ Which orders are for a product the catalog lists?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then keep where matching(products, by [product])
     then pick [product, revenue]
-')
+")
 ```
 
 ### god: R
@@ -1043,11 +1043,11 @@ Two measures per order, one row each.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then pick [product, revenue, cost]
     then lengthen [revenue, cost] as name [measure], value [amount]
-')
+")
 ```
 
 ### god: R
@@ -1202,11 +1202,11 @@ Where does each order place, biggest first?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then add [place] as rank([revenue] descending)
     then pick [product, revenue, place]
-')
+")
 ```
 
 ### god: R
@@ -1278,12 +1278,12 @@ How does revenue accumulate, smallest order first?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then sort [revenue]
     then add [so_far] as running_total([revenue])
     then pick [revenue, so_far]
-')
+")
 ```
 
 ### god: R
@@ -1363,11 +1363,11 @@ peek(messy)
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   messy
     then add [name] as trim([raw])
     then pick [name, n]
-')
+")
 ```
 
 ### god: R
@@ -1430,11 +1430,11 @@ The region in capital letters.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then add [loud] as upper([region])
     then pick [region, loud]
-')
+")
 ```
 
 ### god: R
@@ -1645,12 +1645,12 @@ The year and the month of each order.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then add [d] as to_date([date])
     then add [y] as year([d]), [m] as month([d])
     then pick [date, y, m]
-')
+")
 ```
 
 ### god: R
@@ -1812,12 +1812,12 @@ Only the orders whose product the catalog lists.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then join products by [product]
     then drop_missing [maker]
     then pick [product, maker, revenue]
-')
+")
 ```
 
 ### god: R
@@ -1894,11 +1894,11 @@ Which regions appear at all?
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then pick [region]
     then drop_duplicates
-')
+")
 ```
 
 ### god: R
@@ -1960,12 +1960,12 @@ Every region crossed with every product, including the pairs nobody sold.
 ### god: run
 
 ```{r}
-answer_run <- run('
+answer_run <- run("
   sales
     then summarize [earned] as total([revenue]) by [region, product]
     then add_combinations [region, product]
     then fill_missing [earned] as 0
-')
+")
 ```
 
 ### god: R

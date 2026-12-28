@@ -38,11 +38,11 @@ diary
 ### run
 
 ```{r}
-run('
+run("
   diary
     then add [d] as to_date([on_])
     then add [year] as year([d]), [month] as month([d]), [weekday] as weekday([d])
-')
+")
 ```
 
 ### R
@@ -86,13 +86,13 @@ date, and each is named for what it returns.
 ### run
 
 ```{r}
-run('
+run("
   diary
     then add [on] as to_date([on_])
     then add [y] as year([on]), [m] as month([on]), [d] as day([on]),
          [wd] as weekday([on])
     then pick [on_, y, m, d, wd]
-')
+")
 ```
 
 ### R
@@ -145,11 +145,11 @@ stamps
 ### run
 
 ```{r}
-run('
+run("
   stamps
     then add [moment] as to_datetime([at])
     then add [h] as hour([moment])
-')
+")
 ```
 
 ### R
@@ -518,10 +518,10 @@ month out of it, as a number from 1 to 12:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where month(to_date([date])) is 12
-')
+")
 ```
 
 ### R

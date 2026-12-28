@@ -18,10 +18,10 @@ peek(sales)
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [orders] as row_count(), [revenue] as total([revenue])
-')
+")
 ```
 
 ### R
@@ -73,12 +73,12 @@ One `summarize` can ask several of them:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [usual] as average([revenue]), [middle] as median([revenue]),
          [low] as smallest([revenue]), [high] as largest([revenue]),
          [products] as unique_count([product])
-')
+")
 ```
 
 ### R
@@ -165,7 +165,7 @@ What was left after the costs? An answer can be part of a calculation:
 ### run
 
 ```{r}
-run('sales then summarize [margin] as total([revenue]) - total([cost])')
+run("sales then summarize [margin] as total([revenue]) - total([cost])")
 ```
 
 ### R
@@ -202,13 +202,13 @@ median. `standard_deviation` says how far the values lie from their average:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [lower_quarter] as percentile([revenue], 25),
          [upper_quarter] as percentile([revenue], 75),
          [top_tenth] as percentile([revenue], 90),
          [spread] as standard_deviation([revenue])
-')
+")
 ```
 
 ### R

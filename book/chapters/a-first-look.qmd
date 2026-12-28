@@ -12,7 +12,7 @@ of its rows. `take` keeps the first rows, and you say how many:
 ### run
 
 ```{r}
-run('sales then take 5')
+run("sales then take 5")
 ```
 
 ### R
@@ -77,7 +77,7 @@ rows, with a country and a year in each one:
 ### run
 
 ```{r}
-run('gapminder then take 5')
+run("gapminder then take 5")
 ```
 
 ### R

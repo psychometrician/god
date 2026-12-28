@@ -34,7 +34,7 @@ condition from the two:
 ### run
 
 ```{r}
-run('sales then keep where [revenue] >= 150 and [cost] < 100')
+run("sales then keep where [revenue] >= 150 and [cost] < 100")
 ```
 
 ### R
@@ -79,7 +79,7 @@ orders brought in at least 200, or were for six items or more:
 ### run
 
 ```{r}
-run('sales then keep where [revenue] >= 200 or [quantity] >= 6')
+run("sales then keep where [revenue] >= 200 or [quantity] >= 6")
 ```
 
 ### R
@@ -224,7 +224,7 @@ orders that brought in less than 100 or more than 150:
 ### run
 
 ```{r}
-run('sales then keep where not between([revenue], 100, 150)')
+run("sales then keep where not between([revenue], 100, 150)")
 ```
 
 ### R
@@ -269,7 +269,7 @@ Now ask which products did not earn exactly 100:
 ### run
 
 ```{r}
-run('patchy then keep where [revenue] is not 100')
+run("patchy then keep where [revenue] is not 100")
 ```
 
 ### R
@@ -309,7 +309,7 @@ always yes or no:
 ### run
 
 ```{r}
-run('patchy then keep where [revenue] is not 100 or [revenue] is missing')
+run("patchy then keep where [revenue] is not 100 or [revenue] is missing")
 ```
 
 ### R

@@ -47,12 +47,12 @@ more
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add_rows more
     then sort [date] descending
     then take 3
-')
+")
 ```
 
 ### R
@@ -85,11 +85,11 @@ The other table can even be this one, which is how a table is doubled:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add_rows sales
     then summarize [rows] as row_count()
-')
+")
 ```
 
 ### R

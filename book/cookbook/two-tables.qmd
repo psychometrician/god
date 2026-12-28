@@ -52,12 +52,12 @@ peek(products)
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join products by [product]
     then pick [date, product, maker, revenue]
     then sort [date]
-')
+")
 ```
 
 ### R
@@ -110,11 +110,11 @@ The column to group by is in the other table, so join it first.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join products by [product]
     then summarize [revenue] as total([revenue]) by [maker]
-')
+")
 ```
 
 ### R
@@ -167,11 +167,11 @@ managers
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join managers by [region] is [area]
     then summarize [revenue] as total([revenue]) by [manager]
-')
+")
 ```
 
 ### R
@@ -222,10 +222,10 @@ none of its columns.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where matching(products, by [product])
-')
+")
 ```
 
 ### R
@@ -270,10 +270,10 @@ product in `sales`.
 ### run
 
 ```{r}
-run('
+run("
   products
     then keep where (not matching(sales, by [product]))
-')
+")
 ```
 
 ### R
@@ -320,12 +320,12 @@ more
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add_rows more
     then sort [date] descending
     then take 3
-')
+")
 ```
 
 ### R

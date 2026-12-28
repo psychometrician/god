@@ -20,12 +20,12 @@ once.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [margin] as ([revenue] - [cost]),
          [price] as ([revenue] / [quantity])
     then pick [product, quantity, margin, price]
-')
+")
 ```
 
 ### R
@@ -80,13 +80,13 @@ and the sentence says what it does in the order it does it:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [margin] as ([revenue] - [cost])
     then add [doubled] as ([margin] * 2)
     then keep where ([margin] > 50)
     then sort [margin] descending
-')
+")
 ```
 
 ### R
@@ -140,11 +140,11 @@ and it is allowed, because the old value is on the table when the step begins:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [revenue] as ([revenue] * 2)
     then take 3
-')
+")
 ```
 
 ### R
@@ -189,11 +189,11 @@ an even number of items:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where remainder([quantity], 2) is 0
     then pick [product, quantity]
-')
+")
 ```
 
 ### R
@@ -233,7 +233,7 @@ peek(steps)
 ### run
 
 ```{r}
-run('steps then add [left_over] as remainder([n], 3)',
+run("steps then add [left_over] as remainder([n], 3)",
     steps = god_table("steps"))
 ```
 
@@ -282,11 +282,11 @@ the same:
 ### run
 
 ```{r}
-run('
+run("
   steps
     then add [left_over] as remainder([n], 3),
          [thirds] as round_below([n] / 3)
-', steps = steps)
+", steps = steps)
 ```
 
 ### R
@@ -325,13 +325,13 @@ does not move under either.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [each] as round_below([revenue] / 7),
          [pages] as round_above([revenue] / 7)
     then pick [revenue, each, pages]
     then take 4
-')
+")
 ```
 
 ### R
@@ -382,10 +382,10 @@ peek(edges)
 ### run
 
 ```{r}
-run('
+run("
   edges
     then add [below] as round_below([n]), [above] as round_above([n])
-', edges = god_table("edges"))
+", edges = god_table("edges"))
 ```
 
 ### R

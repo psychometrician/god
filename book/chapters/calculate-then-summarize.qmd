@@ -20,12 +20,12 @@ average it for each product:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [margin] as [revenue] - [cost]
     then summarize [usual] as average([margin]) by [product]
     then sort [usual] descending
-')
+")
 ```
 
 ### R
@@ -68,7 +68,7 @@ Here are the first four rows after the first step:
 ### run
 
 ```{r}
-run('sales then add [margin] as [revenue] - [cost] then take 4')
+run("sales then add [margin] as [revenue] - [cost] then take 4")
 ```
 
 ### R
@@ -109,10 +109,10 @@ A function such as `average` can take a calculation as well as a column:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [usual] as average([revenue] - [cost]) by [product]
-')
+")
 ```
 
 ### R
@@ -155,7 +155,7 @@ altogether? Two steps need the margin now. `keep` chooses by it, and
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [margin] as [revenue] - [cost]
     then keep where [margin] >= 75
@@ -163,7 +163,7 @@ run('
          [total_margin] as total([margin])
          by [product]
     then sort [total_margin] descending
-')
+")
 ```
 
 ### R
@@ -262,14 +262,14 @@ So multiply it by the population to get the whole country, and then add up the c
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then keep where [year] is 2007
     then add [economy] as [gdp] * [population] / 1000000000
     then summarize [billions] as round_below(total([economy]))
          by [continent]
     then sort [billions] descending
-')
+")
 ```
 
 ### R

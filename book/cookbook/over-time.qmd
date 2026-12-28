@@ -30,13 +30,13 @@ one row.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [d] as to_date([date])
     then add [year] as year([d]), [month] as month([d])
     then summarize [revenue] as total([revenue]) by [year, month]
     then sort [year], [month]
-')
+")
 ```
 
 ### R
@@ -97,12 +97,12 @@ as text, so this recipe sorts `date` without reading it as a date.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date]
     then add [so_far] as running_total([revenue])
     then pick [date, revenue, so_far]
-')
+")
 ```
 
 ### R
@@ -224,12 +224,12 @@ called the window. It keeps every row and adds one value beside each.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date]
     then add [recent] as rolling(average([revenue]), 3)
     then pick [date, revenue, recent]
-')
+")
 ```
 
 ### R
@@ -284,14 +284,14 @@ one decimal place: `round_to` in an `add` of its own, after this one. Writing
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [d] as to_date([date])
     then sort [d]
     then add [before] as previous([d])
     then add [waited] as days_between([before], [d])
     then pick [date, region, waited]
-')
+")
 ```
 
 ### R
@@ -353,7 +353,7 @@ gives every streak a number of its own.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date]
     then add [large] as ([revenue] >= 100)
@@ -362,7 +362,7 @@ run('
     then summarize [orders] as row_count(), [first_day] as first([date]),
          [last_day] as last([date])
          by [streak, large]
-')
+")
 ```
 
 ### R

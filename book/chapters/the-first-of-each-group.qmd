@@ -19,12 +19,12 @@ peek(sales)
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date] descending
     then take 1 by [region]
     then pick [region, date, product]
-')
+")
 ```
 
 ### R
@@ -76,12 +76,12 @@ Which were the two largest orders in each region? Change the `sort` and the numb
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue] descending, [date]
     then take 2 by [region]
     then pick [region, date, product, revenue]
-')
+")
 ```
 
 ### R
@@ -124,12 +124,12 @@ than you ask for gives all the rows it has.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue], [date]
     then take_last 1 by [region]
     then pick [region, product, revenue]
-')
+")
 ```
 
 ### R

@@ -184,13 +184,13 @@ In god, the same steps stand one under the other:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [sold] as total([quantity]) by [region, product]
     then add [share] as 100 * [sold] / total([sold]) by [region]
     then sort [sold] descending
     then take 1 by [region]
-')
+")
 ```
 
 ### R
@@ -267,7 +267,7 @@ And in god:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [day] as to_date([date])
     then add [year] as year([day]), [month] as month([day])
@@ -275,7 +275,7 @@ run('
     then sort [year], [month]
     then add [change] as [sold] - previous([sold]),
              [so_far] as running_total([sold])
-')
+")
 ```
 
 ### R
@@ -365,13 +365,13 @@ And in god:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date] descending
     then take 1 by [product]
     then join products by [product]
     then pick [product, maker, date, region, revenue]
-')
+")
 ```
 
 ### R

@@ -149,11 +149,11 @@ Leave the `keep` out, and the same question is about the whole table:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [revenue] as total([revenue]) by [region]
     then sort [revenue] descending
-')
+")
 ```
 
 ### R
@@ -195,12 +195,12 @@ How many orders of more than 150 did each product have?
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where [revenue] > 150
     then summarize [orders] as row_count() by [product]
     then sort [orders] descending, [product]
-')
+")
 ```
 
 ### R
@@ -251,11 +251,11 @@ answers in order:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue] descending
     then summarize [revenue] as total([revenue]) by [region]
-')
+")
 ```
 
 ### R

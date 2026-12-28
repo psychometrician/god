@@ -30,14 +30,14 @@ column, so the regions can be read side by side.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [orders] as row_count(), [total] as total([revenue]),
          [average] as average([revenue]), [median] as median([revenue]),
          [smallest] as smallest([revenue]), [largest] as largest([revenue])
          by [region]
     then sort [total] descending
-')
+")
 ```
 
 ### R
@@ -99,13 +99,13 @@ Summarize first, then keep. The `keep` then tests each group, not each order.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [orders] as row_count(), [revenue] as total([revenue])
          by [product]
     then keep where ([orders] >= 4)
     then sort [revenue] descending
-')
+")
 ```
 
 ### R
@@ -161,12 +161,12 @@ then gets its own group's answer, and no row is removed.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [gap] as ([revenue] - average([revenue])) by [region]
     then pick [region, date, revenue, gap]
     then sort [region], [gap] descending
-')
+")
 ```
 
 ### R
@@ -222,12 +222,12 @@ the answer.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [orders] as row_count(), [total] as total([revenue]) by [product]
     then add [place] as rank([total] descending)
     then sort [place]
-')
+")
 ```
 
 ### R
@@ -288,14 +288,14 @@ peek(gapminder)
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then keep where ([year] is in {1952, 2007})
     then widen name [year], value average([life]) by [continent]
          giving [1952, 2007]
     then add [gain] as ([2007] - [1952])
     then sort [gain] descending
-')
+")
 ```
 
 ### R

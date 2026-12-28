@@ -42,12 +42,12 @@ lists.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join products by [product]
     then pick [product, maker, revenue]
     then sort [product], [revenue]
-')
+")
 ```
 
 ### R
@@ -95,12 +95,12 @@ make.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join products
     then sort [revenue] descending
     then take 2
-')
+")
 ```
 
 ### R
@@ -139,13 +139,13 @@ Say both, with `is` between them, and this table's name comes first.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join managers by [region] is [area]
     then pick [region, manager, revenue]
     then sort [revenue] descending
     then take 3
-')
+")
 ```
 
 ### R
@@ -200,11 +200,11 @@ a column `sales` never had.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join managers by [region] is [area]
     then summarize [total] as total([revenue]) by [manager]
-')
+")
 ```
 
 ### R
@@ -294,11 +294,11 @@ Without `unmatched`, the Sprocket rows stay, and they have no maker. A summary b
 ### run
 
 ```{r}
-run('
+run("
   sales
     then join products
     then summarize [revenue] as total([revenue]) by [maker]
-')
+")
 ```
 
 ### R

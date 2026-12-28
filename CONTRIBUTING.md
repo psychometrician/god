@@ -186,7 +186,7 @@ down a group instead of across a row, running every value in it into one line.
 
 <p align="center">
   <img src="images/pipeline.svg" width="100%"
-       alt="Three spellings of one grammar, R with its pipe, Python with its pipe, and the plain text form, all build the same plan. One checker reads the whole plan before anything runs. From there the plan is either executed, on DuckDB or Spark, or printed as SQL, Spark SQL, dplyr, pandas, polars or PySpark.">
+       alt="Four spellings of one grammar, R with its pipe, Python with its pipe, Julia with its pipe, and the plain text form, all build the same plan. One checker reads the whole plan before anything runs. From there the plan is either executed, on DuckDB or Spark, or printed as SQL, Spark SQL, dplyr, pandas, polars or PySpark.">
 </p>
 
 **god is not an engine and does not pretend to be one.** It owns the words, the

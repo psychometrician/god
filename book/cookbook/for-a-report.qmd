@@ -33,10 +33,10 @@ side.
 ### run
 
 ```{r}
-run('
+run("
   marks
     then widen name [question], value [mark] by [student]
-')
+")
 ```
 
 ### R
@@ -90,10 +90,10 @@ into one number.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then widen name [product], value total([revenue]) by [region]
-')
+")
 ```
 
 ### R
@@ -140,11 +140,11 @@ the grammar knows which cells there are.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then widen name [product], value total([revenue]) by [region]
          missing 0 giving [Gadget, Widget, Doohickey, Sprocket]
-')
+")
 ```
 
 ### R
@@ -283,14 +283,14 @@ life expectancy in 2007 is 80.7195 years, and a reader needs only 80.7.
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then keep where ([year] is 2007)
     then summarize [life] as round_to(average([life]), 1),
          [millions] as round_to(total([population]) / 1000000, 0)
       by [continent]
     then sort [life] descending
-')
+")
 ```
 
 ### R
@@ -360,7 +360,7 @@ words.
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then keep where ([year] is 2007)
     then sort [life] descending
@@ -368,7 +368,7 @@ run('
     then pick [continent, country, life]
     then rename [Continent] as [continent], [Country] as [country],
          [Life expectancy] as [life]
-')
+")
 ```
 
 ### R

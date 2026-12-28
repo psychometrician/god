@@ -38,11 +38,11 @@ kind of mistake to find later.
 ### run
 
 ```{r}
-run('
+run("
   messy
     then add [word] as to_text([n])
     then add [digits] as characters([word])
-')
+")
 ```
 
 ### R
@@ -116,11 +116,11 @@ refused, and its message names both. `round_to`, for the nearest number, is in
 ### run
 
 ```{r}
-run('
+run("
   messy
     then add [as_text] as to_text([n]), [half] as to_number([n]) / 2
     then pick [n, as_text, half]
-')
+")
 ```
 
 ### R
@@ -203,10 +203,10 @@ none:
 ### run
 
 ```{r}
-run('
+run("
   notes
     then add [n] as digits_of([note])
-')
+")
 ```
 
 ### R
@@ -346,13 +346,13 @@ So the first step below makes them dates, and the second asks for two of their p
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [date] as to_date([date])
     then add [month] as month([date]), [weekday] as weekday([date])
     then pick [date, month, weekday, revenue]
     then take 3
-')
+")
 ```
 
 ### R

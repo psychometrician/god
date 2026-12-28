@@ -19,10 +19,10 @@ peek(sales)
 ### run
 
 ```{r}
-run('
+run("
   sales
     then pick [product, revenue]
-')
+")
 ```
 
 ### R
@@ -58,10 +58,10 @@ drop. Wrap the names in `all_but`:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then pick all_but [cost, region]
-')
+")
 ```
 
 ### R
@@ -103,11 +103,11 @@ others with `all_but`:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then pick [revenue], all_but [revenue]
     then take 3
-')
+")
 ```
 
 ### R
@@ -198,7 +198,7 @@ This sentence is in the text form, so the call is the same in every tab:
 
 ```{r}
 #| error: true
-run('sales then pick except [cost]')
+run("sales then pick except [cost]")
 ```
 
 ### Python

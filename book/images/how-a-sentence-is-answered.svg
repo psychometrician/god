@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 300" width="1060" height="300"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 300" width="1160" height="300"
      role="img" aria-labelledby="answered-title answered-desc" lang="en">
   <title id="answered-title">How a sentence is answered</title>
-  <desc id="answered-desc">A sentence written with R's pipe, Python's pipe or Julia's pipe, or
-  in run, becomes the same text form. god's engine checks it and writes it as SQL. DuckDB runs the
+  <desc id="answered-desc">In R, in Python and in Julia, a sentence is written with that
+  language's pipe or inside run. Each becomes the same text form. god's engine checks it and writes it as SQL. DuckDB runs the
   SQL on your table, and the answer comes back as a table.</desc>
 
   <!-- The same ground, ink and pills as `pipeline.svg`, which shows the parts of the
        machine and everything it can print. This one follows one sentence to its answer. -->
-  <rect width="1060" height="300" rx="18" fill="#b9cfe2"/>
+  <rect width="1160" height="300" rx="18" fill="#b9cfe2"/>
 
   <defs>
     <marker id="to" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -22,27 +22,47 @@
     </g>
   </defs>
 
-  <g font-family="Menlo,Consolas,monospace" font-size="21" font-weight="600" text-anchor="middle"
-     fill="#12171c">
-    <g fill="#ffffff" stroke="#12171c" stroke-width="1.6">
-      <rect x="28" y="61"  width="172" height="46" rx="23"/>
-      <rect x="28" y="117" width="172" height="46" rx="23"/>
-      <rect x="28" y="173" width="172" height="46" rx="23"/>
-      <rect x="28" y="229" width="172" height="46" rx="23"/>
-    </g>
-    <text x="114" y="91">R |&gt;</text>
-    <text x="114" y="147">Python &gt;&gt;</text>
-    <text x="114" y="203">Julia |&gt;</text>
-    <text x="114" y="259">run('…')</text>
+  <!-- One row for each language, with the two spellings it has: its pipe, and `run`. -->
+  <g fill="#ffffff" stroke="#12171c" stroke-width="1.6">
+    <rect x="28" y="70" width="284" height="60" rx="12"/>
+    <rect x="28" y="138" width="284" height="60" rx="12"/>
+    <rect x="28" y="206" width="284" height="60" rx="12"/>
+  </g>
+  <g fill="#e3edf5" stroke="#5f7f99" stroke-width="1.2">
+    <rect x="136" y="83" width="52" height="34" rx="17"/>
+    <rect x="220" y="83" width="80" height="34" rx="17"/>
+    <rect x="136" y="151" width="52" height="34" rx="17"/>
+    <rect x="220" y="151" width="80" height="34" rx="17"/>
+    <rect x="136" y="219" width="52" height="34" rx="17"/>
+    <rect x="220" y="219" width="80" height="34" rx="17"/>
+  </g>
+  <g font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="23" font-weight="700" fill="#12171c">
+    <text x="42" y="108">R</text>
+    <text x="42" y="176">Python</text>
+    <text x="42" y="244">Julia</text>
+  </g>
+  <g font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="18" font-style="italic" fill="#36404a" text-anchor="middle">
+    <text x="204" y="106">or</text>
+    <text x="204" y="174">or</text>
+    <text x="204" y="242">or</text>
+  </g>
+  <g font-family="Menlo,Consolas,monospace" font-size="20" font-weight="600" text-anchor="middle" fill="#12171c">
+    <text x="162" y="107">|&gt;</text>
+    <text x="260" y="107">run()</text>
+    <text x="162" y="175">&gt;&gt;</text>
+    <text x="260" y="175">run()</text>
+    <text x="162" y="243">|&gt;</text>
+    <text x="260" y="243">run()</text>
   </g>
 
   <g fill="none" stroke="#12171c" stroke-width="2.4" opacity="0.55">
-    <path d="M200 84 H226 Q242 84 242 100 V168"/>
-    <path d="M200 140 H226 Q242 140 242 156 V168"/>
-    <path d="M200 196 H226 Q242 196 242 180 V168"/>
-    <path d="M200 252 H226 Q242 252 242 236 V168"/>
+    <path d="M312 100 H326 Q342 100 342 116 V168"/>
+    <path d="M312 168 H342"/>
+    <path d="M312 236 H326 Q342 236 342 220 V168"/>
   </g>
 
+  <!-- Everything after the sentence. -->
+  <g transform="translate(100 0)">
   <g stroke="#12171c" stroke-width="2.6" marker-end="url(#to)">
     <line x1="242" y1="168" x2="278" y2="168"/>
     <line x1="450" y1="168" x2="496" y2="168"/>
@@ -73,4 +93,5 @@
 
   <use href="#table" x="748" y="24"/>
   <use href="#table" x="920" y="136"/>
+  </g>
 </svg>

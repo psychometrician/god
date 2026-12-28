@@ -24,10 +24,10 @@ peek(sales)
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [revenue] as total([revenue]) by [product]
-')
+")
 ```
 
 ### R
@@ -65,12 +65,12 @@ Collapse to totals, then divide each total by their sum.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [revenue] as total([revenue]) by [region]
     then add [share] as ([revenue] / total([revenue]))
     then sort [share] descending
-')
+")
 ```
 
 ### R
@@ -117,11 +117,11 @@ the chapter [The words that repeat](../chapters/words-that-repeat.qmd) shows.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [products] as unique_count([product]),
          [orders] as row_count()
-')
+")
 ```
 
 ### R
@@ -159,11 +159,11 @@ Make the derived number first, then collapse it like any other column.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [margin] as ([revenue] - [cost])
     then summarize [margin] as total([margin]) by [region]
-')
+")
 ```
 
 ### R

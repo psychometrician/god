@@ -14,7 +14,9 @@
 #      `### Julia`, in that order. One optional label comes
 #      first, `### run`: the text form of the same sentence, in the one call
 #      every language has. A run tab holds exactly one `{r}` chunk and that
-#      chunk calls `run('`, so it cannot quietly become a second R tab.
+#      chunk calls `run("` or `run('`, so it cannot quietly become a second R tab.
+#      **Single quotes stand only around a sentence with a text inside**, because
+#      Julia reads none. With double ones the tab runs in R and in Julia as printed.
 #      Two pages may leave Julia out, and `no_julia` below says why.
 #   2. A tabset that runs R runs the others too: executable `{r}`, `{python}`
 #      and, where there is a tab for them, `{julia}` chunks appear in matched,
@@ -114,9 +116,15 @@ check_tabs <- function(book = "book") {
         run_chunks <- sum(grepl("^\\s*```\\{r\\}", run_part))
         if (run_chunks != 1L ||
             sum(grepl("^\\s*```\\{python\\}", run_part)) != 0L ||
-            !any(grepl("run('", run_part, fixed = TRUE))) {
+            !any(grepl("run\\([\"']", run_part))) {
           bad <- c(bad, sprintf(
-            "  %s:%d the run tab holds one `{r}` chunk calling `run('...')`, and this one does not",
+            "  %s:%d the run tab holds one `{r}` chunk calling `run(\"...\")`, and this one does not",
+            short, start))
+          next
+        }
+        if (grepl("run\\('[^'\"]*'", paste(run_part, collapse = "\n"))) {
+          bad <- c(bad, sprintf(
+            "  %s:%d the sentence of the run tab has no text in quotes, so write it in double quotes, which Julia reads too",
             short, start))
           next
         }

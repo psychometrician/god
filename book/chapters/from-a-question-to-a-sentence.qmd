@@ -220,13 +220,13 @@ There are three conditions, so ask what each one is about:
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then keep where [year] is 2007 and [life] >= 70
     then summarize [countries] as row_count() by [continent]
     then keep where [countries] > 10
     then sort [countries] descending, [continent]
-')
+")
 ```
 
 ### R
@@ -278,14 +278,14 @@ after costs, so ask for all three:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [margin] as [revenue] - [cost]
     then summarize [sold] as total([quantity]),
          [total_revenue] as total([revenue]),
          [earned] as total([margin])
          by [product]
-')
+")
 ```
 
 ### R

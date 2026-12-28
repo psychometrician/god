@@ -378,11 +378,11 @@ ordinary functions on a value, so they go anywhere a value goes.
 ### run
 
 ```{r}
-run('
+run("
   messy
     then add [shout] as upper(trim([raw])), [quiet] as lower(trim([raw]))
     then pick [shout, quiet]
-')
+")
 ```
 
 ### R
@@ -466,14 +466,14 @@ and `characters_from` takes them from a position, to the end or for so many:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [short] as first_characters([product], 3),
          [ending] as last_characters([product], 2),
          [middle] as characters_from([product], 2, 3)
     then pick [product, short, ending, middle]
     then take 4
-')
+")
 ```
 
 ### R
@@ -529,7 +529,7 @@ peek(labels)
 ### run
 
 ```{r}
-run('labels then add [n] as digits_of([label])', labels = god_table("labels"))
+run("labels then add [n] as digits_of([label])", labels = god_table("labels"))
 ```
 
 ### R

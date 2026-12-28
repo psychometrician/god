@@ -71,7 +71,7 @@ same, and `>` asks whether the first one is larger:
 ### run
 
 ```{r}
-run('sales then keep where [revenue] > 150')
+run("sales then keep where [revenue] > 150")
 ```
 
 ### R
@@ -129,7 +129,7 @@ a comparison can be a calculation:
 ### run
 
 ```{r}
-run('sales then keep where [revenue] > 2 * [cost]')
+run("sales then keep where [revenue] > 2 * [cost]")
 ```
 
 ### R
@@ -168,7 +168,7 @@ and the upper end:
 ### run
 
 ```{r}
-run('sales then keep where between([revenue], 100, 150)')
+run("sales then keep where between([revenue], 100, 150)")
 ```
 
 ### R

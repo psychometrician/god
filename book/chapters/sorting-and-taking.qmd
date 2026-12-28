@@ -19,11 +19,11 @@ that, by putting the rows in order:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue] descending
     then take 3
-')
+")
 ```
 
 ### R
@@ -77,10 +77,10 @@ the second one orders the rows that are equal on the first:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [product], [revenue] descending
-')
+")
 ```
 
 ### R
@@ -119,12 +119,12 @@ Python and Julia.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue]
     then take_last 3
     then pick [product, revenue]
-')
+")
 ```
 
 ### R
@@ -162,12 +162,12 @@ even when the `pick` leaves out the column you sorted by:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date] descending
     then pick [region, revenue]
     then take 3
-')
+")
 ```
 
 ### R
@@ -225,11 +225,11 @@ peek(scores)
 ### run
 
 ```{r}
-run('
+run("
   scores
     then sort [points] descending
     then take 2 with ties
-', scores = god_table("scores"))
+", scores = god_table("scores"))
 ```
 
 ### R

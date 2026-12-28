@@ -243,11 +243,15 @@ You can use god without knowing this. If you are curious, every sentence takes t
 same path to its answer.
 
 ![From your sentence to the answer, for a table on your
-computer.](images/how-a-sentence-is-answered.svg){fig-alt="A sentence written
-with R's pipe, Python's pipe or Julia's pipe, or in run, becomes the same text
-form. An arrow leads from it to god's engine, which checks the sentence and
+computer.](images/how-a-sentence-is-answered.svg){fig-alt="Three boxes, one for
+each language. R has its pipe or run, Python has its pipe or run, and Julia has its
+pipe or run. Whichever you use, the sentence becomes the same text form. An arrow leads from it to god's engine, which checks the sentence and
 writes it as SQL. The next arrow leads to DuckDB, which runs the SQL on your
 table. The last arrow leads to the answer, which is a table."}
+
+`run` is not another language. It is a function in god's package, in R, in Python and
+in Julia. So whichever language you use, you can write a sentence with its pipe or
+inside `run`.
 
 Four parts share the work, and each one has its own task:
 
@@ -394,8 +398,8 @@ Many tabsets carry one more tab, `run`, placed first. It holds the same sentence
 a fourth way: the grammar's own text form, inside `run`, a call that works in
 all three languages. It is the sentence of the tabs beside it, in the grammar's
 own words, and the chunk runs like any other, so all the tabs answer with the
-same table. The quotes in that tab are R's. In Python and in Julia, write three
-double quotes in the place of each one.
+same table. You can copy the sentence into any of the three. Where Python or Julia
+needs other quotes around it, a small line under the code says so.
 
 The tabs are not illustrations of each other. Every tab is executed when the
 book is built, so a tab showing a table is a tab whose code ran, and the tables

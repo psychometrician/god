@@ -21,12 +21,12 @@ peek(sales)
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where ([revenue] > 150)
     then summarize [sold] as total([quantity]) by [region]
     then sort [sold] descending
-')
+")
 ```
 
 ### R

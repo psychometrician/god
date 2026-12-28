@@ -19,13 +19,13 @@ each order with it. `add` with a `by` does the first part, and `keep` does the s
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [usual] as average([revenue]) by [region]
     then keep where [revenue] > [usual]
     then pick [region, product, revenue, usual]
     then sort [region], [product]
-')
+")
 ```
 
 ### R
@@ -119,12 +119,12 @@ the same, and this time the group's answer is a count of its rows:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [orders] as row_count() by [region]
     then keep where [orders] >= 5
     then sort [region], [date]
-')
+")
 ```
 
 ### R
@@ -170,12 +170,12 @@ are all the others:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [lowest] as smallest([revenue]) by [product]
     then keep where [lowest] >= 80
     then sort [product], [date]
-')
+")
 ```
 
 ### R
@@ -227,11 +227,11 @@ about the region:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [orders] as row_count() by [region]
     then keep where [orders] >= 5
-')
+")
 ```
 
 ### R

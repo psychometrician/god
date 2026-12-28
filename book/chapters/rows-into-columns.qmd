@@ -40,10 +40,10 @@ marks
 ### run
 
 ```{r}
-run('
+run("
   marks
     then widen name [question], value [mark] by [student]
-')
+")
 ```
 
 ### R
@@ -88,11 +88,11 @@ peek(answers)
 ### run
 
 ```{r}
-run('
+run("
   answers
     then lengthen [q1, q2, q3]
     then widen
-')
+")
 ```
 
 ### R
@@ -172,10 +172,10 @@ expression, so an aggregation there is the answer:
 ### run
 
 ```{r}
-run('
+run("
   twice
     then widen name [question], value average([mark]) by [student]
-')
+")
 ```
 
 ### R
@@ -375,11 +375,11 @@ Write the columns down and everything after the `widen` is checked as usual:
 ### run
 
 ```{r}
-run('
+run("
   marks
     then widen name [question], value [mark] by [student] giving [q1, q2]
     then add [gain] as ([q2] - [q1])
-')
+")
 ```
 
 ### R
@@ -427,10 +427,10 @@ sparse
 ### run
 
 ```{r}
-run('
+run("
   sparse
     then widen name [question], value [mark] by [student] missing 0 giving [q1, q2]
-')
+")
 ```
 
 ### R

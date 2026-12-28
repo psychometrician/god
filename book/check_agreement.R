@@ -303,6 +303,7 @@ check_agreement <- function(dirs = "book") {
 # A `run` tab as a reader takes it into Python: as printed when its sentence is
 # on one line, and with three double quotes for each one when it is on several.
 agreement_as_python <- function(code) {
+  if (grepl('run\\("', code)) return(gsub('run\\("([^"]*\n[^"]*)"', 'run("""\\1"""', code))
   parts <- strsplit(code, "'", fixed = TRUE)[[1]]
   quoted <- parts[seq_along(parts) %% 2L == 0L]
   if (!any(grepl("\n", quoted, fixed = TRUE))) return(code)
@@ -311,8 +312,10 @@ agreement_as_python <- function(code) {
 
 # With three double quotes for each single one, which Julia needs for every
 # sentence. One that ends with a double quote has a space put after it, because
-# four in a row end the text before the sentence does.
+# four in a row end the text before the sentence does. **A sentence that is in double
+# quotes goes to Julia as the page prints it**, because the page says that it works.
 agreement_as_julia <- function(code) {
+  if (grepl('run\\("', code)) return(code)
   gsub("'", '"""', gsub("\"'", "\" '", code, fixed = TRUE), fixed = TRUE)
 }
 

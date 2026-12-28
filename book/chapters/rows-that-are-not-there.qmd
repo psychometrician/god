@@ -34,10 +34,10 @@ each product, and the answer comes back looking complete.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [sold] as total([revenue]) by [region, product]
-')
+")
 ```
 
 ### R
@@ -81,11 +81,11 @@ combination of them a row.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add_combinations [region, product]
     then summarize [sold] as total([revenue]) by [region, product]
-')
+")
 ```
 
 ### R
@@ -124,13 +124,13 @@ step that says it.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add_combinations [region, product]
     then fill_missing [revenue] as 0
     then summarize [sold] as total([revenue]) by [region, product]
     then keep where [sold] < 100
-')
+")
 ```
 
 ### R
@@ -200,10 +200,10 @@ sittings
 ### run
 
 ```{r}
-run('
+run("
   sittings
     then add_combinations [student, question] by [school]
-')
+")
 ```
 
 ### R
@@ -308,7 +308,7 @@ message that names `add_rows`:
 
 ```{r}
 #| error: true
-run('sales then add_combinations more')
+run("sales then add_combinations more")
 ```
 
 That message belongs to the text form. In R, a bare name in this position is a

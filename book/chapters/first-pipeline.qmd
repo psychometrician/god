@@ -131,8 +131,11 @@ The other three tabs are for readers who already write R, Python or Julia, and
 want each step to be code in that language.
 
 The sentence inside `run` never changes between the languages, but the quotes
-around it do. A `run` tab in this book has R's quotes, which are single. In Python
-and in Julia, write three double quotes in the place of each one:
+around it can. In R and in Julia, `run("…")` holds a sentence on one line or on
+several. Python needs three double quotes on each side where there are several lines.
+
+A text inside the sentence, such as `"West"`, has double quotes of its own. Then R
+needs single quotes around the sentence, and Python and Julia need three double ones:
 
 ::: {.panel-tabset}
 
@@ -141,7 +144,7 @@ and in Julia, write three double quotes in the place of each one:
 ```{r}
 run('
   sales
-    then sort [revenue] descending
+    then keep where [region] is "West"
     then take 2
 ')
 ```
@@ -151,7 +154,7 @@ run('
 ```{python}
 run("""
   sales
-    then sort [revenue] descending
+    then keep where [region] is "West"
     then take 2
 """)
 ```
@@ -161,12 +164,16 @@ run("""
 ```{julia}
 run("""
   sales
-    then sort [revenue] descending
+    then keep where [region] is "West"
     then take 2
 """)
 ```
 
 :::
+
+In Python and in Julia, three double quotes on each side are right for every sentence,
+so you can always write those. R does not have them. Under a `run` tab in this book, a
+small line says when Python or Julia needs other quotes than the tab shows.
 
 With single quotes, Julia stops with a `ParseError` before god is called. Python
 reads single quotes too when the sentence is on one line, and stops with a

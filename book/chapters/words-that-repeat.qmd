@@ -31,10 +31,10 @@ word again on `take`, where it says which rows the first few are taken from.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [total] as total([revenue]) by [product]
-')
+")
 ```
 
 ### R
@@ -66,12 +66,12 @@ group's answer, which is exactly what a share needs:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [share] as ([revenue] / total([revenue])) by [product]
     then pick [product, revenue, share]
     then sort [product], [revenue]
-')
+")
 ```
 
 ### R
@@ -115,11 +115,11 @@ And on `take`, the word means the same thing a third time:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue] descending
     then take 1 by [product]
-')
+")
 ```
 
 ### R
@@ -157,12 +157,12 @@ filler in `fill_missing`.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then add [margin] as ([revenue] - [cost])
     then rename [earned] as [revenue]
     then pick [product, earned, margin]
-')
+")
 ```
 
 ### R
@@ -204,10 +204,10 @@ accepts it, which so far is `pick`, and later `lengthen`.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then pick all_but [cost, region]
-')
+")
 ```
 
 ### R
@@ -241,11 +241,11 @@ value first. In R, Python and Julia the word is `desc`:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [region], [revenue] descending
     then pick [region, product, revenue]
-')
+")
 ```
 
 ### R
@@ -289,10 +289,10 @@ difference is written down rather than guessed. Inside `pick` you say `name` or
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where ([revenue] > 150)
-')
+")
 ```
 
 ### R
@@ -328,7 +328,7 @@ form, so the call is the same string in every tab:
 
 ```{r}
 #| error: true
-run('sales then sort by [region]')
+run("sales then sort by [region]")
 ```
 
 ### Python

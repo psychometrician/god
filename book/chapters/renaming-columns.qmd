@@ -19,7 +19,7 @@ peek(sales)
 ### run
 
 ```{r}
-run('sales then rename [earned] as [revenue] then take 3')
+run("sales then rename [earned] as [revenue] then take 3")
 ```
 
 ### R
@@ -63,11 +63,11 @@ One `rename` can change as many names as you like:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then rename [earned] as [revenue], [spent] as [cost]
     then pick [product, earned, spent]
-')
+")
 ```
 
 ### R

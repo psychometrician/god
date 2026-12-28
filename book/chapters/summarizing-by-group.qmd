@@ -19,12 +19,12 @@ answer for each group of them:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [revenue] as total([revenue]),
          [orders] as row_count()
          by [product]
-')
+")
 ```
 
 ### R
@@ -69,10 +69,10 @@ the data gets a row:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [revenue] as total([revenue]) by [region, product]
-')
+")
 ```
 
 ### R
@@ -108,14 +108,14 @@ Every question from the last chapter can be asked of each group:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [cheapest] as smallest([cost]),
          [costliest] as largest([cost]), [middle] as median([revenue]),
          [spread] as standard_deviation([revenue]),
          [kinds] as unique_count([product])
          by [region]
-')
+")
 ```
 
 ### R
@@ -176,12 +176,12 @@ comes first. Without a second key, the engine would choose between them:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [revenue] descending, [date]
     then summarize [best] as first([product]), [worst] as last([product])
          by [region]
-')
+")
 ```
 
 ### R
@@ -262,13 +262,13 @@ peek(gapminder)
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then keep where ([year] is 2007)
     then summarize [life] as average([life]), [countries] as row_count()
          by [continent]
     then sort [life] descending
-')
+")
 ```
 
 ### R

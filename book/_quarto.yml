@@ -364,6 +364,8 @@ format:
       # The release number beside the book's title, in the sidebar and on the front page.
       # `title:` above stays the title alone.
       - version.lua
+      # Under a `run` tab, which quotes Python or Julia needs where they are not the tab's.
+      - run-quotes.lua
     # Every language, side by side, everywhere. The whole claim of this book is
     # that their sentences are the same sentence, and a reader who has to
     # scroll to compare them cannot check that claim. That is why the examples

@@ -25,6 +25,9 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **A build that the system stopped is tried again with no optimizations too**, and not only with one job at a time. It holds about 180 MB less, so god can be built on a
   machine with 1 GB of memory.
 - The README says how to get DuckDB ready-built on Linux, where R builds packages from their source.
+- **The picture of a sentence's path shows `run` in each language.** It stood beside R, Python and Julia as if it were a fourth one.
+- **The `run` tabs of the book work in Julia as printed**, wherever the sentence has no text inside: they are in double quotes, and Julia reads no single ones. Where Python
+  or Julia needs other quotes, a small line under the code says which.
 - The tests of Julia's package run on Julia 1.10 too, the oldest one it takes.
 - The R package's tests run where only the package is installed: `purrr` and `tidyr` are declared, and what a shell script stands in for is left out on Windows.
 - The wheels for macOS are built on macOS 15. GitHub has retired the image of macOS 14.

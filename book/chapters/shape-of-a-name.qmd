@@ -275,10 +275,10 @@ This makes all three lowercase:
 ### run
 
 ```{r}
-run('
+run("
   mixed
     then rename as lower(name)
-')
+")
 ```
 
 ### R

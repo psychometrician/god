@@ -35,11 +35,11 @@ point.
 ### run
 
 ```{r}
-run('
+run("
   diary
     then sort [on_]
     then add [so_far] as running_total([x])
-')
+")
 ```
 
 ### R
@@ -70,13 +70,13 @@ back and one row forward:
 ### run
 
 ```{r}
-run('
+run("
   diary
     then sort [on_]
     then add [so_far] as running_total([x]), [before] as previous([x]),
          [after] as following([x])
          by [g]
-')
+")
 ```
 
 ### R
@@ -120,12 +120,12 @@ earlier:
 ### run
 
 ```{r}
-run('
+run("
   diary
     then sort [on_]
     then add [two_back] as previous([x], 2), [two_on] as following([x], 2)
     then pick [on_, x, two_back, two_on]
-')
+")
 ```
 
 ### R
@@ -207,11 +207,11 @@ So its row has no total so far either:
 ### run
 
 ```{r}
-run('
+run("
   patchy
     then sort [product]
     then add [so_far] as running_total([revenue])
-')
+")
 ```
 
 ### R
@@ -256,12 +256,12 @@ itself included:
 ### run
 
 ```{r}
-run('
+run("
   diary
     then sort [on_]
     then add [pair] as rolling(average([x]), 2)
     then pick [on_, x, pair]
-')
+")
 ```
 
 ### R

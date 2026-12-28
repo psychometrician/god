@@ -46,12 +46,12 @@ peek(messy)
 ### run
 
 ```{r}
-run('
+run("
   messy
     then add [before] as characters([raw])
     then add [raw] as trim([raw])
     then add [after] as characters([raw])
-')
+")
 ```
 
 ### R
@@ -112,10 +112,10 @@ labels
 ### run
 
 ```{r}
-run('
+run("
   labels
     then add [amount] as digits_of([label])
-')
+")
 ```
 
 ### R
@@ -238,10 +238,10 @@ repeats
 ### run
 
 ```{r}
-run('
+run("
   repeats
     then drop_duplicates
-')
+")
 ```
 
 ### R
@@ -289,10 +289,10 @@ peek(diary)
 ### run
 
 ```{r}
-run('
+run("
   diary
     then rename [group] as [g], [date] as [on_], [amount] as [x]
-')
+")
 ```
 
 ### R

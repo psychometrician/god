@@ -76,10 +76,10 @@ From here it pipes like every table before it.
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then take 5
-')
+")
 ```
 
 ### R

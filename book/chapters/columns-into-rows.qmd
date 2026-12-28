@@ -38,10 +38,10 @@ answers
 ### run
 
 ```{r}
-run('
+run("
   answers
     then lengthen [q1, q2, q3]
-')
+")
 ```
 
 ### R
@@ -77,10 +77,10 @@ Give them names that say what the values are:
 ### run
 
 ```{r}
-run('
+run("
   answers
     then lengthen [q1, q2, q3] as name [question], value [mark]
-')
+")
 ```
 
 ### R
@@ -118,11 +118,11 @@ except the column that identifies a row:
 ### run
 
 ```{r}
-run('
+run("
   answers
     then lengthen all_but [student] as name [question], value [mark]
     then take 3
-')
+")
 ```
 
 ### R

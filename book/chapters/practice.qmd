@@ -80,7 +80,7 @@ rows hold the same values, your sentence is right.
 ### run
 
 ```{r}
-run('sales then keep where [quantity] < 3')
+run("sales then keep where [quantity] < 3")
 ```
 
 ### R
@@ -117,11 +117,11 @@ If you got six orders, you wrote `<=`. That includes the orders for exactly thre
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [usual] as average([revenue]) by [product]
     then keep where [usual] > 150
-')
+")
 ```
 
 ### R
@@ -167,13 +167,13 @@ largest number first.
 ### run
 
 ```{r}
-run('
+run("
   gapminder
     then keep where [year] is 2007
     then summarize [millions] as
          round_below(total([population]) / 1000000) by [continent]
     then sort [millions] descending
-')
+")
 ```
 
 ### R
@@ -226,12 +226,12 @@ Show only the product, the date and the region.
 ### run
 
 ```{r}
-run('
+run("
   sales
     then sort [date] descending
     then take 1 by [product]
     then pick [product, date, region]
-')
+")
 ```
 
 ### R
@@ -280,12 +280,12 @@ names and their scores.
 ### run
 
 ```{r}
-run('
+run("
   survey
     then sort [q1_score] descending, [name]
     then take 3
     then pick [name, q1_score]
-')
+")
 ```
 
 ### R
@@ -481,7 +481,7 @@ They do not. This is the first one:
 ### run
 
 ```{r}
-run('sales then take 2 then sort [revenue] descending')
+run("sales then take 2 then sort [revenue] descending")
 ```
 
 ### R
@@ -511,7 +511,7 @@ And this is the second one:
 ### run
 
 ```{r}
-run('sales then sort [revenue] descending then take 2')
+run("sales then sort [revenue] descending then take 2")
 ```
 
 ### R
@@ -556,11 +556,11 @@ sales
 ### run
 
 ```{r}
-run('
+run("
   sales
     then keep where [quantity] > 10
     then summarize [quantity] as total([quantity]) by [product]
-')
+")
 ```
 
 ### R
@@ -599,11 +599,11 @@ goes after the `summarize`:
 ### run
 
 ```{r}
-run('
+run("
   sales
     then summarize [sold] as total([quantity]) by [product]
     then keep where [sold] > 10
-')
+")
 ```
 
 ### R
