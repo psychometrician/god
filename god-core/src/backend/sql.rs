@@ -1953,7 +1953,7 @@ impl Dialect {
             said,
             put: put.into_iter().collect(),
         };
-        let missing = |why: &str| format!("{not_so}. {why}: `{fname}(when({of} is not \"{{}}\", {of}){given})`");
+        let missing = |why: &str| format!("{not_so}. {why}: `{fname}(when({of} is not \"{{}}\", {of}, otherwise missing){given})`");
         told.push(self.no_digits(missing("If it means that there is no date, leave it missing"), written));
         // Where the pipeline made the column, or a name is not a plain one, there is no line.
         let read = |asks: String, why: &str, how: Beforehand, two_digits: bool, pattern: Option<String>, more: &str| {
@@ -2931,7 +2931,7 @@ impl Dialect {
                     ),
                     // A `{}` of the reader's own would take the place of what the query puts there.
                     &if x.len() > LONGEST_LOOKED_AT || of.contains("{}") { Vec::new() } else { vec![
-                        self.no_digits(format!("{no_number}. If it means that there is no number, leave it missing: `to_number(when({of} is not \"{{}}\", {of}))`"), &x),
+                        self.no_digits(format!("{no_number}. If it means that there is no number, leave it missing: `to_number(when({of} is not \"{{}}\", {of}, otherwise missing))`"), &x),
                         look(with_unit("[-+]?", &format!("{spaced},[0-9]+")), format!("{and_marks}, {point}: `to_number({})`", without(&no_marks, ",", ".")), vec![named.clone(), beside.clone(), mark.clone()]),
                         look(with_unit("[-+]?", &format!("{spaced}([.][0-9]+)?")), format!("{and_marks}: `to_number({no_marks})`"), vec![named.clone(), beside.clone(), mark.clone()]),
                         look(with_unit("[-+]?", comma), format!("{beside_it}, {point}: `to_number({})`", without(&no_points, ",", ".")), vec![named.clone(), beside.clone()]),

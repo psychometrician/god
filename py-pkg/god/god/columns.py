@@ -701,11 +701,11 @@ class Expr:
         by_name = {word: value for word, value in kwargs.items()
                    if word not in ("decimals", "where", "axis", "out", "keepdims", "dtype", "overwrite_input", "initial")}
         # `np.mean(col.x, where=col.y > 50)` is the mean of the rows asked
-        # for, which `when` without an `otherwise` writes: the rest are holes,
+        # for, which `when` with `otherwise missing` writes: the rest are holes,
         # and every aggregate of god's skips them.
         rows = kwargs.get("where")
         if isinstance(rows, Expr) and given:
-            given[0] = Expr(f"when({_bare(rows._text)}, {_argument(given[0])})")
+            given[0] = Expr(f"when({_bare(rows._text)}, {_argument(given[0])}, otherwise missing)")
         return _numpy_named(name, given, by_name)
 
     def __array__(self, dtype=None, copy=None):
@@ -2781,7 +2781,7 @@ def _told_replace(s, column, args, kwargs):
     if not pairs:
         return "`first_present`", of
     if len(pairs) == 1 and _is_hole(pairs[0][1]) and of == s:
-        return "`when`", f"when({s} != {put(pairs[0][0])}, {s})"
+        return "`when`", f"when({s} != {put(pairs[0][0])}, {s}, otherwise = None)"
     whole = f"look_up({s}, {', '.join(f'{put(k)}, {put(v)}' for k, v in pairs)}, otherwise = {of})"
     first, text = pairs[0][0], len(pairs) == 1 and isinstance(pairs[0][0], str) and isinstance(pairs[0][1], str)
     if kwargs.get("regex") is True:
@@ -2831,7 +2831,7 @@ _PANDAS_ACCESSORS = {
              '`split_text({s}, "-", 1)`, which takes one piece of a text, and `join_rows({s}, ", ")`, which puts '
              "the values of several rows into one text"),
     "iloc": ("way to a value by its place", "`first({s})` and `last({s})`, after a `sort`"),
-    "loc": ("way to some of the values", "`when(col.customer == \"Ana\", {s})`, with the question in front"),
+    "loc": ("way to some of the values", "`when(col.customer == \"Ana\", {s}, otherwise = None)`, with the question in front"),
 }
 
 

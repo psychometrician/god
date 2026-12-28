@@ -16,7 +16,8 @@ questions are joined with \code{&} or \code{|}, and \code{!} turns one round.
 }
 \details{
 \itemize{
-\item \code{when(question, answer, ..., otherwise = NA)}: the answer beside the first question that holds.
+\item \code{when(question, answer, ..., otherwise)}: the answer beside the first question that holds. \code{otherwise} says what the
+rest get, and \code{otherwise = NA} leaves them empty.
 \item \code{look_up(column, value, answer, ..., otherwise)}: each value turned into the answer beside it. \code{otherwise} says what
 becomes of the rest.
 \item \code{first_present(columns...)}: the first of these that is not missing, from left to right.

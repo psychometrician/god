@@ -411,6 +411,10 @@ function hint_method(io::IO, problem, _, named)
     plan === nothing || return print(io, "\n\n`$(called(given[plan]))` is a pipeline, which is a plan for a table and not the table. ",
         "`collect($(called(given[plan])))` makes the table")
     f isa AbstractString && return hint_text(io, given)
+    # `keep(:pages > 200)`
+    if f in (isless, +, -, *, /) && count(each -> each isa Symbol, given) == 1
+        return hint_column(io, String(given[findfirst(each -> each isa Symbol, given)]))
+    end
     # `sales |> first(3)`: Julia's own `first(3)` is 3, so a number is the step.
     f isa Integer && length(given) == 1 && is_table(only(given)) && return print(io, "\n\nThis step is the number $f. ",
         "The first $f rows of a table are `sales |> take($f)`, and the last ones `sales |> take_last($f)` after a `sort`")
@@ -490,6 +494,18 @@ function hint_text(io::IO, given)
     length(given) == 1 && (is_table(only(given)) || only(given) isa Pipeline) || return
     print(io, "\n\nThis step is a text and not one of god's. Julia's own `join` makes a text of anything but a ",
           "`DataFrame` or a pipeline, so hand it the other table as one: `sales |> join(DataFrame(other), by = col.region)`")
+end
+
+"""`keep(revenue > 100)`, as R has it. Julia looks for a value called `revenue`."""
+hint_undefined(io::IO, problem) = hint_column(io, String(problem.var))
+
+"""Say how a column is written, where a table at the top has one of this name. For any other name there is nothing of god's to say."""
+function hint_column(io::IO, column)
+    for each in Base.invokelatest(names, Main; all = false)
+        table = at_the_top(String(each))
+        table isa AbstractDataFrame && column in names(table) || continue
+        return print(io, "\n\n`$each` has a column called `$column`. In a step of god's it is written `$(spelled(column))`")
+    end
 end
 
 """`total = 5`, and then `total(col.revenue)`: a value has the name of one of god's words."""

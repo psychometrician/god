@@ -1408,10 +1408,10 @@ except god.GodError as e:
     _stopped_said = str(e)
 check("text to_number cannot read is refused in god's words", _stopped_said,
       "\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. If it means that there is no number, "
-      "leave it missing: `to_number(when([product] is not \"Widget\", [product]))`")
+      "leave it missing: `to_number(when([product] is not \"Widget\", [product], otherwise missing))`")
 check_error("and in Python's spelling, from Python",
             lambda: collect(pd.DataFrame({"day": ["soon"]}) >> add(d = god.to_date(col.day))),
-            "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. If it means that there is no date, leave it missing: `to_date(when(col.day != \"soon\", col.day))`")
+            "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. If it means that there is no date, leave it missing: `to_date(when(col.day != \"soon\", col.day, otherwise = None))`")
 check("a missing value is not refused, and converts to missing",
       collect(pd.DataFrame({"x": ["1", None]}) >> add(n = god.to_number(col.x)))["n"].isna().tolist(), [False, True])
 check_error("a line break in the value is shown, and the refusal kept whole",
@@ -1746,8 +1746,8 @@ check("only a pair that holds the whole argument is left off",
       str(god.round_to((god.col.a - god.col.b) / (god.col.c - god.col.d), 1)),
       "round_to(([a] - [b]) / ([c] - [d]), 1)")
 check("a parenthesis in a text value or a name is read past",
-      [str(god.when(god.col.region == "(x)", "a")), str(god.total(god.col["cost (net)"] + 1))],
-      ['when([region] is "(x)", "a")', "total([cost (net)] + 1)"])
+      [str(god.when(god.col.region == "(x)", "a", otherwise=None)), str(god.total(god.col["cost (net)"] + 1))],
+      ['when([region] is "(x)", "a", otherwise missing)', "total([cost (net)] + 1)"])
 check("and a value outside a function keeps its pair",
       (sales >> god.add(w=god.col.revenue / 7)).written().splitlines()[-1],
       "  then add [w] as ([revenue] / 7)")
@@ -1842,7 +1842,7 @@ else:
                 "`when(col.n > 9, \"big\", col.n > 2, \"mid\", otherwise = \"small\")`")
     check_error("and with no default, none is written",
                 lambda: god.collect(words >> god.add(k=np.select([god.col.n > 9], ["big"]))),
-                "`when(col.n > 9, \"big\")`")
+                "`when(col.n > 9, \"big\", otherwise = None)`")
     holes = pd.DataFrame({"cost": [40.0, None, 50.0]})
     check_error("pd.isna of a column is told is_missing, not answered no",
                 lambda: god.collect(holes >> god.keep(pd.isna(god.col.cost))),
@@ -1880,11 +1880,11 @@ else:
                 lambda: god.collect(holes >> god.add(m=pd.isna(god.col.cost))), "`is_missing(col.cost)`")
     check_error("np.average with weights is told the weighted total",
                 lambda: god.collect(words >> god.summarize(m=np.average(god.col.n, weights=god.col.n))),
-                "`total(col.n * col.n) / total(when(~is_missing(col.n), col.n))`")
-    weighted = god.collect(words >> god.summarize(m=god.total(god.col.n * god.col.n) / god.total(god.when(~god.is_missing(god.col.n), god.col.n))))
+                "`total(col.n * col.n) / total(when(~is_missing(col.n), col.n, otherwise = None))`")
+    weighted = god.collect(words >> god.summarize(m=god.total(god.col.n * god.col.n) / god.total(god.when(~god.is_missing(god.col.n), god.col.n, otherwise=None))))
     check("and pasted, it answers numpy's own", round(float(weighted.m[0]), 9), round(float(np.average(words.n, weights=words.n)), 9))
     check_error("np.mean's where is the rows asked for",
-                lambda: god.collect(words >> god.summarize(m=np.mean(god.col.n, where=god.col.n > 2))), "`average(when(col.n > 2, col.n))`")
+                lambda: god.collect(words >> god.summarize(m=np.mean(god.col.n, where=god.col.n > 2))), "`average(when(col.n > 2, col.n, otherwise = None))`")
     check_error("np.std inside np.round keeps the note",
                 lambda: god.collect(words >> god.summarize(m=np.round(np.std(god.col.n), 1))), "numpy's is the population's")
     check_error("np.select of numbers with no default is numpy's 0",
@@ -3395,6 +3395,36 @@ for _asks, _whole, _right in (
             'any(g.kind == "cat")', "not all(g.fee > 30)", "g.fee.gt(40).any()", 'g.kind.str.startswith("c").any()', "45 not in g.fee.values", "(g.fee > 40).sum() == 0",
             '{"cat", "dog"} <= set(g.kind)', 'not (g.kind != "cat").all()', 'not ((g.kind == "dog").any() and (g.fee > 40).any())', "not g.fee.isna().all()", "g.fee.isna().any() and len(g) > 1"))):
     _pasted(_asks, re.match(r"\w+", _asks)[0] + " >> ", _whole, _right)
+# A row with no vet is in no group of pandas', a vet with no fee has no largest one, and two questions each have an answer first (2026-12-28).
+_vs = _visits
+for _asks, _whole, _right in (
+        ('open_visits.assign(m=open_visits.groupby("vet").fee.transform("mean"))', "{}", _vs.assign(m=_by_vet.fee.transform("mean"))),
+        ('open_visits.assign(m=open_visits.groupby("vet").fee.transform("size"))', "{}", _vs.assign(m=_by_vet.fee.transform("size"))),
+        ('open_visits.assign(m=open_visits.groupby(["vet", "kind"]).fee.transform("max"))', "{}", _vs.assign(m=_vs.groupby(["vet", "kind"]).fee.transform("max"))),
+        ('open_visits.assign(r=open_visits.groupby("vet").fee.rank(method="min"))', "{}", _vs.assign(r=_by_vet.fee.rank(method="min"))),
+        ('open_visits.assign(share=open_visits.id / open_visits.groupby("vet").id.transform("sum"))', "{}", _vs.assign(share=_vs.id / _by_vet.id.transform("sum"))),
+        ('open_visits.assign(off=open_visits.groupby("vet").fee.transform(lambda s: s - s.mean()))', "{}", _vs.assign(off=_by_vet.fee.transform(lambda s: s - s.mean()))),
+        ('open_visits.assign(dear=open_visits.id >= open_visits.groupby("vet").id.transform("max"))', "{}", _vs.assign(dear=_vs.id >= _by_vet.id.transform("max"))),
+        ('open_visits.assign(dear=open_visits.id != open_visits.groupby("vet").id.transform("max"))', "{}", _vs.assign(dear=_vs.id != _by_vet.id.transform("max"))),
+        ('open_visits[open_visits.id != open_visits.groupby("vet").id.transform("max")]', "{} >> pick(col.id)", _vs[_vs.id != _by_vet.id.transform("max")][["id"]]),
+        ('open_visits[~(open_visits.fee > open_visits.groupby("vet").fee.transform("mean"))]', "{} >> pick(col.id)", _vs[~(_vs.fee > _by_vet.fee.transform("mean"))][["id"]]),
+        *((f'open_visits.groupby("vet").filter(lambda g: {_asked})', "{} >> pick(col.id)", _by_vet.filter(eval(f"lambda g: {_asked}"))[["id"]]) for _asked in (
+            "not g.fee.max() > 50", "not (g.fee.mean() > 50)", "g.fee.max() != 45", "not g.fee.sum() > 50", "not g.fee.sum() < 50", "g.fee.sum() < 70", "not g.fee.std() > 5", "not g.fee.count() > 1",
+            "g.fee.max() > 40", "g.id.min() > 2 and not g.fee.min() < 30", "g.kind.is_unique", "not g.kind.is_unique")),
+        ('open_visits.groupby("vet").kind.agg(lambda s: s.is_unique)', "{}", _by_vet.kind.agg(lambda s: s.is_unique).reset_index()),
+        *((f"open_visits[{_asked.replace('_vs.', 'open_visits.')}]", "{} >> pick(col.id)", _vs[eval(_asked, {"_vs": _vs})][["id"]]) for _asked in (
+            "(_vs.fee > 40) != (_vs.id > 4)", "(_vs.fee > 40) == (_vs.id > 4)", "~((_vs.fee > 40) == (_vs.id > 4))", "(_vs.fee > 40) == False", "(_vs.fee > 40).ne(_vs.id > 4)",
+            '((_vs.fee > 40) != (_vs.kind == "cat")) & (_vs.id > 2)', "(_vs.id > 4) == (_vs.id > 7)")),
+        ("open_visits.assign(odd=(open_visits.fee > 40) != (open_visits.id > 4))", "{}", _vs.assign(odd=(_vs.fee > 40) != (_vs.id > 4)))):
+    _pasted(_asks, "open_visits >> ", _whole, _right)
+for _asks, _parts in (
+        ('open_visits.merge(rooms, on="vet", how="left", indicator=True)', ["`open_visits >> join(rooms, by = col.vet)`", "There is no `_merge` here", "`matching(rooms, by = col.vet)`"]),
+        ('open_visits.merge(rooms, on="vet", how="outer", indicator=True)', ['`open_visits >> join(rooms, by = col.vet, unmatched = "both")`']),
+        ('open_visits.merge(rooms, on="vet", how="left", other=1)', ["`open_visits >> join(...)`"]),
+        ('open_visits.assign(m=open_visits.groupby("vet").fee.transform("mean"))', ["pandas has no value for a row with no `vet`. Without the `when` those rows are a group of their own"])):
+    _said_there = _said_of(lambda: _answer_to(_asks))
+    check(f"what is said beside the line: {_asks}", [each in _said_there for each in _parts], [True] * len(_parts))
+check("no gap, and no more in the line", "`open_visits >> keep((col.id > 4) == (col.id > 7))`" in _said_of(lambda: _answer_to("open_visits[(open_visits.id > 4) == (open_visits.id > 7)]")), True)
 _said_there = _said_of(lambda: _answer_to('open_visits.pivot_table(index="vet", columns="kind", values="fee", aggfunc="count")'))
 check("a count in a pivot leaves out the missing values", "value = total(to_number(~is_missing(col.fee)))" in _said_there, True)
 # polars passes over a missing value where pandas has a no (2026-12-28), and a `~` in front of the question had the list of every word.
@@ -3679,7 +3709,7 @@ def _changes(asked):
 for _asked, _told in (
         ('kept["double"] = kept.price * 2', '`kept["double"] =` changes a table. The step that makes a column is `add`: `kept >> add(double = col.price * 2)`'),
         ('kept["price"] *= 2', '`kept["price"] *=` changes a table. The step that makes a column is `add`: `kept >> add(price = col.price * 2)`'),
-        ('kept.loc[kept.price > 20, "size"] = "big"', '`kept >> add(size = when(col.price > 20, "big"))`'),
+        ('kept.loc[kept.price > 20, "size"] = "big"', '`kept >> add(size = when(col.price > 20, "big", otherwise = None))`'),
         ('kept.loc[kept.price > 20, "price"] = 0', "`kept >> add(price = when(col.price > 20, 0, otherwise = col.price))`"),
         ('kept["price"] = kept.price.fillna(0)', "`kept >> fill_missing(price = 0)`"),
         ('kept["mean"] = kept.groupby("customer")["price"].transform("mean")', "`kept >> add(mean = average(col.price), by = col.customer)`"),
@@ -3884,16 +3914,20 @@ check("so the same questions the other way round answer differently",
       list(collect(pupils >> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
                                              otherwise = "C")))["band"]),
       ["B", "B", "C"])
-check("a row matching nothing is missing without an otherwise",
+check_error("a when without its otherwise is refused, and shown the line that leaves the rest empty",
+            lambda: collect(pupils >> add(top = when(col.score >= 90, "yes"))), '`when(col.score >= 90, "yes", otherwise = None)`')
+check_error("and where only the word is not there, the line with it",
+            lambda: collect(pupils >> add(top = when(col.score >= 90, "yes", "no"))), '`when(col.score >= 90, "yes", otherwise = "no")`')
+check("a row matching nothing is missing where otherwise says so",
       [v if isinstance(v, str) else "missing"
-       for v in collect(pupils >> add(top = when(col.score >= 90, "yes")))["top"]],
+       for v in collect(pupils >> add(top = when(col.score >= 90, "yes", otherwise = None)))["top"]],
       ["yes", "missing", "missing"])
 
 check_error("every answer has to be the same kind of thing",
             lambda: collect(pupils >> add(band = when(col.score >= 90, "A", otherwise = 0))),
             "same kind of thing")
 check_error("a question with no answer beside it is refused",
-            lambda: when(col.score >= 90, "A", col.score >= 70),
+            lambda: collect(pupils >> add(band = when(col.score >= 90, "A", col.score >= 70))),
             "needs the answer that goes with it")
 # Python's own conditional cannot carry this, which is why the word exists.
 check_error("something that is not a question is refused",
@@ -4128,7 +4162,7 @@ check_error("a hole in a set is told to ask about holes apart",
 
 # Round 15: the binding names what it was handed, and is a `GodError`.
 check_error("when's question names a table rather than printing it",
-            lambda: when(priced, "big"), "and a whole table is not a question")
+            lambda: when(priced, "big", otherwise = None), "and a whole table is not a question")
 try:
     (priced >> god.take(1)) >> 3
 except Exception as e:

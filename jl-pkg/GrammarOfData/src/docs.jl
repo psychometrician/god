@@ -93,7 +93,7 @@ for (word, signature, said, example, table) in (
     (:latest, "latest(column)", "The last value that was not missing, reading down. It needs a `sort` before it.", "sales |> sort(col.revenue) |> add(cost = latest(col.cost))", SALES),
     (:rolling, "rolling(answer, rows)", "An answer from the last few rows, for every row. It needs a `sort` before it, and is missing until there are enough rows.", "visits |> sort(col.day) |> add(typical = rolling(average(col.wait), 2))", DAYS),
     # A choice.
-    (:when, "when(question, answer, ...; otherwise = missing)", "The answer beside the first question that holds. Julia's `if` and `? :` cannot ask a question of every row.", "sales |> add(size = when(col.revenue >= 150, \"large\", col.revenue >= 110, \"medium\", otherwise = \"small\"))", SALES),
+    (:when, "when(question, answer, ...; otherwise)", "The answer beside the first question that holds. `otherwise` says what the rest get, and `otherwise = missing` leaves them empty. Julia's `if` and `? :` cannot ask a question of every row.", "sales |> add(size = when(col.revenue >= 150, \"large\", col.revenue >= 110, \"medium\", otherwise = \"small\"))", SALES),
     (:look_up, "look_up(column, value, answer, ...; otherwise)", "Each value turned into the answer beside it. `otherwise` says what becomes of the rest.", "sales |> add(short = look_up(col.region, \"West\", \"W\", \"East\", \"E\", otherwise = col.region))", SALES),
     (:first_present, "first_present(columns...)", "The first of these that is not missing, from left to right.", "sales |> add(cost = first_present(col.cost, 0))", SALES),
     (:is_missing, "is_missing(column)", "Whether a value is missing. `!is_missing(...)` asks whether there is one.", "sales |> keep(!is_missing(col.cost))", SALES),

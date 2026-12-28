@@ -191,6 +191,11 @@ class _All(_Each):
             raise AttributeError(name)
         if name == "values":
             return _Values(self)
+        if name == "is_unique":
+            # One yes or no of the whole column. It was read as a question of each row, which kept the rows of a kind that is there once.
+            asked = self._put(f".is_unique({_bare(self._text)})")
+            asked._asks = True
+            return asked.all()
         if name in ("unique", "tolist", "to_list"):
             return lambda: _Values(self)
         if name == "str":
@@ -515,6 +520,10 @@ def _joined(question, yes, no):
     """A question with its two sides, where `a and b` and `a or b` are one question again."""
     # `5 < p < 9` and `a and b` hand on the question itself, whose answer is known on each of its sides.
     yes, no = (True if _same_question(yes, question) else yes), (False if _same_question(no, question) else no)
+    # `a and not b`: the `not` is one question too, and was told as a `when` with a question for its answer.
+    if yes is False and no is True:
+        turned = ~_plain(question)
+        return _Each(turned._text, question._way, True, negation=turned._negation)
     if no is False and _is_question(yes):
         return _both(question, yes)
     if yes is True and _is_question(no):

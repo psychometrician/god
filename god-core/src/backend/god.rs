@@ -325,9 +325,7 @@ pub(crate) fn expr(e: &Expr) -> String {
                 .iter()
                 .flat_map(|(test, value)| [argument(test), argument(value)])
                 .collect();
-            if let Some(fallback) = otherwise {
-                parts.push(format!("otherwise {}", argument(fallback)));
-            }
+            parts.push(format!("otherwise {}", otherwise.as_deref().map_or("missing".to_string(), argument)));
             format!("when({})", parts.join(", "))
         }
         Expr::ColumnName { .. } => "name".to_string(),

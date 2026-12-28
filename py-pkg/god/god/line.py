@@ -894,7 +894,7 @@ def _for_polars(line: Line, within) -> dict:
             swaps[node] = Named(given[0], line.worked_out(node.func.value, swaps))
         elif method in ("then", "otherwise"):
             # `pl.when(asked).then(value).otherwise(the rest)`, from its end to its first word.
-            asked, rest, call = [], {}, node
+            asked, rest, call = [], {"otherwise": None}, node
             while isinstance(call, ast.Call):
                 if len(call.args) != 1 or call.keywords:
                     raise _Unread
@@ -1124,6 +1124,9 @@ def chosen_as_polars() -> str | None:
         if text is None:
             return None
         said.append(f"otherwise = {text}" if name == "otherwise" else text)
+    # polars leaves the rows that no question picked missing, where the reader wrote no `.otherwise(...)`.
+    if len(said) > 1 and len(said) % 2 == 0 and not said[-1].startswith("otherwise = "):
+        said.append("otherwise = None")
     return f"when({', '.join(said)})" if len(said) > 1 else None
 
 

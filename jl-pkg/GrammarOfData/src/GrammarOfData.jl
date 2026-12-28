@@ -38,6 +38,7 @@ include("docs.jl")
 function __init__()
     Base.Experimental.register_error_hint(hint_and, TypeError)
     Base.Experimental.register_error_hint(hint_method, MethodError)
+    Base.Experimental.register_error_hint(hint_undefined, UndefVarError)
 end
 
 export GodError, show_as, show_steps, god_sql, god_table, use_engine

@@ -54,6 +54,8 @@ run("sales then sort [revenue] descending then take 3")
 
 ## Install
 
+On Linux, begin with the second block below: it saves a long wait.
+
 ```r
 install.packages("god",
   repos = c("https://psychometrician.r-universe.dev", "https://cloud.r-project.org"))

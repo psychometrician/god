@@ -235,10 +235,25 @@ pub fn check_tables(
     others: &Tables,
 ) -> Result<Checked, Diagnostic> {
     habits::begin(&plan.source, input);
+    // Only a call of R's or Julia's is asked for, which no sentence that runs has.
+    let mut answered = None;
+    let mut said_of_it = Vec::new();
+    for (place, step) in plan.steps.iter().enumerate() {
+        let Step::Keep { condition, span } = step else { continue };
+        let mut condition = condition.clone();
+        if let Some(said) = habits::with_groups_of_no_values(&mut condition) {
+            answered.get_or_insert_with(|| plan.clone()).steps[place] = Step::Keep { condition, span: *span };
+            said_of_it.push(said);
+        }
+    }
+    let plan = answered.as_ref().unwrap_or(plan);
     let mut at = 0;
     check_steps(plan, input, others, &mut at).map_err(|refusal| {
         let refusal = remade_first(plan, at, input, others).unwrap_or(refusal);
-        let refusal = if refusal.tried { refusal } else { followed(refusal, plan, at, input, others) };
+        let mut refusal = if refusal.tried { refusal } else { followed(refusal, plan, at, input, others) };
+        if refusal.message.contains("first_present(") {
+            refusal.message.push_str(&said_of_it.concat());
+        }
         Diagnostic { tried: true, ..refusal }
     })
 }
@@ -2574,9 +2589,7 @@ pub(crate) fn written(e: &Expr) -> String {
         // are written here rather than by the text form, which brackets each.
         Expr::When { arms, otherwise, .. } => {
             let mut parts: Vec<String> = arms.iter().flat_map(|(test, value)| [written(test), written(value)]).collect();
-            if let Some(fallback) = otherwise {
-                parts.push(format!("otherwise {}", written(fallback)));
-            }
+            parts.push(format!("otherwise {}", otherwise.as_deref().map_or("missing".to_string(), written)));
             format!("when({})", parts.join(", "))
         }
         // An argument given by its name to a function that the grammar does not have.
@@ -5467,7 +5480,7 @@ fn check_one_step(
                                 Type::Number => "to_number(missing)",
                                 Type::Date => "to_date(missing)",
                                 Type::Timestamp => "to_datetime(missing)",
-                                Type::Truth => "when(no, yes)",
+                                Type::Truth => "when(no, yes, otherwise missing)",
                                 Type::Text | Type::Unknown | Type::Empty(_) => "to_text(missing)",
                             };
                             format!("[{}] as {hole}", crate::parse::piece(c))

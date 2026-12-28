@@ -144,7 +144,8 @@ NULL
 #' `when`, `look_up` and `first_present` give a value. The others ask something of every row, for [keep()] or for `when`. Two
 #' questions are joined with `&` or `|`, and `!` turns one round.
 #'
-#' * `when(question, answer, ..., otherwise = NA)`: the answer beside the first question that holds.
+#' * `when(question, answer, ..., otherwise)`: the answer beside the first question that holds. `otherwise` says what the
+#'   rest get, and `otherwise = NA` leaves them empty.
 #' * `look_up(column, value, answer, ..., otherwise)`: each value turned into the answer beside it. `otherwise` says what
 #'   becomes of the rest.
 #' * `first_present(columns...)`: the first of these that is not missing, from left to right.

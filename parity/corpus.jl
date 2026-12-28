@@ -140,7 +140,7 @@ sales |> pick(col.region, col.product, col.revenue) |> widen(name = col.product,
 ---
 sales |> add(size = when(col.revenue >= 300, "big", col.revenue >= 150, "medium", otherwise = "small")) |> pick(col.product, col.revenue, col.size) |> take(4)
 ---
-sales |> add(flag = when(col.cost > 90, "high")) |> pick(col.product, col.cost, col.flag) |> take(3)
+sales |> add(flag = when(col.cost > 90, "high", otherwise = missing)) |> pick(col.product, col.cost, col.flag) |> take(3)
 ---
 sales |> summarize(n = row_count(), by = col.region) |> add(busy = when(col.n > 3, true, otherwise = false))
 ---
@@ -421,7 +421,7 @@ sales |> add(behind = rank(col.revenue) - 5, ahead = 5 - rank(col.revenue, desc 
 ---
 sales |> add(large = col.revenue >= 250) |> add(small = !col.large, known = !is_missing(!col.large), both = col.large & (col.cost > 80)) |> pick(col.revenue, col.cost, col.small, col.known, col.both)
 ---
-sales |> add(spent = when(col.revenue > 200, col.cost)) |> add(left = col.revenue - col.spent) |> pick(col.revenue, col.spent, col.left)
+sales |> add(spent = when(col.revenue > 200, col.cost, otherwise = missing)) |> add(left = col.revenue - col.spent) |> pick(col.revenue, col.spent, col.left)
 ---
 sales |> add(size = look_up(!(col.revenue > 200), true, "small", false, "large", otherwise = "unknown")) |> pick(col.revenue, col.size)
 ---

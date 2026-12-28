@@ -13,6 +13,8 @@ Groups are a part of a step here, so `combine(groupby(west, :region), :revenue =
 struct Grouped
     plan::Pipeline
     by::Vector{String}
+    # `groupby(west, :region, skipmissing = true)` has no group for a row without a region.
+    skips::Bool
 end
 
 const InFront = Union{Pipeline, Grouped}
@@ -20,6 +22,10 @@ plan_of(plan::Pipeline) = plan
 plan_of(groups::Grouped) = getfield(groups, :plan)
 its_groups(::Pipeline) = ""
 its_groups(groups::Grouped) = " by $(in_a_bracket(getfield(groups, :by)))"
+
+"""The steps that stand in front of the one that is told, each with its line."""
+steps_before(::Pipeline) = Pair[]
+steps_before(groups::Grouped) = getfield(groups, :skips) ? Pair[drop_missing => getfield(groups, :by)] : Pair[]
 
 """
 What the engine is asked for the columns after a plan. A table held here can be given a number for each row before the
@@ -36,12 +42,17 @@ in_a_bracket(names) = "[$(join(map(bracket, names), ", "))]"
 Refuse `word`, with what the engine says of that step. `rest` is what stands behind the verb.
 
 The dots stand for a function of the reader's that the grammar has no words for. `as` is the word that the engine knows
-where it knows another, `head` for `first(west, 5)`.
+where it knows another, `head` for `first(west, 5)`. `before` is a step that goes in front of it, with its columns.
 """
-function told_of(word, from::InFront, rest; brings = nothing, as = chopsuffix(word, "!"))
+function told_of(word, from::InFront, rest; brings = nothing, as = chopsuffix(word, "!"), before = steps_before(from))
     plan = plan_of(from)
     # A fault in a step in front of this one is told first, with its place.
     ask(for_the_names(plan), sentence_of(plan))
+    front = "$(called(plan)) |> "
+    for (step, columns) in before
+        plan = step(map(column_piece, columns)...)(plan)
+        front *= "$(nameof(step))($(join(map(spelled, columns), ", "))) |> "
+    end
     asked = Verb(as, as * rest * its_groups(from), brings)(plan)
     said = try
         ask(for_the_names(asked), sentence_of(asked))
@@ -54,7 +65,7 @@ function told_of(word, from::InFront, rest; brings = nothing, as = chopsuffix(wo
     said = replace(chopprefix(first(split(said, '\n')), "illegal: "), "`$as` is not" => "`$word` is not", "\"...\"" => "...")
     # `unique(west)` says no more than its word.
     said = replace(said, r"is `(drop_duplicates|drop_missing)`$" => s"is `\1`: `\1()`")
-    throw(GodError(replace(said, A_STEP => "`$(called(plan)) |> ")))
+    throw(GodError(replace(said, A_STEP => "`$front")))
 end
 
 # A step of god's in a message, where the reader's pipeline goes in front of it.
@@ -315,7 +326,10 @@ end
 
 function Base.stack(plan::Pipeline, given...; variable_name = "variable", value_name = "value", others...)
     columns = isempty(given) ? "where kind is \"number\"" : chosen(plan, (first(given),))
-    told_of("stack", plan, " $columns as name [$(bracket(String(variable_name)))], value [$(bracket(String(value_name)))]")
+    # With the columns that stay beside them, every other one is left out: `stack(west, [:q1, :q2], :id)`.
+    kept = length(given) < 2 ? String[] : unique([chosen_names(plan, given[2]); chosen_names(plan, first(given))])
+    told_of("stack", plan, " $columns as name [$(bracket(String(variable_name)))], value [$(bracket(String(value_name)))]";
+            before = isempty(kept) || issetequal(kept, chosen_names(plan, :)) ? Pair[] : Pair[pick => kept])
 end
 function DataFrames.unstack(plan::Pipeline, given...; combine = nothing, fill = nothing, others...)
     # The columns that make a row stand in front, where they are given.
@@ -393,7 +407,9 @@ DataFrames.rename(table::AbstractDataFrame, rule::Union{Piece, Where}; named...)
 
 # -- the groups ----------------------------------------------------------------------
 
-DataFrames.groupby(plan::Pipeline, by; others...) = Grouped(plan, chosen_names(plan, by))
+DataFrames.groupby(plan::Pipeline, by; skipmissing = false, others...) = Grouped(plan, chosen_names(plan, by), skipmissing === true)
+# `filter(g -> nrow(g) > 3, groupby(west, :region))`: the function is handed `col` in place of a group.
+DataFrames.nrow(::Columns) = Piece("nrow()")
 
 function (verb::Verb)(groups::Grouped)
     by = map(column_piece, getfield(groups, :by))
@@ -401,7 +417,7 @@ function (verb::Verb)(groups::Grouped)
                    "as `by`: `$(called(plan_of(groups))) |> summarize(orders = row_count(), by = $(shown_column(by)))`"))
 end
 
-alone(groups::Grouped) = told_of("groupby", plan_of(groups), " " * in_a_bracket(getfield(groups, :by)))
+alone(groups::Grouped) = told_of("groupby", plan_of(groups), " " * in_a_bracket(getfield(groups, :by)); before = steps_before(groups))
 for word in (:length, :iterate, :keys, :getindex, :eachindex)
     @eval Base.$word(groups::Grouped, _...) = alone(groups)
 end

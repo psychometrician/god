@@ -3732,6 +3732,12 @@ impl<'a> Parser<'a> {
     /// `otherwise` is a word rather than a named argument because the text form
     /// has no `=`. It reads the way `unmatched "both"` and `by [id]` do, which
     /// is the shape the grammar already uses for a marker and its value.
+    ///
+    /// **It is always there, as it is in `look_up`** (2026-12-28). Without it a
+    /// row that matched nothing was missing, and the sentence did not say so.
+    /// `otherwise missing` says it, and is kept as no `otherwise` at all, which
+    /// every writer prints as its own language does: SQL's `CASE` without an
+    /// `ELSE`, and dplyr's `case_when` without a `.default`.
     fn conditional(&mut self, span: Span) -> Result<Expr, Diagnostic> {
         if !matches!(self.peek(), Some(Tok::OpenParen)) {
             return Err(Diagnostic::illegal(
@@ -3778,6 +3784,18 @@ impl<'a> Parser<'a> {
             }
 
             let test = self.expression()?;
+            // `when([cost] > 90, "high", "low")`: the last answer is for the rest, and only its word is not there.
+            if !arms.is_empty() && matches!(self.peek(), Some(Tok::CloseParen)) && !crate::habits::is_question(&test) {
+                let said: Vec<String> = arms.iter().map(|(t, v)| format!("{}, {}", crate::check::written(t), crate::check::written(v))).collect();
+                return Err(Diagnostic::illegal(
+                    format!(
+                        "`{0}` stands where `when` has its next question. If it is the answer for the rows that are left, `otherwise` says so: `when({1}, otherwise {0})`",
+                        crate::check::written(&test),
+                        said.join(", ")
+                    ),
+                    self.call_through(span, open),
+                ));
+            }
             if !matches!(self.peek(), Some(Tok::Comma)) {
                 return Err(Diagnostic::illegal(
                     format!("each question `when` asks needs the answer that goes with it, right after it: `{}`", shown(&arms, &test, None)),
@@ -3821,6 +3839,15 @@ impl<'a> Parser<'a> {
         }
         self.at += 1;
 
+        let Some(otherwise) = otherwise else {
+            let said: Vec<String> = arms.iter().map(|(t, v)| format!("{}, {}", crate::check::written(t), crate::check::written(v))).collect();
+            let said = if said.is_empty() { "[score] >= 90, \"A\"".to_string() } else { said.join(", ") };
+            return Err(Diagnostic::illegal(
+                format!("`when` says what every row gets, so it ends with `otherwise`. To leave the rows that match nothing empty: `when({said}, otherwise missing)`. To give them an answer, write it after `otherwise`"),
+                span.to(close),
+            ));
+        };
+        let otherwise = Some(otherwise).filter(|rest| !matches!(**rest, Expr::Missing { .. }));
         Ok(Expr::When { arms, otherwise, span: span.to(close) })
     }
 

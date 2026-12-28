@@ -185,6 +185,9 @@ end
             (() -> keep(:region == "West")) => "Julia answered this one itself, `false`",
             (() -> keep(col.region === missing)) => "is_missing(col.region)",
             (() -> when(:score == 90, "A")) => "Julia answered this one itself, `false`",
+            (() -> collect(sales |> add(k = when(col.revenue > 100, "big")))) => "To leave the rows that match nothing empty: `when(col.revenue > 100, \"big\", otherwise = missing)`",
+            (() -> collect(sales |> add(k = when(col.revenue > 100, "big", "small")))) => "`otherwise` says so: `when(col.revenue > 100, \"big\", otherwise = \"small\")`",
+            (() -> collect(sales |> add(k = when(col.revenue > 100)))) => "each question `when` asks needs the answer that goes with it",
             (() -> pick(:region)) => "`col.region` rather than `:region`",
             (() -> sales >> keep(col.revenue > 100)) => "`sales |> keep(...)`",
             (() -> sales |> keep(col.revenue > 100) >> take(1)) => "`sales |> take(...)`",
@@ -284,7 +287,7 @@ end
             lstrip(col.code) => "`trim(col.code)`. It takes the spaces off both ends", split(col.code, "-")[2] => "`split_text(col.code, \"-\", 2)`",
             col.code * "/" * col.code => "`join_text(col.code, \"/\", col.code)`", col.code * '/' => "`join_text(col.code, \"/\")`",
             clamp(col.price, 12, 20) => "`when(col.price < 12, 12, col.price > 20, 20, otherwise = col.price)`", clamp(col.price, 12, missing) => "`when(col.price < 12, 12, otherwise = col.price)`",
-            mean(col.price[col.code == "ab-12"]) => "`average(when(col.code == \"ab-12\", col.price))`", col.price[1] => "`first(col.price)`",
+            mean(col.price[col.code == "ab-12"]) => "`average(when(col.code == \"ab-12\", col.price, otherwise = missing))`", col.price[1] => "`first(col.price)`",
             floor(col.price, digits = 1) => "The example leaves out `digits`", std(col.price, corrected = false) => "The example leaves out `corrected`",
             quantile(col.price, [0.1, 0.9]) => "`percentile(col.price, 10)`. Each share is a column of its own",
             Dates.format(col.day, "yyyy-mm") => "`first_characters(to_text(col.day), 7)`", Dates.format(col.day, dateformat"yyyy-mm-dd") => "`to_text(col.day)`",
@@ -467,6 +470,7 @@ end
             ("innerjoin(kept, gold, on = :customer)", "kept |> join(", insertcols(orders[orders.customer .== "Ana", :], :tier => "gold")),
             ("semijoin(kept, gold, on = :customer)", "kept |> keep(", orders[orders.customer .== "Ana", :]),
             ("antijoin(kept, gold, on = :customer)", "kept |> keep(", orders[orders.customer .!= "Ana", :]),
+            ("stack(kept, [:price], :id)", "kept |> pick(col.id, col.price) |> lengthen(", stack(orders, [:price], :id)),
             ("stack(kept, [:price], variable_name = :what)", "kept |> lengthen(", insertcols(select(orders, Not(:price)), :what => "price", :value => orders.price)),
             ("unstack(kept, :day, :customer, :price)", "kept |> widen(", unstack(orders, :day, :customer, :price)),
             ("append!(kept, orders[:, :])", "kept |> add_rows(", nothing),
@@ -546,9 +550,32 @@ end
         right = [visit.id for visit in eachrow(visits) if isequal(of_all(visits.fee[isequal.(visits.vet, visit.vet)]), true)]
         @test isequal(answer, right) || error("$said\nanswered: $answer\nright: $right")
     end
+    # `skipmissing` says that a missing value is passed over, and was taken off without that.
+    Core.eval(Main, :(open_visits = $(visits |> keep(col.id > 0)); visits = $visits))
+    told_line(asked) = (said = told(() -> Core.eval(Main, Meta.parse(asked))); last([String(each[1]) for each in eachmatch(r"`([^`]*)`", said) if startswith(each[1], "open_visits |> ")]))
+    for asked in ("!any(skipmissing(g.fee .> 45))", "any(skipmissing(g.fee .> 45))", "all(skipmissing(g.fee .> 30))", "!all(skipmissing(g.fee .> 30))", "nrow(g) > 1", "!(maximum(skipmissing(g.id)) > 5)",
+                  "!(sum(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) < 70", "!(mean(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) > 50")
+        asked = "filter(g -> $asked, groupby(open_visits, :vet))"
+        line, right = told_line(asked), Core.eval(Main, Meta.parse("DataFrames.DataFrame($(replace(asked, "open_visits" => "visits"))).id"))
+        answer = try collect(Core.eval(Main, Meta.parse(line))).id catch problem; sprint(showerror, problem) end
+        @test sort(answer) == sort(right) || error("$asked was told $line\n$answer for $right")
+    end
+    for (asked, starts) in (("combine(groupby(open_visits, :vet), :fee => (f -> all(skipmissing(f .> 30))) => :ok)", "open_visits |> summarize("),
+                            ("combine(groupby(open_visits, :vet), :fee => (f -> any(skipmissing(f .> 30))) => :ok)", "open_visits |> summarize("),
+                            ("combine(groupby(open_visits, :vet, skipmissing = true), :id => sum => :ids)", "open_visits |> drop_missing(col.vet) |> summarize("))
+        line, right = told_line(asked), Core.eval(Main, Meta.parse(replace(asked, "open_visits" => "visits")))
+        answer = try collect(Core.eval(Main, Meta.parse(line))) catch problem; sprint(showerror, problem) end
+        @test startswith(line, starts) && isequal(sort(answer, :vet), sort(right, :vet)) || error("$asked was told $line\n$answer")
+    end
+    # A column without its `col`, where a table at the top has one of that name.
+    for (asked, words) in (("visits |> keep(fee > 45)", "has a column called `fee`. In a step of god's it is written `col.fee`"), ("visits |> keep(:fee > 45)", "it is written `col.fee`"),
+                           ("visits |> add(twice = :fee * 2)", "it is written `col.fee`"))
+        @test occursin(words, try Core.eval(Main, Meta.parse(asked)); "nothing" catch problem; sprint(showerror, problem) end)
+    end
+    @test !occursin("god", try Core.eval(Main, Meta.parse("sqrt(no_such_name)")) catch problem; sprint(showerror, problem) end)
     paid = told(() -> collect(shops |> add(n = to_number(col.paid))))
-    @test occursin("`to_number(when(col.paid != \"n/a\", col.paid))`", paid) || error(paid)
-    paid = told(() -> collect(shops |> add(n = to_number(when(col.paid != "n/a", col.paid)))))
+    @test occursin("`to_number(when(col.paid != \"n/a\", col.paid, otherwise = missing))`", paid) || error(paid)
+    paid = told(() -> collect(shops |> add(n = to_number(when(col.paid != "n/a", col.paid, otherwise = missing)))))
     @test occursin("`replace_text`", paid) || occursin("replace_text(", paid) || error(paid)
     @test sprint(show, groupby(Main.kept, :customer)) == "`groupby` is not one of the verbs. The groups go at the end of the step that works on them: `kept |> summarize(rows = row_count(), by = col.customer)`"
     unread = try describe(Main.kept) catch problem; sprint(showerror, problem) end

@@ -444,7 +444,7 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
         ("sales then add [a] as 1, [a] as 2", "twice"),
         ("sales then add [x] as mean([a])", "no function"),
         ("sales then add [x] as total([a], [b])", "refuses"),
-        ("sales then add [x] as when(5, 1)", "question"),
+        ("sales then add [x] as when(5, 1, otherwise missing)", "question"),
         ("sales then add where name starts with \"q\" as 2", "`value`"),
         ("sales then add [x] as 1, where name starts with \"q\" as value", "before the values that are named"),
         ("if then take 1", "keyword"),
@@ -464,7 +464,7 @@ fn what_a_binding_cannot_write_is_refused_with_the_reason() {
         assert!(refused(sentence, Language::Python).contains("left out"), "{sentence}");
         assert!(spelled(sentence, Language::Julia).contains("missing)"), "{sentence}");
     }
-    for sentence in ["sales then keep where yes", "sales then add [x] as when(no, 1)"] {
+    for sentence in ["sales then keep where yes", "sales then add [x] as when(no, 1, otherwise missing)"] {
         assert!(refused(sentence, Language::Julia).contains("rather than a question"), "{sentence}");
         spelled(sentence, Language::Python);
     }

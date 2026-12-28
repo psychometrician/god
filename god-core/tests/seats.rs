@@ -66,9 +66,9 @@ fn a_stored_truth_with_a_hole_is_a_nullable_one_in_pandas() {
 /// later could not use, and turned a date into a count of microseconds.
 #[test]
 fn a_choice_that_answers_nothing_keeps_its_kind_in_pandas() {
-    holds("add [k] as when([revenue] > 0, [cost])", "pandas", "default=np.nan");
-    holds("add [k] as when([revenue] > 0, [day])", "pandas", "default=np.datetime64(\"NaT\")");
-    holds("add [k] as when([revenue] > 0, [product])", "pandas", "default=None");
+    holds("add [k] as when([revenue] > 0, [cost], otherwise missing)", "pandas", "default=np.nan");
+    holds("add [k] as when([revenue] > 0, [day], otherwise missing)", "pandas", "default=np.datetime64(\"NaT\")");
+    holds("add [k] as when([revenue] > 0, [product], otherwise missing)", "pandas", "default=None");
 }
 
 /// **A window of an expression keeps its group.** The grouping was dropped and

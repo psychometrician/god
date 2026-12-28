@@ -94,12 +94,28 @@ fn the_order_of_the_questions_is_the_meaning() {
 }
 
 #[test]
-fn a_row_matching_nothing_is_missing_unless_otherwise_says() {
+fn a_when_without_its_otherwise_is_refused_and_shown_the_line_with_it() {
+    let conn = pupils();
+    for (written, line) in [
+        (r#"when([score] >= 90, "yes")"#, r#"when([score] >= 90, "yes", otherwise missing)"#),
+        (r#"when([score] >= 90, "A", [score] >= 70, "B")"#, r#"when([score] >= 90, "A", [score] >= 70, "B", otherwise missing)"#),
+        // Only the word is not there.
+        (r#"when([score] >= 90, "yes", "no")"#, r#"when([score] >= 90, "yes", otherwise "no")"#),
+        ("when([score] is missing, 0, [score])", "when([score] is missing, 0, otherwise [score])"),
+    ] {
+        let told = refusal(&conn, "pupils", &format!("pupils then add [top] as {written}"));
+        assert!(told.contains("`otherwise`") && told.contains(&format!("`{line}`")), "{written} was told: {told}");
+        run(&conn, "pupils", &format!("pupils then add [top] as {line}"));
+    }
+}
+
+#[test]
+fn a_row_matching_nothing_is_missing_where_otherwise_says_so() {
     let conn = pupils();
     let (_, rows) = run(
         &conn,
         "pupils",
-        r#"pupils then add [top] as when([score] >= 90, "yes") then sort [name]"#,
+        r#"pupils then add [top] as when([score] >= 90, "yes", otherwise missing) then sort [name]"#,
     );
     assert_eq!(rows[0][2], "yes");
     assert_eq!(rows[1][2], "missing");
@@ -466,14 +482,14 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
     // **One text that is no number or no date in a column of good ones is left missing** (2026-12-27), and a date with a part left out has
     // a line of its own. Each was told `"month first"`, and by that the good ones were refused.
     for (texts, called, line, right) in [
-        (["n/a", "9.5"], "to_number([t])", r#"to_number(when([t] is not "n/a", [t]))"#, ["missing", "9.5"]),
-        (["", "9.5"], "to_number([t])", r#"to_number(when([t] is not "", [t]))"#, ["missing", "9.5"]),
-        (["-", "9.5"], "to_number([t])", r#"to_number(when([t] is not "-", [t]))"#, ["missing", "9.5"]),
-        (["n/a", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not "n/a", [t]))"#, ["missing", "2026-12-03"]),
-        ([" ", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not " ", [t]))"#, ["missing", "2026-12-03"]),
-        (["2026-02-30", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not "2026-02-30", [t]))"#, ["missing", "2026-12-03"]),
-        (["unknown", "3/12/2026"], r#"to_date([t], "day first")"#, r#"to_date(when([t] is not "unknown", [t]), "day first")"#, ["missing", "2026-12-03"]),
-        (["30/02/2026", "3/12/2026"], r#"to_date([t], "day first")"#, r#"to_date(when([t] is not "30/02/2026", [t]), "day first")"#, ["missing", "2026-12-03"]),
+        (["n/a", "9.5"], "to_number([t])", r#"to_number(when([t] is not "n/a", [t], otherwise missing))"#, ["missing", "9.5"]),
+        (["", "9.5"], "to_number([t])", r#"to_number(when([t] is not "", [t], otherwise missing))"#, ["missing", "9.5"]),
+        (["-", "9.5"], "to_number([t])", r#"to_number(when([t] is not "-", [t], otherwise missing))"#, ["missing", "9.5"]),
+        (["n/a", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not "n/a", [t], otherwise missing))"#, ["missing", "2026-12-03"]),
+        ([" ", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not " ", [t], otherwise missing))"#, ["missing", "2026-12-03"]),
+        (["2026-02-30", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not "2026-02-30", [t], otherwise missing))"#, ["missing", "2026-12-03"]),
+        (["unknown", "3/12/2026"], r#"to_date([t], "day first")"#, r#"to_date(when([t] is not "unknown", [t], otherwise missing), "day first")"#, ["missing", "2026-12-03"]),
+        (["30/02/2026", "3/12/2026"], r#"to_date([t], "day first")"#, r#"to_date(when([t] is not "30/02/2026", [t], otherwise missing), "day first")"#, ["missing", "2026-12-03"]),
         (["15/01/2026", "3/12/2026"], r#"to_date([t], "month first")"#, r#"to_date([t], "day first")"#, ["2026-01-15", "2026-12-03"]),
         (["01/15/2026", "12/3/2026"], r#"to_date([t], "day first")"#, r#"to_date([t], "month first")"#, ["2026-01-15", "2026-12-03"]),
         (["2026-01-15", "2026-12-03"], r#"to_date([t], "month first")"#, "to_date([t])", ["2026-01-15", "2026-12-03"]),
@@ -532,7 +548,7 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
         ("Thursday, December 3, 2026", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"E, U dd, yyyy")"#),
         ("2026-Dec-03", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"yyyy-u-dd")"#),
         ("Dec-26", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"u-yy") .+ Year(2000)"#),
-        ("n/a", R, r#"to_date(when(t != "n/a", t))"#),
+        ("n/a", R, r#"to_date(when(t != "n/a", t, otherwise = NA))"#),
         ("3-Dec-26", Python, r#"sums["t"] = pd.to_datetime(sums["t"], format="%d-%b-%y")"#),
         ("3-Dec-2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"])"#),
         ("December 3, 2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"])"#),

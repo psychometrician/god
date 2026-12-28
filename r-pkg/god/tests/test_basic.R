@@ -757,12 +757,12 @@ stopped <- tryCatch(run("t then add [x] as to_number([product])", t = data.frame
                     error = conditionMessage)
 check("text to_number cannot read is refused in god's words", stopped,
       paste0("\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. If it means that there is no number, ",
-             "leave it missing: `to_number(when([product] is not \"Widget\", [product]))`"))
+             "leave it missing: `to_number(when([product] is not \"Widget\", [product], otherwise missing))`"))
 check("and the line that it shows answers",
-      run("t then add [x] as to_number(when([product] is not \"Widget\", [product]))", t = data.frame(product = c("Widget", "12.5")))$x, c(NA, 12.5))
+      run("t then add [x] as to_number(when([product] is not \"Widget\", [product], otherwise missing))", t = data.frame(product = c("Widget", "12.5")))$x, c(NA, 12.5))
 check_error("and in R's spelling, from R",
             collect(data.frame(day = "soon") |> add(d = to_date(day))),
-            "illegal: `to_date(day)` met the text \"soon\", which is not a date. If it means that there is no date, leave it missing: `to_date(when(day != \"soon\", day))`")
+            "illegal: `to_date(day)` met the text \"soon\", which is not a date. If it means that there is no date, leave it missing: `to_date(when(day != \"soon\", day, otherwise = NA))`")
 check("a missing value is not refused, and converts to missing",
       is.na(collect(data.frame(x = c("1", NA)) |> add(n = to_number(x)))$n), c(FALSE, TRUE))
 check_error("a line break in the value is shown, and the refusal kept whole",
@@ -1551,6 +1551,8 @@ for (case in list(
   list("a second table in add_rows", quote(patches |> add_rows(patches, bought)), "|> add_rows(bought)", NULL),
   list("a formula in when", quote(patches |> add(s = when(v > 2 ~ "high", TRUE ~ "low"))),
        "when(v > 2, \"high\", otherwise = \"low\")", quote(patches |> add(s = when(v > 2, "high", otherwise = "low")))),
+  list("a formula in when with nothing for the rest", quote(patches |> add(s = when(v > 2 ~ "high"))),
+       "when(v > 2, \"high\", otherwise = NA)", quote(patches |> add(s = when(v > 2, "high", otherwise = NA)))),
   list(".default in when", quote(patches |> add(s = when(v > 2, "high", .default = "low"))), "otherwise = \"low\"", NULL),
   list("across", quote(collect(patches |> summarize(across(c(v, w), mean), by = g))),
        "summarize(where(is_in(name, \"v\", \"w\"), average(value)), by = g)",
@@ -2232,15 +2234,19 @@ check("so the same questions the other way round answer differently",
       collect(pupils |> add(band = when(score >= 70, "B", score >= 90, "A", otherwise = "C")))$band,
       c("B", "B", "C"))
 
-check("a row matching nothing is missing without an otherwise",
-      collect(pupils |> add(top = when(score >= 90, "yes")))$top,
+check_error("a when without its otherwise is refused, and shown the line that leaves the rest empty",
+            collect(pupils |> add(top = when(score >= 90, "yes"))), "`when(score >= 90, \"yes\", otherwise = NA)`")
+check_error("and where only the word is not there, the line with it",
+            collect(pupils |> add(top = when(score >= 90, "yes", "no"))), "`when(score >= 90, \"yes\", otherwise = \"no\")`")
+check("a row matching nothing is missing where otherwise says so",
+      collect(pupils |> add(top = when(score >= 90, "yes", otherwise = NA)))$top,
       c("yes", NA, NA))
 
 check_error("every answer has to be the same kind of thing",
             collect(pupils |> add(band = when(score >= 90, "A", otherwise = 0))),
             "same kind of thing")
 check_error("a question with no answer beside it is refused",
-            pupils |> add(band = when(score >= 90, "A", score >= 70)),
+            collect(pupils |> add(band = when(score >= 90, "A", score >= 70))),
             "needs the answer that goes with it")
 check_error("and a named argument that is not otherwise",
             pupils |> add(band = when(score >= 90, "A", else_ = "C")),
@@ -4739,11 +4745,21 @@ local({
     same(west |> dplyr::filter(!any(fee > 60), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::filter(!any(fee > 60, na.rm = TRUE), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::filter(all(fee > 30, na.rm = TRUE), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!any(na.omit(fee > 60)), .by = vet), of = visits, more = TRUE)
+    # A vet with no fee at all: the sum is 0 in R, the largest is below every number, and the mean is none.
+    same(west |> dplyr::filter(!(sum(fee, na.rm = TRUE) > 50), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(sum(fee, na.rm = TRUE) < 50, .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(sum(fee, na.rm = TRUE) == 0, .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(!(mean(fee, na.rm = TRUE) > 50), .by = vet), of = visits, more = TRUE)
+    same(west |> dplyr::filter(all(na.omit(fee > 30)), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::filter(!all(kind != "cat"), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::filter(anyNA(fee) & !anyNA(kind), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::filter(!(any(kind == "dog") & any(fee > 40)), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = !all(is.na(fee))), of = visits)
     same(west |> dplyr::group_by(vet) |> dplyr::summarise(both = all(c("dog", "cat") %in% kind)), of = visits)
+    same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = all(na.omit(fee > 30))), of = visits)
+    same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = any(na.omit(fee) > 40)), of = visits)
+    same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = all(fee > 30, na.rm = TRUE)), of = visits)
     # A rank passes over a row with nothing to rank, and `take` would take it.
     same(west |> dplyr::filter(dplyr::min_rank(dplyr::desc(fee)) <= 1, .by = vet), of = visits, more = TRUE)
     check("no `take` is told beside a rank over a gap", grepl("take(1", said(visits |> dplyr::filter(dplyr::min_rank(dplyr::desc(fee)) <= 1, .by = vet)), fixed = TRUE), FALSE)

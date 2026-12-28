@@ -99,7 +99,7 @@ EXTRA = [
     ("sales then keep where not ([a] is missing)", "another", "another", "another"),
     ("sales then add [x] as 2.0", "another", "same", "same"),
     ("sales then keep where 5 < [a]", "same", "another", "same"),
-    ("sales then add [x] as when([a] > 1, 2, otherwise missing)", "same", "another", "same"),
+    ("sales then add [x] as when([a] > 1, 2, otherwise missing)", "same", "same", "same"),
     ("sales then widen name [q], value [v] missing missing", "same", "another", "same"),
     ("sales then add [x] as previous([a], 1)", "same", "another", "another"),
     ("sales then add [x] as following([a], 1)", "same", "another", "another"),

@@ -146,7 +146,8 @@ one is not a conversion and does not begin `to_`: `round_below` and
 `round_above` say which way they go, and `round_to([x], 0)` goes to the nearest
 
 **The conditional.** `when(question, answer, …, otherwise = )`, where the first
-question that is true wins.
+question that is true wins. The `otherwise` is required, as in `look_up`:
+`otherwise = NA` leaves the rest empty.
 
 **The lookup table.** `look_up(column, from, to, …, otherwise = )`, written
 values becoming written values, pairs side by side. The `otherwise` is

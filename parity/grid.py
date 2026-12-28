@@ -83,7 +83,7 @@ SCALARS = [
     ("year([d])", "n"), ("month([d])", "n"), ("day([d])", "n"), ("weekday([d])", "n"), ("hour([at])", "n"),
     ("year([at])", "n"), ("weekday([at])", "n"), ('look_up([region], "West", 1, "East", 2, otherwise 0)', "n"),
     ('look_up([region], "West", 1, otherwise missing)', "n"), ("when([revenue] > 200, [cost], otherwise 0)", "n"),
-    ("when([x] > 0, [revenue])", "n"), ("when([x] > 0, missing, otherwise [cost])", "n"),
+    ("when([x] > 0, [revenue], otherwise missing)", "n"), ("when([x] > 0, missing, otherwise [cost])", "n"),
     ("lower([region])", "t"), ("upper([product])", "t"), ("trim([note])", "t"),
     ('replace_text([note], "r", "R")', "t"), ('split_text([note], " ", 2)', "t"),
     ('join_text([region], "-", [product])', "t"), ("to_text([x])", "t"), ("to_text([revenue])", "t"),
@@ -92,7 +92,7 @@ SCALARS = [
     ("characters_from([product], 2)", "t"), ("characters_from([product], 2, 3)", "t"),
     ('look_up([region], "West", "W", otherwise [region])', "t"),
     ('look_up([region], "West", "home", otherwise missing)', "t"),
-    ('when([x] > 0, "up", otherwise "down")', "t"), ("when([x] > 0, [region])", "t"),
+    ('when([x] > 0, "up", otherwise "down")', "t"), ("when([x] > 0, [region], otherwise missing)", "t"),
     ('total(where name is in {"revenue", "cost", "x"})', "n"), ('average(where name is in {"cost", "x"})', "n"),
     ('largest(where name is in {"cost", "x"})', "n"), ('smallest(where name is in {"cost", "x"} as value * 2)', "n"),
     ('total(where kind is "number" as when(value is missing, 1, otherwise 0))', "n"),
@@ -104,14 +104,14 @@ SCALARS = [
     ("[ok] and [x] > 0", "b"), ("[ok] or [x] > 0", "b"), ("not ([x] > 0)", "b"),
     ("[x] > 0 and [cost] > 50", "b"), ("[x] > 0 or [ok] and [cost] > 50", "b"),
     ("([x] > 0 or [ok]) and [cost] > 50", "b"), ("not ([ok] or [x] > 0)", "b"), ("not [ok] and [cost] > 50", "b"),
-    ("when([x] > 0, [ok])", "b"), ("first_present([ok], no)", "b"),
+    ("when([x] > 0, [ok], otherwise missing)", "b"), ("first_present([ok], no)", "b"),
     ('to_date(join_text(to_text(month([d])), "/", to_text(day([d])), "/", to_text(year([d]))), "month first")', "d"),
     ('to_date(join_text(to_text(day([d])), "-", to_text(month([d])), "-", to_text(year([d])), " 23:59"), "day first")', "d"),
     ("to_datetime(to_text([at]))", "w"), ("hour(to_datetime(to_text([at])))", "n"),
     ('hour(to_datetime(join_text(to_text(month([d])), ".", to_text(day([d])), ".2026 7:05 PM"), "month first"))', "n"),
     ('to_datetime([ordered_on]) < to_datetime("2026-01-05 12:00")', "b"),
     ("to_date([ordered_on])", "d"), ("to_date([at])", "d"), ("days_after([d], 10)", "d"),
-    ('first_present([d], to_date("2026-01-01"))', "d"), ("when([x] > 0, [d])", "d"),
+    ('first_present([d], to_date("2026-01-01"))', "d"), ("when([x] > 0, [d], otherwise missing)", "d"),
     ('look_up([region], "West", to_date("2026-01-01"), otherwise missing)', "d"),
 ]
 # What takes each kind, `{}` standing for the function put inside it.
@@ -162,7 +162,7 @@ TOLD = {"join_rows": ', "+"', "percentile": ", 90"}
 WINDOWS = ["previous", "following", "latest", "rank"]
 PLACES = [
     "row_number()", "row_number() * 2", "row_number() <= 2", "row_number() is in {1, 3}", "row_number() - 100",
-    'when(row_number() is 1, "first")', "row_number() / row_count()", "row_number() - rank([revenue])",
+    'when(row_number() is 1, "first", otherwise missing)', "row_number() / row_count()", "row_number() - rank([revenue])",
     "row_number() is missing", "row_count()", "row_count() > 2", "rank([revenue]) - 100", "2 * rank([revenue])",
     "[revenue] / total([revenue])", "[revenue] - average([revenue])", "[revenue] - previous([revenue])",
     "([revenue] - previous([revenue])) / previous([revenue])", "running_total([revenue]) / total([revenue])",
@@ -234,7 +234,7 @@ def sentences() -> list[tuple[str, str]]:
             ask("when's test", f'add [k] as when({c.format(p)}, "a", otherwise "b")')
             ask("a column kept", f"{made}keep where {c.format('[k]')}")
             ask("a column in a when", f"{made}add [m] as when({c.format('[k]')}, 1, otherwise 0)")
-        ask("when's answer", f"add [k] as when([revenue] >= 200, {f})")
+        ask("when's answer", f"add [k] as when([revenue] >= 200, {f}, otherwise missing)")
         ask("when's otherwise", f"add [k] as when([revenue] >= 200, {f}, otherwise {f})")
         if kind in LOOKED_UP:
             ask("look_up", f'add [k] as look_up({f}, {LOOKED_UP[kind]}, "one", otherwise "other")')
@@ -293,7 +293,7 @@ def sentences() -> list[tuple[str, str]]:
                     if g not in ("unique_count", "join_rows"):
                         ask(f"compared{by}", f"{start}add [k] as [{c}] is {call}{by}")
                     ask(f"when's test{by}", f'{start}add [k] as when({call} is missing, "none", otherwise "some"){by}')
-                    ask(f"when's answer{by}", f"{start}add [k] as when([x] > 0, {call}){by}")
+                    ask(f"when's answer{by}", f"{start}add [k] as when([x] > 0, {call}, otherwise missing){by}")
                 ask("widen", start + CELL.format(call))
             for w in WINDOWS + (["running_total"] if kind == "n" else []):
                 forms = [f"[{c}]"]
@@ -305,7 +305,7 @@ def sentences() -> list[tuple[str, str]]:
                         ask(f"add{by}", f"{SORTED}add [k] as {call}{by}")
                         ask(f"is missing{by}", f"{SORTED}add [k] as {call} is missing{by}")
                         ask(f"when's test{by}", f'{SORTED}add [k] as when({call} is missing, "none", otherwise "some"){by}')
-                        ask(f"when's answer{by}", f"{SORTED}add [k] as when([x] > 0, {call}){by}")
+                        ask(f"when's answer{by}", f"{SORTED}add [k] as when([x] > 0, {call}, otherwise missing){by}")
                         ask(f"a column dropped{by}", f"{SORTED}add [k] as {call}{by} then drop_missing [k]")
                         if w != "rank":
                             ask(f"compared{by}", f"{SORTED}add [k] as [{c}] is {call}{by}")

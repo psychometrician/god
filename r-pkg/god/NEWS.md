@@ -21,6 +21,20 @@ changed, and the message shows the line to write. The first section lists them.
   with `starts with` and `ends with`: `[region] is in {"East", "West"}`.
 * **What follows the first argument of `take`, `take_last` and `join` needs its
   name**: `join(products, by = product)`.
+* **`first` and `last` with a `by` need a `sort` before them**, as `previous`
+  does. A group has no first row until something says which one it is.
+
+  ```r
+  sales |> sort(day) |> summarize(price = last(price), by = shop)
+  ```
+
+* **`when` always says what the rest get**, as `look_up` does. Without
+  `otherwise` it is refused, and `otherwise = NA` leaves those rows empty:
+
+  ```r
+  sales |> add(size = when(revenue > 100, "big", otherwise = NA))
+  ```
+
 * **`missing` says its kind** where a step makes a column of it:
   `to_number(NA)`, `to_text(NA)` or `to_date(NA)`.
 * god needs DuckDB 2.0 or later, R 4.2 or later, and Python 3.11 or later.
@@ -31,12 +45,15 @@ changed, and the message shows the line to write. The first section lists them.
   Spark stopped.
 * `add(revenue = revenue * 2)` keeps `revenue` where it stood. It used to move
   the column to the end.
-* Rows stay where they were through every step that does not sort. `first` and
-  `last` with no `sort` read the first row and the last one, and `take(5)` in
-  the middle of a sentence takes the first five. On a long table each could
-  give other rows, and not the same ones on every run.
+* Rows stay where they were through every step that does not sort. With no `by`
+  and no `sort`, `first` and `last` read the first row and the last one, and
+  `take(5)` in the middle of a sentence takes the first five. On a long table
+  each could give other rows, and not the same ones on every run.
+* `join_rows` with no `sort` puts its texts in alphabetical order. It kept them
+  in the order of the rows.
+* `split_text` is missing where a text has no such piece. It was an empty text.
 * A number too large for the kind of whole number its column has is answered.
-  It stopped the sentence in R, and could be wrong on Spark.
+  It stopped the sentence, and could be wrong on Spark.
 * In R, a misspelled argument is refused by its name. `sort(revenue,
   mising = "cost")` was read as one more column to sort by.
 

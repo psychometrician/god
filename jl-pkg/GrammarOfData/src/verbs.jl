@@ -996,27 +996,27 @@ function in_order(values::AbstractSet)
     end
 end
 
-function when(pairs...; otherwise = nothing)
+struct Unsaid end
+
+function when(pairs...; otherwise = Unsaid())
     isempty(pairs) && throw(GodError(
         "`when` needs at least one question and the answer that goes with it: when(col.score >= 90, \"A\", otherwise = \"C\")"))
-    iseven(length(pairs)) || throw(GodError(
-        "each question `when` asks needs the answer that goes with it, right after it: when(col.score >= 90, \"A\", otherwise = \"C\")"))
     parts = String[]
-    for place in 1:2:length(pairs)
+    for place in 1:2:length(pairs) - 1
         test, answer = pairs[place], pairs[place + 1]
         test isa Bool && throw(GodError(
             "`when` asks a question first, and Julia answered this one itself, `$test`, before the pipeline ran. " *
-            "Write a column as `col.score`, and compare it with `==`, `<` or `>`: when(col.score >= 90, \"A\")"))
+            "Write a column as `col.score`, and compare it with `==`, `<` or `>`: when(col.score >= 90, \"A\", otherwise = \"C\")"))
         test isa Piece || throw(GodError(
             "`when` asks a question first and gives an answer second, and $(handed(test)) is not a question. " *
-            "Compare something: when(col.score >= 90, \"A\")"))
+            "Compare something: when(col.score >= 90, \"A\", otherwise = \"C\")"))
         push!(parts, argument(test), argument(answer))
     end
-    otherwise === nothing || push!(parts, "otherwise $(argument(otherwise))")
+    # A question with no answer behind it, and a `when` with no `otherwise`, are told by the engine, in the reader's own words.
+    isodd(length(pairs)) && push!(parts, argument(last(pairs)))
+    otherwise isa Unsaid || push!(parts, "otherwise $(argument(otherwise))")
     return Piece("when($(join(parts, ", ")))")
 end
-
-struct Unsaid end
 
 function look_up(subject, pairs...; otherwise = Unsaid())
     parts = String[argument(subject); [argument(each) for each in pairs]]

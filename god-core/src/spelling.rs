@@ -763,9 +763,10 @@ impl R {
                     parts.push(Self::argument(test, place)?);
                     parts.push(Self::argument(answer, place)?);
                 }
-                if let Some(fallback) = otherwise {
-                    parts.push(format!("otherwise = {}", Self::argument(fallback, place)?));
-                }
+                parts.push(match otherwise {
+                    Some(fallback) => format!("otherwise = {}", Self::argument(fallback, place)?),
+                    None => "otherwise = NA".to_string(),
+                });
                 (format!("when({})", parts.join(", ")), R_WHOLE)
             }
             Expr::Lookup { subject, pairs, otherwise, .. } => {
@@ -1188,9 +1189,8 @@ impl<H: Dotted> Written<H> {
                     parts.push(Self::argument(test)?);
                     parts.push(Self::argument(answer)?);
                 }
-                if let Some(fallback) = otherwise {
-                    parts.push(format!("otherwise = {}", Self::argument(fallback)?));
-                }
+                let missing = Expr::Missing { span: e.span() };
+                parts.push(format!("otherwise = {}", Self::argument(otherwise.as_deref().unwrap_or(&missing))?));
                 (format!("when({})", parts.join(", ")), WHOLE)
             }
             Expr::Lookup { subject, pairs, otherwise, .. } => {

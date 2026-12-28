@@ -3249,6 +3249,8 @@ god_when <- function(e) {
     } else if (nzchar(named[[length(parts)]])) {
       said[[length(said)]] <- sprintf("%s = %s", named[[length(parts)]], said[[length(said)]])
     }
+    # dplyr leaves the rest missing where nothing says what they get.
+    if (!any(startsWith(said, "otherwise = "))) said <- c(said, "otherwise = NA")
     god_stop(
       sprintf("`~` is how dplyr joins a question to its answer. `when` takes the two with a comma between them: when(%s)",
               paste(said, collapse = ", ")),
@@ -3266,13 +3268,7 @@ god_when <- function(e) {
       call. = FALSE
     )
   }
-  if (length(pairs) %% 2L != 0L) {
-    god_stop(
-      "each question `when` asks needs the answer that goes with it, right after it: when(score >= 90, \"A\", otherwise = \"C\")",
-      call. = FALSE
-    )
-  }
-
+  # A question with no answer behind it, and a `when` with no `otherwise`, are told by the engine, in the reader's own words.
   written <- vapply(pairs, god_argument, character(1))
   if (length(fallback)) {
     written <- c(written, sprintf("otherwise %s", god_argument(fallback[[1L]])))

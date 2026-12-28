@@ -568,8 +568,8 @@ fn value_is_read_inside_a_when() {
             "add [revenue] as when([revenue] < 100, 0, otherwise [revenue]), [cost] as when([cost] < 100, 0, otherwise [cost])",
         ),
         (
-            r#"summarize where name is "revenue" or name is "cost" as total(when(value is missing, 1)) by [region]"#,
-            "summarize [revenue] as total(when([revenue] is missing, 1)), [cost] as total(when([cost] is missing, 1)) by [region]",
+            r#"summarize where name is "revenue" or name is "cost" as total(when(value is missing, 1, otherwise missing)) by [region]"#,
+            "summarize [revenue] as total(when([revenue] is missing, 1, otherwise missing)), [cost] as total(when([cost] is missing, 1, otherwise missing)) by [region]",
         ),
         (
             r#"keep where any name is "revenue" or name is "cost" as when(value > 250, yes, otherwise no)"#,
@@ -3214,7 +3214,7 @@ fn a_reader_from_another_library_is_told_what_to_write() {
         ("sales then add [m] as hour([product])", "hour(to_datetime([product]))"),
         ("sales then add [m] as total([revenue], [cost])", "total(where name is in {\"revenue\", \"cost\"})"),
         ("sales then add [m] as mean([revenue], [cost])", "average(where name is in {\"revenue\", \"cost\"})"),
-        ("sales then add [m] as na_if([revenue], 0)", "when([revenue] is not 0, [revenue])"),
+        ("sales then add [m] as na_if([revenue], 0)", "when([revenue] is not 0, [revenue], otherwise missing)"),
         ("sales then add [m] as cut([revenue], 3)", "when([revenue] > 100, \"high\", [revenue] > 50, \"middle\", otherwise \"low\")"),
         ("sales then add [m] as [region] + \"-\" + [product]", "join_text([region], \"-\", [product])"),
         ("sales then add [m] as [region] + \"-\" + [revenue]", "join_text([region], \"-\", to_text([revenue]))"),

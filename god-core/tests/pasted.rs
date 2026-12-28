@@ -915,17 +915,17 @@ fn an_answer_inside_another_is_a_column_first() {
     let conn = orders();
     for (step, sql) in [
         (
-            "summarize [x] as average(when([price] > average([price]), [price]))",
+            "summarize [x] as average(when([price] > average([price]), [price], otherwise missing))",
             "SELECT avg(price) AS x FROM orders WHERE price > (SELECT avg(price) FROM orders)",
         ),
         (
-            "summarize [x] as average(when([price] > average([price]), [price])) by [shop]",
+            "summarize [x] as average(when([price] > average([price]), [price], otherwise missing)) by [shop]",
             "SELECT shop, avg(price) FILTER (price > usual) AS x FROM (SELECT *, avg(price) OVER (PARTITION BY shop) AS usual FROM orders) GROUP BY shop",
         ),
         ("summarize [x] as mean(some_of([price], [price] > mean([price])))", "SELECT avg(price) AS x FROM orders WHERE price > (SELECT avg(price) FROM orders)"),
         ("add [x] as total([price] / total([price]))", "SELECT id, 1 AS x FROM orders"),
         (
-            "keep where [price] > average(when([price] > average([price]), [price]))",
+            "keep where [price] > average(when([price] > average([price]), [price], otherwise missing))",
             "SELECT * FROM orders WHERE price > (SELECT avg(price) FROM orders WHERE price > (SELECT avg(price) FROM orders))",
         ),
     ] {
@@ -1982,7 +1982,7 @@ fn a_choice_of_columns_in_another_place_is_put_right() {
         // The second column of these is no second column to do the same with.
         ("summarize [t] as n_distinct([q1], [q2])", "`then pick [q1, q2] then drop_duplicates then summarize [t] as row_count()`"),
         ("summarize [t] as unique_count([q1], [note]) by [id]", "`then pick [id, q1, note] then drop_duplicates then summarize [t] as row_count() by [id]`"),
-        ("summarize [t] as np.average([q1], [q2])", "`total([q1] * [q2]) / total(when([q1] is not missing, [q2]))`"),
+        ("summarize [t] as np.average([q1], [q2])", "`total([q1] * [q2]) / total(when([q1] is not missing, [q2], otherwise missing))`"),
         ("summarize [t] as first([q1], [q2])", "`first` takes one column, and 2 were written"),
         // What stands beside a `where` and does not read `value` is a column of its own.
         ("summarize where kind is \"number\", total([q1])", "`summarize where kind is \"number\" as average(value), [total_q1] as total([q1])`"),

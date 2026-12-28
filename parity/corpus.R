@@ -137,7 +137,7 @@ sales |> pick(region, product, revenue) |> widen(name = product, value = average
 ---
 sales |> add(size = when(revenue >= 300, "big", revenue >= 150, "medium", otherwise = "small")) |> pick(product, revenue, size) |> take(4)
 ---
-sales |> add(flag = when(cost > 90, "high")) |> pick(product, cost, flag) |> take(3)
+sales |> add(flag = when(cost > 90, "high", otherwise = NA)) |> pick(product, cost, flag) |> take(3)
 ---
 sales |> summarize(n = row_count(), by = region) |> add(busy = when(n > 3, TRUE, otherwise = FALSE))
 ---
@@ -416,7 +416,7 @@ sales |> add(behind = rank(revenue) - 5, ahead = 5 - rank(revenue, desc = TRUE))
 ---
 sales |> add(large = revenue >= 250) |> add(small = !large, known = !is_missing(!large), both = large & cost > 80) |> pick(revenue, cost, small, known, both)
 ---
-sales |> add(spent = when(revenue > 200, cost)) |> add(left = revenue - spent) |> pick(revenue, spent, left)
+sales |> add(spent = when(revenue > 200, cost, otherwise = NA)) |> add(left = revenue - spent) |> pick(revenue, spent, left)
 ---
 sales |> add(size = look_up(!(revenue > 200), TRUE, "small", FALSE, "large", otherwise = "unknown")) |> pick(revenue, size)
 ---

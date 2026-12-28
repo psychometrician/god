@@ -77,6 +77,9 @@ Pkg.add("GrammarOfData")
 ```""",
 }
 
+# What stands in front of the line that installs it, on the language's own page.
+BEFORE = {"R": "On Linux, begin with the second block below: it saves a long wait.\n\n"}
+
 NOTES = {
     "R": """On Windows, and on macOS with R from CRAN, that is all. On Linux, and with Homebrew's R, the package is built on
 your computer, which needs a C compiler and [Rust](https://rustup.rs/). DuckDB takes long to build, so on Linux take it
@@ -116,7 +119,7 @@ def page(language):
              "In Python 3.11 or later:", INSTALL["Python"], "In Julia 1.10 or later:", INSTALL["Julia"]])
     else:
         first = "\n\n".join([FIRST[language], ANSWER])
-        install = "\n\n".join([INSTALL[language], NOTES[language]])
+        install = BEFORE.get(language, "") + "\n\n".join([INSTALL[language], NOTES[language]])
     written = "" if language != "Julia" else (
         "\nMuch of this package's code was written with AI models, and is reviewed and maintained by its author.\n")
     return f"""{title}

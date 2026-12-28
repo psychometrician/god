@@ -405,9 +405,9 @@ sales                                   region:text  product:text  revenue:numbe
 └ take 4                                product  revenue  size
     at most 4 rows
 ---
-sales then add [flag] as when([cost] > 90, "high") then pick [product, cost, flag] then take 3
+sales then add [flag] as when([cost] > 90, "high", otherwise missing) then pick [product, cost, flag] then take 3
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ add [flag] as when([cost] > 90, "high")
+├ add [flag] as when([cost] > 90, "high", otherwise missing)
 │                                       region  product  revenue  cost  ordered_on  +flag:text
 ├ pick [product, cost, flag]            product  cost  flag
 │                                       -region  -revenue  -ordered_on
@@ -1529,9 +1529,9 @@ sales                                   region:text  product:text  revenue:numbe
                                         revenue  cost  small  known  both
                                         -region  -product  -ordered_on  -large
 ---
-sales then add [spent] as when([revenue] > 200, [cost]) then add [left] as [revenue] - [spent] then pick [revenue, spent, left]
+sales then add [spent] as when([revenue] > 200, [cost], otherwise missing) then add [left] as [revenue] - [spent] then pick [revenue, spent, left]
 sales                                   region:text  product:text  revenue:number  cost:number  ordered_on:date
-├ add [spent] as when([revenue] > 200, [cost])
+├ add [spent] as when([revenue] > 200, [cost], otherwise missing)
 │                                       region  product  revenue  cost  ordered_on  +spent:number
 ├ add [left] as ([revenue] - [spent])   region  product  revenue  cost  ordered_on  spent  +left:number
 └ pick [revenue, spent, left]           revenue  spent  left

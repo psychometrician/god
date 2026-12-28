@@ -102,7 +102,7 @@ sales then pick [region, product, revenue] then widen name [product], value aver
 ---
 sales then add [size] as when([revenue] >= 300, "big", [revenue] >= 150, "medium", otherwise "small") then pick [product, revenue, size] then take 4
 ---
-sales then add [flag] as when([cost] > 90, "high") then pick [product, cost, flag] then take 3
+sales then add [flag] as when([cost] > 90, "high", otherwise missing) then pick [product, cost, flag] then take 3
 ---
 sales then summarize [n] as row_count() by [region] then add [busy] as when([n] > 3, yes, otherwise no)
 ---
@@ -375,7 +375,7 @@ sales then add [behind] as rank([revenue]) - 5, [ahead] as 5 - rank([revenue] de
 ---
 sales then add [large] as [revenue] >= 250 then add [small] as not [large], [known] as (not [large]) is not missing, [both] as [large] and [cost] > 80 then pick [revenue, cost, small, known, both]
 ---
-sales then add [spent] as when([revenue] > 200, [cost]) then add [left] as [revenue] - [spent] then pick [revenue, spent, left]
+sales then add [spent] as when([revenue] > 200, [cost], otherwise missing) then add [left] as [revenue] - [spent] then pick [revenue, spent, left]
 ---
 sales then add [size] as look_up(not ([revenue] > 200), yes, "small", no, "large", otherwise "unknown") then pick [revenue, size]
 ---

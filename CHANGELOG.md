@@ -21,12 +21,18 @@ line to write.
   with `starts with` and `ends with`.
 - **The details of `take`, `take_last` and `join` need their names**:
   `join(products, by = product)`.
+- **`when` always says what the rest get**, as `look_up` does:
+  `when(revenue > 100, "big", otherwise = NA)`. Without `otherwise` it is refused.
 - **A `missing` that becomes a column says its kind**: `to_number(NA)`,
   `to_text(NA)` or `to_date(NA)`.
 - **A division by 0 is missing**, on every engine.
-- **Rows stay where they are until a sentence sorts.** `first`, `last` and `take`
-  with no `sort` read the rows as the table has them, and give the same answer on
-  every run.
+- **`first` and `last` with a `by` need a `sort` before them**, as `previous` does:
+  `sort(day) |> summarize(price = last(price), by = shop)`.
+- **Rows stay where they are until a sentence sorts.** With no `by`, `first`, `last`
+  and `take` read the rows as the table has them, and give the same answer on every
+  run.
+- `join_rows` with no `sort` puts its texts in alphabetical order.
+- `split_text` is missing where a text has no such piece. It was an empty text.
 - A column that `add` replaces keeps its place in the table.
 - `widen` makes its new columns in the order of their values.
 - Text that `to_number` or `to_date` cannot read is refused, and the message shows
@@ -65,7 +71,7 @@ line to write.
 ### Fixed
 
 - A number too large for the kind of whole number its column has is answered. It
-  stopped the sentence in R, and could be wrong on Spark.
+  stopped the sentence, and could be wrong on Spark.
 - `median` of decimal numbers is no longer rounded.
 - In R, a verb on a data frame no longer reads a table of the same name in the
   database that is in use.

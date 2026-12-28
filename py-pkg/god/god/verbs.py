@@ -2582,7 +2582,24 @@ def first_present(*columns):
     return Expr(f"first_present({written})")
 
 
-def when(*pairs, otherwise=None):
+# `otherwise` must be tellable apart from `otherwise=None`, because None is how
+# Python writes `missing` and `otherwise=None` is a real sentence. Left out
+# entirely, the clause is left out of the text and the engine says what is owed.
+#
+# **It shows as what it means.** A bare `object()` printed in `help(look_up)` as
+# `otherwise=<object object at 0x1008a8bd0>`, an address that tells a reader
+# nothing and changes every session.
+class _Unsaid:
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "<required>"
+
+
+_UNSAID = _Unsaid()
+
+
+def when(*pairs, otherwise=_UNSAID):
     """The first question that is true, and the answer beside it.
 
     ``add(band = when(col.score >= 90, "A", col.score >= 70, "B", otherwise = "C"))``
@@ -2591,8 +2608,8 @@ def when(*pairs, otherwise=None):
     order is the meaning: the first one that is true wins. That is the same
     reading `first_present` asks for, a list in priority order rather than a set.
 
-    Left without an `otherwise`, a row that matched nothing is missing, which is
-    what SQL and dplyr both do.
+    The `otherwise` says what a row gets that matched nothing, and it is required,
+    as it is in `look_up`. ``otherwise = None`` leaves those rows missing.
 
     **It is not spelled with Python's own conditional.** ``"A" if col.score >= 90 else "B"``
     asks the question once, for one yes or no, and a column has an answer on every row. god
@@ -2615,19 +2632,13 @@ def when(*pairs, otherwise=None):
             "`when` needs at least one question and the answer that goes with "
             'it: when(col.score >= 90, "A", otherwise = "C")'
         )
-    if len(pairs) % 2 != 0:
-        raise GodError(
-            "each question `when` asks needs the answer that goes with it, right "
-            'after it: when(col.score >= 90, "A", otherwise = "C")'
-        )
-
     written = []
     # A truth Python's `is` made of a column, as a question or an answer, is
     # refused (round 20's finding 7), and so is what its `and` or `or` handed
     # on (round 22's finding 2); one written out is a sentence.
-    for truth in (*pairs, otherwise):
+    for truth in (*pairs, *(() if otherwise is _UNSAID else (otherwise,))):
         _refuse_python_is(truth, "when")
-    for i in range(0, len(pairs), 2):
+    for i in range(0, len(pairs) - 1, 2):
         test, value = pairs[i], pairs[i + 1]
         # **A truth written out is a question too** (round 16), `yes` or `no`,
         # as the grammar and R's `when(FALSE, ...)` read it: refused here, the
@@ -2640,31 +2651,16 @@ def when(*pairs, otherwise=None):
             raise GodError(
                 f"`when` asks a question first and gives an answer second, and "
                 f"{handed(test)} is not a question. Compare something: "
-                "when(col.score >= 90, \"A\")"
+                "when(col.score >= 90, \"A\", otherwise = \"C\")"
             )
         written.append(_bare(test._text))
         written.append(_argument(value))
-    if otherwise is not None:
+    # A question with no answer behind it, and a `when` with no `otherwise`, are told by the engine, in the reader's own words.
+    if len(pairs) % 2 != 0:
+        written.append(_argument(pairs[-1]))
+    if otherwise is not _UNSAID:
         written.append(f"otherwise {_argument(otherwise)}")
     return Expr("when({})".format(", ".join(written)))
-
-
-# `otherwise` must be tellable apart from `otherwise=None`, because None is how
-# Python writes `missing` and `otherwise=None` is a real sentence — the strict
-# lookup. Left out entirely, the clause is left out of the text and the engine
-# says what is owed.
-#
-# **It shows as what it means.** A bare `object()` printed in `help(look_up)` as
-# `otherwise=<object object at 0x1008a8bd0>`, an address that tells a reader
-# nothing and changes every session.
-class _Unsaid:
-    __slots__ = ()
-
-    def __repr__(self) -> str:
-        return "<required>"
-
-
-_UNSAID = _Unsaid()
 
 
 def look_up(subject, *pairs, otherwise=_UNSAID):
