@@ -325,6 +325,11 @@ the same words. The chapters [Writing it in R](languages/r.qmd), [Writing it in
 Python](languages/python.qmd) and [Writing it in Julia](languages/julia.qmd)
 show what to do when another package, or a variable of yours, has the same name.
 
+This book describes god `r read.dcf("../r-pkg/god/DESCRIPTION", "Version")[[1]]`, and the number is the same in all three languages. An
+older copy can refuse a word that a page here uses. So if an example does not run for
+you, look at your version first: `packageVersion("god")` in R, `god.__version__` in
+Python after `import god`, and `pkgversion(GrammarOfData)` in Julia.
+
 Every example ran in each language that it is shown in when this book was built,
 exactly as printed.
 
