@@ -3428,6 +3428,27 @@ _asked_of["open_kept"], _asked_of["kept"] = _kept >> keep(col.id > 0), _kept
 for _asked in ("(_k.fee > 40) != _k.ok", "(_k.fee > 40) == _k.ok", "_k.ok != (_k.fee > 40)", "~((_k.fee > 40) == _k.ok)", "(_k.kind == 'dog') == _k.ok", "((_k.fee > 40) != _k.ok) & (_k.id > 2)",
                "(_k.fee > 40) != _k.paid", "(_k.fee > 40) == _k.paid", "(_k.fee > 40) != _k.paid.fillna(False)", "_k.paid.fillna(False) == (_k.fee > 40)", "~((_k.fee > 40) == _k.paid.fillna(True))"):
     _pasted(f"open_kept[{_asked.replace('_k.', 'open_kept.')}]", "open_kept >> ", "{} >> pick(col.id)", _kept[eval(_asked, {"_k": _kept})][["id"]])
+# The row with the largest fee of each vet, and the first of some of a group's rows (2026-12-28). `first(when(...))` is the first row's, which may be none of them.
+_full = _kept[_kept.vet.notna() & _kept.fee.notna()].drop_duplicates(["vet", "fee"]).drop(columns="paid")
+_asked_of["open_full"] = _full >> keep(col.id > 0)
+for _asked in ('v.loc[v.groupby("vet").fee.idxmax()]', 'v.loc[v.groupby("vet")["fee"].idxmin()]', 'v.loc[v.groupby("vet").fee.idxmax(), ["id", "fee"]]'):
+    _pasted(_asked.replace("v.", "open_full.").replace("[v", "[open_full"), "open_full >> ", "{} >> sort(col.id)", eval(_asked, {"v": _full}).sort_values("id"))
+check_error("a group with no such row is not in the answer", lambda: collect(_full >> summarize(x=col.kind.filter(col.fee > 40).first(), by=col.vet)), "keep(col.fee > 40) >> sort(")
+# **Every kind of question in every place that it can stand** (2026-12-28). pandas has an answer for a missing value, and a line without one was
+# mended here for `~q`, there for `q == ok`, and still wrong for `~(q | ok)` and inside `np.where`. So they are built and not listed.
+for _q in ("(v.fee > 40)", '(v.vet == "Ada")', '(v.vet != "Ada")', 'v.vet.isin(["Ada", "Ben"])', "v.fee.between(20, 50)", "v.fee.gt(40)", "(~(v.fee > 40))", "((v.fee > 40) | (v.vet == \"Ada\"))", "v.fee.isna()"):
+    for _place in ("v[Q]", "v[~Q]", "v[~(Q | v.ok)]", "v[~(Q & v.ok)]", "v[Q == v.ok]", "v[~(Q != v.ok)]", "v[(v.id > 2) & ~Q]", "v.loc[~(v.ok | Q)]", "v.assign(z=Q)", "v.assign(z=~(Q | v.ok))", "v.assign(z=Q == v.ok)",
+                   "v.assign(z=Q.astype(int))", 'v.assign(z=np.where(Q, "a", "b"))', 'v.assign(z=np.where(~Q & v.ok, "a", "b"))', 'v.assign(z=np.where(~(Q | v.ok), "a", "b"))', 'v.assign(z=np.where(Q != v.ok, "a", "b"))',
+                   'v.assign(z=np.select([~Q, v.ok], ["a", "b"], "c"))', "v.assign(z=v.id.where(~Q & v.ok, 0))", "v.assign(z=v.id.mask(Q, 0))", 'v.groupby("vet").filter(lambda g: Q.any() != g.ok.all())', 'v.groupby("vet").filter(lambda g: not Q.any())'):
+        _asked = _place.replace("Q", _q.replace("v.", "g.") if "lambda" in _place else _q)
+        _right = eval(_asked, {"v": _kept, "np": np})
+        _columns = ["id", "z"] if "assign" in _place else ["id"]
+        _pasted(_asked.replace("v.", "open_kept.").replace("v[", "open_kept["), "open_kept >> ", "{} >> pick(" + ", ".join(f"col.{each}" for each in _columns) + ")", _right[_columns])
+# A column of pandas' `Int64` has no answer there either, so the line gives it none.
+_asked_of["open_whole"] = _kept.assign(fee=_kept.fee.astype("Float64")) >> keep(col.id > 0)
+for _asked in ("v[~(v.fee > 40)]", "v[(v.fee > 40) == v.ok]", "v[~((v.fee > 40) | v.ok)]"):
+    _right = eval(_asked, {"v": _kept.assign(fee=_kept.fee.astype("Float64"))})[["id"]]
+    _pasted(_asked.replace("v.", "open_whole.").replace("v[", "open_whole["), "open_whole >> ", "{} >> pick(col.id)", _right)
 # The column by itself is the question, and it is the first thing that a pandas reader asks of one (2026-12-28).
 for _asked in ("open_kept[open_kept.ok]", 'open_kept[open_kept["ok"]]', "open_kept.loc[open_kept.ok]", 'open_kept.query("ok")', "open_kept[open_kept.ok & (open_kept.id > 2)]", "open_kept[~open_kept.ok]"):
     _pasted(_asked, "open_kept >> ", "{} >> pick(col.id)", eval(_asked.replace("open_kept", "_k"), {"_k": _kept})[["id"]])

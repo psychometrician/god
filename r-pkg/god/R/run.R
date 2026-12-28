@@ -943,7 +943,8 @@ columns_args <- function(tables, source, own = FALSE, asked = "") {
 
 # What R asks of many rows at once, whose line in god's words depends on whether a column has gaps (2026-12-28). No sentence of god's own
 # has one of them, so the columns are looked through only on the way to a refusal.
-god_asks_of_many <- '(?<![\\w".])(?:any|all|every|sum|mean|median|sd|max|min|duplicated|anyDuplicated|min_rank|dense_rank)\\('
+# So has a question in a step of dplyr's, for `%in%` and `grepl` say no where there is nothing.
+god_asks_of_many <- '(?:^|\\bthen )(?:filter|subset|mutate|transform|transmute) |(?<![\\w".])(?:any|all|every|sum|mean|median|sd|max|min|duplicated|anyDuplicated|min_rank|dense_rank)\\('
 
 # The columns that a table is grouped by, as `--groups` takes them. dplyr keeps them beside the table, in a table of their own with
 # the rows of each group in `.rows`.

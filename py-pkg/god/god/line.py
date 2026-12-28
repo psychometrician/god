@@ -1000,6 +1000,14 @@ class _Questioned(NamedTuple):
     turned: bool
 
 
+class _RowOfEach(NamedTuple):
+    """`west.groupby("shop").price.idxmax()`, where the row with the largest price of each shop is."""
+
+    by: list
+    column: str
+    largest: bool
+
+
 def asked_of_the_plan(plan, columns: list, whole) -> tuple | None:
     """What `west[west.price > 5]` and `west["double"] = west.price * 2` ask of a pipeline: the words that change it, the column that
     they make, the question and the value. None where the line shows neither. `whole` stands for the pipeline where all its columns are
@@ -1073,12 +1081,12 @@ def _asked_of_it(line: Line, plan, columns: list, whole) -> tuple | None:
             every = isinstance(keeps, ast.Slice) and keeps.lower is keeps.upper is keeps.step is None
             chosen = [each.value if isinstance(each, ast.Constant) else None for each in (picks.elts if isinstance(picks, (ast.List, ast.Tuple)) else [picks])]
             asked = None if every else rows(keeps)
-            if not chosen or not all(each in columns for each in chosen) or not (every or isinstance(asked, _Questioned) or _asks_for_rows(plan, asked)):
+            if not chosen or not all(each in columns for each in chosen) or not (every or isinstance(asked, (_Questioned, _RowOfEach)) or _asks_for_rows(plan, asked)):
                 return None
             return None, tuple(chosen), asked, None
         if inside is not None and (line.held(up.value) is plan or named(up.value) == "loc") and not isinstance(inside, (ast.Constant, ast.Slice, ast.Tuple)):
             asked = rows(inside)
-            if isinstance(asked, _Questioned):
+            if isinstance(asked, (_Questioned, _RowOfEach)):
                 return None, None, asked, None
             if up is line.here and not isinstance(asked, Expr):
                 # `west[["shop", "price"]]` stands in a question of its own, `west[west[["shop", "price"]].isna().any(axis=1)]`.

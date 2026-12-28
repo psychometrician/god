@@ -290,6 +290,8 @@ pub(crate) fn with_a_number_for_each_row(refusal: Diagnostic, table: &str, input
 thread_local! {
     /// The columns of the tables that are empty in some rows, as far as the host says. Set by [`gaps_in`] alone.
     static GAPS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The ones among them whose questions have no answer in the reader's own library either. Set by [`open_in`] alone.
+    static OPEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Whether the table is of a library that passes over a missing value, as polars does. Set by [`passes_over_gaps`] alone.
     static PASSES_OVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -301,6 +303,16 @@ thread_local! {
 /// `tail(2)` was told `sort(day) |> take_last(2)`: two rows with no day, and not the two at the end. No sentence is read another way.
 pub fn gaps_in(columns: Vec<String>) {
     GAPS.with(|held| *held.borrow_mut() = columns);
+}
+
+/// The columns with gaps that answer a question with nothing in the reader's library too, as pandas' `Int64` and `boolean` do. Its other
+/// columns answer no (2026-12-28).
+pub fn open_in(columns: Vec<String>) {
+    OPEN.with(|held| *held.borrow_mut() = columns);
+}
+
+pub(crate) fn answers_with_nothing(column: &str) -> bool {
+    OPEN.with(|held| held.borrow().iter().any(|name| name == column))
 }
 
 pub(crate) fn has_gaps(column: &str) -> bool {
@@ -3406,6 +3418,19 @@ pub(crate) fn read_groups() -> Vec<String> {
 /// Whether a `sort` before the step being checked still sets its rows' order.
 pub(crate) fn rows_in_order() -> bool {
     IN_ORDER.with(|held| held.borrow().is_some())
+}
+
+/// The column that says which of a group's rows came first, and whether the largest is the first one: the only one that the reader's `sort`
+/// goes by inside a group, or the one that [`order_by`] names.
+pub(crate) fn ordered_by(groups: &[String], schema: &Schema) -> Option<(String, bool)> {
+    let own = IN_ORDER.with(|held| held.borrow().clone());
+    let Some(Step::Sort { keys, missing_first: false, all_but: false, .. }) = own else {
+        let inside = Schema { columns: schema.columns.iter().filter(|(n, _)| !groups.contains(n)).cloned().collect() };
+        return order_column(&inside).filter(|_| !rows_in_order()).map(|column| (column, false));
+    };
+    let mut inside = keys.into_iter().filter(|k| !groups.contains(&k.column.text));
+    let first = inside.next().filter(|k| !has_gaps(&k.column.text))?;
+    inside.next().is_none().then_some((first.column.text, first.descending))
 }
 
 /// The `sort` that an example needs before a step which reads its rows in order, one way or
@@ -6700,7 +6725,9 @@ fn split_at(step: &Step, schema: &Schema) -> Option<String> {
     }
     let mut steps = Vec::new();
     for (values, across) in each {
-        let of_a_group = values.iter().map(|v| &v.value).chain(across.iter().map(|r| &r.value)).any(|v| v.aggregates() || v.windows());
+        // Another library's word in it may ask about the group, `score[time == "pre"]`, and is put into the grammar's behind this.
+        let of_a_group = |v: &Expr| v.aggregates() || v.windows() || habits::holds_theirs(v);
+        let of_a_group = values.iter().map(|v| &v.value).chain(across.iter().map(|r| &r.value)).any(of_a_group);
         steps.push(match step {
             Step::FillMissing { span, .. } => Step::FillMissing { values, span: *span },
             Step::Summarize { .. } if steps.is_empty() => Step::Summarize { values, by: groups.clone(), across, span: step.span() },

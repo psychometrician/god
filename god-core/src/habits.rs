@@ -534,6 +534,9 @@ fn told_of(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Option<Str
     // `all(skipmissing(rain .> 5))` says what `na.rm = TRUE` says, and it is heard before the words inside are put into the grammar's.
     let of_many = matches!(name, "any" | "all" | "every");
     let skipped = of_many && asked.iter_mut().fold(false, |found, arg| past_the_gaps(arg) || found);
+    if name == "any" {
+        asked.iter_mut().for_each(|arg| *arg = among_some(arg).unwrap_or_else(|| arg.clone()));
+    }
     asked.iter_mut().filter(|arg| holds_another_librarys(arg)).for_each(|arg| in_our_words(arg, &mut inner, kind));
     // `any(rain > 5, na.rm = TRUE)` says what becomes of a missing value.
     let passed_over = skipped || by_name.iter().any(|(n, v)| n == "na.rm" && matches!(v, Expr::Truth { value: true, .. }));
@@ -734,7 +737,10 @@ fn keeping_the_holes(name: &str, message: String, span: Span) -> String {
     };
     // `~price.ne(5)` leaves them out in both.
     let mut twice = false;
-    condition.walk(&mut |e| twice |= name == "ne" && matches!(e, Expr::Not { inner, .. } if inner.span() == span));
+    condition.walk(&mut |e| {
+        twice |= name == "ne" && matches!(e, Expr::Not { inner, .. } if inner.span() == span)
+            || matches!(e, Expr::Not { inner, .. } if matches!(&**inner, Expr::Not { inner, .. } if inner.span() == span))
+    });
     if twice {
         return message;
     }
@@ -760,6 +766,7 @@ fn another_step(name: &str, args: &[Expr], by_name: &[(String, Expr)], span: Spa
     many_columns(name, args, span, schema)
         .or_else(|| a_date_to_read_before(name, args, by_name))
         .or_else(|| finer_than_a_day(name, args, by_name, kind))
+        .or_else(|| some_of_its_rows(span, schema))
         .or_else(|| beside_an_end(name, args, span, schema))
         .or_else(|| each_one_once(name, args, by_name, span))
         .or_else(|| each_one_once_first(args, span, schema))
@@ -1161,6 +1168,212 @@ fn beside_an_end(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Opti
     }
     let note = the_rest_in_our_words(&mut step, schema);
     Some(format!(". The value beside the {end} {column} is the first after a `sort`: `then {sort} then {}`{note}", said(&step)))
+}
+
+/// `pet[kind == "dog"][1]`, `first(pet[kind == "dog"])` and polars' `.filter(...).first()`: one end of some of a group's values. And R's and
+/// Julia's `score[time == "pre"]` alone, which is the value of the one row that answers it.
+struct SomeOfAGroup {
+    which: Which,
+    of: Expr,
+    question: Expr,
+    /// The column whose largest value the question asks for, `day == max(day)`, or whose smallest.
+    end: Option<(String, bool)>,
+    span: Span,
+    /// Where the part without the end stands, which is refused by itself in a `first(...)`.
+    inner: Span,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Which {
+    First,
+    Last,
+    Only,
+}
+
+fn some_of_a_group(e: &Expr) -> Option<SomeOfAGroup> {
+    let Expr::Call { name, args, span } = e else { return None };
+    let alone = matches!(respell::language(), Some(Language::R | Language::Julia)) && name == SOME_OF;
+    let (which, some) = match (bare_name(name), args.as_slice()) {
+        ("first", [some]) => (Which::First, some),
+        ("last", [some]) => (Which::Last, some),
+        // Julia's word for the one value there is.
+        ("only", [some]) => (Which::Only, some),
+        (SOME_OF, [some, at]) => match at.written_whole() {
+            Some(1) => (Which::First, some),
+            Some(-1) => (Which::Last, some),
+            _ if matches!(at, Expr::Call { name, args, .. } if matches!(bare_name(name), "n" | "length" | "row_count") && args.len() < 2) => (Which::Last, some),
+            _ if alone => (Which::Only, e),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if the_first_there_is(e).is_some() {
+        return None;
+    }
+    let Expr::Call { name, args, span: inner } = some else { return None };
+    let (SOME_OF | "filter" | "kept_where", [of, question]) = (bare_name(name), args.as_slice()) else { return None };
+    let named = |name: &str| match bare_name(name) {
+        "max" | "maximum" | "largest" | "which.max" | "argmax" => Some(true),
+        "min" | "minimum" | "smallest" | "which.min" | "argmin" => Some(false),
+        _ => None,
+    };
+    let question = match question {
+        Expr::Call { name, args, .. } if name == "which" && args.len() == 1 => &args[0],
+        other => other,
+    };
+    let end = match question {
+        Expr::Compare { op: Compare::Is, left, right, .. } => match (&**left, &**right) {
+            (Expr::Column(column), Expr::Call { name, args, .. }) if args.first().map(written) == Some(written(left)) => named(name).map(|down| (column.text.clone(), down)),
+            _ => None,
+        },
+        Expr::Call { name, args, .. } if name.contains("which.") || name.contains("arg") => match args.as_slice() {
+            [Expr::Column(column)] => Some((column.text.clone(), named(name)?)),
+            _ => return None,
+        },
+        _ => None,
+    };
+    question.written_whole().is_none().then(|| SomeOfAGroup { which, of: of.clone(), question: question.clone(), end, span: *span, inner: *inner })
+}
+
+/// Each of those in a value. One alone inside a call may be what that call asks of many rows, `sum(fee[kind == "dog"])`, so it is looked for only
+/// where the value of one row is meant.
+fn each_some_of_a_group(e: &Expr, found: &mut Vec<SomeOfAGroup>) {
+    if let Some(some) = some_of_a_group(e) {
+        return found.push(some);
+    }
+    let of_each_row = |name: &str| {
+        matches!(
+            bare_name(name),
+            "round" | "abs" | "sqrt" | "log" | "exp" | "ifelse" | "if_else" | "coalesce" | "replace_na" | "as.numeric" | "as.character" | "toupper" | "tolower"
+        ) || name == crate::check::STRAY_BY || vocabulary::is_function(name) && !vocabulary::is_aggregate(name) && !vocabulary::is_window(name)
+    };
+    match e {
+        Expr::Call { name, args, .. } if !of_each_row(name) => args.iter().for_each(|arg| {
+            let mut inside = Vec::new();
+            each_some_of_a_group(arg, &mut inside);
+            found.extend(inside.into_iter().filter(|some| some.which != Which::Only));
+        }),
+        other => other.parts().into_iter().for_each(|part| each_some_of_a_group(part, found)),
+    }
+}
+
+/// **The first of some of a group's rows, and the value of one of them** (2026-12-28).
+///
+/// `pet[kind == "dog"][1]` was told `first(when([kind] is "dog", [pet], otherwise missing))`. `first` gives the value in the first row, and
+/// not the first value that is there, so a group whose first row is no dog had none. The rows that count come first: by a `keep` where the
+/// step asks for nothing else, and by a `sort` where it does. And `score - score[time == "pre"]` was told `score - when(time == "pre", ...)`,
+/// which is missing in every other row.
+fn some_of_its_rows(span: Span, schema: &Schema) -> Option<String> {
+    let kind: KindOf = &|e| type_of(e, schema).ok();
+    let step = read_step()?;
+    let within = |inner: Span, outer: Span| outer.start <= inner.start && inner.start + inner.len <= outer.start + outer.len;
+    let mut found = Vec::new();
+    let values: &[Named] = match &step {
+        Step::Summarize { values, .. } | Step::Add { values, .. } => values,
+        Step::Keep { .. } => &[],
+        _ => return None,
+    };
+    values.iter().for_each(|v| each_some_of_a_group(&v.value, &mut found));
+    if let Step::Keep { condition, .. } = &step {
+        each_some_of_a_group(condition, &mut found);
+    }
+    // The call that is refused is one of those, the part in it, or one round it, `toupper(pet[kind == "dog"][1])`.
+    let asked = found.iter().position(|some| some.inner == span || within(some.span, span))?;
+    let mut note = String::new();
+    for some in &mut found {
+        crate::check::with_no_step(|| in_our_words(&mut some.question, &mut note, kind));
+        if some.end.is_none() && (holds_another_librarys(&some.question) || kind(&some.question) != Some(Type::Truth)) {
+            return None;
+        }
+        if some.end.is_none() {
+            some.question = asked_by_a_when(&some.question).0;
+        }
+    }
+    let asked = &found[asked];
+    let groups = read_groups();
+    let call = |name: &str, args: Vec<Expr>| Expr::Call { name: name.to_string(), args, span };
+    let missing = || Some(Box::new(Expr::Missing { span }));
+    // The step with each of those values as `made` has it, and the rest of it in the grammar's words. A `keep` asks no question of many rows, so
+    // they are columns before it.
+    let with_each = |made: &dyn Fn(&SomeOfAGroup) -> Expr| {
+        let mut step = step.clone();
+        if !found.iter().all(|some| replace_in_step(&mut step, some.span, &made(some))) {
+            return None;
+        }
+        let note = the_rest_in_our_words(&mut step, schema);
+        if !matches!(step, Step::Keep { .. }) {
+            return Some((said(&step), note));
+        }
+        let (steps, _, more) = counted_first(&step, &groups, schema)?;
+        let steps = steps.strip_prefix("then ")?;
+        // The line has a `sort` of its own where one is needed.
+        let steps = if steps.starts_with("sort ") { steps.split_once(" then ")?.1 } else { steps };
+        Some((steps.to_string(), note + &more))
+    };
+    if let (Some((column, down)), true) = (&asked.end, found.iter().all(|some| some.end.as_ref().map(|end| &end.0) == asked.end.as_ref().map(|end| &end.0))) {
+        let one_end = found.iter().all(|some| some.end.as_ref().map(|end| end.1) == Some(*down));
+        let word = |some: &SomeOfAGroup| if !one_end && some.end.as_ref().is_some_and(|end| end.1) { "last" } else { "first" };
+        let (line, more) = with_each(&|some| call(word(some), vec![some.of.clone()]))?;
+        let column = crate::parse::piece(column);
+        let says = match (one_end, *down) {
+            (true, true) => format!("The value beside the largest `[{column}]` is the first after a `sort`"),
+            (true, false) => format!("The value beside the smallest `[{column}]` is the first after a `sort`"),
+            (false, _) => format!("After a `sort`, the first value is the one beside the smallest `[{column}]`, and the last the one beside the largest"),
+        };
+        let sort = if one_end && *down { " descending" } else { "" };
+        return Some(format!(". {says}: `then sort [{column}]{sort} then {line}`{note}{more}"));
+    }
+    if found.iter().any(|some| some.end.is_some()) {
+        return None;
+    }
+    let same = |some: &SomeOfAGroup| some.which == asked.which && written(&some.question) == written(&asked.question);
+    let together = asked.which != Which::Only && found.iter().all(same);
+    let both_ends = found.iter().all(|some| some.which != Which::Only && written(&some.question) == written(&asked.question));
+    let last = asked.which == Which::Last;
+    if let (true, Step::Summarize { across, .. }) = (both_ends, &step) {
+        let keep = Step::Keep { condition: asked.question.clone(), span };
+        let (kept, _, more) = counted_first(&keep, &groups, schema).unwrap_or_else(|| (format!("then {}", said(&keep)), String::new(), String::new()));
+        let sort = if groups.is_empty() || kept.starts_with("then sort ") { String::new() } else { crate::check::sorted_inside(&groups, schema).0 };
+        let sort = if sort.is_empty() { sort } else { format!("{sort} then ") };
+        // Whether a value asks for nothing but such ends, so that the other rows are not missed.
+        let alone = |v: &Named| {
+            let mut rest = v.value.clone();
+            let held = found.iter().filter(|some| within(some.span, v.value.span())).filter(|some| replace_in(&mut rest, some.span, &some.of)).count();
+            crate::check::with_no_step(|| in_our_words(&mut rest, &mut String::new(), kind));
+            held > 0 && !rest.aggregates() && !holds_another_librarys(&rest)
+        };
+        if across.is_empty() && values.iter().all(alone) {
+            let word = if last { "last" } else { "first" };
+            let end = |some: &SomeOfAGroup| if some.which == Which::Last { "last" } else { "first" };
+            let (line, rest) = with_each(&|some| call(end(some), vec![some.of.clone()]))?;
+            let left_out = if groups.is_empty() { "" } else { ". A group with none of those rows is not in the answer" };
+            return Some(format!(". Keep the rows that count, and take the {word} of them: `{kept} then {sort}{line}`{note}{more}{rest}{left_out}"));
+        }
+    }
+    // Beside another value the rows have to stay, so the ones that count are put first.
+    let order = crate::check::ordered_by(&groups, schema).filter(|_| together && !matches!(step, Step::Keep { .. }));
+    if let (Some((column, down)), Some(value)) = (order, values.iter().find(|v| within(asked.span, v.value.span()))) {
+        let of_many = asked.question.aggregates();
+        let name = free_name(&format!("{}_{column}", value.name.text), schema);
+        let of_column = |text: &str| Expr::Column(Name { text: text.to_string(), span });
+        let first = Expr::When { arms: vec![(asked.question.clone(), of_column(&column))], otherwise: missing(), span };
+        let by = groups.iter().map(|g| crate::parse::piece(g)).collect::<Vec<_>>().join(", ");
+        let by = if of_many && !groups.is_empty() { format!(" by [{by}]") } else { String::new() };
+        let has_one = Expr::IsMissing { inner: Box::new(of_column(&name)), negated: true, span };
+        let test = if of_many { has_one } else { asked.question.clone() };
+        let (line, rest) =
+            with_each(&|some| call("first", vec![Expr::When { arms: vec![(test.clone(), some.of.clone())], otherwise: missing(), span }]))?;
+        let down = if down != last { " descending" } else { "" };
+        let name = crate::parse::piece(&name);
+        return Some(format!(
+            ". `first` gives the value in a group's first row, so a `sort` puts the rows that count in front: `then add [{name}] as {}{by} then sort [{name}]{down} then {line}`{note}{rest}",
+            written(&first)
+        ));
+    }
+    let (line, rest) =
+        with_each(&|some| call("largest", vec![Expr::When { arms: vec![(some.question.clone(), some.of.clone())], otherwise: missing(), span }]))?;
+    let one = if groups.is_empty() { "the table has one such row" } else { "each group has one such row" };
+    Some(format!(". Where {one}, `largest` gives its value: `then {line}`{note}{rest}"))
 }
 
 /// The other calls of a step whose example is the whole of it, in the grammar's words, and what is
@@ -2602,13 +2815,33 @@ struct Counted {
 /// The host looks only where it holds the table, and it says which language it is.
 fn reads_a_gap(e: &Expr) -> bool {
     let theirs = FROM.with(|from| from.borrow().1.names());
-    let mut gap = false;
-    e.walk(&mut |e| {
-        if let Expr::Column(column) = e {
-            gap |= crate::check::has_gaps(&column.text) || respell::language().is_some() && !theirs.is_empty() && !theirs.contains(&column.text);
+    fn reads(e: &Expr, empty: &dyn Fn(&str) -> bool) -> bool {
+        match e {
+            Expr::Column(column) => empty(&column.text),
+            Expr::IsMissing { .. } => false,
+            // The last of them is there for the rows that have none of the others, and a `when` always picks one of its answers.
+            Expr::Call { name, args, .. } if name == "first_present" => args.iter().all(|each| reads(each, empty)),
+            Expr::When { arms, otherwise, .. } => {
+                arms.iter().any(|(_, answer)| reads(answer, empty)) || otherwise.as_deref().is_none_or(|rest| matches!(rest, Expr::Missing { .. }) || reads(rest, empty))
+            }
+            other => other.clone().children_mut().into_iter().any(|each| reads(each, empty)),
+        }
+    }
+    reads(e, &|name| crate::check::has_gaps(name) || respell::language().is_some() && !theirs.is_empty() && !theirs.iter().any(|each| each == name))
+}
+
+/// Whether every gap that a question reads is in a column of the kind that answers with nothing in the reader's library too.
+fn open_there_too(e: &Expr) -> bool {
+    let (mut some, mut all) = (false, true);
+    e.walk(&mut |part| {
+        if let Expr::Column(column) = part {
+            if reads_a_gap(part) {
+                some = true;
+                all &= crate::check::answers_with_nothing(&column.text);
+            }
         }
     });
-    gap
+    some && all
 }
 
 /// What pandas answers of a question where a value in it is missing: no, and yes where it asks whether one is not another.
@@ -2625,6 +2858,8 @@ fn over_a_gap(e: &Expr) -> Option<Option<bool>> {
         Expr::IsMissing { .. } => None,
         Expr::Call { name, args, .. } if name == "first_present" && matches!(args.last(), Some(Expr::Truth { .. })) => None,
         other if !reads_a_gap(other) => None,
+        // It has none there either, and what stands beside it may have one. `isin` says no in a column of any kind.
+        other if !matches!(other, Expr::In { .. }) && open_there_too(other) => Some(None),
         // Each of the two has an answer of its own there, and those are held to each other.
         other if of_two_questions(other) => Some(None),
         Expr::Compare { op: Compare::IsNot, .. } | Expr::In { negated: true, .. } => Some(Some(true)),
@@ -2652,10 +2887,96 @@ fn answered(question: Expr, all_of_it: bool) -> Expr {
         (_, Expr::Compare { op, left, right, span }) => {
             // A column has no answer of its own to give where it is empty.
             let side = |e: Expr| if matches!(e, Expr::Column(_)) { e } else { answered(e, all_of_it) };
-            Expr::Compare { op, left: Box::new(side(*left)), right: Box::new(side(*right)), span }
+            // Nothing is not a yes and not a no, so pandas says yes to a `!=` beside an empty one.
+            let empty = all_of_it && [&left, &right].iter().any(|e| matches!(***e, Expr::Column(_)) && reads_a_gap(e) && !open_there_too(e));
+            let both = Expr::Compare { op, left: Box::new(side(*left)), right: Box::new(side(*right)), span };
+            if empty { or_else(both, op == Compare::IsNot) } else { both }
         }
         (_, question) => question,
     }
+}
+
+/// A question as the reader's own library answers it over a missing value, for the place where it stands. `no_answer_is_no` in a `keep` and
+/// a `when`, which take the two alike: only what is turned round there, or held to another question, needs an answer of its own.
+///
+/// **pandas says no to every question about a missing value** and yes to a `!=`, and R says no with `%in%` and `grepl` alone (2026-12-28).
+/// `~((west.price > 100) | (west.hours > 2))` lost the rows with no hours, and `np.where(~(west.hours > 2) & west.dear, "a", "b")` gave them "b".
+fn as_theirs(question: Expr, no_answer_is_no: bool) -> Expr {
+    match (respell::language(), question) {
+        (Some(Language::Python), question) if crate::check::gaps_are_passed_over() => question,
+        (Some(Language::Python), Expr::Logic { op, left, right, span }) if no_answer_is_no => {
+            Expr::Logic { op, left: Box::new(as_theirs(*left, true)), right: Box::new(as_theirs(*right, true)), span }
+        }
+        (Some(Language::Python), question) => match over_a_gap(&question) {
+            None => question,
+            Some(Some(false)) if no_answer_is_no => question,
+            _ => answered(question, true),
+        },
+        (Some(Language::R), question) => as_r(question, no_answer_is_no),
+        (_, question) => question,
+    }
+}
+
+/// [`as_theirs`] for R, whose questions answer nothing too, but for a set and a `grepl`. The second arrives with its answer, for what
+/// stands there is `contains` by then, and stringr's `str_detect` is that as well.
+fn as_r(question: Expr, no_answer_is_no: bool) -> Expr {
+    let side = |e: Expr| if is_question(&e) { as_r(e, false) } else { e };
+    match question {
+        Expr::Logic { op, left, right, span } => {
+            Expr::Logic { op, left: Box::new(as_r(*left, no_answer_is_no)), right: Box::new(as_r(*right, no_answer_is_no)), span }
+        }
+        Expr::Not { inner, span } => Expr::Not { inner: Box::new(as_r(*inner, false)), span },
+        Expr::Compare { op, left, right, span } => Expr::Compare { op, left: Box::new(side(*left)), right: Box::new(side(*right)), span },
+        Expr::In { negated, .. } if (negated || !no_answer_is_no) && over_a_gap(&question).is_some() => or_else(question, negated),
+        Expr::Call { ref name, ref args, .. } if name == "first_present" => match args.as_slice() {
+            [test @ Expr::TextTest { .. }, Expr::Truth { value: false, .. }] if no_answer_is_no || !reads_a_gap(test) => test.clone(),
+            _ => question,
+        },
+        other => other,
+    }
+}
+
+/// A value of a `mutate` with [`as_theirs`] in each question that it holds, `(kind %in% "dog") + 1`. What is asked of many rows at once is
+/// told by [`counted_answers`].
+fn with_their_answers(value: Expr) -> Expr {
+    if is_question(&value) {
+        return as_theirs(value, false);
+    }
+    match value {
+        Expr::When { arms, otherwise, span } => Expr::When {
+            arms: arms.into_iter().map(|(asked, answer)| (as_theirs(asked, true), with_their_answers(answer))).collect(),
+            otherwise: otherwise.map(|rest| Box::new(with_their_answers(*rest))),
+            span,
+        },
+        Expr::Call { ref name, .. } if vocabulary::is_aggregate(name) || vocabulary::is_window(name) => value,
+        mut value => {
+            value.children_mut().into_iter().for_each(|part| *part = with_their_answers(part.clone()));
+            value
+        }
+    }
+}
+
+/// The values of a `mutate` as [`with_their_answers`] has them, and what is said of it. `None` where nothing is another.
+pub(crate) fn with_the_answers_theirs_has(values: &[crate::plan::Named]) -> Option<(Vec<crate::plan::Named>, String)> {
+    let mut said = String::new();
+    let kept = values
+        .iter()
+        .map(|each| {
+            let mut kept = each.clone();
+            kept.value = with_their_answers(each.value.clone());
+            said = said_once(&said, &said_of_the_answer(respell::language(), &each.value, &kept.value));
+            kept
+        })
+        .collect::<Vec<_>>();
+    let other = values.iter().zip(&kept).any(|(was, is)| written(&was.value) != written(&is.value));
+    other.then_some((kept, said))
+}
+
+/// A question that a `when` asks, as [`as_theirs`] has it, and what is said of that.
+fn asked_by_a_when(test: &Expr) -> (Expr, String) {
+    let asked = as_theirs(test.clone(), true);
+    let said = said_of_the_answer(respell::language(), test, &asked);
+    (asked, said)
 }
 
 /// What R and Julia make of no values at all, which is what `na.rm = TRUE` and `skipmissing` leave of a group of nothing but gaps. `None`
@@ -2837,6 +3158,9 @@ fn counted_answers(asks: OfMany, turned_round: bool, kept: bool) -> Counted {
     // In a `keep`, a count that is missing keeps nothing, and neither does one of no rows.
     let as_it_is = kept && !turned_round && over_a_gap(&question) == Some(Some(false));
     let asked = match () {
+        // R's `%in%` has an answer for every row, and `na.rm = TRUE` has nothing of it to pass over.
+        _ if passed_over && language == Some(Language::R) && (every || turned_round || !kept) => as_r(question.clone(), false),
+        _ if passed_over && language == Some(Language::R) => as_r(question.clone(), true),
         _ if passed_over || as_it_is => question.clone(),
         _ => answered(question.clone(), pandas),
     };
@@ -2881,13 +3205,36 @@ fn one_question_of_many(e: &Expr, kind: KindOf) -> Option<OfMany> {
     if more.is_some() || names_columns(question) {
         return None;
     }
-    let mut question = question.clone();
+    let mut question = among_some(question).filter(|_| !every).unwrap_or_else(|| question.clone());
     let by_a_word = past_the_gaps(&mut question);
     if name == "anyNA" {
         question = Expr::IsMissing { inner: Box::new(question), negated: false, span: *span };
     }
     in_our_words(&mut question, &mut String::new(), kind);
     Some(OfMany { every, question, passed_over: by_a_word || args.iter().any(|a| given(&a)), span: *span })
+}
+
+/// `kind[fee > 40] == "dog"` where only a yes is counted, by a `sum` or an `any`: `fee > 40 & kind == "dog"` (2026-12-28).
+///
+/// With the brackets as a `when`, a group with no fee over 40 had a missing count, and it is 0.
+fn among_some(question: &Expr) -> Option<Expr> {
+    if !is_question(question) {
+        return None;
+    }
+    let mut found: Vec<(Span, Expr, Expr)> = Vec::new();
+    question.walk(&mut |e| {
+        if let Expr::Call { name, args, span } = e {
+            if let (SOME_OF | "filter", [of, which]) = (bare_name(name), args.as_slice()) {
+                found.push((*span, of.clone(), which.clone()));
+            }
+        }
+    });
+    let [(at, of, which)] = found.as_slice() else { return None };
+    if !is_question(which) {
+        return None;
+    }
+    let mut asked = question.clone();
+    replace_in(&mut asked, *at, of).then(|| Expr::Logic { op: Logic::And, left: Box::new(which.clone()), right: Box::new(asked), span: question.span() })
 }
 
 /// Julia's `skipmissing(...)`, R's `na.omit(...)` and pandas' `.dropna()` taken off a question, and whether one was there. Each says what
@@ -2972,9 +3319,10 @@ fn beside_a_question_of_many(schema: &Schema) -> Option<String> {
 /// The steps, what is said of a `sort` among them, and what is said behind them.
 fn counted_first(keep: &Step, groups: &[String], schema: &Schema) -> Option<(String, String, String)> {
     // A `not` goes down to each question behind it, `not (any(a) and any(b))`, for the count of a question turned round is another one.
-    fn each(e: &mut Expr, turned_round: bool, note: &mut String, kind: KindOf) {
+    // `held` where it stands beside another, `any(a) is any(b)`, and a count that is missing is not a no.
+    fn each(e: &mut Expr, turned_round: bool, held: bool, note: &mut String, kind: KindOf) {
         if let Some(asks) = one_question_of_many(e, kind) {
-            let counted = counted_answers(asks, turned_round, true);
+            let counted = counted_answers(asks, turned_round, !held);
             if !note.contains(&counted.note) {
                 note.push_str(&counted.note);
             }
@@ -2985,22 +3333,29 @@ fn counted_first(keep: &Step, groups: &[String], schema: &Schema) -> Option<(Str
         e.walk(&mut |part| of_many |= one_question_of_many(part, kind).is_some());
         match e {
             Expr::Not { inner, .. } if of_many => {
-                each(inner, !turned_round, note, kind);
+                each(inner, !turned_round, held, note, kind);
                 *e = (**inner).clone();
             }
             Expr::Logic { op, left, right, .. } if turned_round && of_many => {
                 *op = if *op == Logic::And { Logic::Or } else { Logic::And };
-                each(left, true, note, kind);
-                each(right, true, note, kind);
+                each(left, true, held, note, kind);
+                each(right, true, held, note, kind);
+            }
+            Expr::Compare { op: op @ (Compare::Is | Compare::IsNot), left, right, .. } if of_many => {
+                if turned_round {
+                    *op = if *op == Compare::Is { Compare::IsNot } else { Compare::Is };
+                }
+                each(left, false, true, note, kind);
+                each(right, false, true, note, kind);
             }
             other if turned_round => *other = turned(other.clone()),
-            other => other.children_mut().into_iter().for_each(|part| each(part, false, note, kind)),
+            other => other.children_mut().into_iter().for_each(|part| each(part, false, held, note, kind)),
         }
     }
     let mut step = keep.clone();
     let Step::Keep { condition, .. } = &mut step else { return None };
     let mut note = String::new();
-    each(condition, false, &mut note, &|e| type_of(e, schema).ok());
+    each(condition, false, false, &mut note, &|e| type_of(e, schema).ok());
     in_our_words(condition, &mut note, &|e| type_of(e, schema).ok());
     if holds_another_librarys(condition) {
         return None;
@@ -3335,6 +3690,9 @@ fn in_gods_words(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
     }
     // R's `mean(price > 100, na.rm = TRUE)` leaves the same rows out.
     let leaves_out = by_name.iter().any(|(n, v)| n == "na.rm" && matches!(v, Expr::Truth { value: true, .. }));
+    if let (true, Some(asked)) = (name == "sum", args.first_mut()) {
+        *asked = among_some(asked).unwrap_or_else(|| asked.clone());
+    }
     let mut inner = String::new();
     for arg in args.iter_mut().chain(by_name.iter_mut().map(|(_, value)| value)) {
         in_our_words(arg, &mut inner, kind);
@@ -3349,8 +3707,12 @@ fn in_gods_words(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
         let past = leaves_out || crate::check::gaps_are_passed_over();
         let given = match respell::language() {
             Some(Language::Python) if !past => answered(asked.clone(), true),
+            // R's `%in%` answers first, and what is still open is passed over.
+            Some(Language::R) => match as_r(asked.clone(), false) {
+                asked if past && name == "sum" && over_a_gap(&asked).is_some() => or_else(asked, false),
+                asked => asked,
+            },
             Some(_) if past && name == "sum" && over_a_gap(asked).is_some() => or_else(asked.clone(), false),
-            Some(Language::R) => answered(asked.clone(), false),
             _ => asked.clone(),
         };
         if written(&given) != written(asked) {
@@ -3658,7 +4020,7 @@ fn holds_a_value(e: &Expr) -> bool {
 
 /// A question written with words or a sign between its parts, or one with an answer for a missing value.
 pub(crate) fn is_question(e: &Expr) -> bool {
-    matches!(e, Expr::Call { name, args, .. } if name == "first_present" && matches!(args.last(), Some(Expr::Truth { .. }))) || matches!(
+    matches!(e, Expr::Call { name, .. } if name == "between") || matches!(e, Expr::Call { name, args, .. } if name == "first_present" && matches!(args.last(), Some(Expr::Truth { .. }))) || matches!(
         e,
         Expr::Compare { .. } | Expr::Logic { .. } | Expr::Not { .. } | Expr::In { .. } | Expr::IsMissing { .. } | Expr::TextTest { .. } | Expr::Quantified { .. }
     )
@@ -4197,7 +4559,12 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
                 _ => "<=",
             };
             let of = if matches!(bare, "plus" | "minus" | "times" | "over_it") { part } else { side };
-            Told::words(format!("{} {sign} {}", of(&args[0]), of(other)), 2)
+            let asked = format!("{} {sign} {}", of(&args[0]), of(other));
+            // Julia's `isequal` says no where there is nothing, and `==` says nothing (2026-12-28).
+            if bare == "isequal" && reads_a_gap(&args[0]) && !reads_a_gap(other) && !stands_open(args[0].span()) {
+                return Some(Told::words(format!("first_present({asked}, no)"), 2).saying(". Where a value is missing, `isequal` says no, and so does `first_present`"));
+            }
+            Told::words(asked, 2)
         }
 
         // -- one word, and the number or the text that goes with it ----------------------
@@ -4334,14 +4701,17 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         // R's `if (test) yes else no` arrives as `if(test, yes, no)`, the same three.
         "ifelse" | "if_else" | "where" | "iif" | "if" => match args {
             [test, yes, no, rest @ ..] => {
-                let rest_of_it = match the_other_way(test).filter(|_| bare == "where") {
-                    Some(opposite) => format!("{}, {}, otherwise {}", written(&opposite), written(no), written(yes)),
-                    None => format!("{}, {}, otherwise {}", written(test), written(yes), written(no)),
+                let (asked, answers) = asked_by_a_when(test);
+                let (rest_of_it, answers) = match the_other_way(test).filter(|_| matches!(bare, "where" | "ifelse" | "if_else")) {
+                    Some(opposite) => (format!("{}, {}, otherwise {}", written(&opposite), written(no), written(yes)), String::new()),
+                    None => (format!("{}, {}, otherwise {}", written(&asked), written(yes), written(no)), answers),
                 };
+                // R's `%in%` and `grepl` always have an answer.
+                let answered_there = respell::language() == Some(Language::R) && holds_an_answer(test) && over_a_gap(&as_theirs(test.clone(), false)).is_none();
                 match (rest, asked_about(test).as_slice()) {
                     // dplyr's `missing = "none"`, for a question with no answer.
-                    ([none], [column]) => Told::word("when", format!("when({column} is missing, {}, {rest_of_it})", written(none)), 4),
-                    _ => Told::word("when", format!("when({rest_of_it})"), 3).saying(if matches!(bare, "ifelse" | "if_else") {
+                    ([none], [column]) if !answered_there => Told::word("when", format!("when({column} is missing, {}, {rest_of_it})", written(none)), 4),
+                    _ => Told::word("when", format!("when({rest_of_it})"), 3).also(answers).also(if matches!(bare, "ifelse" | "if_else") && !answered_there {
                         // Julia's own asks each row for a yes or a no.
                         let theirs = if respell::language() == Some(Language::Julia) { "stops there" } else { "gives a missing one" };
                         format!(". If the question cannot be answered because a value is missing, `when` gives the `otherwise` value, and `{bare}` {theirs}")
@@ -4356,12 +4726,23 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
             // numpy's own default is 0. Beside answers in text it would be refused again, so
             // it is written only where every answer is a number.
             let numbers = args.iter().skip(1).step_by(2).all(|a| kind(a) == Some(Type::Number));
+            // Each question stands in front of its answer, and numpy's default behind them all.
+            let mut said = String::new();
+            let asked = args.iter().enumerate().map(|(i, each)| {
+                if i % 2 == 1 || i + 1 == args.len() {
+                    return each.clone();
+                }
+                let (asked, answers) = asked_by_a_when(each);
+                said = said_once(&said, &answers);
+                asked
+            });
+            let args = &asked.collect::<Vec<_>>()[..];
             let paired = match args.split_last() {
                 _ if bare == "case_when" => arms(args, None),
                 Some((default, pairs)) if args.len() % 2 == 1 => arms(pairs, Some(written(default))),
                 _ => arms(args, numbers.then(|| "0".to_string())),
             };
-            Told::word("when", paired.unwrap_or_else(|| "when([x] > 10, \"big\", otherwise \"small\")".to_string()), args.len())
+            Told::word("when", paired.unwrap_or_else(|| "when([x] > 10, \"big\", otherwise \"small\")".to_string()), args.len()).saying(said)
         }
         // `recode(customer, "Ana", "A")`, its pairs in a row, and what the others keep.
         "recode" | "case_match" | "recode_values" | "replace_values" | "decode" => {
@@ -4860,14 +5241,47 @@ fn some_of_them(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
         return Some(Told::word("when", format!("when({}, {first}, otherwise {second})", written(&opposite)), 3));
     }
     if name == "mask" {
-        let example = match other {
-            Some(other) => format!("when({}, {other}, otherwise {x})", written(asked)),
-            None => format!("when({}, {x}, otherwise missing)", written(&turned(asked.clone()))),
-        };
-        return Some(Told::word("when", example, 3));
+        let (yes, said) = asked_by_a_when(asked);
+        let (no, said_of_no) = asked_by_a_when(&turned(asked.clone()));
+        return Some(match other {
+            Some(other) => Told::word("when", format!("when({}, {other}, otherwise {x})", written(&yes)), 3).saying(said),
+            None => Told::word("when", format!("when({}, {x}, otherwise missing)", written(&no)), 3).saying(said_of_no),
+        });
     }
+    let (asked, said) = if name == "kept_where" { asked_by_a_when(asked) } else { (asked.clone(), String::new()) };
     let rest = other.unwrap_or_else(|| "missing".to_string());
-    Some(Told::word("when", format!("when({}, {x}, otherwise {rest})", written(asked)), 3))
+    Some(Told::word("when", format!("when({}, {x}, otherwise {rest})", written(&asked)), 3).saying(said))
+}
+
+/// Whether the question whose first part is at `first` stands where no answer is as good as a no: in a `keep` with only `and` and `or` round
+/// it, or as what an `ifelse` asks.
+fn stands_open(first: Span) -> bool {
+    fn seek(e: &Expr, first: Span, open: bool) -> Option<bool> {
+        let own = |e: &Expr| matches!(e, Expr::Call { args, .. } if args.first().is_some_and(|part| part.span() == first));
+        match e {
+            e if own(e) => Some(open),
+            Expr::Logic { left, right, .. } => seek(left, first, open).or_else(|| seek(right, first, open)),
+            Expr::When { arms, otherwise, .. } => arms
+                .iter()
+                .find_map(|(asked, answer)| seek(asked, first, true).or_else(|| seek(answer, first, false)))
+                .or_else(|| seek(otherwise.as_deref()?, first, false)),
+            Expr::Call { name, args, .. } if matches!(bare_name(name), "ifelse" | "if") => {
+                args.iter().enumerate().find_map(|(i, part)| seek(part, first, i == 0))
+            }
+            other => other.clone().children_mut().into_iter().find_map(|part| seek(part, first, false)),
+        }
+    }
+    read_step().and_then(|step| {
+        let keeps = matches!(step, Step::Keep { .. });
+        crate::check::values_in(&step).into_iter().find_map(|value| seek(value, first, keeps))
+    }) == Some(true)
+}
+
+/// Whether a question holds R's `%in%`, a `grepl`, which has its answer beside it, or an `is.na`.
+fn holds_an_answer(test: &Expr) -> bool {
+    let mut holds = false;
+    test.walk(&mut |e| holds |= matches!(e, Expr::In { .. } | Expr::IsMissing { .. }) || matches!(e, Expr::Call { name, .. } if name == "first_present"));
+    holds
 }
 
 /// The question that a `!=`, a `~...isin` or another lone `not` turns round, for Python alone.
@@ -4875,13 +5289,34 @@ fn some_of_them(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
 /// **numpy and pandas answer yes to `title != "Emma"` where there is no title**, and here no question about a missing value has an
 /// answer, so the row went to the `otherwise` (2026-12-27). With the question the other way round it goes to the same side in both.
 fn the_other_way(asked: &Expr) -> Option<Expr> {
-    if respell::language() != Some(Language::Python) || !a_lone_not(asked) {
-        return None;
+    // `~((price > 100) | (hours > 2))`: with the question the other way round, both parts say no together.
+    let of_either = |e: &Expr| match e {
+        Expr::Not { inner, .. } => matches!(**inner, Expr::Logic { .. }) && over_a_gap(inner) == Some(Some(false)) && nothing_turned(inner),
+        _ => false,
+    };
+    // R's own set has an answer for a missing value, and its other questions have none.
+    let of_a_set = |e: &Expr| {
+        matches!(e, Expr::In { negated: true, .. }) || matches!(e, Expr::Not { inner, .. } if matches!(**inner, Expr::In { negated: false, .. } | Expr::Call { .. }) && holds_an_answer(inner))
+    };
+    match respell::language() {
+        Some(Language::Python) if (a_lone_not(asked) || of_either(asked)) && !open_there_too(asked) => (),
+        Some(Language::R) if of_a_set(asked) && over_a_gap(asked).is_some() => (),
+        _ => return None,
     }
     Some(match asked {
         Expr::In { left, set, negated: true, span } => Expr::In { left: left.clone(), set: set.clone(), negated: false, span: *span },
         other => turned(other.clone()),
     })
+}
+
+/// Whether no part of a question is turned round, asks about what is missing, or is held to another.
+fn nothing_turned(asked: &Expr) -> bool {
+    let mut plain = true;
+    asked.walk(&mut |part| {
+        plain &= !matches!(part, Expr::Not { .. } | Expr::Compare { op: Compare::IsNot, .. } | Expr::In { negated: true, .. } | Expr::IsMissing { .. })
+            && !of_two_questions(part)
+    });
+    plain
 }
 
 /// Whether a question is one `not` around a question that has none in it, and is not about what is missing.
@@ -4922,25 +5357,28 @@ pub(crate) fn with_the_rows_theirs_keeps(word: &str, condition: &Expr) -> Option
         }
         _ => false,
     };
-    fn put(e: &Expr, theirs: &dyn Fn(&Expr) -> bool, columns: &mut Vec<String>, two: Option<&mut String>) -> Expr {
-        let asks_for_holes = |e: &Expr| matches!(e, Expr::IsMissing { negated: false, .. });
+    fn put(e: &Expr, theirs: &dyn Fn(&Expr) -> bool, columns: &mut Vec<String>, two: &mut Option<String>) -> Expr {
+        // The rows with no value in every column that the other side asks about.
+        let asks_for_holes = |e: &Expr, other: &Expr| match e {
+            Expr::IsMissing { negated: false, inner, .. } => asked_about(other).iter().all(|column| *column == written(inner)),
+            _ => false,
+        };
         match e {
             // A reader who asks for them has them.
-            Expr::Logic { op: Logic::Or, left, right, .. } if asks_for_holes(left) || asks_for_holes(right) => e.clone(),
+            Expr::Logic { op: Logic::Or, left, right, .. } if asks_for_holes(left, right) || asks_for_holes(right, left) => e.clone(),
             Expr::Logic { op, left, right, span } => {
-                let (left, right) = match two {
-                    Some(said) => (put(left, theirs, columns, Some(&mut *said)), put(right, theirs, columns, Some(said))),
-                    None => (put(left, theirs, columns, None), put(right, theirs, columns, None)),
-                };
+                let (left, right) = (put(left, theirs, columns, two), put(right, theirs, columns, two));
                 Expr::Logic { op: *op, left: Box::new(left), right: Box::new(right), span: *span }
             }
-            e if two.is_some() && holds_two_questions(e) => {
-                let given = answered(e.clone(), true);
+            e if two.is_some() && (holds_two_questions(e) || !theirs(e)) => {
+                let given = as_theirs(e.clone(), true);
                 if let Some(said) = two {
                     *said = said_once(said, &said_of_the_answer(respell::language(), e, &given));
                 }
                 given
             }
+            // The rows that pandas leaves out as well, `Int64` having no answer for them.
+            e if theirs(e) && open_there_too(e) => e.clone(),
             e if theirs(e) => {
                 let mut reads = Vec::new();
                 e.walk(&mut |part| if let Expr::Column(column) = part { reads.push(column.clone()) });
@@ -4957,9 +5395,11 @@ pub(crate) fn with_the_rows_theirs_keeps(word: &str, condition: &Expr) -> Option
             other => other.clone(),
         }
     }
-    let (mut columns, mut two) = (Vec::new(), String::new());
-    let kept = put(condition, &theirs, &mut columns, pandas.then_some(&mut two));
-    let Some(last) = columns.pop() else { return (!two.is_empty()).then_some((kept, two)) };
+    let r = respell::language() == Some(Language::R) && matches!(word, "filter" | "subset");
+    let (mut columns, mut two) = (Vec::new(), (pandas || r).then(String::new));
+    let kept = put(condition, &theirs, &mut columns, &mut two);
+    let two = two.unwrap_or_default();
+    let Some(last) = columns.pop() else { return (written(&kept) != written(condition)).then_some((kept, two)) };
     let which = if columns.is_empty() { format!("`{last}`") } else { format!("`{}` or `{last}`", columns.join("`, `")) };
     let library = if respell::language() == Some(Language::R) { "`%in%`" } else { "pandas" };
     Some((kept, format!(". A row where {which} is missing has no answer here, and `is_missing` keeps it, as {library} does{two}")))

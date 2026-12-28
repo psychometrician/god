@@ -119,6 +119,18 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
                     }
                     None => step.clone(),
                 },
+                // A new column of yes and no, and a value that hangs on a question.
+                Step::Add { values, .. } => match habits::with_the_answers_theirs_has(values) {
+                    Some((values, note)) => {
+                        said.push_str(&note);
+                        let mut step = step.clone();
+                        if let Step::Add { values: held, .. } = &mut step {
+                            *held = values;
+                        }
+                        step
+                    }
+                    None => step.clone(),
+                },
                 _ => step.clone(),
             })
             .collect::<Vec<_>>();

@@ -206,7 +206,7 @@ end
             (() -> pick(Between(:region, :cost))) => "no way to say \"from this column to that one\"", (() -> pick(col.region, :)) => "puts `region` first",
             (() -> collect(sales |> pick(r"^re"))) => "`pick(where(starts_with(name, \"re\")))`", (() -> summarize(n = row_count(), by = r"^re")) => "`by` takes columns by name, one after another",
             (() -> collect(sales |> keep(isequal(col.region, "West")))) => "`col.region == \"West\"`",
-            (() -> collect(sales |> keep(!isequal(col.region, "West")))) => "To keep it too: `!(col.region == \"West\") | is_missing(col.region)`",
+            (() -> collect(sales |> keep(!isequal(col.region, "West")))) => "`!(col.region == \"West\")`",
             (() -> collect(sales |> keep(isequal(col.region, missing)))) => "`is_missing(col.region)`",
             (() -> collect(sales |> summarize(orders = nrow))) => "`row_count()`",
             (() -> summarize(orders = row_count)) => "`row_count` is a function, so it is written with its parentheses: `row_count()`",
@@ -552,7 +552,7 @@ end
     end
     # `skipmissing` says that a missing value is passed over, and was taken off without that.
     Core.eval(Main, :(open_visits = $(visits |> keep(col.id > 0)); visits = $visits))
-    told_line(asked) = (said = told(() -> Core.eval(Main, Meta.parse(asked))); last([String(each[1]) for each in eachmatch(r"`([^`]*)`", said) if startswith(each[1], "open_visits |> ")]))
+    told_line(asked) = (said = told(() -> Core.eval(Main, Meta.parse(asked))); last([String(each[1]) for each in eachmatch(r"`([^`]*)`", said) if startswith(each[1], r"open_\w+ \|> ")]))
     for asked in ("!any(skipmissing(g.fee .> 45))", "any(skipmissing(g.fee .> 45))", "all(skipmissing(g.fee .> 30))", "!all(skipmissing(g.fee .> 30))", "nrow(g) > 1", "!(maximum(skipmissing(g.id)) > 5)",
                   "!(sum(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) < 70", "!(mean(skipmissing(g.fee)) > 50)", "sum(skipmissing(g.fee)) > 50",
                   "!(maximum(skipmissing(g.fee), init = 0) > 50)", "maximum(skipmissing(g.fee), init = 0) == 0", "minimum(skipmissing(g.fee); init = 99) > 30", "sum(skipmissing(g.fee), init = 0) < 50",
@@ -569,6 +569,27 @@ end
         line, right = told_line(asked), Core.eval(Main, Meta.parse(replace(asked, "open_visits" => "visits")))
         answer = try collect(Core.eval(Main, Meta.parse(line))) catch problem; sprint(showerror, problem) end
         @test startswith(line, starts) && isequal(sort(answer, :vet), sort(right, :vet)) || error("$asked was told $line\n$answer")
+    end
+    # The first of some of a group's rows, and the value of one of them (2026-12-28). `first(when(...))` is the first row's, which may be none of them.
+    Core.eval(Main, :(trial = DataFrames.DataFrame(id = 1:8, who = ["a", "a", "a", "b", "b", "b", "c", "c"], time = ["pre", "mid", "post", "pre", "mid", "post", "pre", "post"], day = [1, 2, 3, 1, 2, 3, 1, 3],
+                                                   score = [10, 45, 30, 20, 25, 60, 35, 70]); open_trial = trial |> keep(col.id > 0)))
+    for asked in ("combine(groupby(V, :who), [:time, :score] => ((t, s) -> first(s[t .!= \"pre\"])) => :x)", "combine(groupby(V, :who), [:time, :score] => ((t, s) -> s[t .!= \"pre\"][1]) => :x)",
+                  "combine(groupby(V, :who), nrow => :n, [:time, :score] => ((t, s) -> last(s[t .!= \"post\"])) => :x)", "combine(groupby(V, :who), [:time, :score] => ((t, s) -> only(s[t .== \"post\"]) - only(s[t .== \"pre\"])) => :x)",
+                  "combine(groupby(V, :who), [:day, :score] => ((d, s) -> s[argmax(d)] - s[argmin(d)]) => :x)", "transform(groupby(V, :who), [:time, :score] => ((t, s) -> s .- s[t .== \"pre\"]) => :x)",
+                  "transform(groupby(V, :who), [:day, :score] => ((d, s) -> s .- s[d .== minimum(d)]) => :x)", "combine(groupby(V, :who), [:time, :score] => ((t, s) -> sum(t[s .> 40] .== \"post\")) => :x)")
+        line, right = told_line(replace(asked, r"\bV\b" => "open_trial")), Core.eval(Main, Meta.parse(replace(asked, r"\bV\b" => "trial")))
+        answer = try collect(Core.eval(Main, Meta.parse(line))) catch problem; sprint(showerror, problem) end
+        by = "id" in names(right) ? :id : :who
+        @test isequal(sort(answer, by)[:, names(right)], sort(right, by)) || error("$asked was told $line\n$answer\nfor $right")
+    end
+    # Julia's `isequal` says no where there is nothing, and `==` says nothing (2026-12-28), so the line has the answer in every place but a bare one.
+    for q in ("isequal(r.fee, 45)", "isequal(r.vet, \"Ada\")", "coalesce(r.fee > 45, false)", "ismissing(r.fee)"),
+            place in ("filter(r -> Q, V)", "filter(r -> !Q, V)", "filter(r -> !Q & (r.id > 2), V)", "filter(r -> !(Q | (r.id > 7)), V)", "filter(r -> Q == (r.id > 4), V)", "filter(r -> !(Q != (r.id > 4)), V)",
+                      "transform(V, AsTable(:) => ByRow(r -> ifelse(!Q, \"a\", \"b\")) => :z)", "transform(V, AsTable(:) => ByRow(r -> Q) => :z)")
+        asked = replace(place, "Q" => q)
+        line, right = told_line(replace(asked, r"\bV\b" => "open_visits")), Core.eval(Main, Meta.parse(replace(asked, r"\bV\b" => "visits")))
+        answer = try collect(Core.eval(Main, Meta.parse(line))) catch problem; sprint(showerror, problem) end
+        @test isequal(answer, right) || error("$asked was told $line\n$answer\nfor $right")
     end
     # A column that is asked of the pipeline, `open_visits[open_visits.fee .> 45, :]`.
     @test occursin("Inside a step the column is `col.fee`", told(() -> Core.eval(Main, Meta.parse("open_visits[open_visits.fee .> 45, :]"))))

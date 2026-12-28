@@ -12,7 +12,7 @@
 for (home, words) in (
         Base => (:sum, :maximum, :minimum, :count, :unique, :cumsum, :diff, :argmax, :argmin, :extrema, :sign, :log2, :log10,
                  :float, :uppercase, :lowercase, :titlecase, :uppercasefirst, :strip, :lstrip, :rstrip, :split, :length,
-                 :isnothing, :isnan, :skipmissing),
+                 :isnothing, :isnan, :skipmissing, :only),
         Statistics => (:mean, :std, :var),
         Dates => (:dayofweek, :dayname, :dayabbr, :monthname, :monthabbr, :quarterofyear, :dayofyear, :week, :minute, :second,
                   :yearmonth, :firstdayofmonth, :firstdayofweek, :Day, :Week, :Month, :Quarter, :Year, :Hour, :Minute, :Second)),

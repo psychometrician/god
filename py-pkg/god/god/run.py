@@ -751,8 +751,8 @@ def _needs(pipeline: str) -> list[str]:
 
 # What another library asks of many rows at once, whose line in god's words depends on whether a column has gaps (2026-12-28). No sentence
 # of god's own has one of them, so the columns are looked through only on the way to a refusal.
-# Two questions held to each other, `([fee] > 40) is not ([kg] > 20)`, are the same case.
-_ASKS_OF_MANY = re.compile(r"(?<![\w\"])(?:any|all|every|sum|mean|duplicated|is_unique|(?<=\.)(?:rank|eq|ne))\(|\) is (?:not )?(?:\(|\[|\.\w+\(|first_present\(|yes\b|no\b)|\] is (?:not )?\(")
+# Two questions held to each other, `([fee] > 40) is not ([kg] > 20)`, are the same case, and so is every question in a step of theirs.
+_ASKS_OF_MANY = re.compile(r"(?:^|\bthen )(?:query|filter|mutate) |(?<![\w\"])(?:any|all|every|sum|mean|duplicated|is_unique|(?<=\.)(?:rank|eq|ne))\(|\) is (?:not )?(?:\(|\[|\.\w+\(|first_present\(|yes\b|no\b)|\] is (?:not )?\(")
 
 
 def _columns_args(tables: dict, source: str, reads=None, own=None, asked: str = "") -> list[str]:
@@ -1545,6 +1545,7 @@ def _columns_of(frame, own=(), gaps: bool = False) -> str:
     """A frame's columns, in the grammar's words, and a ``+`` on each that ``own`` says so of.
 
     A ``?`` stands on a date that is empty in some rows, and with ``gaps`` on every other column that is, or that is not here to be asked.
+    A second one says that pandas has no answer there either, as its ``Int64`` and ``boolean`` have none.
 
     **This is the one thing the launcher knows that the grammar does not**: what
     the host calls a column's type. The mapping is deliberately coarse, because
@@ -1554,13 +1555,21 @@ def _columns_of(frame, own=(), gaps: bool = False) -> str:
     """
     here = type(frame).__module__.partition(".")[0] in ("pandas", "polars")
     empty = lambda kind, place: _has_gaps(frame, place) if here or kind in ("date", "timestamp") else True
-    kinds = [f"{kind}?" if (gaps or kind in ("date", "timestamp")) and empty(kind, place) else kind for place, kind in enumerate(_kinds(frame))]
+    open_too = lambda place: "?" if gaps and hasattr(frame, "dtypes") and hasattr(frame, "iloc") and _answers_with_nothing(frame.dtypes.iloc[place]) else ""
+    kinds = [f"{kind}?{open_too(place)}" if (gaps or kind in ("date", "timestamp")) and empty(kind, place) else kind for place, kind in enumerate(_kinds(frame))]
     pairs = [f"{_column_name(name)}:{kind}{'+' if back else ''}"
              for name, kind, back in zip_longest(_names(frame), kinds, own)]
     # A table with no columns is described as one, and the grammar refuses it
     # by name. This refused it in words of its own, and R sent it on and got
     # the engine's usage text, so the two languages disagreed about one table.
     return ",".join(pairs)
+
+
+def _answers_with_nothing(kind) -> bool:
+    """Whether a question about a missing value has no answer in pandas, as in a column of its nullable kinds."""
+    return type(kind).__name__ in ("Int8Dtype", "Int16Dtype", "Int32Dtype", "Int64Dtype", "UInt8Dtype", "UInt16Dtype", "UInt32Dtype", "UInt64Dtype",
+                                   "Float32Dtype", "Float64Dtype", "BooleanDtype", "ArrowDtype") or \
+        type(kind).__name__ == "StringDtype" and str(getattr(kind, "na_value", "")) == "<NA>"
 
 
 def _has_gaps(frame, place: int) -> bool:

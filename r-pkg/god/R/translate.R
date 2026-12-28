@@ -690,10 +690,15 @@ god_grepl <- function(e, subject = NULL) {
   written <- is.character(pattern) && length(pattern) == 1L && !is.na(pattern)
   plain <- !flag(called$ignore.case) &&
     (flag(called$fixed) || (written && !any(strsplit(pattern, "")[[1L]] %in% god_pattern_marks)))
-  if (plain) return(sprintf("(%s contains %s)", x, god_expr(pattern)))
+  if (plain) {
+    asked <- sprintf("(%s contains %s)", x, god_expr(pattern))
+    # In a step of dplyr's it says no where there is no text. stringr's `str_detect` says nothing there, and is the same word here.
+    return(if (isTRUE(.god$theirs)) sprintf("first_present(%s, no)", asked) else asked)
+  }
   word <- function(v) if (flag(v)) "yes" else "no"
-  sprintf("grepl(%s, %s, %s, %s, %s)", god_expr(pattern), x,
-          word(called$ignore.case), word(called$perl), word(called$fixed))
+  asked <- sprintf("grepl(%s, %s, %s, %s, %s)", god_expr(pattern), x,
+                   word(called$ignore.case), word(called$perl), word(called$fixed))
+  if (isTRUE(.god$theirs)) sprintf("first_present(%s, no)", asked) else asked
 }
 
 # `dplyr::lag(price)`, read as `lag(price)`.
@@ -721,6 +726,11 @@ god_call_expr <- function(e) {
   op <- as.character(e[[1L]])
   if (god_from_a_package(op)) return(god_expr(god_other_operator(e, op)))
   args <- as.list(e)[-1L]
+  # Inside R's own `sum(!grepl("e", note))` a `grepl` is R's as well, whatever step it stands in.
+  if (op %in% c("sum", "mean", "any", "all") && !isTRUE(.god$theirs)) {
+    .god$theirs <- TRUE
+    on.exit(.god$theirs <- NULL)
+  }
 
   # Parentheses the caller wrote carry no meaning the grammar does not already
   # get from the shape of the tree, and every operator below emits its own, so

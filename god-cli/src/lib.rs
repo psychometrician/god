@@ -510,7 +510,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
             .cloned()
             .unwrap_or_default())
     };
-    let Described { schema, narrow, own, mut gaps } = read_schema(&columns, head)?;
+    let Described { schema, narrow, own, mut gaps, mut open } = read_schema(&columns, head)?;
     if schema.names().is_empty() {
         return Err(no_columns(&head()?));
     }
@@ -521,8 +521,9 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
 
     let mut others = Vec::new();
     for (table, list) in &named {
-        let Described { schema: described, narrow, own, gaps: theirs } = read_schema(list, || Ok(table.clone()))?;
+        let Described { schema: described, narrow, own, gaps: theirs, open: with_nothing } = read_schema(list, || Ok(table.clone()))?;
         gaps.extend(theirs);
+        open.extend(with_nothing);
         if described.names().is_empty() {
             return Err(no_columns(table));
         }
@@ -532,6 +533,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     }
     let others = god_core::check::Tables::new(others);
     god_core::check::gaps_in(gaps);
+    god_core::check::open_in(open);
     god_core::check::passes_over_gaps(passes_over);
     // **A refusal is answered in the language it was asked in.** The binding
     // says which; the examples in the message are respelled in it, and the
@@ -732,6 +734,7 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
     let mut narrow: Vec<(String, bool)> = Vec::new();
     let mut own: Vec<String> = Vec::new();
     let mut gaps: Vec<String> = Vec::new();
+    let mut open: Vec<String> = Vec::new();
     // Asked of a set, not of the list: each column was compared with every one
     // before it, which is the square of the width, 2.7 s at sixty thousand
     // columns and 13 s at twice that, measured 2026-10-28.
@@ -784,7 +787,8 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
         let kind = match kind.strip_suffix('?') {
             Some(kind) => {
                 gaps.push(name.clone());
-                kind
+                // A second one: a question about it has no answer there either.
+                kind.strip_suffix('?').inspect(|_| open.push(name.clone())).unwrap_or(kind)
             }
             None => kind,
         };
@@ -805,7 +809,7 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
         };
         columns.push((name.to_string(), kind));
     }
-    Ok(Described { schema: Schema::new(columns), narrow, own, gaps })
+    Ok(Described { schema: Schema::new(columns), narrow, own, gaps, open })
 }
 
 /// A table as `--columns` describes it.
@@ -818,6 +822,8 @@ struct Described {
     own: Vec<String>,
     /// The columns that are empty in some rows, `day:date?`: see `god_core::check::gaps_in`.
     gaps: Vec<String>,
+    /// The ones among them that answer a question with nothing in the host's own library too, `price:number??`.
+    open: Vec<String>,
 }
 
 /// One table's description, from `--columns` or a line of `--columns-from`.

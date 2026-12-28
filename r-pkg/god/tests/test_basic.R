@@ -4699,7 +4699,7 @@ local({
     ends(west |> dplyr::top_n(2, revenue), "`top_n` is not one of the verbs. The largest come first after a `sort`: `sort(revenue, desc = TRUE) |> take(2, ties = TRUE)`")
     ends(west |> dplyr::top_frac(0.5, revenue), "`collect(pipeline) |> top_frac(0.5, revenue)`")
     # What god's own verb says of the arguments comes with the word.
-    ends(west |> dplyr::filter(revenue > 100, cost > 60), "is `keep`. `keep` takes one question. Two that both have to hold are joined by `&`: keep(revenue > 100 & cost > 60)")
+    ends(west |> dplyr::filter(revenue > 100, cost > 60), "is `keep`, which takes one question, and two that both have to hold are joined by `&`: `keep(revenue > 100 & cost > 60)`")
     ends(west |> dplyr::arrange(product, dplyr::desc(cost)), "Largest first is `desc`: sort(product, cost, desc = cost)")
     groups <- "`group_by` is not one of the verbs. The groups go at the end of the step that works on them"
     ends(collect(west |> dplyr::group_by(product)), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
@@ -4767,6 +4767,32 @@ local({
     same(west |> dplyr::filter(!all(kind != "cat"), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::filter(anyNA(fee) & !anyNA(kind), .by = vet), of = visits, more = TRUE)
     same(west |> dplyr::filter(!(any(kind == "dog") & any(fee > 40)), .by = vet), of = visits, more = TRUE)
+    # **The first of some of a group's rows, and the value of one of them** (2026-12-28). `first(when(...))` is the first row's, which may be none
+    # of them, and `score - when(time == "pre", ...)` is missing in every other row.
+    trial <- data.frame(id = 1:8, who = c("a", "a", "a", "b", "b", "b", "c", "c"), time = c("pre", "mid", "post", "pre", "mid", "post", "pre", "post"), day = c(1, 2, 3, 1, 2, 3, 1, 3),
+                        score = c(10, 45, 30, 20, 25, 60, 35, 70), pet = letters[1:8]) |> keep(id > 0)
+    for (asked in c('summarise(x = pet[time != "pre"][1])', 'summarise(x = first(pet[time != "pre"]))', 'summarise(x = last(pet[time != "post"]))', 'summarise(n = n(), x = pet[time != "pre"][1])', 'summarise(n = n(), x = last(pet[time != "post"]))',
+                    'summarise(x = toupper(pet[time != "pre"][1]))', 'summarise(x = last(score[time != "mid"]) - first(score[time != "mid"]))', 'summarise(x = pet[score == max(score)][1])', 'summarise(n = n(), x = pet[score == min(score)][1])',
+                    'summarise(x = score[time == "post"] - score[time == "pre"])', 'summarise(x = score[time == "post"][1] - score[time == "pre"][1])', 'summarise(x = score[which.max(day)] - score[which.min(day)])', 'summarise(x = pet[score > mean(score)][1])',
+                    'summarise(n = n(), x = pet[score > mean(score)][1])', 'mutate(x = score - score[time == "pre"])', 'mutate(x = score / score[time == "pre"][1])', 'mutate(x = score - score[day == min(day)])', 'mutate(base = score[time == "pre"], x = score - base)',
+                    'filter(score > score[time == "pre"])', 'filter(score > score[day == min(day)])', 'summarise(x = sum(time[score > 40] == "post"))', 'summarise(x = any(time[score > 40] == "post"))')) {
+      eval(parse(text = sprintf("same(west |> dplyr::group_by(who) |> dplyr::%s, of = trial, more = TRUE)", gsub("(first|last)\\(", "dplyr::\\1(", asked))))
+      # With `.by` the message has the whole step for a word of its own that takes one, and `dplyr::first` is told that it is another function.
+      if (!grepl("which|base =|first|last|sum|any", asked)) eval(parse(text = sprintf("same(west |> dplyr::%s, .by = who), of = trial, more = TRUE)", gsub("(first|last)\\(", "dplyr::\\1(", sub("[)]$", "", asked)))))
+    }
+    ends(trial |> dplyr::summarise(x = pet[time == "mid"][1], .by = who), "A group with none of those rows is not in the answer. `.by` is `by` here")
+    # **Every kind of question in every place that it can stand** (2026-12-28). R's `%in%` and `grepl` say no where there is nothing, and its other
+    # questions say nothing, so the line has the answer for those two and for no other. They are built and not listed.
+    for (q in c('kind %in% "dog"', 'grepl("o", kind)', 'grepl("^d", kind)', "(fee > 40)", '(kind == "dog")', "between(fee, 20, 50)", "is.na(fee)")) {
+      for (place in c("filter(Q)", "filter(!Q)", "filter(id > 2, !Q)", "filter(!(Q | id > 6))", "filter(!(Q & id > 2))", "filter((Q) == (id > 4))", "filter(!Q & id > 2)", "mutate(z = Q)", "mutate(z = !(Q | id > 6))",
+                      "mutate(z = (Q) == (id > 4))", "mutate(z = (Q) + (id > 4))", 'mutate(z = case_when(!Q ~ "a", TRUE ~ "b"))', 'mutate(z = case_when((Q) == (id > 4) ~ "a", .default = "b"))',
+                      'mutate(z = if_else(!Q, "a", "b", missing = "none"))', "filter(any(Q, na.rm = TRUE) != any(id > 4), .by = vet)", "filter(!all(Q, na.rm = TRUE), .by = vet)")) {
+        eval(parse(text = sprintf("same(west |> dplyr::%s, of = visits, more = TRUE)", gsub("Q", sub("between", "dplyr::between", q), sub("(case_when|if_else)", "dplyr::\\1", place), fixed = TRUE))))
+      }
+    }
+    for (q in c('kind %in% "dog"', 'grepl("o", kind)')) eval(parse(text = sprintf('same(west |> dplyr::mutate(z = ifelse(!%s, "a", "b")), of = visits)', q)))
+    # And nothing is said of a missing one that `ifelse` would give, because there is none.
+    check("an `ifelse` over a `%in%` is told nothing of a missing answer", grepl("gives a missing one", said(visits |> dplyr::mutate(z = ifelse(!(kind %in% "dog"), "a", "b"))), fixed = TRUE), FALSE)
     same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = !all(is.na(fee))), of = visits)
     same(west |> dplyr::group_by(vet) |> dplyr::summarise(both = all(c("dog", "cat") %in% kind)), of = visits)
     same(west |> dplyr::group_by(vet) |> dplyr::summarise(paid = all(na.omit(fee > 30))), of = visits)

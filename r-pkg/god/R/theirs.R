@@ -383,6 +383,14 @@ god_said_of <- function(verb, plan, given, here) {
     pivot_longer = , gather = , pivot_wider = god_pivot_in_two(verb, plan, given, here)
   )
   if (!is.null(told)) return(told)
+  # `filter(id > 3, !(kind %in% "dog"))`: both have to hold, and the line has the two in one (2026-12-28). It was the reader's own words, and
+  # lost the rows with no kind, which their `%in%` keeps.
+  asked <- if (is.null(names(given))) rep(TRUE, length(given)) else !nzchar(names(given))
+  joined <- identical(verb, "filter") && sum(asked) > 1L
+  if (joined) {
+    apart <- lapply(given[asked], function(each) if (is.call(each) && identical(each[[1L]], as.name("|"))) call("(", each) else each)
+    given <- c(god_given(list(Reduce(function(left, right) call("&", left, right), unname(apart)))), given[!asked])
+  }
   ours <- if (identical(verb, "summarise")) "summarize" else unlist(unname(god_their_steps))[[verb]]
   own <- if (nzchar(ours)) god_as_ours(verb, given)
   step <- if (!is.null(own)) god_step_read(ours, plan, own, here, theirs = TRUE)
@@ -399,6 +407,7 @@ god_said_of <- function(verb, plan, given, here) {
     god_error = conditionMessage
   )
   told <- gsub(word, verb, told, fixed = TRUE)
+  if (joined) told <- sub("The grammar's word for it is `keep`", "The grammar's word for it is `keep`, which takes one question, and two that both have to hold are joined by `&`", told, fixed = TRUE)
   # What god's own verb says against the arguments stands behind the word, so that the step is put right at once.
   if (inherits(step, "god_error")) told <- god_and_then(told, conditionMessage(step))
   # `slice_max(price, prop = 0.1)`: the line counts rows, so it says so.
