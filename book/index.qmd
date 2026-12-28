@@ -50,16 +50,23 @@ god is one data-manipulation engine written in
 [R](https://www.r-project.org/), [Python](https://www.python.org/) and
 [Julia](https://julialang.org/). You write what you want to do to a table as a
 sentence, built from a small set of fixed words, and the same sentence works in
-all three. Its vocabulary is plain everyday English. The way a sentence is
-built, with one verb for each step, comes from
-[dplyr](https://dplyr.tidyverse.org/) and [tidyr](https://tidyr.tidyverse.org/),
-which are the tools that got this right.
+all three. god checks the sentence, and [DuckDB](https://duckdb.org/), a fast and
+free database that comes with god, does the heavy work. god's vocabulary is plain
+everyday English. The way a sentence is built, with one verb for each step, comes from
+[dplyr](https://dplyr.tidyverse.org/), and the steps that change a table's shape come
+from [tidyr](https://tidyr.tidyverse.org/). Both showed that work with data can read
+like a sentence.
 
 Why not use dplyr and tidyr themselves? There are two reasons.
 
-The first is that they are made for R, and neither one is available in Python.
-When your work moves there, you have to learn new words and new rules for the
-same tasks. With god, you learn one set for R, Python and Julia.
+The first is that they are made for R, and neither one is available in Python or
+Julia. Many people now work in more than one language, because they want to or
+because they have to. In each one, you usually have to learn new words and new rules
+for the same tasks. With god, you learn one set for all three, and your code looks
+almost the same in each. Only small things change: the pipe, the way you write a
+column, and what belongs to the language itself, such as `TRUE` in R, `True` in Python
+and `true` in Julia. The section [One sentence, four ways](#one-sentence-four-ways),
+below, shows them side by side.
 
 The second is that the words and their rules should be easy to remember. For
 that, they need three qualities. They do what you expect. They are consistent, so
@@ -84,8 +91,8 @@ takes a table and returns a table, so you can read a sentence from top to bottom
 and stop anywhere.
 
 This is why the book is called a grammar. Each step has a **verb**, which is the
-task, and usually a **noun**, which is what the task works on. It can also have
-**details**, which say how the task is done. In *sort the margin, largest first*, the
+task, and usually a **noun**, which is what the task works on, such as a column or
+another table. It can also have **details**, which say how the task is done. In *sort the margin, largest first*, the
 verb is *sort*, the noun is *the margin*, and *largest first* is a detail. The chapter
 [The parts of a sentence](chapters/parts-of-a-sentence.qmd) shows how they fit
 together.
@@ -104,9 +111,8 @@ words.
 god works on the table you already have: a data frame, a tibble or a data.table
 in R, a pandas or a polars table in Python, a `DataFrame` in Julia, or an Arrow
 table in any of them. god reads your sentence, checks it, and passes the work to
-DuckDB, a free program that calculates answers from tables quickly. DuckDB is
-installed along with god and runs inside R, Python or Julia, on your own
-computer, so there is no database to set up. The answer comes back as an
+DuckDB. DuckDB is installed along with god and runs inside R, Python or Julia, on
+your own computer, so there is no database to set up. The answer comes back as an
 ordinary data frame, and your own table is not changed. The appendix [The
 machine underneath](appendices/h-the-machine-underneath.qmd) says why god uses
 it.

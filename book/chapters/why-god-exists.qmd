@@ -289,7 +289,7 @@ when the thing underneath it does. Nobody had to invent new words to reach
 DuckDB, and nobody will have to invent new words to reach whatever replaces it.
 
 What that list does not cross is a language. Every one of those backends is
-reached from R, so a person who opens a Python notebook starts again from the
+reached from R, so a person who opens a Python or a Julia notebook usually starts again from the
 beginning. That gap is the whole of what this project is aimed at, and it is the
 reason a sixth spelling is worth learning.
 
@@ -372,6 +372,11 @@ over many engines has been built twice, once in each language, and neither one
 crosses to the other. Standing in both languages at once is the part nobody had
 done, and it is a smaller ambition than either of them: not twenty engines, but
 two languages saying the same sentence.
+
+Julia has an answer of its own. [TidierData](https://github.com/TidierOrg/TidierData.jl)
+keeps the names of dplyr and tidyr, with an `@` in front of each verb. It helps a person
+who moves between R and Julia, and it does not reach Python. Many people now use two or
+three languages, because they want to or because they have to. god is for them.
 
 ### What was actually wanted
 

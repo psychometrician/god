@@ -72,6 +72,10 @@ Here are the two steps of that sentence, in their parts:
 | `sort [revenue] descending` | `sort` | `[revenue]` | `descending` |
 | `take 3` | `take` | `3` | |
 
+The first word of the sentence, `sales`, is a noun too. It is the table that the whole
+sentence is about, and every step works on it, as the step before left it. So you name it
+once.
+
 The parts are the same in every language, and they stand in the same order. Only their
 marks are different:
 
