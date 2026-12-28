@@ -407,8 +407,8 @@ such word makes the whole column text. In `signups` it is Ben's number of visits
 signups
 ```
 
-A `when` with no `otherwise` gives a missing value to every row that answers no.
-So it takes the word out and leaves the numbers, and `to_number` reads them:
+Here `when` keeps each text that is not `n/a`, and its `otherwise` leaves the rest
+empty. So the word is gone, and `to_number` reads the numbers:
 
 ::: {.panel-tabset}
 
@@ -417,7 +417,8 @@ So it takes the word out and leaves the numbers, and `to_number` reads them:
 ```{r}
 run('
   signups
-    then add [visits] as to_number(when([visits] is not "n/a", [visits]))
+    then add [visits] as to_number(
+      when([visits] is not "n/a", [visits], otherwise missing))
     then pick [name, visits]
 ')
 ```
@@ -426,7 +427,8 @@ run('
 
 ```{r}
 signups |>
-  add(visits = to_number(when(visits != "n/a", visits))) |>
+  add(visits = to_number(
+    when(visits != "n/a", visits, otherwise = NA))) |>
   pick(name, visits)
 ```
 
@@ -434,7 +436,8 @@ signups |>
 
 ```{python}
 (signups
-  >> add(visits = to_number(when(col.visits != "n/a", col.visits)))
+  >> add(visits = to_number(
+       when(col.visits != "n/a", col.visits, otherwise = None)))
   >> pick(col.name, col.visits))
 ```
 
@@ -442,7 +445,8 @@ signups |>
 
 ```{julia}
 signups |>
-  add(visits = to_number(when(col.visits != "n/a", col.visits))) |>
+  add(visits = to_number(
+    when(col.visits != "n/a", col.visits, otherwise = missing))) |>
   pick(col.name, col.visits)
 ```
 

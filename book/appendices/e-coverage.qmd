@@ -36,7 +36,7 @@ can read because you watched it being written.
 | Groups holding equal numbers of rows (`ntile()`, `pd.qcut()`) | after a `sort`, `add [n] as row_number()`, then `round_above([n] * 4 / row_count())` for four groups |
 | Capital letters at the start of each word, a running product, holes filled by interpolation, bits and bytes | the host |
 | Random sampling | neither built nor refused, for the reason below; sample in the host, then hand the table over |
-| The long aggregate shelf (weighted means, variance, mode) | twelve aggregations; variance is `power(standard_deviation([x]), 2)`, and a weighted mean is `total([x] * [w]) / total(when([x] is not missing, [w]))`; the mode is a count, a `sort` and a `take` |
+| The long aggregate shelf (weighted means, variance, mode) | twelve aggregations; variance is `power(standard_deviation([x]), 2)`, and a weighted mean is `total([x] * [w]) / total(when([x] is not missing, [w], otherwise missing))`; the mode is a count, a `sort` and a `take` |
 | A median or a spread across the columns of one row | `total`, `average`, `smallest` and `largest` [read across a row](../chapters/one-value-per-column.qmd#one-answer-across-a-row); for the rest, `lengthen` and then `summarize` |
 | Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average([x]), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
 | Joining every row to every row (a cross join) | no spelling; `add_combinations` crosses the values two columns already hold, and a cross join of two whole tables stays in the host |

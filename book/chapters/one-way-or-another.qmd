@@ -107,7 +107,9 @@ pupils |> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
 `ann` scored 95, so the first question, `score >= 70`, was already true, and
 she got a B.
 
-Leave out `otherwise` and a row that matched nothing is missing:
+A `when` always ends with `otherwise`, because every row gets something, and the
+sentence says what the rest get. That can be nothing at all. Here a score of 90 or
+more gets a `yes`, and the others are left empty:
 
 ::: {.panel-tabset}
 
@@ -116,29 +118,32 @@ Leave out `otherwise` and a row that matched nothing is missing:
 ```{r}
 run('
   pupils
-    then add [top] as when([score] >= 90, "yes")
+    then add [top] as when([score] >= 90, "yes", otherwise missing)
 ')
 ```
 
 ### R
 
 ```{r}
-pupils |> add(top = when(score >= 90, "yes"))
+pupils |> add(top = when(score >= 90, "yes", otherwise = NA))
 ```
 
 ### Python
 
 ```{python}
-pupils >> add(top = when(col.score >= 90, "yes"))
+pupils >> add(top = when(col.score >= 90, "yes", otherwise = None))
 ```
 
 ### Julia
 
 ```{julia}
-pupils |> add(top = when(col.score >= 90, "yes"))
+pupils |> add(top = when(col.score >= 90, "yes", otherwise = missing))
 ```
 
 :::
+
+You write an empty cell as `missing` in the text form and in Julia, as `NA` in R and
+as `None` in Python, where the table then shows it as `NaN`.
 
 Every answer has to be the same kind of thing, because they all go into one
 column:
@@ -250,7 +255,8 @@ between dplyr's `replace_values` and `recode_values`, and between polars'
 `replace` and `replace_strict`. So god writes the ending rather than having
 two words.
 
-The ending is required, and leaving it off is refused rather than guessed:
+The ending is required, as it is in `when`, and leaving it off is refused rather than
+guessed:
 
 ::: {.panel-tabset}
 
