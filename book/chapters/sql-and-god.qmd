@@ -543,9 +543,23 @@ for that.
 
 People who work on SQL see the same problem. In 2024, a group at Google wrote a paper
 called [SQL Has Problems. We Can Fix
-Them](https://research.google/pubs/sql-has-problems-we-can-fix-them-pipe-syntax-in-sql/).
-It says that in a nested query the data starts in the middle, and that this makes the
-query hard to follow. Their answer is to give SQL a pipe, written `|>`.
+Them](https://research.google/pubs/sql-has-problems-we-can-fix-them-pipe-syntax-in-sql/)
+[@shute2024pipe]. It says that in a nested query the data starts in the middle, and that
+this makes the query hard to follow. Their answer is to give SQL a pipe, written `|>`, and
+BigQuery reads it now [@chen2024pipe]. The chapter [Why god exists](why-god-exists.qmd)
+shows a query in that form.
+
+Not everybody agrees. Franck Pachot, who writes about databases, calls the pipe a
+"not-so-good idea" [@pachot2024pipe]. A query is read more often than it is written, he
+says, so the columns of the result belong at the top, as the name and the arguments of a
+function do. And a pipe looks like the order in which the database works, which it is not.
+
+Both points are fair, and the second is true of god too. The steps of a sentence say what
+the answer means, and not how it is calculated. god sends the whole sentence as one query,
+and DuckDB chooses the order of the work. On the first point, god made the other choice. You
+learn the columns of the answer at the end of a sentence, and `show_steps` lists them after
+every step, as the chapter [What it does to the table](what-it-does.qmd) shows. The chapter
+[A whole question](a-whole-question.qmd) has a quick way to find them in a long sentence.
 
 So if SQL is what you know and what your team reads, keep it. god is for the person who
 wants to write the steps in the order they happen, and to write them the same way in R,

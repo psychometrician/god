@@ -247,8 +247,26 @@ inside another, the table that the work starts from is in the middle, and you re
 there to the outside. The chapter [SQL and god, side by side](sql-and-god.qmd), later in
 this book, shows four everyday questions of that kind.
 
-The order is not god's invention. dplyr has it, and god keeps it, because a sentence that
-follows your thinking is easier to write and easier to remember.
+People who build SQL say the same about it. In 2024, a group at Google published a paper on
+the problems of SQL, and the order of its parts is the first one they describe
+[@shute2024pipe]. They call that order "rigid and arbitrary", and say that it "doesn't
+reflect the actual data flow", which starts with the table in the `FROM`. Their repair is to
+give SQL a pipe. This is the question from above in the new form:
+
+```sql
+FROM sales
+|> WHERE region = 'West'
+|> AGGREGATE sum(revenue) AS sold GROUP BY product
+|> ORDER BY sold DESC
+```
+
+Now it starts with the table, and each line is the next step, as in god. BigQuery, Google's
+own database, reads SQL in this form [@chen2024pipe], and so does Spark. Many other
+databases do not. DuckDB, which this book runs on, lets a query begin with `FROM`, but it
+does not read the pipe.
+
+So the order is not god's invention. dplyr had it years before, and god keeps it, because a
+sentence that follows your thinking is easier to write and easier to remember.
 
 ## Five engines, one vocabulary
 

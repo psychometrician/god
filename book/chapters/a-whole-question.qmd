@@ -141,6 +141,14 @@ missing. Drop the backup column. Bring in the area names. For each area,
 average every column whose name starts with `q`. Rank the areas by question
 one, highest first. Sort by that rank.
 
+When you only want to know what a long sentence answers with, begin near its end. Find
+the last `summarize` or `pick`, because those two verbs decide which columns are left.
+Here it is the `summarize`, so the answer has the area and the average of each question.
+Then read what comes after it. The `add` makes one more column, `place`, and the `sort`
+only moves the rows. So you know every column of the answer, and you have not read the
+first four steps yet. To see the columns after each step, give the sentence to
+`show_steps`, as the chapter [What it does to the table](what-it-does.qmd) does.
+
 Two things that would have been easy to get wrong are done by single clauses.
 `matching` drops respondent 5, whose code `N` is in no lookup row. Without it,
 the `join` would keep that row, and the answer would gain an area that is
