@@ -1,12 +1,17 @@
-# GrammarOfData.jl
+# GrammarOfData.jl: god for Julia
 
-One small vocabulary of plain words for working with tables: keep some rows, add a column, group and
-summarize, sort, join, reshape. It is god's package for Julia. The same sentence works in R and in
-Python, where the package is called `god`, on a table in your session or in a database.
+<img src="https://raw.githubusercontent.com/psychometrician/god/main/book/images/god-hex.png" alt="The god hex sticker: a face made of R's pipe, Python's pipe and the word then." align="right" width="150">
+
+**Say it once. Run it anywhere.**
+
+Say what you want from a table, in plain words. The same sentence works in R, in Python and in Julia, on a table in your session or in a database.
+
+*Keep the West. Add a margin. Total it for each product. Largest first.*
+
+You just said it. Now write it:
 
 ```julia
 using GrammarOfData
-
 sales = god_table("sales")   # an example table; any DataFrame works
 
 sales |>
@@ -16,40 +21,53 @@ sales |>
   sort(col.margin, desc = true)
 ```
 
-The answer is a `DataFrame` when you ask for it with `collect(...)`.
+```
+  product    margin
+  Widget        165
+  Gadget        100
+  Doohickey      45
+  Sprocket       18
+```
 
-## Installing
+**📖 Read the book, free and online: <https://psychometrician.github.io/god-book/>**
+
+Every word is there, with a live example in R, in Python and in Julia. Start with
+[Your first sentence](https://psychometrician.github.io/god-book/chapters/first-pipeline.html), or with [Why god exists](https://psychometrician.github.io/god-book/chapters/why-god-exists.html).
+
+## Why god
+
+- **Easy to remember.** A few everyday words, and one meaning for each. You still know them after a year away.
+- **One sentence, three languages.** The words and their order are the same in R, Python and Julia. Learn it once.
+- **It reads in the order it happens.** One step, then the next. Never a query inside a query.
+- **It finds your mistake before anything runs.** Write `reveune`, and god says: "there is no column called `reveune`. Did you mean `revenue`?"
+- **It takes your table where it is.** A `DataFrame` or any table of Tables.jl, or a table in Databricks, PostgreSQL, SQL Server, MySQL, SQLite or DuckDB.
+- **DuckDB does the heavy work.** It comes with god. You never start it, and you write no SQL.
+- **You are never locked in.** `show_as(sentence, "dplyr")` writes the same work as dplyr, and also as pandas, polars, PySpark or SQL.
+
+<img src="https://raw.githubusercontent.com/psychometrician/god/main/book/images/how-a-sentence-is-answered.svg" alt="Three boxes: R, Python and Julia, each with its pipe or run. An arrow leads from them to the text form, then to god's engine, which checks the sentence and writes it as SQL, then to DuckDB, which runs it on your table, and then to the answer." width="100%">
+
+New to code? Write it as plain text. This line is the same in all three languages:
+
+```
+run("sales then sort [revenue] descending then take 3")
+```
+
+## Install
 
 ```julia
 using Pkg
 Pkg.add("GrammarOfData")
 ```
 
-It needs Julia 1.10 or later. The engine that reads a sentence comes with the package, for macOS,
-Windows, and Linux with glibc 2.28 or later, so you need no Rust. DuckDB answers the queries.
-
-## What it does
-
-- **A mistake is found before the sentence runs.** If you write `col.reveune`, the message says:
-  "there is no column called `reveune`. Did you mean `revenue`?"
-- **Words of DataFrames.jl are answered with god's.** `:revenue => sum => :total` is told
-  `total = total(col.revenue)`.
-- **It takes a table in a database.** `use_engine(connection)` says where, and `god_table("shop.orders")`
-  opens one. That is DuckDB, Databricks, and through DuckDB also PostgreSQL, MySQL, SQL Server and SQLite.
-- **It writes your sentence as other code.** `show_as(sentence, "dplyr")` writes dplyr, and it writes
-  `"pandas"`, `"polars"`, `"pyspark"` and `"sql"` too.
-
-`sort`, `join`, `first`, `last`, `log` and the other words that Julia has already are Julia's own
-functions, and go on doing what they did.
+It needs Julia 1.10 or later. The name is what god's three letters stand for: **g**rammar **o**f **d**ata.
+`?keep` opens the page of a word, and every word has one.
 
 ## More
 
-- [The manual](https://psychometrician.github.io/god-book/), with every example in Julia, and
-  [a chapter for Julia's readers](https://psychometrician.github.io/god-book/languages/julia.html).
-- [The source](https://github.com/psychometrician/god), with the engine and the packages for R and Python.
-
-## How it was written
+- [The book](https://psychometrician.github.io/god-book/), and in it [SQL and god, side by side](https://psychometrician.github.io/god-book/chapters/sql-and-god.html).
+- [How god works, and how to contribute](https://github.com/psychometrician/god/blob/main/CONTRIBUTING.md).
+- [gog](https://github.com/psychometrician/gog), its sibling, is a grammar of graphics.
 
 Much of this package's code was written with AI models, and is reviewed and maintained by its author.
 
-The license is the Apache License 2.0.
+The code is under the [Apache License 2.0](https://github.com/psychometrician/god/blob/main/LICENSE), and the book's prose is under [CC BY-NC-SA 4.0](https://github.com/psychometrician/god/blob/main/book/LICENSE.md).

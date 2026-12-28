@@ -3894,29 +3894,22 @@ if (file.exists("r-pkg/god/NAMESPACE")) {
   }
   check("every example on every help page runs", broke, character(0))
   cat(sprintf("        (%d pages' examples run)\n", ran))
-  # **The README is the front page on GitHub, R-universe and PyPI, and all of its
-  # R runs** (2026-12-24): the example with its answer, the everyday tasks one by
-  # one, and a table in a database, asked of a DuckDB. Python's suite runs the
-  # Python, and holds the three copies to one text.
+  # **The README is the package's front page on R-universe, and all of its R runs**: the
+  # example with its answer, the line of plain text, and the message it quotes. GitHub's
+  # page has the same R code. Python's suite holds the pages to one text.
   local({
     page <- paste(readLines("r-pkg/god/README.md", encoding = "UTF-8"), collapse = "\n")
     blocks <- regmatches(page, gregexpr("(?s)(?<=```r\n).*?(?=```)", page, perl = TRUE))[[1L]]
-    blocks <- blocks[!grepl("install.packages", blocks, fixed = TRUE)]
-    connection <- DBI::dbConnect(duckdb::duckdb())
+    plain <- regmatches(page, regexpr("(?s)(?<=```\n)run\\(.*?(?=```)", page, perl = TRUE))
     home <- setwd("book")
-    on.exit({ use_engine(NULL); DBI::dbDisconnect(connection, shutdown = TRUE); setwd(home) })
-    DBI::dbExecute(connection, "CREATE SCHEMA shop")
-    DBI::dbExecute(connection, "CREATE TABLE shop.orders AS SELECT * FROM 'data/sales.csv'")
-    env <- list2env(list(connection = connection), parent = globalenv())
-    shown <- lapply(blocks, function(block) capture.output(for (step in as.list(parse(text = block))) {
-      result <- withVisible(eval(step, env))
-      if (result$visible) print(result$value)
-    }))
-    claimed <- sub("^#> ?", "", grep("^#>", strsplit(blocks[[1L]], "\n")[[1L]], value = TRUE))
-    check("the README's first answer is the one it gives", trimws(shown[[1L]]), trimws(claimed))
-    check("and its other code answers", length(shown) > 1L && all(lengths(shown) > 0L), TRUE)
+    on.exit(setwd(home))
+    env <- new.env(parent = globalenv())
+    answer <- as.data.frame(collect(eval(parse(text = blocks[[1L]]), env)))
+    rows <- regmatches(page, gregexpr("(?m)^  \\w+ +\\d+$", page, perl = TRUE))[[1L]]
+    check("the README's answer is the one it gives", trimws(gsub(" +", " ", rows)), paste(answer$product, answer$margin))
+    check("and its line of plain text answers", nrow(eval(parse(text = plain), env)), 3L)
     check_error("and the message it quotes is the one god gives", collect(env$sales |> keep(reveune > 100)),
-                sub('(?s).*it says: "([^"]+)".*', "\\1", page, perl = TRUE))
+                sub('(?s).*god says: "([^"]+)".*', "\\1", page, perl = TRUE))
   })
   # The other direction: a page for something no longer exported is a help
   # topic pointing at a function an installed copy does not have.

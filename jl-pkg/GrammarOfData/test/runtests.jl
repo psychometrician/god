@@ -1263,6 +1263,27 @@ end
     use_engine()
 end
 
+# The page that a reader of the package sees first. An installed copy has it too, and `sales` is the book's table, or a small one of that name where the book is not beside the package.
+@testset "the README's example runs, and so does its line of plain text" begin
+    page = read(joinpath(pkgdir(G), "README.md"), String)
+    first_example = match(r"```julia\n(using GrammarOfData.*?)```"s, page)[1]
+    plain = match(r"```\n(run\(.*?)```"s, page)[1]
+    book = joinpath(pkgdir(G), "..", "..", "book")
+    if isdir(joinpath(book, "data"))
+        # In the session itself, where `run` looks for a table. What these tests call `sales` is put back.
+        ours = Main.sales
+        cd(book) do
+            answer = collect(include_string(Main, String(first_example)))
+            shown = [(m[1], parse(Int, m[2])) for m in eachmatch(r"^  (\w+) +(\d+)$"m, page)]
+            @test collect(zip(answer.product, answer.margin)) == shown
+            @test nrow(include_string(Main, String(plain))) == 3
+            quoted = match(r"god says: \"([^\"]+)\"", page)[1]
+            @test occursin(quoted, told(() -> collect(Core.eval(Main, :(sales |> keep(col.reveune > 100))))))
+        end
+        Core.eval(Main, :(sales = $ours))
+    end
+end
+
 @testset "every word has a page, and its example runs" begin
     pages = read(joinpath(pkgdir(G), "src", "docs.jl"), String)
     @test !isempty(pages)

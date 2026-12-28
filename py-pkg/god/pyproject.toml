@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 # and every chapter says `import god` regardless.
 name = "grammar-of-data"
 version = "0.3.0"
-description = "One small vocabulary of plain words for working with tables. The same sentence works in R, in Python and in Julia, on a table in your session or in a database"
+description = "Say what you want from a table, in plain words. The same sentence works in R, in Python and in Julia, on a table in your session or in a database"
 readme = "README.md"
 # DuckDB 2.0 needs Python 3.11, so god does.
 requires-python = ">=3.11"

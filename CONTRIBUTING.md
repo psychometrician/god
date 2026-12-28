@@ -185,8 +185,8 @@ down a group instead of across a row, running every value in it into one line.
 ## How it works
 
 <p align="center">
-  <img src="images/pipeline.svg" width="100%"
-       alt="Four spellings of one grammar, R with its pipe, Python with its pipe, Julia with its pipe, and the plain text form, all build the same plan. One checker reads the whole plan before anything runs. From there the plan is either executed, on DuckDB or Spark, or printed as SQL, Spark SQL, dplyr, pandas, polars or PySpark.">
+  <img src="book/images/pipeline.svg" width="100%"
+       alt="Four spellings of one grammar, R with its pipe, Python with its pipe, Julia with its pipe, and the plain text form, all build the same plan. One checker reads the whole plan before anything runs. From there the plan is either executed, on DuckDB or Spark, or printed as SQL, Spark SQL, the text form, dplyr, pandas, polars or PySpark.">
 </p>
 
 **god is not an engine and does not pretend to be one.** It owns the words, the
@@ -195,8 +195,8 @@ belong to an engine underneath. `god-core` has **no dependencies at all**. It
 turns text into a plan and a plan into text, and neither job needs a library.
 
 **A column can be called anything**, including a word the grammar uses. Each
-spelling has an unambiguous answer: R looks names up in your data first, Python
-writes `col.sort`, and the text form writes `[sort]`. No backticks, no escape
+spelling has an unambiguous answer: R looks names up in your data first, Python and
+Julia write `col.sort`, and the text form writes `[sort]`. No backticks, no escape
 words, and no list of names you are forbidden to use.
 
 Because the whole pipeline is read before anything runs, a mistake in step two
@@ -308,7 +308,7 @@ goal is that you can still write a sentence a year after the last one.
 | `god-core/src/check.rs` | Validation and diagnostics. The largest file | ✅ |
 | `god-core/src/vocabulary.rs` | Every word, in one place. Tests enumerate it | ✅ |
 | `god-core/src/backend/` | A plan to text. One module per target | ✅ |
-| `god-core/src/spelling.rs` | A plan spelled as R and as Python write it. Not a backend: nothing runs it | ✅ |
+| `god-core/src/spelling.rs` | A plan spelled as R, Python and Julia write it. Not a backend: nothing runs it | ✅ |
 | `god-core/src/carried.rs` | Which columns of an answer are a table's own, untouched, so a binding can give a category its order back | ✅ |
 | `god-core/src/places.rs` | An answer said as places in the reader's own table, so that only what a sentence made has to come back | ✅ |
 | `god-core/src/keys.rs` | Which columns of a table a query only groups, sorts or joins by, so a binding can hand over numbers for them | ✅ |
@@ -353,16 +353,17 @@ stranger deciding whether to install god actually read was a note to
 contributors about which file owns what — titled after a directory,
 `r-pkg/god`, and never saying what god is.
 
-**The front page is one text now, in three places.** `README.md` is what GitHub
-shows, and `r-pkg/god/README.md` and `py-pkg/god/README.md` are copies of it,
-because an R package and a wheel are each built from a directory below this one.
-Edit the first and copy it over the other two. Its links are whole addresses,
-because a relative one breaks on the two registries. The Python suite fails when
-a copy differs, both suites run every example on it, and the two registries'
-descriptions begin with its opening.
+**The four front pages are one text now, in `.github/front-pages.py`.** GitHub's
+page, `README.md`, has all three languages. R-universe, PyPI and the Julia
+package each show the same page with one language's code and one way to install.
+It is short on purpose: it says what god is good at, and the book has the rest. So
+edit the script and not a README, and run it. The links are whole addresses,
+because a relative one breaks on a registry. The Python suite fails when a page is
+not what the script makes, each suite runs the examples of its own page, and the
+two registries' descriptions begin with the page's first sentences.
 
 ```bash
-for package in r-pkg/god py-pkg/god; do cp README.md $package/README.md; done
+python3 .github/front-pages.py
 ```
 
 **`god-core` has no runtime dependencies, and keeping it that way is a rule.**
@@ -645,7 +646,8 @@ Windows, where the file is `god-cli.exe`, they know that without being told.
 `parity/check.py` is the one that matters. It reads one corpus written three
 ways — as text, as R, as Python — and checks four things for each sentence:
 R and Python produce the same query, they produce the same table, and
-each native spelling builds the very sentence the text form parses. A binding
+each native spelling builds the very sentence the text form parses.
+`parity/julia.py` asks the same corpus of Julia, and holds its answers to Python's. A binding
 that has drifted shows up as a disagreement rather than as a small debt.
 
 **The corpus runs on two fixtures**: the plain tables in `parity/`, and the same

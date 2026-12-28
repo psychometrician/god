@@ -5673,71 +5673,68 @@ print(f"  ({_attempted} examples run)")
 # them is invisible from any one side. That is how the R page came to be a note
 # to contributors titled after a directory, while PyPI's said what god is.
 #
-# So the page is one file and two copies of it (2026-12-24), because
-# an R package and a wheel are each built from a directory below the root. Every
-# example on it runs: Python's here, and R's in R's suite.
-print("\nthe front page is one text, on GitHub, R-universe and PyPI")
+# So there is one text (2026-12-28), and `.github/front-pages.py` makes four pages of it: GitHub's with all three
+# languages, and one for each package. Every example on them runs: Python's here, and the others in their own suites.
+print("\nthe front pages are one text, on GitHub, R-universe and PyPI and in Julia's package")
 
 _here = pathlib.Path(__file__).resolve().parents[3]
-_copies = [_here / "r-pkg" / "god" / "README.md", _here / "py-pkg" / "god" / "README.md"]
-if (_here / "README.md").exists() and all(p.exists() for p in _copies):
+if (_here / ".github" / "front-pages.py").exists():
     import ast as _ast
+    import importlib.util as _util
     import re as _re
 
-    import duckdb as _duckdb
-
-    _page = (_here / "README.md").read_text(encoding="utf-8")
-    check("both packages carry the root README, so copy it over them after an edit",
-          [str(p.relative_to(_here)) for p in _copies if p.read_text(encoding="utf-8") != _page], [])
+    _spec = _util.spec_from_file_location("front_pages", _here / ".github" / "front-pages.py")
+    _front = _util.module_from_spec(_spec)
+    _keeps, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    _spec.loader.exec_module(_front)
+    sys.dont_write_bytecode = _keeps
+    _pages = {name: (_here / name).read_text(encoding="utf-8") for name in _front.PAGES}
+    check("every page is what .github/front-pages.py makes, so edit that file and run it",
+          [name for name, language in _front.PAGES.items() if _pages[name] != _front.page(language)], [])
     # A registry shows the page without the repository around it, so a relative
-    # link or picture works on GitHub and is broken on the other two.
-    check("and every link and picture on it is a whole address",
-          [t for t in _re.findall(r"\]\(([^)]+)\)|src=\"([^\"]+)\"", _page) if not "".join(t).startswith("https://")], [])
-    check("it links the manual", "https://psychometrician.github.io/god-book/" in _page, True)
-    # `.find`, not `.index`, which raised where the sentence was gone and took
-    # the checks after it along.
-    _says, _installs = _page.find("One small vocabulary"), _page.find("## Installing")
-    check("it says what god is before how to install it", -1 < _says < _installs, True)
+    # link or picture works on GitHub and is broken on the others.
+    check("and every link and picture on them is a whole address",
+          [t for page in _pages.values() for t in _re.findall(r"\]\(([^)]+)\)|src=\"([^\"]+)\"", page) if not "".join(t).startswith("https://")], [])
+    check("and every link into the book leads to a page of it",
+          sorted({t for page in _pages.values() for t in _re.findall(r"god-book/([^)#>]+)\.html", page) if not (_here / "book" / f"{t}.qmd").exists()}), [])
+    check("each says what god is, then where the book is, and then how to install it",
+          [name for name, page in _pages.items() if not -1 < page.find(_front.SHORT) < page.find("Read the book") < page.find("## Install")], [])
+    check("GitHub's page has all three languages",
+          [_re.findall(rf"```{language}\n", _pages["README.md"]) != [] for language in ("r", "python", "julia")], [True, True, True])
 
-    _shared_shop = _duckdb.connect()
-    _names = {"connection": _shared_shop}
-    _answers = []
     _home = os.getcwd()
     os.chdir(_here / "book")
     try:
-        _shared_shop.execute("CREATE SCHEMA shop")
-        _shared_shop.execute("CREATE TABLE shop.orders AS SELECT * FROM 'data/sales.csv'")
-        for _step in _ast.parse("\n".join(_re.findall(r"```python\n(.*?)```", _page, _re.S))).body:
-            _code = _ast.unparse(_step)
-            if isinstance(_step, _ast.Expr) and ">>" in _code:
-                _answers.append(god.collect(eval(_code, _names)))
-            else:
-                exec(_code, _names)
-        # The page shows the answer once, as R prints it: a row's number, the
-        # product and the margin.
-        check("Python's first answer is the one shown",
-              [(product, float(margin)) for product, margin in _answers[0].itertuples(index=False)],
-              [(product, float(margin)) for product, margin in _re.findall(r"^#> \d+ +(\w+) +(\d+)$", _page, _re.M)])
-        check("and its other code answers", len(_answers) > 5 and all(len(a) > 0 for a in _answers), True)
-        check_error("and the message it quotes is the one god gives",
-                    lambda: god.collect(_names["sales"] >> god.keep(col.reveune > 100)),
-                    _re.search(r'it says: "([^"]+)"', _page).group(1))
+        for _name in ("README.md", "py-pkg/god/README.md"):
+            _page, _names, _answers = _pages[_name], {}, []
+            # The plain text line has no language, because it is the same in all three.
+            _code = _re.findall(r"```python\n(.*?)```", _page, _re.S) + _re.findall(r"```\n(run\(.*?)```", _page, _re.S)
+            for _step in _ast.parse("\n".join(_code)).body:
+                _text = _ast.unparse(_step)
+                if isinstance(_step, _ast.Expr):
+                    _answer = eval(_text, _names)
+                    # `run` gives the table, and a sentence with a pipe gives it when it is asked.
+                    _answers.append(_answer if isinstance(_answer, pd.DataFrame) else god.collect(_answer))
+                else:
+                    exec(_text, _names)
+            check(f"{_name}: Python's answer is the one shown",
+                  [(product, float(margin)) for product, margin in _answers[0].itertuples(index=False)],
+                  [(product, float(margin)) for product, margin in _re.findall(r"^  (\w+) +(\d+)$", _page, _re.M)])
+            check(f"{_name}: and the line of plain text answers", [len(a) for a in _answers[1:]], [3])
+            check_error(f"{_name}: and the message it quotes is the one god gives",
+                        lambda: god.collect(_names["sales"] >> god.keep(god.col.reveune > 100)),
+                        _re.search(r'god says: "([^"]+)"', _page).group(1))
+            for _library in ("dplyr", "pandas", "polars", "pyspark", "sql"):
+                check(f"{_name}: and the sentence can leave as {_library}", len(god.show_as(_names["sales"] >> god.take(2), _library)) > 10, True)
     finally:
-        god.use_engine(None)
-        _shared_shop.close()
         os.chdir(_home)
 
     # What a registry lists beside the name begins the way the page does.
-    _plain = lambda t: _re.sub(r"\s+", " ", t.replace("**", ""))
-    _opening = ("One small vocabulary of plain words for working with tables: keep some rows, add a column, group and "
-                "summarize, sort, join, reshape. The same sentence works in R, in Python and in Julia, on a table in "
-                "your session or in a database")
-    check("the page opens with what god is", _opening + "." in _plain(_page), True)
-    check("R-universe's description begins with the opening",
-          _opening in _plain((_here / "r-pkg" / "god" / "DESCRIPTION").read_text(encoding="utf-8")), True)
+    _plain = lambda t: _re.sub(r"\s+", " ", t)
+    check("R-universe's description begins as the page does",
+          "Description: " + _front.SHORT in _plain((_here / "r-pkg" / "god" / "DESCRIPTION").read_text(encoding="utf-8")), True)
     check("and PyPI's summary is its two sentences",
-          'description = "' + _re.sub(r": keep some rows.*?reshape\.", ".", _opening) + '"'
-          in (_here / "py-pkg" / "god" / "pyproject.toml").read_text(encoding="utf-8"), True)
+          f'description = "{_front.SHORT}"' in (_here / "py-pkg" / "god" / "pyproject.toml").read_text(encoding="utf-8"), True)
 else:
     print("  skip  the front page (not run from the repository root)")
 
