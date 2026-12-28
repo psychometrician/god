@@ -98,6 +98,8 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 - **The rules of pandas and dplyr that it speaks of are shown**: the three ways to keep rows, what square brackets mean, where a grouped column goes, and
   the two ways to group. Each is asked of pandas and dplyr when the page is built.
 - **A new section there, "The order of the steps"**: one question in god and in SQL, with the line on which each step is written.
+- **The book says who else has seen the problem with the order of SQL.** That section quotes Google's paper on pipe syntax and shows its question in that form.
+  "SQL and god, side by side" gives the argument against a pipe and answers it, and "A whole question" says how to find the columns of a long sentence's answer.
 - **The pages around them lead into each other.** The preface names the next page and the way past it, "The six verbs" leaves the history of the
   operations to the page before it, and "How god works" says which reasons it closes with.
 
