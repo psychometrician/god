@@ -587,6 +587,14 @@ end
         by = "id" in names(right) ? :id : :who
         @test isequal(sort(answer, by)[:, names(right)], sort(right, by)) || error("$asked was told $line\n$answer\nfor $right")
     end
+    # Two rows with one score are two rows, and one value of each was given as one (2026-12-28).
+    Core.eval(Main, :(equals = DataFrames.DataFrame(id = 1:8, who = repeat(["a", "b"], inner = 4), pet = ["Tom", "Bello", "Luna", "Bo", "Rex", "Fi", "Zed", "Kim"], score = [60, 10, 60, 10, 20, 70, 20, 70]); open_equals = equals |> keep(col.id > 0) |> sort(col.id)))
+    for asked in ("combine(groupby(V, :who), [:score, :id] => ((s, i) -> i[argmax(s)]) => :i, [:score, :pet] => ((s, p) -> p[argmax(s)]) => :x, :pet => last => :y)",
+                  "combine(groupby(V, :who), [:score, :pet] => ((s, p) -> p[argmin(s)]) => :x, [:score, :id] => ((s, i) -> i[argmin(s)]) => :i, :pet => first => :y)")
+        line, right = told_line(replace(asked, r"\bV\b" => "open_equals")), Core.eval(Main, Meta.parse(replace(asked, r"\bV\b" => "equals")))
+        answer = try collect(Core.eval(Main, Meta.parse(line))) catch problem; sprint(showerror, problem) end
+        @test isequal(sort(answer, :who)[:, names(right)], right) || error("$asked was told $line\n$answer\nfor $right")
+    end
     # Julia's `isequal` says no where there is nothing, and `==` says nothing (2026-12-28), so the line has the answer in every place but a bare one.
     for q in ("isequal(r.fee, 45)", "isequal(r.vet, \"Ada\")", "coalesce(r.fee > 45, false)", "ismissing(r.fee)"),
             place in ("filter(r -> Q, V)", "filter(r -> !Q, V)", "filter(r -> !Q & (r.id > 2), V)", "filter(r -> !(Q | (r.id > 7)), V)", "filter(r -> Q == (r.id > 4), V)", "filter(r -> !(Q != (r.id > 4)), V)",

@@ -4807,6 +4807,16 @@ local({
       for (each in walks) eval(parse(text = sprintf("same(west |> dplyr::group_by(who) |> dplyr::%s, of = each |> keep(id > 0), more = TRUE)", gsub("(first|last)\\(", "dplyr::\\1(", asked))))
     for (asked in c("summarise(x = pet[which.max(fee)], n = 1)", "summarise(x = pet[which.max(fee)])", "summarise(x = pet[which.min(fee)], y = pet[which.max(fee)])"))
       eval(parse(text = sprintf("same(west |> dplyr::group_by(who) |> dplyr::%s, of = walks[[3]][1:4, ] |> keep(id > 0), more = TRUE)", asked)))
+    # **Two rows with one weight are two rows** (2026-12-28): the name of one and the id of the other were given as one animal. In `equals` two rows
+    # of each group share the largest fee, the smallest, and the day.
+    equals <- transform(walk, fee = c(60, 10, 60, 10, 20, 70, 20, 70), day = c(1, 1, 2, 2, 1, 1, 2, 2))
+    for (of in list(equals |> sort(id), equals |> sort(day), equals |> sort(kind)))
+      for (asked in c('summarise(i = id[which.max(fee)], x = pet[which.max(fee)], y = last(pet))', 'summarise(i = id[which.min(fee)], x = pet[which.min(fee)], y = paste(pet, collapse = ", "))', 'summarise(n = dplyr::n(), i = last(id[kind == "dog"]), x = last(pet[kind == "dog"]))',
+                      'summarise(n = dplyr::n(), i = first(id[kind == "dog"]))', 'summarise(i = first(id[kind == "dog"]), x = first(pet[kind == "dog"]), y = last(pet[kind == "cat"]))', 'mutate(x = pet[which.max(fee)], i = id[which.max(fee)], y = dplyr::row_number())',
+                      'summarise(i = id[which.max(fee)], x = pet[which.max(day)], y = first(pet[kind == "cat"]))'))
+        eval(parse(text = sprintf("same(west |> dplyr::group_by(who) |> dplyr::%s, of = of, more = TRUE)", gsub("(first|last)\\(", "dplyr::\\1(", asked))))
+    for (asked in c("dplyr::summarise(x = pet[which.max(fee)], y = pet[which.min(fee)], .by = who)", "dplyr::summarise(n = dplyr::n(), x = pet[which.max(fee)], y = pet[which.min(fee)], .by = who)"))
+      check(paste("and where the later of two equals is taken, it is said:", asked), grepl("Where two rows share the largest `fee`, `last` takes the later one", tryCatch(collect(eval(parse(text = paste("equals |> sort(id) |>", asked)))), error = conditionMessage), fixed = TRUE), TRUE)
     # A `sort` of the reader's by two columns, or by one with a gap, is an order as well: the place of each row in it is a column.
     for (of in list(walk |> sort(kind, id), transform(walk, fee = replace(fee, 2, NA)) |> sort(fee)))
       for (asked in c('summarise(x = first(pet[kind == "dog"]), y = last(pet))', 'summarise(n = dplyr::n(), x = last(pet[kind == "dog"]))', 'mutate(x = first(pet[kind == "cat"]), y = dplyr::lag(pet))'))
