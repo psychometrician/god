@@ -1255,7 +1255,7 @@ god_binary <- function() {
   named <- Sys.getenv("GOD_CLI", "")
   if (nzchar(named)) {
     # **A `GOD_CLI` that names no engine is refused, never passed over.** It
-    # was skipped in silence until 0.2.4, so a reader who mistyped it got the
+    # was skipped in silence until 0.3.0, so a reader who mistyped it got the
     # bundled engine and was never told the variable did nothing; and a folder,
     # which exists, was started and failed in the shell's words.
     if (dir.exists(named)) {

@@ -6,6 +6,12 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The next version is 0.3.0
+
+- **The version is 0.3.0**, in the engine, the three packages and `Cargo.lock`. A sentence that worked in 0.2.3 may need one word changed, which is more than
+  a patch number says. 0.2.4 was never released.
+- `news(package = "god")` has a section for 0.3.0. It begins with the spellings that changed.
+
 ### What a line answers over a gap, and behind a group
 
 - **A question of a whole group answers for a missing value as the reader's own library does.** To dplyr a gap leaves `any` and `all` open, to pandas

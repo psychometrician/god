@@ -1362,7 +1362,7 @@ def _binary() -> str:
     named = os.environ.get("GOD_CLI", "")
     if named:
         # **A `GOD_CLI` that names no engine is refused, never passed over.** It
-        # was skipped in silence until 0.2.4, so a reader who mistyped it got
+        # was skipped in silence until 0.3.0, so a reader who mistyped it got
         # the bundled engine and was never told the variable did nothing; and a
         # folder, which exists, was started and failed in Python's own words.
         if Path(named).is_dir():

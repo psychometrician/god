@@ -208,7 +208,7 @@ enum Failure {
     Vocabulary,
     /// The composition table, the same way: where each kind can stand.
     Seats,
-    /// Which engine this is. **Until 0.2.4 nothing could ask**: an engine on
+    /// Which engine this is. **Until 0.3.0 nothing could ask**: an engine on
     /// `PATH` was bundled by its path alone, and a 0.0.1 engine went into a
     /// 0.2.3 package without a word.
     Version,

@@ -1,6 +1,6 @@
 Package: god
 Title: A Grammar of Data for R and Python
-Version: 0.2.3
+Version: 0.3.0
 Authors@R:
     person("psychometrician", role = c("aut", "cre"), email = "psychometrician@gmail.com")
 Description: One small vocabulary of plain words for working with tables: keep

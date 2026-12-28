@@ -121,9 +121,9 @@ done
 # ---------------------------------------------------------------------------
 #
 # **An engine of another version is not this package's engine**, whatever its
-# path. Until 0.2.4 nothing here could tell: a 0.0.1 `god-cli` first on `PATH`
+# path. Until 0.3.0 nothing here could tell: a 0.0.1 `god-cli` first on `PATH`
 # was bundled into a 0.2.3 package, which then said `DONE (god)` and refused
-# `take_last` as not one of the verbs. The engine says its version since 0.2.4;
+# `take_last` as not one of the verbs. The engine says its version since 0.3.0;
 # one from before answers `--version` with its usage text, so it says nothing
 # here, and nothing is not this version either.
 VERSION="$(sed -n 's/^Version:[[:space:]]*//p' DESCRIPTION | head -n 1)"
@@ -133,7 +133,7 @@ engine_version() {
 }
 
 # How an engine is named in a message: by its version, or, for one too old to
-# be asked, by saying so. "god-cli from before 0.2.4" read as a contradiction
+# be asked, by saying so. "god-cli from before 0.3.0" read as a contradiction
 # beside a released 0.2.3 engine, which it describes.
 engine_named() {
   if [ -n "$1" ]; then echo "god-cli $1"; else echo "an engine too old to say its version"; fi
@@ -263,7 +263,7 @@ fi
 # 2. An engine built elsewhere, named outright.
 #
 #    **A `GOD_CLI` that names no engine stops the install.** It was passed over
-#    in silence until 0.2.4, so a reader who mistyped it got whichever engine was
+#    in silence until 0.3.0, so a reader who mistyped it got whichever engine was
 #    found next, or a build, and was never told the variable they set did
 #    nothing. Naming it is a choice, and a choice that cannot be honored is
 #    refused rather than replaced.
@@ -339,7 +339,7 @@ if [ -z "${FOUND}" ] && [ -n "${HAS_SOURCES}" ]; then
 fi
 
 # **The message names what stopped the install, and only fixes its reader can
-# apply.** Until 0.2.4 every cause ended in one block listing all five sources,
+# apply.** Until 0.3.0 every cause ended in one block listing all five sources,
 # and two of its three fixes needed the repository — `cargo build` where no
 # `Cargo.toml` stands beside a tarball, and an install of `r-pkg/god`, a path in
 # a checkout. A reader holding the tarball could use one fix in three, listed

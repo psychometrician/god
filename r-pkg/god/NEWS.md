@@ -1,3 +1,99 @@
+# god 0.3.0
+
+This is a large release. A sentence that worked in 0.2.3 may need one word
+changed, and the message shows the line to write. The first section lists them.
+
+## Spellings that changed
+
+* **Largest first is `desc`**, in `sort` and in `rank`. `descending(revenue)`
+  is refused in R and in Python. The text form keeps `sort [revenue] descending`.
+
+  ```r
+  sales |> sort(revenue, desc = TRUE)
+  ```
+
+* **In Python, a question is a function with the column first**, as in R:
+  `is_in(col.region, "East")`, `starts_with(col.product, "W")`, `ends_with`,
+  `contains` and `is_missing`. The methods, `col.region.is_in(["East"])` among
+  them, are refused. R has the same five functions, and still reads `%in%`,
+  `startsWith`, `endsWith`, `grepl` and `is.na`.
+* **In the text form, a set is asked with `is in`** and the two ends of a text
+  with `starts with` and `ends with`: `[region] is in {"East", "West"}`.
+* **What follows the first argument of `take`, `take_last` and `join` needs its
+  name**: `join(products, by = product)`.
+* **`missing` says its kind** where a step makes a column of it:
+  `to_number(NA)`, `to_text(NA)` or `to_date(NA)`.
+* god needs DuckDB 2.0 or later, R 4.2 or later, and Python 3.11 or later.
+
+## Answers that changed
+
+* Dividing by 0 is missing on every engine. It was infinity on DuckDB, and
+  Spark stopped.
+* `add(revenue = revenue * 2)` keeps `revenue` where it stood. It used to move
+  the column to the end.
+* Rows stay where they were through every step that does not sort. `first` and
+  `last` with no `sort` read the first row and the last one, and `take(5)` in
+  the middle of a sentence takes the first five. On a long table each could
+  give other rows, and not the same ones on every run.
+* A number too large for the kind of whole number its column has is answered.
+  It stopped the sentence in R, and could be wrong on Spark.
+* In R, a misspelled argument is refused by its name. `sort(revenue,
+  mising = "cost")` was read as one more column to sort by.
+
+## Tables in a database
+
+`use_engine` and `god_table` work in both languages now. A sentence on a
+Databricks table runs there. PostgreSQL, MySQL, SQL Server and SQLite are
+reached through DuckDB.
+
+```r
+use_engine(connection)
+orders <- god_table("shop.orders")
+orders |> summarize(total = total(price), by = customer) |> collect()
+```
+
+Python also takes a pyarrow table as it is.
+
+## New words
+
+* Numbers: `round_to`, `absolute`, `square_root`, `power`, `log` and
+  `percentile`.
+* Dates: `days_between`, `days_after` and `to_datetime`. `to_date(day, "day
+  first")` reads text that does not start with the year.
+* Text: `first_characters`, `last_characters`, `characters_from` and
+  `digits_of`.
+* `total`, `average`, `smallest` and `largest` read across a row when a `where`
+  stands inside them: `total(where(starts_with(name, "q")))`.
+* In R, a value from your session stands in a sentence by its name, as it did
+  in Python: with `limit <- 100`, `keep(revenue > limit)`.
+* A function around a group's answer works: `round_to(average(cost), 1)`.
+
+## Messages that show the line to write
+
+A word of dplyr, tidyr, base R, pandas, polars or SQL is answered with god's
+line, in your own columns. Behind a pipeline, dplyr's `filter(revenue > 100)`
+is told `keep(revenue > 100)`, and pandas' `.groupby("region").revenue.sum()`
+is told its `summarize`.
+Python shows every message as `god.GodError`.
+
+## Faster
+
+A sentence on a table in your session takes a fraction of the time. For a
+million rows in R, keeping some rows went from 51 to 7 milliseconds, a sort
+from 148 to 27, and a join from 102 to 11.
+
+## Julia
+
+A third package, `GrammarOfData`, has every verb and every function. It is not
+in Julia's registry yet. The book's chapter on Julia says how to install it.
+
+## Installing
+
+* When the R package cannot install, it says why: no Rust, a Rust that is too
+  old, or a build that the system stopped, with a fix for each.
+* `pip` installs pyarrow with god.
+* `library(god)` no longer loads knitr.
+
 # god 0.2.3
 
 ## After a join, say which rows come first

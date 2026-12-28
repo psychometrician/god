@@ -220,7 +220,7 @@ fn help_exits_zero_and_shows_an_example() {
 }
 
 /// A launcher asks which engine it found before bundling it, because an engine
-/// of another version answers with another grammar. Until 0.2.4 it could not
+/// of another version answers with another grammar. Until 0.3.0 it could not
 /// ask, and a 0.0.1 engine went into a 0.2.3 package.
 #[test]
 fn the_engine_says_its_version() {
