@@ -31,8 +31,8 @@ peek(sales)
 sentence <- function(i) paste(
   'sales then keep where [revenue] > 100',
   'then add [margin] as ([revenue] - [cost])',
-  'then summarize [margin] as total([margin]) by [region]',
-  'then sort [margin] descending then take', i)
+  'then summarize [total_margin] as total([margin]) by [region]',
+  'then sort [total_margin] descending then take', i)
 columns <- "region:text,product:text,quantity:number,revenue:number,cost:number"
 
 timings <- vapply(1:50, function(i) {

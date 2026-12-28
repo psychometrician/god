@@ -162,7 +162,7 @@ Make the derived number first, then collapse it like any other column.
 run("
   sales
     then add [margin] as ([revenue] - [cost])
-    then summarize [margin] as total([margin]) by [region]
+    then summarize [total_margin] as total([margin]) by [region]
 ")
 ```
 
@@ -171,7 +171,7 @@ run("
 ```{r}
 sales |>
   add(margin = revenue - cost) |>
-  summarize(margin = total(margin), by = region)
+  summarize(total_margin = total(margin), by = region)
 ```
 
 ### Python
@@ -179,7 +179,7 @@ sales |>
 ```{python}
 (sales
   >> add(margin = col.revenue - col.cost)
-  >> summarize(margin = total(col.margin), by = col.region))
+  >> summarize(total_margin = total(col.margin), by = col.region))
 ```
 
 ### Julia
@@ -187,7 +187,7 @@ sales |>
 ```{julia}
 sales |>
   add(margin = col.revenue - col.cost) |>
-  summarize(margin = total(col.margin), by = col.region)
+  summarize(total_margin = total(col.margin), by = col.region)
 ```
 
 :::

@@ -138,9 +138,9 @@ long <- paste(
   "sales",
   "then join products by [product]",
   "then add [margin] as [revenue] - [cost]",
-  "then summarize [margin] as total([margin]) by [maker]",
-  "then sort [margin] descending",
-  "then add [place] as rank([margin] descending)",
+  "then summarize [total_margin] as total([margin]) by [maker]",
+  "then sort [total_margin] descending",
+  "then add [place] as rank([total_margin] descending)",
   "then take 3"
 )
 for (language in c("god", "sql", "spark", "dplyr", "pandas", "polars", "pyspark")) {

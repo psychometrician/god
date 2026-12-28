@@ -86,10 +86,10 @@ is the same grammar sitting there.
 sales
   then keep where [region] is "West"
   then add [margin] as [revenue] - [cost]
-  then summarize [margin] as total([margin]),
+  then summarize [total_margin] as total([margin]),
        [orders] as row_count()
        by [product]
-  then sort [margin] descending
+  then sort [total_margin] descending
   then take 10
 ```
 

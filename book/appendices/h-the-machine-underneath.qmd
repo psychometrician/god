@@ -44,8 +44,8 @@ The whole pipeline reaches the engine as one query, never a step at a time:
 show_as(sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
-  summarize(margin = total(margin), by = product) |>
-  sort(margin, desc = TRUE) |>
+  summarize(total_margin = total(margin), by = product) |>
+  sort(total_margin, desc = TRUE) |>
   take(10), "sql")
 ```
 
@@ -55,8 +55,8 @@ show_as(sales |>
 show_as(sales
   >> keep(col.region == "West")
   >> add(margin = col.revenue - col.cost)
-  >> summarize(margin = total(col.margin), by = col.product)
-  >> sort(col.margin, desc = True)
+  >> summarize(total_margin = total(col.margin), by = col.product)
+  >> sort(col.total_margin, desc = True)
   >> take(10), "sql")
 ```
 
@@ -66,8 +66,8 @@ show_as(sales
 show_as(sales |>
   keep(col.region == "West") |>
   add(margin = col.revenue - col.cost) |>
-  summarize(margin = total(col.margin), by = col.product) |>
-  sort(col.margin, desc = true) |>
+  summarize(total_margin = total(col.margin), by = col.product) |>
+  sort(col.total_margin, desc = true) |>
   take(10), "sql")
 ```
 

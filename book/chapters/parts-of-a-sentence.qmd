@@ -147,8 +147,8 @@ verb in "I run every day" and a noun in "a long run", and its place tells you wh
 it is.
 
 It is the same in god. "Total the margin" is a command in English, but `total` is not a
-verb here. It stands inside a step, as in `summarize [margin] as total([margin])`, so it
-belongs to the noun: *the total of the margin*. The verb of that step is its first word,
+verb here. It stands inside a step, as in `summarize [total_margin] as total([margin])`, so
+it belongs to the noun: *the total of the margin*. The verb of that step is its first word,
 `summarize`.
 
 ## From a step to a story
@@ -176,8 +176,8 @@ ways to say one thing, and god has one. English has exceptions to its rules, and
 not have to learn any for god.
 
 Two habits are god's own. A sentence begins with its table, so you know what it is about
-before the first verb. And a new name comes before what it stands for, as in `[margin] as
-total([margin])`.
+before the first verb. And a new name comes before what it stands for, as in `[total_margin]
+as total([margin])`.
 
 You now know how a sentence is built. The next page has all the words you can build one
 with.

@@ -129,7 +129,7 @@ answer:
 | Open a file: CSV, Excel, Parquet, JSON, SPSS, SAS or Stata | R, Python or Julia, often with a package for that kind of file |
 | Connect to a database | a package that connects your language to it |
 | Open a table in that database | god |
-| Correct a column that arrived as the wrong kind, such as a date that is text | god |
+| Correct a column that arrived as the wrong kind, such as a date that is text | often the package that opens the file, and god when you need it |
 | Keep rows, choose or add columns, sort | god |
 | Summarize, join tables, change the shape of a table | god |
 | Save the answer to a file | R, Python or Julia |
@@ -161,10 +161,10 @@ Which products earned the most in the West, after costs?
 run('sales
        then keep where [region] is "West"
        then add [margin] as [revenue] - [cost]
-       then summarize [margin] as total([margin]),
+       then summarize [total_margin] as total([margin]),
             [orders] as row_count()
             by [product]
-       then sort [margin] descending
+       then sort [total_margin] descending
        then take 10')
 ```
 
@@ -174,8 +174,10 @@ write text of several lines, and nothing else changes.
 
 Read it aloud, and it says what it does. Keep the rows where the region is West.
 Add a margin column. For each product, total the margin and count the orders.
-Sort by margin, largest first. Take the top ten; there are only four products,
+Sort by total margin, largest first. Take the top ten; there are only four products,
 so all four come back.
+
+Without `descending` at the end, `sort` uses ascending order, with the smallest first.
 
 If you already write R, the same sentence has a pipe spelling.
 
@@ -183,9 +185,9 @@ If you already write R, the same sentence has a pipe spelling.
 sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
-  summarize(margin = total(margin), orders = row_count(),
+  summarize(total_margin = total(margin), orders = row_count(),
             by = product) |>
-  sort(margin, desc = TRUE) |>
+  sort(total_margin, desc = TRUE) |>
   take(10)
 ```
 
@@ -195,9 +197,9 @@ If you already write Python, it has a pipe spelling there too.
 (sales
   >> keep(col.region == "West")
   >> add(margin = col.revenue - col.cost)
-  >> summarize(margin = total(col.margin), orders = row_count(),
+  >> summarize(total_margin = total(col.margin), orders = row_count(),
                by = col.product)
-  >> sort(col.margin, desc = True)
+  >> sort(col.total_margin, desc = True)
   >> take(10))
 ```
 
@@ -207,25 +209,25 @@ If you already write Julia, it has one too, with the same pipe as R.
 sales |>
   keep(col.region == "West") |>
   add(margin = col.revenue - col.cost) |>
-  summarize(margin = total(col.margin), orders = row_count(),
+  summarize(total_margin = total(col.margin), orders = row_count(),
             by = col.product) |>
-  sort(col.margin, desc = true) |>
+  sort(col.total_margin, desc = true) |>
   take(10)
 ```
 
-In Python and in Julia, some names have `col.` before them, and some do not. A
-column that god reads from the table has it, as in `col.revenue`. A name that
-you give to a column does not. So `add` makes `margin`, and every later step
-reads it as `col.margin`. The `summarize` line has both, a new `margin` on the
-left of `=` and the old one, `col.margin`, on the right. R needs no mark, so
-there both are plain names. If you know polars, its rule is the same: `margin =
+In Python and in Julia, write `col.` before every column that already exists. It
+can come from the table, as `col.revenue` does, or from an earlier step, as
+`col.margin` does after the `add`. A new column has no `col.`, because you are
+giving it its name: `add(margin = ...)`. The `summarize` line has both: the
+new `total_margin` on the left of `=`, and the existing `col.margin` on the right. R
+needs no mark, so there both are plain names. If you know polars, its rule is the same: `margin =
 pl.col("revenue") - pl.col("cost")`.
 
 Why `>>` and not `|>`? Python has no `|>`, and a package cannot add a new symbol to Python.
-So god uses a symbol that Python already has. Python itself uses `>>` only between two whole
-numbers, and work with tables almost never needs that. Between a table and a verb, `>>` had
-no meaning, so god gives it one: the same as `then` in the text form. It also points at the
-next step, as `|>` does.
+So god uses a symbol that Python already has. In Python, `>>` is a rare kind of arithmetic
+with whole numbers: `20 >> 1` is 10. You will almost never need it in work with tables. After
+a table, `>>` has no meaning in Python, so god gives it one: the same as `then` in the text
+form. It also points at the next step, as `|>` does.
 
 The parentheses around the sentence are for Python too. Without them, Python takes the end
 of the first line as the end of the sentence. A backslash, `\`, at the end of each line works
@@ -238,7 +240,7 @@ the table under each is the answer that came back.
 **A matter of taste.** Write whichever of the four you like, because all four
 are the same sentence and can do the same things. The pipe spellings work by
 turning your code into the text form. god's engine reads that text, checks it,
-and writes the query that DuckDB runs. So anything you can write with a pipe,
+and writes it as SQL, which DuckDB runs. So anything you can write with a pipe,
 you can also write as text.
 
 **Start with `run`.** If this kind of work is new to you, it is the shortest
