@@ -12,6 +12,13 @@ chapter. The words that read the rows in order are taught in the chapter [The
 total so far](../chapters/the-total-so-far.qmd), and totals per period in the
 [Summarizing by group](../chapters/summarizing-by-group.qmd) chapter.
 
+Most recipes on this page use `sales`, a table with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ## How much came in each month? {#each-month}
 
 In `sales`, the `date` column holds text, so `to_date` reads it first. `year`
@@ -63,8 +70,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [d] as to_date([date]) then add [year] as year([d]), [month] as month([d]) then summarize [revenue] as total([revenue]) by [year, month] then sort [year], [month]`*
 
 Fifteen orders become twelve rows, one per month. The year goes in the `by`
 beside the month. This table covers November 2025 to October 2026, so each
@@ -129,8 +134,6 @@ sales |>
 
 :::
 
-*`sales then sort [date] then add [so_far] as running_total([revenue]) then pick [date, revenue, so_far]`*
-
 Each row holds the revenue of every order up to and including its date. The
 last row holds the revenue of the whole table, 2060, which is what `total`
 gives in a `summarize`. Each earlier row holds the same kind of sum, ending at
@@ -143,8 +146,14 @@ than of every order so far, see the `rolling` recipe below.
 
 ## What changed since the period before? {#change-since-before}
 
-`gapminder` holds a row for each country every five years. Keep one country,
-sort by year, and subtract the value one row back.
+`gapminder` holds a row for each country every five years:
+
+```{r}
+#| echo: false
+peek(gapminder)
+```
+
+Keep one country, sort by year, and subtract the value one row back.
 
 ::: {.panel-tabset}
 
@@ -191,8 +200,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [country] is "Japan" then sort [year] then add [change] as [life] - previous([life]) then pick [year, life, change]`*
 
 Each `change` is how many years of life expectancy Japan gained in the five
 years up to that row's year. The first `change` is missing, because the table
@@ -253,8 +260,6 @@ sales |>
 ```
 
 :::
-
-*`sales then sort [date] then add [recent] as rolling(average([revenue]), 3) then pick [date, revenue, recent]`*
 
 Each `recent` is the average of three orders: the row itself and the two
 before it. The first two `recent` values are missing, because their windows hold
@@ -323,8 +328,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [d] as to_date([date]) then sort [d] then add [before] as previous([d]) then add [waited] as days_between([before], [d]) then pick [date, region, waited]`*
 
 `waited` counts the days since the order before. The first order has nothing
 before it, so its wait is missing. The longest wait is 47 days, before the
@@ -399,8 +402,6 @@ sales |>
 ```
 
 :::
-
-*`sales then sort [date] then add [large] as ([revenue] >= 100) then add [changed] as when([large] is previous([large]), 0, otherwise 1) then add [streak] as running_total([changed]) then summarize [orders] as row_count(), [first_day] as first([date]), [last_day] as last([date]) by [streak, large]`*
 
 `changed` is 1 on a row that starts a streak and 0 on every other row. The
 first row has nothing above it to match, so it starts a streak too. The

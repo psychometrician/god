@@ -66,8 +66,6 @@ marks |> widen(name = col.question, value = col.mark, by = col.student)
 
 :::
 
-*`marks then widen name [question], value [mark] by [student]`*
-
 `by` says which columns identify a row. Leaving it out means every column not
 already named, which is usually right and is occasionally a surprise. One column
 you had forgotten about makes every row distinct, and the table comes back as
@@ -75,8 +73,15 @@ tall as it went in. The grammar tells you what it assumed rather than deciding
 quietly: a note arrives beside the answer, and the chapter [The
 laws](design-laws.qmd) shows one arriving.
 
-Because the two verbs are inverses and share their defaults, `widen` undoes
-the `lengthen` with no arguments at all:
+The two verbs are inverses and share their defaults. Take `answers`, a wide table with one
+column for each question:
+
+```{r}
+#| echo: false
+peek(answers)
+```
+
+`widen` undoes the `lengthen` with no arguments at all:
 
 ::: {.panel-tabset}
 
@@ -197,8 +202,6 @@ twice |>
 
 :::
 
-*`twice then widen name [question], value average([mark]) by [student]`*
-
 Any aggregation can go there, with its usual arguments. To keep both marks
 rather than one number computed from them, turn them into text with `to_text`
 and join them with `join_rows`, which puts the text you choose between them:
@@ -243,8 +246,6 @@ twice |>
 
 :::
 
-*`twice then add [said] as to_text([mark]) then widen name [question], value join_rows([said], " and ") by [student]`*
-
 ## What the columns became
 
 `widen` is the one step whose new columns come from the data rather than from
@@ -279,9 +280,16 @@ a row yet. That is also why `widen` comes last here, and the next section
 explains it.
 
 When the names come from the data, the new columns come in the order of the
-values they are named from. Numbers go in number order, so a count of each
-order's `quantity`, region by region, runs from `q1` to `q10`, with `q10` at
-the end:
+values they are named from. Numbers go in number order. Take the `quantity` of each order
+in `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+A count of the quantities, region by region, runs from `q1` to `q10`, with `q10` at the
+end:
 
 ::: {.panel-tabset}
 
@@ -313,8 +321,6 @@ sales |> widen(name = "q{quantity}", value = row_count(), by = col.region)
 ```
 
 :::
-
-*`sales then widen name "q{quantity}", value row_count() by [region]`*
 
 Text and dates go in their own order. A name made from two columns follows
 the first column, then the second.
@@ -450,8 +456,6 @@ sparse |> widen(name = col.question, value = col.mark, by = col.student,
 
 :::
 
-*`sparse then widen name [question], value [mark] by [student] missing 0 giving [q1, q2]`*
-
 Say what it makes with `giving`, say what fills the holes with `missing`,
 and a sparse table widens with no surprise in it.
 
@@ -462,8 +466,14 @@ name is missing has nowhere to go. Dropping it would silently change the
 answer, so the grammar refuses it, the way it refuses a value that `giving`
 does not list. This refusal also arrives when the query runs.
 
-`products` has no row for Sprocket, so after a `join` the Sprocket sales have no
-maker to go under:
+`products` has no row for Sprocket:
+
+```{r}
+#| echo: false
+peek(products)
+```
+
+So after a `join`, the Sprocket sales have no maker to go under:
 
 ::: {.panel-tabset}
 
@@ -550,8 +560,6 @@ sales |>
 ```
 
 :::
-
-*`sales then join products by [product] then fill_missing [maker] as "unlisted" then widen name [maker], value total([revenue]) by [region] giving [Acme, Globex, Initech, unlisted]`*
 
 If the answer should leave those sales out, drop them first with `drop_missing
 [maker]`. Either way the sentence says what happens to them. The North sold no

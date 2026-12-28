@@ -4,15 +4,13 @@ Six words do most of the work anyone does to a table. You can keep rows,
 choose columns, add a column, summarize by group, sort, and take the first
 few. Almost everything else people do is an arrangement of those six.
 
-The claim is older than any tool you have used. In 1970, E. F. Codd showed
-that questions about tables need only a handful of operations, each taking a
-table and giving a table back, so that the operations compose without limit
-[@codd1970]. SQL wrote that algebra in English words four years later
-[@chamberlin1974], and every tool since has carried the same handful under
-different names: dplyr, pandas, polars, Spark. Two of the six verbs in this
-part, `keep` and `pick`, are Codd's own operations, and the query languages
-that followed added the rest. Here all six are spelled once. Nothing here is
-god's invention, and that is the point.
+The claim is older than any tool you have used. The chapter [Why god
+exists](../chapters/why-god-exists.qmd) tells where the operations come from, and
+every tool since has carried the same handful under different names: dplyr, pandas,
+polars, Spark. Two of the six verbs in this part, `keep` and `pick`, are in the
+algebra that E. F. Codd wrote in 1970 [@codd1970], and the query languages that
+followed added the rest. Here all six are spelled once. Nothing here is god's
+invention, and that is the point.
 
 The part runs in one direction. The first chapter shows a whole sentence, so you
 know what the pieces are for before you meet them one at a time. The page after
@@ -48,7 +46,7 @@ thing after `summarize` as it does after `take`; `as` always names what was made
 nothing is spelled two ways. The same law is applied to this book's own structure.
 Every verb chapter is built one way, and you can check each one against that shape.
 It opens with a question about data, and the verb arrives as the answer. The first
-example is followed by the same sentence in the grammar's own words, in italics;
+example begins with a `run` tab, which holds the sentence in the grammar's own words;
 read that one aloud, and every later sentence reads the same way. The middle of a
 chapter shows what the verb can vary and argues one design decision. Two sections
 close every chapter that teaches a new verb, always last and always under the same

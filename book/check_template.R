@@ -1,7 +1,7 @@
 # check_template.R — do the verb chapters follow the template they claim?
 #
 # `parts/six-verbs.qmd` states the template as an invariant, in the book's own
-# voice: a verb chapter opens with a question, glosses its first pipeline, and
+# voice: a verb chapter opens with a question, says its first pipeline in a `run` tab, and
 # closes with `## What travels with it` then `## What it refuses`, always last,
 # always under those names. The sibling book stated the same kind of promise
 # and let it drift: only four of its twelve mark chapters had a refusals

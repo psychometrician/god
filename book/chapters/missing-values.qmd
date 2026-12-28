@@ -76,8 +76,6 @@ patchy |> drop_missing(col.revenue)
 
 :::
 
-*`patchy then drop_missing [revenue]`*
-
 `fill_missing` replaces missing values with something.
 
 ::: {.panel-tabset}
@@ -302,8 +300,6 @@ patchy |> summarize(revenue = total(col.revenue), by = col.product)
 
 :::
 
-*`patchy then summarize [revenue] as total([revenue]) by [product]`*
-
 `sum(revenue, na.rm = TRUE)` in R and `.sum()` in pandas give 0 here. If 0 is what
 you want, write `first_present(total([revenue]), 0)`.
 
@@ -343,8 +339,6 @@ patchy |> keep(is_missing(col.revenue))
 ```
 
 :::
-
-*`patchy then keep where [revenue] is missing`*
 
 The opposite question is `!is_missing(revenue)` in R, `~is_missing(col.revenue)`
 in Python and `!is_missing(col.revenue)` in Julia.
@@ -454,8 +448,6 @@ signups |>
 
 :::
 
-*`signups then add [visits] as to_number(when([visits] is not "n/a", [visits])) then pick [name, visits]`*
-
 You need not know the word beforehand. Write `to_number(visits)`, and god stops at
 the first text that is no number and shows you this line with that text in it. A
 column of dates is repaired in the same way, with `to_date` in place of
@@ -505,8 +497,6 @@ contacts |> add(reach = first_present(col.mobile, col.landline, col.email))
 
 :::
 
-*`contacts then add [reach] as first_present([mobile], [landline], [email])`*
-
 Two things about it surprise people, and both matter before you rely on it.
 
 The order is a priority rather than a set. It reads left to right and stops at
@@ -554,8 +544,6 @@ sensors |> add(used = first_present(col.sensor, col.backup))
 ```
 
 :::
-
-*`sensors then add [used] as first_present([sensor], [backup])`*
 
 The first sensor read zero, which is a reading, so it is kept. Only the row
 where the sensor recorded nothing at all takes its value from the backup. If
@@ -616,8 +604,6 @@ hourly |> sort(col.taken_at) |> add(reading = latest(col.reading))
 
 :::
 
-*`hourly then sort [taken_at] then add [reading] as latest([reading])`*
-
 It fills every hole in a row of holes, not only the first one.
 
 Like every value that reads the rows in order, it needs a `sort` first,
@@ -675,7 +661,8 @@ there if you want one.
 ## Where the holes go when you sort
 
 Sorting raises a question the sort itself does not answer. A row with no value has
-nothing to be ordered by, so where does it go? `patchy` has no revenue for Gadget:
+nothing to be ordered by, so where does it go? `patchy`, the table at the top of
+this chapter, has no revenue for Gadget:
 
 ::: {.panel-tabset}
 
@@ -707,8 +694,6 @@ patchy |> sort(col.revenue)
 ```
 
 :::
-
-*`patchy then sort [revenue]`*
 
 The grammar's answer is *last*, and you get it without asking: first the values you
 have, then the rows with none. The row stays last when you reverse the sort, too.
@@ -747,8 +732,6 @@ patchy |> sort(col.revenue, missing = "first")
 ```
 
 :::
-
-*`patchy then sort [revenue] missing first`*
 
 This is a place where the tools underneath genuinely disagree, and the grammar
 picks one answer for all of them. By default, DuckDB, dplyr and pandas put the

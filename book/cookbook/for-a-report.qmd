@@ -18,8 +18,14 @@ other three words come from the chapters [Numbers](../chapters/numbers.qmd)
 
 ## How do you get one row per student? {#one-row-per-thing}
 
-`marks` holds one row for each mark: a student, a question and the mark. A
-report usually wants one row for each student, with the questions side by
+`marks` holds one row for each mark: a student, a question and the mark.
+
+```{r}
+#| echo: false
+peek(marks)
+```
+
+A report usually wants one row for each student, with the questions side by
 side.
 
 ::: {.panel-tabset}
@@ -53,8 +59,6 @@ marks |> widen(name = col.question, value = col.mark, by = col.student)
 
 :::
 
-*`marks then widen name [question], value [mark] by [student]`*
-
 `name` says which column holds the new column names, and `value` says which
 column fills the cells. `by` says what each row of the answer stands for, here
 a student. Each pair of a student and a question is one row of `marks`, so
@@ -70,8 +74,14 @@ A table with more than one row for a cell, such as `sales`: an aggregate in
 ## How do you make a grid of totals? {#a-grid-of-totals}
 
 A grid of totals is what spreadsheets call a pivot table: one category down
-the side, another across the top, and a number in each cell. In `sales`, some
-pairs of a region and a product have more than one row. The East sold a Gadget
+the side, another across the top, and a number in each cell. Take the orders in `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Some pairs of a region and a product have more than one row. The East sold a Gadget
 twice. So `value` takes an aggregate, which combines the rows of each cell
 into one number.
 
@@ -105,8 +115,6 @@ sales |> widen(name = col.product, value = total(col.revenue), by = col.region)
 ```
 
 :::
-
-*`sales then widen name [product], value total([revenue]) by [region]`*
 
 Each cell holds the revenue of one region from one product. The East's Gadget
 cell holds 180, the total of its two sales, 120 and 60. The North never sold a
@@ -167,8 +175,6 @@ sales |>
 
 :::
 
-*`sales then widen name [product], value total([revenue]) by [region] missing 0 giving [Gadget, Widget, Doohickey, Sprocket]`*
-
 The North's Sprocket cell now holds 0. `giving` also sets the order of the
 columns: they come in the order you list them. Here the products are listed by
 their total revenue, largest first, so Gadget, with 720, comes before Widget,
@@ -190,7 +196,14 @@ it makes](../chapters/rows-into-columns.qmd#saying-what-it-makes) explains why.
 A chart often wants the opposite shape: one row for each value, and a column
 that says what the value is. A spreadsheet builds its pivot tables from this
 shape too. `survey` holds a row for each respondent and a column for each of
-eight scores. The recipe keeps only the two respondents from the West, so that
+eight scores:
+
+```{r}
+#| echo: false
+peek(survey)
+```
+
+The recipe keeps only the two respondents from the West, so that
 the answer stays short.
 
 ::: {.panel-tabset}
@@ -238,8 +251,6 @@ survey |>
 
 :::
 
-*`survey then keep where [region] is "West" then lengthen where (name ends with "_score") as name "q{question}_score", value [score] then pick [name, question, score]`*
-
 `where (name ends with "_score")` chooses the score columns by the end of their
 names. Inside `where`, `name` is the name of each column, not the column that
 `survey` calls `name`. The pattern `"q{question}_score"` reads a name such as
@@ -255,7 +266,15 @@ first recipe](#one-row-per-thing) does with `marks`.
 
 ## How do you round numbers for a reader? {#rounded-numbers}
 
-An average usually has more than one or two decimal places. Oceania's average
+An average usually has more than one or two decimal places. `gapminder` holds a row for
+each country, every five years:
+
+```{r}
+#| echo: false
+peek(gapminder)
+```
+
+Oceania's average
 life expectancy in 2007 is 80.7195 years, and a reader needs only 80.7.
 `round_to` keeps as many decimal places as you give it.
 
@@ -310,8 +329,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [year] is 2007 then summarize [life] as round_to(average([life]), 1), [millions] as round_to(total([population]) / 1000000, 0) by [continent] then sort [life] descending`*
 
 `round_to` wraps each aggregate, so it rounds the average and the total once
 they are known. `life` keeps one decimal place. The population is divided by a
@@ -390,8 +407,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [year] is 2007 then sort [life] descending then take 1 by [continent] then pick [continent, country, life] then rename [Continent] as [continent], [Country] as [country], [Life expectancy] as [life]`*
 
 `pick` returns the columns in the order you name them, so `continent` now comes
 first. `rename` changes the names and nothing else. A new name may hold a space.

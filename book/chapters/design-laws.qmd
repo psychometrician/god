@@ -46,8 +46,15 @@ where to report it.
 A condition about a column's name writes `name`; about its kind writes `kind`;
 and when one calculation is applied to many columns, each of those columns is
 written `value`. And where the grammar has to decide something you did not say,
-it prints the decision back. The sentence below is written in the text form, so
-the call is the same string in every tab:
+it prints the decision back. Take `marks`, with one row for each mark of a student:
+
+```{r}
+#| echo: false
+peek(marks)
+```
+
+The sentence below is written in the text form, so the call is the same string in every
+tab:
 
 ::: {.panel-tabset}
 
@@ -137,7 +144,14 @@ migrate into, which is also why leaving god costs one `show_as` per pipeline.
 ## Well-formed is enough
 
 The grammar guarantees that a sentence means one thing. It does not guarantee
-the sentence was worth writing, and it never refuses one for that:
+the sentence was worth writing, and it never refuses one for that. Take `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Here is a sentence about it that nobody needs:
 
 ::: {.panel-tabset}
 

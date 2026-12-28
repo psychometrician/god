@@ -6,7 +6,13 @@ title: "What it does to the table"
 
 A pipeline is a plan, and a plan can be looked at. The previous chapters showed
 two ways to look at one: the sentence it wrote, and the query it becomes.
-`show_steps` shows a third thing, which is what the table itself is doing.
+`show_steps` shows a third thing, which is what the table itself is doing. The table
+here is `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
 
 ::: {.column-body-outset}
 ::: {.panel-tabset}
@@ -116,7 +122,12 @@ gets a line.
 ## A second table
 
 A table that arrives partway down gets a line of its own, indented under the
-step that reads it, with its columns beside its name.
+step that reads it, with its columns beside its name. Here that table is `products`:
+
+```{r}
+#| echo: false
+peek(products)
+```
 
 ::: {.column-body-outset}
 ::: {.panel-tabset}

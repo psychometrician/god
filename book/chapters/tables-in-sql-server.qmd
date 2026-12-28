@@ -210,9 +210,6 @@ god_table("information_schema.tables") |>
 
 :::
 
-*`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
-"dbo" then pick [table_name]`*
-
 If your table is not in the answer, it may be in another schema. Leave out the second
 condition, and `pick` the column `table_schema` too.
 
@@ -275,8 +272,6 @@ sales |> take(5)
 
 :::
 
-*`store.dbo.sales then take 5`*
-
 Without `take`, printing `sales |> sort(date)` would bring every row to your computer. A column of
 dates holds real dates, and the [Dates](dates.qmd) chapter shows how to compare one with a
 day.
@@ -318,9 +313,6 @@ by_region
 ```
 
 :::
-
-*`store.dbo.sales then summarize [revenue] as total([revenue]) by [region] then sort
-[revenue] descending`*
 
 The answer has three rows, and West is the first. It is an ordinary data frame in R, an
 ordinary pandas table in Python and an ordinary `DataFrame` in Julia, and it is on your

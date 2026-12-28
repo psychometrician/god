@@ -22,8 +22,14 @@ mixed = god_table("mixed")
 notes = god_table("notes")
 ```
 
-What kind of thing does a column hold, and can you choose by that alone? It is
-the other question you can ask about a column without looking at a single row.
+What kind of thing does a column hold, and can you choose by that alone?
+
+```{r}
+#| echo: false
+peek(survey)
+```
+
+It is the other question you can ask about a column without looking at a single row.
 `kind` is one of `"number"`, `"text"`, `"truth"` (a column of `yes` and `no`)
 or `"date"`. A timestamp column answers as a date, because a timestamp is a
 date carrying a time.
@@ -58,8 +64,6 @@ survey |> pick(where(kind == "number"))
 ```
 
 :::
-
-*`survey then pick where (kind is "number")`*
 
 Both questions can go in the same `where`, combined with `and`.
 
@@ -180,8 +184,6 @@ mixed |> pick(where(starts_with(lower(name), "q")))
 ```
 
 :::
-
-*`mixed then pick where lower(name) starts with "q"`*
 
 `lower` and `upper` are ordinary words, so they work on a value in exactly the
 same way.
@@ -315,8 +317,6 @@ notes |> keep(contains(col.note, "100%"))
 ```
 
 :::
-
-*`notes then keep where [note] contains "100%"`*
 
 When the question really is a pattern, it belongs to the host language, a
 boundary that the [What this grammar does not do](../appendices/e-coverage.qmd)

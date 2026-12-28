@@ -27,7 +27,15 @@ hands the value on its left to the function on its right, so `9 |> sqrt` is 3. A
 verb such as `keep(...)` makes a step that waits for a table, and `|>` hands it
 the table. There is no macro to learn, and no package for pipes to add.
 
-A pipeline over several lines has a `|>` at the end of each line but the last:
+A pipeline over several lines has a `|>` at the end of each line but the last. The table
+here is `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+And here is a pipeline of three steps:
 
 ```{julia}
 sales |>
@@ -677,7 +685,12 @@ part of god refuses, and when.
 
 Not everything god says is a refusal. Where the grammar decided something you did not
 say, god tells you in a **note**, and the answer still arrives. A note is an `Info`
-message of Julia's own kind:
+message of Julia's own kind. Take `marks`, with one row for each mark of a student:
+
+```{r}
+#| echo: false
+peek(marks)
+```
 
 ```{julia}
 #| message: true

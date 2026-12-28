@@ -39,6 +39,12 @@ Sprocket. `products` lists Gizmo, and no sale is for a Gizmo. The recipes
 that use `products` show what happens to those rows, because a two-table
 answer is most often wrong in the rows without a partner.
 
+```{r}
+#| echo: false
+peek(sales)
+peek(products)
+```
+
 ## Who made the product in each sale? {#bring-a-column-in}
 
 ::: {.panel-tabset}
@@ -82,8 +88,6 @@ sales |>
 ```
 
 :::
-
-*`sales then join products by [product] then pick [date, product, maker, revenue] then sort [date]`*
 
 Every sale is still here, and each one now carries a `maker`. The two
 Sprocket rows have a missing maker. `products` has no row for Sprocket, so
@@ -138,8 +142,6 @@ sales |>
 ```
 
 :::
-
-*`sales then join products by [product] then summarize [revenue] as total([revenue]) by [maker]`*
 
 `maker` arrived one step earlier, and from then on it is a column like any
 other. One row has no maker. It holds the revenue of the two Sprocket
@@ -198,8 +200,6 @@ sales |>
 
 :::
 
-*`sales then join managers by [region] is [area] then summarize [revenue] as total([revenue]) by [manager]`*
-
 Write both names with `is` between them, the name in `sales` first. R, Python
 and Julia write `==` in that place, because R and Julia have no `is` operator
 and Python's `is` means something else. Every region has a manager, so no row is
@@ -248,8 +248,6 @@ sales |> keep(matching(products, by = col.product))
 
 :::
 
-*`sales then keep where matching(products, by [product])`*
-
 The two Sprocket sales are gone, because `products` does not list Sprocket.
 The columns are the ones `sales` started with. No `maker` arrived. That is
 the difference between `matching` and `join`. A row is kept once, even when
@@ -297,8 +295,6 @@ products |> keep(!matching(sales, by = col.product))
 ```
 
 :::
-
-*`products then keep where (not matching(sales, by [product]))`*
 
 Gizmo is listed, and no sale is for a Gizmo. `not` is `!` in R and Julia, and
 `~` in Python, each language's own sign for it. The rows that come back always
@@ -351,8 +347,6 @@ sales |> add_rows(more) |> sort(col.date, desc = true) |> take(3)
 ```
 
 :::
-
-*`sales then add_rows more then sort [date] descending then take 3`*
 
 Nothing is matched and no column is added. The rows of `more` go underneath
 the rows of `sales`. The `sort` and the `take` are there only to show that

@@ -22,7 +22,13 @@ notes = god_table("notes")
 signups = god_table("signups")
 ```
 
-You can see the digits in the column, so why refuse to count them?
+You can see the digits in the column `n`, so why refuse to count them?
+
+```{r}
+#| echo: false
+peek(messy)
+```
+
 Conversions are always written out. Nothing here converts a column on your
 behalf, because a column that quietly changes what it holds is the hardest
 kind of mistake to find later.
@@ -58,8 +64,6 @@ messy |> add(word = to_text(col.n)) |> add(digits = characters(col.word))
 ```
 
 :::
-
-*`messy then add [word] as to_text([n]) then add [digits] as characters([word])`*
 
 **Every conversion begins `to_`.** No other word does: `to_number`, `to_text`,
 `to_date`, `to_datetime`. Ask for the characters in a number without converting it first and
@@ -225,8 +229,6 @@ notes |> add(n = digits_of(col.note))
 
 :::
 
-*`notes then add [n] as digits_of([note])`*
-
 The [Tidying text](tidying-text.qmd) chapter shows what `digits_of` does with
 commas, dollar signs and decimal points.
 
@@ -293,8 +295,6 @@ signups |>
 
 :::
 
-*`signups then add [joined] as to_date([joined], "month first"), [fee] as digits_of([fee]), [visits] as digits_of([visits]), [paid] as [paid] is "Y"`*
-
 Now `joined` is a date, `fee` and `visits` are numbers, and `paid` is a yes or a no.
 Ben's visits were `n/a`, so that value is missing.
 
@@ -332,8 +332,14 @@ When the month or the day comes first, you say so. god never guesses, because
 `1/5/2026` is a day in January to one reader and a day in May to another.
 
 Once a column holds dates, each part has a plain name: `year`, `month`, `day`,
-`weekday` and `hour`. The dates in `sales` arrive as text, so the first step below
-makes them dates, and the second asks for two of their parts:
+`weekday` and `hour`. The dates in `sales` arrive as text:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+So the first step below makes them dates, and the second asks for two of their parts:
 
 ::: {.panel-tabset}
 

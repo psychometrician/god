@@ -289,8 +289,6 @@ trips |> take(5)
 
 :::
 
-*`samples.nyctaxi.trips then take 5`*
-
 Each row is one trip, with the times it began and ended, its distance and its fare.
 
 ## Ask a question
@@ -335,9 +333,6 @@ by_zip
 
 :::
 
-*`samples.nyctaxi.trips then summarize [rides] as row_count(), [fare] as
-average([fare_amount]) by [pickup_zip] then sort [rides] descending`*
-
 The warehouse read almost 22,000 trips, and 128 rows came to your computer, one for each zip
 code. The first is 10001, in the middle of Manhattan, where the average fare is between ten
 and eleven dollars.
@@ -373,8 +368,6 @@ by_zip |> keep((col.fare > 40) & (col.rides >= 10))
 ```
 
 :::
-
-*`by_zip then keep where [fare] > 40 and [rides] >= 10`*
 
 Two rows came back, and both places are next to an airport. This sentence ran on your
 computer, because its table is there now. Databricks was not asked again. The [Somewhere

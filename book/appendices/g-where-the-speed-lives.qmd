@@ -19,7 +19,12 @@ checked.
 What god costs is compiling a pipeline: reading the sentence, checking it
 against the columns, writing the query. That cost is fixed per pipeline
 rather than per row, and rather than assert it, this page measures it while
-rendering, on a five-step sentence:
+rendering, on a five-step sentence about `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
 
 ```{r}
 # god remembers a sentence it has translated, so each of these is a new one.

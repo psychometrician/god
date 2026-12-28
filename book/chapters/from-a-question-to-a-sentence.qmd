@@ -6,7 +6,12 @@ title: "From a question to a sentence"
 
 Which two products earned the most after costs in 2026, and how many items of each were
 sold? This is close to the question that opened the book. This time you build the
-sentence yourself, and this chapter shows how to find its steps.
+sentence yourself, and this chapter shows how to find its steps. The table is `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
 
 ## Start from the answer
 
@@ -77,8 +82,6 @@ sales |>
 ```
 
 :::
-
-*`sales then keep where [date] >= "2026-01-01" then add [margin] as [revenue] - [cost] then take 3`*
 
 The dates are right, and the margins are easy to check by hand. The `take` was only for
 looking, so remove it. One row of the answer stands for one product, so the
@@ -189,8 +192,6 @@ sales |>
 
 :::
 
-*`sales then keep where [date] >= "2026-01-01" then add [margin] as [revenue] - [cost] then summarize [earned] as total([margin]), [sold] as total([quantity]) by [product] then sort [earned] descending then take 2`*
-
 The answer is the Widget and then the Gadget, with the items sold beside each. Now read
 the sentence aloud, and compare it with the question. If a part of the question has no
 step, the sentence is not finished. If a step has no part in the question, ask why it is
@@ -200,8 +201,15 @@ did not ask for changes the answer.
 ## Conditions about different things
 
 Which continents had more than ten countries with a life expectancy of 70 or more in
-2007? One row of the answer stands for one continent, and its number is a count of
-countries. There are three conditions, so ask what each one is about:
+2007? The table is `gapminder`, with a row for each country, every five years:
+
+```{r}
+#| echo: false
+peek(gapminder)
+```
+
+One row of the answer stands for one continent, and its number is a count of countries.
+There are three conditions, so ask what each one is about:
 
 - "In 2007" and "70 or more" are about one row of `gapminder`, which is a country in a
   year. They go before the `summarize`.
@@ -252,8 +260,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [year] is 2007 and [life] >= 70 then summarize [countries] as row_count() by [continent] then keep where [countries] > 10 then sort [countries] descending, [continent]`*
 
 Europe, the Americas and Asia are in the answer. Without the condition on the year, a
 country would be counted once for each year in which people lived that long. The
@@ -312,8 +318,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [margin] as [revenue] - [cost] then summarize [sold] as total([quantity]), [total_revenue] as total([revenue]), [earned] as total([margin]) by [product]`*
 
 The Widget sold the most items, and it had the most money left after costs. The Gadget
 brought in the most revenue. Both can be called the best product. Words such as *best*,

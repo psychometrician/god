@@ -19,7 +19,14 @@ sittings = god_table("sittings")
 sittings = god_table("sittings")
 ```
 
-Which region sold no Sprockets? Ask the sales table what each region sold of
+Which region sold no Sprockets?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Ask the sales table what each region sold of
 each product, and the answer comes back looking complete.
 
 ::: {.panel-tabset}
@@ -52,8 +59,6 @@ sales |> summarize(sold = total(col.revenue), by = [col.region, col.product])
 ```
 
 :::
-
-*`sales then summarize [sold] as total([revenue]) by [region, product]`*
 
 Eleven rows, for three regions and four products. Three times four is twelve.
 The missing row is North and Sprocket, and the reason it is missing is that
@@ -220,8 +225,6 @@ sittings |> add_combinations(col.student, col.question, by = col.school)
 ```
 
 :::
-
-*`sittings then add_combinations [student, question] by [school]`*
 
 `by` names the columns to hold fixed, and the crossing happens inside each
 group. `bob` is given `q2`, because `ann` answered it at the same school.

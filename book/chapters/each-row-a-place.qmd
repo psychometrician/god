@@ -66,8 +66,6 @@ races |> add(place = rank(col.score)) |> sort(col.place)
 
 :::
 
-*`races then add [place] as rank([score]) then sort [place]`*
-
 Read the places down the column: 1, 2, 2, 4. The lowest score is first, the
 two 20s *share* second place, and the next value takes fourth. Third place is
 not awarded, because three rows already stand ahead of the 50.
@@ -234,8 +232,15 @@ so it never needs a `sort`. `row_number()` says nothing, so it needs one.
 It also needs the column that the `sort` used. After a `pick` that leaves that
 column out it is refused, and the message says to keep the column or to sort again.
 
-A row's number is a column like any other, so `keep` can ask about it. This keeps
-every third order of the year:
+A row's number is a column like any other, so `keep` can ask about it. The orders of the
+year are in `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+This keeps every third one:
 
 ::: {.panel-tabset}
 
@@ -285,7 +290,14 @@ sales |>
 
 ## When a value is missing
 
-`patchy` has no revenue for Gadget. The two words treat that row differently:
+`patchy` has no revenue for Gadget:
+
+```{r}
+#| echo: false
+peek(patchy)
+```
+
+The two words treat that row differently:
 
 ::: {.panel-tabset}
 
@@ -324,8 +336,6 @@ patchy |>
 ```
 
 :::
-
-*`patchy then sort [revenue] then add [n] as row_number(), [place] as rank([revenue])`*
 
 `row_number()` counts every row where the `sort` put it, so Gadget is 3. With `sort
 [revenue] missing first` it would be 1. `rank` compares values, and Gadget has none to

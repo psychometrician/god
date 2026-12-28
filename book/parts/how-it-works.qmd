@@ -38,9 +38,10 @@ vocabulary, each with the temptation it exists to refuse.
 Read this part if you are deciding whether to depend on god. It is where the
 claims made in the preface are demonstrated rather than asserted.
 
-The last three chapters are about reasons and not about the machine. The [Why god
-exists](../chapters/why-god-exists.qmd) chapter says why anybody built another
-tool for this. The chapter [SQL and god, side
-by side](../chapters/sql-and-god.qmd) asks four everyday questions in both. The [What the cover says](../chapters/what-the-cover-says.qmd)
-chapter explains the word *a* in *a grammar of data*, and the face on the
-sticker.
+The last two chapters are about reasons and not about the machine. The chapter [SQL
+and god, side by side](../chapters/sql-and-god.qmd) asks why you would not write the
+SQL yourself, and answers with everyday questions written in both. The [What the cover
+says](../chapters/what-the-cover-says.qmd) chapter explains the word *a* in *a grammar
+of data*, and the face on the sticker. The first reason, why anybody built another tool
+for this, is at the front of the book, in the chapter [Why god
+exists](../chapters/why-god-exists.qmd).

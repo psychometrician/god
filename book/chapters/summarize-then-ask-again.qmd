@@ -4,8 +4,14 @@ title: "Summarize, then ask again"
 
 {{< include ../_setup.qmd >}}
 
-Which products were not sold in every region? First count the regions of each product.
-There are three regions, so then keep the products that have fewer than three:
+Which products were not sold in every region?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+First count the regions of each product. There are three regions, so then keep the products that have fewer than three:
 
 ::: {.panel-tabset}
 
@@ -44,8 +50,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [regions] as unique_count([region]) by [product] then keep where [regions] < 3`*
 
 Only the Sprocket has a region where nobody bought it.
 
@@ -104,8 +108,6 @@ sales |>
 ```
 
 :::
-
-*`sales then keep where [date] >= "2026-01-01" then summarize [total] as total([revenue]) by [product] then keep where [total] > 300 then sort [total] descending`*
 
 Only the Gadget and the Widget did. To place a `keep`, ask what its condition is
 about. A condition about one order goes before the `summarize`. A condition about the
@@ -209,8 +211,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [total_revenue] as total([revenue]), [total_cost] as total([cost]) by [region] then add [share] as 1 - [total_cost] / [total_revenue] then sort [share] descending`*
 
 The costs divided by the revenue are the share that was spent, and 1 minus that is the
 share that is left. A share of 0.45 means that 45 of every 100 dollars of revenue are
@@ -318,8 +318,6 @@ sales |>
 
 :::
 
-*`sales then summarize [sold] as total([quantity]) by [region, product] then sort [sold] descending then take 1 by [region]`*
-
 The Widget sells the most in the West and in the North. In the East it is the Sprocket.
 If two products could have the same total, give the `sort` a second key.
 
@@ -368,8 +366,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [total] as total([revenue]) by [product] then summarize [usual] as average([total])`*
 
 Each product's total adds up several orders. So this average is much larger than the
 average order, which was about 137. An average is always over the rows that reach it.

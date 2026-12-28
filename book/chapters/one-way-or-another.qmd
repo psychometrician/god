@@ -63,8 +63,6 @@ pupils |> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
 
 :::
 
-*`pupils then add [band] as when([score] >= 90, "A", [score] >= 70, "B", otherwise "C")`*
-
 The arguments come in pairs: a question, then what it gives. The first
 question that is true gives the answer, so the order is part of what the
 sentence means. Ask the same two questions the other way around and the
@@ -190,8 +188,16 @@ and answers written with `when`.
 
 Often the question is the same question repeated: is the value this, is it
 that. Recoding survey answers, expanding country codes, and tidying a
-categorical column all have that shape. `look_up` is that special case with
-the pairs side by side, each written value next to what it becomes:
+categorical column all have that shape. In `sales`, the regions are whole words, and a
+narrow report has room for one letter:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+`look_up` is that special case with the pairs side by side, each written value next to
+what it becomes:
 
 ::: {.panel-tabset}
 

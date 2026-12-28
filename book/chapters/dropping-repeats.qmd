@@ -58,8 +58,6 @@ repeats |> drop_duplicates()
 
 :::
 
-*`repeats then drop_duplicates`*
-
 Two rows are repeats only when they agree in every column. The answer comes back
 sorted by every column, from left to right, so it is the same on every run. This
 replaces the order of an earlier `sort`. If you want another order, sort after
@@ -75,7 +73,12 @@ an arbitrary choice that looks like a function.
 
 So here the verb takes no columns, and each of the two things you might have
 meant has its own spelling. The distinct values of a column are a `pick`
-followed by the drop:
+followed by the drop. Which products were sold in each region of `sales`?
+
+```{r}
+#| echo: false
+peek(sales)
+```
 
 ::: {.panel-tabset}
 
@@ -108,8 +111,6 @@ sales |> pick(col.region, col.product) |> drop_duplicates()
 ```
 
 :::
-
-*`sales then pick [region, product] then drop_duplicates`*
 
 One whole row for each group is `sort` and then `take 1 by`, as the chapter [The
 first of each group](the-first-of-each-group.qmd) shows. The `sort` makes you say

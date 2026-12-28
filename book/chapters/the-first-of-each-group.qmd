@@ -4,9 +4,15 @@ title: "The first of each group"
 
 {{< include ../_setup.qmd >}}
 
-Which was the most recent order in each region? `sort` puts the newest orders
-first, and `take` keeps the first rows. With a `by`, `take` starts again for each
-region:
+Which was the most recent order in each region?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+`sort` puts the newest orders first, and `take` keeps the first rows. With a `by`,
+`take` starts again for each region:
 
 ::: {.panel-tabset}
 
@@ -49,8 +55,6 @@ sales |>
 ```
 
 :::
-
-*`sales then sort [date] descending then take 1 by [region] then pick [region, date, product]`*
 
 Three regions, three rows. `by` means what it meant in `summarize`: these rows
 belong together. In many tools this question has a name of its own to learn, such as
@@ -109,8 +113,6 @@ sales |>
 
 :::
 
-*`sales then sort [revenue] descending, [date] then take 2 by [region] then pick [region, date, product, revenue]`*
-
 The rows stay in the order of the `sort`, so the two rows of a region may be apart.
 Add `then sort [region]` at the end if you want them to be. A group with fewer rows
 than you ask for gives all the rows it has.
@@ -158,8 +160,6 @@ sales |>
 ```
 
 :::
-
-*`sales then sort [revenue], [date] then take_last 1 by [region] then pick [region, product, revenue]`*
 
 East has two orders of 200. The `sort` names `[date]` as well, so the later of the two
 is the last one. Without a second key, the engine would choose between them.

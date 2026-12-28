@@ -60,8 +60,6 @@ messy |>
 
 :::
 
-*`messy then add [name] as trim([raw]) then add [first] as split_text([name], " ", 1), [size] as characters([name]), [fixed] as replace_text([name], "a", "A")`*
-
 `split_text` asks for one piece by its number, counting from 1, because a cell
 holds one value, not a list. A value with no separator is all one piece, so
 asking `bob` for piece 1 gives back `bob`. Asking it for piece 2 finds no such
@@ -169,8 +167,6 @@ messy |>
 
 :::
 
-*`messy then add [name] as trim([raw]) then add [greeting] as join_text("hello ", [name]) then pick [greeting, n]`*
-
 Numbers are refused rather than converted. `join_text([raw], [n])` will not
 run, and the message names `to_text`, because how a number should look is a
 decision you make rather than one the grammar makes for you.
@@ -217,7 +213,15 @@ takes `[last]` where it has a value and empty text where it does not.
 rows of a group, and hands back one piece of text for all of them. The names
 carry the direction, because that is the real difference between them.
 
-It is an aggregate, so it belongs in `summarize` beside `total` and `row_count`:
+It is an aggregate, so it belongs in `summarize` beside `total` and `row_count`. In
+`sales`, each region has several products:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Here are the products of each region, in one piece of text:
 
 ::: {.panel-tabset}
 
@@ -252,8 +256,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [products] as join_rows([product], ", ") by [region]`*
 
 The values come in their own order, the order `sort` would put them in, so a
 product sold twice is named twice, side by side. That order is the same on
@@ -300,8 +302,6 @@ sales |>
 ```
 
 :::
-
-*`sales then sort [date] then summarize [products] as join_rows([product], ", ") by [region]`*
 
 Two products sold on the same day come in the order your table has them. A table in a
 database has no order of its own, so there a second key in the `sort`, as in
@@ -354,8 +354,6 @@ sales |>
 ```
 
 :::
-
-*`sales then sort [date] then summarize [sold] as total([revenue]) by [region, product] then summarize [products] as join_rows([product], ", ") by [region]`*
 
 To join values in an order there, sort after the step that made the rows.
 
@@ -448,8 +446,6 @@ sales |> keep(lower(col.product) == "gadget")
 
 :::
 
-*`sales then keep where lower([product]) is "gadget"`*
-
 The table still writes `Gadget`, because the condition only reads the lowercase
 text and changes nothing.
 
@@ -520,7 +516,13 @@ changed from row to row would ask a different question on every row.
 `digits_of` reads the first number written in text: its digits, and a point and
 the digits after it if it has one. Commas are taken out first, so a thousands
 separator does not end the number. No sign is read, because the dash in a code
-like `AB-12` is not a minus:
+like `AB-12` is not a minus. The table `labels` has text of each kind:
+
+```{r}
+#| echo: false
+labels <- god_table("labels")
+peek(labels)
+```
 
 ::: {.panel-tabset}
 

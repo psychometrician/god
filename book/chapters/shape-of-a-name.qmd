@@ -61,8 +61,6 @@ survey |> pick(where(starts_with(name, "q")))
 
 :::
 
-*`survey then pick where (name starts with "q")`*
-
 `name` is the word for whichever column is being considered. There are three
 tests of its shape, `starts with`, `ends with` and `contains`, and they combine
 with `and`, `or` and `not` like any other condition. In R, Python and Julia each
@@ -170,8 +168,6 @@ survey |> pick(col.name, where(is_in(name, "q1_score", "q8_score")))
 
 :::
 
-*`survey then pick [name], where (name is in {"q1_score", "q8_score"})`*
-
 The list can also be a value from your own session. When `wanted` holds the two
 names, `where(is_in(name, wanted))` chooses the same columns in all three
 languages. A name on the list that the table does not have is refused, the way a
@@ -260,14 +256,19 @@ survey |>
 
 :::
 
-*`survey then pick [name], where (name ends with "_score") then lengthen where (name ends with "_score") as name [question], value [score] then take 3`*
-
 ## Renaming by a rule
 
 A table from a spreadsheet often has names in mixed case. Writing each new
 name by hand is slow, so `rename` also takes a rule. In the rule, `name`
 stands for the name each column has now. `mixed` calls its columns
-`Q1_score`, `q2_score` and `Region`, and this makes all three lowercase:
+`Q1_score`, `q2_score` and `Region`:
+
+```{r}
+#| echo: false
+peek(mixed)
+```
+
+This makes all three lowercase:
 
 ::: {.panel-tabset}
 
@@ -299,8 +300,6 @@ mixed |> rename(lower(name))
 ```
 
 :::
-
-*`mixed then rename as lower(name)`*
 
 The rule can use any of the words for text, such as `replace_text(name, " ",
 "_")` for names with spaces in them. A `where` in front of it limits the rule
@@ -343,8 +342,6 @@ survey |>
 ```
 
 :::
-
-*`survey then rename where (name ends with "_score") as replace_text(name, "_score", "") then take 2`*
 
 A rule that would give two columns one name is refused, and the message says which
 name it is.

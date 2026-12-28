@@ -5,6 +5,12 @@ title: "One answer from many rows"
 {{< include ../_setup.qmd >}}
 
 How many orders were there, and how much money did they bring in altogether?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 `summarize` turns many rows into one answer:
 
 ::: {.panel-tabset}
@@ -37,8 +43,6 @@ sales |> summarize(orders = row_count(), revenue = total(col.revenue))
 ```
 
 :::
-
-*`sales then summarize [orders] as row_count(), [revenue] as total([revenue])`*
 
 Fifteen rows went in, and one row came out. It has one column for each answer you
 asked for, and every other column is gone.
@@ -106,8 +110,6 @@ sales |>
 
 :::
 
-*`sales then summarize [usual] as average([revenue]), [middle] as median([revenue]), [low] as smallest([revenue]), [high] as largest([revenue]), [products] as unique_count([product])`*
-
 An order brought in about 137 on average, and the middle order brought in 120.
 The average is higher because a few large orders raise it. The largest one brought
 in 300.
@@ -151,8 +153,6 @@ sales |> keep(col.region == "West") |> summarize(revenue = total(col.revenue))
 
 :::
 
-*`sales then keep where [region] is "West" then summarize [revenue] as total([revenue])`*
-
 `summarize` reads only the rows that reach it. To ask the same question of every
 region you could write this sentence three times. The next chapter does it in one.
 
@@ -187,8 +187,6 @@ sales |> summarize(margin = total(col.revenue) - total(col.cost))
 ```
 
 :::
-
-*`sales then summarize [margin] as total([revenue]) - total([cost])`*
 
 Each `total` gives one number, and the subtraction uses the two numbers.
 
@@ -247,8 +245,6 @@ sales |> summarize(
 ```
 
 :::
-
-*`sales then summarize [lower_quarter] as percentile([revenue], 25), [upper_quarter] as percentile([revenue], 75), [top_tenth] as percentile([revenue], 90), [spread] as standard_deviation([revenue])`*
 
 The answer can lie between two values of the table. Here the lower quarter is 85, which is
 between an order of 80 and one of 90. The `quantile` of R and of Julia, pandas, and

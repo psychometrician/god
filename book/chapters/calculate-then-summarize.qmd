@@ -5,8 +5,15 @@ title: "Calculate, then summarize"
 {{< include ../_setup.qmd >}}
 
 The margin of an order is the money left after its cost. Which product has the largest
-margin on an average order? No column holds the margin. `add` calculates it for each
-order, and then `summarize` can average it for each product:
+margin on an average order?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+No column holds the margin. `add` calculates it for each order, and then `summarize` can
+average it for each product:
 
 ::: {.panel-tabset}
 
@@ -49,8 +56,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [margin] as [revenue] - [cost] then summarize [usual] as average([margin]) by [product] then sort [usual] descending`*
 
 The Widget has the largest average margin, and the Sprocket has the smallest.
 
@@ -134,8 +139,6 @@ sales |>
 
 :::
 
-*`sales then summarize [usual] as average([revenue] - [cost]) by [product]`*
-
 The four averages are the same as before. The rows are in another order, because this
 sentence has no `sort`. This way is shorter, and it is enough when nothing else needs
 the margin. Use `add` when another step reads the number too, or when you want to look
@@ -198,8 +201,6 @@ sales |>
 
 :::
 
-*`sales then add [margin] as [revenue] - [cost] then keep where [margin] >= 75 then summarize [orders] as row_count(), [total_margin] as total([margin]) by [product] then sort [total_margin] descending`*
-
 The Widget has three such orders. No Sprocket order had a margin that large, so the
 Sprocket is not in the answer.
 
@@ -247,8 +248,14 @@ yet.
 ## Multiply before you add up
 
 How large was the economy of each continent in 2007? In `gapminder`, `gdp` is the value,
-in dollars, of what a country produces in a year, divided by its number of people. So
-multiply it by the population to get the whole country, and then add up the countries:
+in dollars, of what a country produces in a year, divided by its number of people:
+
+```{r}
+#| echo: false
+peek(gapminder)
+```
+
+So multiply it by the population to get the whole country, and then add up the countries:
 
 ::: {.panel-tabset}
 
@@ -299,8 +306,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [year] is 2007 then add [economy] as [gdp] * [population] / 1000000000 then summarize [billions] as round_below(total([economy])) by [continent] then sort [billions] descending`*
 
 Asia had the largest economy, and Oceania the smallest. The division turns dollars into
 billions of dollars, and `round_below` leaves out the decimal places.

@@ -207,9 +207,6 @@ god_table("information_schema.tables") |>
 
 :::
 
-*`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
-"shop" then pick [table_name]`*
-
 Choose a table from the answer, and open it:
 
 ::: {.panel-tabset}
@@ -269,8 +266,6 @@ sales |> take(5)
 
 :::
 
-*`store.shop.sales then take 5`*
-
 `take` matters more here than with a table of your own, because a sentence without it brings
 its whole answer over the network. If a column holds dates, the [Dates](dates.qmd) chapter
 shows how to compare them with a day.
@@ -312,9 +307,6 @@ by_region
 ```
 
 :::
-
-*`store.shop.sales then summarize [revenue] as total([revenue]) by [region] then sort
-[revenue] descending`*
 
 West did, and two more rows came after it. `by_region` is yours to keep: a data frame in R,
 a pandas table in Python, and a `DataFrame` in Julia.

@@ -9,6 +9,13 @@ meet any of it properly. The sentence you just read used a handful of these
 words; every sentence of god you will ever write uses words from this page and
 no others.
 
+The example uses `sales`, a table with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ::: {.panel-tabset}
 
 ### run
@@ -50,8 +57,6 @@ sales |>
 ```
 
 :::
-
-*`sales then keep where [revenue] > 150 then summarize [sold] as total([quantity]) by [region] then sort [sold] descending`*
 
 One sentence, and it already drew on three of the five lists below. The lists
 are asked from the engine while this page is built. So what you are reading is

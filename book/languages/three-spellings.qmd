@@ -20,8 +20,14 @@ R writes a column as its name alone, `revenue`. Python and Julia write
 verbs, the functions, the names of their arguments, and the order the arguments
 come in. So are the calls that go around a sentence, such as `collect`, which
 gives you its answer as a table. A question about a column is one of the
-functions, with the column first. The `run` tab holds the fourth spelling, the
-text form:
+functions, with the column first. The table here is `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+The `run` tab holds the fourth spelling, the text form:
 
 ::: {.panel-tabset}
 

@@ -19,7 +19,14 @@ patchy = god_table("patchy")
 patchy = god_table("patchy")
 ```
 
-How much had accumulated by each day? `running_total` adds a column up as it
+How much had accumulated by each day?
+
+```{r}
+#| echo: false
+peek(diary)
+```
+
+`running_total` adds a column up as it
 goes down the rows, so each row carries the total of everything to that
 point.
 
@@ -54,8 +61,6 @@ diary |> sort(col.on_) |> add(so_far = running_total(col.x))
 ```
 
 :::
-
-*`diary then sort [on_] then add [so_far] as running_total([x])`*
 
 `by` restarts it for each group, and `previous` and `following` look one row
 back and one row forward:
@@ -188,7 +193,14 @@ collect(diary |> sort(col.on_) |> add(back = previous(col.x, -2)))
 
 ## A missing value in the total
 
-`patchy` has no revenue for Gadget, so its row has no total so far either:
+`patchy` has no revenue for Gadget:
+
+```{r}
+#| echo: false
+peek(patchy)
+```
+
+So its row has no total so far either:
 
 ::: {.panel-tabset}
 
@@ -221,8 +233,6 @@ patchy |> sort(col.product) |> add(so_far = running_total(col.revenue))
 ```
 
 :::
-
-*`patchy then sort [product] then add [so_far] as running_total([revenue])`*
 
 Repeating Doohickey's 300 on Gadget's row would say that Gadget added nothing,
 and nobody knows that. The hole changes no other row: Widget's total counts the

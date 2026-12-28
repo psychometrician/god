@@ -71,8 +71,6 @@ diary |>
 
 :::
 
-*`diary then add [d] as to_date([on_]) then add [year] as year([d]), [month] as month([d]), [weekday] as weekday([d])`*
-
 **Monday is 1.** `weekday` counts from Monday wherever you run it. That is the
 grammar's numbering rather than the engine's, and it has to be. With their own
 defaults, one engine calls a Friday 5 and another calls it 4, and neither says
@@ -179,8 +177,6 @@ stamps |>
 ```
 
 :::
-
-*`stamps then add [moment] as to_datetime([at]) then add [h] as hour([moment])`*
 
 A column that arrives as a timestamp, such as R's `POSIXct`, pandas'
 `datetime64` or Julia's `DateTime`, needs no conversion. `hour` reads it as it
@@ -292,8 +288,6 @@ bookings |>
 
 :::
 
-*`bookings then add [day] as to_date([booked], "month first"), [begins] as to_datetime([starts], "month first") then pick [room, day, begins]`*
-
 R's lubridate has a function for each order, `mdy` and `dmy`, and pandas has
 `dayfirst=True`. Here the order is said in words, and it is checked. A column
 read with the wrong order stops at the first date that cannot exist in it:
@@ -377,8 +371,6 @@ diary |>
 
 :::
 
-*`diary then add [d] as to_date([on_]) then add [since] as days_between(to_date("2026-01-01"), [d]), [due] as days_after([d], 30)`*
-
 Both count whole days. A date and time is made a date with `to_date` first, so
 neither ever counts part of a day.
 
@@ -427,8 +419,15 @@ answer whenever the two dates fall in different months.
 
 ## Rows after a date
 
-To keep the rows after a day, compare the column with a date. The day you type
-is text until `to_date` reads it, exactly as a column of text is:
+To keep the rows after a day, compare the column with a date. In `sales`, that column is
+`date`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+The day you type is text until `to_date` reads it, exactly as a column of text is:
 
 ::: {.panel-tabset}
 
@@ -467,8 +466,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [date] as to_date([date]) then keep where [date] > to_date("2026-08-01")`*
 
 Leave the `to_date` out and the two sides are a date and some text. The refusal
 writes the comparison for you:
@@ -546,8 +543,6 @@ sales |> keep(month(to_date(col.date)) == 12)
 ```
 
 :::
-
-*`sales then keep where month(to_date([date])) is 12`*
 
 The date in the answer is still text, because the condition read it as a date and
 changed nothing. `year`, `day` and `weekday` stand in a condition the same way. To

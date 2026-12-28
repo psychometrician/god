@@ -290,3 +290,23 @@ details.answer > summary {
   background-color: #4a545f;
   border-radius: 4px;
 }
+
+/* A table that an example answers with is as wide as what it holds.
+ *
+ * Quarto stretches every table to the width of the text, so a table of two
+ * columns had its second one at the far side of the page, and the eye had to
+ * cross the page to read a row. Tables written in the prose keep the full
+ * width: theirs hold sentences. The caption stays on one line, above the first
+ * column. */
+.cell-output-display table.table-sm {
+  width: auto;
+  margin-bottom: 1.6rem;
+}
+.cell-output-display table.table-sm > :not(caption) > * > * {
+  padding-left: 0.9rem;
+  padding-right: 0.9rem;
+}
+.cell-output-display table.table-sm > caption {
+  text-align: left;
+  white-space: nowrap;
+}

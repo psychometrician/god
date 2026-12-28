@@ -28,7 +28,14 @@ no column is added; columns are lined up by name, so their order does not
 matter. The answer holds every row of both tables. This table's rows come first and stay
 where they were, and the other table's rows follow in their own order.
 
-The late order is `more`, one row with the same columns as `sales`:
+The orders are in `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+The late order is `more`, one row with the same columns:
 
 ```{r}
 #| echo: false
@@ -67,8 +74,6 @@ sales |> add_rows(more) |> sort(col.date, desc = true) |> take(3)
 ```
 
 :::
-
-*`sales then add_rows more then sort [date] descending then take 3`*
 
 The `sort` is there so the page can show the stacking worked: newest first,
 and the late order is the first row of the answer.

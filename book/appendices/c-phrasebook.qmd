@@ -14,6 +14,13 @@ machinery the [What it wrote](../chapters/what-it-wrote.qmd) chapter describes.
 A translation table maintained by a person goes out of date; this one cannot,
 because it is generated from the sentence it describes.
 
+Every sentence here starts from `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ```{r}
 #| echo: false
 # Ask the engine for one sentence in one language.
@@ -116,7 +123,13 @@ not lose detail as a sentence grows, and a technical reader deciding whether to
 trust that should see it on a hard case. Six steps this time: a join, a computed
 column, a grouped total, a sort, a rank, and a cut. The seventh answer is the
 grammar's own text form, and it is printed first. It is what `show_as` gives
-when you ask for `"god"`, and it is the one spelling that runs anywhere.
+when you ask for `"god"`, and it is the one spelling that runs anywhere. The join
+reads a second table, `products`:
+
+```{r}
+#| echo: false
+peek(products)
+```
 
 ```{r}
 #| echo: false

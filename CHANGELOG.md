@@ -6,6 +6,27 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### Every page of the book shows its tables first
+
+- **An example no longer has its sentence again in italics under the tabs.** There were 205 such lines, and the `run` tab holds the same sentence. "Your
+  first sentence" says what the `run` tab is for, and `book/check_promises.R` asks for that tab in the first example of a chapter and not for the line.
+- **A page shows the first five rows of a table above the first example that reads it**, with the number of rows it has. Each page shows its own, so a
+  reader who opens the book in the middle sees the rows too. `book/check_peeks.R` fails on a page that does not.
+- **A table of an answer is as wide as what it holds.** One of two columns was stretched over the whole page, with the second column at its far side.
+- "Your first sentence" shows the first rows of `sales` and not all fifteen.
+
+### The reasons for god, at the front of the book
+
+- **"Why god exists" comes right after the preface**, before "The six verbs". It was the 60th page, near the end of "How god works". It has no
+  chapter number, so "Your first sentence" is still chapter 1.
+- **Two of its sections went to pages that ask the same question.** "Why not write SQL?" opens "SQL and god, side by side", and its query now runs
+  when the page is built. "Why there is an engine in the middle" is in "What it wrote", before the engine at the command line.
+- **The rules of pandas and dplyr that it speaks of are shown**: the three ways to keep rows, what square brackets mean, where a grouped column goes, and
+  the two ways to group. Each is asked of pandas and dplyr when the page is built.
+- **A new section there, "The order of the steps"**: one question in god and in SQL, with the line on which each step is written.
+- **The pages around them lead into each other.** The preface names the next page and the way past it, "The six verbs" leaves the history of the
+  operations to the page before it, and "How god works" says which reasons it closes with.
+
 ### What a line answers, in a group and in a text
 
 - **Every `any` and `all` in a question is counted, with the reader's groups behind each.** `filter(any(sky == "fog") & any(sky == "clear"), .by =

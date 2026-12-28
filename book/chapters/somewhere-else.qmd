@@ -142,8 +142,6 @@ orders |>
 
 :::
 
-*`shop.orders then summarize [total] as total([revenue]) by [region] then sort [region]`*
-
 The database added up the revenue, and two rows came back. The answer is an ordinary data
 frame in R, an ordinary pandas table in Python, and an ordinary `DataFrame` in Julia, so
 what you do with it next does not change either.
@@ -178,8 +176,6 @@ orders |>
 ```
 
 :::
-
-*`shop.orders then sort [revenue] descending then take 2`*
 
 `collect(orders)` brings the whole table. Keep the rows you need first when the
 table is large.
@@ -219,8 +215,6 @@ orders |>
 ```
 
 :::
-
-*`shop.orders then join shop.managers by [region] then sort [revenue]`*
 
 The text form needs no `god_table`. It names the table in parts, wherever a
 sentence names a table, and `run` finds it in the connection:
@@ -301,10 +295,6 @@ by_hour
 
 :::
 
-*`samples.nyctaxi.trips then add [pickup_hour] as hour([tpep_pickup_datetime]) then
-summarize [rides] as row_count(), [fare] as average([fare_amount]) by [pickup_hour] then
-sort [rides] descending`*
-
 The warehouse read almost 22,000 trips, and 24 rows came to your computer, one for each
 hour. Six in the evening is the busiest hour. The highest average fares are at four and
 five in the morning, when few people travel.
@@ -355,9 +345,6 @@ orders |>
 ```
 
 :::
-
-*`samples.tpch.orders then join samples.tpch.customer by [o_custkey] is [c_custkey] then
-summarize [spent] as total([o_totalprice]) by [c_mktsegment] then sort [spent] descending`*
 
 Five rows came back, with furniture first. The warehouse did the join, so none of the 7.5
 million orders came to your computer.
@@ -530,8 +517,6 @@ orders |> keep(lower(col.region) == "west")
 
 :::
 
-*`shop.orders then keep where lower([region]) is "west"`*
-
 ### What has been tested
 
 god's tests run on DuckDB and on Spark. The same sentences ran on a Databricks warehouse, and
@@ -599,8 +584,6 @@ show_as(orders |> sort(col.revenue, desc = true) |> take(2), "spark")
 ```
 
 :::
-
-*`shop.orders then sort [revenue] descending then take 2`*
 
 Each part can hold letters, digits and `_`. It cannot begin with a digit, and it cannot be
 a word of the grammar such as `by`. If a table has another kind of name, such as

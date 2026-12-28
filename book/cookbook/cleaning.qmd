@@ -34,6 +34,13 @@ from one of those chapters, and each shows its table before using it.
 
 ## Does the text have extra spaces? {#stray-spaces}
 
+In `messy`, the text in the column `raw` has spaces around it:
+
+```{r}
+#| echo: false
+peek(messy)
+```
+
 ::: {.panel-tabset}
 
 ### run
@@ -75,8 +82,6 @@ messy |>
 ```
 
 :::
-
-*`messy then add [before] as characters([raw]) then add [raw] as trim([raw]) then add [after] as characters([raw])`*
 
 `trim` takes the spaces off both ends of the text. `before` counts the
 characters as the text arrived, and `after` counts them once `trim` has run.
@@ -133,8 +138,6 @@ labels |> add(amount = digits_of(col.label))
 
 :::
 
-*`labels then add [amount] as digits_of([label])`*
-
 `digits_of` reads the first number it finds in the text. It takes the comma
 out of `Order 1,204` first, so the answer is 1204 rather than 1. It skips the
 dollar sign, because a dollar sign is not a digit, and keeps the decimal
@@ -152,8 +155,15 @@ row: see the next recipe.
 
 ## Does a column have holes? {#holes}
 
-A join is one common source of holes. `products` has no row for the
-Sprocket that `sales` sells, so the Sprocket rows leave the join with no
+A join is one common source of holes. Here are `sales` and `products`:
+
+```{r}
+#| echo: false
+peek(sales)
+peek(products)
+```
+
+`products` has no row for the Sprocket that `sales` sells, so the Sprocket rows leave the join with no
 maker. Fill the hole with a label before you group by `maker`:
 
 ::: {.panel-tabset}
@@ -197,8 +207,6 @@ sales |>
 ```
 
 :::
-
-*`sales then join products by [product] then fill_missing [maker] as "unknown" then summarize [revenue] as total([revenue]) by [maker]`*
 
 The Sprocket revenue is listed under `unknown`, a name a reader understands,
 rather than under an empty maker. The four totals still add up to the
@@ -256,8 +264,6 @@ repeats |> drop_duplicates()
 
 :::
 
-*`repeats then drop_duplicates`*
-
 A row is dropped only when it matches another row in every column. So `1, x`
 is kept once, and `2, y` is left alone. The answer comes back in a fixed
 order, so it is the same table on every run.
@@ -272,6 +278,11 @@ different `b` are not repeats, so `drop_duplicates` keeps both. To keep one,
 
 `diary` calls its columns `g`, `on_` and `x`, which tells the next reader very
 little:
+
+```{r}
+#| echo: false
+peek(diary)
+```
 
 ::: {.panel-tabset}
 
@@ -303,8 +314,6 @@ diary |> rename(group = col.g, date = col.on_, amount = col.x)
 ```
 
 :::
-
-*`diary then rename [group] as [g], [date] as [on_], [amount] as [x]`*
 
 The new name goes first, as in `add`. The values do not change. One `rename`
 takes as many pairs as you need. If you know pandas, note the order:

@@ -1,21 +1,28 @@
----
-title: "Why god exists"
----
+# Why god exists {.unnumbered}
 
 {{< include ../_setup.qmd >}}
 
 god exists so that you can learn one set of words for work with tables, use it in
 R, in Python and in Julia, and still know it a year later.
 
-Calculating the answer is not the reason. DuckDB does that for god, and it is very
-good at it. What was missing is a way for a person to say what to calculate: the same
-way in each language, and easy to remember. The rest of this chapter gives the
-reasons, and it begins with the tools that are here already.
+Getting an answer from a table was not the problem. Many tools do that well, and god
+uses one of them, DuckDB, for exactly that work. What was missing is a way for a person
+to say what they want: the same way in each language, and easy to remember. The rest of
+this chapter gives the reasons, and it begins with the tools that are here already.
 
 ## One operation, five spellings
 
-You have probably met at least one tool for working with tables already. Here is one operation,
-grouping and totaling, written five ways:
+You have probably met at least one tool for working with tables already. To compare a few
+of them, take one small table. Its name is `df`, and it has two columns: `g` says which
+group a row belongs to, and `x` is a number.
+
+```{r}
+#| echo: false
+df <- data.frame(g = c("a", "b", "a", "b"), x = c(5, 20, 30, 8))
+peek(df)
+```
+
+Now add up `x` for each group in `g`. Here is that one operation, written five ways:
 
 ```
 dplyr       df |> group_by(g) |> summarise(total = sum(x))
@@ -25,18 +32,131 @@ data.table  df[, .(total = sum(x)), by = g]
 SQL         SELECT g, SUM(x) AS total FROM df GROUP BY g
 ```
 
+All five give the same two totals:
+
+```{r}
+#| echo: false
+by_dplyr <- as.data.frame(dplyr::summarise(dplyr::group_by(df, g), total = sum(x)))
+by_dplyr
+```
+
+```{r}
+#| include: false
+# The other two that R can run are asked here, and pandas and polars further down.
+local({
+  dt <- data.table::as.data.table(df)
+  by_dt <- as.data.frame(eval(quote(dt[, .(total = sum(x)), by = g]), list(dt = dt, . = list)))
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "df", df)
+  by_sql <- DBI::dbGetQuery(con, "SELECT g, SUM(x) AS total FROM df GROUP BY g")
+  same <- function(d) isTRUE(all.equal(d[order(d$g), ], by_dplyr, check.attributes = FALSE))
+  stopifnot(nrow(by_dplyr) == 2L, same(by_dt), same(by_sql))
+})
+```
+
 Every one of those is a fine tool and none of them is the problem. The problem
 is that there are five, and that each has collected rules that have to be
-memorized one by one. pandas has three ways to filter a row, and an index that
-changes what square brackets mean. SQL's clauses are not executed in the order
-you write them. dplyr has two ways to group.
+memorized one by one. Here are a few of those rules.
 
-None of that is difficult in the sense that the *ideas* are difficult. The ideas
-are small: about fifteen operations, and you already know most of them.
+pandas has three common ways to keep the rows where `x` is more than 10. All three
+give the same two rows, the ones with 20 and 30:
+
+```
+df[df['x'] > 10]
+df.loc[df['x'] > 10]
+df.query('x > 10')
+```
+
+Square brackets in pandas also have more than one meaning. What you get depends on what
+you put inside them:
+
+```
+df['x']              one column
+df[df['x'] > 10]     the rows where the condition is true
+df[0:3]              the first three rows
+```
+
+And a pandas table has an **index**. Here is `df` again, as pandas prints it:
+
+```{python}
+#| include: false
+import pandas as pd
+df = pd.DataFrame({"g": ["a", "b", "a", "b"], "x": [5, 20, 30, 8]})
+```
+
+```{python}
+print(df)
+```
+
+The two columns are still `g` and `x`. The numbers on the left, from 0 to 3, are not a
+column. They are the index: a label for each row. Now group by `g`, and add up `x`:
+
+```{python}
+totals = df.groupby('g')[['x']].sum()
+print(totals)
+```
+
+The numbers are gone, and `a` and `b` stand in their place. pandas moved `g` out of the
+columns and made it the index, so this table has one column, `x`. If you now ask for
+`totals['g']`, as you would for any column, you get an error. This is why the pandas line
+at the top ends in `.reset_index()`. It makes `g` a column again, and you have to remember
+to write it.
+
+dplyr has two ways to group:
+
+```
+df |> group_by(g) |> summarise(total = sum(x))
+df |> summarise(total = sum(x), .by = g)
+```
+
+The totals are the same. But the groups of `.by` are for one step only, and the groups of
+`group_by` can stay for the steps after it. SQL has a rule of another kind, about the
+order of its lines, and the next section shows it.
+
+In god, a condition goes in `keep`, the groups go in `by`, and a column is always a
+column.
+
+```{python}
+#| include: false
+# What the page says of pandas is asked of pandas, so a new version of it cannot make the page wrong.
+assert df[df["x"] > 10].equals(df.loc[df["x"] > 10]) and df[df["x"] > 10].equals(df.query("x > 10"))
+assert isinstance(df["x"], pd.Series) and len(df[0:3]) == 3 and list(df.query("x > 10")["x"]) == [20, 30]
+import polars as pl
+by_pandas = df.groupby("g")["x"].sum().reset_index()
+by_polars = pl.from_pandas(df).group_by("g").agg(pl.col("x").sum().alias("total")).sort("g")
+assert by_pandas["x"].tolist() == by_polars["total"].to_list() == [35, 28] and by_pandas["g"].tolist() == by_polars["g"].to_list()
+assert "g" not in totals.columns and totals.index.name == "g" and "g" in totals.reset_index().columns
+try:
+    totals["g"]
+except KeyError:
+    pass
+else:
+    raise AssertionError("pandas finds a grouped column in square brackets now, and the page says it does not")
+```
+
+```{r}
+#| include: false
+# And the same of dplyr.
+local({
+  d <- data.frame(g = c("a", "b", "a"), x = c(1, 2, 3))
+  stays <- dplyr::mutate(dplyr::group_by(d, g), m = mean(x))
+  one_step <- dplyr::mutate(d, m = mean(x), .by = g)
+  stopifnot(
+    identical(dplyr::group_vars(stays), "g"), length(dplyr::group_vars(one_step)) == 0L,
+    isTRUE(all.equal(as.data.frame(dplyr::summarise(dplyr::group_by(d, g), total = sum(x))),
+                     as.data.frame(dplyr::summarise(d, total = sum(x), .by = g)))))
+})
+```
+
+What you have to memorize in the five tools is their rules. The *ideas* behind them are
+not difficult. They are small: about fifteen operations, and you already know most of
+them.
 
 The ideas are also old, which matters when you ask whether they need a sixth
 spelling, god's. Choosing rows, choosing columns and joining were set out as an
-algebra by E. F. Codd in 1970 [@codd1970], and the ambition to write that
+algebra by E. F. Codd in 1970 [@codd1970]. Each operation takes a table and gives a
+table back, so they can be combined without limit. The ambition to write that
 algebra as English sentences is nearly as old: SEQUEL, the query language that
 became SQL, stated it in its title in 1974 [@chamberlin1974]. Grouping and
 totals came with the query languages, and little has been added since except
@@ -46,6 +166,89 @@ window functions and the two directions of reshaping, and the pattern behind
 pandas [@mckinney2010] and dplyr [@wickham2023dplyr; @wickham2019tidyverse] are
 the two tools this vocabulary is written for, and the shape its tables arrive in
 has a name and a paper of its own [@wickham2014tidy].
+
+## The order of the steps
+
+The words are one half of what you have to remember. The other half is the order they
+go in.
+
+Suppose somebody asks you how much each product brought in, in the West. You have a table
+named `sales`, with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Before you write any code, you probably think of the work like this. Start with the sales
+table. Keep the rows of the West. Add up the revenue for each product. Put the largest first.
+Every task with data starts with a table, and each step uses what the step before it
+left.
+
+A sentence of god is written in that order:
+
+```
+sales
+  then keep where [region] is "West"
+  then summarize [sold] as total([revenue]) by [product]
+  then sort [sold] descending
+```
+
+`then` is the word you would use yourself, to explain the work to a colleague. In R and
+in Julia it is written `|>`, in Python it is written `>>`, and the order stays the same.
+
+SQL asks the same question in another order:
+
+```sql
+SELECT product, sum(revenue) AS sold
+FROM sales
+WHERE region = 'West'
+GROUP BY product
+ORDER BY sold DESC
+```
+
+```{r}
+#| include: false
+# The two above are shown and not run, so this holds them to one answer.
+local({
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "sales", as.data.frame(sales))
+  theirs <- DBI::dbGetQuery(con, "SELECT product, sum(revenue) AS sold FROM sales WHERE region = 'West'
+                                  GROUP BY product ORDER BY sold DESC")
+  west <<- as.data.frame(run('sales then keep where [region] is "West"
+                              then summarize [sold] as total([revenue]) by [product]
+                              then sort [sold] descending', sales = sales))
+  stopifnot(nrow(west) > 1L, identical(theirs$product, west$product), all(theirs$sold == west$sold))
+})
+```
+
+Both give the same answer:
+
+```{r}
+#| echo: false
+west
+```
+
+The first line of the SQL is the end of the work: the columns of the answer. The table that
+everything starts from comes after it. Here is where each step is written:
+
+| What happens, in order | Line in god | Line in SQL |
+|---|---|---|
+| Start with the sales table | 1 | 2 |
+| Keep the rows of the West | 2 | 3 |
+| Make a group for each product | 3 | 4 |
+| Add up the revenue in each group | 3 | 1 |
+| Put the largest first | 4 | 5 |
+
+To follow the SQL, you begin at the second line, read down to the fourth, go back to the
+first, and then go to the last. This query is short. When a question needs one query
+inside another, the table that the work starts from is in the middle, and you read from
+there to the outside. The chapter [SQL and god, side by side](sql-and-god.qmd), later in
+this book, shows four everyday questions of that kind.
+
+The order is not god's invention. dplyr has it, and god keeps it, because a sentence that
+follows your thinking is easier to write and easier to remember.
 
 ## Five engines, one vocabulary
 
@@ -64,146 +267,9 @@ reached from R, so a person who opens a Python notebook starts again from the
 beginning. That gap is the whole of what this project is aimed at, and it is the
 reason a sixth spelling is worth learning.
 
-## Why not write SQL?
-
-DuckDB reads SQL, and you can send it SQL from R, Python or Julia. So why not leave
-god out, and write the SQL yourself?
-
-If you know SQL well, and still know it after a few months without it, that is a good
-choice. SQL is about fifty years old, and almost every database reads it. For a short
-question, it is as short as god.
-
-The difference shows when a question has several steps. Which products brought in more
-than 200 in the West? In SQL:
-
-```sql
-SELECT product, sum(revenue) AS sold
-FROM sales
-WHERE region = 'West'
-GROUP BY product
-HAVING sum(revenue) > 200
-ORDER BY sold DESC
-```
-
-```{r}
-#| include: false
-# The SQL above is shown and not run, so this holds it to the answer below it.
-local({
-  con <- DBI::dbConnect(duckdb::duckdb())
-  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
-  DBI::dbWriteTable(con, "sales", as.data.frame(sales))
-  theirs <- DBI::dbGetQuery(con, "SELECT product, sum(revenue) AS sold FROM sales WHERE region = 'West'
-                                  GROUP BY product HAVING sum(revenue) > 200 ORDER BY sold DESC")
-  ours <- collect(sales |> keep(region == "West") |> summarize(sold = total(revenue), by = product) |>
-                    keep(sold > 200) |> sort(sold, desc = TRUE))
-  stopifnot(nrow(ours) == 2L, identical(theirs$product, ours$product), all(theirs$sold == ours$sold))
-})
-```
-
-And in god:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run('
-  sales
-    then keep where [region] is "West"
-    then summarize [sold] as total([revenue]) by [product]
-    then keep where [sold] > 200
-    then sort [sold] descending
-')
-```
-
-### R
-
-```{r}
-sales |>
-  keep(region == "West") |>
-  summarize(sold = total(revenue), by = product) |>
-  keep(sold > 200) |>
-  sort(sold, desc = TRUE)
-```
-
-### Python
-
-```{python}
-(sales
-  >> keep(col.region == "West")
-  >> summarize(sold = total(col.revenue), by = col.product)
-  >> keep(col.sold > 200)
-  >> sort(col.sold, desc = True))
-```
-
-### Julia
-
-```{julia}
-sales |>
-  keep(col.region == "West") |>
-  summarize(sold = total(col.revenue), by = col.product) |>
-  keep(col.sold > 200) |>
-  sort(col.sold, desc = true)
-```
-
-:::
-
-*`sales then keep where [region] is "West" then summarize [sold] as total([revenue]) by [product] then keep where [sold] > 200 then sort [sold] descending`*
-
-The two answers are the same. Five things are different.
-
-**The order of the steps.** SQL begins with the columns of the answer, which are
-calculated near the end. In god, you write each step in the place where it happens, so
-you can read the sentence from top to bottom.
-
-**A query inside a query.** This question needs only one query. When you need one result
-before you can calculate the next, SQL often puts one query inside another, and you read
-it from the inside to the outside. In god, one more step is one more line. The chapter
-[SQL and god, side by side](sql-and-god.qmd) shows four everyday questions of that kind.
-
-**One word for one task.** SQL keeps rows with `WHERE` before the groups and with
-`HAVING` after them. To keep rows by their place in an order, DuckDB has a third word,
-`QUALIFY`. In god, the word is `keep` each time.
-
-**A question that is not complete.** Ask DuckDB for the `first` product in each region
-without an order, and it gives you one. On a large table, it can give you a different
-one the next time. In a test with two million rows, the same query was asked 25 times
-and gave eight different answers, with no warning. god does not answer that question.
-It asks you to say the order first.
-
-**The same sentence in another place.** Databases do not all write SQL in the same
-way. For the number of a weekday, god writes `isodow` for DuckDB and `DAYOFWEEK_ISO`
-for Databricks. So a query often has to change when the work moves. A sentence of god stays the same, and god
-writes the SQL that each of the two reads.
-
-Choosing god does not close the door on SQL. `show_as(answer, "sql")` prints the SQL of
-any sentence, and you can keep it and run it without god. The chapter [What it
-wrote](what-it-wrote.qmd) shows how. And when a task has no word in god, SQL is often the
-right tool for it.
-
-## Why there is an engine in the middle
-
-R, Python and Julia can each send SQL to DuckDB. But DuckDB does not know the words
-`keep` and `summarize`. Something has to check your sentence and write it as SQL, and
-that is the work of god's engine. It does nothing else. It never runs the SQL and never
-reads your rows. It gives the SQL back to R, Python or Julia, which sends it to DuckDB.
-
-Why does each language not do this for itself? Then every rule of the grammar would be
-written three times, once for each language. Over the years the three would become
-different, and one sentence could mean one thing in R and another in Python. With one
-engine, each rule is written once, in one place.
-
-The engine is written in Rust, because all three languages must be able to use it. If
-it were written in Python, everyone who works in R would need Python too. A program in
-Rust becomes a small file that needs neither, and that file is inside god's package.
-It is also fast. The appendix [Where the speed
-lives](../appendices/g-where-the-speed-lives.qmd) measures it: writing the SQL takes a few
-milliseconds.
-
-So each part does what it is good at. DuckDB calculates, the engine holds the rules, and
-your language is where you work. The section [What happens to your
-sentence](../index.qmd#what-happens-to-your-sentence) in the preface has a drawing of
-all of it.
+SQL does reach every language. R, Python and Julia can each send it to a database, and if
+you know it well, it is a good choice. But the order of its steps is the same in all
+three, and that is the part that is hard to keep.
 
 ## Where this one came from
 
@@ -347,3 +413,7 @@ Applied, it means a small set of verbs, functions and delimiters where a rule
 you learn in one place works the same in every other. The promise at the top
 of the preface is what that regularity is *for*. And one working test checks
 it: if you can say something two ways, one of them is a bug. Report it.
+
+Those are the reasons. The words come next, in the part [The six
+verbs](../parts/six-verbs.qmd), and its first chapter answers a whole question with
+one sentence.

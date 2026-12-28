@@ -10,6 +10,13 @@ group, the ones above a threshold, the ones without a twin. The owning
 chapters are [Keeping rows](../chapters/keeping-rows.qmd) and [Sorting and
 taking](../chapters/sorting-and-taking.qmd).
 
+The recipes on this page use `sales`, a table with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ## The top few {#the-top-few}
 
 ::: {.panel-tabset}
@@ -43,8 +50,6 @@ sales |> sort(col.revenue, desc = true) |> take(5)
 ```
 
 :::
-
-*`sales then sort [revenue] descending then take 5`*
 
 The fifth and sixth largest sales are both 150, and the engine kept one of
 them. To say which, add a second key to the sort, such as `date`.
@@ -90,8 +95,6 @@ sales |> sort(col.revenue, desc = true) |> take(1, by = col.region)
 
 :::
 
-*`sales then sort [revenue] descending then take 1 by [region]`*
-
 East has two sales of 200, and the engine kept one of them. To say which, add
 a second key to the sort, such as `date`.
 
@@ -133,8 +136,6 @@ sales |> keep(col.quantity >= 5) |> sort(col.quantity, desc = true)
 
 :::
 
-*`sales then keep where [quantity] >= 5 then sort [quantity] descending`*
-
 **One verb away.** A threshold on a derived number: `add` the number first, then
 keep on it. A threshold per group, such as the orders above their region's
 average, is the recipe [How does each row compare with its
@@ -173,8 +174,6 @@ sales |> pick(col.region, col.product) |> drop_duplicates()
 ```
 
 :::
-
-*`sales then pick [region, product] then drop_duplicates`*
 
 Every region-product pairing that occurred, once each. Narrow first, then drop:
 the columns you pick are the definition of what counts as a twin. The owning

@@ -204,6 +204,7 @@ jobs:
           Rscript book/check_template.R
           Rscript book/check_links.R
           Rscript book/check_promises.R
+          Rscript book/check_peeks.R
           book/.venv/bin/python book/check_refusals.py
           book/.venv/bin/python book/check_same.py
 

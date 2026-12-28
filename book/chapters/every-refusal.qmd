@@ -10,6 +10,13 @@ answered in one place. So all three languages get the same answer, in the same
 words. Where a refusal shows what to write instead, the example is written in
 the language you wrote the pipeline in, so you can copy it into your code.
 
+Most sentences on this page ask about `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ::: {.panel-tabset}
 
 ### R

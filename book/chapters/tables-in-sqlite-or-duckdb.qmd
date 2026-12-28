@@ -134,13 +134,17 @@ god_table("information_schema.tables") |>
 
 :::
 
-*`information_schema.tables then keep where [table_catalog] is "store" then pick
-[table_schema, table_name]`*
-
 If the path is wrong, this sentence stops with `Unable to open database`. The line with
 `ATTACH` gives no error, so the message comes later than the mistake.
 
 ## Ask a question
+
+The file holds one table, `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
 
 Open the table by its full name, and start a sentence with it:
 
@@ -177,9 +181,6 @@ sales |>
 ```
 
 :::
-
-*`store.main.sales then summarize [revenue] as total([revenue]) by [region] then sort
-[revenue] descending`*
 
 The answer is an ordinary data frame in R, an ordinary pandas table in Python, and an
 ordinary `DataFrame` in Julia. Use `collect` to keep it, as with any other sentence.
@@ -273,8 +274,6 @@ sales |> take(3)
 
 :::
 
-*`main.sales then take 3`*
-
 `main` is the name DuckDB gives to a group of tables, a **schema**, when nobody has chosen
 another. The same sentence as above lists the tables, without its `keep`:
 
@@ -299,8 +298,6 @@ god_table("information_schema.tables") |> pick(col.table_schema, col.table_name)
 ```
 
 :::
-
-*`information_schema.tables then pick [table_schema, table_name]`*
 
 Close it in the same way when you have finished:
 

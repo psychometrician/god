@@ -4,8 +4,14 @@ title: "Adding a column"
 
 {{< include ../_setup.qmd >}}
 
-What did each order actually earn, and what was the price per unit? Neither
-number is in the table, but the columns needed to compute them are. `add`
+What did each order actually earn, and what was the price per unit?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Neither number is in the table, but the columns needed to compute them are. `add`
 makes a column from the ones already there, and one `add` can make several at
 once.
 
@@ -49,8 +55,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [margin] as [revenue] - [cost], [price] as [revenue] / [quantity] then pick [product, quantity, margin, price]`*
 
 Read the price column down and it repeats by product. Each product sells at
 one price all year in this table, which makes its totals easy to check by
@@ -212,11 +216,17 @@ sales |> keep(remainder(col.quantity, 2) == 0) |> pick(col.product, col.quantity
 
 :::
 
-*`sales then keep where remainder([quantity], 2) is 0 then pick [product, quantity]`*
-
 The answer takes the sign of what you divided by, so a negative number still
 gives a remainder between 0 and one less than the divisor. The table below
 shows it, because this is the half of `remainder` people get wrong.
+
+The small table `steps` has numbers on both sides of zero:
+
+```{r}
+#| echo: false
+steps <- god_table("steps")
+peek(steps)
+```
 
 ::: {.panel-tabset}
 
@@ -353,13 +363,19 @@ sales |>
 
 :::
 
-*`sales then add [each] as round_below([revenue] / 7), [pages] as round_above([revenue] / 7) then pick [revenue, each, pages] then take 4`*
-
 The words say `below` and `above` rather than down and up, and the reason is
 negative numbers. `round_below(-5.5)` is -6, the smaller of the two whole
 numbers beside it. Spreadsheets round "down" the other way, toward zero. That
 gives one word two opposite meanings on two screens, and nobody notices a
 difference like that until an invoice is wrong.
+
+The small table `edges` has numbers on both sides of zero, and two of them are halves:
+
+```{r}
+#| echo: false
+edges <- god_table("edges")
+peek(edges)
+```
 
 ::: {.panel-tabset}
 

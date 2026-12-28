@@ -4,8 +4,15 @@ title: "Each row and its group"
 
 {{< include ../_setup.qmd >}}
 
-Which orders were larger than usual for their region? The question has two parts.
-First you need each region's average, and then you can compare each order with it. `add` with a `by` does the first part, and `keep` does the second:
+Which orders were larger than usual for their region?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+The question has two parts. First you need each region's average, and then you can compare
+each order with it. `add` with a `by` does the first part, and `keep` does the second:
 
 ::: {.panel-tabset}
 
@@ -52,8 +59,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [usual] as average([revenue]) by [region] then keep where [revenue] > [usual] then pick [region, product, revenue, usual] then sort [region], [product]`*
 
 Every order got its own region's average in the new column `usual`. After that,
 both numbers are in the same row, and `keep` can compare them. The last two steps
@@ -151,8 +156,6 @@ sales |>
 
 :::
 
-*`sales then add [orders] as row_count() by [region] then keep where [orders] >= 5 then sort [region], [date]`*
-
 The North had four orders, so its rows are gone. This is a common first step
 before a comparison, because one more order can change an average of very few rows.
 
@@ -204,8 +207,6 @@ sales |>
 
 :::
 
-*`sales then add [lowest] as smallest([revenue]) by [product] then keep where [lowest] >= 80 then sort [product], [date]`*
-
 Doohickey and Sprocket pass, and all of their orders come back. `keep where
 [revenue] >= 80` asks a different question. It looks at each order alone, so it
 also keeps the larger orders of a Widget and a Gadget.
@@ -252,8 +253,6 @@ sales |> summarize(orders = row_count(), by = col.region) |> keep(col.orders >= 
 ```
 
 :::
-
-*`sales then summarize [orders] as row_count() by [region] then keep where [orders] >= 5`*
 
 `summarize` took the place of `add`. Choose between them by the rows you want back: `add` for the
 rows of the group, `summarize` for the groups. The recipe [Which groups pass a

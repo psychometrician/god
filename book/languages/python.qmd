@@ -42,7 +42,15 @@ value, and the error that stops it says nothing about a pipe.
 
 A pipeline over several lines goes inside parentheses. Python ends a statement
 at the end of a line, unless a bracket is still open. Inside the parentheses,
-every line can begin with its `>>`, so each step starts a line of its own:
+every line can begin with its `>>`, so each step starts a line of its own. The table here
+is `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+And here is a pipeline of three steps:
 
 ```{python}
 (sales
@@ -661,7 +669,13 @@ from inside god. The [Where every refusal comes
 from](../chapters/every-refusal.qmd) chapter shows which part of god refuses,
 and when.
 
-Not everything god says is a refusal. Where the grammar decided something you did not say, god tells you in a **note**, and the answer still arrives. A note is a Python warning of god's own kind, `GodNote`:
+Not everything god says is a refusal. Where the grammar decided something you did not say, god tells you in a **note**, and the answer still arrives. A note is a Python warning of god's own kind, `GodNote`. Take
+`marks`, with one row for each mark of a student:
+
+```{r}
+#| echo: false
+peek(marks)
+```
 
 ```{python}
 #| warning: true

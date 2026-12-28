@@ -10,6 +10,13 @@ around it. Every verb here is taught in the part [The six
 verbs](../parts/six-verbs.qmd); the chapter that owns the arguments is
 [Summarizing by group](../chapters/summarizing-by-group.qmd).
 
+The recipes on this page use `sales`, a table with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ## How much, in total, per group? {#how-much-per-group}
 
 ::: {.panel-tabset}
@@ -42,8 +49,6 @@ sales |> summarize(revenue = total(col.revenue), by = col.product)
 ```
 
 :::
-
-*`sales then summarize [revenue] as total([revenue]) by [product]`*
 
 **One verb away.** Group by two things: `by = c(region, product)` in R, `by =
 [col.region, col.product]` in Python and Julia. Average instead of total: swap
@@ -97,8 +102,6 @@ sales |>
 
 :::
 
-*`sales then summarize [revenue] as total([revenue]) by [region] then add [share] as [revenue] / total([revenue]) then sort [share] descending`*
-
 The `add` uses an aggregate with no `by`, so the divisor spans the whole
 table: each region's total over the grand total. The shares sum to one,
 which is the check to run by eye before you trust any share column.
@@ -142,8 +145,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [products] as unique_count([product]), [orders] as row_count()`*
 
 **One verb away.** The values themselves rather than their count: `pick` then
 `drop_duplicates`, from the [Dropping
@@ -190,8 +191,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [margin] as [revenue] - [cost] then summarize [margin] as total([margin]) by [region]`*
 
 **One verb away.** Only the larger margins in the totals: a `keep(margin > 50)`
 between the two steps (`keep(col.margin > 50)` in Python and Julia), and nothing

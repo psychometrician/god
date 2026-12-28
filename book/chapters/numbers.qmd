@@ -28,6 +28,13 @@ hundred? `round_to` does both. Its second argument is the number of decimal
 places, the digits kept after the point. A negative number of decimal places
 rounds to tens, to hundreds, and so on.
 
+The table is `sales`, with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 Here the share is each sale's cost divided by its revenue:
 
 ::: {.panel-tabset}
@@ -75,8 +82,6 @@ sales |>
 
 :::
 
-*`sales then add [share] as round_to([cost] / [revenue], 2), [hundreds] as round_to([revenue], -2)`*
-
 The Gadget's share is two thirds, and its digits after the point never end, so
 `round_to` keeps two decimal places and rounds what is left. A half goes away
 from zero, so a share of 0.625 becomes 0.63 and a revenue of 150 becomes 200.
@@ -87,7 +92,13 @@ A number can go to a whole number in three ways, and the grammar has a word for
 each. `round_below` takes the whole number below it, `round_above` the one above
 it, and `round_to` with 0 decimal places the nearest one. The first two arrive
 in the [Adding a column](adding-a-column.qmd) chapter. Here are all three, side
-by side, on two halves, two numbers that are not halves, and one whole number:
+by side. The table `edges` has two halves, two numbers that are not halves, and one whole
+number:
+
+```{r}
+#| echo: false
+peek(edges)
+```
 
 ::: {.panel-tabset}
 
@@ -126,8 +137,6 @@ edges |>
 ```
 
 :::
-
-*`edges then add [below] as round_below([n]), [above] as round_above([n]), [nearest] as round_to([n], 0)`*
 
 `round_below` still means the smaller number, so -5.5 becomes -6. A half goes
 away from zero under `round_to`, so 5.5 becomes 6 and -5.5 becomes -6.
@@ -186,8 +195,6 @@ sales |>
 
 :::
 
-*`sales then add [gap] as absolute([revenue] - median([revenue]))`*
-
 `median([revenue])` inside an `add` is the middle revenue of the whole table,
 written on every row, so each row can be compared with it. A sale below the
 middle and a sale above it, the same distance away, get the same gap.
@@ -239,8 +246,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [in_three_years] as round_to([revenue] * power(1.05, 3), 2)`*
 
 `square_root` undoes a square. It finds the number that, multiplied by
 itself, gives the one you have, so `square_root([x])` is the same number as
@@ -296,14 +301,17 @@ sales |>
 
 :::
 
-*`sales then add [base_ten] as log([revenue], 10), [natural] as log([revenue])`*
-
 ## Where there is no answer
 
 A negative number has no square root, neither zero nor a negative number has a
 logarithm, and nothing can be divided by zero. The grammar answers missing in
 all three cases, on every target. The table `steps` holds zero itself and two
 numbers on each side of it:
+
+```{r}
+#| echo: false
+peek(steps)
+```
 
 ::: {.panel-tabset}
 
@@ -344,8 +352,6 @@ steps |>
 ```
 
 :::
-
-*`steps then add [root] as square_root([n]), [base_ten] as log([n], 10), [split] as 12 / [n]`*
 
 Without this rule, the engines answer `NaN`, infinity or an error, and which one
 you get depends on where the sentence runs. A missing value is the same answer

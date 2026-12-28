@@ -68,7 +68,8 @@ possible, so you can keep using what you learned last year. This is why god keep
 its vocabulary small, with one way to say each thing.
 
 If you work only in R, dplyr and tidyr are a good choice. The chapter [Why god
-exists](chapters/why-god-exists.qmd) tells the whole story.
+exists](chapters/why-god-exists.qmd), right after this preface, tells the whole
+story.
 
 Behind all of this is one promise:
 
@@ -133,6 +134,15 @@ Wherever the table came from, the sentence is the same.
 The main way to write a sentence in god is the **text form**: plain words, with
 `then` before each step. `run` takes the sentence and gives back the table. The
 sentence is exactly the same in R, in Python and in Julia.
+
+The example here uses a table named `sales`, with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Which products earned the most in the West, after costs?
 
 ```{r}
 run('sales
@@ -257,12 +267,13 @@ Why is there an engine in the middle? DuckDB reads SQL, and it does not know god
 words. So something has to check your sentence and write it as SQL. If R, Python and
 Julia each did that, every rule would be written three times, and over the years the
 three would become different. In the engine, each rule is written once. That is why a
-sentence means the same thing in all three.
+sentence means the same thing in all three. The section [Why there is an engine in the
+middle](chapters/what-it-wrote.qmd#why-there-is-an-engine-in-the-middle) says more.
 
 Why not write the SQL yourself? If you know SQL well, that is a good choice. god is for
 you if you want to write the steps in the order in which they happen, with one word for
 one task, and to use the same sentence in each language. The section [Why not write
-SQL?](chapters/why-god-exists.qmd#why-not-write-sql) puts the two side by side.
+SQL?](chapters/sql-and-god.qmd#why-not-write-sql) puts the two side by side.
 
 The engine gets your sentence, and the names and kinds of your columns. It never gets
 your rows. So it finds a mistake, such as a column that is not there, before DuckDB
@@ -362,8 +373,6 @@ sales |> take(5)
 
 :::
 
-*`sales then take 5`*
-
 Fifteen rows in `sales`, four in `products`, six in `survey`. The few tables that
 most pages use are called **the cast**. The rest of the cast reads the same way:
 `god_table("answers")`, `god_table("diary")`, one name at a time. Dates arrive as text,
@@ -400,11 +409,12 @@ You have worked with data in a table before. You know what a row is, what a
 column is, and what it means to group by something and count. That is the whole
 assumption.
 
-If you are near the start, read the book in order. The part [The six
-verbs](parts/six-verbs.qmd) opens it, one chapter at a time, and when you finish
-it you can answer real questions about a table. Before it, you need only two
-things from this preface: the section [Installing it](#installing-it) and the
-section [The tables in the examples](#the-tables-in-the-examples).
+If you are near the start, read the book in order. After one chapter of reasons,
+the part [The six verbs](parts/six-verbs.qmd) teaches the words, one chapter at a
+time, and when you finish it you can answer real questions about a table. Before
+it, you need only two things from this preface: the section [Installing
+it](#installing-it) and the section [The tables in the
+examples](#the-tables-in-the-examples).
 
 If you have used several of these tools already, you are the other reader this
 book is written for, and you will get more out of it by starting with the
@@ -435,9 +445,12 @@ sentence.
 
 ## Where to go next
 
-Read the chapter [Your first sentence](chapters/first-pipeline.qmd) next. It
-begins the six everyday verbs. Once god is installed and the tables are loaded,
-nothing else in this preface is needed to write a sentence of your own.
+The next page is the chapter [Why god exists](chapters/why-god-exists.qmd). It says why
+anybody built another tool for this, and where the ideas come from. If you would rather
+write first and read the reasons later, go to the chapter [Your first
+sentence](chapters/first-pipeline.qmd), which begins the six everyday verbs. Once god is
+installed and the tables are loaded, nothing else is needed to write a sentence of your
+own.
 
 Some questions have a page of their own, and each page can wait until
 you have its question:
@@ -446,7 +459,7 @@ you have its question:
 |---|---|
 | How do I use god on my own file or database? | [Your own data](parts/your-own-data.qmd) |
 | Why build another tool for this? | [Why god exists](chapters/why-god-exists.qmd) |
-| What does the same question look like in SQL? | [SQL and god, side by side](chapters/sql-and-god.qmd) |
+| Why not write SQL, and what does the same question look like in it? | [SQL and god, side by side](chapters/sql-and-god.qmd) |
 | Why is it *a* grammar, and what is the face on the cover? | [What the cover says](chapters/what-the-cover-says.qmd) |
 | What changes between R, Python and Julia? | [One sentence, four spellings](languages/three-spellings.qmd) |
 | Why does the grammar refuse what it refuses? | [The laws](chapters/design-laws.qmd) |

@@ -4,7 +4,14 @@ title: "One value per column"
 
 {{< include ../_setup.qmd >}}
 
-Why write the same calculation eight times? Repeating a thing for eight
+Why write the same calculation eight times?
+
+```{r}
+#| echo: false
+peek(survey)
+```
+
+Repeating a thing for eight
 columns is eight chances to write it slightly differently. `add where` takes
 the same condition the last two chapters used and one value to apply to each
 column it matches. Inside that value, `value` stands for the column being
@@ -40,8 +47,6 @@ survey |> add(where(starts_with(name, "q"), value * 10))
 ```
 
 :::
-
-*`survey then add where (name starts with "q") as (value * 10)`*
 
 The matched columns keep their names and their places. `add where` did not
 need a new rule for this. `add` already makes a column or replaces one, so
@@ -182,6 +187,11 @@ contacts = god_table("contacts")
 contacts = god_table("contacts")
 ```
 
+```{r}
+#| echo: false
+peek(contacts)
+```
+
 ::: {.panel-tabset}
 
 ### run
@@ -298,7 +308,15 @@ not have to guess.
 
 One rule gives each column one answer, under the column's own name. To ask for
 two answers, write two rules and give each a `name`. Inside the quotes,
-`{name}` stands for the column's name, and the rest is kept as you wrote it:
+`{name}` stands for the column's name, and the rest is kept as you wrote it. In `sales`,
+three columns hold numbers:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Each of the three gets two answers:
 
 ::: {.panel-tabset}
 
@@ -346,8 +364,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize where (kind is "number") as smallest(value) name "{name}_low", where (kind is "number") as largest(value) name "{name}_high" by [region]`*
 
 The answers stand in the order you wrote the rules. A rule can also stand
 beside an ordinary named value, such as `rows = row_count()`.
@@ -451,8 +467,6 @@ survey |>
 
 :::
 
-*`survey then add [score] as total(where name starts with "q"), [best] as largest(where name starts with "q") then pick [name, score, best]`*
-
 Four words read a row this way: `total`, `average`, `smallest` and `largest`.
 They pass over a missing value, as they do down a column, so a respondent who
 skipped two questions gets the average of the other six. A row where every
@@ -544,8 +558,6 @@ survey |>
 ```
 
 :::
-
-*`survey then keep where any name starts with "q" as value < 3 then pick [respondent, q1_score, q2_score]`*
 
 `every` is the other half, and it asks the harder question: which respondents
 scored above 2 on all eight?

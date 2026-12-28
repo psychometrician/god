@@ -4,8 +4,14 @@ title: "Keeping rows"
 
 {{< include ../_setup.qmd >}}
 
-Which of the year's orders happened in the West? Most questions about a table need
-only some of its rows. `keep` is the verb for that. It takes a **condition**, which
+Which of the year's orders happened in the West?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Most questions about a table need only some of its rows. `keep` is the verb for that. It takes a **condition**, which
 is a question with a yes or no answer. It asks the question of every row, and keeps
 the rows where the answer is yes.
 
@@ -36,8 +42,6 @@ sales |> keep(col.region == "West")
 ```
 
 :::
-
-*`sales then keep where [region] is "West"`*
 
 Six orders come from the West, so six rows come back. The other nine are still in
 `sales`.
@@ -89,8 +93,6 @@ sales |> keep(col.revenue > 150)
 ```
 
 :::
-
-*`sales then keep where [revenue] > 150`*
 
 Two orders brought in exactly 150, and they are not in the answer, because `>`
 means more than. To include them, write `>=`, which means at least.
@@ -150,8 +152,6 @@ sales |> keep(col.revenue > 2 * col.cost)
 
 :::
 
-*`sales then keep where [revenue] > 2 * [cost]`*
-
 `keep` calculated `2 * [cost]` for each row, compared it, and added no column to
 the table. If you want to see the calculated number too, make it a column with
 `add` first and then keep. The [Adding a column](adding-a-column.qmd) chapter
@@ -191,8 +191,6 @@ sales |> keep(between(col.revenue, 100, 150))
 
 :::
 
-*`sales then keep where between([revenue], 100, 150)`*
-
 Both ends are included, so the order of 100 and the two orders of 150 are
 here. SQL's `BETWEEN` and dplyr's `between()` include both ends too.
 
@@ -227,8 +225,6 @@ sales |> keep(between(col.date, "2026-01-01", "2026-03-31"))
 ```
 
 :::
-
-*`sales then keep where between([date], "2026-01-01", "2026-03-31")`*
 
 If your dates are written another way, such as `3/31/2026`, turn them into
 real dates first. The [Dates](dates.qmd) chapter shows how.
@@ -266,8 +262,6 @@ sales |> keep(is_in(col.product, "Gadget", "Doohickey"))
 ```
 
 :::
-
-*`sales then keep where [product] is in {"Gadget", "Doohickey"}`*
 
 The order of the values inside the set makes no difference, and the rows come
 back in the order the table had them. R, Python and Julia write the question as
@@ -311,8 +305,6 @@ sales |> keep(starts_with(col.product, "S"))
 
 :::
 
-*`sales then keep where [product] starts with "S"`*
-
 `contains` finds the letters in any place, so this keeps the orders for a Widget
 or a Gadget:
 
@@ -343,8 +335,6 @@ sales |> keep(contains(col.product, "dge"))
 ```
 
 :::
-
-*`sales then keep where [product] contains "dge"`*
 
 In R, Python and Julia the three are functions, like `is_in`: `starts_with`,
 `ends_with` and `contains`. The column comes first, and the text to look for

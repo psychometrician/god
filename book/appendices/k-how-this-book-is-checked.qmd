@@ -18,9 +18,10 @@ check. A script checks every one of them each time the book is built.
   never with a feature. The verb arrives as an answer.
 - **A small cast.** The same few tables carry the whole book, and three
   quarters of its examples start from one of them.
-- **Read it aloud.** The first example of every teaching chapter is followed
-  by the same sentence in the grammar's own words, in italics. The gloss is
-  not decoration: it is a sentence of god too, and the build parses every one.
+- **Read it aloud.** The first example of a teaching chapter has a `run` tab, which
+  holds the sentence in the grammar's own words. That is the one to read aloud, and
+  the build runs it like the others. The part about your own data is the exception,
+  because its examples begin with R's, Python's or Julia's own line that opens a table.
 - **Refusals shown live.** What the grammar refuses is shown refusing, live, in
   every language, so you have read each error message before you meet it in your own work.
 

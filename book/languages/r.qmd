@@ -22,7 +22,14 @@ it, so you can read them side by side.
 `|>` is R's own pipe, part of the language since R 4.1, and it is the pipe this
 book writes. It hands the value on its left to the call on its right, as that
 call's first argument. R does this rewriting while it reads your code, before
-anything runs, and `quote` shows the call R builds:
+anything runs. The table here is `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+`quote` shows the call R builds:
 
 ```{r}
 quote(sales |> keep(region == "West") |> take(2))
@@ -640,8 +647,15 @@ built, in the text form, and the caret points into that sentence. A pipeline
 written in the text form and handed to `run` is answered in the text form.
 
 A note is not a refusal. Where the grammar decided something you did not say,
-it tells you in an R message, and the answer still arrives. `suppressMessages`
-hides the note, as it hides any other message:
+it tells you in an R message, and the answer still arrives. Take `marks`, with one row for
+each mark of a student:
+
+```{r}
+#| echo: false
+peek(marks)
+```
+
+`suppressMessages` hides the note, as it hides any other message:
 
 ```{r}
 #| message: true

@@ -168,7 +168,12 @@ ordinary operations of most working days can all be said in one small
 vocabulary, and it reads the same in three languages.
 
 The tables are the book's usual cast, described in the appendix [The book's
-tables](j-the-tables.qmd). `sales` is fifteen rows of orders.
+tables](j-the-tables.qmd). `sales` is fifteen rows of orders:
+
+```{r}
+#| echo: false
+peek(sales)
+```
 
 ## Keep the rows above a value
 
@@ -311,7 +316,12 @@ god says `row_count()`, which is the same word in R, in Python and in Julia.
 ## Turn rows into columns
 
 Each student answered two questions. Put one row per student, one column per
-question.
+question. The answers are in `marks`:
+
+```{r}
+#| echo: false
+peek(marks)
+```
 
 ::: {.panel-tabset}
 
@@ -874,7 +884,12 @@ first three gives the same rows in reverse order, which is why god has
 
 ## Bring in a column from another table
 
-Who makes each product?
+Who makes each product? The makers are in `products`:
+
+```{r}
+#| echo: false
+peek(products)
+```
 
 ::: {.panel-tabset}
 
@@ -1336,7 +1351,12 @@ can change between runs.
 
 ## Trim the spaces off a text column
 
-The names arrived padded.
+The names in `messy` arrived with spaces around them:
+
+```{r}
+#| echo: false
+peek(messy)
+```
 
 ::: {.panel-tabset}
 
@@ -1702,7 +1722,9 @@ conversion.
 
 ## Fill the holes in a column
 
-The catalog does not list every product. Say so rather than leaving a blank.
+The catalog is `products`, shown in the section [Bring in a column from another
+table](#bring-in-a-column-from-another-table). It does not list every product. Say so
+rather than leaving a blank.
 
 ::: {.panel-tabset}
 

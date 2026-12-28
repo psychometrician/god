@@ -27,14 +27,126 @@ managers = god_table("managers")
 managers = god_table("managers")
 ```
 
-What does an everyday question look like in SQL, and what does it look like in god?
-For a simple one, SQL is easy to learn and easy to read, and there is little to
-choose between the two. Analysis is seldom that simple. You need one result before you
-can calculate the next, and in SQL that often means a query inside another query.
+The chapters before this one showed what god does with a sentence. One question is
+left: why have god at all? DuckDB reads SQL, and you can send it SQL from R, Python or
+Julia. So you could leave god out, and write the SQL yourself.
 
-This page asks four questions that come up at work every week. Each one is written in
-SQL and in god. Every query here ran when the page was built, and the two answers were
-compared. They are the same each time.
+This page answers with examples. It begins with a short question, and says what is
+different between the two. Then it asks four longer questions that come up at work every
+week. Each one is written in SQL and in god. Every query here ran when the page was
+built, and the two answers were compared. They are the same each time.
+
+## Why not write SQL?
+
+If you know SQL well, and still know it after a few months without it, that is a good
+choice. SQL is about fifty years old, and almost every database reads it. For a short
+question, it is as short as god, and it is easy to read.
+
+The difference begins to show when a question has several steps. The table is `sales`, with
+one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Which products brought in more than 200 in the West? In SQL:
+
+```{sql, connection=con, output.var="theirs"}
+SELECT product, sum(revenue) AS sold
+FROM sales
+WHERE region = 'West'
+GROUP BY product
+HAVING sum(revenue) > 200
+ORDER BY sold DESC
+```
+
+And in god:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then keep where [region] is "West"
+    then summarize [sold] as total([revenue]) by [product]
+    then keep where [sold] > 200
+    then sort [sold] descending
+')
+```
+
+### R
+
+```{r}
+sales |>
+  keep(region == "West") |>
+  summarize(sold = total(revenue), by = product) |>
+  keep(sold > 200) |>
+  sort(sold, desc = TRUE)
+```
+
+### Python
+
+```{python}
+(sales
+  >> keep(col.region == "West")
+  >> summarize(sold = total(col.revenue), by = col.product)
+  >> keep(col.sold > 200)
+  >> sort(col.sold, desc = True))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(col.region == "West") |>
+  summarize(sold = total(col.revenue), by = col.product) |>
+  keep(col.sold > 200) |>
+  sort(col.sold, desc = true)
+```
+
+:::
+
+```{r}
+#| include: false
+same_answer(theirs, sales |>
+  keep(region == "West") |>
+  summarize(sold = total(revenue), by = product) |>
+  keep(sold > 200) |>
+  sort(sold, desc = TRUE))
+```
+
+The two answers are the same. Five things are different.
+
+**The order of the steps.** SQL begins with the columns of the answer, which are ready
+only near the end. The table, where the work starts, comes after them. In god, the table
+is first and you write each step in the place where it happens, so you can read the
+sentence from top to bottom.
+
+**One word for one task.** SQL keeps rows with `WHERE` before the groups and with
+`HAVING` after them. To keep rows by their place in an order, DuckDB has a third word,
+`QUALIFY`. In god, the word is `keep` each time.
+
+**A question that is not complete.** Ask DuckDB for the `first` product in each region
+without an order, and it gives you one. On a large table, it can give you a different
+one the next time. In a test with two million rows, the same query was asked 25 times
+and gave eight different answers, with no warning. god does not answer that question.
+It asks you to say the order first.
+
+**The same sentence in another place.** Databases do not all write SQL in the same
+way. For the number of a weekday, god writes `isodow` for DuckDB and `DAYOFWEEK_ISO`
+for Databricks. So a query often has to change when the work moves. A sentence of god
+stays the same, and god writes the SQL that each of the two reads.
+
+**A query inside a query.** When you need one result before you can calculate the next,
+SQL often puts one query inside another, and you read it from the inside to the outside.
+In god, one more step is one more line.
+
+The question above needed only one query, so it does not show the last of the five.
+Analysis is seldom that simple. Each of the next four questions needs one result before
+it can calculate another.
 
 ## The best seller in each region
 
@@ -112,8 +224,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [sold] as total([quantity]) by [region, product] then add [share] as 100 * [sold] / total([sold]) by [region] then sort [sold] descending then take 1 by [region]`*
 
 ```{r}
 #| include: false
@@ -206,8 +316,6 @@ sales |>
 
 :::
 
-*`sales then add [day] as to_date([date]) then add [year] as year([day]), [month] as month([day]) then summarize [sold] as total([revenue]) by [year, month] then sort [year], [month] then add [change] as [sold] - previous([sold]), [so_far] as running_total([sold])`*
-
 ```{r}
 #| include: false
 same_answer(theirs, sales |>
@@ -226,7 +334,14 @@ it. In SQL each calculation says the order again, and so does the end of the que
 
 When was each product last ordered, where, and who makes it? "The latest one for each"
 is one of the most common questions there is: the latest visit of each patient, the
-latest payment of each customer. In SQL:
+latest payment of each customer. The makers are in a second table, `products`:
+
+```{r}
+#| echo: false
+peek(products)
+```
+
+In SQL:
 
 ```{sql, connection=con, output.var="theirs"}
 SELECT latest.product, maker, date, region, revenue
@@ -291,8 +406,6 @@ sales |>
 
 :::
 
-*`sales then sort [date] descending then take 1 by [product] then join products by [product] then pick [product, maker, date, region, revenue]`*
-
 ```{r}
 #| include: false
 same_answer(theirs, sales |>
@@ -309,7 +422,14 @@ is none to take out again. The maker of Sprocket is missing, because Sprocket is
 ## These six months against the six before
 
 How did each region do from May to October, against the six months before, and who is its
-manager? In SQL:
+manager? The managers are in a table of their own:
+
+```{r}
+#| echo: false
+peek(managers)
+```
+
+In SQL:
 
 ```{sql, connection=con, output.var="theirs"}
 SELECT halves.*, 100 * (second - first) / first AS change, manager
@@ -387,8 +507,6 @@ sales |>
 
 :::
 
-*`sales then add [first] as when([date] < "2026-05-01", [revenue], otherwise 0) then add [second] as [revenue] - [first] then summarize [first] as total([first]), [second] as total([second]) by [region] then add [change] as 100 * ([second] - [first]) / [first] then join managers by [region] is [area] then sort [change] descending`*
-
 ```{r}
 #| include: false
 same_answer(theirs, sales |>
@@ -418,9 +536,10 @@ six.
 
 SQL has an answer of its own to queries inside queries. `WITH` gives each one a name and
 puts them one after another. It helps a great deal, and god writes its own SQL in that
-way. In DuckDB, `QUALIFY` makes the first and the third question shorter. But both are
-usually taught after the basics. A person who can write a simple query may not know them
-yet, and everyday questions like these four do not wait for that.
+way. In DuckDB, `QUALIFY` makes two of the four questions shorter, the best seller and
+the latest order. But both are usually taught after the basics. A person who can write a
+simple query may not know them yet, and everyday questions like these four do not wait
+for that.
 
 People who work on SQL see the same problem. In 2024, a group at Google wrote a paper
 called [SQL Has Problems. We Can Fix
@@ -430,5 +549,9 @@ query hard to follow. Their answer is to give SQL a pipe, written `|>`.
 
 So if SQL is what you know and what your team reads, keep it. god is for the person who
 wants to write the steps in the order they happen, and to write them the same way in R,
-in Python and in Julia. The SQL is never lost: `show_as` prints it for any sentence, as
-the chapter [What it wrote](what-it-wrote.qmd) shows.
+in Python and in Julia.
+
+You do not lose SQL when you choose god. `show_as(answer, "sql")` prints the SQL of any
+sentence, and you can keep it and run it without god. The chapter [What it
+wrote](what-it-wrote.qmd) shows how. And when a task has no word in god, SQL is often the
+right tool for it.

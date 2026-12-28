@@ -5,7 +5,14 @@ title: "Renaming columns"
 {{< include ../_setup.qmd >}}
 
 Your report says *earned*, and the table says `revenue`. How do you change the
-name of a column? `rename` gives it a new one:
+name of a column?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+`rename` gives it a new one:
 
 ::: {.panel-tabset}
 
@@ -34,8 +41,6 @@ sales |> rename(earned = col.revenue) |> take(3)
 ```
 
 :::
-
-*`sales then rename [earned] as [revenue] then take 3`*
 
 Only the name changed. The values are the same, and the column is still in the
 same place. `sales` itself still says `revenue`, because every verb makes a new
@@ -90,8 +95,6 @@ sales |>
 ```
 
 :::
-
-*`sales then rename [earned] as [revenue], [spent] as [cost] then pick [product, earned, spent]`*
 
 The steps after a `rename` use the new names. The `pick` here asks for `earned`,
 and asking for `revenue` would be refused. At that step, the table has no column

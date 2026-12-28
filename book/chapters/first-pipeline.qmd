@@ -8,6 +8,13 @@ You have a year of sales in front of you. Which product earned the most in
 the West, after costs? That is a real question, one of a hundred like it you
 will ask this year, and one sentence answers it.
 
+The sales are in a table named `sales`, with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 The sentence names a table, then says what happens to it, one step at a time, in
 the order the steps happen. Here is the whole answer. Read it aloud before you
 read anything about it.
@@ -61,8 +68,6 @@ sales |>
 ```
 
 :::
-
-*`sales then keep where [region] is "West" then add [margin] as [revenue] - [cost] then summarize [margin] as total([margin]), [orders] as row_count() by [product] then sort [margin] descending`*
 
 Keep the West rows. Add a margin. Total the margin by product and count the
 orders. Sort by margin, largest first. That is the whole sentence. The table
@@ -171,62 +176,36 @@ If the sentence ends with a double quote, as in `is "West"`, put a space after i
 Otherwise four quotes stand together, and neither language can tell where the
 sentence ends.
 
-## The gloss, and why it runs
+## The `run` tab, and why it comes first
 
-The italic line under the example is the same sentence again, in the grammar's
-own words. This book prints one under the first example of every teaching
-chapter. Reading it aloud has a purpose: it practices the preface's promise
+The `run` tab holds the sentence in the grammar's own words, and it is the tab to
+read aloud. Reading it aloud has a purpose: it practices the preface's promise
 that you will still know the grammar after a year away. A sentence you can say
 is a sentence you can still say after a year away.
 
-The gloss is not decoration, and it is not pseudocode. The text form is the
-grammar's main spelling, the one `run` takes, and the one this book points a new
-reader at first. It is also the only spelling that still means something where
-there is no R, Python or Julia: a database cell, a configuration file, a stored
-sentence. The `run` tab puts parentheses around the comparison and the
-subtraction, the way the engine prints a sentence back. The gloss leaves them
-out, and both mean the same. And because the text form is real, this book's
-build hands every gloss on every page to the engine and refuses to publish if
-one stops parsing. So a gloss the engine cannot read stops the build.
+The text form is not decoration, and it is not pseudocode. It is the grammar's
+main spelling, the one `run` takes, and the one this book points a new reader at
+first. It is also the only spelling that still means something where there is no R,
+Python or Julia: a database cell, a configuration file, a stored sentence.
+
+The `run` tab above puts parentheses around the comparison and the subtraction, the
+way the engine prints a sentence back. You can leave them out, and the sentence means
+the same. And because the text form is real, this book's build runs every `run` tab on
+every page, and refuses to publish if one stops working.
 
 ## The table
 
-Every example in this book runs on a table called `sales`, unless a chapter
-says otherwise. It is fifteen rows: three regions, four products, a year of
-dates, and for each order a quantity, the revenue, and the cost. That is
-small enough to check any total by hand, and you should. The section [The tables
-in the examples](../index.qmd#the-tables-in-the-examples) of the preface shows
-how to put the same rows in your session, and the appendix [The book's
-tables](../appendices/j-the-tables.qmd) lists every table. None of them changes
-shape from one chapter to the next.
+Most examples in this book run on `sales`, the table at the top of this chapter. It is
+fifteen rows: three regions, four products, a year of dates, and for each order a
+quantity, the revenue, and the cost. That is small enough to check any total by hand,
+and you should.
 
-::: {.panel-tabset}
-
-### R
-
-```{r}
-#| echo: false
-sales
-```
-
-### Python
-
-```{python}
-#| echo: false
-# A frame of its own rather than a pipeline, so it is asked for the table view
-# here. Everything else is a pipeline and renders as a table on its own. Hidden
-# because it is the book showing you the data, not god's grammar.
-sales.style.hide(axis="index")
-```
-
-### Julia
-
-```{julia}
-#| echo: false
-sales
-```
-
-:::
+Each chapter shows the first rows of a table before it uses it. To see all of one, load it
+and write its name, `sales`. The section [The tables in the
+examples](../index.qmd#the-tables-in-the-examples) of the preface shows how to put the
+same rows in your session, and the appendix [The book's
+tables](../appendices/j-the-tables.qmd) lists every table. None of them changes shape
+from one chapter to the next.
 
 ## The same sentence, three times
 

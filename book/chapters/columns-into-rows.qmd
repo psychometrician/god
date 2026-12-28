@@ -64,8 +64,6 @@ answers |> lengthen(col.q1, col.q2, col.q3)
 
 :::
 
-*`answers then lengthen [q1, q2, q3]`*
-
 The table grew longer, which is what the verb's name says.
 
 Two new columns arrived, called `name` and `value`. Those are the grammar's
@@ -270,8 +268,6 @@ terms |>
 
 :::
 
-*`terms then lengthen all_but [id] as name "{question}_{year}", value [mark] then take 4`*
-
 The braces mark a piece, and everything outside them is the text that
 separates the pieces. That is the whole rule. It is not a regular expression,
 and it will not become one. A pattern you cannot read two months later costs
@@ -316,8 +312,6 @@ readings |> lengthen(all_but(col.site), name = "{medium}_{value}")
 ```
 
 :::
-
-*`readings then lengthen all_but [site] as name "{medium}_{value}"`*
 
 Four columns became one column saying which medium, and two columns holding the
 two measures.

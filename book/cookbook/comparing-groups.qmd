@@ -13,6 +13,13 @@ spreads a second grouping across the columns. The owning chapters are
 [Each row and its group](../chapters/each-row-and-its-group.qmd) and
 [Rows into columns](../chapters/rows-into-columns.qmd).
 
+Most recipes on this page use `sales`, a table with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ## How do the groups compare on several measures? {#several-measures}
 
 One `summarize` holds as many answers as you name. Each answer becomes a
@@ -67,8 +74,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [orders] as row_count(), [total] as total([revenue]), [average] as average([revenue]), [median] as median([revenue]), [smallest] as smallest([revenue]), [largest] as largest([revenue]) by [region] then sort [total] descending`*
 
 Fifteen orders become three rows, one per region. `summarize` returns the
 groups in the order of their `by` column, here alphabetical, so the `sort`
@@ -134,8 +139,6 @@ sales |>
 
 :::
 
-*`sales then summarize [orders] as row_count(), [revenue] as total([revenue]) by [product] then keep where [orders] >= 4 then sort [revenue] descending`*
-
 Two products have at least four orders, Gadget and Widget. The `keep` reads
 `orders`, a column that exists only after the `summarize`. So its question is
 about a whole product, not about one order. A `keep` in front of the
@@ -194,8 +197,6 @@ sales |>
 ```
 
 :::
-
-*`sales then add [gap] as [revenue] - average([revenue]) by [region] then pick [region, date, revenue, gap] then sort [region], [gap] descending`*
 
 Each `gap` is the order's revenue minus the average revenue of its region. A
 positive gap is an order above its region's average, and a negative gap is an
@@ -258,8 +259,6 @@ sales |>
 
 :::
 
-*`sales then summarize [orders] as row_count(), [total] as total([revenue]) by [product] then add [place] as rank([total] descending) then sort [place]`*
-
 Gadget comes first, with 720, and Widget second, with 700. Widget has more
 orders, six against four, so the place depends on the measure you rank by. The
 `rank` needs no `sort` in front of it, because `[total] descending` inside it
@@ -278,6 +277,11 @@ place](../chapters/each-row-a-place.qmd) chapter teaches `rank` and its ties.
 Put the two periods side by side, then subtract one from the other.
 `gapminder` holds each country's life expectancy every five years, and the
 groups are its continents.
+
+```{r}
+#| echo: false
+peek(gapminder)
+```
 
 ::: {.panel-tabset}
 
@@ -328,8 +332,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [year] is in {1952, 2007} then widen name [year], value average([life]) by [continent] giving [1952, 2007] then add [gain] as [2007] - [1952] then sort [gain] descending`*
 
 The `widen` makes one column for each year. `giving` names those two columns,
 so the `add` after it can use them. Each cell holds the average life

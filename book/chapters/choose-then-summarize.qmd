@@ -4,9 +4,15 @@ title: "Choose, then summarize"
 
 {{< include ../_setup.qmd >}}
 
-Which region brought in the most money in 2026? The question has three parts. Only
-the orders of 2026 belong in the answer, each region needs one total, and the largest
-total comes first. There is a verb for each part:
+Which region brought in the most money in 2026?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+The question has three parts. Only the orders of 2026 belong in the answer, each region
+needs one total, and the largest total comes first. There is a verb for each part:
 
 ::: {.panel-tabset}
 
@@ -49,8 +55,6 @@ sales |>
 ```
 
 :::
-
-*`sales then keep where [date] >= "2026-01-01" then summarize [revenue] as total([revenue]) by [region] then sort [revenue] descending`*
 
 The East brought in the most. `keep` chose the rows, `summarize` gave one answer for
 each region, and `sort` put the answers in order.
@@ -178,8 +182,6 @@ sales |>
 
 :::
 
-*`sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue] descending`*
-
 Now the West is first. Both answers are right, and they answer different questions.
 So decide which rows to use before you add them up, and write that decision as the
 `keep`.
@@ -229,8 +231,6 @@ sales |>
 ```
 
 :::
-
-*`sales then keep where [revenue] > 150 then summarize [orders] as row_count() by [product] then sort [orders] descending, [product]`*
 
 The table has four products, and the answer has three. No order for a Sprocket was
 more than 150, so no Sprocket row reached the `summarize`. A group with no rows is
@@ -291,7 +291,14 @@ only for functions that read their group in order, such as `first` and `last`.
 ## The first few answers
 
 Which three countries in Europe had the highest life expectancy, on average over the
-years? After the `sort`, a `take` keeps the first answers:
+years? The table `gapminder` has a row for each country, every five years:
+
+```{r}
+#| echo: false
+peek(gapminder)
+```
+
+After the `sort`, a `take` keeps the first answers:
 
 ::: {.panel-tabset}
 
@@ -338,8 +345,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [continent] is "Europe" then summarize [life] as average([life]) by [country] then sort [life] descending then take 3`*
 
 In `gapminder`, one row stands for one country in one year. The `keep` left 360 of
 them. After the `summarize`, one row stands for one country, and there are 30. The

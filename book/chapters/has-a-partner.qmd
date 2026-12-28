@@ -42,6 +42,13 @@ whole question: you do not want the other table's columns, only to keep the
 rows that appear in it. That is a question about a row, so it is written as
 one, and the verb that takes a question is `keep`.
 
+Here the rows are the orders in `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 The other table is `stocked`, a list of one product:
 
 ```{r}
@@ -79,8 +86,6 @@ sales |> keep(matching(stocked, by = col.product))
 ```
 
 :::
-
-*`sales then keep where matching(stocked, by [product])`*
 
 Nothing was added. The columns are the ones `sales` started with, and only the
 rows changed, which is why this is not spelled `join`. Negate it and you get
@@ -231,8 +236,6 @@ sales |> keep(matching(listed, by = col.product == col.item)) |> take(3)
 
 :::
 
-*`sales then keep where matching(listed, by [product] is [item]) then take 3`*
-
 With no `by` at all, god says which column it used:
 
 ::: {.panel-tabset}
@@ -265,8 +268,6 @@ sales |> keep(matching(stocked))
 ```
 
 :::
-
-*`sales then keep where matching(stocked)`*
 
 There is one thing `matching` guarantees that `join` cannot. A join repeats
 your row once for every partner it finds. A question keeps the row once: a row
@@ -353,13 +354,17 @@ sales |>
 
 :::
 
-*`sales then sort [revenue] descending, [date] then keep where matching(stocked, by [product]) then take 2`*
-
 After a `join`, the same `take` is refused until you sort again, because a join can
 make several rows from one.
 
 `matching` is the whole question `keep` asks rather than one part of it, so
-it does not combine with `and` or `or`. Ask it in its own step.
+it does not combine with `and` or `or`. Ask it in its own step. The second table here is
+`products`:
+
+```{r}
+#| echo: false
+peek(products)
+```
 
 ::: {.panel-tabset}
 

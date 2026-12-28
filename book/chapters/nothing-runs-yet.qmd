@@ -7,7 +7,14 @@ title: "Nothing runs until you ask"
 Each step of a sentence takes a table and gives a table back, and that is still
 the way to read one. But R, Python and Julia do not make those tables while you
 write. A verb returns a **pipeline**, which is your sentence, held as a plan
-that has not run yet:
+that has not run yet. The table here is `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+And here is a pipeline that starts from it:
 
 ::: {.panel-tabset}
 

@@ -62,6 +62,13 @@ The card below writes each verb once, as one step, in the text form and in the t
 languages. Python and Julia write a step alike, except that Julia's `desc = true`
 has a small `t`. Each step follows `sales`, with two exceptions: `lengthen` follows
 `answers`, and `take_last` needs a `sort` before it, such as `sort [date]`.
+Here are the first rows of `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 `products`, `more` and `answers` are in the appendix [The book's
 tables](j-the-tables.qmd). Most verbs take more than the card shows, such as a `by`
 or a name for a new column, and each verb's chapter shows the rest.

@@ -57,7 +57,16 @@ A **CSV file** is a table kept as plain text, with one row on each line and comm
 between the values. Excel can save one, and so can most programs that hold data. R opens
 it with `read.csv`. Python opens it with `read_csv`, from pandas. Julia opens it with
 `CSV.read`, from the package CSV.jl, which you add once with `using Pkg` and
-`Pkg.add("CSV")`:
+`Pkg.add("CSV")`.
+
+The file here is `sales.csv`, and this is the table in it:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+These lines open it, and ask how much each region brought in:
 
 ::: {.panel-tabset}
 
@@ -96,9 +105,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
-descending`*
 
 The lines above the sentence load god and open the file. You need to load god once in a
 session. The sentence then starts with the name you gave the table. With a file of your own,
@@ -176,8 +182,6 @@ sales |> take(3)
 
 :::
 
-*`sales then take 3`*
-
 `god_table` looks for `data/sales.csv` where you are working, and then in each folder above
 it. It takes a name and not a path. For a file in another place, use the call that your
 language has for a CSV file.
@@ -253,8 +257,6 @@ members |> pick(col.name, col.zip)
 ```
 
 :::
-
-*`members then pick [name, zip]`*
 
 `god_table("members")` keeps these zip codes as text by itself, because some of them begin with
 a zero. When no code in the column does, name the column, as in
@@ -679,9 +681,6 @@ sales |>
 ```
 
 :::
-
-*`main.sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
-descending`*
 
 The line with `CREATE VIEW` reads a Parquet file in the same way, with
 `'data/sales.parquet'` between the single quotes. A star stands for any name, so

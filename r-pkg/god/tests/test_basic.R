@@ -3774,6 +3774,8 @@ book_guard("every link into the book says what it leads to",
            "book/check_links.R", "check_links")
 book_guard("the book keeps the rules it states",
            "book/check_promises.R", "check_promises")
+book_guard("every page shows a table before an example reads it",
+           "book/check_peeks.R", "check_peeks")
 # **The only guard that reads the render rather than the source.** Every other
 # one reads `.qmd`, so the defects pandoc and Quarto introduce on the way out
 # were caught by the publishing workflow alone, which is the far side of the

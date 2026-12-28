@@ -596,6 +596,7 @@ Rscript book/check_agreement.R            # and every tab of an example answers 
 Rscript book/check_template.R             # the verb-chapter shape, and every page ends on prose
 Rscript book/check_links.R                # every link into the book says what it leads to
 Rscript book/check_promises.R             # the five rules the book states
+Rscript book/check_peeks.R                # every page shows a table before an example reads it
 Rscript book/check_render.R               # the rendered book, for the defects only output has
 python3 book/readability.py               # a report, not a gate
 

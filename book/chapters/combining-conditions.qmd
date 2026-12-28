@@ -19,9 +19,15 @@ patchy = god_table("patchy")
 patchy = god_table("patchy")
 ```
 
-Which orders brought in at least 150 and cost less than 100? That is two
-questions, and both answers have to be yes. The word `and` makes one condition from
-the two:
+Which orders brought in at least 150 and cost less than 100?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+That is two questions, and both answers have to be yes. The word `and` makes one
+condition from the two:
 
 ::: {.panel-tabset}
 
@@ -50,8 +56,6 @@ sales |> keep((col.revenue >= 150) & (col.cost < 100))
 ```
 
 :::
-
-*`sales then keep where [revenue] >= 150 and [cost] < 100`*
 
 R, Python and Julia all write `and` as `&`. Python and Julia need parentheses
 around each question and R does not, because those two read `&` before they read
@@ -98,8 +102,6 @@ sales |> keep((col.revenue >= 200) | (col.quantity >= 6))
 
 :::
 
-*`sales then keep where [revenue] >= 200 or [quantity] >= 6`*
-
 ## `and` with `or`
 
 When one condition uses both `and` and `or`, parentheses say which part belongs
@@ -139,8 +141,6 @@ sales |>
 ```
 
 :::
-
-*`sales then keep where ([region] is "West" or [region] is "East") and [revenue] > 150`*
 
 Without the parentheses around the two regions, `and` is read first, the way
 multiplication is read before addition. The question becomes *every order from
@@ -184,8 +184,6 @@ sales |> keep(col.product != "Widget")
 
 :::
 
-*`sales then keep where [product] is not "Widget"`*
-
 To leave out several values, write `is not in`. The text form writes the word
 `not`, R and Julia write `!`, and Python writes `~`. These are the orders from
 outside the West and the East:
@@ -218,8 +216,6 @@ sales |> keep(!is_in(col.region, "West", "East"))
 
 :::
 
-*`sales then keep where [region] is not in {"West", "East"}`*
-
 For any other condition, put `not` in front of the whole question. These are the
 orders that brought in less than 100 or more than 150:
 
@@ -250,8 +246,6 @@ sales |> keep(!between(col.revenue, 100, 150))
 ```
 
 :::
-
-*`sales then keep where not between([revenue], 100, 150)`*
 
 The opposite question needs care when a value is missing, and the next section
 shows why.
@@ -298,8 +292,6 @@ patchy |> keep(col.revenue != 100)
 
 :::
 
-*`patchy then keep where [revenue] is not 100`*
-
 Gadget is not in the answer. Nobody knows what it earned, so nobody can say
 whether that was 100. The answer to the question is neither yes nor no, and
 `keep` keeps only the rows where it is yes.
@@ -339,8 +331,6 @@ patchy |> keep((col.revenue != 100) | is_missing(col.revenue))
 ```
 
 :::
-
-*`patchy then keep where [revenue] is not 100 or [revenue] is missing`*
 
 In R, Python and Julia the question is `is_missing`, with the column inside. The
 opposite is `is not missing`, which is `!is_missing(revenue)` in R,

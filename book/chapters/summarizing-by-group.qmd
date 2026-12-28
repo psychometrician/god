@@ -4,8 +4,14 @@ title: "Summarizing by group"
 
 {{< include ../_setup.qmd >}}
 
-How much did each product bring in over the year? The last chapter gave one answer
-for the whole table. `by` says which rows belong together, and `summarize` gives one
+How much did each product bring in over the year?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+The last chapter gave one answer for the whole table. `by` says which rows belong together, and `summarize` gives one
 answer for each group of them:
 
 ::: {.panel-tabset}
@@ -45,8 +51,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [revenue] as total([revenue]), [orders] as row_count() by [product]`*
 
 Fifteen rows went in and four came out, one for each product. The groups come back in
 the order of their `by` column, here alphabetical.
@@ -248,6 +252,11 @@ you would use to describe it.
 Everything above ran on fifteen rows, which you can check by hand. Here is the same
 verb on `gapminder`, the long table from the first chapter on `take`:
 
+```{r}
+#| echo: false
+peek(gapminder)
+```
+
 ::: {.panel-tabset}
 
 ### run
@@ -293,8 +302,6 @@ gapminder |>
 ```
 
 :::
-
-*`gapminder then keep where [year] is 2007 then summarize [life] as average([life]), [countries] as row_count() by [continent] then sort [life] descending`*
 
 Five rows came out, one for each continent. The count beside each average says how many
 countries went into it. The `summarize` step is written the same way for fifteen rows

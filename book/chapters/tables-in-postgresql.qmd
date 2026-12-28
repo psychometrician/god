@@ -210,9 +210,6 @@ god_table("information_schema.tables") |>
 
 :::
 
-*`information_schema.tables then keep where [table_catalog] is "store" and [table_schema] is
-"public" then pick [table_name]`*
-
 The answer names every table in `public`. To see the names of the schemas, leave out the
 second condition and `pick` the column `table_schema` as well. PostgreSQL's own tables are
 in that list too, and there are many of them.
@@ -279,8 +276,6 @@ sales |> take(5)
 
 :::
 
-*`store.public.sales then take 5`*
-
 A column of dates holds real dates here, and not text. To compare one with a day, you need
 `to_date`, which the [Dates](dates.qmd) chapter teaches.
 
@@ -321,9 +316,6 @@ by_region
 ```
 
 :::
-
-*`store.public.sales then summarize [revenue] as total([revenue]) by [region] then sort
-[revenue] descending`*
 
 Three rows came back, with West first. `collect` gave them to you to keep, so `by_region` is
 an ordinary data frame in R, an ordinary pandas table in Python, and an ordinary `DataFrame`

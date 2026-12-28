@@ -38,8 +38,6 @@ visits |> sort(col.people, desc = true)
 
 :::
 
-*`visits then sort [people] descending`*
-
 The table was not copied into god, and nothing was registered or set up. god looks at the
 names and the kinds of the columns, checks the sentence, and reads the rows when you ask
 for the answer.
@@ -58,8 +56,16 @@ and the sentence is the same for each:
 
 In Python, polars and Arrow tables need the package `pyarrow`, and `pip` installed it with
 god. In Julia, the package Tables.jl has rules for what a table is, and god reads every kind
-that follows them. The table above names the common ones. Here is `sales` as a tibble in R,
-as a polars table in Python, and as a named tuple in Julia:
+that follows them. The table above names the common ones.
+
+Take `sales`, with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+Here it is as a tibble in R, as a polars table in Python, and as a named tuple in Julia:
 
 ::: {.panel-tabset}
 
@@ -96,9 +102,6 @@ sales |>
 ```
 
 :::
-
-*`sales then summarize [revenue] as total([revenue]) by [region] then sort [revenue]
-descending`*
 
 ## What comes back
 
@@ -203,8 +206,6 @@ collect(heights >> take(2))
 
 :::
 
-*`heights then take 2`*
-
 Python writes the place a message came from in front of it, and the name of its kind,
 `GodNote`. With the line that god shows, the names are a column like any other, and the message is gone:
 
@@ -225,8 +226,6 @@ heights >> pick(col.name, col.cm)
 ```
 
 :::
-
-*`heights then pick [name, cm]`*
 
 If you do not need the names, remove them, and the message goes too. That is
 `rownames(heights) <- NULL` in R, and `heights = heights.reset_index(drop = True)` in Python.

@@ -4,9 +4,15 @@ title: "Sorting and taking"
 
 {{< include ../_setup.qmd >}}
 
-Which three orders were the largest of the year? `take` keeps the first rows, so
-the question is which rows come first. `sort` decides that, by putting the rows in
-order:
+Which three orders were the largest of the year?
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
+`take` keeps the first rows, so the question is which rows come first. `sort` decides
+that, by putting the rows in order:
 
 ::: {.panel-tabset}
 
@@ -39,8 +45,6 @@ sales |> sort(col.revenue, desc = true) |> take(3)
 ```
 
 :::
-
-*`sales then sort [revenue] descending then take 3`*
 
 Without the `sort`, `take 3` would keep the first three rows in the order the table
 was saved. That is fine for a first look, and wrong for answering a question. The
@@ -143,8 +147,6 @@ sales |> sort(col.revenue) |> take_last(3) |> pick(col.product, col.revenue)
 
 :::
 
-*`sales then sort [revenue] then take_last 3 then pick [product, revenue]`*
-
 The answer comes back in the order the `sort` asked for, smallest first, and
 the three rows are the three largest. The first example of this chapter has the same
 revenues, with the largest first. Use `take_last` when you want the small values
@@ -197,8 +199,6 @@ sales |>
 
 :::
 
-*`sales then sort [date] descending then pick [region, revenue] then take 3`*
-
 These are the three newest orders, although no date is left in the table. The
 same is true when a `rename` gives the column another name.
 
@@ -213,6 +213,12 @@ highest revenues. The `take_last` example has the same tie at its other end.
 
 `with ties` keeps every row that is equal to the last one taken. `scores` holds four
 people and their points, and two of them have 9 points:
+
+```{r}
+#| echo: false
+scores <- god_table("scores")
+peek(scores)
+```
 
 ::: {.panel-tabset}
 
@@ -251,8 +257,6 @@ scores |> sort(col.points, desc = true) |> take(2, ties=true)
 ```
 
 :::
-
-*`scores then sort [points] descending then take 2 with ties`*
 
 Three rows came back from `take 2`. With ties, you can get more rows than the number
 you wrote, so you have to ask for them.

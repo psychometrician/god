@@ -144,8 +144,6 @@ marks |> sort(col.student, col.question)
 
 :::
 
-*`marks then sort [student], [question]`*
-
 Each file is also published on its own, at
 `https://psychometrician.github.io/god-book/data/` followed by the table's
 name and `.csv`. Any program that reads a CSV file can read it. The files hold

@@ -27,6 +27,13 @@ with no server to start and no file to send. And calculating answers from tables
 quickly is what it was built for, which leaves god only the sentence to look
 after. It is installed along with god in all three languages.
 
+The table here is `sales`, with one row for each order:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 The whole pipeline reaches the engine as one query, never a step at a time:
 
 ::: {.panel-tabset}

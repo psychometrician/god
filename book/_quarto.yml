@@ -143,6 +143,12 @@ book:
   # plans to keep doing.
   chapters:
     - index.qmd
+    # The reasons, on the first page after the preface, because "why another tool?"
+    # is the first question a reader brings. It is a page of its own and not a
+    # section of the preface, so that somebody who wants to start can pass it by.
+    # It has no number, as the preface has none, and "Your first sentence" is
+    # chapter 1.
+    - chapters/why-god-exists.qmd
 
     - part: parts/six-verbs.qmd
       chapters:
@@ -264,10 +270,8 @@ book:
         - chapters/what-it-does.qmd
         - chapters/every-refusal.qmd
         - chapters/design-laws.qmd
-        # The reasons, after the machine: why another tool, and what the cover
-        # claims. They were in the preface until 2026-12-23, where a reader
-        # who wanted to start had to pass them first.
-        - chapters/why-god-exists.qmd
+        # Two pages of reasons, after the machine: why not write the SQL, which
+        # needs verbs a new reader has not met, and what the cover claims.
         - chapters/sql-and-god.qmd
         - chapters/what-the-cover-says.qmd
 

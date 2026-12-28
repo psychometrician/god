@@ -26,6 +26,13 @@ codes = god_table("codes")
 ```
 
 Each sale names its product, so where do you find its maker? In another table.
+
+```{r}
+#| echo: false
+peek(sales)
+peek(products)
+```
+
 `join` adds that table's columns to this one, matching rows by the columns
 that say which rows correspond. `products` holds a maker for each product it
 lists.
@@ -71,8 +78,6 @@ sales |>
 ```
 
 :::
-
-*`sales then join products by [product] then pick [product, maker, revenue] then sort [product], [revenue]`*
 
 The Sprocket rows come back with `maker` missing. `sales` sold a product that
 `products` does not list, so there was no row to bring columns from. The rows
@@ -174,8 +179,6 @@ sales |>
 ```
 
 :::
-
-*`sales then join managers by [region] is [area]`*
 
 The answer keeps `region`, this table's name for it, and `area` does not
 arrive. The two hold the same value on every row that matched, so bringing

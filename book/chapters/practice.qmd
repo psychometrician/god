@@ -47,7 +47,13 @@ sales |> take(3)
 
 :::
 
-*`sales then take 3`*
+Those are the first rows of `sales`. Here are the first rows of the other two:
+
+```{r}
+#| echo: false
+peek(survey)
+peek(gapminder)
+```
 
 These columns are enough for the questions. `survey` and `gapminder` have more:
 

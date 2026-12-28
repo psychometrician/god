@@ -10,6 +10,13 @@ pipeline what it would be in dplyr, or ask for the query. There are seven
 answers: `sql`, `spark`, `dplyr`, `pandas`, `polars`, `pyspark`, and `god`
 itself.
 
+The pipelines on this page start from `sales`:
+
+```{r}
+#| echo: false
+peek(sales)
+```
+
 ::: {.panel-tabset}
 
 ### R
@@ -322,14 +329,40 @@ god_sql(
 No table is attached and none is needed. The column list stands in for the
 table, and the same checks run against it before anything is written out.
 
+## Why there is an engine in the middle
+
+One small program wrote all the queries and all the code above: god's engine. It stands
+between your language and DuckDB. Why is it needed? R, Python and Julia can each send SQL
+to DuckDB, but DuckDB does not know the words `keep` and `summarize`. Something has to
+check your sentence and write it as SQL, and that is the engine's work. It never runs the
+SQL and never reads your rows, which is why `god_sql` needed only the names and kinds of
+the columns. It gives the SQL back to R, Python or Julia, which sends it to DuckDB.
+
+Why does each language not do this for itself? Then every rule of the grammar would be
+written three times, once for each language. Over the years the three would become
+different, and one sentence could mean one thing in R and another in Python. With one
+engine, each rule is written once, in one place.
+
+The engine is written in Rust, because all three languages must be able to use it. If
+it were written in Python, everyone who works in R would need Python too. A program in
+Rust becomes a small file that needs neither, and that file is inside god's package.
+It is also fast. The appendix [Where the speed
+lives](../appendices/g-where-the-speed-lives.qmd) measures it: writing the SQL takes a few
+milliseconds.
+
+So each part does what it is good at. DuckDB calculates, the engine holds the rules, and
+your language is where you work. The section [What happens to your
+sentence](../index.qmd#what-happens-to-your-sentence) in the preface has a drawing of
+all of it.
+
 ## The same engine at the command line
 
-Everything on this page is one binary, `god-cli`, which the transcripts in this
-book shorten to `god`. Each installed package carries a copy, and the repository
-builds one with `cargo build --release`; put it on your `PATH`, and type
-`god-cli` wherever a transcript says `god`. It reads a sentence and writes text,
-so it needs no R, no Python and no Julia: give it the columns, and name the
-target with `--as`.
+The engine can also work alone, with none of the three languages around it. It is one
+binary, `god-cli`, which the transcripts in this book shorten to `god`. Each installed
+package carries a copy, and the repository builds one with `cargo build --release`; put
+it on your `PATH`, and type `god-cli` wherever a transcript says `god`. It reads a
+sentence and writes text, so it needs no R, no Python and no Julia: give it the columns,
+and name the target with `--as`.
 
 ```
 $ god --columns 'region:text,revenue:number' --as dplyr 'sales then keep where [region] is "West" then take 3'

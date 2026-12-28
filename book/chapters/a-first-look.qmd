@@ -35,8 +35,6 @@ sales |> take(5)
 
 :::
 
-*`sales then take 5`*
-
 Five rows are enough to see what the table holds. Each row is one order. It has a
 date, a region, a product, the number of items, the money it brought in, and what
 it cost.
@@ -101,8 +99,6 @@ gapminder |> take(5)
 ```
 
 :::
-
-*`gapminder then take 5`*
 
 If you ask for more rows than there are, you get them all. `take(100)` gives back
 all fifteen rows of `sales`.

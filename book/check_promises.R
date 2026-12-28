@@ -20,11 +20,10 @@
 #     prose does. What the rule cares about is that a reader meets few enough
 #     tables to stop noticing them, so the share of pipelines that start from
 #     a cast table is re-derived on every run and never asserted in prose.
-#   * Read it aloud — here. The first executable tabset of every teaching
-#     chapter is followed, within ten lines, by the same pipeline in the
-#     grammar's own words, italicized. That gloss is itself a text-form
-#     pipeline, so check_grammar.R parses every one: a gloss that rots fails
-#     the build, which is more than an English gloss could ever promise.
+#   * Read it aloud — here. The first example of a teaching chapter has a `run`
+#     tab, the sentence in the grammar's own words. Until 2026-12-28 the same
+#     sentence stood again in italics under the tabs, which was one copy more
+#     than a reader needs, so a page that has such a line fails.
 #   * Refusals on stage, in every language — check_refusals.R and
 #     check_refusals.py's job.
 #
@@ -87,43 +86,28 @@ check_promises <- function(book = "book") {
 
   # --- Read it aloud --------------------------------------------------------
   #
-  # The gloss is an italic inline-code pipeline: *`sales then keep ...`*. Ten
-  # lines after the first executable tabset's closing fence is the window:
-  # room for the fence, a blank line and a sentence, not enough for a later
-  # example's gloss to satisfy an earlier example's rule.
-  for (f in teaching) {
+  # An example is a tabset that holds a sentence. A refusal is not one, and
+  # neither is a tabset that loads tables. The part about your own data is left
+  # out, because its examples begin with a line of the host language's own.
+  own <- match("parts/your-own-data.qmd", listed)
+  if (is.na(own)) fail("FAIL: check_promises cannot find parts/your-own-data.qmd in _quarto.yml")
+  next_part <- which(grepl("^parts/", listed) & seq_along(listed) > own)[1L]
+  for (f in setdiff(teaching, listed[own:next_part])) {
     ln <- read_chapter(f)
-    fences <- grep("^\\s*```", ln)
-    first_example <- NA_integer_
-    if (length(fences) >= 2) {
-      for (k in seq(1, length(fences) - 1, by = 2)) {
-        opener <- ln[fences[k]]
-        body <- ln[fences[k]:fences[k + 1]]
-        # An example holds a sentence. A page about a database first asks whether
-        # a file is there, and connects, and neither is one.
-        if (grepl("^\\s*```\\{r\\}", opener) && any(grepl("\\|>|\\brun\\(", body)) &&
-            !any(grepl("error:\\s*true|include:\\s*false", body))) {
-          first_example <- fences[k + 1]
-          break
-        }
-      }
+    for (from in grep("^::: \\{\\.panel-tabset\\}", ln)) {
+      closes <- grep("^:::\\s*$", ln)
+      tabs <- ln[from:closes[closes > from][1L]]
+      if (!any(grepl("\\|>|\\brun\\(", tabs)) ||
+          any(grepl("error:\\s*true|<- god_table\\(", tabs))) next
+      if (!any(grepl("^### run\\s*$", tabs)))
+        problems <- c(problems, sprintf("%s:%d the first example has no `run` tab", f, from))
+      break
     }
-    if (is.na(first_example)) next               # a chapter may run nothing
-    # The gloss follows the *tabset*, not the R chunk: the Python tab, the
-    # run tab and the closing `:::` sit between the first chunk and the
-    # gloss, so the window opens at the tabset's closing fence when there is
-    # one. The fence is searched for across 40 lines because a three-tab
-    # tabset whose long lines are wrapped runs past the 25 that two tabs
-    # needed.
-    after <- ln[first_example:min(length(ln), first_example + 40)]
-    closes <- which(grepl("^\\s*:::\\s*$", after))
-    anchor <- if (length(closes)) first_example + closes[1] - 1 else first_example
-    window <- ln[anchor:min(length(ln), anchor + 10)]
-    # Read as one line, because a long sentence is wrapped over two.
-    if (!grepl("\\*`[^`]+`\\*", paste(window, collapse = " ")))
-      problems <- c(problems, sprintf(
-        "%s:%d first example has no read-aloud gloss within 10 lines of its tabset",
-        f, first_example))
+  }
+  for (f in listed) {
+    again <- grep("^\\*`", read_chapter(f))
+    if (length(again))
+      problems <- c(problems, sprintf("%s:%d says the sentence of the tabs again, in italics", f, again))
   }
 
   # --- A small cast ---------------------------------------------------------
@@ -167,7 +151,7 @@ check_promises <- function(book = "book") {
                  length(problems)))
   }
   message(sprintf(
-    "check_promises: OK (%d teaching chapters open with a question and gloss their first example; the cast carries %.0f%% of pipelines)",
+    "check_promises: OK (%d teaching chapters open with a question; the `run` tab says the first example in the grammar's words; the cast carries %.0f%% of pipelines)",
     length(teaching), share * 100))
   invisible(TRUE)
 }
