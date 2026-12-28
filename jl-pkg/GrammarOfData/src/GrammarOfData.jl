@@ -17,7 +17,7 @@ says what god calls it.
 """
 module GrammarOfData
 
-import DataAPI, DataFrames, DBInterface, Downloads, DuckDB, LinearAlgebra, PrecompileTools, Printf, Statistics, Tables
+import Artifacts, DataAPI, DataFrames, DBInterface, Downloads, DuckDB, LinearAlgebra, PrecompileTools, Printf, Statistics, Tables
 using DataFrames: AbstractDataFrame, DataFrame, GroupedDataFrame, allowmissing, groupcols, nrow
 using Dates
 using UUIDs: UUID

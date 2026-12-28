@@ -1,0 +1,82 @@
+# The engine for Julia, as downloads that `Pkg.add` can fetch.
+#
+# A registered Julia package names its engine in `Artifacts.toml`, by address and by hash. So the archives
+# have to be on the web before that file can be written, and the file has to be in the commit that is
+# registered. That is why the engine has a release of its own, `engine-v<version>`, made before Julia's.
+#
+# Each wheel for Python holds the engine for one kind of computer, as a program and as a library. The
+# archives are made from the wheels, built and tried here as for PyPI, so readers of both languages run
+# the same files. Nothing goes to PyPI from here.
+#
+# `.github/release --engines` starts it.
+
+name: julia artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version that the engines belong to, such as 0.3.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    uses: ./.github/workflows/python-wheels.yml
+
+  bind:
+    name: the archives, their release, and Artifacts.toml
+    needs: wheels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: The number is the package's own
+        run: |
+          package="$(sed -n 's/^version = "\(.*\)"$/\1/p' jl-pkg/GrammarOfData/Project.toml)"
+          [ "$VERSION" = "$package" ] || { echo "::error::asked for $VERSION, and the package says $package"; exit 1; }
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
+        with:
+          version: "1"
+
+      - name: Make the archives, and write Artifacts.toml
+        run: julia .github/make-julia-artifacts.jl "engine-v$VERSION" dist
+
+      - name: Publish the archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="engine-v$VERSION"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "Engines $tag" --notes \
+            "The engine that Julia's package downloads, one archive for each kind of computer. This is not a release of a package."
+          gh release upload "$tag" dist/*.tar.gz --clobber
+
+      # A registered package carries its own `Artifacts.toml`, so the file is committed.
+      - name: Commit Artifacts.toml
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add jl-pkg/GrammarOfData/Artifacts.toml
+          git diff --cached --quiet && echo "no change" && exit 0
+          git commit -m "The engines for Julia's package, $VERSION"
+          git push
+
+      # A push made with this token starts no workflow, so the tests of that commit are asked for by name.
+      - name: Test the commit that is released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run tests.yml --ref main --repo "$GITHUB_REPOSITORY"

@@ -1,12 +1,12 @@
-# god: a grammar of data for R and Python
+# god: a grammar of data for R, Python and Julia
 
 <img src="https://raw.githubusercontent.com/psychometrician/god/main/book/images/god-hex.png" alt="The god hex sticker: a slate blue hexagon with a face made of R's pipe, Python's pipe and the word then." align="right" width="150">
 
 **Say it once. Run it anywhere.**
 
 One small vocabulary of plain words for working with tables: keep some rows, add a column, group
-and summarize, sort, join, reshape. **The same sentence works in R and in Python**, on a table in
-your session or in a database.
+and summarize, sort, join, reshape. **The same sentence works in R, in Python and in Julia**, on a
+table in your session or in a database.
 
 god is made to be easy to remember: a few everyday words, one meaning for each, and the same rules
 everywhere. You should still know it after a year away.
@@ -44,7 +44,9 @@ sales = god_table("sales")   # an example table; any DataFrame works
   >> sort(col.margin, desc = True))
 ```
 
-The manual shows every word in both languages: **<https://psychometrician.github.io/god-book/>**
+In Julia it is the Python sentence with `|>` for `>>`, and with `true` for `True`.
+
+The manual shows every word in all three languages: **<https://psychometrician.github.io/god-book/>**
 
 The name is short for **g**rammar **o**f **d**ata, and it is always written in lowercase.
 
@@ -66,22 +68,30 @@ In Python 3.11 or later, from PyPI, where the name is longer because `god` was t
 pip install grammar-of-data
 ```
 
-Load it with `library(god)` in R and with `from god import *` in Python, which does the same. In R,
+In Julia 1.10 or later, where the package has the name that god's three letters stand for:
+
+```julia
+using Pkg
+Pkg.add("GrammarOfData")
+```
+
+Load it with `library(god)` in R, with `from god import *` in Python, and with `using GrammarOfData`
+in Julia. In R,
 god's `sort` takes the place of R's own, which you can still call as `base::sort`. In Python, god
 hides no built-in name. If you also load the tidyverse in R, load god after it, because dplyr and
 purrr use some of the same words.
 
-## What differs between R and Python
+## What differs between the languages
 
 Only how a column is written, and what each language forces:
 
-| | R | Python |
-|---|---|---|
-| a column | `revenue` | `col.revenue` |
-| pipe | `\|>` | `>>` |
-| not | `!` | `~` |
-| yes, no, missing | `TRUE`, `FALSE`, `NA` | `True`, `False`, `None` |
-| several columns in one argument | `c(region, product)` | `[col.region, col.product]` |
+| | R | Python | Julia |
+|---|---|---|---|
+| a column | `revenue` | `col.revenue` | `col.revenue` |
+| pipe | `\|>` | `>>` | `\|>` |
+| not | `!` | `~` | `!` |
+| yes, no, missing | `TRUE`, `FALSE`, `NA` | `True`, `False`, `None` | `true`, `false`, `missing` |
+| several columns in one argument | `c(region, product)` | `[col.region, col.product]` | `[col.region, col.product]` |
 
 The verbs, the functions, the names of their arguments and the order they come in are the same.
 
@@ -151,8 +161,9 @@ sales >> fill_missing(cost = 0)
 readxl or haven in R, pandas or polars in Python. The manual has the line for each kind of file.
 
 **In your session.** In R, a data frame, a tibble, a data.table or an Arrow table works as it is. In
-Python, a pandas or polars DataFrame or an Arrow table does. `collect()` gives you the answer as a
-data frame in R and as a pandas DataFrame in Python.
+Python, a pandas or polars DataFrame or an Arrow table does. In Julia, a `DataFrame` or any table of
+Tables.jl does. `collect()` gives you the answer as a data frame in R, as a pandas DataFrame in Python
+and as a `DataFrame` in Julia.
 
 **In a database.** Connect once, then open a table by its name. The query runs in the database, and
 only the answer comes back.
@@ -190,7 +201,7 @@ function has one.
 
 ## More
 
-- [The manual](https://psychometrician.github.io/god-book/), in both languages.
+- [The manual](https://psychometrician.github.io/god-book/), in all three languages.
 - [How god works, its whole vocabulary, and how to contribute](https://github.com/psychometrician/god/blob/main/CONTRIBUTING.md).
 - [gog](https://github.com/psychometrician/gog), the sibling project, a grammar of graphics.
 - The code is under the [Apache License 2.0](https://github.com/psychometrician/god/blob/main/LICENSE),

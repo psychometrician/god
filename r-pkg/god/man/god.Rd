@@ -34,7 +34,7 @@ Every word has a page: \code{?average} opens the one that has \code{average}.
 
 \section{More}{
 
-The manual shows every word in R and in Python: \url{https://psychometrician.github.io/god-book/}.
+The manual shows every word in R, in Python and in Julia: \url{https://psychometrician.github.io/god-book/}.
 If you know a word of dplyr, tidyr, pandas or SQL, its page
 \href{https://psychometrician.github.io/god-book/appendices/d-the-verb-you-know.html}{The verb you know} says what god calls it.
 

@@ -29,7 +29,7 @@
 #' Every word has a page: `?average` opens the one that has `average`.
 #'
 #' @section More:
-#' The manual shows every word in R and in Python: <https://psychometrician.github.io/god-book/>.
+#' The manual shows every word in R, in Python and in Julia: <https://psychometrician.github.io/god-book/>.
 #' If you know a word of dplyr, tidyr, pandas or SQL, its page
 #' [The verb you know](https://psychometrician.github.io/god-book/appendices/d-the-verb-you-know.html) says what god calls it.
 #'

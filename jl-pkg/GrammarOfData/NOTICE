@@ -1,0 +1,9 @@
+god — a grammar of data
+Copyright 2026 psychometrician
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+No third-party material is included in this package. The engine that it
+downloads is god's own and has nothing of another project in it. DuckDB,
+DataFrames.jl and the other packages that it uses come from their own
+sources, and their licenses travel with them.

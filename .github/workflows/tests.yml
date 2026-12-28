@@ -253,3 +253,29 @@ jobs:
           test -f god/bin/god_engine.dll
           tail -5 00check.log
           if grep -qE "^Status: .*(ERROR|WARNING)" 00check.log; then exit 1; fi
+
+      # `--build` leaves `god_<version>.zip`, the file that `install.packages()` gives a reader on Windows. Its engine
+      # is compiled for Windows, so no other system can make it. It is kept, so that it can be installed by hand too.
+      - name: Build the file that a reader on Windows installs
+        run: |
+          unset GOD_CLI
+          mkdir -p "$RUNNER_TEMP/built"
+          cd "$RUNNER_TEMP/rcheck"
+          R CMD INSTALL --build --library="$RUNNER_TEMP/built" god_*.tar.gz
+          ls -l god_*.zip
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: god-r-windows
+          path: ${{ runner.temp }}/rcheck/god_*.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Install that file and use it, from a folder with no checkout above it
+        run: |
+          unset GOD_CLI
+          mkdir -p "$RUNNER_TEMP/reader/library"
+          cp .github/check-r-on-windows.R "$RUNNER_TEMP/rcheck"/god_*.zip "$RUNNER_TEMP/reader/"
+          cd "$RUNNER_TEMP/reader"
+          R CMD INSTALL --library=library god_*.zip
+          R_LIBS=library Rscript check-r-on-windows.R

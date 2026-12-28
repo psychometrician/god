@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# release: every mechanical part of a release, and a stop at the parts that are decisions.
+#
+#     .github/release --check       check the tree and change nothing
+#     .github/release --ci          run CI on commits that `main` has not published, through a draft pull request
+#     .github/release <version>     move the number, build and run the suites, then stop
+#     .github/release --tag py      push py-v<version>, which goes to PyPI after an approval in the browser
+#     .github/release --engines     make the engines' release that Julia's package downloads from; then git pull
+#     .github/release --r           push main to `release`, and ask r-universe to build it
+#     .github/release --julia notes.md
+#                                   install the release copy of Julia's package, then register it in General
+#
+# That is the order of a release, with a push of `main` after the third line. A push of `main` publishes the
+# book and no package. Each line after it is one public act, and none of them starts another one.
+#
+# `<version>` is the number to move *to*. It is one number for R, Python and Julia.
+
+set -euo pipefail
+
+# A script gets neither of these from the shell's own profile.
+export PATH="$HOME/.cargo/bin:$HOME/.juliaup/bin:$PATH"
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+REPO=psychometrician/god
+JULIA=jl-pkg/GrammarOfData
+
+step() { printf '\033[1m▸ %s\033[0m\n' "$1"; }
+ok()   { printf '  ✓ %s\n' "$1"; }
+note() { printf '    %s\n' "$1"; }
+die()  { printf '\033[31m✗ %s\033[0m\n' "$1" >&2; exit 1; }
+here() { git rev-parse --short HEAD; }
+need_gh() { command -v gh >/dev/null || die "gh is needed for this"; }
+
+# The five files that say a version, each with the line that says it.
+PLACES=("Cargo.toml:^version = \"\(.*\)\"$" "r-pkg/god/DESCRIPTION:^Version: *\(.*\) *$"
+        "py-pkg/god/pyproject.toml:^version = \"\(.*\)\"$" "py-pkg/god/god/__init__.py:^__version__ = \"\(.*\)\"$"
+        "$JULIA/Project.toml:^version = \"\(.*\)\"$")
+says() { sed -n "s/${1#*:}/\1/p" "${1%%:*}" | head -1; }
+VERSION="$(says "${PLACES[1]}")"
+
+versions_agree() {
+  local place got bad=0
+  for place in "${PLACES[@]}"; do
+    got="$(says "$place")"
+    [ "$got" = "$1" ] || { printf '    %-40s %s\n' "${place%%:*}" "${got:-(none)}"; bad=1; }
+  done
+  [ "$bad" = 0 ] || die "the five declarations do not all say $1 (above)"
+  ok "all five declarations say $1"
+}
+
+# What tests.yml said about this commit: none, running, green or red.
+ci_says() {
+  gh run list -R "$REPO" --commit "$(git rev-parse HEAD)" --limit 20 --json name,conclusion,status --jq \
+    '[.[] | select(.name == "tests")] | if length == 0 then "none" elif any(.status != "completed") then "running"
+     elif all(.conclusion == "success") then "green" else "red" end' 2>/dev/null || echo unknown
+}
+
+head_is_main() {
+  git fetch -q origin main || die "could not fetch origin/main"
+  [ "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)" ] || die "HEAD $(here) is not origin/main. Push main first."
+}
+
+# --------------------------------------------------------------------------
+
+bump() {
+  local want="$1" now="$VERSION" dirty
+  [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "expected X.Y.Z, got $want"
+  [ "$want" != "$now" ] || die "the tree already says $want"
+  dirty="$(git diff --name-only HEAD -- "${PLACES[@]%%:*}" Cargo.lock)"
+  [ -z "$dirty" ] || die "these have changes that are not committed, and this would write over them:
+$dirty"
+  step "Moving five declarations from $now to $want"
+  perl -i -pe "s/^((?:__)?version(?:__)? = \")\Q$now\E\"\$/\$1$want\"/; s/^Version: \Q$now\E\$/Version: $want/" "${PLACES[@]%%:*}"
+  versions_agree "$want"
+  # The lock file carries the number too, and only a build moves it.
+  cargo build --release >/dev/null 2>&1 || die "cargo build failed"
+  grep -q "^version = \"$want\"\$" Cargo.lock || die "Cargo.lock does not say $want after a build"
+  ok "Cargo.lock says $want, and the engine is built"
+}
+
+# Each says what it found, so the last line of a failure is the reason for it.
+suites() {
+  local line log
+  log="$(mktemp)"
+  step "The suites, and parity"
+  for line in "cargo test --release" "Rscript r-pkg/god/tests/test_basic.R" "python3 py-pkg/god/tests/test_basic.py" \
+              "julia --project=$JULIA $JULIA/test/runtests.jl" "python3 parity/check.py" "python3 parity/julia.py"; do
+    $line >"$log" 2>&1 || { tail -15 "$log"; die "failed: $line"; }
+    ok "$line"
+  done
+  rm -f "$log"
+}
+
+push_tag() {
+  local tag="py-v$VERSION" typed
+  [ "${1:-}" = py ] || die "expected --tag py. R goes with --r, and Julia with --julia"
+  versions_agree "$VERSION"
+  need_gh
+  head_is_main
+  [ -z "$(git ls-remote --tags origin "$tag")" ] || die "$tag is on GitHub already"
+  step "About to push $tag, which starts a real publish"
+  printf '  type the tag to confirm: '
+  read -r typed || true
+  [ "$typed" = "$tag" ] || die "not confirmed, and nothing was pushed"
+  git tag "$tag"
+  git push origin "$tag"
+  ok "pushed $tag"
+  note "TestPyPI comes first and waits for nobody. Read it, then approve the 'pypi' environment in the browser."
+}
+
+# A registered package names its engine by address, so the archives come before the registration.
+engines() {
+  versions_agree "$VERSION"
+  need_gh
+  head_is_main
+  step "Making the engines' release for $VERSION"
+  gh workflow run julia-artifacts.yml -R "$REPO" -f version="$VERSION" || die "could not start julia-artifacts.yml"
+  ok "started: five wheels, then the archives, then a commit of Artifacts.toml on main"
+  note "when it finishes: git pull, and wait for the tests.yml run that it starts"
+  note "then: .github/release --r, and .github/release --julia notes.md"
+}
+
+# r-universe builds the `release` branch and not `main`. It builds mostly on Linux, and the `installed` job of
+# tests.yml is that check, so this waits for it at this exact commit.
+release_r() {
+  local said
+  versions_agree "$VERSION"
+  need_gh
+  head_is_main
+  said="$(ci_says)"
+  [ "$said" = green ] || die "tests.yml is '$said' at $(here), and the release branch waits for green"
+  step "Releasing god $VERSION to r-universe"
+  git push origin main:release || die "could not push main to release"
+  said="$(curl -s -X PATCH https://psychometrician.r-universe.dev/api/sync)"
+  [[ "$said" == *html_url* ]] || die "the sync did not start: $said"
+  ok "release is at $(here), and the sync has started"
+  note "about ten minutes. Then read what each target said, and not the badge:"
+  note "  curl -s https://psychometrician.r-universe.dev/api/packages/god | python3 -c \\"
+  note "    'import sys, json; d = json.load(sys.stdin); print(d[\"Version\"], d[\"RemoteSha\"]); [print(j[\"config\"], j[\"check\"]) for j in d[\"_jobs\"]]'"
+  note "wasm-release fails there by design, because the engine is written in Rust"
+}
+
+# A registration is for good, so the copy that readers will get is installed and asked first: the package
+# alone, with no checkout above it, so its engine can come only from the archive in Artifacts.toml.
+try_julia() {
+  local dir
+  dir="$(mktemp -d)"
+  cp -R "$JULIA" "$dir/GrammarOfData"
+  rm -f "$dir/GrammarOfData/Manifest.toml"
+  step "Installing the release copy alone, and asking it a question"
+  (cd "$dir" && env -u GOD_CLI JULIA_DEPOT_PATH="$dir/depot:" julia --startup-file=no -e '
+    using Pkg
+    Pkg.activate(mktempdir(); io = devnull)
+    Pkg.develop(path = "GrammarOfData"; io = devnull)
+    Pkg.add("DataFrames"; io = devnull)
+    using GrammarOfData, DataFrames
+    at = GrammarOfData.engine()
+    println("  engine: ", at)
+    sales = DataFrame(product = ["pen", "cup", "pen"], revenue = [3, 4, 5])
+    answer = collect(sales |> summarize(total = total(col.revenue), by = col.product) |> sort(col.product))
+    println("  answer: ", answer.product, " ", answer.total)
+    occursin("artifacts", at) && answer.product == ["cup", "pen"] && answer.total == [4, 8] || exit(1)') ||
+    { rm -rf "$dir"; die "the release copy did not answer with the engine from its archive. Do not register it."; }
+  rm -rf "$dir"
+  ok "a copy with no checkout answers"
+}
+
+release_julia() {
+  local notes="${1:-}" toml="$JULIA/Artifacts.toml" sha
+  versions_agree "$VERSION"
+  # The registry asks what changed, and stops a version whose middle number moved if the notes name nothing
+  # that broke. The first registration is asked for the same, so that the habit is there from the start.
+  [ -n "$notes" ] && [ -s "$notes" ] || die "give the release notes as a file: .github/release --julia notes.md"
+  need_gh
+  head_is_main
+  sha="$(git rev-parse HEAD)"
+  [ -f "$toml" ] || die "$toml is missing. Run .github/release --engines, let it finish, then git pull"
+  grep -q "/engine-v$VERSION/" "$toml" || die "$toml is of another version. Run .github/release --engines, then git pull"
+  ok "$toml names engine-v$VERSION for $(grep -c '^\[\[god_engine\]\]' "$toml") kinds of computer"
+  try_julia
+  step "Registering GrammarOfData $VERSION from $(here)"
+  gh api "repos/$REPO/commits/$sha/comments" -f body="$(printf '@JuliaRegistrator register subdir=%s\n\nRelease notes:\n\n%s\n' "$JULIA" "$(cat "$notes")")" >/dev/null ||
+    die "could not write the comment. Write it by hand on the release commit"
+  ok "asked for it on $sha"
+  note "a new package waits three days in the registry, and a later version about 15 minutes"
+  note "NEVER comment on the registry's pull request without the word [noblock]: any other comment stops the merge"
+  note "TagBot writes GrammarOfData-v$VERSION once it has merged"
+}
+
+# tests.yml runs on a pull request, and the book publishes only from `main`. So a draft one runs every check, the
+# Linux and Windows jobs too, and publishes nothing. Its Windows job keeps the R package for Windows as a file.
+ci() {
+  local branch=ci/preview url
+  need_gh
+  git fetch -q origin main || die "could not fetch origin/main"
+  [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ] || die "HEAD is origin/main already, so CI runs on main itself"
+  git push -q -f origin "HEAD:refs/heads/$branch" || die "could not push $branch"
+  ok "$branch is at $(here), $(git rev-list --count origin/main..HEAD) commits past main"
+  url="$(gh pr view "$branch" -R "$REPO" --json url,state --jq 'select(.state == "OPEN") | .url' 2>/dev/null || true)"
+  [ -n "$url" ] || url="$(gh pr create -R "$REPO" --draft --base main --head "$branch" --title "CI preview: not for merging" \
+    --body "Runs the checks on commits that main has not published yet. Nothing is published from here.")" ||
+    die "could not open the draft pull request"
+  ok "draft pull request: $url"
+  note "watch it: gh pr checks $branch --watch"
+  note "the branch is public, as main is"
+}
+
+case "${1:-}" in
+  --check)
+    versions_agree "$VERSION"
+    if command -v gh >/dev/null; then ok "tests.yml at $(here): $(ci_says)"; fi ;;
+  --ci)      ci ;;
+  --tag)     push_tag "${2:-}" ;;
+  --engines) engines ;;
+  --r)       release_r ;;
+  --julia)   release_julia "${2:-}" ;;
+  "" | -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}" ;;
+  -*) die "there is no $1. Run .github/release alone to see what there is" ;;
+  *)
+    bump "$1"
+    suites
+    step "Ready at $1. Nothing is published."
+    note "date CHANGELOG.md's newest heading, write NEWS.md's section, read the diff, commit, and push main"
+    note "then: gh workflow run python-wheels.yml --ref main    and read what it says before a tag" ;;
+esac

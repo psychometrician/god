@@ -5730,8 +5730,8 @@ if (_here / "README.md").exists() and all(p.exists() for p in _copies):
     # What a registry lists beside the name begins the way the page does.
     _plain = lambda t: _re.sub(r"\s+", " ", t.replace("**", ""))
     _opening = ("One small vocabulary of plain words for working with tables: keep some rows, add a column, group and "
-                "summarize, sort, join, reshape. The same sentence works in R and in Python, on a table in your "
-                "session or in a database")
+                "summarize, sort, join, reshape. The same sentence works in R, in Python and in Julia, on a table in "
+                "your session or in a database")
     check("the page opens with what god is", _opening + "." in _plain(_page), True)
     check("R-universe's description begins with the opening",
           _opening in _plain((_here / "r-pkg" / "god" / "DESCRIPTION").read_text(encoding="utf-8")), True)

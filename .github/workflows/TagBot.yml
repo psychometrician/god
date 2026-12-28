@@ -1,0 +1,36 @@
+# Tags each version of Julia's package that the General registry has accepted.
+#
+# The registry keeps the hash of a tree and not a tag, so a merged registration leaves nothing here that says
+# which commit it was. When it merges, this writes the tag `GrammarOfData-v<version>` and a release for it.
+# That name starts no other workflow. Nothing about installing the package depends on the tag.
+#
+# `subdir` says where the package is, because it is one of three in this repository.
+#
+# `ssh` is needed. With `token` alone, GitHub refuses to push a tag for a commit whose workflow files are
+# not today's. `DOCUMENTER_KEY` holds a deploy key with write access, and the name is TagBot's own.
+
+name: TagBot
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      lookback:
+        default: "3"
+
+permissions:
+  contents: write
+  issues: read
+  pull-requests: read
+
+jobs:
+  TagBot:
+    if: github.event_name == 'workflow_dispatch' || github.actor == 'JuliaTagBot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: JuliaRegistries/TagBot@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          ssh: ${{ secrets.DOCUMENTER_KEY }}
+          subdir: jl-pkg/GrammarOfData

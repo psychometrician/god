@@ -321,8 +321,9 @@ goal is that you can still write a sentence a year after the last one.
 | `god-cli/src/main.rs` | The engine as a program: text on stdin, backend text on stdout | ✅ |
 | `god-cli/src/call.rs` | The engine as a library, `libgod_engine`, for a binding to call in its own process | ✅ |
 | `r-pkg/god/R/` · `py-pkg/god/god/` | Carrying text in and a table back | ✅ |
-| `jl-pkg/GrammarOfData/src/` | The same for Julia. Not registered yet | 🚧 |
+| `jl-pkg/GrammarOfData/src/` | The same for Julia | ✅ |
 | `book/` | The manual, where every example executes | ✅ |
+| `.github/release` | The mechanical part of a release, one public act at a time. Run it alone and it lists them | ✅ |
 
 Inside the R package, which is the one with files a reader has to tell apart:
 

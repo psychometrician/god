@@ -9,6 +9,7 @@
 using Test
 using DataFrames, Dates, LinearAlgebra, Statistics
 using GrammarOfData
+using Pkg: Artifacts
 const G = GrammarOfData
 
 sales = DataFrame(region = ["West", "East", "West", "East"], product = ["Widget", "Gadget", "Widget", "Gizmo"],
@@ -992,6 +993,29 @@ end
             Base.Filesystem.futime(old, time() - 3600, time() - 3600)
             close(old)
             @test G.library(again) === nothing
+        end
+    end
+end
+
+# `Pkg.add` unpacks the engine into a folder of Julia's, which `Artifacts.toml` names by its hash.
+@testset "the engine that came with the package is found" begin
+    program = G.engine()
+    mktempdir() do folder
+        Artifacts.with_artifacts_directory(joinpath(folder, "artifacts")) do
+            listing = joinpath(folder, "Artifacts.toml")
+            @test G.fetched(listing) === nothing
+            hash = Artifacts.create_artifact(into -> foreach(name -> isfile(joinpath(dirname(program), name)) && cp(joinpath(dirname(program), name), joinpath(into, name)), (G.EXE, G.LIBRARY)))
+            Artifacts.bind_artifact!(listing, "god_engine", hash; platform = Base.BinaryPlatforms.HostPlatform())
+            found = G.fetched(listing)
+            @test found == joinpath(folder, "artifacts", bytes2hex(hash.bytes), G.EXE)
+            @test G.ask_program(found, ["--version"], "")[1] == G.ask_program(program, ["--version"], "")[1]
+            @test (G.library(found) === nothing) == (G.library(program) === nothing)
+            # A list for another computer, and one whose archive was not downloaded.
+            other = joinpath(folder, "other.toml")
+            Artifacts.bind_artifact!(other, "god_engine", hash; platform = Base.BinaryPlatforms.Platform("powerpc64le", "linux"))
+            @test G.fetched(other) === nothing
+            Artifacts.remove_artifact(hash)
+            @test G.fetched(listing) === nothing
         end
     end
 end

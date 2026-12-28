@@ -15,8 +15,8 @@ The engine this session uses.
 
 The order is the one R and Python follow. `GOD_CLI` wins, because a reader set it.
 A source tree's own build comes next, so a checkout never tests an older engine.
-The working directory's tree and the `PATH` come last, because neither has a reason
-to match this copy of the package.
+Then the one that came with the package. The working directory's tree and the `PATH`
+come last, because neither has a reason to match this copy of the package.
 """
 function engine()
     named = get(ENV, "GOD_CLI", "")
@@ -30,13 +30,25 @@ function engine()
         say_named_version(named)
         return named
     end
-    for start in (@__DIR__, pwd())
-        found = walk_up(start, joinpath("target", "release", EXE))
-        found === nothing || return found
-    end
-    found = Sys.which(EXE)
+    built(start) = walk_up(start, joinpath("target", "release", EXE))
+    found = @something(built(@__DIR__), fetched(), built(pwd()), Sys.which(EXE), Some(nothing))
     found === nothing || return found
-    throw(GodError("the god engine was not found. Build it with `cargo build --release`, or point GOD_CLI at it"))
+    throw(GodError("this package has no engine for your computer, which is \"$(Base.BinaryPlatforms.triplet(Base.BinaryPlatforms.HostPlatform()))\". " *
+                   "Build it from god's source with `cargo build --release`, and point GOD_CLI at `target/release/$EXE`"))
+end
+
+"""
+The engine that `Pkg.add` downloaded, or `nothing`.
+
+`Artifacts.toml` names one archive for each kind of computer, with the program and the library in it.
+A source tree has that file as well, and there it names the engine of the last release.
+"""
+function fetched(listing = joinpath(pkgdir(@__MODULE__), "Artifacts.toml"))
+    isfile(listing) || return nothing
+    hash = Artifacts.artifact_hash("god_engine", listing)
+    (hash === nothing || !Artifacts.artifact_exists(hash)) && return nothing
+    program = joinpath(Artifacts.artifact_path(hash), EXE)
+    return isfile(program) ? program : nothing
 end
 
 """`below`, in this directory or in any above it, or `nothing`."""

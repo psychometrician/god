@@ -6,6 +6,29 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### The book says which version it describes
+
+- **The version stands beside the title**, in the sidebar of every page and on the front page. It is read from the R package's `DESCRIPTION`, so a release moves
+  it. A render that finds no version stops. The browser's tab and a search engine's result keep the title alone.
+- "Installing it", in the preface, says the version too, and how to see your own in each language.
+
+### A release is one script, and Windows has its own file
+
+- **`.github/release` does the mechanical part of a release**: it moves the version in its five places, runs the suites, pushes one tag, makes the engines for Julia,
+  sends R to r-universe and registers Julia's package. Each public act is a call of its own.
+- **The R package for Windows is built and kept for every tested commit**, so it can be installed by hand before a release. A check installs that same file and uses
+  it: text outside ASCII, a sentence of 14,000 characters, dates and times, and a mistyped column.
+- The wheels for macOS are built on macOS 15. GitHub has retired the image of macOS 14.
+
+### Julia's package brings its engine
+
+- **`Pkg.add` downloads the engine with the package.** A copy outside a source tree had none, and could answer nothing. `Artifacts.toml` names one archive for each
+  kind of computer, and each holds the program and the library that the Python wheels carry. Linux needs glibc 2.28 or later, as for the wheels.
+- Where there is no engine for a computer, the message says which computer that is, and how to build one.
+- `.github/workflows/julia-artifacts.yml` makes the archives and a release that holds them, and `.github/make-julia-artifacts.jl` writes the file that names them. TagBot tags each version that the registry takes.
+- The package has a README, its license and a notice in its own folder, and its tests can be started with `Pkg.test`.
+- **The front page is for R, Python and Julia.** It says how to install each, and how they differ.
+
 ### The next version is 0.3.0
 
 - **The version is 0.3.0**, in the engine, the three packages and `Cargo.lock`. A sentence that worked in 0.2.3 may need one word changed, which is more than

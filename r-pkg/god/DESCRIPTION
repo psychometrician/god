@@ -1,14 +1,14 @@
 Package: god
-Title: A Grammar of Data for R and Python
+Title: A Grammar of Data for R, Python and Julia
 Version: 0.3.0
 Authors@R:
     person("psychometrician", role = c("aut", "cre"), email = "psychometrician@gmail.com")
 Description: One small vocabulary of plain words for working with tables: keep
     some rows, add a column, group and summarize, sort, join, reshape. The same
-    sentence works in R and in Python, on a table in your session or in a
+    sentence works in R, in Python and in Julia, on a table in your session or in a
     database, such as 'Databricks', 'PostgreSQL' or 'SQL Server'. A mistake is
     found before the sentence runs, and the message names the word to fix. The
-    manual shows every word in both languages, at
+    manual shows every word in all three languages, at
     <https://psychometrician.github.io/god-book/>.
 License: Apache License (== 2.0)
 URL: https://github.com/psychometrician/god,

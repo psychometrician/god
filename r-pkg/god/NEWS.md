@@ -84,8 +84,9 @@ from 148 to 27, and a join from 102 to 11.
 
 ## Julia
 
-A third package, `GrammarOfData`, has every verb and every function. It is not
-in Julia's registry yet. The book's chapter on Julia says how to install it.
+A third package, `GrammarOfData`, has every verb and every function, and brings
+its engine with it. `Pkg.add("GrammarOfData")` installs it, once Julia's
+registry has taken it in, which is a few days after this release.
 
 ## Installing
 
