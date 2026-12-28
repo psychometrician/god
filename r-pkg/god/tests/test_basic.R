@@ -820,7 +820,8 @@ local({
   check_error("a GOD_CLI naming a folder says so",
               run("sales then take 1"), "which is a folder, not the engine")
 })
-local({
+# A shell script stands in for the engine, and Windows runs none.
+if (.Platform$OS.type != "unix") cat("  skip  an engine of another version (its stand-in is a shell script)\n") else local({
   # An engine of another version that GOD_CLI names is used, and said once a
   # session. The flag is cleared first, since an earlier check may have named
   # the right engine.
@@ -984,7 +985,7 @@ local({
     cat("dplyr: not checked here, because it is not installed. A skip is not a pass.\n")
   }
 })
-local({
+if (.Platform$OS.type != "unix") cat("  skip  an engine that does not know --language (its stand-in is a shell script)\n") else local({
   # An engine built before `--language` refuses the flag, and is asked again
   # without it (2026-12-08). The verbs answer, and a refusal still arrives in
   # god's words, in the text form the old engine knows.
@@ -2496,7 +2497,7 @@ local({
   on.exit({ setwd(old); Sys.unsetenv("GOD_CLI"); unlink(folder, recursive = TRUE) }, add = TRUE)
   Sys.setenv(GOD_CLI = stuck)
   check_error("an engine that will not run is told so, not in the shell's words",
-              suppressWarnings(run("t then take 1", t = priced)), "could not be started: Permission denied. GOD_CLI names it: unset GOD_CLI")
+              suppressWarnings(run("t then take 1", t = priced)), if (.Platform$OS.type == "unix") "could not be started: Permission denied. GOD_CLI names it: unset GOD_CLI" else "could not be started")
   Sys.setenv(GOD_CLI = file.path(folder, "nothing-here"))
   message <- tryCatch(god_table("t"), error = conditionMessage)
   check("god_table under a GOD_CLI naming no file says GOD_CLI's words first",
@@ -3943,7 +3944,11 @@ local({
 cat("\nthe package is portable, which R CMD check reads narrowly\n")
 
 # **A second function of one name hides the first**, and R says nothing of it (2026-12-27).
-local({
+check("DuckDB's own labels, which it writes where rlang is not installed, are not shown",
+      c(god:::god_refusal_inside("rapi_execute: Conversion Error: too large (error_type: CONVERSION)"),
+        god:::god_refusal_inside("rapi_execute: Invalid Input Error: illegal: `to_number(t)` met \"x\" (error_type: INVALID_INPUT)")),
+      c("\nDuckDB stopped the query as it ran: Conversion Error: too large", "\nillegal: `to_number(t)` met \"x\""))
+if (file.exists("r-pkg/god/R")) local({
   named <- function(e) if (is.call(e) && identical(e[[1L]], as.name("<-")) && is.symbol(e[[2L]])) as.character(e[[2L]])
   defined <- unlist(lapply(list.files("r-pkg/god/R", "[.]R$", full.names = TRUE), function(file) lapply(as.list(parse(file)), named)))
   check("no name in the package is defined twice", c(length(defined) > 100L, defined[duplicated(defined)]), "TRUE")
@@ -4545,18 +4550,18 @@ local({
 
   # **The line in the answer does what the reader's own step does.** Each is asked of a pipeline, its line is run, and the table is
   # compared with the one that their package makes of the same rows.
+  rows <- function(table) base::sort(do.call(paste, c(unname(lapply(as.data.frame(table), format, digits = 9)), sep = "|")))
+  # `more` where the line makes a column on the way, which dplyr does not. `of` is another pipeline to ask it of.
+  same <- function(asked, names = TRUE, more = FALSE, of = west) {
+    asked <- substitute(asked)
+    told <- said(eval(asked, list(west = of)))
+    ours <- tryCatch(suppressMessages(collect(eval(parse(text = paste("of |>", line_of(told)))))), error = function(e) told)
+    theirs <- as.data.frame(eval(asked, list(west = collect(of))))
+    if (more && is.data.frame(ours)) ours <- ours[names(theirs)]
+    kept <- is.data.frame(ours) && identical(rows(ours), rows(theirs)) && (!names || identical(names(ours), names(theirs)))
+    check(sprintf("the line does what theirs does: %s", paste(trimws(deparse(asked, width.cutoff = 500L)), collapse = " ")), if (kept) "the same" else told, "the same")
+  }
   if (all(vapply(c("dplyr", "tidyr"), requireNamespace, NA, quietly = TRUE))) {
-    rows <- function(table) base::sort(do.call(paste, c(unname(lapply(as.data.frame(table), format, digits = 9)), sep = "|")))
-    # `more` where the line makes a column on the way, which dplyr does not. `of` is another pipeline to ask it of.
-    same <- function(asked, names = TRUE, more = FALSE, of = west) {
-      asked <- substitute(asked)
-      told <- said(eval(asked, list(west = of)))
-      ours <- tryCatch(suppressMessages(collect(eval(parse(text = paste("of |>", line_of(told)))))), error = function(e) told)
-      theirs <- as.data.frame(eval(asked, list(west = collect(of))))
-      if (more && is.data.frame(ours)) ours <- ours[names(theirs)]
-      kept <- is.data.frame(ours) && identical(rows(ours), rows(theirs)) && (!names || identical(names(ours), names(theirs)))
-      check(sprintf("the line does what theirs does: %s", paste(trimws(deparse(asked, width.cutoff = 500L)), collapse = " ")), if (kept) "the same" else told, "the same")
-    }
     same(west |> dplyr::filter(revenue > 100))
     same(west |> dplyr::filter(revenue > mean(revenue)), more = TRUE)
     same(west |> dplyr::filter(revenue == max(revenue), .by = product), more = TRUE)

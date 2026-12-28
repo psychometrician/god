@@ -211,10 +211,17 @@ build_engine() {
   # `-j 2` because a shared build farm is not the place to ask for every core on
   # the machine. **A build the system kills is tried once more with one job**:
   # a compiler stopped with signal 9 has almost always run out of memory, and
-  # one job at a time is the half of the fix this script can do on its own.
+  # one job at a time is the half of the fix this script can do on its own. The
+  # other half is a build with no optimizations, which holds about 180 MB less.
+  # An engine built so answers an ordinary sentence in the same two milliseconds.
   _log="${TMPDIR:-/tmp}/god-build-$$.log"
   for _jobs in 2 1; do
-    if ( cd "${_root}" && "${_cargo}" build --release -p god-cli -j "${_jobs}" ) >"${_log}" 2>&1; then
+    if ( cd "${_root}" || exit 1
+         if [ "${_jobs}" = 1 ]; then
+           CARGO_PROFILE_RELEASE_OPT_LEVEL=0
+           export CARGO_PROFILE_RELEASE_OPT_LEVEL
+         fi
+         "${_cargo}" build --release -p god-cli -j "${_jobs}" ) >"${_log}" 2>&1; then
       cat "${_log}" >&2
       rm -f "${_log}"
       if [ -f "${_root}/target/release/${EXE}" ]; then
@@ -228,7 +235,7 @@ build_engine() {
     if grep -q -e "SIGKILL" -e "signal: 9" "${_log}"; then
       WHY="killed"
       if [ "${_jobs}" = 2 ]; then
-        say "* god: the system stopped the build, which usually means memory ran out. Trying again with one job at a time."
+        say "* god: the system stopped the build, which usually means memory ran out. Trying again with one job at a time and no optimizations, which needs less."
       fi
     else
       WHY="failed"

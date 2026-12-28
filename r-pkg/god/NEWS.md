@@ -90,6 +90,8 @@ registry has taken it in, which is a few days after this release.
 
 ## Installing
 
+* On Windows god needs no other library. 0.2.3 asked for `VCRUNTIME140.dll`,
+  which comes with Microsoft's Visual C++, and could not start without it.
 * When the R package cannot install, it says why: no Rust, a Rust that is too
   old, or a build that the system stopped, with a fix for each.
 * `pip` installs pyarrow with god.

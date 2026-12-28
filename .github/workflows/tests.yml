@@ -147,6 +147,16 @@ jobs:
           python3 parity/check.py
           python3 parity/julia.py
 
+      # The package takes Julia 1.10 and anything later. Last, because it puts that Julia in the place of the other one.
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
+        with:
+          version: "1.10"
+      - name: The Julia suite again, on the oldest Julia
+        run: |
+          rm -f jl-pkg/GrammarOfData/Manifest.toml
+          julia --project=jl-pkg/GrammarOfData -e 'using Pkg; Pkg.instantiate()'
+          julia --project=jl-pkg/GrammarOfData jl-pkg/GrammarOfData/test/runtests.jl
+
   # **The package as r-universe checks it.** The job above runs the R suite from
   # the checkout, where the engine sits in `target/` and the book's guards are
   # on disk. The package farm checks an *installed* package, which has neither,
@@ -263,6 +273,7 @@ jobs:
           cd "$RUNNER_TEMP/rcheck"
           R CMD INSTALL --build --library="$RUNNER_TEMP/built" god_*.tar.gz
           ls -l god_*.zip
+          python "$GITHUB_WORKSPACE/.github/check-windows-libraries.py" god_*.zip
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

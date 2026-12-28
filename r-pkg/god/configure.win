@@ -6,4 +6,14 @@
 # one file with the name passed in rather than two copies that can drift.
 
 set -e
+
+# **The engine takes nothing with it that a reader's Windows may lack.** Rust's
+# compiler for Windows leaves Microsoft's C library, VCRUNTIME140.dll, to be found
+# when the program starts, and neither Windows nor R brings that file. It is
+# linked into the engine instead. The names are of the two compilers that need
+# it, so a build with another one is as it was.
+CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS
+
 GOD_EXE_NAME="god-cli.exe" . ./configure

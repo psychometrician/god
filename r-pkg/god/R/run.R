@@ -603,7 +603,7 @@ god_refusal_inside <- function(said, who = "DuckDB", kept = god_first_line(said)
   line <- strsplit(substring(said, at), "\n", fixed = TRUE)[[1]][[1]]
   # On a line of its own, as every refusal the engine writes arrives, so R's
   # `Error:` stands above it rather than in front of it.
-  paste0("\n", sub("[[:space:]]*SQLSTATE: [[:alnum:]]+[[:space:]]*$", "", line))
+  paste0("\n", god_without_labels(sub("[[:space:]]*SQLSTATE: [[:alnum:]]+[[:space:]]*$", "", line)))
 }
 
 # A query stopped as it ran, in the words of what stopped it and nothing else.

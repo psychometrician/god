@@ -94,6 +94,13 @@ jobs:
           fi
         env:
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_target }}
+          # Microsoft's C library is linked in, because a reader's Windows may not have it. No other target reads this.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+
+      - name: The engine for Windows asks for nothing that Windows lacks
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python .github/check-windows-libraries.py target/release/god-cli.exe target/release/god_engine.dll
 
       - name: Set up Python
         if: ${{ !matrix.container }}

@@ -239,7 +239,11 @@ god_said <- function(said, connection) {
 }
 
 # The first line of what a driver said, which is the part that names the fault.
-god_first_line <- function(said) strsplit(trimws(said), "\n", fixed = TRUE)[[1L]][[1L]]
+god_first_line <- function(said) god_without_labels(strsplit(trimws(said), "\n", fixed = TRUE)[[1L]][[1L]])
+
+# **Where rlang is not installed, DuckDB's package puts the name of its own function in front of a message and a kind of error behind it**:
+# `rapi_execute: Conversion Error: ... (error_type: CONVERSION)`. A reader who has installed god alone has no rlang, and wrote neither.
+god_without_labels <- function(line) sub(" \\(error_type: [A-Za-z_ ]+\\)[[:space:]]*$", "", sub("^rapi_[a-z_]+: ", "", line))
 
 # Where the tables a sentence reads are: nothing for here, or the one the
 # connection to run on is taken from.

@@ -60,7 +60,14 @@ install.packages("god",
 ```
 
 On Windows, and on macOS with R from CRAN, that is all. An R that builds packages from source, as
-Homebrew's and most on Linux do, also needs a C compiler and [Rust](https://rustup.rs/).
+Homebrew's and most on Linux do, also needs a C compiler and [Rust](https://rustup.rs/). On Linux,
+DuckDB takes long to build as well. Posit's package manager has it ready-built, for glibc 2.28 or
+later, so install it from there first:
+
+```r
+install.packages(c("DBI", "duckdb"),
+  repos = "https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/latest")
+```
 
 In Python 3.11 or later, from PyPI, where the name is longer because `god` was taken:
 
