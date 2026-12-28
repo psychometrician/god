@@ -290,6 +290,11 @@ pub fn clocks_read(
     Ok(clock::read(&check::check_tables(&read(source, schema, others)?, schema, others)?, schema, others, clocks))
 }
 
+/// A refusal with the groups that the table came in named in its line. See [`groups`].
+pub fn in_its_groups(refusal: Diagnostic, source: &str, groups: &[String]) -> Diagnostic {
+    groups::named_in_the_line(refusal, source, groups)
+}
+
 /// Where the pipeline passes over the groups that its table came in: a note, with the step that works in them.
 /// See [`groups`].
 pub fn groups_passed_over(

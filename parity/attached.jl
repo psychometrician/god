@@ -11,7 +11,9 @@ kind, address, asked, share, schema = ARGS
 this, of = parse.(Int, split(share, '/'))
 
 connection = DBInterface.connect(DuckDB.DB)
-tell(words) = DBInterface.execute(connection, words)
+# Under a lock Julia frees no old question of DuckDB's. Freed in the middle of the next one, the two wait for each other for good.
+const TOLD = ReentrantLock()
+tell(words) = lock(() -> DBInterface.execute(connection, words), TOLD)
 # SQL Server's address holds a password, so it is read from here and is in no command.
 reached = kind == "mssql" ? replace(ENV["GOD_SQL_SERVER"], "'" => "''") : address
 tell("INSTALL $kind" * (kind == "mssql" ? " FROM community" : ""))

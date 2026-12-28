@@ -13,10 +13,13 @@ for nothing else.
 from __future__ import annotations
 
 import ast
+import datetime
+import functools
 import itertools
 import linecache
 import operator
 import os
+import re
 import sys
 from typing import NamedTuple
 
@@ -193,11 +196,14 @@ def _asks_again(function) -> bool:
     a column, and the ones that make a date or a number of what they are handed."""
     if _of_god(function):
         return getattr(function, "__name__", "") != "collect" and \
-            (getattr(function, "__module__", "") or "").startswith(("god.verbs", "god.columns"))
+            (getattr(function, "__module__", "") or "").startswith(("god.verbs", "god.columns", "god.theirs", "god.line"))
     module = (getattr(function, "__module__", None) or type(function).__module__ or "").partition(".")[0]
     if module in ("datetime", "numpy", "math"):
         return True
     held = getattr(function, "__self__", None)
+    # `pd.Timestamp("2026-12-01").date()`. `pd.Timestamp.now` is asked of the class, and a line with today's day in it is wrong tomorrow.
+    if isinstance(held, datetime.date):
+        return True
     if held is not None and _of_host(held) and _column_of_data(held):
         return True
     return module == "pandas" and getattr(function, "__name__", "") in ("Timestamp", "to_datetime", "Timedelta")
@@ -591,11 +597,156 @@ class Named:
         self.name, self.value = name, value
 
 
+class Several:
+    """polars' `pl.all()`, `pl.col("price", "id") * 2` or `cs.numeric().mean()` (2026-12-27): the columns that are chosen, and what is made
+    of each, which is `value` where nothing is made. `names` are the columns where they are told by name and nothing else is asked."""
+
+    def __init__(self, asked: Expr, names: tuple = (), made: Expr | None = None, but: tuple = ()):
+        self._asked, self._names, self._made, self._but = asked, names, made, but
+
+    def _alone(self) -> list:
+        """What `pick` is given for them."""
+        from . import verbs
+
+        if self._made is not None:
+            raise _Unread
+        return [col[each] for each in self._names] or [verbs.all_but(*(col[each] for each in self._but)) if self._but else verbs.where(self._asked)]
+
+    def _each(self):
+        """What `add` and `summarize` are given for them."""
+        from . import verbs
+
+        if self._made is None:
+            raise _Unread
+        return verbs.where(self._asked, self._made)
+
+    def exclude(self, *names):
+        from . import verbs
+
+        names = [one for each in names for one in (each if isinstance(each, (list, tuple)) else [each])]
+        if self._made is not None or not all(isinstance(each, str) for each in names):
+            raise _Unread
+        if self._names:
+            return _by_name(*(each for each in self._names if each not in names))
+        every = self._asked._text == _of_all()._text
+        out = ~verbs.is_in(verbs.name, *names)
+        return Several(out if every else self._asked & out, but=tuple(names) if every else ())
+
+    def __invert__(self):
+        return Several(~self._asked) if self._made is None else Several(self._asked, made=~self._made)
+
+    def __getattr__(self, name):
+        from . import verbs
+
+        from .habits import _aggregate_of
+
+        if name.startswith("_"):
+            raise AttributeError(name)
+        value = verbs.value if self._made is None else self._made
+        if name == "fill_null":
+            return self._filled
+        gap = verbs.is_missing(value)
+        if name in ("is_null", "is_not_null", "null_count"):
+            return lambda: Several(self._asked, made=gap if name == "is_null" else ~gap if name == "is_not_null" else verbs.total(verbs.to_number(gap)))
+        if name == "sum" and value._text.endswith((" is missing)", " is not missing)")):
+            return lambda: Several(self._asked, made=verbs.total(verbs.to_number(value)))
+        ours = _aggregate_of({"n_unique": "nunique"}.get(name, name), value._text)
+        if ours is not None and ours != "row_count()":
+            return lambda: Several(self._asked, made=Expr(ours))
+        held = getattr(value, name)
+        return (lambda *args, **more: Several(self._asked, made=held(*args, **more))) if callable(held) else held
+
+    def _filled(self, value):
+        """polars fills the columns that hold what the value is, and leaves the others as they are."""
+        from . import verbs
+
+        what = "text" if isinstance(value, str) else "number" if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        if what is None or self._made is not None:
+            raise _Unread
+        of_it = verbs.kind == what
+        every = self._asked._text == _of_all()._text
+        return Several(of_it if every else self._asked if self._names or self._asked._text == of_it._text else self._asked & of_it,
+                       made=verbs.first_present(verbs.value, value))
+
+
+def _signs_of_several() -> None:
+    def sign(name):
+        def asked(self, other):
+            if isinstance(other, Several):
+                # `cs.numeric() - cs.by_name("id")`, two choices in one.
+                if self._made is not None or other._made is not None or name not in ("__and__", "__or__", "__sub__"):
+                    raise _Unread
+                if name == "__sub__" and other._names:
+                    return self.exclude(*other._names)
+                return Several(self._asked & ~other._asked if name == "__sub__" else getattr(self._asked, name)(other._asked))
+            from . import verbs
+
+            return Several(self._asked, made=getattr(verbs.value if self._made is None else self._made, name)(other))
+
+        asked.__name__ = name
+        return asked
+
+    for name in ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow", "and", "or"):
+        for one in (f"__{name}__", f"__r{name}__"):
+            setattr(Several, one, sign(one))
+    for name in ("__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__"):
+        setattr(Several, name, sign(name))
+
+
+_signs_of_several()
+
+
+def _of_all() -> Expr:
+    from . import verbs
+
+    return verbs.name != ""
+
+
+def _by_name(*names) -> Several:
+    from . import verbs
+
+    if not names or not all(isinstance(each, str) for each in names):
+        raise _Unread
+    return Several(verbs.is_in(verbs.name, *names), names)
+
+
+def _by_a_pattern(pattern: str) -> Several:
+    """`pl.col("^price.*$")`: the columns by the start, the end or a part of their names."""
+    from . import verbs
+
+    found = re.fullmatch(r"\^(\.\*)?([\w ]+)(\.\*)?\$", pattern)
+    if found is None:
+        raise _Unread
+    before, words, after = found.groups()
+    if not before and not after:
+        return _by_name(words)
+    return Several((verbs.contains if before and after else verbs.ends_with if before else verbs.starts_with)(verbs.name, words))
+
+
+def _by_a_selector(word: str, given: list) -> Several:
+    """`cs.numeric()` and the others of polars' selectors that ask about a column's name, or about what it holds."""
+    from . import verbs
+
+    kinds = {"numeric": "number", "string": "text", "boolean": "true_false", "date": "date", "datetime": "datetime"}
+    if word in kinds and not given:
+        return Several(verbs.kind == kinds[word])
+    if word == "temporal" and not given:
+        return Several(verbs.is_in(verbs.kind, "date", "datetime"))
+    if word == "all" and not given:
+        return Several(_of_all())
+    given = [one for each in given for one in (each if isinstance(each, (list, tuple)) else [each])]
+    if word == "by_name":
+        return _by_name(*given)
+    if word not in ("starts_with", "ends_with", "contains") or not given or not all(isinstance(each, str) for each in given):
+        raise _Unread
+    return Several(functools.reduce(operator.or_, (getattr(verbs, word)(verbs.name, each) for each in given)))
+
+
 def _of_polars(value) -> bool:
     """Whether it is an expression of polars', or a list with one in it."""
     if isinstance(value, (list, tuple)):
         return any(map(_of_polars, value))
-    return type(value).__module__.partition(".")[0] == "polars" and type(value).__name__ in ("Expr", "Then", "ChainedThen")
+    return type(value).__module__.partition(".")[0] == "polars" and type(value).__name__ in ("Expr", "Then", "ChainedThen", "Selector")
 
 
 def _for_polars(line: Line, within) -> dict:
@@ -606,7 +757,7 @@ def _for_polars(line: Line, within) -> dict:
     polars, swaps = sys.modules["polars"], {}
 
     across = {"sum_horizontal": verbs.total, "mean_horizontal": verbs.average, "max_horizontal": verbs.largest, "min_horizontal": verbs.smallest}
-    several = {"coalesce": verbs.first_present, "exclude": verbs.all_but, **across,
+    several = {"coalesce": verbs.first_present, **across,
                "concat_str": lambda *pieces: verbs.join_text(*(verbs.to_text(each) if no_text(each) else each for each in pieces))}
 
     def no_text(piece) -> bool:
@@ -640,7 +791,34 @@ def _for_polars(line: Line, within) -> dict:
             swaps[node] = col[node.attr]
         if not isinstance(node, ast.Call):
             continue
-        word, method = whose(line.held(node.func)), _word_of(node)
+        function = line.held(node.func)
+        word, method = whose(function), _word_of(node)
+        if getattr(function, "__module__", None) == "polars.selectors":
+            swaps[node] = _by_a_selector(function.__name__, [line.worked_out(each, swaps) for each in node.args])
+            continue
+        if function in (polars.any_horizontal, polars.all_horizontal) and node.args and not node.keywords:
+            # A question about several columns of a row, or several questions about the row.
+            asked, every = [line.worked_out(each, swaps) for each in node.args], function is polars.all_horizontal
+            if len(asked) == 1 and isinstance(asked[0], Several) and asked[0]._made is not None:
+                swaps[node] = (verbs.where_every if every else verbs.where_any)(asked[0]._asked, asked[0]._made)
+            elif all(isinstance(each, Expr) and each._column is None for each in asked):
+                swaps[node] = functools.reduce(operator.and_ if every else operator.or_, asked)
+            else:
+                raise _Unread
+            continue
+        if function in (polars.date, polars.datetime):
+            # `pl.date(2026, 12, 1)` is a day, as `datetime.date(2026, 12, 1)` is.
+            given = [line.worked_out(each, swaps) for each in node.args]
+            if node.keywords or not all(isinstance(each, int) for each in given):
+                raise _Unread
+            swaps[node] = (datetime.date if function is polars.date else datetime.datetime)(*given)
+            continue
+        if function is polars.all and not node.args:
+            swaps[node] = Several(_of_all())
+            continue
+        if function is polars.exclude:
+            swaps[node] = Several(_of_all()).exclude(*(line.worked_out(each, swaps) for each in node.args))
+            continue
         if not word and method not in ("alias", "then", "otherwise"):
             continue
         if word in several:
@@ -652,6 +830,12 @@ def _for_polars(line: Line, within) -> dict:
             swaps[node] = several[word](verbs.where(verbs.is_in(verbs.name, *(each._column for each in given)))) if word in across else several[word](*given)
             continue
         given = [line.worked_out(each, swaps) for each in node.args]
+        if word == "col" and (len(given) > 1 or given and isinstance(given[0], (list, tuple))):
+            swaps[node] = _by_name(*(one for each in given for one in (each if isinstance(each, (list, tuple)) else [each])))
+            continue
+        if word == "col" and len(given) == 1 and isinstance(given[0], str) and re.fullmatch(r"\^.*\$", given[0]):
+            swaps[node] = _by_a_pattern(given[0])
+            continue
         if word in ("len", "count") and not given:
             swaps[node] = verbs.row_count()
         elif word and word != "when" and len(given) == 1 and not node.keywords and (word == "lit" or isinstance(given[0], str)):
@@ -701,6 +885,10 @@ def in_gods_words() -> tuple | None:
     _asking = True
     try:
         swaps = _for_polars(line, line.whole)
+        # `cs.numeric() * 2` is one `where` with what is made in it, so it is written as a whole.
+        whole_ones = {each: value for each in (line.here.args if isinstance(line.here, ast.Call) else ())
+                      if any(isinstance(swaps.get(node), Several) for node in ast.walk(each)) and isinstance(value := line.worked_out(each, swaps), Several)}
+        swaps.update(whole_ones)
         put = {node: _written(value) for node, value in swaps.items() if not any(up in swaps for up in _around(line, node))}
         step = line.text(line.whole, put)
         whole = step if line.pipe is None else line.text(line.pipe, put)
@@ -711,7 +899,7 @@ def in_gods_words() -> tuple | None:
         if any(isinstance(node, ast.Name) and _is_polars(held := line.held(node)) and not is_frame(held) for node in ast.walk(made)):
             return None
         return step, line.worked_out(made, {})
-    except (_Unread, SyntaxError):
+    except (_Unread, SyntaxError, TypeError):
         return None
     finally:
         _asking = False
@@ -728,8 +916,10 @@ def _around(line: Line, node):
 
 
 def _written(value) -> str:
-    from .verbs import _AllBut
+    from .verbs import _AllBut, _Where
 
+    if isinstance(value, Several):
+        return ", ".join(repr(each) if isinstance(each, _Where) else _written(each) for each in value._alone()) if value._made is None else repr(value._each())
     if isinstance(value, Named):
         return f"{value.name} = {_written(value.value)}" if value.name.isidentifier() else f"**{{{value.name!r}: {_written(value.value)}}}"
     text = _in_python(value._text) if isinstance(value, Expr) else repr(value) if isinstance(value, _AllBut) else _python_written(value)
@@ -739,22 +929,39 @@ def _written(value) -> str:
 
 
 def name_it_gets() -> str | None:
-    """`avg` in `west["avg"] = west.groupby("shop")["price"].transform("mean")`, where the call is the whole of what is assigned."""
+    """`avg` in `west["avg"] = west.groupby("shop")["price"].transform("mean")`, where the call is the whole of what is assigned, and in
+    `west.assign(avg = ...)`."""
     line = None if _asking else _read()
     up = None if line is None else line.above.get(line.here)
+    if isinstance(up, ast.keyword):
+        call = line.above.get(up)
+        return up.arg if isinstance(call, ast.Call) and _word_of(call) in ("assign", "with_columns") and len(call.keywords) == 1 and not call.args else None
     target = up.targets[0] if isinstance(up, ast.Assign) else None
     held = target.slice if isinstance(target, ast.Subscript) else None
     name = getattr(target, "attr", getattr(target, "id", None)) if held is None else getattr(held, "value", None)
     return name if isinstance(name, str) else None
 
 
-def asked_of_the_plan(plan, columns: list) -> tuple | None:
+def asked_of_the_plan(plan, columns: list, whole) -> tuple | None:
     """What `west[west.price > 5]` and `west["double"] = west.price * 2` ask of a pipeline: the words that change it, the column that
-    they make, the question and the value. None where the line shows neither."""
+    they make, the question and the value. None where the line shows neither. `whole` stands for the pipeline where all its columns are
+    asked at once, `west[west.isna().any(axis=1)]`.
+
+    `west.assign(total = west.price * west.id)` is the word and what was given to it, as a list and a dictionary (2026-12-27), or None in
+    place of both where they cannot be read."""
+    global _asking
     line = None if _asking else _read()
     if line is None:
         return None
+    # **`west.isna()` asked the pipeline again for what this is about**, and so did every answer, until Python stopped it (2026-12-27).
+    _asking = True
+    try:
+        return _asked_of_it(line, plan, columns, whole)
+    finally:
+        _asking = False
 
+
+def _asked_of_it(line: Line, plan, columns: list, whole) -> tuple | None:
     def named(node) -> str | None:
         """The column in `west.price` and `west["price"]`."""
         if isinstance(node, (ast.Attribute, ast.Subscript)) and line.held(node.value) is plan:
@@ -763,17 +970,26 @@ def asked_of_the_plan(plan, columns: list) -> tuple | None:
         return None
 
     def of(piece):
-        return line.worked_out(piece, {node: col[name] for node in ast.walk(piece) if (name := named(node)) in columns})
+        swaps = {node: col[name] for node in ast.walk(piece) if (name := named(node)) in columns}
+        swaps |= {node: whole for node in ast.walk(piece) if isinstance(node, (ast.Name, ast.Attribute)) and line.held(node) is plan}
+        return line.worked_out(piece, swaps)
 
     for up in (line.here, *_around(line, line.here)):
+        if isinstance(up, ast.Call) and isinstance(up.func, ast.Attribute) and up.func is not line.here and line.held(up.func.value) is plan:
+            try:
+                return up.func.attr, [of(each) for each in up.args], {word.arg: of(word.value) for word in up.keywords}
+            except (_Unread, GodError, TypeError, AttributeError):
+                return up.func.attr, None, None
         inside = up.slice if isinstance(up, ast.Subscript) else None
         if isinstance(up, (ast.Assign, ast.AugAssign)):
             target = up.targets[0] if isinstance(up, ast.Assign) else up.target
             asked, name = None, named(target)
             if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Tuple) and len(target.slice.elts) == 2 \
                     and named(target.value) == "loc" and isinstance(target.slice.elts[1], ast.Constant):
-                # `west.loc[west.price > 5, "size"] = "big"` gives some of the rows a value.
-                asked, name = of(target.slice.elts[0]), target.slice.elts[1].value
+                # `west.loc[west.price > 5, "size"] = "big"` gives some of the rows a value, and `west.loc[:, "size"] = "big"` all of them.
+                rows = target.slice.elts[0]
+                every = isinstance(rows, ast.Slice) and rows.lower is rows.upper is rows.step is None
+                asked, name = None if every else of(rows), target.slice.elts[1].value
             if not isinstance(name, str):
                 return None
             value = of(up.value)
@@ -783,16 +999,22 @@ def asked_of_the_plan(plan, columns: list) -> tuple | None:
             return f"{line.text(target)} {sign}=", name, asked, value
         if inside is not None and (line.held(up.value) is plan or named(up.value) == "loc") and not isinstance(inside, (ast.Constant, ast.Slice, ast.Tuple)):
             asked = of(inside)
+            if up is line.here and not isinstance(asked, Expr):
+                # `west[["shop", "price"]]` stands in a question of its own, `west[west[["shop", "price"]].isna().any(axis=1)]`.
+                continue
             return (None, None, asked, None) if isinstance(asked, Expr) and asked._column is None else None
     return None
 
 
 def asked_behind() -> str | None:
-    """The method that the reader asks of what `col[...]` answers: `sum` in `col[["jan", "feb"]].sum(axis=1)`."""
+    """The method that the reader asks of what `col[...]` answers: `sum` in `col[["jan", "feb"]].sum(axis=1)`. `a sign` where it
+    stands beside one, `col[["jan", "feb"]] * 2`."""
     line = None if _asking else _read()
     if line is None or not isinstance(line.here, ast.Subscript):
         return None
     up = line.above.get(line.here)
+    if isinstance(up, ast.BinOp) and not isinstance(up.op, (ast.RShift, ast.LShift)) or isinstance(up, ast.Compare):
+        return "a sign"
     return up.attr if isinstance(up, ast.Attribute) else None
 
 

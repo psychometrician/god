@@ -189,11 +189,7 @@ god_columns_asked <- function(e) {
     asked <- god_columns_asked(args[[1L]])
     return(if (!is.null(asked)) call("!", asked))
   }
-  if (identical(op, "where") && length(args) == 1L) {
-    kind <- c(is.numeric = "number", is.double = "number", is.integer = "number", is.character = "text",
-              is.factor = "text", is.logical = "truth", is.Date = "date")[deparse(args[[1L]])[[1L]]]
-    return(if (!is.na(kind)) call("==", quote(kind), unname(kind)))
-  }
+  if (identical(op, "where") && length(args) == 1L) return(god_kind_asked(args[[1L]]))
   if (!identical(op, "c") || !length(args)) return(NULL)
   if (length(args) == 1L) return(god_columns_asked(args[[1L]]))
   if (all(vapply(args, function(x) is.symbol(x) || is.character(x), logical(1)))) {
@@ -205,6 +201,45 @@ god_columns_asked <- function(e) {
   if (any(vapply(asked, is.null, logical(1)))) return(NULL)
   either <- if (any(!taken)) Reduce(function(a, b) call("|", a, b), asked[!taken])
   Reduce(function(a, b) call("&", a, b), c(if (!is.null(either)) list(if (sum(!taken) > 1L && any(taken)) call("(", either) else either), asked[taken]))
+}
+
+# The question for `where(is.numeric)`, and for the same in a function or a formula: `where(!is.numeric)`, `where(~ !is.numeric(.x))` and
+# `where(\(x) is.character(x) | is.factor(x))` (2026-12-27). `where(!is.numeric)` was read as the columns that are not called `is.numeric`,
+# which is every one. NULL where it asks something else.
+god_kind_asked <- function(rule) {
+  kinds <- c(is.numeric = "number", is.double = "number", is.integer = "number", is.character = "text", is.factor = "text",
+             is.logical = "truth", is.Date = "date")
+  plain <- function(e) {
+    e <- god_unprefixed(god_ungroup(e))
+    if (is.call(e) && identical(god_called(e), "{") && length(e) == 2L) plain(e[[2L]]) else e
+  }
+  rule <- plain(rule)
+  called <- if (is.call(rule)) god_called(rule) else ""
+  of <- if (identical(called, "~") && length(rule) == 2L) c(".x", ".") else if (identical(called, "function")) names(rule[[2L]])[1L]
+  asks <- function(e) {
+    e <- plain(e)
+    op <- if (is.call(e)) god_called(e) else ""
+    if (op %in% c("!", "Negate") && length(e) == 2L) {
+      asked <- asks(e[[2L]])
+      if (is.null(asked)) return(NULL)
+      turned <- c("==" = "!=", "!=" = "==")[god_called(asked)]
+      if (is.na(turned)) return(call("!", call("(", asked)))
+      asked[[1L]] <- as.name(turned)
+      return(asked)
+    }
+    if (op %in% c("|", "||", "&", "&&") && length(e) == 3L) {
+      asked <- lapply(as.list(e)[-1L], asks)
+      if (any(vapply(asked, is.null, NA))) return(NULL)
+      return(if (identical(asked[[1L]], asked[[2L]])) asked[[1L]] else as.call(c(as.name(substr(op, 1L, 1L)), asked)))
+    }
+    if (!is.null(of)) {
+      if (!is.call(e) || length(e) != 2L || !is.symbol(e[[2L]]) || !as.character(e[[2L]]) %in% of) return(NULL)
+      e <- god_unprefixed(e[[1L]])
+    }
+    kind <- if (is.symbol(e)) kinds[as.character(e)] else NA
+    if (!is.na(kind)) call("==", quote(kind), unname(kind))
+  }
+  asks(if (is.null(of)) rule else rule[[if (identical(called, "~")) 2L else 3L]])
 }
 
 # **A list of columns as another package writes one, for the engine** (2026-12-27).
@@ -1436,7 +1471,9 @@ god_way_of_choosing <- function(e, asked) {
   if (identical(op, "all_but") && plain(args)) return(sprintf("(all_but %s)", bracketed(vapply(args, as.character, ""))))
   # One more `where` around the question.
   if (identical(op, "where") && length(args) == 1L && own(args[[1L]])) return(sprintf("(where %s)", god_pick_condition(god_settle(e, asked)[[2L]])))
-  another(god_columns_asked(e))
+  # `where(!is.numeric, average(value))`, in a `where` of god's own.
+  asks <- if (op %in% c("!", "function", "~", "Negate", "|", "&")) god_kind_asked(e)
+  another(if (is.null(asks)) god_columns_asked(e) else asks)
 }
 
 # `across(all_of(wanted), mean)` with the question that chooses its columns, `is_in(name, wanted)`.
@@ -1534,7 +1571,8 @@ god_looked_up <- function(e, asked, whole = e) {
   name <- if (written) "" else as.character(e[[2L]])
   held <- if (written) eval(e[[2L]], baseenv()) else god_held(name, asked$here)
   if (is.null(held) && name %in% c("letters", "LETTERS", "month.abb", "month.name")) held <- get(name, envir = baseenv())
-  if (!is.atomic(held) || is.object(held) || length(held) < 2L || name %in% god_columns_now(asked) ||
+  # A vector of one name is a table to look in where the name is written beside it, `c(day = 0.3)[tariff]`.
+  if (!is.atomic(held) || is.object(held) || length(held) < (if (written) 1L else 2L) || name %in% god_columns_now(asked) ||
       !any(god_names_read(key) %in% god_columns_now(asked)) ||
       (is.call(key) && god_called(key) %in% c(names(god_comparisons), names(god_logic), "!", "which"))) return(invisible(NULL))
   keys <- if (is.null(names(held))) as.numeric(seq_along(held)) else names(held)
@@ -1894,7 +1932,7 @@ god_on_the_table <- function(e, op, asked) {
   # The part of the call that no other function stands around, and the name of the column it makes.
   given <- as.list(.god$call)[-(1:2)]
   whole <- vapply(given, identical, NA, e)
-  name <- if (identical(asked$verb, "add") && any(whole) && nzchar(names(given)[whole][[1L]])) names(given)[whole][[1L]] else "answer"
+  name <- if (identical(asked$verb, "add") && any(whole) && !is.null(names(given)) && nzchar(names(given)[whole][[1L]])) names(given)[whole][[1L]] else "answer"
   put <- e
   for (column in intersect(read, god_columns_now(asked))) put <- god_swapped(put, as.name(column), call("$", as.name(table), as.name(column)))
   line <- god_coded(sprintf("%s <- %s", god_shown(call("$", as.name(table), as.name(name))), god_shown(put)))

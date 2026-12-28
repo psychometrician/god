@@ -400,14 +400,14 @@ end
 What a function makes of each column, `where(kind == "number", mean)`, for the engine to say it with `value`, and `nothing`
 where it makes nothing of god's.
 """
-function made_of_each(how)
+function made_of_each(how, each = value)
     nameof(typeof(how)) === :ByRow && (how = how.fun)
     how isa ComposedFunction && how.inner === skipmissing && (how = how.outer)
     how isa Function || return nothing
     # A function by its own name, and not `x -> ...` or `>(3)`.
     isdefined(typeof(how), :instance) && Base.isidentifier(nameof(how)) && return Piece(String(nameof(how)))
     made = try
-        how(value)
+        how(each)
     catch
         nothing
     end
@@ -742,6 +742,13 @@ function DataFrames.rename(rule::Piece, more...; pairs...)
         "a `rename` takes one rule and nothing beside it. Rename the rest in a step of its own: rename(margin = col.profit)"))
     rule.column === nothing || throw(GodError("`rename` takes `new = old` pairs: rename(margin = col.profit)"))
     return Verb("rename", "rename as $(rule.text)")
+end
+
+# **`rename(uppercase)` and `rename(n -> "x_" * n)`** go on with what the function makes of a name, and the engine tells the rule (2026-12-27).
+function DataFrames.rename(rule::Function; pairs...)
+    made = isempty(pairs) ? made_of_each(rule, name) : nothing
+    made === nothing && throw(GodError("`rename` makes each new name from the old one, `name`: rename(lower(name))"))
+    return Verb("rename", "rename as $(startswith(made.text, "function(") ? made.text : "function($(made.text)(name))")")
 end
 
 # `rename(where(starts_with(name, "q")), upper(name))`, with the rule beside the `where` that it goes in.

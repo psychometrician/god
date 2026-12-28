@@ -3212,7 +3212,7 @@ fn a_reader_from_another_library_is_told_what_to_write() {
         ("sales then add [m] as as.Date([product], \"%d.%m.%Y\")", "to_date([product], \"day first\")"),
         ("sales then add [m] as pd.to_datetime([product])", "to_datetime([product])"),
         ("sales then add [m] as hour([product])", "hour(to_datetime([product]))"),
-        ("sales then add [m] as total([revenue], [cost])", "[revenue] + [cost]"),
+        ("sales then add [m] as total([revenue], [cost])", "total(where name is in {\"revenue\", \"cost\"})"),
         ("sales then add [m] as mean([revenue], [cost])", "average(where name is in {\"revenue\", \"cost\"})"),
         ("sales then add [m] as na_if([revenue], 0)", "when([revenue] is not 0, [revenue])"),
         ("sales then add [m] as cut([revenue], 3)", "when([revenue] > 100, \"high\", [revenue] > 50, \"middle\", otherwise \"low\")"),
@@ -3391,7 +3391,7 @@ fn a_word_over_chosen_columns_reads_across_each_row() {
         ("add [s] as total(where name starts with \"q\" as average(value))", "reads many"),
         ("summarize [s] as total(where name starts with \"q\")", "`summarize [s] as total(total(where name starts with \"q\"))`"),
         ("add [s] as pmax([q1], [q2], yes)", "`largest(where name is in {\"q1\", \"q2\"})`"),
-        ("add [s] as total([q1], [q2])", "`[q1] + [q2]`"),
+        ("add [s] as total([q1], [q2])", "`total(where name is in {\"q1\", \"q2\"})`. It leaves a missing value out"),
     ] {
         let message = refused(sentence);
         assert!(message.contains(told), "{sentence}\n{message}");

@@ -179,8 +179,10 @@ function kind_of(column::AbstractVector)
     kind <: Union{Int8, Int16, Int32, UInt8, UInt16, UInt32, UInt64} && return "narrow-number"
     kind <: Real && return "number"
     kind <: AbstractString && return "text"
-    kind <: DateTime && return "timestamp"
-    kind <: Date && return "date"
+    # One that is empty in some rows does not say which row came first, and an example does not sort by it.
+    gaps = kind <: Union{Date, DateTime} && Missing <: eltype(column) && any(ismissing, column) ? "?" : ""
+    kind <: DateTime && return "timestamp" * gaps
+    kind <: Date && return "date" * gaps
     return "unknown"
 end
 

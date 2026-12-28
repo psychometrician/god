@@ -61,6 +61,40 @@ pub(crate) fn passed_over(plan: &Plan, checked: &Checked, input: &Schema, others
     None
 }
 
+/// A refusal whose line is a whole step that makes one answer of many rows, with the groups that the table came in.
+///
+/// `t |> group_by(shop) |> summarize(mean(c(q1, q2)))` was told the step alone (2026-12-27), which is one row for the whole table.
+pub(crate) fn named_in_the_line(refusal: Diagnostic, source: &str, groups: &[String]) -> Diagnostic {
+    // A sentence that names groups of its own has said where they go.
+    if groups.is_empty() || source.contains(" by [") {
+        return refusal;
+    }
+    let parts: Vec<String> = refusal
+        .message
+        .split('`')
+        .enumerate()
+        .map(|(at, part)| {
+            let then = if part.starts_with("then ") { "then " } else { "" };
+            let steps = if at % 2 == 1 { crate::check::steps_in(part.strip_prefix("then ").unwrap_or(part)) } else { None };
+            match steps.as_deref() {
+                Some([step]) if groups_named(step).is_some_and(<[Name]>::is_empty) && of_many_rows(step) => format!("{then}{}", said(&in_groups(step, groups))),
+                _ => part.to_string(),
+            }
+        })
+        .collect();
+    Diagnostic { message: parts.join("`"), ..refusal }
+}
+
+/// Whether a step makes one answer of many rows, which another set of rows would change.
+fn of_many_rows(step: &Step) -> bool {
+    let many = |value: &Expr| value.aggregates() || value.windows();
+    match step {
+        Step::Summarize { .. } => true,
+        Step::Add { across, .. } => values_in(step).into_iter().any(many) || across.iter().any(|rule| many(&rule.value)),
+        _ => false,
+    }
+}
+
 /// The groups that a step names, where it is one that can work in groups.
 fn groups_named(step: &Step) -> Option<&[Name]> {
     match step {

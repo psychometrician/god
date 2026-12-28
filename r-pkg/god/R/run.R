@@ -1023,7 +1023,7 @@ god_ask <- function(binary, args, pipeline) {
   # And one from before `--places` answers with the whole table.
   if (status != 0 && any(grepl("`--places` is not an option", messages, fixed = TRUE))) {
     columns <- which(args == "--columns") + 1L
-    args[columns] <- gsub("(:[a-z-]+)[+](,|$)", "\\1\\2", args[columns])
+    args[columns] <- gsub("(:[a-z-]+)[?]?[+]?(,|$)", "\\1\\2", args[columns])
     return(god_ask(binary, args[!args %in% c("--places", "--any-order")], pipeline))
   }
   if (status != 0) {
@@ -1348,6 +1348,10 @@ columns_of <- function(table, own = FALSE) {
     kinds[names(held) %in% table$narrow] <- "narrow-number"
   } else {
     kinds[vapply(held, god_is_empty, logical(1))] <- "empty-truth"
+    # A date that is empty in some rows does not say which row came first, and an example does not sort by it.
+    dates <- which(kinds %in% c("date", "timestamp"))
+    gaps <- dates[vapply(held[dates], anyNA, logical(1))]
+    kinds[gaps] <- paste0(kinds[gaps], "?")
     if (own) kinds <- paste0(kinds, c("", "+")[1L + god_own(table)])
   }
   paste(sprintf("%s:%s", god_column_name(names(held)), kinds), collapse = ",")

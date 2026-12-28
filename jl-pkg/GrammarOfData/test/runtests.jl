@@ -448,6 +448,7 @@ end
             ("transform(kept, [:price, :id] => ByRow(+) => :both)", "kept |> add(", transform(orders, [:price, :id] => ByRow(+) => :both)),
             ("transform(kept, :id => (x -> x ./ sum(x)) => :share)", "kept |> add(", transform(orders, :id => (x -> x ./ sum(x)) => :share)),
             ("transform(kept, :customer => ByRow(uppercase) => :loud)", "kept |> add(", transform(orders, :customer => ByRow(uppercase) => :loud)),
+            ("transform(groupby(kept, :customer), eachindex => :n)", "kept |> sort(", transform(groupby(sort(orders, :day), :customer), eachindex => :n)),
             ("transform(groupby(kept, :customer), :id => maximum => :last)", "kept |> add(", transform(groupby(orders, :customer), :id => maximum => :last)),
             ("combine(kept, :price => sum ∘ skipmissing => :spent, nrow => :orders)", "kept |> summarize(", combine(orders, :price => sum ∘ skipmissing => :spent, nrow => :orders)),
             ("combine(groupby(kept, :customer), :price => (p -> maximum(skipmissing(p)) - minimum(skipmissing(p))) => :range)", "kept |> summarize(",
@@ -510,6 +511,23 @@ end
         read = startswith(last(line), "sent.day") ? Core.eval(Main, Meta.parse("$(last(line)); sent.day")) : collect(Core.eval(Main, Meta.parse("sent |> add(x = $(last(line)))"))).x
         @test isequal(collect(read), right) || error("$way was told: $said\n$read")
     end
+    # **The line of a refusal is run on a table with gaps**, and answers what was asked.
+    shops = DataFrame(id = 1:4, shop = ["Ulm", missing, "Bonn", "Ulm"], q1 = [1, 2, missing, 4], q2 = [5, missing, 7, 8], paid = ["12", "n/a", "2.500.000 EUR", missing])
+    code_in(said) = last(collect(each[1] for each in eachmatch(r"`([^`]*)`", said)))
+    for (step, whole, right) in (
+            ((x...) -> shops |> add(s = total(col.q1, col.q2)), "add(s = {})", insertcols(copy(shops), :s => [6, 2, 7, 12])),
+            ((x...) -> shops |> keep(any(is_missing(value))), "{}", shops[[2, 3, 4], :]),
+            ((x...) -> shops |> fill_missing(where(kind == "number"), 0), "{}", transform(shops, [:q1, :q2] .=> (c -> coalesce.(c, 0)) .=> [:q1, :q2])),
+            ((x...) -> shops |> summarize(where(starts_with(name, "q"), total(is_missing(value)))), "summarize(where(starts_with(name, \"q\"), {}))", DataFrame(q1 = [1], q2 = [1])))
+        said = first(split(told(() -> collect(step())), "\n  |"))
+        line = replace(whole, "{}" => replace(code_in(said), r"^the .*" => ""))
+        answer = try collect(shops |> Core.eval(@__MODULE__, Meta.parse(line))) catch problem; sprint(showerror, problem) end
+        @test isequal(answer, right) || error("$said\nran: $line\n$answer")
+    end
+    paid = told(() -> collect(shops |> add(n = to_number(col.paid))))
+    @test occursin("`to_number(when(col.paid != \"n/a\", col.paid))`", paid) || error(paid)
+    paid = told(() -> collect(shops |> add(n = to_number(when(col.paid != "n/a", col.paid)))))
+    @test occursin("`replace_text`", paid) || occursin("replace_text(", paid) || error(paid)
     @test sprint(show, groupby(Main.kept, :customer)) == "`groupby` is not one of the verbs. The groups go at the end of the step that works on them: `kept |> summarize(rows = row_count(), by = col.customer)`"
     unread = try describe(Main.kept) catch problem; sprint(showerror, problem) end
     @test occursin("`kept` is a pipeline, which is a plan for a table and not the table. `collect(kept)` makes the table", unread)
@@ -565,7 +583,8 @@ end
             (() -> sales |> leftjoin(copy(products), on = :product)) => "`sales |> join(other, by = col.id)`",
             (() -> sales |> antijoin(copy(products), on = :product)) => "`sales |> keep(!matching(other, by = col.id))`",
             (() -> sales |> first(3)) => "The first 3 rows of a table are `sales |> take(3)`",
-            (() -> sales |> rename(uppercase)) => "`rename(upper(name))`", (() -> sales |> summarize(n = nrow())) => "`row_count()`",
+            (() -> collect(sales |> rename(uppercase))) => "`rename(upper(name))`", (() -> collect(sales |> rename(n -> "x_" * n))) => "`join_text(\"x_\", name)`",
+            (() -> sales |> summarize(n = nrow())) => "`row_count()`",
             (() -> sales |> combine(:revenue => sum => :sold)) => "`sales |> summarize(sold = total(col.revenue))`",
             (() -> sales |> rename(:revenue => :sold, :cost => :paid)) => "`rename` takes `new = old` pairs: rename(sold = col.revenue, paid = col.cost)",
             (() -> sort(:revenue, rev = true)) => "`sales |> sort(col.revenue)`. Largest first is `desc = true` in it",
@@ -670,7 +689,7 @@ end
             @test occursin(line, said) || error("$way was told: $said")
         end
     end
-    @test occursin("`total(where(starts_with(name, \"q\")))`", told(() -> ask("add(t = sum(where(starts_with(name, \"q\"))))")))
+    @test occursin("`add(t = total(where(starts_with(name, \"q\"))))`", told(() -> ask("add(t = sum(where(starts_with(name, \"q\"))))")))
     @test occursin("`is_in(name, \"q1\", \"q2\")`", told(() -> ask("summarize(where(name == [\"q1\", \"q2\"], average(value)))")))
     @test occursin("`(col.q1 > 3) | (col.q2 > 3)`", told(() -> ask("keep(any([col.q1, col.q2] .> 3))")))
     joined = try ask("pick(where(kind == \"number\") && where(kind == \"text\"))") catch problem; sprint(showerror, problem) end

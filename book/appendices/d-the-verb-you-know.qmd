@@ -94,6 +94,7 @@ of it.
 | `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `groupby().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
+| `groupby(dropna=False)` | what `by` does. `drop_missing` before it leaves those rows out | [Another table](../chapters/another-table.qmd) |
 | `value_counts()` | `summarize` with `row_count()`, then `sort` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `groupby().transform()`, `groupby().filter()` | `add ... by`, and `keep` after it | [Each row and its group](../chapters/each-row-and-its-group.qmd) |
 | `agg(["mean", "max"])` | two rules, each with a `name` | [One value per column](../chapters/one-value-per-column.qmd) |

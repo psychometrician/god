@@ -1253,7 +1253,7 @@ impl<'a> Parser<'a> {
             Ok(asked) => asked,
             Err(refusal) => return refusal,
         };
-        let question = crate::check::written(&asked);
+        let question = crate::check::written(&chosen::as_a_question(&asked, &crate::habits::known_but(&[])));
         let message = match verb {
             "drop_missing" => columns_with_a_value(&question),
             "fill_missing" => {

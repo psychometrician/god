@@ -118,6 +118,10 @@ class Pipeline:
         said = put_right(self)
         if said is not None:
             raise _NotYetATable(said)
+        if _polars_alone(name):
+            # The table is one of pandas', whatever went in (2026-12-27), and it has no `height`.
+            raise self._not_yet(f"`.{name}` asks the plan for what a table of polars' has",
+                                f"`pl.from_pandas({answer}).{name}` asks the table it makes{inside_a_step(self, name)}")
         raise self._not_yet(
             f"`.{name}` asks the plan for what the table has",
             f"`{answer}.{name}` asks the table it makes{inside_a_step(self, name)}",
@@ -319,6 +323,12 @@ _VERBS = ("keep", "pick", "add", "summarize", "sort", "take", "take_last", "join
 # The words other libraries' plans are run with.
 _ASKS_FOR_IT = ("collect", "to_pandas", "toPandas", "df", "execute", "compute", "run", "show", "display", "print", "fetch")
 _ASKS_FOR_POLARS = ("to_polars", "pl")
+
+
+def _polars_alone(name: str) -> bool:
+    """Whether a table of polars' has this and one of pandas' has not, where the reader has polars."""
+    has = lambda library: hasattr(getattr(sys.modules.get(library), "DataFrame", None), name)
+    return has("polars") and not has("pandas")
 
 
 def _as_html(frame) -> str:
@@ -1392,11 +1402,22 @@ def rename(*rule, **pairs):
 
         raise GodError(renamed(pairs["columns"]))
     if len(pairs) == 1 and callable(pairs.get("columns")) and not isinstance(pairs["columns"], Expr):
-        raise GodError(_renaming_function(pairs["columns"]))
+        return _renamed_by(pairs["columns"])
     written = ", ".join(
         f"[{piece(new)}] as [{name_of(old, 'rename')}]" for new, old in pairs.items()
     )
     return _Verb("rename", lambda: f"rename {written}")
+
+
+def _renamed_by(function):
+    """`rename(lambda n: "x_" + n)`: what the function makes of a name goes to the engine, which has the grammar's words for it. It was
+    told `lower(name)` whatever it did (2026-12-27)."""
+    from .each import made_of
+
+    made = made_of(function, Expr("name"))
+    if made is None:
+        raise GodError(_renaming_function(function))
+    return _Verb("rename", lambda: f"rename as function({_bare(made._text)})")
 
 
 def _renaming_function(function) -> str:
@@ -1430,7 +1451,7 @@ def _renaming(rule, pairs):
 
         raise GodError(renamed(one))
     if callable(one) and not isinstance(one, Expr):
-        raise GodError(_renaming_function(one))
+        return _renamed_by(one)
     if not isinstance(one, Expr) or one._column is not None:
         raise GodError("`rename` takes `new = old` pairs: rename(margin = col.profit)")
     return _Verb("rename", lambda: f"rename as {one}")

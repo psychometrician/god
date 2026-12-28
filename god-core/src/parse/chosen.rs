@@ -263,7 +263,15 @@ impl Parser<'_> {
                 }
                 (Some(name), value) => {
                     let value = own(value);
-                    let across = if verb == "add" { across_a_row(&value, schema) } else { None };
+                    let mut too_many = false;
+                    let across = if verb == "add" {
+                        each_written_out(&value, schema, &mut too_many).or_else(|| across_a_row(&value, schema))
+                    } else {
+                        None
+                    };
+                    if too_many {
+                        return None;
+                    }
                     if let Some((asked, reason)) = across.or_else(|| if of_one_choice(&value, schema, verb == "summarize").is_some() { None } else { of_a_text(&value, schema) }) {
                         say(reason);
                         out.push(format!("[{name}] as {}", tight(&asked)?));
@@ -303,18 +311,13 @@ impl Parser<'_> {
             return None;
         }
         let asked = in_its_words(&asked, schema);
-        let quantifier = |name: &str| match name {
-            "any" | ANY => Some("any"),
-            "every" | "all" | EVERY => Some("every"),
-            _ => None,
-        };
         let one = |every: &str, chosen: &Expr, test: &Expr, why: String| {
             let (question, wrong) = question(chosen, schema)?;
             Some((wrong.unwrap_or(why), format!("keep where {every} {} as {}", tight(&question)?, tight(test)?)))
         };
         let why = each_row();
         if let Expr::Call { name, args, .. } = &asked {
-            match (quantifier(name), args.as_slice()) {
+            match (quantifier(name), without_beside(args).as_slice()) {
                 // As the grammar writes it, and the question may still name its columns in a way of its own.
                 (Some(every), [chosen, test]) if name.starts_with(' ') => {
                     let (question, wrong) = question(chosen, schema)?;
@@ -325,8 +328,18 @@ impl Parser<'_> {
                 (Some(every), [Expr::Call { name, args, .. }, test]) if name == CHOSEN && args.len() == 1 => return one(every, &args[0], test, why),
                 (Some(every), [Expr::Call { name, args, .. }]) if name == CHOSEN && args.len() == 2 => return one(every, &args[0], &args[1], why),
                 (Some(every), [test]) => {
-                    let (chosen, test, _) = of_one_choice(test, schema, false)?;
-                    return one(every, &chosen, &test, why);
+                    if let Some((chosen, test, _)) = of_one_choice(test, schema, false) {
+                        return one(every, &chosen, &test, why);
+                    }
+                    // `where_any(is_missing(value))` says what is asked, and not of which columns.
+                    let mut others = false;
+                    test.walk(&mut |e| others |= matches!(e, Expr::Column(_)));
+                    if others || !makes_of_each(test, schema) {
+                        return None;
+                    }
+                    let word = crate::check::quantifier_word(every == "every");
+                    let why = format!("`{word}` says which columns it asks, and then the question, with `value` for what each of them holds");
+                    return Some((why, format!("keep where {every} {} as {}", crate::check::columns_it_suits(test, schema), tight(test)?)));
                 }
                 (None, [chosen, test]) if name == CHOSEN => return one("any", chosen, test, why),
                 // `keep where(where Q)`: nothing says what is asked of them.
@@ -346,7 +359,7 @@ impl Parser<'_> {
         let test = replaced(&asked, &mut |e| {
             let Expr::Call { name, args, span } = e else { return None };
             let every = quantifier(name)?;
-            let chosen = match args.as_slice() {
+            let chosen = match without_beside(args).as_slice() {
                 [Expr::Call { name, args, .. }] if name == CHOSEN && args.len() == 1 => args[0].clone(),
                 [one] if is_choice(one, SEVERAL) || asks_about_columns(one) => one.clone(),
                 several if several.len() > 1 && several.iter().all(|arg| matches!(arg, Expr::Column(_))) => {
@@ -386,6 +399,12 @@ impl Parser<'_> {
             (Expr::Call { name, args, .. }, Some(rule)) if name == CHOSEN && args.len() == 1 && (of_the_name(&rule) || matches!(rule, Expr::Column(_)) || is_choice(&rule, "function")) => (args[0].clone(), rule, Some(NEW_NAME.to_string())),
             (Expr::Call { name, args, .. }, None) if name == CHOSEN && args.len() == 2 => (args[0].clone(), args[1].clone(), None),
             (Expr::Call { name, .. }, _) if name == CHOSEN => return None,
+            (rule, None) if is_choice(rule, "function") => {
+                let why = "a rule makes each new name from the old one, `name`, and needs no function of its own".to_string();
+                let (rule, _) = without_a_function(of_names(rule));
+                let rule = if habits::holds_theirs(&rule) { habits::in_words_of_ours(&rule, schema)?.0 } else { rule };
+                return Some((why, format!("rename as {}", tight(&rule)?)));
+            }
             (_, None) => {
                 let mut found = None;
                 let rule = replaced(&first, &mut |e| {
@@ -448,8 +467,19 @@ impl Parser<'_> {
     }
 }
 
+/// What a function makes of a name: its `value` is the `name`, and a `+` puts two texts together.
+fn of_names(rule: &Expr) -> Expr {
+    replaced(rule, &mut |e| match e {
+        Expr::ColumnValue { span } => Some(Expr::ColumnName { span: *span }),
+        Expr::Arithmetic { op: Arith::Add, left, right, span } => {
+            Some(Expr::Call { name: "join_text".to_string(), args: vec![of_names(left), of_names(right)], span: *span })
+        }
+        _ => None,
+    })
+}
+
 /// What `largest(largest(where Q))` does.
-const TWICE: &str = "The inner one reads each row, and the outer one all the rows";
+const TWICE: &str = "The inner one gives a value for each row, and the outer one works on those values";
 
 /// Whether a value says what to make of each column that a `where` chooses.
 fn makes_of_each(value: &Expr, schema: &Schema) -> bool {
@@ -474,17 +504,83 @@ fn of_several(word: &str) -> bool {
 /// The functions that read a choice of columns across each row.
 const READ_ACROSS: [&str; 4] = ["total", "average", "smallest", "largest"];
 
+/// The word that asks a question of several columns, in the grammar's spelling and in others.
+fn quantifier(name: &str) -> Option<&'static str> {
+    match name {
+        "any" | ".any" | ANY => Some("any"),
+        "every" | "all" | ".all" | EVERY => Some("every"),
+        _ => None,
+    }
+}
+
+/// What was given to a word without what another library says beside it and the grammar has no need of: `na.rm = TRUE` and pandas'
+/// `axis = 1` (2026-12-27). `axis = 0` reads down the column, and is another question.
+fn without_beside(args: &[Expr]) -> Vec<Expr> {
+    let needless = |part: &Expr| {
+        let Expr::Call { name, args, .. } = part else { return false };
+        match name.strip_prefix(habits::GIVEN_BY_NAME) {
+            Some("na.rm" | "skipna" | "numeric_only") => true,
+            Some("axis") => matches!(args.as_slice(), [Expr::Whole { value: 1, .. }]) || matches!(args.as_slice(), [Expr::Text { value, .. }] if value == "columns"),
+            _ => false,
+        }
+    };
+    args.iter().filter(|part| !needless(part)).cloned().collect()
+}
+
+/// `(where(Q) > 4).any(axis = 1)` in an `add`, with the question asked of each column by its name (2026-12-27): `where_any` belongs to a
+/// `keep`. It was told a `where` with the question in it, which writes over the columns. `too_many` where a line would be too long.
+fn each_written_out(value: &Expr, schema: &Schema, too_many: &mut bool) -> Option<(Expr, String)> {
+    let mut why = None;
+    let held = replaced(value, &mut |e| {
+        let Expr::Call { name, args, span } = e else { return None };
+        let every = quantifier(name)?;
+        let args = without_beside(args);
+        let [test] = args.as_slice() else { return None };
+        let (asked, test, _) = of_one_choice(test, schema, false)?;
+        let test = if habits::holds_theirs(&test) { habits::in_words_of_ours(&test, schema)?.0 } else { test };
+        let chosen: Vec<String> =
+            schema.columns.iter().filter(|(name, kind)| crate::check::holds_for(&asked, name, *kind) == Ok(true)).map(|(name, _)| name.clone()).collect();
+        *too_many |= chosen.len() > crate::check::SPELL_OUT_AT_MOST;
+        if chosen.is_empty() || *too_many {
+            return None;
+        }
+        why.get_or_insert("a question of several columns at once belongs to a `keep`. In an `add` each column is asked by its name".to_string());
+        Some(crate::check::ask_each(every == "every", chosen, &test, *span))
+    });
+    Some((held, why?))
+}
+
 /// `average([q1, q2])` and `average(name starts with "q")` with the `where` that each lacks, and why.
 fn across_a_row(value: &Expr, schema: &Schema) -> Option<(Expr, String)> {
     let mut why = None;
     let held = replaced(value, &mut |e| {
-        let Expr::Call { name: agg, args, span } = e else { return None };
+        let Expr::Call { name: word, args, span } = e else { return None };
+        let args = without_beside(args);
         let [one] = args.as_slice() else { return None };
+        let agg = our_aggregate(word)?;
         if !READ_ACROSS.contains(&agg.as_str()) {
             return None;
         }
+        // `(where(Q) * 2).sum(axis = 1)`, with what is made of each beside the question.
+        if !is_choice(one, SEVERAL) {
+            if let Some((asked, rule, _)) = of_one_choice(one, schema, false) {
+                let plain = matches!(rule, Expr::ColumnValue { .. });
+                let rule = if habits::holds_theirs(&rule) { habits::in_words_of_ours(&rule, schema)?.0 } else { rule };
+                why.get_or_insert(format!(
+                    "{} reads several columns of the row in a `where`{}, and leaves a missing value out",
+                    if agg == *word { format!("`{agg}`") } else { format!("the grammar's word for `{}` is `{agg}`, which", word.trim_start_matches('.')) },
+                    if plain { "" } else { ", with what to make of each beside the question" }
+                ));
+                let inside = if plain { vec![asked] } else { vec![asked, rule] };
+                return Some(Expr::Call { name: agg.clone(), args: vec![Expr::Call { name: CHOSEN.to_string(), args: inside, span: *span }], span: *span });
+            }
+            if agg != *word {
+                return None;
+            }
+        }
         let (asked, reason) = if is_choice(one, SEVERAL) {
-            (question(one, schema)?.0, format!("`{agg}` takes one column, or a `where` that chooses several of the row"))
+            let ours = if agg == *word { format!("`{agg}`") } else { format!("the grammar's word for `{word}` is `{agg}`, which") };
+            (question(one, schema)?.0, format!("{ours} takes one column, or a `where` that chooses several of the row, and leaves a missing value out"))
         } else if asks_about_columns(one) || looks_for_a_text(one) {
             (question(one, schema)?.0, format!("a question about the columns goes inside `where`, and `{agg}` reads the ones that it chooses across each row"))
         } else {
@@ -630,6 +726,13 @@ pub(crate) fn in_its_words(e: &Expr, schema: &Schema) -> Expr {
         },
         _ => None,
     })
+}
+
+/// The question of `where(is.numeric)` in a verb that takes no `where`, as the grammar writes it.
+///
+/// `fill_missing(where(is.numeric), 0)` was told the mark that R puts around it, `another_way(kind is "number")` (2026-12-27).
+pub(crate) fn as_a_question(asked: &Expr, schema: &Schema) -> Expr {
+    question(asked, schema).map_or_else(|| asked.clone(), |(asked, _)| asked)
 }
 
 /// The question that chooses the columns, and what was wrong with it.

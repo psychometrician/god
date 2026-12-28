@@ -333,7 +333,7 @@ fn a_word_of_another_library_is_said_in_the_grammars_own() {
         ("sapply([price], [mine])", "`sapply` runs a function on each value, and god runs none"),
         (r#".str.replace([code], "[A-Z]+", "", regex = yes)"#, r#"`replace_text([code], "...", "")`. `replace_text` takes plain text, not a pattern"#),
         (r#"format([day], "%d %B %Y")"#, r#"The grammar has no names of months, and writes the day as "2026-12-05""#),
-        (".str.isdigit([code])", "`to_number([code]) is not missing`. It takes a sign and a point for a number too"),
+        (".str.isdigit([code])", "no word here asks whether a text is a number, and `to_number` stops at the first one that is not"),
         (".dt.isocalendar([day])", "For a date the grammar has: year, month, day"),
     ] {
         let message = refusal(&format!("orders then sort [id] then add [x] as {called}"));
@@ -1883,7 +1883,7 @@ fn a_choice_of_columns_in_another_place_is_put_right() {
         ("summarize [t] as first([q1], [q2])", "`first` takes one column, and 2 were written"),
         // What stands beside a `where` and does not read `value` is a column of its own.
         ("summarize where kind is \"number\", total([q1])", "`summarize where kind is \"number\" as average(value), [total_q1] as total([q1])`"),
-        ("add [t] as sum(where name starts with \"q\")", "the grammar's word for it is `total`: `total(where name starts with \"q\")`"),
+        ("add [t] as sum(where name starts with \"q\")", "`add [t] as total(where name starts with \"q\")`"),
         ("add [t] as median(where name starts with \"q\")", "The words that do are `total`, `average`, `largest` and `smallest`"),
         ("summarize where another_way((name is not \"\")) as average(value)", "columns are chosen by a question"),
     ] {

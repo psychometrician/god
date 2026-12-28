@@ -106,11 +106,30 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
         };
         line.filter(runs)
     };
+    // The rows that a `filter` of theirs keeps and the line would not: the ones with no value where a `not` asks about it.
+    let with_theirs = |steps: &[Step]| {
+        let mut said = String::new();
+        let kept = steps
+            .iter()
+            .map(|step| match step {
+                Step::Keep { condition, span } => match habits::with_the_rows_theirs_keeps(&word, condition) {
+                    Some((condition, note)) => {
+                        said = note;
+                        Step::Keep { condition, span: *span }
+                    }
+                    None => step.clone(),
+                },
+                _ => step.clone(),
+            })
+            .collect::<Vec<_>>();
+        (kept, said)
+    };
     let next = match check::check_tables(&plan, input, others) {
         Ok(_) => {
             let lead = if otherwise.is_some() { "then " } else { "" };
-            if let Some(line) = same(theirs) {
-                return Diagnostic { message: format!("{}: `{lead}{line}`", refusal.message), ..refusal };
+            let (steps, holes) = with_theirs(theirs);
+            if let Some(line) = same(&steps) {
+                return Diagnostic { message: format!("{}: `{lead}{line}`{holes}", refusal.message), ..refusal };
             }
             // A column that a `transmute` keeps can be one that is not there.
             let kept = all.and_then(|all| check::steps_in(&format!("pick {all}"))).map(|pick| Plan { steps: [plan.steps.clone(), pick].concat(), ..plan.clone() });
@@ -129,12 +148,12 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
     let Some(place) = theirs.iter().rposition(starts) else { return refusal };
     // The refusal has a line for the one step that is wrong, and the rest of theirs stands round it.
     let whole = check::line_of(&next, &theirs[place]).and_then(|line| {
-        let steps = [&theirs[..place], &line.steps, &theirs[place + 1..]].concat();
-        Some((same(&steps)?, line))
+        let (steps, holes) = with_theirs(&[&theirs[..place], &line.steps, &theirs[place + 1..]].concat());
+        Some((same(&steps)?, line, holes))
     });
     let text = match whole {
-        Some((whole, line)) if line.is_a_value => format!("{}. The whole of it: `{whole}`", next.message),
-        Some((whole, line)) => {
+        Some((whole, line, holes)) if line.is_a_value => format!("{}. The whole of it: `{whole}`{holes}", next.message),
+        Some((whole, line, _)) => {
             let lead = if line.text.starts_with("then ") { "then " } else { "" };
             next.message.replacen(&format!("`{}`", line.text), &format!("`{lead}{whole}`"), 1)
         }

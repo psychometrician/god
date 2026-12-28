@@ -225,15 +225,18 @@ impl Parser<'_> {
         let mut made: Vec<String> = Vec::new();
         let mut names: Vec<String> = Vec::new();
         let mut unknown = false;
+        let mut week = String::new();
         let mut first: Option<String> = None;
         for ((key, descending), called) in keys.iter().zip(called) {
             let columns: Vec<String> = match key {
                 What::Columns(held) => held.iter().map(|n| piece(&n.text)).collect(),
                 What::Asked(value) => {
                     let name = called.map_or_else(|| if made.is_empty() { "key".to_string() } else { format!("key_{}", made.len() + 1) }, |name| piece(&name));
-                    let mut value = value.clone();
+                    let theirs = value.clone();
+                    let mut value = theirs.clone();
                     if habits::holds_another_librarys(&value) {
                         unknown |= habits::put_in_ours(vec![&mut value], &habits::known_but(&self.made_so_far())).is_none();
+                        week = habits::note_on_the_week(&[theirs], std::slice::from_ref(&value));
                     }
                     let value = written(&value);
                     made.push(format!("[{name}] as {value}"));
@@ -249,10 +252,11 @@ impl Parser<'_> {
         if made.is_empty() {
             return Some(Diagnostic::illegal(because(Theirs::List, "", &[], &line), at));
         }
+        let (line, note) = crate::check::line_in_our_words(line, &habits::known_but(&self.made_so_far()));
         // In the grammar's words where it has them: `.abs([price])` is in no language that a reader writes.
         let value = first.filter(|_| !unknown).or_else(|| computed.first().map(|value| written(value)))?;
         // Another library's function has a line of its own where it stands in an `add`.
-        let steps = if unknown { " with an `add`, and name that here".to_string() } else { format!(": `then add {} then {line}`", made.join(", ")) };
+        let steps = if unknown { " with an `add`, and name that here".to_string() } else { format!(": `then add {} then {line}`{week}{note}", made.join(", ")) };
         Some(Diagnostic::illegal(format!("`{what}` takes columns, and `{value}` is a computed value. Make it a column first{steps}"), at))
     }
 

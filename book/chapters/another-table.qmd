@@ -283,6 +283,52 @@ sales |>
 
 :::
 
+Without `unmatched`, the Sprocket rows stay, and they have no maker. A summary by
+`maker` puts them in a group of their own, whose name is missing:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run('
+  sales
+    then join products
+    then summarize [revenue] as total([revenue]) by [maker]
+')
+```
+
+### R
+
+```{r}
+sales |>
+  join(products) |>
+  summarize(revenue = total(revenue), by = maker)
+```
+
+### Python
+
+```{python}
+(sales
+  >> join(products)
+  >> summarize(revenue = total(col.revenue), by = col.maker))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  join(products) |>
+  summarize(revenue = total(col.revenue), by = col.maker)
+```
+
+:::
+
+So the revenue still adds up to all of the sales. SQL, dplyr, polars and
+DataFrames.jl make such a group too. pandas' `groupby` leaves those rows out, and
+says nothing about it. When you want them left out, say so with
+`drop_missing(maker)` before the `summarize`.
+
 The examples above sort before they take, and the sort is not decoration. A
 table in a database has no order of its own, so there the rows of a join come back
 in an order that the database chooses. So `take` straight after a join is refused,

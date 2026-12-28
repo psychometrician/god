@@ -360,13 +360,12 @@ fn text_a_conversion_cannot_read_is_refused_by_name() {
             || message.contains(r#"illegal: `to_number([raw])` met the text "  bob  ", which is not a number"#),
         "the refusal does not name the call and the value: {message}"
     );
-    assert!(message.contains("write `digits_of([raw])`"), "the refusal does not name the way round: {message}");
+    assert!(message.contains("`to_number(when([raw] is not \"  "), "the refusal does not leave it missing: {message}");
 
     let message = refusal(&conn, "people", "people then add [d] as to_date([raw])");
-    assert!(
-        message.contains("which is not a date. A date is read written year first"),
-        "to_date's refusal does not say what a date looks like: {message}"
-    );
+    assert!(message.contains("Where it stands for no date, leave it missing: `to_date(when([raw] is not \"  "), "to_date's refusal does not leave it missing: {message}");
+    let message = refusal(&conn, "people", "people then add [d] as to_date(\"15/01/2026\")");
+    assert!(message.contains("which is not a date. A date is read written year first"), "to_date's refusal does not say what a date looks like: {message}");
 
     let conn = Connection::open_in_memory().expect("an in-memory database");
     conn.execute_batch(
@@ -406,6 +405,17 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
         (["(45.00)", "3", "9"], r#"when([t] contains "(", -1, otherwise 1) * digits_of([t])"#, ["-45.0", "3.0", "9.0"]),
         (["$1,200", "$3", "about 9"], "digits_of([t])", ["1200.0", "3.0", "9.0"]),
         (["1,200", "12,345", "9"], "digits_of([t])", ["1200.0", "12345.0", "9.0"]),
+        // What stands between the thousands: `digits_of` read 1 out of `1 200`, and 2.5 out of `2.500.000 EUR`.
+        (["1 200", "-1 450", "3"], r#"to_number(replace_text([t], " ", ""))"#, ["1200.0", "-1450.0", "3.0"]),
+        (["1\u{a0}200", "1\u{a0}000\u{a0}000", "3"], "to_number(replace_text([t], \"\u{a0}\", \"\"))", ["1200.0", "1000000.0", "3.0"]),
+        (["1 200,50", "0,5", "3"], r#"to_number(replace_text(replace_text([t], " ", ""), ",", "."))"#, ["1200.5", "0.5", "3.0"]),
+        (["1''200.50", "7", "3"], r#"to_number(replace_text([t], "'", ""))"#, ["1200.5", "7.0", "3.0"]),
+        (["1.234.567", "2.500", "3"], r#"to_number(replace_text([t], ".", ""))"#, ["1234567.0", "2500.0", "3.0"]),
+        (["2.500 EUR", "1.100 EUR", "3"], r#"digits_of(replace_text([t], ".", ""))"#, ["2500.0", "1100.0", "3.0"]),
+        (["2.500.000 EUR", "EUR 1.100.000", "3"], r#"digits_of(replace_text([t], ".", ""))"#, ["2500000.0", "1100000.0", "3.0"]),
+        (["1.200,50 EUR", "43,20 EUR", "3"], r#"digits_of(replace_text(replace_text([t], ".", ""), ",", "."))"#, ["1200.5", "43.2", "3.0"]),
+        (["1 200 EUR", "2 000 000 EUR", "3"], r#"digits_of(replace_text([t], " ", ""))"#, ["1200.0", "2000000.0", "3.0"]),
+        (["-2.500 EUR", "1.100 EUR", "3"], r#"when([t] contains "-", -1, otherwise 1) * digits_of(replace_text([t], ".", ""))"#, ["-2500.0", "1100.0", "3.0"]),
     ] {
         let values = texts.iter().enumerate().map(|(i, text)| format!("({i}, '{text}')")).collect::<Vec<_>>().join(", ");
         conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES {values};")).expect("the texts");
@@ -415,9 +425,41 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
         let numbers = |texts: &[&str]| texts.iter().map(|t| t.parse::<f64>().expect("a number")).collect::<Vec<_>>();
         assert_eq!(numbers(&found.iter().map(|row| row[0].as_str()).collect::<Vec<_>>()), numbers(&right), "{texts:?}");
     }
+    // **One text that is no number or no date in a column of good ones is left missing** (2026-12-27), and a date with a part left out has
+    // a line of its own. Each was told `"month first"`, and by that the good ones were refused.
+    for (texts, called, line, right) in [
+        (["n/a", "9.5"], "to_number([t])", r#"to_number(when([t] is not "n/a", [t]))"#, ["missing", "9.5"]),
+        (["", "9.5"], "to_number([t])", r#"to_number(when([t] is not "", [t]))"#, ["missing", "9.5"]),
+        (["-", "9.5"], "to_number([t])", r#"to_number(when([t] is not "-", [t]))"#, ["missing", "9.5"]),
+        (["n/a", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not "n/a", [t]))"#, ["missing", "2026-12-03"]),
+        ([" ", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not " ", [t]))"#, ["missing", "2026-12-03"]),
+        (["2026-02-30", "2026-12-03"], "to_date([t])", r#"to_date(when([t] is not "2026-02-30", [t]))"#, ["missing", "2026-12-03"]),
+        (["unknown", "3/12/2026"], r#"to_date([t], "day first")"#, r#"to_date(when([t] is not "unknown", [t]), "day first")"#, ["missing", "2026-12-03"]),
+        (["30/02/2026", "3/12/2026"], r#"to_date([t], "day first")"#, r#"to_date(when([t] is not "30/02/2026", [t]), "day first")"#, ["missing", "2026-12-03"]),
+        (["15/01/2026", "3/12/2026"], r#"to_date([t], "month first")"#, r#"to_date([t], "day first")"#, ["2026-01-15", "2026-12-03"]),
+        (["01/15/2026", "12/3/2026"], r#"to_date([t], "day first")"#, r#"to_date([t], "month first")"#, ["2026-01-15", "2026-12-03"]),
+        (["2026-01-15", "2026-12-03"], r#"to_date([t], "month first")"#, "to_date([t])", ["2026-01-15", "2026-12-03"]),
+        (["2026", "2027"], "to_date([t])", r#"to_date(join_text([t], "-01-01"))"#, ["2026-01-01", "2027-01-01"]),
+        (["12/2026", "1/2027"], "to_date([t])", r#"to_date(join_text("01/", [t]), "day first")"#, ["2026-12-01", "2027-01-01"]),
+        (["Q4 2026", "Q1 2027"], "to_date([t])", r#"to_date(join_text(last_characters([t], 4), "-", to_text(3 * digits_of(first_characters([t], 2)) - 2), "-01"))"#, ["2026-10-01", "2027-01-01"]),
+        (["2026-Q4", "2027-Q1"], "to_date([t])", r#"to_date(join_text(first_characters([t], 4), "-", to_text(3 * digits_of(last_characters([t], 1)) - 2), "-01"))"#, ["2026-10-01", "2027-01-01"]),
+        (["46359", "46023"], "to_date([t])", r#"days_after(to_date("1899-12-30"), to_number([t]))"#, ["2026-12-03", "2026-01-01"]),
+        (["2026.12.03", "2027.1.5"], "to_date([t])", r#"to_date(replace_text([t], ".", "-"))"#, ["2026-12-03", "2027-01-05"]),
+    ] {
+        conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES (1, '{}'), (2, '{}');", texts[0], texts[1])).expect("the texts");
+        let message = refusal(&conn, "sums", &format!("sums then add [x] as {called}"));
+        assert!(message.contains(&format!("`{line}`")), "{texts:?}: {message}");
+        let (_, found) = run(&conn, "sums", &format!("sums then sort [id] then add [x] as to_text({line}) then pick [x]"));
+        assert_eq!(found.iter().map(|row| row[0].as_str()).collect::<Vec<_>>(), right, "{texts:?}");
+    }
+    for (text, says) in [("3-12", "It has no year"), ("26-Dec", "It has no year"), ("2026-W49", "It is a week"), ("\"n/a\"", "A date is read written year first")] {
+        conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES (1, '{text}');")).expect("the text");
+        let message = refusal(&conn, "sums", "sums then add [x] as to_date([t])");
+        assert!(message.contains(says), "{text}: {message}");
+    }
     // A date as Excel writes it, and one with nothing between its parts.
     for (text, called, says) in [
-        ("3-Dec-26", r#"to_date([t], "day first")"#, "Where the month is a name"),
+        ("3-Dec-26", r#"to_date([t], "day first")"#, "The month is a name, which no word here reads"),
         ("15/01/26", r#"to_date([t], "day first")"#, "Where the year has two digits"),
         ("20261203", "to_date([t])", r#"`to_date(join_text(first_characters([t], 4), "-", characters_from([t], 5, 2), "-", characters_from([t], 7, 2)))`"#),
     ] {
@@ -435,6 +477,24 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
         ("Dec 3 2026", R, r#"sums$t <- as.Date(sums$t, "%b %d %Y")"#),
         ("Dec 2026", R, r#"sums$t <- as.Date(paste(1, sums$t), "%d %b %Y")"#),
         ("5.12.26", R, r#"sums$t <- as.Date(sums$t, "%d.%m.%y")"#),
+        ("3. December 2026", R, r#"sums$t <- as.Date(sums$t, "%d. %b %Y")"#),
+        ("Thu, 3 Dec 2026", R, r#"sums$t <- as.Date(sums$t, "%a, %d %b %Y")"#),
+        ("Thursday, December 3, 2026", R, r#"sums$t <- as.Date(sums$t, "%a, %b %d, %Y")"#),
+        ("3rd December 2026", R, r#"sums$t <- as.Date(sub("([0-9])(st|nd|rd|th)", "\\1", sums$t), "%d %b %Y")"#),
+        ("December 3rd, 2026", R, r#"sums$t <- as.Date(sub("([0-9])(st|nd|rd|th)", "\\1", sums$t), "%b %d, %Y")"#),
+        ("3rd of December 2026", R, r#"sums$t <- as.Date(sub("([0-9])(st|nd|rd|th)", "\\1", sums$t), "%d of %b %Y")"#),
+        ("2026-Dec-03", R, r#"sums$t <- as.Date(sums$t, "%Y-%b-%d")"#),
+        ("03DEC2026", R, r#"sums$t <- as.Date(sums$t, "%d%b%Y")"#),
+        ("Dec-26", R, r#"sums$t <- as.Date(paste(1, sums$t), "%d %b-%y")"#),
+        ("Dec-26", Python, r#"sums["t"] = pd.to_datetime(sums["t"], format="%b-%y")"#),
+        ("3-December-26", Python, r#"sums["t"] = pd.to_datetime(sums["t"], format="%d-%B-%y")"#),
+        ("Thu, 3 Dec 2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"])"#),
+        ("3rd December 2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"].str.replace(r"([0-9])(st|nd|rd|th)", r"\1", regex=True))"#),
+        ("Thu, 3 Dec 2026", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"e, dd u yyyy")"#),
+        ("Thursday, December 3, 2026", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"E, U dd, yyyy")"#),
+        ("2026-Dec-03", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"yyyy-u-dd")"#),
+        ("Dec-26", Julia, r#"sums.t = passmissing(Date).(sums.t, dateformat"u-yy") .+ Year(2000)"#),
+        ("n/a", R, r#"to_date(when(t != "n/a", t))"#),
         ("3-Dec-26", Python, r#"sums["t"] = pd.to_datetime(sums["t"], format="%d-%b-%y")"#),
         ("3-Dec-2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"])"#),
         ("December 3, 2026", Python, r#"sums["t"] = pd.to_datetime(sums["t"])"#),
@@ -451,6 +511,22 @@ fn a_text_that_is_no_number_is_told_by_its_look() {
         let message = god_core::respell::speaking(Some(language), || refusal(&conn, "sums", "sums then add [x] as to_date([t])"));
         assert!(message.contains(&format!("`{line}`")), "{text}: {message}");
     }
+    // And a time behind it: `%H` reads `3:04 PM` as four minutes past three in the night, with no word.
+    for (text, line) in [
+        ("3 Dec 2026 3:04 PM", r#"sums$t <- as.POSIXct(sums$t, format = "%d %b %Y %I:%M %p", tz = "UTC")"#),
+        ("Dec 3, 2026, 14:30:05", r#"sums$t <- as.POSIXct(sums$t, format = "%b %d, %Y, %H:%M:%S", tz = "UTC")"#),
+        ("03DEC2026:14:30:00", r#"sums$t <- as.POSIXct(sums$t, format = "%d%b%Y:%H:%M:%S", tz = "UTC")"#),
+        ("3/12/26 9:05am", r#"sums$t <- as.POSIXct(sums$t, format = "%d/%m/%y %I:%M%p", tz = "UTC")"#),
+    ] {
+        conn.execute_batch(&format!("CREATE OR REPLACE TABLE sums (id DOUBLE, t VARCHAR); INSERT INTO sums VALUES (1, '{text}');")).expect("the text");
+        let message = god_core::respell::speaking(Some(R), || refusal(&conn, "sums", "sums then add [x] as to_datetime([t])"));
+        assert!(message.contains(&format!("`{line}`")), "{text}: {message}");
+    }
+    // A long value has no looks. With them, three conversions inside each other were a query of 196,000 letters, and are 100,000 without.
+    let nested = "sums then add [x] as to_date(to_text(to_date(to_text(to_date([t])))))";
+    let columns = god_core::Schema::new([("t", god_core::Type::Text)]);
+    let query = god_core::compile(nested, &columns, "sql").expect("a sentence").text;
+    assert!(query.len() < 130_000, "the query has {} letters", query.len());
     // A pattern given to the grammar's own word is told the same before a row is read.
     for (called, says) in [
         (r#"to_date([t], "%d-%b-%y")"#, r#"`sums$t <- as.Date(sums$t, "%d-%b-%y")`"#),

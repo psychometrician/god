@@ -756,11 +756,13 @@ check("a query DuckDB stops as it runs is shown in DuckDB's words",
 stopped <- tryCatch(run("t then add [x] as to_number([product])", t = data.frame(product = c("Widget", "Widget"))),
                     error = conditionMessage)
 check("text to_number cannot read is refused in god's words", stopped,
-      paste0("\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. To read the digits out of ",
-             "text such as \"$1,200\", write `digits_of([product])`, which is missing where there are none. It leaves a minus sign out"))
+      paste0("\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. Where it stands for no number, ",
+             "leave it missing: `to_number(when([product] is not \"Widget\", [product]))`"))
+check("and the line that it shows answers",
+      run("t then add [x] as to_number(when([product] is not \"Widget\", [product]))", t = data.frame(product = c("Widget", "12.5")))$x, c(NA, 12.5))
 check_error("and in R's spelling, from R",
             collect(data.frame(day = "soon") |> add(d = to_date(day))),
-            "illegal: `to_date(day)` met the text \"soon\", which is not a date. A date is read written year first, as \"2026-01-15\"")
+            "illegal: `to_date(day)` met the text \"soon\", which is not a date. Where it stands for no date, leave it missing: `to_date(when(day != \"soon\", day))`")
 check("a missing value is not refused, and converts to missing",
       is.na(collect(data.frame(x = c("1", NA)) |> add(n = to_number(x)))$n), c(FALSE, TRUE))
 check_error("a line break in the value is shown, and the refusal kept whole",
@@ -1560,7 +1562,7 @@ for (case in list(
   list("fill's .direction", quote(collect(patches |> fill_missing(w, .direction = "down"))), "sort(when) |> add(w = latest(w))", NULL),
   list("a group given to the function", quote(patches |> summarize(m = average(v, by = g))),
        "The group goes in the verb", NULL),
-  list("two columns in total", quote(collect(patches |> add(m = total(v, w)))), "`v + w`", quote(patches |> add(m = v + w))),
+  list("two columns in total", quote(collect(patches |> add(m = total(v, w)))), "`total(where(is_in(name, \"v\", \"w\")))`. It leaves a missing value out", quote(patches |> add(m = total(where(is_in(name, "v", "w")))))),
   list("two columns in max", quote(collect(patches |> add(m = max(v, w)))),
        "`largest(where(is_in(name, \"v\", \"w\")))`",
        quote(patches |> add(m = largest(where(is_in(name, "v", "w")))))),
@@ -1930,7 +1932,7 @@ cat("\nseveral parts in one pick, and several rules in one step (2026-12-22)\n")
         list(names(run(sprintf("parts then summarize [n] as row_count() by [%s]", toString(wanted)))), nrow(run(paste("parts then sort", toString(sprintf("[%s]", wanted)))))),
         list(c("q1", "q2", "n"), nrow(parts)))
   check("which reads it", names(collect(parts |> pick(where(is_in(name, wanted))))), wanted)
-  check_error("a function of names is told the rule", parts |> rename(toupper), "rename(upper(name))")
+  check_error("a function of names is told the rule", collect(parts |> rename(toupper)), "rename(upper(name))")
   check_error("and a column with its table in front, that a new name goes first", parts |> rename(parts$q1), "`rename` takes `new = old` pairs")
   check("a rule renames every column", names(collect(parts |> rename(upper(name)))),
         c("ID", "REGION", "Q1", "Q2", "NOTES"))
@@ -2915,6 +2917,9 @@ local({
   pasted("orders |> summarize(n = row_count(), by = c(customer, month(day)))", "|> add", "orders {}", months)
   pasted("orders |> summarize(n = row_count(), by = c(month(day), customer)) |> pick(customer, key, n)", "|> add", "orders {} |> pick(customer, key, n)", months)
   pasted("orders |> summarize(n = row_count(), by = month(day))", "|> add", "orders {}", data.frame(key = c(1, 2, 3), n = c(1, 3, 2)))
+  # The values beside such a group are in the grammar's words too (2026-12-28).
+  pasted("orders |> summarize(top = max(id), n = n(), by = month(day))", "|> add", "orders {}",
+         data.frame(key = c(1, 2, 3), top = as.numeric(tapply(orders$id, as.POSIXlt(orders$day)$mon + 1, max)), n = c(1, 3, 2)))
   pasted("orders |> keep(price > average(price), list > 50, by = customer) |> pick(id)", "|> add", "orders {} |> pick(id)", data.frame(id = 4L))
   pasted("orders |> keep(matching(vip, by = customer) & price > average(price)) |> pick(id)", "|> add", "orders {} |> pick(id)", data.frame(id = 4L))
   pasted("orders |> take(3, desc(price)) |> pick(id)", "sort(", "orders |> {} |> pick(id)", data.frame(id = c(2L, 4L, 6L)))
@@ -3035,6 +3040,55 @@ local({
           tryCatch(collect(eval(parse(text = paste(read, "; bank |> pick(id, written)")), new.env(parent = here)))$written, error = function(e) paste(said, conditionMessage(e))),
           as.Date(c("2026-12-03", "2027-01-15", "2026-02-01", "2026-02-28", "2026-03-09", NA)))
   }
+  # What a reader writes who has used dplyr for years, on a table with gaps in every column (2026-12-27).
+  shops <- data.frame(id = 1:4, shop = c("Ulm", NA, "Hof", "Ulm"), q1 = c(1, 2, NA, 4), q2 = c(5, NA, 7, 8), price = c(5, NA, 9, 2),
+                      day = as.Date("2026-11-29") + c(0, 1, NA, 6), code = c("12", "a1", NA, "7"))
+  row_sum <- c(6, 2, 7, 12)
+  for (case in list(
+    # The kind of a column asked with a `!`, in a function and in a formula.
+    list("pick(where(!is.numeric))", "pick(", "shops |> {}", shops[c("shop", "day", "code")]),
+    list("pick(where(~ !is.numeric(.x)))", "pick(", "shops |> {}", shops[c("shop", "day", "code")]),
+    list("pick(where(\\(x) is.character(x) | is.factor(x)))", "pick(", "shops |> {}", shops[c("shop", "code")]),
+    # A rule for the names as a function.
+    list("rename(toupper)", "rename(", "shops |> {}", stats::setNames(shops, toupper(names(shops)))),
+    list("rename(\\(n) paste0(\"x_\", n))", "rename(", "shops |> {}", stats::setNames(shops, paste0("x_", names(shops)))),
+    list("rename(~ toupper(.x))", "rename(", "shops |> {}", stats::setNames(shops, toupper(names(shops)))),
+    # Several columns in one word, where one of them is missing.
+    list("add(s = total(q1, q2)) |> pick(id, s)", "total(where(", "shops |> add(s = {}) |> pick(id, s)", data.frame(id = 1:4, s = row_sum)),
+    list("add(s = total(c(q1, q2))) |> pick(id, s)", "add(", "shops |> {} |> pick(id, s)", data.frame(id = 1:4, s = row_sum)),
+    list("add(s = max(c(q1, q2), na.rm = TRUE)) |> pick(id, s)", "add(", "shops |> {} |> pick(id, s)", data.frame(id = 1:4, s = c(5, 2, 7, 8))),
+    list("add(mean = mean(c(q1, q2), na.rm = TRUE)) |> pick(id, mean)", "add(", "shops |> {} |> pick(id, mean)", data.frame(id = 1:4, mean = c(3, 2, 7, 6))),
+    list("keep(is_missing(value)) |> pick(id)", "keep(", "shops |> {} |> pick(id)", data.frame(id = 2:3)),
+    list("fill_missing(where(is.numeric), 0) |> pick(id, q1, price)", "add(", "shops |> {} |> pick(id, q1, price)", data.frame(id = 1:4, q1 = c(1, 2, 0, 4), price = c(5, 0, 9, 2))),
+    # A question that a gap answers with neither yes nor no.
+    list("filter(!price %in% c(5, 2)) |> pick(id)", "keep(", "shops |> {} |> pick(id)", data.frame(id = 2:3)),
+    # lubridate's week begins on a Sunday, which is 1.
+    list("filter(between(wday(day), 2, 6)) |> pick(id)", "keep(", "shops |> {} |> pick(id)", data.frame(id = 2L)),
+    list("filter(between(wday(day), 1, 6)) |> pick(id)", "keep(", "shops |> {} |> pick(id)", data.frame(id = 1:2)),
+    list("filter(!between(wday(day), 2, 6)) |> pick(id)", "keep(", "shops |> {} |> pick(id)", data.frame(id = c(1L, 4L))),
+    # A power that is worked out.
+    list("mutate(z = (price + 4)^(1/2)) |> pick(id, z)", "add(", "shops |> {} |> pick(id, z)", data.frame(id = 1:4, z = sqrt(shops$price + 4))),
+    # dplyr's `recode` leaves a gap as it is.
+    list("mutate(n = recode(shop, Ulm = \"south\", .default = \"other\")) |> pick(id, n)", "add(", "shops |> {} |> pick(id, n)", data.frame(id = 1:4, n = c("south", NA, "other", "south"))),
+    list("mutate(n = recode(shop, Ulm = \"south\", .default = \"other\", .missing = \"none\")) |> pick(id, n)", "add(", "shops |> {} |> pick(id, n)", data.frame(id = 1:4, n = c("south", "none", "other", "south"))),
+    list("add(r = c(Ulm = 0.3)[shop]) |> pick(id, r)", "add(", "shops |> {} |> pick(id, r)", data.frame(id = 1:4, r = c(0.3, NA, NA, 0.3)))
+  )) {
+    asked <- sprintf("shops |> keep(id > 0) |> %s", case[[1L]])
+    if (requireNamespace("dplyr", quietly = TRUE) || !grepl("filter|mutate", case[[1L]])) {
+      pasted(gsub("(filter|mutate)\\(", "dplyr::\\1(", asked), case[[2L]], case[[3L]], case[[4L]])
+    }
+  }
+  # "Is this text a number" is asked of the table first: `to_number` stops at the row that the question is about.
+  said <- tryCatch(collect(shops |> keep(!is.na(as.numeric(code)))), error = conditionMessage)
+  read <- line(said, "shops$is_number <-")
+  check("whether a text is a number is a column of the table", tryCatch(eval(parse(text = paste(read, "; shops$is_number")), new.env(parent = here)), error = function(e) paste(said, conditionMessage(e))),
+        c(TRUE, FALSE, FALSE, TRUE))
+  # A weekday as a group counts from another day than lubridate's, and the message says so.
+  if (requireNamespace("dplyr", quietly = TRUE)) {
+    said <- tryCatch(shops |> keep(id > 0) |> dplyr::group_by(w = wday(day)) |> dplyr::summarise(n = n()), error = conditionMessage)
+    check("a group by the weekday says how the days are counted", c(grepl("by = w)`", said, fixed = TRUE), grepl("counts from Monday, which is 1", said, fixed = TRUE)), c(TRUE, TRUE))
+  }
+  check_error("a power that is another in each row has no line", collect(shops |> add(z = 1.05^id)), "`power` takes one power for all the rows")
   # A page where a date stands on the first of its rows alone, and one in the order of months that are written as words.
   page <- data.frame(text = c("rent", "bread", "train", "books"), date = as.Date(c("2026-11-30", NA, "2026-12-01", NA)))
   for (asked in c(if (requireNamespace("tidyr", quietly = TRUE)) "keep(!is_missing(text)) |> tidyr::fill(date)", "add(date = latest(date))", "add(date = zoo::na.locf(date))")) {
@@ -3055,6 +3109,10 @@ local({
     list("to_date(day)", format(days, "%d-%b-%y"), days), list("to_date(day)", format(days, "%d-%b-%Y"), days), list("to_date(day)", format(days, "%d %B %Y"), days),
     list("to_date(day, \"day first\")", format(days, "%d.%b.%Y"), days), list("to_date(day)", format(days, "%B %d, %Y"), days), list("to_date(day)", format(days, "%b %d %Y"), days),
     list("to_date(day)", format(days, "%d.%m.%y"), days), list("to_date(day, \"month first\")", format(days, "%m/%d/%y"), days), list("to_date(day)", format(days, "%b %Y"), months),
+    list("to_date(day)", format(days, "%d. %B %Y"), days), list("to_date(day)", format(days, "%a, %d %b %Y"), days), list("to_date(day)", format(days, "%A, %B %d, %Y"), days),
+    list("to_date(day)", format(days, "%Y-%b-%d"), days), list("to_date(day)", toupper(format(days, "%d%b%Y")), days), list("to_date(day)", format(days, "%b-%y"), months),
+    list("to_date(day)", c("3rd December 2026", "15th January 2027", NA, "9th May 2026"), days), list("to_date(day)", c("December 3rd, 2026", "January 15th, 2027", NA, "May 9th, 2026"), days),
+    list("to_datetime(day)", format(times, "%d %b %Y %I:%M %p"), times), list("to_datetime(day)", toupper(format(times, "%d%b%Y:%H:%M:%S")), times),
     list("to_datetime(day)", format(times, "%d-%b-%y %H:%M"), times), list("to_datetime(day)", format(times, "%B %d, %Y %H:%M:%S"), times), list("to_datetime(day)", format(times, "%d/%m/%y %H:%M"), times),
     list("to_date(day, format = \"%d-%b-%y\")", format(days, "%d-%b-%y"), days), list("to_date(day, \"%d %B %Y\")", format(days, "%d %B %Y"), days),
     list("readr::parse_date(day, \"%d-%b-%y\")", format(days, "%d-%b-%y"), days)
@@ -3245,7 +3303,7 @@ local({
   # A `where(is.numeric)` inside dplyr's `across` is dplyr's, and is told as before.
   check_error("dplyr's own `where`", collect(survey |> summarize(across(where(is.numeric), mean))), 'summarize(where(kind == "number", average(value)))')
   # Another library's word across a row, whose line is a part of the step.
-  check_error("sum across a row", collect(survey |> add(t = sum(where(starts_with(name, "q"))))), '`total(where(starts_with(name, "q")))`')
+  check_error("sum across a row", collect(survey |> add(t = sum(where(starts_with(name, "q"))))), '`add(t = total(where(starts_with(name, "q"))))`')
   check_error("a sort by several", collect(survey |> sort(where(starts_with(name, "q")))), "`sort` takes columns by name, one after another")
 })
 
@@ -4619,7 +4677,7 @@ local({
     ends(west |> dplyr::filter(revenue > 100, cost > 60), "is `keep`. `keep` takes one question. Two that both have to hold are joined by `&`: keep(revenue > 100 & cost > 60)")
     ends(west |> dplyr::arrange(product, dplyr::desc(cost)), "Largest first is `desc`: sort(product, cost, desc = cost)")
     groups <- "`group_by` is not one of the verbs. The groups go at the end of the step that works on them"
-    ends(west |> dplyr::group_by(product), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
+    ends(collect(west |> dplyr::group_by(product)), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
     ends(west |> dplyr::group_by(product) |> summarize(n = row_count()), paste0(groups, ": `summarize(n = row_count(), by = product)`"))
     ends(west |> dplyr::group_by(product) |> dplyr::mutate(profit = revenue - cost),
          paste0(groups, ". The grammar's word for `mutate` is `add`: `add(profit = revenue - cost, by = product)`"))
@@ -4630,9 +4688,10 @@ local({
          "The whole of it: `join(makers, by = product) |> summarize(makers = unique_count(maker), by = product)`")
     ends(west |> dplyr::distinct(product, dear = revenue > 150), "For those values alone, once each: `|> add(dear = revenue > 150) |> pick(product, dear) |> drop_duplicates()`")
     ends(west |> dplyr::group_by(product) |> dplyr::slice(1), ") |> take(1, by = product)`")
-    # A step that does not work on the groups, or has more wrong with it, leaves the example.
-    ends(west |> dplyr::group_by(product) |> dplyr::pull(cost), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
-    ends(west |> dplyr::group_by(product) |> dplyr::summarise(spent = sum(revnue)), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
+    # A step that god has no word for shows no other step in its place, and one with more wrong in it is told that.
+    ends(nrow(west |> dplyr::group_by(product)), paste0(groups, ": `summarize(rows = row_count(), by = product)`"))
+    ends(west |> dplyr::group_by(product) |> dplyr::pull(cost), paste0(groups, ", as `by = product`. `summarize` makes one row of each group, and `add` puts its answer beside every row. god has no word for `pull`"))
+    ends(west |> dplyr::group_by(product) |> dplyr::summarise(spent = sum(revnue)), paste0(groups, ", as `by = product`. There is no column called `revnue`."))
     ends(west |> dplyr::group_by(prodct) |> dplyr::summarise(spent = sum(revenue)), "There is no column called `prodct`. Did you mean `product`?")
     if (requireNamespace("tidyr", quietly = TRUE)) {
       ends(west |> sort(revenue) |> dplyr::group_by(product) |> tidyr::fill(cost), ": `add(cost = latest(cost), by = product)`")

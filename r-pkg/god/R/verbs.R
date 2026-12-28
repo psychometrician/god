@@ -942,8 +942,16 @@ god_renaming <- function(pairs, pipeline, here) {
     whole <- god_renaming(list(as.call(c(as.list(pairs[[1L]]), pairs[[2L]]))), pipeline, here)
     return(sub(" as ", ", ", whole, fixed = TRUE))
   }
-  if (length(pairs) != 1L || !is.null(names(pairs)) || !is.call(pairs[[1L]])) return(NULL)
+  if (length(pairs) != 1L || !is.null(names(pairs))) return(NULL)
   asked <- god_asked(pipeline, here, "rename")
+  # **`rename(toupper)`, `rename(\(n) paste0("x_", n))` and `rename(~ toupper(.x))`** go on with what the function makes of a name, and the
+  # engine tells the rule (2026-12-27). The two in the middle were told that god cannot read them.
+  rule <- god_ungroup(pairs[[1L]])
+  if (is.symbol(rule) && !as.character(rule) %in% god_columns_now(asked) && is.function(get0(as.character(rule), here)) ||
+      is.call(rule) && (identical(rule[[1L]], as.name("function")) || identical(rule[[1L]], as.name("~")) && length(rule) == 2L)) {
+    pairs[[1L]] <- call(".god_function", god_of_each(rule, columns = list(quote(name))))
+  }
+  if (!is.call(pairs[[1L]])) return(NULL)
   asked$words <- "name"
   rule <- god_settle(pairs[[1L]], asked)
   # `rename(orders$price)` names a column, and no rule for one.
@@ -995,16 +1003,7 @@ rename <- function(.data, ...) {
     god_stop(sprintf("`rename` takes the pairs themselves, and no `c` around them: %s", god_coded(god_shown(line))), call. = FALSE)
   }
   if (!length(pairs) || is.null(names) || any(!nzchar(names))) {
-    # `rename(toupper)`, a function of a name, is told the rule that asks it.
-    word <- if (length(pairs) == 1L && is.symbol(pairs[[1L]])) {
-      c(toupper = "upper", str_to_upper = "upper", trimws = "trim", str_trim = "trim")[as.character(pairs[[1L]])]
-    } else {
-      NA_character_
-    }
-    god_stop(sprintf(
-      "`rename` takes `new = old` pairs: rename(margin = profit). A rule for many columns makes each new name from the old, `name`: rename(%s(name))",
-      if (is.na(word)) "lower" else word
-    ), call. = FALSE)
+    god_stop("`rename` takes `new = old` pairs: rename(margin = profit). A rule for many columns makes each new name from the old, `name`: rename(lower(name))", call. = FALSE)
   }
   written <- vapply(seq_along(pairs), function(i) {
     sprintf("[%s] as [%s]", god_piece(names[[i]]), god_name(pairs[[i]], "rename"))

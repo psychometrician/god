@@ -51,11 +51,11 @@ _PART_OF_A_DATE = frozenset("year month day hour minute second quarter days dayo
 class _Each(Expr):
     """The value of a row, or what the function has made of it so far."""
 
-    __slots__ = ("_way", "_asks", "_equal")
+    __slots__ = ("_way", "_asks", "_equal", "_same")
 
     def __init__(self, text: str, way: _Way, asks: bool = False, negation: str | None = None, column: str | None = None, equal=None):
         super().__init__(text, negation=negation, column=column)
-        self._way, self._asks, self._equal = way, asks, equal
+        self._way, self._asks, self._equal, self._same = way, asks, equal, None
 
     def _put(self, text: str) -> _Each:
         return _Each(text, self._way)
@@ -63,7 +63,8 @@ class _Each(Expr):
     def __bool__(self):
         if not self._asks:
             raise _Unsaid
-        return self._way.answer(self)
+        # `t != "Emma"` is yes to Python where there is no `t`, and nothing here, so the other question is the one that is asked.
+        return not self._way.answer(self._same) if self._same is not None else self._way.answer(self)
 
     def __hash__(self):
         raise _Unsaid
@@ -137,7 +138,10 @@ def _kept(name: str, asks: bool):
         if not isinstance(made, Expr):
             return made
         equal = (self._text, _value(others[0])) if name == "__eq__" and not isinstance(others[0], Expr) else None
-        return type(self)(made._text, self._way, asks, made._negation, made._column, equal)
+        new = type(self)(made._text, self._way, asks, made._negation, made._column, equal)
+        if name == "__ne__":
+            new._same = self == others[0]
+        return new
 
     method.__name__ = name
     return method
@@ -198,6 +202,17 @@ class _All(_Each):
         raise _Unsaid
 
 
+class _EachGroup(_EachRow):
+    """The rows of a group, `g` in `.filter(lambda g: g.price.sum() > 20)`, whose parts are whole columns."""
+
+    def __getitem__(self, name):
+        from .columns import piece
+
+        if not isinstance(name, str):
+            raise _Unsaid
+        return _All(f"[{piece(name)}]", self._way, column=name)
+
+
 class _Held:
     """A dictionary of the reader's own, asked by the value: `rates[s]` and `rates.get(s, 0)` are a `look_up`."""
 
@@ -235,7 +250,8 @@ def _there(value) -> _Each:
 
 
 _OWN = {
-    "len": _of_a_value(len, lambda x: x._put(f".str.len({_bare(x._text)})")),
+    "len": lambda x: _All("row_count()", x._way) if isinstance(x, (_All, _EachGroup)) else
+                     x._put(f".str.len({_bare(x._text)})") if isinstance(x, _Each) else len(x),
     "str": _of_a_value(str, lambda x: x._put(f".astype({_bare(x._text)}, \"str\")")),
     "int": _of_a_value(int, lambda x: x._put(f".astype({_bare(x._text)}, \"int\")")),
     "float": _of_a_value(float, lambda x: x._put(f".astype({_bare(x._text)}, \"float\")")),
@@ -282,15 +298,79 @@ def _seen(value, deep: int = 0):
     raise _Unsaid
 
 
-def _read_again(function, deep: int = 0) -> types.FunctionType:
-    """The same function with nothing in reach but the stand-in's own words and plain values."""
+# What a function may ask of these, where it is asked of whole columns. None of them reads or writes a file.
+_ASKED_OF = {
+    "math": frozenset("sqrt log log10 log2 exp floor ceil isnan nan inf pi".split()),
+    "numpy": frozenset("where select sqrt log log10 log2 log1p exp floor ceil trunc round abs sign power mod maximum minimum fmax fmin isnan isin nan "
+                       "inf mean sum min max std var median percentile quantile clip nanmean nansum nanmin nanmax cumsum diff char pi".split()),
+    "pandas": frozenset("isna isnull notna notnull to_datetime to_numeric Timedelta Timestamp DateOffset cut qcut NA NaT".split()),
+    "datetime": frozenset("timedelta date datetime".split()),
+}
+
+
+class _Library:
+    """A library as such a function sees it: the names above, and no others."""
+
+    def __init__(self, module):
+        self._module = module
+
+    def __getattr__(self, name):
+        if name.startswith("__") or name not in _ASKED_OF[self._module.__name__]:
+            raise _Unsaid
+        return getattr(self._module, name)
+
+
+def _seen_by_columns(value, deep: int = 0):
+    """What a function sees of a value outside it where it is asked of whole columns, as `_seen` is for one that is asked of a value."""
+    if isinstance(value, types.ModuleType) and value.__name__ in _ASKED_OF:
+        return _Library(value)
+    if isinstance(value, types.FunctionType):
+        return value if _of_god(value) else _read_again(value, deep + 1, _seen_by_columns)
+    kind = type(value) if not isinstance(value, type) else value
+    if isinstance(value, Expr) or value is None or (kind.__module__ or "").partition(".")[0] in ("datetime", "pandas") and kind.__name__ in (
+            "date", "datetime", "timedelta", "Timestamp", "Timedelta", "DateOffset"):
+        return value
+    plain = (bool, int, float, str)
+    if isinstance(value, plain):
+        return value
+    if isinstance(value, (list, tuple, set, frozenset)) and all(isinstance(each, plain) for each in value):
+        # One of its own, because a function may put something into the reader's.
+        return list(value) if isinstance(value, list) else tuple(value) if isinstance(value, tuple) else set(value)
+    if isinstance(value, dict) and all(isinstance(each, plain) for pair in value.items() for each in pair):
+        return dict(value)
+    # `np.where` by its own name, `from numpy import where`.
+    module = (getattr(value, "__module__", None) or type(value).__module__ or "").partition(".")[0]
+    if getattr(value, "__name__", "") in _ASKED_OF.get(module, ()):
+        return value
+    raise _Unsaid
+
+
+def asked_of(function, what):
+    """What a function of the reader's makes of a column, or of all the columns: `lambda d: np.where(d.price > 5, "a", "b")` of `col`.
+
+    **It is asked with nothing in reach that could do anything else** (2026-12-27). It was called as it stood, once, so
+    `west.assign(z = f)` ran whatever `f` does, and wrote its file. `None` where it cannot be asked so, and the words are general then."""
+    try:
+        if isinstance(function, types.FunctionType) and not _of_god(function):
+            return _read_again(function, 0, _seen_by_columns)(what)
+        return _seen_by_columns(function)(what)
+    except _Unsaid:
+        return None
+
+
+def _read_again(function, deep: int = 0, seen_as=None) -> types.FunctionType:
+    """The same function with nothing in reach but the stand-in's own words and plain values. `seen_as` says what it sees of a value
+    that stands outside it."""
+    _seen = seen_as or globals()["_seen"]
     code = function.__code__
     steps = list(dis.get_instructions(code))
-    # A loop, a `try`, a function inside it and a question about `None` itself have no line.
+    # A loop, a `try`, a function inside it and a question about `None` itself have no line. A function that is asked of whole columns may
+    # hold another, which has no more in reach than it has.
+    not_read = _NOT_READ if seen_as is None else _NOT_READ - {"MAKE_FUNCTION", "IS_OP"}
     if deep > 2 or getattr(code, "co_exceptiontable", b"") or any(
-            "BACKWARD" in step.opname or step.opname.endswith(("IF_NONE", "IF_NOT_NONE")) or step.opname in _NOT_READ for step in steps):
+            "BACKWARD" in step.opname or step.opname.endswith(("IF_NONE", "IF_NOT_NONE")) or step.opname in not_read for step in steps):
         raise _Unsaid
-    seen = {"__builtins__": {}}
+    seen = {"__builtins__": {}} if seen_as is None else {"__builtins__": {}, "__name__": function.__globals__.get("__name__")}
     # A name that is read, and not the name of a method: `t.lower()` beside god's own `lower`.
     for name in {step.argval for step in steps if step.opname in ("LOAD_GLOBAL", "LOAD_NAME")}:
         if name in function.__globals__:
@@ -430,11 +510,11 @@ def _put_together(tree):
 
 def made_of(function, of: Expr | None, *more, all_of_it: bool = False, **named) -> Expr | None:
     """The value that a function makes of a column, or of a row where `of` is None. None where it cannot be read. With `all_of_it` the
-    function is given the whole column, as `.transform` gives it, and not one value after another."""
+    function is given the whole column, as `.transform` gives it, or all the rows of a group, and not one after another."""
 
     def work(way: _Way):
         if of is None:
-            return _whole(_read_again(function)(_EachRow(way)), way)
+            return _whole(_read_again(function)((_EachGroup if all_of_it else _EachRow)(way)), way)
         return _whole(_worked(function, (_All if all_of_it else _Each)(of._text, way, column=of._column), more, named), way)
 
     try:

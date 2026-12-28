@@ -12,12 +12,14 @@ import ast
 import functools
 import operator
 import re
+import types
 from typing import NamedTuple
 
 from . import verbs
 from .columns import Expr, GodError, _bare, _spelled_name, _value, as_a_reader_writes, col, is_frame, name_of, piece
+from .each import asked_of, made_of
 from .habits import _aggregate_of
-from .line import _COMPARES, _JOINS, _SIGNS, Named, _names_of, _part_of, _Unread, asked_of_the_plan, in_gods_columns, in_gods_words
+from .line import _COMPARES, _JOINS, _SIGNS, Named, Several, _names_of, _part_of, _Unread, asked_of_the_plan, in_gods_columns, in_gods_words
 from .line import name_it_gets, readers_frame
 from .verbs import _UNGIVEN, _VERBS, Pipeline, _grouping, _in_a_list, _key, _name_in_caller, _NotYetATable, _other, _Verb
 
@@ -34,6 +36,8 @@ class _Step(NamedTuple):
     only: tuple = ()
     # What is said behind the line.
     beside: str = ""
+    # The columns whose empty rows it leaves out, as pandas' `groupby` does with the ones it goes by.
+    without: tuple = ()
 
 
 # A verb of another library's for each of god's. The engine reads what stands behind it as god's own, and shows the step that it
@@ -75,8 +79,9 @@ def _alone(called: str, front: str) -> str:
     return f"{_AFTER}{said}: `{front}{step}`"
 
 
-def _said(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict) -> str:
-    """What is said of `plan.called(*args, **kwargs)`: god's word for it, and the reader's own step."""
+def _said(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict, by: str = "") -> str:
+    """What is said of `plan.called(*args, **kwargs)`: god's word for it, and the reader's own step. `by` is for the groups that a value
+    in it was worked out in."""
     try:
         args, kwargs = in_gods_columns(args, kwargs)
         try:
@@ -91,8 +96,11 @@ def _said(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict) ->
             raise _Unread
         if given is None:
             step = _READ[called](*args, **kwargs)
+            step = step._replace(rest=step.rest + by)
         else:
-            step = _Step(_ANOTHERS[called], given._write().removeprefix(called).lstrip(), given._brings)
+            rest = given._write().removeprefix(called).lstrip()
+            # god's own word has the line for a function of the names.
+            step = _Step(called if rest.startswith("as function(") else _ANOTHERS[called], rest, given._brings)
         ours, told = _of(plan, step, front)
     except (_Unread, TypeError):
         return _alone(called, front)
@@ -118,12 +126,21 @@ def _of(plan: Pipeline, step: _Step, front: str) -> tuple[str | None, str]:
         # pandas' `melt` leaves out every column that it was not given.
         plan = plan._then(f"pick [{', '.join(step.only)}]")
         front += f"pick({', '.join(map(_spelled_name, step.only))}) >> "
+    # **The line answered with a row more** (2026-12-28), for the rows with no shop, which are a group of their own here.
+    if gone := [each for each in dict.fromkeys(step.without) if _is_empty_somewhere(plan, each)]:
+        plan = plan._then(f"drop_missing [{', '.join(gone)}]")
+        front += f"drop_missing({', '.join(map(_spelled_name, gone))}) >> "
+        step = step._replace(beside=f"{step.beside}. pandas leaves out the rows with no {' and no '.join(f'`{each}`' for each in gone)}. "
+                                    f"Without the `drop_missing` they are a group of their own")
     asked = _Verb(step.word, lambda: f"{step.word} {step.rest}".rstrip(), step.brings)._apply(plan)
     try:
         _names_of(asked)
     except GodError as refusal:
         said, mark = _first_line(refusal), f"`{step.word}` is not one of the verbs. "
-        if not said.startswith(mark):
+        if step.word in _VERBS and "`: " not in said and re.search(rf": `{step.word}\(", said):
+            # The word is god's too, and what is wrong is what it was given.
+            mark, said = "", f"{said[:1].upper()}{said[1:]}"
+        elif not said.startswith(mark):
             # A step in front of this one is wrong.
             raise
     else:
@@ -135,6 +152,22 @@ def _of(plan: Pipeline, step: _Step, front: str) -> tuple[str | None, str]:
         told += f": `{ours[1]}()`"
     told = re.sub(rf"`(?:>> )?(?=(?:{'|'.join(_VERBS)})\()", f"`{front}", told) + step.beside
     return ours and ours[1], told
+
+
+def _is_empty_somewhere(plan: Pipeline, name: str) -> bool:
+    """Whether the column has a gap in the table that the pipeline starts from. Only a table held here is asked."""
+    from .run import _has_gaps, _names
+
+    table = plan.tables.get(plan.source)
+    names = _names(table) if is_frame(table) else []
+    return name in names and _has_gaps(table, names.index(name))
+
+
+def _columns_gone_by(keys: list) -> tuple:
+    """The columns of `groupby("shop")` and `groupby(col.day.dt.month)`, whose value is empty where the column's is."""
+    texts = [each if isinstance(each, str) else each._text if isinstance(each, Expr) else "" for each in keys]
+    names = [text if isinstance(each, str) else (re.fullmatch(r"(?:\.?[\w.]+\()?\[([^\[\]]+)\]\)?", text) or ("", ""))[1] for each, text in zip(keys, texts)]
+    return tuple(name for name in names if name)
 
 
 def with_gods_columns(ours: str) -> str | None:
@@ -185,15 +218,22 @@ def _piece(value):
     """A value of theirs as a piece of god's. A function of the reader's is asked once, of the columns' names and not of their
     values: `lambda d: d.price * 2` of `col` is `col.price * 2`."""
     if callable(value) and not isinstance(value, (Expr, type)):
-        try:
-            value = value(col)
-        except GodError:
-            raise
-        except Exception:  # noqa: BLE001 - it wants the values, and there are none
-            raise _Unread from None
+        value = _asked_once(value, col)
         if value is col or callable(value) and not isinstance(value, Expr):
             raise _Unread
     return value
+
+
+def _asked_once(function, what):
+    try:
+        made = asked_of(function, what)
+    except GodError:
+        raise
+    except Exception:  # noqa: BLE001 - it wants the values, and there are none
+        raise _Unread from None
+    if made is None:
+        raise _Unread
+    return made
 
 
 def _text(value) -> str:
@@ -214,6 +254,8 @@ def _made(name: str, value) -> str:
 
 def _new(each) -> str:
     """polars' `pl.col("price") * 2` is called what the first column is called that it reads, where it is given no name."""
+    if isinstance(each, Several):
+        return verbs.add(each._each())._write().removeprefix("add").lstrip()
     if isinstance(each, Named):
         return _made(each.name, each.value)
     if not isinstance(each, Expr) or each._column is not None:
@@ -393,8 +435,37 @@ def _with_columns(*given, **new) -> _Step:
     return _Step("with_columns", ", ".join(map(_new, [*_flat(given), *(Named(*each) for each in new.items())])))
 
 
+# What makes one value of a whole column, in the grammar's words and in polars'.
+_ONE_VALUE = re.compile(r"\.?\b(?:total|average|median|percentile|smallest|largest|standard_deviation|unique_count|row_count|first|last|"
+                        r"sum|mean|min|max|std|var|n_unique|nunique|null_count|count|len|quantile)\(")
+
+
+def _one_value(each) -> bool:
+    """Whether a value is one for the whole table, `pl.col("price").sum()`: each column in it stands inside a word that makes one value."""
+    value = each.value if isinstance(each, Named) else each._made if isinstance(each, Several) else each
+    if not isinstance(value, Expr):
+        return False
+    text, found = value._text, False
+    while (word := _ONE_VALUE.search(text)) is not None:
+        depth, end, quoted = 1, word.end(), False
+        while depth and end < len(text):
+            quoted ^= text[end] == '"'
+            depth += 0 if quoted else {"(": 1, ")": -1}.get(text[end], 0)
+            end += 1
+        text, found = text[:word.start()] + text[end:], True
+    return found and not re.search(r"\[|\bvalue\b|\.over\(", text)
+
+
 def _select(*given, **new) -> _Step:
     chosen = [*_flat(given), *(Named(*each) for each in new.items())]
+    if all(map(_one_value, chosen)):
+        # polars answers with one row, and an `add` with that value on every row (2026-12-27).
+        return _Step("summarise", ", ".join(map(_new, chosen)))
+    if any(isinstance(each, Several) for each in chosen):
+        taken = [one for each in chosen for one in (each._alone() if isinstance(each, Several) else [each])]
+        if any(isinstance(each, Named) or isinstance(each, Expr) and each._column is None for each in taken):
+            raise _Unread
+        return _Step("select", verbs.pick(*taken)._write().removeprefix("pick").lstrip())
     there = [isinstance(each, str) or isinstance(each, Expr) and each._column is not None for each in chosen]
     if all(there):
         return _Step("select", _bracket(*chosen))
@@ -409,18 +480,15 @@ def _drop(labels=None, *more, columns=None, axis=0, index=None, **others) -> _St
     return _Step("drop", _bracket(*([columns] if columns is not None else [labels, *more])))
 
 
-_OF_A_NAME = {"lower": "lower", "casefold": "lower", "upper": "upper", "strip": "trim"}
-
-
 def _rename(mapping=None, *, columns=None, axis=None, **others) -> _Step:
     _no_more(others, "inplace", "errors", "copy", "strict")
     pairs = mapping if columns is None else columns
     if isinstance(pairs, dict) and pairs and all(isinstance(each, str) for pair in pairs.items() for each in pair):
         return _Step("rename_with", ", ".join(f"[{piece(new)}] as [{piece(old)}]" for old, new in pairs.items()))
-    word = _OF_A_NAME.get(getattr(pairs, "__name__", ""))
-    if word is None:
+    if not callable(pairs):
         raise _Unread
-    return _Step("rename_with", f"as {word}(name)")
+    # god's own word has the line for a function of the names, `rename as function(...)`.
+    return _Step("rename", verbs.rename(pairs)._write().removeprefix("rename").lstrip())
 
 
 def _fill(value=None, *, method=None, strategy=None, **others) -> _Step:
@@ -448,7 +516,7 @@ def _reduced(how, column: str) -> str:
         return f"{how}([{column}])"
     if not callable(how):
         raise _Unread
-    return _text(lambda _: how(col[column]))
+    return _text(_asked_once(how, col[column]))
 
 
 def _of_the_numbers(how) -> str:
@@ -482,11 +550,13 @@ def _aggregated(columns: tuple, *given, **new) -> _Step:
                 several = _in_a_list(hows)
                 for how in several or [hows]:
                     put(piece(f"{column}_{_called(how)}" if several else column), how, piece(column))
-        elif isinstance(each, (Named, Expr)):
+        elif isinstance(each, (Named, Expr, Several)):
             parts.append(_new(each))
         elif one_way(each) and columns:
             for column in columns:
                 put(column if len(_flat(given)) == 1 else _called(each) if len(columns) == 1 else f"{column}_{_called(each)}", each, column)
+        elif each is len or isinstance(each, str) and each == "size":
+            parts.append("[rows] as row_count()")
         elif one_way(each):
             parts.append(_of_the_numbers(each))
         else:
@@ -503,14 +573,27 @@ def _aggregated(columns: tuple, *given, **new) -> _Step:
     return _Step("agg", ", ".join(parts), beside=_counts(counted))
 
 
+def _grouped_by(keys: list) -> str:
+    """The groups as the engine reads them. `pl.col("day").dt.month().alias("month")` names the one that it works out."""
+    if not any(isinstance(each, Named) for each in keys):
+        return _grouping(keys)
+    if any(isinstance(each, Named) and (not isinstance(each.value, Expr) or each.value._column is not None) for each in keys):
+        raise _Unread
+    return " by " + ", ".join(f"[{piece(each.name)}] as {_key(each.value, 'by')}" if isinstance(each, Named) else _key(each, "by") for each in keys)
+
+
 def _in_groups(plan: Pipeline, called: str, front: str, args: tuple, kwargs: dict) -> "Groups":
+    without = ()
     try:
         args, kwargs = in_gods_columns(args, kwargs)
         by = kwargs.get("by", args if called == "group_by" else args[:1])
-        keys = _grouping([_piece(each) for each in _flat(by if type(by) is tuple else [by])])
+        by = [_piece(each) for each in _flat(by if type(by) is tuple else [by])]
+        keys = _grouped_by(by)
+        if called == "groupby" and kwargs.get("dropna", True):
+            without = _columns_gone_by(by)
     except (_Unread, GodError):
         keys = ""
-    return Groups(plan, called, front, keys)
+    return Groups(plan, called, front, keys, without=without)
 
 
 class Groups:
@@ -518,20 +601,22 @@ class Groups:
 
     Groups are a part of a step here, so `west.groupby("shop")["price"].sum()` is told in one answer."""
 
-    __slots__ = ("_plan", "_word", "_front", "_keys", "_columns")
+    __slots__ = ("_plan", "_word", "_front", "_keys", "_columns", "_without")
 
-    def __init__(self, plan: Pipeline, word: str, front: str, keys: str, columns: tuple = ()):
-        self._plan, self._word, self._front, self._keys, self._columns = plan, word, front, keys, columns
+    def __init__(self, plan: Pipeline, word: str, front: str, keys: str, columns: tuple = (), without: tuple = ()):
+        self._plan, self._word, self._front, self._keys, self._columns, self._without = plan, word, front, keys, columns, without
 
     def __getitem__(self, columns):
         try:
-            return Groups(self._plan, self._word, self._front, self._keys, tuple(_names(columns)))
+            return Groups(self._plan, self._word, self._front, self._keys, tuple(_names(columns)), self._without)
         except (_Unread, GodError):
             raise self._waiting() from None
 
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
+        if name in ("ngroups", "groups", "indices"):
+            raise self._no_words(name)
         # pandas' `west.groupby("shop").price` is one column of them.
         if name not in _REDUCE and name not in _IN_GROUPS and not self._columns and name in _columns_of(self._plan):
             return self[name]
@@ -543,13 +628,28 @@ class Groups:
             step = _IN_GROUPS[name](self._columns, *args, **kwargs) if name in _IN_GROUPS else _each_reduced(name, self._columns, *args, **kwargs)
             if not self._keys:
                 raise _Unread
-            ours, told = _of(self._plan, step._replace(rest=step.rest + self._keys), self._front)
+            # Each of these has a value for every row, and pandas leaves it empty where the group is.
+            without = () if name in ("transform", "cumsum", "shift", "diff", "rank", "cumcount") else self._without
+            ours, told = _of(self._plan, step._replace(rest=step.rest + self._keys, without=without), self._front)
         except (_Unread, TypeError):
-            raise self._waiting() from None
+            raise self._no_words(name) from None
         except GodError as refusal:
             raise _NotYetATable(f"{_AFTER}. {_first_line(refusal)}") from None
         word = f". god's word for `.{self._word}(...).{name}` is `{ours}`" if ours else ""
         raise _NotYetATable(f"{_AFTER}{word}{told}")
+
+    def _no_words(self, name: str) -> _NotYetATable:
+        """What is said of a step that has no words here, or that nobody could read: where the groups go.
+
+        **A count of the rows is no answer to it** (2026-12-27). It ran, and counted rows, where the reader had asked for `.nth(1)`."""
+        by = re.search(r"summarize\(rows = row_count\(\), (by = .*)\)`$", str(self._waiting()))
+        if by is None:
+            return self._waiting()
+        if name == "ngroups" and re.fullmatch(r"by = col\.\w+", by[1]):
+            return _NotYetATable(f"{_AFTER}. How many groups there are is a question about their column: "
+                                 f"`{self._front}summarize(groups = unique_count({by[1].removeprefix('by = ')}))`")
+        return _NotYetATable(f"{_AFTER}. The groups go at the end of the step that works on them, as `{by[1]}`. `summarize` makes one row of "
+                             "each group, and `add` puts its answer beside every row")
 
     def _waiting(self) -> _NotYetATable:
         if not self._keys:
@@ -628,21 +728,52 @@ def _ends_of_each(word: str):
 def _groups_kept(columns: tuple, asked, **others) -> _Step:
     """`groupby("shop").filter(lambda d: d.price.mean() > 5)`, a question about each group."""
     _no_more(others)
-    return _asks("filter", _piece(asked))
+    made = _of_each_group(asked)
+    return _asks("filter", _piece(asked) if made is None else made)
+
+
+def _of_each_group(function) -> Expr | None:
+    """What a function makes of a group, `lambda g: len(g) > 2` and `lambda g: g.price.sum()`. None where that is no function of a group."""
+    return made_of(function, None, all_of_it=True) if isinstance(function, types.FunctionType) else None
+
+
+def _applied(columns: tuple, function, **others) -> _Step:
+    """`groupby("shop").apply(lambda g: g.price.sum())`, and `groupby("shop").price.apply(...)`, whose function is given the whole column."""
+    _no_more(others, "include_groups")
+    if function is len and not columns:
+        return _aggregated((), len)
+    if columns:
+        return _aggregated(columns, function)
+    made = _of_each_group(function)
+    if made is None:
+        raise _Unread
+    return _aggregated((), made)
+
+
+def _one_of_each(columns: tuple, n) -> _Step:
+    """`groupby("shop").nth(0)`, the first row of each, and `.nth(-1)`."""
+    if columns or n not in (0, -1):
+        raise _Unread
+    return _Step("head" if n == 0 else "tail", _rows(1))
+
+
+def _counted_along(columns: tuple, ascending=True) -> _Step:
+    if not ascending:
+        raise _Unread
+    return _Step("mutate", f"[{piece(name_it_gets() or 'place')}] as cumcount()")
 
 
 _IN_GROUPS = {
     "filter": _groups_kept, "agg": _aggregated, "aggregate": _aggregated, "transform": _beside_each_row, "head": _ends_of_each("head"), "tail": _ends_of_each("tail"),
     "cumsum": _along("cumsum", "running_total"), "shift": _along("shift", "previous"), "diff": _along("diff", "change"),
-    "rank": _along("rank", "rank"),
+    "rank": _along("rank", "rank"), "apply": _applied, "nth": _one_of_each, "cumcount": _counted_along,
 }
 
 
-def _counted(subset=None, *, sort=True, ascending=False, normalize=False, **others) -> _Step:
-    _no_more(others, "dropna")
+def _counted(subset=None, *, sort=True, ascending=False, normalize=False, dropna=True) -> _Step:
     if normalize or subset is None:
         raise _Unread
-    return _Step("value_counts", f"{_bracket(subset)} name [count]" + (" descending" if sort and not ascending else ""))
+    return _Step("value_counts", f"{_bracket(subset)} name [count]" + (" descending" if sort and not ascending else ""), without=tuple(_names(subset)) if dropna else ())
 
 
 # -- two tables, and another shape ----------------------------------------------
@@ -728,8 +859,8 @@ def _pivot_table(values=None, index=None, columns=None, aggfunc="mean", fill_val
     if columns is None:
         # With no names to make columns of, it is a summary of each group.
         step = _aggregated(() if values is None else tuple(_names(values)), aggfunc)
-        return step._replace(rest=step.rest + ("" if index is None else f" by {_bracket(index)}"))
-    return _wide(columns, index, values, aggfunc, fill_value)
+        return step._replace(rest=step.rest + ("" if index is None else f" by {_bracket(index)}"), without=() if index is None else tuple(_names(index)))
+    return _wide(columns, index, values, aggfunc, fill_value)._replace(without=(*([] if index is None else _names(index)), *_names(columns)))
 
 
 # Each word of theirs, with what reads its arguments.
@@ -755,6 +886,8 @@ def asked_of_a_table() -> str | None:
         called, of = "", here.value
         if isinstance(of, ast.Attribute) and of.attr == "loc":
             called, of = "loc", of.value
+        if isinstance(here.ctx, ast.Store):
+            return _put_in_a_table(line, line.held(of)) if isinstance(of, ast.Name) else None
     elif isinstance(here, ast.Call) and isinstance(here.func, ast.Attribute):
         called, of = here.func.attr, here.func.value
     else:
@@ -776,9 +909,9 @@ def asked_of_a_table() -> str | None:
                 if not question:
                     return None
                 chosen = _step_in_python(plan, _Step("select", _bracket(*_flat([line.worked_out(taken, {})]))))
-                kept = _step_in_python(plan, _asks("filter", key))
+                kept = _step_in_python(plan, _asks("query", key))
                 return None if None in (chosen, kept) else f"{lead}. The steps are `{front}{kept} >> {chosen}`"
-            step = _asks("filter", key) if question else _Step("select", _bracket(*_flat([key])))
+            step = _asks("query", key) if question else _Step("select", _bracket(*_flat([key])))
             return f"{lead}{_of(plan, step, front)[1]}"
         args = tuple(line.worked_out(each, {}) for each in here.args)
         kwargs = {word.arg: line.worked_out(word.value, {}) for word in here.keywords if word.arg}
@@ -787,11 +920,51 @@ def asked_of_a_table() -> str | None:
             return lead + said.removeprefix(_AFTER) if said else \
                 f"{lead}. The group goes in the step that uses it, as `by`: `{front}summarize(rows = row_count(), by = {_by_in_python(args)})`"
         if called in ("where", "mask", "query"):
-            return None if called != "query" else f"{lead}{_of(plan, _asks('filter', *args), front)[1]}"
+            return None if called != "query" else f"{lead}{_of(plan, _asks('query', *args), front)[1]}"
         said = _said(plan, called, front, args, kwargs)
         return lead + said.removeprefix(_AFTER)
     except (_Unread, GodError, TypeError):
         return None
+
+
+def _put_in_a_table(line, table) -> str | None:
+    """`sales["double"] = col.price * 2`, god's column in a table of pandas' own, as the `add` that makes it (2026-12-27). It was told that
+    there is no column called `double`, and where there was one, to `pick` it."""
+    from . import line as lines
+
+    if not is_frame(table):
+        return None
+    lines._asking = True
+    try:
+        plan = verbs._open(table, "add")
+        columns = _columns_of(plan)
+        found = lines._asked_of_it(line, table, columns, _OfAll(columns))
+        if found is None or len(found) != 4 or found[1] is None:
+            return None
+        written, name, asked, value = found
+        front = f"{written.partition('[')[0].partition('.')[0]} >> "
+        return (f"god's columns go in a step of god's, and `{written} ...` changes a table of pandas' own. The step that makes a column is `add`"
+                f"{_of(plan, _Step('mutate', _made(name, _where_it_holds(plan, name, asked, value))), front)[1]}")
+    except (_Unread, GodError, TypeError, AttributeError):
+        return None
+    finally:
+        lines._asking = False
+
+
+def _where_it_holds(plan: Pipeline, name: str, asked: Expr | None, value):
+    """`west.loc[west.price > 5, "size"] = "big"` changes some of the rows, and leaves the others as they are."""
+    if asked is None:
+        return value
+    return verbs.when(asked, value, **({"otherwise": col[name]} if name in _columns_of(plan) else {}))
+
+
+def _said_of_the_chain(called: str, made) -> str | None:
+    """What is said of the reader's own chain from `.groupby(...)` on, where Python has stopped inside its parentheses."""
+    from . import line as lines
+
+    line = lines._read()
+    calls = [] if line is None else [up for up in lines._around(line, line.here) if isinstance(up, ast.Call) and getattr(up.func, "attr", "") == called]
+    return _said_behind(line, calls[0], made) if calls else None
 
 
 def _said_behind(line, node, made) -> str | None:
@@ -832,8 +1005,11 @@ def taken_from(plan: Pipeline, key) -> str:
     try:
         listed = _in_a_list(key)
         if isinstance(key, Expr) and key._column is None:
-            return f"{plain}. The step that keeps rows is `keep`{_of(plan, _asks('filter', key), front)[1]}"
+            return f"{plain}. The step that keeps rows is `keep`{_of(plan, _asks('query', key), front)[1]}"
         if listed and all(isinstance(each, str) for each in listed):
+            said = put_right(plan)
+            if said is not None:
+                return said
             return f"{plain}. The step that keeps columns is `pick`{_of(plan, _Step('select', _bracket(listed)), front)[1]}"
         if isinstance(key, slice) and key.start in (None, 0) and key.step is None and isinstance(key.stop, int) and key.stop > 0:
             return f"{plain}. The step that keeps the first rows is `take`: `{front}take({key.stop})`"
@@ -858,23 +1034,146 @@ def inside_a_step(plan: Pipeline, name: str) -> str:
     return f". Inside a step the column is `{_spelled_name(name)}`" if name in _columns_of(plan) else ""
 
 
+class _OfAll:
+    """The pipeline where a pandas reader asks something of all its columns, `west.isna().any(axis=1)`, or of its rows,
+    `west.duplicated("shop")` (2026-12-27). What it answers is a question or a value of god's.
+
+    `test` is what is asked of each column. A value that pandas works out in groups, `west.groupby("shop").price.transform("sum")`, leaves
+    the groups in `by`, because they go at the end of the step."""
+
+    def __init__(self, columns: list, chosen=None, test: Expr | None = None):
+        self._columns, self._chosen, self._test, self._by, self._in_groups, self._without = columns, chosen, test, "", "", ()
+
+    def _asked(self, test) -> _OfAll:
+        if self._test is not None:
+            raise _Unread
+        return _OfAll(self._columns, self._chosen, test)
+
+    def isna(self):
+        return self._asked(verbs.is_missing(verbs.value))
+
+    def notna(self):
+        return self._asked(~verbs.is_missing(verbs.value))
+
+    isnull, notnull = isna, notna
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        raise _Unread
+
+    def __getitem__(self, key):
+        listed = _in_a_list(key)
+        if not listed or not all(each in self._columns for each in listed) or self._test is not None:
+            raise _Unread
+        return _OfAll(self._columns, listed)
+
+    def _of_each_row(self, ours, axis) -> Expr:
+        if self._test is None or axis not in (1, "columns"):
+            raise _Unread
+        return ours(verbs.name != "" if self._chosen is None else verbs.is_in(verbs.name, *self._chosen), self._test)
+
+    def any(self, axis=0):
+        return self._of_each_row(verbs.where_any, axis)
+
+    def all(self, axis=0):
+        return self._of_each_row(verbs.where_every, axis)
+
+    def duplicated(self, subset=None, keep="first"):
+        names = self._columns if subset is None else _names(subset)
+        return Expr(f".duplicated({', '.join(f'[{each}]' for each in names)}, keep = {_value(keep)})")
+
+    def groupby(self, *keys, **others):
+        _no_more(others, "as_index", "sort", "observed", "dropna")
+        self._without = tuple(_names(*keys)) if others.get("dropna", True) else ()
+        return _OfTheirGroups(self, f" by {_bracket(*keys)}")
+
+    def _step(self, *values) -> str:
+        """The groups that go behind the step with these values in it."""
+        if self._by:
+            text = " ".join(each._text for each in values if isinstance(each, Expr))
+            left = text.replace(self._in_groups, "")
+            # The same total a second time is the whole table's: `transform` is read once.
+            if text.count(self._in_groups) != 1 or re.search(rf"(?<![\w])(?:{'|'.join(_REDUCE)}|cumsum|shift|diff|rank)\(", left):
+                # `west.price.sum()` beside it is a total of the whole table.
+                raise _Unread
+        return self._by
+
+
+def _signs_of_all() -> None:
+    """`west[["q1", "q2"]] > 5`, asked of each of the columns."""
+    def sign(name):
+        def asked(self, other):
+            return self._asked(getattr(verbs.value, name)(other))
+
+        asked.__name__ = name
+        return asked
+
+    for each in ("eq", "ne", "lt", "le", "gt", "ge"):
+        setattr(_OfAll, f"__{each}__", sign(f"__{each}__"))
+    _OfAll.__hash__ = object.__hash__
+
+
+_signs_of_all()
+
+
+class _OfTheirGroups:
+    """`west.groupby("shop").price` inside a value."""
+
+    def __init__(self, whole: _OfAll, by: str, column: str | None = None):
+        self._whole, self._by, self._column = whole, by, column
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self[name]
+
+    def __getitem__(self, name):
+        if self._column is not None or name not in self._whole._columns:
+            raise _Unread
+        return _OfTheirGroups(self._whole, self._by, name)
+
+    def transform(self, how) -> Expr:
+        if self._column is None or self._whole._by:
+            raise _Unread
+        self._whole._by, self._whole._in_groups = self._by, _reduced(how, piece(self._column))
+        return Expr(self._whole._in_groups)
+
+
 def put_right(plan: Pipeline) -> str | None:
     """The reader's own `west[west.price > 5]` and `west["double"] = west.price * 2`, as the step that does it. None where the line does
     not show one."""
     try:
-        found = asked_of_the_plan(plan, _columns_of(plan))
+        columns = _columns_of(plan)
+        whole = _OfAll(columns)
+        found = asked_of_the_plan(plan, columns, whole)
         if found is None:
             return None
-        written, name, asked, value = found
         table = _name_in_caller(plan, "pipeline")
+        if len(found) == 3:
+            # `west.assign(total = west.price * west.id)`, where Python asks for `west.price` first.
+            called, args, kwargs = found
+            if verbs._step_after_a_dot(called) is None:
+                return None
+            front = f"{table} >> "
+            if called in ("groupby", "group_by"):
+                # `west.groupby(west.day.dt.month).price.sum()`, whose groups are worked out.
+                return None if args is None else _said_of_the_chain(called, _in_groups(plan, called, front, tuple(args), kwargs))
+            try:
+                return _alone(called, front) if args is None else _said(plan, called, front, args, kwargs, whole._step(*kwargs.values()))
+            except _Unread:
+                return _alone(called, front)
+        written, name, asked, value = found
         if name is None:
+            # **The groups were left out** (2026-12-28): `west[west.price > west.groupby("shop").price.transform("mean")]` was held to the
+            # average of the whole table.
+            asks = _asks("query", asked)
+            # A comparison with nothing is a no in pandas, and with a "not" in front a yes.
+            without = () if re.search(r"\bnot\b", asks.rest) else whole._without
             return (f"a pipeline is a plan for a table, and `{table}[...]` asks the plan for rows. The step that keeps rows is `keep`"
-                    f"{_of(plan, _asks('filter', asked), f'{table} >> ')[1]}")
-        if asked is not None:
-            # `west.loc[west.price > 5, "size"] = "big"` changes some of the rows.
-            otherwise = {"otherwise": col[name]} if name in _columns_of(plan) else {}
-            value = verbs.when(asked, value, **otherwise)
+                    f"{_of(plan, asks._replace(rest=asks.rest + whole._step(asked), without=without), f'{table} >> ')[1]}")
+        value = _where_it_holds(plan, name, asked, value)
         return (f"a pipeline is a plan for a table, and `{written}` changes a table. The step that makes a column is `add`"
-                f"{_of(plan, _Step('mutate', _made(name, value)), f'{table} >> ')[1]}")
+                f"{_of(plan, _Step('mutate', _made(name, value) + whole._step(value)), f'{table} >> ')[1]}")
     except (_Unread, GodError):
         return None

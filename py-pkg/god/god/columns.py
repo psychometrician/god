@@ -748,6 +748,8 @@ class Expr:
             raise GodError("Python's `join` reads a list of texts, and a column in a pipeline is not one. The grammar's word is `join_rows`, "
                            f"which puts the values of several rows into one text: `join_rows({subject}, {json.dumps(between, ensure_ascii=False)})`{where}")
         called = called_by_python()
+        if called and called[0] in ("any", "all") and len(called[1]) == 1:
+            raise GodError(_asked_by_python(called[0], self._text, subject))
         word = {"max": "largest", "min": "smallest", "sum": "total"}.get(called[0]) if called and len(called[1]) == 1 else None
         if word is not None:
             raise GodError(f"Python's `{called[0]}` reads a list of values, and a column in a pipeline is not one. "
@@ -830,10 +832,16 @@ class Expr:
 
         subject, where = self._spelled("the column")
         called = called_by_python()
-        word = {"float": "to_number", "sqrt": "square_root", "log": "log"}.get(called[0]) if called and len(called[1]) == 1 else None
-        if word is not None:
-            raise GodError(f"Python's `{called[0]}` works on one number, and a column has one on every row. "
-                           f"The grammar's word is `{word}`: `{word}({subject})`{where}")
+        told = {"float": "to_number({})", "sqrt": "square_root({})", "log": "log({})", "log10": "log({}, 10)", "log2": "log({}, 2)",
+                "isnan": "is_missing({})"}
+        if called and len(called[1]) == 1 and called[0] != "isinf":
+            each = f"Python's `{called[0]}` works on one number, and a column has one on every row. "
+            line = told.get(called[0])
+            if line is not None:
+                raise GodError(f"{each}The grammar's word is `{line.partition('(')[0]}`: `{line.format(subject)}`{where}")
+            # `math.exp(average(log(col.price)))` was told `log` of it, which asks for something else (2026-12-27).
+            raise GodError(f"{each}The grammar has no word for it. numpy's `np.{called[0]}` works on every row, of a column before the "
+                           "pipeline or of the table that `collect` makes")
         raise GodError(
             "a column is not one number in Python, so `float` and `math` have nothing to read. "
             f"The grammar's words work on every row: `to_number({subject})`, "
@@ -929,6 +937,10 @@ class Expr:
         """Another library's method of a column: ``col.revenue.mean()`` goes on for the
         grammar to tell its own word, ``average(col.revenue)``. ``col.name.str`` and
         ``col.d.dt`` are told the grammar's functions for text and dates."""
+        # **A copy is asked for its names before it has any** (2026-12-27), so `copy.copy(col.price)` and a pickled one asked for `_text`
+        # here, which asked for `_text`, until Python stopped it.
+        if name.startswith("_"):
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
         # `shop.mode().iloc[0]` and `shop.value_counts().index[0]`: the engine tells the method alone.
         if name in ("iloc", "loc", "index", "values") and self._text.startswith(_ANSWERS_SEVERAL):
             return self
@@ -2571,6 +2583,25 @@ def _name_in_the_verb(s, column, args, kwargs):
     return None, f"A new column's name goes in front of its value: `add({name} = {s})`"
 
 
+def _asked_by_python(called: str, text: str, subject: str) -> str:
+    """`keep(any(where(starts_with(name, "q")) > 4))` and `keep(any(col.price > 3))`: Python's own `any`, which reads a list of answers."""
+    says = f"Python's `{called}` reads a list of answers, and a question in a pipeline is not one"
+    ours = "where_any" if called == "any" else "where_every"
+    chosen = re.search(r"\(where (\((?:[^()]|\([^()]*\))*\)|[^()]*)\)", text)
+    if chosen is not None:
+        test = _in_python(text.replace(chosen[0], "value", 1))
+        asked = _in_python(chosen[1])
+        if test and asked:
+            return f"{says}. The grammar's word is `{ours}`, which says which columns it asks, and then the question: `{ours}({_bare(asked)}, {_bare(test)})`"
+    if re.search(r"(?<![\w.\"])value(?![\w\"])", text):
+        which = 'name != ""' if " is missing" in text else 'kind == "text"' if '"' in text else 'kind == "number"'
+        return f"{says}. The grammar's word is `{ours}`, which says which columns it asks, and then the question: `{ours}({which}, {subject})`"
+    if subject == "...":
+        return f"{says}. `keep` looks at one row at a time, so it needs no `{called}`"
+    many = f"total(to_number({subject})) > 0" if called == "any" else f"total(to_number(~({subject}))) == 0"
+    return f"{says}. `keep` looks at one row at a time, so it needs no `{called}`: `{subject}`. Of all the rows of a group: `{many}`"
+
+
 # pandas' and polars' methods that run a function on each value.
 _RUNS_A_FUNCTION = ("apply", "map", "map_elements")
 # pandas' methods that hand a function the whole column.
@@ -3042,13 +3073,16 @@ class _Columns:
             from .line import asked_behind
 
             asked = asked_behind()
+            if asked in _GOES_ON_WITH_SEVERAL:
+                # The engine tells what is made of each of them, or asked of them all.
+                return Expr(f"[{', '.join(map(piece, name))}]")
             word = {"sum": "total", "mean": "average", "max": "largest", "min": "smallest", "median": "median",
                     "std": "standard_deviation"}.get(asked)
             one_by_one, named = ", ".join(map(_spelled_name, name)), ", ".join(map(_python_written, name))
             across = f"`{word or 'average'}(where(is_in(name, {named})))`"
             raise GodError(f"`col[...]` takes the name of one column, and this is {len(name)}. " + (
                 f"The answer across them on each row is {across}" if word else
-                f"Name each one, as in `pick({one_by_one})`. An answer across them on each row takes `where`: {across}"))
+                f"Name each one, as in `pick({one_by_one})`. An answer across them on each row takes a `where`, for example {across}"))
         if not isinstance(name, str):
             raise GodError(f"`col[...]` takes a column's name, as text, and this is {handed(name)}")
         return Expr(f"[{piece(name)}]", column=name)
@@ -3056,6 +3090,9 @@ class _Columns:
     def __repr__(self) -> str:
         return "col: write col.name for a column"
 
+
+# What stands behind `col[["q1", "q2"]]` that makes something of each of them.
+_GOES_ON_WITH_SEVERAL = frozenset("a sign|isna|isnull|notna|notnull|is_null|is_not_null|fillna|fill_null|abs|round|gt|ge|lt|le|eq|ne|add|sub|mul|div".split("|"))
 
 col = _Columns()
 
@@ -3693,7 +3730,7 @@ def _refuse_polars(value):
     `pl.col("revenue")` was shown by its `repr`, an address in memory, and said
     not to be something god can write."""
     library = {"polars": "polars", "pyspark": "PySpark"}.get((type(value).__module__ or "").split(".")[0])
-    if library is None or type(value).__name__ not in ("Expr", "Column", "When", "Then", "ChainedWhen", "ChainedThen"):
+    if library is None or type(value).__name__ not in ("Expr", "Selector", "Column", "When", "Then", "ChainedWhen", "ChainedThen"):
         return
     named = None
     if library == "polars":

@@ -1178,7 +1178,7 @@ def _call(args: list[str], pipeline: str) -> str:
         return _call([arg for before, arg in zip([None, *args], args) if "--clock" not in (before, arg)], pipeline)
     # And one from before `--places` answers with the whole table.
     if status != 0 and "`--places` is not an option" in said:
-        plain = [re.sub(r"(:[a-z-]+)[+](?=,|$)", r"\1", arg) if before == "--columns" else arg
+        plain = [re.sub(r"(:[a-z-]+)[?]?[+]?(?=,|$)", r"\1", arg) if before == "--columns" else arg
                  for before, arg in zip([None, *args], args) if arg not in ("--places", "--any-order")]
         return _call(plain, pipeline)
     if status != 0:
@@ -1527,12 +1527,23 @@ def _columns_of(frame, own=()) -> str:
     legal, and a type it has no opinion about passes every test rather than
     failing them.
     """
+    kinds = [f"{kind}?" if kind in ("date", "timestamp") and _has_gaps(frame, place) else kind for place, kind in enumerate(_kinds(frame))]
     pairs = [f"{_column_name(name)}:{kind}{'+' if back else ''}"
-             for name, kind, back in zip_longest(_names(frame), _kinds(frame), own)]
+             for name, kind, back in zip_longest(_names(frame), kinds, own)]
     # A table with no columns is described as one, and the grammar refuses it
     # by name. This refused it in words of its own, and R sent it on and got
     # the engine's usage text, so the two languages disagreed about one table.
     return ",".join(pairs)
+
+
+def _has_gaps(frame, place: int) -> bool:
+    """Whether a column of dates is empty in some rows. It does not say which row came first then, and an example does not sort by it.
+
+    Only a table held here is asked: one of Spark's or in a database is not read for it."""
+    library = type(frame).__module__.partition(".")[0]
+    if library == "pandas":
+        return bool(frame.iloc[:, place].isna().any())
+    return library == "polars" and frame.to_series(place).null_count() > 0
 
 
 # Written as `%XX` in a column's name: the characters the list is built from,

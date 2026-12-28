@@ -493,7 +493,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
             .cloned()
             .unwrap_or_default())
     };
-    let Described { schema, narrow, own } = read_schema(&columns, head)?;
+    let Described { schema, narrow, own, mut gaps } = read_schema(&columns, head)?;
     if schema.names().is_empty() {
         return Err(no_columns(&head()?));
     }
@@ -504,7 +504,8 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
 
     let mut others = Vec::new();
     for (table, list) in &named {
-        let Described { schema: described, narrow, own } = read_schema(list, || Ok(table.clone()))?;
+        let Described { schema: described, narrow, own, gaps: theirs } = read_schema(list, || Ok(table.clone()))?;
+        gaps.extend(theirs);
         if described.names().is_empty() {
             return Err(no_columns(table));
         }
@@ -513,6 +514,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
         host.own.push((table.clone(), own));
     }
     let others = god_core::check::Tables::new(others);
+    god_core::check::gaps_in(gaps);
     // **A refusal is answered in the language it was asked in.** The binding
     // says which; the examples in the message are respelled in it, and the
     // caret line stays under the text form the binding built.
@@ -522,7 +524,7 @@ fn run(args: &[String], input: impl FnOnce() -> std::io::Result<String>, notes: 
     // `drop_duplicates` given columns, so that the grammar refuses it in its
     // own words; those words are the reader's to copy.
     let said = |d: god_core::Diagnostic| {
-        let mut d = god_core::check::beside_its_columns(d, &schema);
+        let mut d = god_core::in_its_groups(god_core::check::beside_its_columns(d, &schema), &pipeline, &groups);
         if let Some(language) = language {
             d.message = god_core::respell::message(&d.message, language);
         }
@@ -710,6 +712,7 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
     let mut columns: Vec<(String, Type)> = Vec::new();
     let mut narrow: Vec<(String, bool)> = Vec::new();
     let mut own: Vec<String> = Vec::new();
+    let mut gaps: Vec<String> = Vec::new();
     // Asked of a set, not of the list: each column was compared with every one
     // before it, which is the square of the width, 2.7 s at sixty thousand
     // columns and 13 s at twice that, measured 2026-10-28.
@@ -759,6 +762,13 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
             }
             None => kind,
         };
+        let kind = match kind.strip_suffix('?') {
+            Some(kind) => {
+                gaps.push(name.clone());
+                kind
+            }
+            None => kind,
+        };
         narrow.push((name.clone(), kind.eq_ignore_ascii_case("narrow-number")));
         let kind = match kind.to_ascii_lowercase().as_str() {
             "text" | "string" | "character" | "varchar" => Type::Text,
@@ -776,7 +786,7 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
         };
         columns.push((name.to_string(), kind));
     }
-    Ok(Described { schema: Schema::new(columns), narrow, own })
+    Ok(Described { schema: Schema::new(columns), narrow, own, gaps })
 }
 
 /// A table as `--columns` describes it.
@@ -787,6 +797,8 @@ struct Described {
     narrow: Vec<(String, bool)>,
     /// The columns the launcher can give back itself.
     own: Vec<String>,
+    /// The dates that are empty in some rows, `day:date?`: see `god_core::check::gaps_in`.
+    gaps: Vec<String>,
 }
 
 /// One table's description, from `--columns` or a line of `--columns-from`.

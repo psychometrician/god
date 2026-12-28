@@ -354,7 +354,7 @@ god_said_of <- function(verb, plan, given, here) {
     distinct = god_distinct_of_made(plan, given, here),
     subset = god_subset_of_both(plan, given, here),
     relocate = god_moved_beside(plan, given, here),
-    pivot_longer = , pivot_wider = god_pivot_in_two(verb, plan, given, here)
+    pivot_longer = , gather = , pivot_wider = god_pivot_in_two(verb, plan, given, here)
   )
   if (!is.null(told)) return(told)
   ours <- if (identical(verb, "summarise")) "summarize" else unlist(unname(god_their_steps))[[verb]]
@@ -472,13 +472,16 @@ god_names_chosen <- function(given, plan, here) {
 # `lengthen` makes one. NULL for any other, or where no line does it.
 god_pivot_in_two <- function(verb, plan, given, here) {
   values <- given[["values_from"]]
-  drops <- isTRUE(given[["values_drop_na"]])
+  drops <- isTRUE(given[[if (identical(verb, "gather")) "na.rm" else "values_drop_na"]])
   turned <- given[["names_transform"]]
   if (is.call(turned) && identical(god_called(turned), "list") && length(turned) == 2L) turned <- turned[[2L]]
   number <- is.symbol(turned) && as.character(turned) %in% c("as.integer", "as.numeric", "as.double", "parse_number")
-  if (identical(verb, "pivot_longer") && (drops || number)) {
-    made <- god_put_right(verb, plan, given[!names(given) %in% c(if (drops) "values_drop_na", if (number) "names_transform")], here)
-    value <- if (is.character(given[["values_to"]])) as.name(given[["values_to"]]) else quote(value)
+  if (verb %in% c("pivot_longer", "gather") && (drops || number)) {
+    made <- god_put_right(verb, plan, given[!names(given) %in% c(if (drops) c("values_drop_na", "na.rm"), if (number) "names_transform")], here)
+    # tidyr's `gather(quarter, amount, q1, q2)` has the two names first, with or without quotes.
+    to <- if (!identical(verb, "gather")) given[["values_to"]]
+          else if (is.null(given[["value"]])) unname(given[!nzchar(names(given))])[if (is.null(given[["key"]])) 2L else 1L][[1L]] else given[["value"]]
+    value <- if (is.character(to)) as.name(to) else if (is.symbol(to)) to else quote(value)
     name <- if (is.null(given[["names_to"]])) "name" else given[["names_to"]]
     if (is.null(made) || (number && !(is.character(name) && length(name) == 1L))) return(NULL)
     behind <- c(if (drops) list(call("drop_missing", value)),
@@ -538,23 +541,48 @@ god_with_the_groups <- function(told, asked, calls) {
   # The steps so far, where none of them works on the groups.
   as_they_are <- function() paste0(lead, sprintf(". The whole of it: %s%s", god_coded(paste(so_far$lines, collapse = " |> ")), so_far$more))
   answer <- told
+  # **A count of the rows is no answer to a step that has no words here** (2026-12-27). It ran, and counted rows, where the reader had
+  # asked for `rank(-amount)` or `nest()`. So the message has the groups' place, and what is wrong with the step itself.
+  or_the_place <- function(answer) {
+    if (!identical(answer, told)) return(answer)
+    place <- sprintf("%s, as %s", lead, god_coded(paste("by =", god_shown(groups$by))))
+    if (!verb %in% c(names(theirs), "summarize", "add", "keep")) {
+      # `collect(...)`, `nrow(...)` or the reader's own function around it is no step, so the groups stand alone.
+      a_step <- verb %in% unlist(god_their_questions) || any(vapply(c("dplyr", "tidyr"), function(from) {
+        isNamespaceLoaded(from) && verb %in% getNamespaceExports(from)
+      }, NA))
+      if (!a_step || verb %in% c("collect", "compute", "collapse", "as_tibble", "tibble")) return(told)
+      return(sprintf("%s. `summarize` makes one row of each group, and `add` puts its answer beside every row. god has no word for `%s`, and `collect` makes a table that it can take",
+                     place, verb))
+    }
+    said <- tryCatch(god_said_behind(verb, god_said_first(god_said_of(god_word_for_engine(verb), so_far$plan, given, here))), error = function(e) "")
+    # A whole line of that step has no groups in it.
+    if (!nzchar(said) || length(god_lines_in(said))) place else paste0(place, said)
+  }
   for (step in god_steps_behind(asked$call, calls)) {
     verb <- sub("^summarise$", "summarize", god_called(step))
     # god leaves no groups behind, so there is nothing to say of `.groups`.
     given <- god_weighed(verb, lapply(god_given(as.list(step)[-1L]), god_without_packages))
     given <- given[names(given) != ".groups"]
+    # `slice(which.max(amount))` is the first of the largest.
+    if (identical(verb, "slice") && length(given) == 1L && god_called(given[[1L]]) %in% c("which.max", "which.min") && length(given[[1L]]) == 2L) {
+      verb <- if (identical(god_called(given[[1L]]), "which.max")) "slice_max" else "slice_min"
+      given <- list(given[[1L]][[2L]], n = 1, with_ties = FALSE)
+    }
+    ranked <- god_ranked(given)
+    given <- ranked$given
     ours <- if (verb %in% names(theirs)) theirs[[verb]] else verb
     # A second `group_by` takes the place of the first, and `.add = TRUE` goes beside it.
     if (identical(verb, "group_by")) {
       more <- god_groups_named(given[!names(given) %in% c(".add", ".drop")], here, so_far$plan)
-      if (is.null(more) || length(more$made)) return(answer)
+      if (is.null(more) || length(more$made)) return(or_the_place(answer))
       groups <- if (isTRUE(given[[".add"]])) god_group_of(unique(c(groups$names, more$names))) else more
       next
     }
     # `group_by(shop) |> distinct(customer)` keeps the group beside it.
     if (identical(verb, "distinct") && length(given) && !any(nzchar(names(given)))) {
       made <- god_put_right(verb, so_far$plan, god_given(unique(c(groups$names, unname(given)))), here)
-      if (is.null(made)) return(answer)
+      if (is.null(made)) return(or_the_place(answer))
       passed(made)
       answer <- as_they_are()
       next
@@ -569,20 +597,47 @@ god_with_the_groups <- function(told, asked, calls) {
         if (identical(verb, "arrange") && isTRUE(given[[".by_group"]])) answer <- as_they_are()
         next
       }
-      if (!identical(ours, "keep")) return(answer)
+      if (!identical(ours, "keep")) return(or_the_place(answer))
     } else if (!verb %in% c("fill", "count", "tally", "add_count", "slice_max", "slice_min", "top_n") &&
                (!ours %in% c("summarize", "add", "take", "take_last") || verb %in% c("head", "tail"))) {
-      return(answer)
+      return(or_the_place(answer))
     }
     whole <- god_told_with_groups(verb, so_far, given, groups, here)
     # A new column that asks nothing of its group stands in front of a step that does.
     made <- if (identical(ours, "add") && !identical(verb, "add_count")) god_put_right(verb, so_far$plan, given, here, groups$names)
     alone <- !is.null(made) && !god_of_many_rows(made$line)
     if (alone) passed(made)
-    if (!is.null(whole)) answer <- paste0(lead, whole) else if (alone) answer <- as_they_are()
-    if (!alone) return(answer)
+    if (!is.null(whole)) answer <- paste0(lead, ranked$said(whole)) else if (alone) answer <- as_they_are()
+    if (!alone) return(or_the_place(answer))
   }
-  answer
+  if (identical(answer, told) && length(so_far$lines)) as_they_are() else answer
+}
+
+# `rank(-price)`, `rank(desc(price))` and `row_number(desc(price))` behind a group. god's `rank` takes the direction as `desc`, so each goes to
+# the engine as dplyr's `min_rank(desc(price))`, and `said` puts right what is said of it, with what is different where rows tie.
+god_ranked <- function(given) {
+  first <- NULL
+  more <- character()
+  turned <- function(e) {
+    if (!is.call(e)) return(e)
+    op <- god_called(e)
+    of <- if (op %in% c("rank", "row_number") && length(e) == 2L && is.null(names(e))) god_ungroup(e[[2L]])
+    down <- is.call(of) && length(of) == 2L && god_called(of) %in% c("-", "desc")
+    if (down || (identical(op, "row_number") && is.symbol(of))) {
+      if (is.null(first)) first <<- paste0("`rank` names the column that it goes by", if (down) ", and `desc` turns the order round")
+      more <<- unique(c(more, if (identical(op, "rank")) ". Rows that tie share the first of their places, and R's `rank()` gives them the middle one"
+                              else ". Rows that tie share a place, and `row_number()` gives each its own"))
+      return(call("min_rank", if (down) call("desc", of[[2L]]) else of))
+    }
+    for (i in seq_along(e)[-1L]) if (!identical(e[[i]], quote(expr = )) && is.call(e[[i]])) e[[i]] <- turned(e[[i]])
+    e
+  }
+  given <- lapply(given, turned)
+  said <- function(told) {
+    if (is.null(first)) return(told)
+    paste0(sub("There is no function called `min_rank`; the grammar's word for it is `rank`", first, told, fixed = TRUE), paste(more, collapse = ""))
+  }
+  list(given = given, said = said)
 }
 
 # What is said of the step that works on the groups, with the ones in front of it in the line. NULL where the groups have no place in it, for
@@ -595,11 +650,7 @@ god_told_with_groups <- function(verb, so_far, given, groups, here) {
   if (identical(verb, "transmute")) given <- c(god_given(setdiff(groups$names, c(unname(given), lapply(names(given), as.symbol)))), given)
   given <- if (counts) c(god_given(groups$names), given) else c(given, list(by = groups$by))
   # The engine puts a step right that begins with another library's word, so god's own goes to it under one.
-  word <- god_word_for_engine(verb)
-  said <- god_said_first(god_said_of(word, so_far$plan, given, here))
-  said <- if (!identical(word, verb)) sub("^`[a-z_]+` is not one of the verbs[.] The grammar's word for it is `[a-z_]+`", "", said)
-          else sub("^`([a-z_]+)` is not one of the verbs[.] The grammar's word for it is", ". The grammar's word for `\\1` is", said)
-  said <- sub("^`[a-z_]+` is not one of the verbs", "", said)
+  said <- god_said_behind(verb, god_said_first(god_said_of(god_word_for_engine(verb), so_far$plan, given, here)))
   by <- if (counts) "by = " else sprintf("by = %s", god_shown(groups$by))
   lines <- Filter(function(line) grepl(by, line$text, fixed = TRUE), god_lines_in(said))
   if (!length(lines)) return(NULL)
@@ -613,6 +664,13 @@ god_told_with_groups <- function(verb, so_far, given, groups, here) {
     said <- paste0(before, god_coded(whole), substring(said, line$to + 1L))
   }
   paste0(said, so_far$more)
+}
+
+# What is said of one step, as it stands behind another sentence.
+god_said_behind <- function(verb, said) {
+  said <- if (!identical(god_word_for_engine(verb), verb)) sub("^`[a-z_]+` is not one of the verbs[.] The grammar's word for it is `[a-z_]+`", "", said)
+          else sub("^`([a-z_]+)` is not one of the verbs[.] The grammar's word for it is", ". The grammar's word for `\\1` is", said)
+  sub("^`[a-z_]+` is not one of the verbs", "", said)
 }
 
 god_word_for_engine <- function(verb) {
@@ -642,7 +700,12 @@ god_put_right <- function(verb, plan, given, here, groups = list()) {
     if (!length(lines) || grepl("nothing has said", said, fixed = TRUE)) return(NULL)
     line <- lines[[length(lines)]]
     steps <- god_steps_of(line$text)
-    made <- list(plan = god_with_steps(plan, steps, here), verbs = vapply(steps, god_called, ""), line = sub("^[|]> ", "", line$text), more = substring(said, line$to + 1L))
+    more <- substring(said, line$to + 1L)
+    # `group_by(w = wday(day))` counts its days from Sunday, and the line from Monday. Of the words in front of the line, that is the one
+    # that the reader has to know.
+    counts <- regmatches(said, regexpr("counts from Monday, which is 1, to Sunday, which is 7", said, fixed = TRUE))
+    if (length(counts) && !grepl(counts, more, fixed = TRUE)) more <- sprintf("%s. `weekday` %s", more, counts)
+    made <- list(plan = god_with_steps(plan, steps, here), verbs = vapply(steps, god_called, ""), line = sub("^[|]> ", "", line$text), more = more)
   }
   if (is.null(made$plan)) return(NULL)
   left <- Filter(function(group) !as.character(group) %in% god_columns_now(list(pipeline = made$plan)), groups)

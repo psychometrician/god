@@ -432,10 +432,6 @@ function hint_method(io::IO, problem, _, named)
     if haskey(JOINS, word) && length(given) == 1 && is_table(only(given))
         return print(io, "\n\n`$word` works on two DataFrames, and god's step for it is `$(replace(JOINS[word], "other" => something(name_at_the_top(only(given)), "other")))`")
     end
-    if word === :rename && length(given) == 1 && only(given) isa Function
-        rule = get(Dict(:lowercase => "lower", :uppercase => "upper", :strip => "trim"), nameof(only(given)), nothing)
-        return print(io, "\n\nA rule for every name makes the new one from the old, `name`: `rename($(something(rule, "lower"))(name))`")
-    end
     ours = haskey(DATAFRAMES, word) || haskey(SIGNATURES, word) || word === :groupby
     any(each -> each isa Union{Piece, Marker}, given) ||
         ours && !isempty(given) && all(each -> each isa Union{Symbol, Pair}, given) || return

@@ -246,29 +246,76 @@ pub(crate) fn before_the_pipeline(column: &Expr) -> Option<(String, Language)> {
 /// The line that changes a column of text to dates before the pipeline, with the pattern that its dates are written in.
 ///
 /// pandas needs none where it is empty. Julia reads `26` as the year 26, so the thousands are added there.
-pub(crate) fn dates_read_before(column: &Expr, pattern: &str, with_time: bool, two_digits: bool) -> Option<String> {
-    let (held, language) = before_the_pipeline(column)?;
-    let pattern = date_marks(pattern);
+pub(crate) fn dates_read_before(column: &Expr, pattern: &str, with_time: bool, two_digits: bool, how: Beforehand) -> Option<String> {
+    let (column, language) = before_the_pipeline(column)?;
+    let mut pattern = date_marks(pattern);
+    // What is read stands on the right of the line, and the column that holds it on the left.
+    let held = match (how, language) {
+        // R reads no date without a day.
+        (Beforehand::NoDay, Language::R) => {
+            pattern = format!("%d {pattern}");
+            format!("paste(1, {column})")
+        }
+        (Beforehand::AsItIs | Beforehand::NoDay, _) => column.clone(),
+        (Beforehand::NoEndings, Language::R) => format!("sub(\"([0-9])(st|nd|rd|th)\", \"\\\\1\", {column})"),
+        (Beforehand::NoEndings, Language::Python) => format!("{column}.str.replace(r\"([0-9])(st|nd|rd|th)\", r\"\\1\", regex=True)"),
+        (Beforehand::NoEndings, Language::Julia) => format!("passmissing(replace).({column}, r\"([0-9])(st|nd|rd|th)\" => s\"\\1\")"),
+    };
     Some(match (language, with_time) {
-        (Language::R, false) => format!("{held} <- as.Date({held}, \"{pattern}\")"),
-        (Language::R, true) => format!("{held} <- as.POSIXct({held}, format = \"{pattern}\", tz = \"UTC\")"),
-        (Language::Python, _) if pattern.is_empty() => format!("{held} = pd.to_datetime({held})"),
-        (Language::Python, _) => format!("{held} = pd.to_datetime({held}, format=\"{pattern}\")"),
+        (Language::R, false) => format!("{column} <- as.Date({held}, \"{pattern}\")"),
+        (Language::R, true) => format!("{column} <- as.POSIXct({held}, format = \"{pattern}\", tz = \"UTC\")"),
+        (Language::Python, _) if pattern.is_empty() => format!("{column} = pd.to_datetime({held})"),
+        (Language::Python, _) => format!("{column} = pd.to_datetime({held}, format=\"{pattern}\")"),
         (Language::Julia, _) => {
             let word = if with_time { "DateTime" } else { "Date" };
             let thousands = if two_digits { " .+ Year(2000)" } else { "" };
-            format!("{held} = passmissing({word}).({held}, dateformat\"{pattern}\"){thousands}")
+            format!("{column} = passmissing({word}).({held}, dateformat\"{pattern}\"){thousands}")
         }
     })
 }
 
-/// The same for a month and its year, `Jan 2026`, which is read as the first of the month. R reads no date without a day.
-pub(crate) fn months_read_before(column: &Expr, pattern: &str, with_time: bool) -> Option<String> {
-    let (held, language) = before_the_pipeline(column)?;
-    if language != Language::R {
-        return dates_read_before(column, pattern, with_time, false);
+/// What is done to a text before it is read as a date: nothing, a day is put in front of `Jan 2026`, or the letters behind the day of
+/// `3rd December 2026` go out.
+#[derive(Clone, Copy)]
+pub(crate) enum Beforehand {
+    AsItIs,
+    NoDay,
+    NoEndings,
+}
+
+/// **Whether a text is a number is asked of the table first** (2026-12-27): `code.str.isdigit()`, and `!is.na(as.numeric(code))`.
+///
+/// It was told `to_number([code]) is not missing`, and `to_number` stops at the first text that is no number, which is the row that the
+/// question is about. No word of the grammar's asks it.
+fn whether_it_is_a_number(name: &str, args: &[Expr], span: Span, kind: KindOf) -> Option<String> {
+    let bare = bare_name(name);
+    let of = args.first()?;
+    let digits = bare == "all_digits";
+    let mut asks_whether = digits;
+    if matches!(bare, "as.numeric" | "as.double" | "as.integer" | "to_numeric" | "parse_number" | "tryparse") && matches!(kind(of), Some(Type::Text)) {
+        if let Some(step) = read_step() {
+            crate::check::values_in(&step).into_iter().for_each(|value| {
+                value.walk(&mut |e| asks_whether |= matches!(e, Expr::IsMissing { inner, .. } if inner.span() == span));
+            });
+        }
     }
-    dates_read_before(column, &format!("%d {pattern}"), with_time, false).map(|line| line.replacen(&format!("({held}, "), &format!("(paste(1, {held}), "), 1))
+    if !asks_whether {
+        return None;
+    }
+    let line = before_the_pipeline(of).map(|(held, language)| {
+        let (table, _) = held.split_once(['$', '[', '.']).unwrap_or((&held, ""));
+        match language {
+            Language::R => format!("{table}$is_number <- !is.na(suppressWarnings(as.numeric({held})))"),
+            Language::Python if digits => format!("{table}[\"is_number\"] = {held}.str.isdigit()"),
+            Language::Python => format!("{table}[\"is_number\"] = pd.to_numeric({held}, errors=\"coerce\").notna()"),
+            Language::Julia => format!("{table}.is_number = [!ismissing(text) && tryparse(Float64, text) !== nothing for text in {held}]"),
+        }
+    });
+    let first = "no word here asks whether a text is a number, and `to_number` stops at the first one that is not. Make that column before the pipeline";
+    Some(match line {
+        Some(line) => format!("{first}, and use it as `[is_number]`: `{line}`"),
+        None => format!("{first}, as a column of yes and no"),
+    })
 }
 
 /// The marks of a date's pattern as the reader's language writes them: `%d-%b-%Y`, and `dd-u-yyyy` in Julia.
@@ -276,7 +323,10 @@ pub(crate) fn date_marks(pattern: &str) -> String {
     if respell::language() != Some(Language::Julia) {
         return pattern.to_string();
     }
-    [("%Y", "yyyy"), ("%y", "yy"), ("%m", "mm"), ("%d", "dd"), ("%b", "u"), ("%B", "U"), ("%H", "HH"), ("%M", "MM"), ("%S", "SS")]
+    [
+        ("%Y", "yyyy"), ("%y", "yy"), ("%m", "mm"), ("%d", "dd"), ("%b", "u"), ("%B", "U"), ("%H", "HH"), ("%M", "MM"), ("%S", "SS"),
+        ("%a", "e"), ("%A", "E"), ("%I", "II"), ("%p", "p"),
+    ]
         .iter()
         .fold(pattern.to_string(), |text, (from, to)| text.replace(from, to))
 }
@@ -330,7 +380,7 @@ fn read_by_a_pattern(word: &str, of: &Expr, pattern: &str, polars: bool) -> Opti
             let thousands = if year { " .+ Year(2000)" } else { "" };
             format!("{held} = passmissing({}).({held}, dateformat\"{pattern}\"){thousands}", if word == "to_date" { "Date" } else { "DateTime" })
         }),
-        _ => dates_read_before(of, pattern, word == "to_datetime", year),
+        _ => dates_read_before(of, pattern, word == "to_datetime", year, Beforehand::AsItIs),
     };
     Some(match line {
         Some(line) => format!("`{word}` does not read {what}. Read the column before the pipeline: `{line}`"),
@@ -371,6 +421,9 @@ pub(crate) fn about(asked: Span) -> Span {
 fn told_of(name: &str, args: &[Expr], span: Span, schema: &Schema) -> Option<String> {
     let kind: KindOf = &|e| type_of(e, schema).ok();
     ABOUT.with(|about| about.set(None));
+    if let Some(said) = whether_it_is_a_number(name, args, span, kind) {
+        return Some(said);
+    }
     // `day.dt.weekday.isin([5, 6])`: the numbers are other days here.
     let asked = Expr::Call { name: name.to_string(), args: args.to_vec(), span };
     if let Some((_, args)) = its_first_is_a_weekday(&asked) {
@@ -1669,6 +1722,13 @@ fn over_groups(name: &str, args: &[Expr], by_name: &[(String, Expr)], span: Span
     if names.is_empty() || !replace_in_step(&mut step, at, &value) {
         return None;
     }
+    if matches!(step, Step::Keep { .. }) {
+        let groups: Vec<String> = names.into_iter().map(|n| n.text).collect();
+        let (line, sorting) = apart(&step, &groups, schema)?;
+        return Some(format!(
+            ". A group goes in the verb, after its values, and `keep` decides one row at a time. Make the group's answer a column first, then keep{sorting}: `{line}`{note}"
+        ));
+    }
     match &mut step {
         Step::Add { by, .. } | Step::Summarize { by, .. } if by.is_empty() => *by = names,
         _ => return None,
@@ -1789,6 +1849,11 @@ fn in_our_words(e: &mut Expr, note: &mut String, kind: KindOf) {
 
 /// How the grammar counts the days of a week.
 const COUNTS_FROM_MONDAY: &str = " counts from Monday, which is 1, to Sunday, which is 7";
+
+/// What is said behind a line whose `weekday` stands for another library's, which may count the days from another one (2026-12-27).
+pub(crate) fn note_on_the_week(theirs: &[Expr], ours: &[Expr]) -> String {
+    if theirs.iter().any(holds_another_librarys) && holds_a_weekday(ours) && !holds_a_weekday(theirs) { format!(". `weekday`{COUNTS_FROM_MONDAY}") } else { String::new() }
+}
 
 /// Whether the grammar's `weekday` stands in one of these.
 fn holds_a_weekday(values: &[Expr]) -> bool {
@@ -2045,8 +2110,16 @@ fn its_first_is_a_weekday(e: &Expr) -> Option<(String, Vec<Expr>)> {
         // The days of a week that starts on a Sunday stand in another order here.
         days if matches!(asks, "gt" | "ge" | "lt" | "le" | "between" | "is_between") && !days.is_empty() => {
             let days = days.iter().map(Expr::written_whole).collect::<Option<Vec<i64>>>()?;
-            let moved = in_the_same_order(week, &days)?;
-            moved.into_iter().map(number).collect()
+            match in_the_same_order(week, &days) {
+                Some(moved) => moved.into_iter().map(number).collect(),
+                // `between(wday(day), 2, 6)` is Monday to Friday, and was told Tuesday to Saturday (2026-12-27). From Monday on, the two
+                // weeks have their days in one order. With Sunday in it, the day is counted as the reader counts it.
+                None if days.len() == 2 && days.iter().all(|day| (2..=7).contains(day)) => days.into_iter().map(|day| number(day - 1)).collect(),
+                None => {
+                    let ours = crate::parse::value_in(&format!("remainder({}, 7) + 1", written(&ours)))?;
+                    return Some((name.clone(), std::iter::once(ours).chain(days.into_iter().map(number)).collect()));
+                }
+            }
         }
         _ => return None,
     };
@@ -2219,7 +2292,7 @@ fn question_of_many(name: &str, args: &[Expr], span: Span, schema: &Schema) -> O
         return Some(format!("`{name}` is not needed here. Questions are joined with `{word}`: `{}`", in_its_place(span, &joined)));
     }
     if matches!(step, Some(Step::Keep { .. })) && !of_a_group {
-        return Some(format!("a `keep` asks its question of each row by itself, so `{name}` is not needed here: `{}`", in_its_place(span, &joined)));
+        return Some(format!("`keep` looks at one row at a time, so `{name}` is not needed here: `{}`", in_its_place(span, &joined)));
     }
     // One question of all the rows in a group: how many of them answer it, or do not.
     // Each part has a place of its own, which no sentence reaches, because a part is
@@ -2821,6 +2894,13 @@ fn as_a_number(e: &Expr) -> String {
     if is_question(e) { format!("to_number({})", written(e)) } else { written(e) }
 }
 
+/// Whether a value reads the `value` that stands for each of many columns.
+fn holds_a_value(e: &Expr) -> bool {
+    let mut holds = false;
+    e.walk(&mut |part| holds |= matches!(part, Expr::ColumnValue { .. }));
+    holds
+}
+
 /// A question written with words or a sign between its parts.
 fn is_question(e: &Expr) -> bool {
     matches!(
@@ -2941,8 +3021,10 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
     let one = |word: &'static str| Told::word(word, format!("{word}({x})"), 1);
     // R's, pandas' and polars' `sum` of a question counts the rows that answer it, and
     // `mean` says what share they are. A yes is 1 there without being asked.
-    let of_numbers = |word: &'static str| match args.first().map(kind) {
-        Some(Some(Type::Truth)) => Told::word(word, format!("{word}(to_number({x}))"), 1),
+    // The kind of a `value` that stands for each of many columns is not known, and a question about it is a yes or no all the same:
+    // `summarise(across(everything(), ~ sum(is.na(.x))))` was told `total(is_missing(value))`, which stops (2026-12-27).
+    let of_numbers = |word: &'static str| match args.first().map(|value| (kind(value), is_question(value))) {
+        Some((Some(Type::Truth), _) | (_, true)) => Told::word(word, format!("{word}(to_number({x}))"), 1),
         _ => Told::word(word, format!("{word}({x})"), 1),
     };
     let whole = |at: usize| args.get(at).and_then(Expr::written_whole);
@@ -3162,6 +3244,7 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         "isnan" | "isna" | "is.na" | "is_na" | "is_nan" | "is_null" | "is.null" | "ismissing" | "isnothing" => {
             Told::word("is missing", format!("{x} is missing"), 1)
         }
+        "null_count" => Told::words(format!("total(to_number({x} is missing))"), 1),
         // A question with no answer is a no there, and stays missing here.
         "isTRUE" => Told::word("first_present", format!("first_present({x}, no)"), 1),
         // A row with no hole in any of these.
@@ -3413,12 +3496,16 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         // -- the rows, and how many there are ----------------------------------------------
         // With a table in it, `nrow` is R's own question about that table.
         "n" => Told::word("row_count", "row_count()".to_string(), 1),
-        "seq_along" | "seq_len" => Told::word("row_number", "row_number()".to_string(), 1),
+        "seq_along" | "seq_len" | "eachindex" => Told::word("row_number", "row_number()".to_string(), 1),
         // pandas counts from 0.
         "cumcount" => Told::words("row_number() - 1".to_string(), 1),
         "time_of_day" => Told::words(format!("characters_from(to_text({x}), 12)"), 1).saying(". It is text"),
-        "all_digits" => Told::words(format!("to_number({x}) is not missing"), 1).saying(". It takes a sign and a point for a number too"),
         "nrow" if args.is_empty() => Told::word("row_count", "row_count()".to_string(), 1),
+        // One question of all the rows about each of many columns, where `question_of_many` has no step to write it in.
+        "any" if args.len() == 1 && is_question(&args[0]) && holds_a_value(&args[0]) => Told::words(format!("total(to_number({x})) > 0"), 1),
+        "all" | "every" if args.len() == 1 && is_question(&args[0]) && holds_a_value(&args[0]) => {
+            Told::words(format!("total(to_number({})) is 0", written(&turned(args[0].clone()))), 1)
+        }
         // **SQL's, pandas' and polars' `count` of a column leaves out the rows with none**, and
         // Julia's of a question counts the rows that answer yes.
         "count" => match args {
@@ -3486,7 +3573,10 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
         // R's `if (test) yes else no` arrives as `if(test, yes, no)`, the same three.
         "ifelse" | "if_else" | "where" | "iif" | "if" => match args {
             [test, yes, no, rest @ ..] => {
-                let rest_of_it = format!("{}, {}, otherwise {}", written(test), written(yes), written(no));
+                let rest_of_it = match the_other_way(test).filter(|_| bare == "where") {
+                    Some(opposite) => format!("{}, {}, otherwise {}", written(&opposite), written(no), written(yes)),
+                    None => format!("{}, {}, otherwise {}", written(test), written(yes), written(no)),
+                };
                 match (rest, asked_about(test).as_slice()) {
                     // dplyr's `missing = "none"`, for a question with no answer.
                     ([none], [column]) => Told::word("when", format!("when({column} is missing, {}, {rest_of_it})", written(none)), 4),
@@ -3526,7 +3616,14 @@ fn its_word(name: &str, args: &[Expr], by_name: &mut Vec<(String, Expr)>, kind: 
                 .collect();
             let (answers, of) = (kind(&args[2]), kind(&args[0]));
             let keeps = matches!(bare, "recode" | "replace_values");
+            // **dplyr's `recode` leaves a gap as it is, or gives it its `.missing`** (2026-12-27), and `look_up` gives it what the rest get.
+            let of_a_gap = if bare == "recode" { taken(by_name, "missing") } else { None };
             let (rest, note) = match given {
+                Some(other) if bare == "recode" => match of_a_gap {
+                    Some(gap) => (format!("when({x} is missing, {}, otherwise {})", written(&gap), written(&other)), ""),
+                    None => (format!("when({x} is not missing, {})", written(&other)), ". A gap stays one"),
+                },
+                None if of_a_gap.is_some() && answers == of => (format!("first_present({x}, {})", written(of_a_gap.as_ref()?)), ""),
                 Some(other) => (written(&other), ""),
                 // The rest stay as they are, where one column can hold both.
                 None if keeps && answers == of => (x.clone(), ""),
@@ -3994,6 +4091,11 @@ fn some_of_them(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
         return None;
     }
     let other = args.get(2).filter(|other| !matches!(other, Expr::Missing { .. })).map(written);
+    // Where the question is a `!=`, a row with no value is a yes to pandas, and here it takes the `otherwise`.
+    if let (Some(opposite), Some(other)) = (the_other_way(asked).filter(|_| matches!(name, "where" | "mask")), &other) {
+        let (first, second) = if name == "mask" { (&x, other) } else { (other, &x) };
+        return Some(Told::word("when", format!("when({}, {first}, otherwise {second})", written(&opposite)), 3));
+    }
     if name == "mask" {
         let example = match other {
             Some(other) => format!("when({}, {other}, otherwise {x})", written(asked)),
@@ -4003,6 +4105,86 @@ fn some_of_them(name: &str, args: &[Expr], kind: KindOf) -> Option<Told> {
     }
     let rest = other.map_or(String::new(), |other| format!(", otherwise {other}"));
     Some(Told::word("when", format!("when({}, {x}{rest})", written(asked)), 3))
+}
+
+/// The question that a `!=`, a `~...isin` or another lone `not` turns round, for Python alone.
+///
+/// **numpy and pandas answer yes to `title != "Emma"` where there is no title**, and here no question about a missing value has an
+/// answer, so the row went to the `otherwise` (2026-12-27). With the question the other way round it goes to the same side in both.
+fn the_other_way(asked: &Expr) -> Option<Expr> {
+    if respell::language() != Some(Language::Python) || !a_lone_not(asked) {
+        return None;
+    }
+    Some(match asked {
+        Expr::In { left, set, negated: true, span } => Expr::In { left: left.clone(), set: set.clone(), negated: false, span: *span },
+        other => turned(other.clone()),
+    })
+}
+
+/// Whether a question is one `not` around a question that has none in it, and is not about what is missing.
+fn a_lone_not(asked: &Expr) -> bool {
+    let plain = |e: &Expr| {
+        let mut plain = true;
+        e.walk(&mut |part| {
+            plain &= !matches!(
+                part,
+                Expr::Not { .. } | Expr::Compare { op: Compare::IsNot, .. } | Expr::In { negated: true, .. } | Expr::IsMissing { .. } | Expr::Quantified { .. }
+                    | Expr::Logic { op: Logic::Or, .. }
+            )
+        });
+        plain
+    };
+    match asked {
+        Expr::Compare { op: Compare::IsNot, left, right, .. } => plain(left) && plain(right) && !matches!(**right, Expr::Missing { .. }),
+        Expr::In { left, negated: true, .. } => plain(left),
+        Expr::Not { inner, .. } => (is_question(inner) || matches!(&**inner, Expr::Call { name, .. } if name == "between")) && plain(inner),
+        _ => false,
+    }
+}
+
+/// 8. The question of a `filter` with the rows that the reader's library keeps and no line of the grammar's does: the ones with no
+/// value where a `not` asks about it. `None` where the two keep the same.
+///
+/// pandas' `west[~(west.price > 5)]` and `west[west.shop != "Ulm"]` keep a row with no price and no shop, and so does dplyr's
+/// `filter(!shop %in% "Ulm")`, whose `%in%` answers no and never a missing value. The line left them out without a word (2026-12-27).
+pub(crate) fn with_the_rows_theirs_keeps(word: &str, condition: &Expr) -> Option<(Expr, String)> {
+    let theirs = |e: &Expr| match (respell::language(), word) {
+        (Some(Language::Python), "query") => a_lone_not(e),
+        (Some(Language::R), "filter" | "subset") => {
+            matches!(e, Expr::In { negated: true, .. }) || matches!(e, Expr::Not { inner, .. } if matches!(**inner, Expr::In { negated: false, .. }))
+        }
+        _ => false,
+    };
+    fn put(e: &Expr, theirs: &dyn Fn(&Expr) -> bool, columns: &mut Vec<String>) -> Expr {
+        let asks_for_holes = |e: &Expr| matches!(e, Expr::IsMissing { negated: false, .. });
+        match e {
+            // A reader who asks for them has them.
+            Expr::Logic { op: Logic::Or, left, right, .. } if asks_for_holes(left) || asks_for_holes(right) => e.clone(),
+            Expr::Logic { op, left, right, span } => {
+                Expr::Logic { op: *op, left: Box::new(put(left, theirs, columns)), right: Box::new(put(right, theirs, columns)), span: *span }
+            }
+            e if theirs(e) => {
+                let mut reads = Vec::new();
+                e.walk(&mut |part| if let Expr::Column(column) = part { reads.push(column.clone()) });
+                reads.dedup_by(|a, b| a.text == b.text);
+                reads.iter().fold(e.clone(), |asked, column| {
+                    let name = written(&Expr::Column(column.clone()));
+                    if !columns.contains(&name) {
+                        columns.push(name);
+                    }
+                    let inner = Box::new(Expr::Column(column.clone()));
+                    Expr::Logic { op: Logic::Or, left: Box::new(asked), right: Box::new(Expr::IsMissing { inner, negated: false, span: e.span() }), span: e.span() }
+                })
+            }
+            other => other.clone(),
+        }
+    }
+    let mut columns = Vec::new();
+    let kept = put(condition, &theirs, &mut columns);
+    let last = columns.pop()?;
+    let which = if columns.is_empty() { format!("`{last}`") } else { format!("`{}` or `{last}`", columns.join("`, `")) };
+    let library = if respell::language() == Some(Language::R) { "`%in%`" } else { "pandas" };
+    Some((kept, format!(". A row where {which} is missing has no answer here, and `is_missing` keeps it, as {library} does")))
 }
 
 /// The columns a question reads.
@@ -4883,7 +5065,9 @@ fn cut_text(name: &str, x: &str, args: &[Expr]) -> Told {
     let holds = 1 + by.is_some() as usize + (by.is_some() && piece.is_some()) as usize;
     let told = Told::word(
         "split_text",
-        format!("split_text({x}, {}, {})", by.unwrap_or_else(|| "\"-\"".to_string()), piece.unwrap_or(1)),
+        // Python's `split()` passes over the space at the two ends, and `" On the Road "` has an empty text in front of its first one
+        // here (2026-12-27).
+        format!("split_text({}, {}, {})", without_its_ends(name, args, &x), by.unwrap_or_else(|| "\"-\"".to_string()), piece.unwrap_or(1)),
         holds,
     );
     match piece {
@@ -4891,6 +5075,13 @@ fn cut_text(name: &str, x: &str, args: &[Expr]) -> Told {
         Some(-1) => told.saying(". The last piece is -1"),
         Some(_) => told,
     }
+}
+
+/// The text with no space at its two ends, where a `split` with nothing in it cuts it, as Python's and Julia's do.
+fn without_its_ends(name: &str, args: &[Expr], x: &str) -> String {
+    let at_a_space = name == "split" && matches!(args.get(1), None | Some(Expr::Missing { .. }));
+    let trimmed = matches!(args.first(), Some(Expr::Call { name, .. }) if name == "trim");
+    if at_a_space && !trimmed { format!("trim({x})") } else { x.to_string() }
 }
 
 /// pandas' `x.str.split("-").str.join("+")`: what stands between the pieces is changed, and no row is joined to another
@@ -5170,6 +5361,8 @@ pub(crate) fn across_the_row(name: &str, args: &[Expr]) -> Option<String> {
         }
     };
     Some(match bare {
+        "total" => across("total").unwrap_or_else(|| format!("`{}`", sum())),
+        "sum" if passes => across("total").unwrap_or_else(|| format!("`{}`", sum())),
         "sum" => format!("`{}`", sum()),
         "rowSums" | "sum_horizontal" => across("total")?,
         "mean" | "rowMeans" | "mean_horizontal" => across("average")?,

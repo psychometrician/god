@@ -6,6 +6,58 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
 
 ## Unreleased
 
+### What a message shows, on a table with gaps
+
+- **A text that is no number and no date is told by its look, and the others are not touched.** One `n/a` in a column of dates was told to say
+  "day first". Now it is told `to_date(when(day != "n/a", day))`, and so are an empty cell, `-` and `2026-02-30`. A year alone, `12/2026`,
+  `Q4 2026`, `2026.12.03` and the numbers that Excel keeps for days, `46359`, each have a line. `2.500.000 EUR` and `1 200` were told
+  `digits_of`, which answers 2.5 and 1. They are told to take the point or the space out first.
+- **A date with a month's name is read by a line made for that text**: `Thu, 3 Dec 2026`, `3rd December 2026`, `2026-Dec-03`, `03DEC2026`,
+  `Dec-26`, and the same with a time, `3:04 PM` too. In R the line for most of these gave a column with nothing in it.
+- **A query with `to_date` or `to_number` inside each other stays short.** The looks of a long value are not written out.
+- **`where` keeps its columns.** `summarize(where(is_in(name, "txt", "qty"), average(value)))` over text was told `average(to_number(txt))`,
+  one column for all of them. The line says `value` now. `add(mean = mean(c(q1, q2)))` is told a new column `mean`, and no line writes over
+  `q1` and `q2`. `keep(any(is_missing(value)))` asks every column, whatever it holds.
+- **Two columns added up, and one is missing.** `total(q1, q2)` is told the word that passes over the gap, as `total(c(q1, q2))` is.
+- **A "not" over a gap says what becomes of the row.** `!price %in% c(5, 2)`, `~between(...)` and `!=` in a choice leave a missing value
+  without an answer, where dplyr and pandas give one. The line keeps the row that they keep.
+- **`(price + 1)^(1/2)` is told `power(price + 1, 0.5)`** and no longer a square. `between(wday(day), 2, 6)` is told
+  `between(weekday(day), 1, 5)`, because lubridate's week begins on a Sunday. A group by the weekday says how the days are counted.
+- **`pick(where(!is.numeric))`, and `rename` with a function**, `rename(toupper)` or `rename(\(n) paste0("x_", n))`, have a line. So has
+  `rename(uppercase)` in Julia.
+- `recode` with `.default` leaves a missing value missing, `gather(na.rm = TRUE)` leaves the gaps out, and `c(Ulm = 0.3)[shop]` is told `look_up`.
+- **"Is this text a number" is asked before the pipeline**, where `to_number` stopped at the row that the question is about.
+- A step in dplyr's or pandas' word that has no line of its own is told so, where it was shown `summarize(rows = row_count(), by = shop)`.
+  That line stays where the groups stand alone, as in `west |> group_by(shop) |> collect()`.
+- Six messages say what they said in plainer words: "`keep` looks at one row at a time", "The month is a name, which no word here reads".
+- A date that stands only on the first row of its day is no longer the column to sort by.
+- **`summarize(m = mean(price), n = n(), by = month(day))` is told the whole line in the grammar's words**, with `average` and `row_count`. It
+  made the month a column first and left `mean` and `n` as they were.
+- "Missing values" in the book has a section on a word that stands for no value.
+
+### A pipeline asked as a table of pandas' or polars', in Python
+
+- **`west[west.isna().any(axis=1)]` is told `west >> keep(where_any(name != "", is_missing(value)))`.** So are `notna().all(axis=1)`, some of the
+  columns, and `duplicated`. It ended in a `RecursionError`.
+- **`west.assign(total=west.price * west.id)` is told `west >> add(total = col.price * col.id)`**, and a value that pandas works out in groups puts
+  its groups at the end of the step.
+- **`west[west.price > west.groupby("shop").price.transform("mean")]` keeps its groups.** Its line held each price to the average of the whole
+  table. `west.groupby(west.day.dt.month).price.sum()`, whose groups are worked out, is told its step too.
+- **pandas' `groupby("shop")` is told `drop_missing(col.shop)` first where some rows have no shop.** pandas leaves them out, and here they are a
+  group of their own, so the line answered with a row more. The same holds for `pivot_table` and `value_counts`. "Another table" in the book
+  shows such a group.
+- polars' `null_count()`, `pl.date(2026, 12, 1)` and a group with an `alias` are read. In Julia `eachindex => :n` is told `row_number()`.
+- **A refusal runs no function of the reader's.** `west.assign(z=f)` and `groupby(...).agg(f)` called `f` once to read what it does.
+- **polars' own words are read as choices of columns.** `select(pl.col("price").sum())` is one row, so it is told `summarize`. `pl.all()`,
+  `pl.exclude("price")`, `pl.col("a", "b") * 2`, `cs.numeric()` and `pl.any_horizontal(...)` are told `where`, `all_but` and `where_any`, and
+  `.over("shop")` in a filter is told two steps. What only a table of polars' has, `.height`, is asked of `pl.from_pandas(collect(west))`.
+- `sales["z"] = col.price * 2` is told `sales >> add(z = col.price * 2)`. `math.exp` of a value is told that the grammar has no word for it.
+- `col.price` can be copied and pickled, as it could in 0.2.3.
+- **`rename(columns=str.upper)` behind a pipeline is told `west >> rename(upper(name))`**, and so is a `lambda` of the names. A value in
+  `assign(most=west.groupby("shop").price.transform("max"))` keeps the name `most`, and `groupby("shop").apply(len)` counts the rows.
+- pandas is given the pattern where a time stands behind a month's name, as `03Dec2026:14:30:00`. It guessed, with a warning, and could not read that one.
+- The check of the corpus on an attached database no longer stands still in Julia. It frees an old question of DuckDB's only between two others.
+
 ### The first task, opening a file
 
 - **The preface has a table of which tasks are god's, and which belong to another package.** Opening a file, connecting to a database, saving an
@@ -165,6 +217,7 @@ release notes, the changes a reader would notice, are in `r-pkg/god/NEWS.md`.
   `to_number(price)`, and so do `round_above`, `round_below`, `remainder` and `running_total`. `largest(price) - smallest(price)` is told
   `largest(to_number(price))`, because the largest of a text goes by its letters, "9" before "10". A number written in quotes, `n + "3"`, is told `3`, and words in quotes,
   `"no " + id`, `join_text("no ", to_text(id))`. `look_up(code, 1, "North")` over a column of text is told with the quotes in it.
+- **`west[~west.shop.isin(["Ulm"])]` is told the rows it asks for.** The whole step in the message had the `~` twice, and kept the rows that were to go.
 - **`by = c(month = month(day))` in R is told to make the column first**, `add(month = month(day)) |> summarize(..., by = month)`. It was told `rename(month = month(day))`,
   which cannot run.
 - **A test closes the SQLite connection it opens.** Python's warning about it could arrive in a later test and fail that one.

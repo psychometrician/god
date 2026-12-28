@@ -1137,7 +1137,6 @@ fn round_eighteen_examples_answer_where_their_carets_point() {
         ("sales then add [x] as characters_from([product], 0)", "characters_from([product], 0)", "characters_from([product], 1)"),
         ("sales then add [x] as first_characters([product], -1)", "first_characters([product], -1)", "first_characters([product], 3)"),
         ("sales then add [x] as round_to([revenue], [cost])", "round_to([revenue], [cost])", "round_to([revenue], 2)"),
-        ("sales then add [x] as power([cost], [revenue])", "power([cost], [revenue])", "power([cost], 2)"),
         ("sales then add [x] as log([cost], 1)", "log([cost], 1)", "log([cost], 10)"),
         ("sales then add [x] as [ordered_on] - [ordered_on]", "[ordered_on] - [ordered_on]", "days_between([ordered_on], [ordered_on])"),
         ("sales then add [x] as [ordered_on] + 30", "[ordered_on] + 30", "days_after([ordered_on], 30)"),

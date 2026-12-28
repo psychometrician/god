@@ -1909,7 +1909,7 @@ impl Dialect {
                     (Some(put), Some((front, behind))) => format!("{} || {put} || {}", self.text(front), self.text(behind)),
                     _ => self.text(&said),
                 };
-                format!("WHEN {} THEN {said}", self.looks(x, look.like))
+                format!("WHEN {} THEN {said}", look.asks)
             })
             .collect();
         format!(
@@ -1932,73 +1932,180 @@ impl Dialect {
     /// **The pattern in the line is the one that the text is written in, which the query works out from the text** (2026-12-27).
     /// Every month's name was told `"%d-%b-%y"`, as Excel writes it. By that R reads `3-Dec-2026` as the third of December 2020,
     /// with no word, and `December 3, 2026` as no date at all.
-    fn dates_by_their_look(&self, x: &str, args: &[Expr], fname: &str, order: Option<super::DateOrder>, not_so: &str) -> Vec<Look> {
-        use crate::habits::{date_marks, dates_read_before, months_read_before};
-        let (with_time, of) = (fname != "to_date", super::god::expr(&args[0]));
-        let marks = |pattern: &str| self.text(&date_marks(pattern));
-        // What stands between the parts is the reader's own, and `/` in a pattern is put as that.
-        let between = format!("regexp_extract({x}, {}, 0)", self.text("[^0-9A-Za-z]"));
-        let divided = |pattern: &str| format!("replace({}, {}, {between})", marks(pattern), self.text("/"));
-        let clock = match with_time {
-            false => String::new(),
-            true => format!(
-                " || CASE WHEN {} THEN {} WHEN {} THEN {} ELSE {} END",
-                self.looks(x, ":[0-9]+:"), marks(" %H:%M:%S"), self.looks(x, ":"), marks(" %H:%M"), self.text(""),
-            ),
-        };
-        // The pipeline made the column, or a name is not a plain one.
-        let unread = |why: &str| (format!("{not_so}. {why}, make it a column of dates before the pipeline"), None);
-        let look = |like: &'static str, (said, put): (String, Option<String>)| Look { like, said, put };
-        // A name goes in front, `December 3, 2026`, or between the two numbers.
-        let named = |year: &str| {
-            let front = |behind: &str| marks(&format!("%b %d{behind} {year}"));
-            let pattern = format!(
-                "CASE WHEN {} THEN {} WHEN {} THEN {} ELSE {} END",
-                self.looks(x, "^[A-Za-z].*,"), front(","), self.looks(x, "^[A-Za-z]"), front(""), divided(&format!("%d/%b/{year}")),
-            );
-            self.whole_names(x, &pattern) + &clock
-        };
-        let line = |two_digits: bool| dates_read_before(&args[0], "{}", with_time, two_digits);
-        let read = |why: &str, line: Option<String>, pattern: String, more: &str| match line {
-            Some(line) => (format!("{not_so}. {why}, read the column before the pipeline: `{line}`{more}"), Some(pattern)),
-            None => unread(why),
-        };
-        let why = "Where the month is a name";
-        let mut told = Vec::new();
-        // pandas reads a month's name with no pattern at all, and `Jan 2026` as the first of the month.
-        if crate::respell::language() == Some(crate::spelling::Language::Python) {
-            let said = dates_read_before(&args[0], "", with_time, false).map(|line| format!("{not_so}. {why}, read the column before the pipeline: `{line}`"));
-            told.push(look("^[0-9][0-9]?[^0-9A-Za-z][A-Za-z][A-Za-z][A-Za-z][^0-9A-Za-z][0-9][0-9]($|[^0-9])", read(why, line(true), divided("%d/%b/%y") + &clock, "")));
-            told.push(look("[A-Za-z][A-Za-z][A-Za-z][^A-Za-z]*[0-9]", said.map_or_else(|| unread(why), |said| (said, None))));
-        } else {
-            let first = months_read_before(&args[0], "{}", with_time).map(|line| format!("{not_so}. It has no day. The first of each month is read before the pipeline: `{line}`"));
-            let pattern = self.whole_names(x, &divided("%b/%Y"));
-            told.push(look("^[A-Za-z]+[^0-9A-Za-z][0-9][0-9][0-9][0-9]$", first.map_or_else(|| unread("Where it has no day"), |said| (said, Some(pattern)))));
-            told.push(look("[A-Za-z][A-Za-z][A-Za-z].*[0-9][0-9][0-9][0-9]", read(why, line(false), named("%Y"), "")));
-            told.push(look("[A-Za-z][A-Za-z][A-Za-z][^A-Za-z]*[0-9]", read(why, line(true), named("%y"), "")));
+    ///
+    /// `written` is the text as it stands in the column. A long one has no looks: each is asked of the text itself, so a `to_date`
+    /// inside a `to_date` would make a query of a hundred thousand letters.
+    fn dates_by_their_look(&self, x: &str, written: &str, args: &[Expr], fname: &str, order: Option<super::DateOrder>, not_so: &str) -> Vec<Look> {
+        use crate::habits::{dates_read_before, Beforehand};
+        if x.len() > LONGEST_LOOKED_AT {
+            return Vec::new();
         }
-        let (day_first, other) = match order {
-            Some(super::DateOrder::MonthFirst) => ("%m/%d/%y", String::new()),
-            Some(super::DateOrder::DayFirst) => ("%d/%m/%y", String::new()),
-            None => ("%d/%m/%y", format!(". Where the month comes first, `{}` goes before `{}`", date_marks("%m"), date_marks("%d"))),
+        let (with_time, of) = (fname != "to_date", super::god::expr(&args[0]));
+        let given = match order {
+            None => "",
+            Some(super::DateOrder::MonthFirst) => ", \"month first\"",
+            Some(super::DateOrder::DayFirst) => ", \"day first\"",
         };
-        let two_digits = read("Where the year has two digits", line(true), divided(day_first) + &clock, &other);
-        told.push(look("^[0-9][0-9]?[^0-9][0-9][0-9]?[^0-9][0-9][0-9]($|[^0-9])", two_digits));
-        told.push(look("^[0-9][0-9][0-9][0-9]-[0-9][0-9]?$", (format!("{not_so}. It has no day. For the first of each month: `{fname}(join_text({of}, \"-01\"))`"), None)));
+        let python = crate::respell::language() == Some(crate::spelling::Language::Python);
+        let mut told = Vec::new();
+        let look = |like: &str, said: String, put: Option<String>| Look { asks: self.looks(x, like), said, put };
+        let missing = |why: &str| format!("{not_so}. {why}: `{fname}(when({of} is not \"{{}}\", {of}){given})`");
+        told.push(self.no_digits(x, missing("Where it stands for no date, leave it missing"), written));
+        // Where the pipeline made the column, or a name is not a plain one, there is no line.
+        let read = |asks: String, why: &str, how: Beforehand, two_digits: bool, pattern: Option<String>, more: &str| {
+            let holds = if pattern.is_some() { "{}" } else { "" };
+            match dates_read_before(&args[0], holds, with_time, two_digits, how) {
+                Some(line) => Look { asks, said: format!("{not_so}. {why} the column before the pipeline: `{line}`{more}"), put: pattern },
+                None => Look { asks, said: format!("{not_so}. {why} it before the pipeline"), put: None },
+            }
+        };
+        let of_marks = |text: &str, marks: &[&str]| self.pattern_of(text, marks, with_time);
+        let four_digits: [&[&str]; 5] = [&["%d", "%b", "%Y"], &["%a", "%d", "%b", "%Y"], &["%b", "%d", "%Y"], &["%a", "%b", "%d", "%Y"], &["%Y", "%b", "%d"]];
+        // `3rd December 2026`, whose letters no pattern has a mark for.
+        let plain = format!("regexp_replace({x}, '([0-9])(st|nd|rd|th)', '{}1')", self.caught);
+        let pattern = (!python).then(|| {
+            let each: Vec<String> = four_digits[..4].iter().map(|marks| of_marks(&plain, marks)).map(|(asks, pattern)| format!("WHEN {asks} THEN {pattern}")).collect();
+            format!("CASE {} ELSE {} END", each.join(" "), self.text("..."))
+        });
+        told.push(read(self.looks(x, "[0-9](st|nd|rd|th)([^A-Za-z]|$)"), "With no letters behind the day, read", Beforehand::NoEndings, false, pattern, ""));
+        let why = "The month is a name, which no word here reads. Read";
+        for marks in [&["%d", "%b", "%y"], &["%b", "%d", "%y"]] {
+            let (asks, pattern) = of_marks(x, marks);
+            told.push(read(asks, why, Beforehand::AsItIs, true, Some(pattern), ""));
+        }
+        let first = "It has no day. Read the first of each month from";
+        let (asks, pattern) = of_marks(x, &["%b", "%y"]);
+        told.push(read(asks, "It has no day. Where the number is the year, read the first of each month from", Beforehand::NoDay, true, Some(pattern), ""));
+        if python {
+            // A time behind the date is not always one that pandas finds by itself.
+            for marks in four_digits.iter().filter(|_| with_time) {
+                let (asks, pattern) = of_marks(x, marks);
+                told.push(read(format!("{asks} AND {}", self.looks(x, ":")), why, Beforehand::AsItIs, false, Some(pattern), ""));
+            }
+            // pandas reads a month's name with no pattern at all, and `Jan 2026` as the first of the month.
+            told.push(read(self.looks(x, "[A-Za-z]{3,}[^A-Za-z]*[0-9]"), why, Beforehand::AsItIs, false, None, ""));
+        } else {
+            for marks in [&["%b", "%Y"], &["%Y", "%b"]] {
+                let (asks, pattern) = of_marks(x, marks);
+                told.push(read(asks, first, Beforehand::NoDay, false, Some(pattern), ""));
+            }
+            for marks in four_digits {
+                let (asks, pattern) = of_marks(x, marks);
+                told.push(read(asks, why, Beforehand::AsItIs, false, Some(pattern), ""));
+            }
+        }
+        told.push(look("^[0-9]{1,2}[^0-9A-Za-z]*[A-Za-z]{3,}$", format!("{not_so}. It has no year. Put the year behind it before the pipeline"), None));
+        let day_first = ["%d", "%m", "%y"];
+        let (marks, other) = match order {
+            Some(super::DateOrder::MonthFirst) => (["%m", "%d", "%y"], String::new()),
+            Some(super::DateOrder::DayFirst) => (day_first, String::new()),
+            None => {
+                let mark = crate::habits::date_marks;
+                (day_first, format!(". Where the month comes first, `{}` goes before `{}`", mark("%m"), mark("%d")))
+            }
+        };
+        let (asks, pattern) = of_marks(x, &marks);
+        told.push(read(asks, "Where the year has two digits, read", Beforehand::AsItIs, true, Some(pattern), &other));
+        let by = |how: String| format!("{not_so}. {how}");
+        told.push(look("^[0-9]{4}$", by(format!("It has no month and no day. For the first day of each year: `{fname}(join_text({of}, \"-01-01\"))`")), None));
+        told.push(look("^[0-9]{4}-[0-9]{1,2}$", by(format!("It has no day. For the first of each month: `{fname}(join_text({of}, \"-01\"))`")), None));
+        told.push(look("^[0-9]{1,2}[-/.][0-9]{4}$", by(format!("It has no day. For the first of each month: `{fname}(join_text(\"01/\", {of}), \"day first\")`")), None));
+        told.push(look(
+            "^[0-9]{1,2}[-/.][0-9]{1,2}[.]?$",
+            by(format!("It has no year. Put the year that is meant behind it: `{fname}(join_text({of}, \"/2026\"), \"day first\")`, or `\"month first\"`")),
+            None,
+        ));
+        // `Q4 2026` and `2026-Q4`, by the first day of the quarter.
+        for (like, year, number) in [
+            ("^[Qq][1-4][^0-9A-Za-z]*[0-9]{4}$", "last_characters", format!("first_characters({of}, 2)")),
+            ("^[0-9]{4}[^0-9A-Za-z]*[Qq][1-4]$", "first_characters", format!("last_characters({of}, 1)")),
+        ] {
+            let line = format!("{fname}(join_text({year}({of}, 4), \"-\", to_text(3 * digits_of({number}) - 2), \"-01\"))");
+            told.push(look(like, by(format!("It is a quarter. For the first day of each: `{line}`")), None));
+        }
+        told.push(look("^[0-9]{4}[^0-9A-Za-z]*[Ww][0-9]{1,2}", by("It is a week, which no word here reads. Make it a column of dates before the pipeline".to_string()), None));
+        told.push(look("^[0-9]{4}[.][0-9]{1,2}[.][0-9]{1,2}", by(format!("With a `-` between its parts: `{fname}(replace_text({of}, \".\", \"-\"))`")), None));
         if !with_time {
             let parts = format!("to_date(join_text(first_characters({of}, 4), \"-\", characters_from({of}, 5, 2), \"-\", characters_from({of}, 7, 2)))");
-            told.push(look("^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]$", (format!("{not_so}. With nothing between its parts, each is found by its place: `{parts}`"), None)));
+            told.push(look("^[0-9]{8}$", by(format!("With nothing between its parts, each is found by its place: `{parts}`")), None));
+            let counted = format!("days_after(to_date(\"1899-12-30\"), to_number({of}))");
+            told.push(look("^[0-9]{5}$", by(format!("Where it is the number that Excel keeps for a day: `{counted}`")), None));
+        }
+        // `2026-02-30`, and `15/01/2026` where the month was said to come first.
+        let no_such = missing("There is no such date. To leave it missing");
+        let year_first = "^[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}$";
+        if order.is_none() {
+            told.push(look(year_first, no_such, Some(written.to_string())));
+        } else {
+            let (turned, said) = match order {
+                Some(super::DateOrder::MonthFirst) => ("^(1[3-9]|[2-9][0-9])[-/.](0?[1-9]|1[0-2])[-/.][0-9]{4}", "day first"),
+                _ => ("^(0?[1-9]|1[0-2])[-/.](1[3-9]|[2-9][0-9])[-/.][0-9]{4}", "month first"),
+            };
+            told.push(look(turned, by(format!("It has no such month. Where it is the other way round: `{fname}({of}, \"{said}\")`")), None));
+            told.push(look("^[0-9]{1,2}[-/.][0-9]{1,2}[-/.][0-9]{4}$", no_such, Some(written.to_string())));
+            told.push(look(year_first, by(format!("It is written year first, as `{fname}({of})` reads it")), None));
         }
         told
     }
 
-    /// A pattern as the query works it out, with Julia's mark for a month's whole name where the text has one: R's `%b` reads both.
-    fn whole_names(&self, x: &str, pattern: &str) -> String {
-        if crate::respell::language() != Some(crate::spelling::Language::Julia) {
-            return pattern.to_string();
+    /// A text with no digit in it, `n/a`, `-` or nothing at all, put in the line that leaves it missing (2026-12-27). One that would
+    /// not stand in a text of the reader's language as it is has no line.
+    fn no_digits(&self, x: &str, said: String, written: &str) -> Look {
+        Look { asks: format!("NOT {}", self.looks(x, "[0-9\"$`\\\\\\x00-\\x1f]")), said, put: Some(written.to_string()) }
+    }
+
+    /// The pattern that a date is written in, `%a, %d %b %Y` for `Thu, 3 Dec 2026`, as the query works it out from the text: `marks` in
+    /// their order, with what stands between them in the text. In front of it, the question whether the text looks so.
+    fn pattern_of(&self, x: &str, marks: &[&str], with_time: bool) -> (String, String) {
+        use crate::habits::date_marks;
+        use crate::spelling::Language;
+        let c = self.caught;
+        let (mut like, mut put) = ("^".to_string(), String::new());
+        for (i, mark) in marks.iter().enumerate() {
+            if i > 0 {
+                let numbers = !matches!(*mark, "%b") && marks[i - 1] != "%b" || marks[i - 1] == "%a";
+                like += if numbers { "([^0-9A-Za-z]+)" } else { "((?: of |[^0-9A-Za-z])*)" };
+                put += &format!("{c}{i}");
+            }
+            like += match *mark {
+                "%Y" => "[0-9]{4}",
+                "%y" => "[0-9]{2}",
+                "%b" => "[A-Za-z]{3,}",
+                "%a" => "[A-Za-z]{2,}",
+                _ => "[0-9]{1,2}",
+            };
+            put += &date_marks(mark);
         }
-        let whole = self.looks(x, "[A-Za-z][A-Za-z][A-Za-z][A-Za-z]");
-        format!("replace({pattern}, {short}, CASE WHEN {whole} THEN {} ELSE {short} END)", self.text("U"), short = self.text("u"))
+        // Something stands between a date and its time, or `03DEC2026:14:30` is read as the year 20.
+        like += "(?:([^0-9A-Za-z]+)(?:[0-9]{1,2}:.*)?)?$";
+        let mut pattern = format!("regexp_replace({x}, '{like}', '{put}{}')", if with_time { format!("{c}{}", marks.len()) } else { String::new() });
+        // R's `%b` and `%a` read a whole name too. pandas and Julia have another mark for it.
+        let language = crate::respell::language();
+        let mut whole = |short: &str, long: &str, asks: &str| {
+            pattern = format!("replace({pattern}, {short}, CASE WHEN {} THEN {} ELSE {short} END)", self.looks(x, asks), self.text(long), short = self.text(short));
+        };
+        let weekday = marks[0] == "%a";
+        if matches!(language, Some(Language::Julia | Language::Python)) && marks.contains(&"%b") {
+            let month = if weekday { "^[A-Za-z]+[^A-Za-z]+(?:of )?[A-Za-z]{4,}" } else { "^[^A-Za-z]*(?:of )?[A-Za-z]{4,}" };
+            whole(&date_marks("%b"), &date_marks("%B"), month);
+            if weekday {
+                whole(&date_marks("%a"), &date_marks("%A"), "^[A-Za-z]{4,}");
+            }
+        }
+        if with_time {
+            let when = |asks: &str, yes: &str, no: &str| format!("CASE WHEN {} THEN {} ELSE {} END", self.looks(x, asks), self.text(&date_marks(yes)), self.text(&date_marks(no)));
+            // `3:04 pm` read by `%H` is four minutes past three in the night, with no word.
+            pattern += &format!(
+                " || CASE WHEN {} THEN {} || {} || {} || {} ELSE {} END",
+                self.looks(x, ":"),
+                when("[0-9] ?[AaPp][Mm]", "%I:%M", "%H:%M"),
+                when(":[0-9]+:", ":%S", ""),
+                when("[0-9] [AaPp][Mm]", " ", ""),
+                when("[0-9] ?[AaPp][Mm]", "%p", ""),
+                self.text(""),
+            );
+        }
+        (self.looks(x, &like), pattern)
     }
 
     fn name(&self, text: &str) -> String {
@@ -2760,6 +2867,20 @@ impl Dialect {
             "to_number" if args.first().is_some_and(super::holds_text) => {
                 let (x, of) = (arg(0), super::god::expr(&args[0]));
                 let no_number = "\", which is not a number";
+                let plain = |like: &str, said: String| Look { asks: self.looks(&x, like), said: format!("{no_number}. {said}"), put: None };
+                // A space, as French and Swedish write it, or an apostrophe, as Swiss does (2026-12-27): `digits_of` read 1 out of `1 200`.
+                let between = "[ '\u{2019}\u{a0}\u{2009}\u{202f}]";
+                let mark = format!("regexp_extract(regexp_extract({x}, {}, 0), {}, 0)", self.text(&format!("[0-9]{between}[0-9]{{3}}")), self.text(between));
+                let out = format!("replace_text({of}, \"{{}}\", \"\")");
+                let look = |like: String, said: String| Look { put: Some(mark.clone()), ..plain(&like, said) };
+                // **With a currency or a unit beside it the word is `digits_of`**, because `to_number` stops at the `EUR`. It leaves a minus
+                // out, so a text that has one goes on to the lines below.
+                let beside = |like: &str| {
+                    let named = "[^-0-9.,' \u{2019}\u{a0}\u{2009}\u{202f}]";
+                    format!("^[^-]*({named}[^-]*{like}|{like}[^-]*{named})[^-]*$")
+                };
+                let (spaced, spaced_comma) = (format!("[0-9]{between}[0-9]{{3}}"), format!("[0-9]{between}[0-9]{{3}},[0-9]"));
+                let (points, comma) = ("[0-9][.][0-9]{3}[.][0-9]{3}", "([.][0-9]+,[0-9]|[0-9],[0-9][0-9]?([^0-9]|$)|0,[0-9])");
                 self.converted(
                     &x,
                     &format!("TRY_CAST({x} AS DOUBLE)"),
@@ -2768,22 +2889,53 @@ impl Dialect {
                     &format!(
                         "{no_number}. To read the digits out of text such as \"$1,200\", write `digits_of({of})`, which is missing where there are none. It leaves a minus sign out"
                     ),
-                    &[
+                    &if x.len() > LONGEST_LOOKED_AT { Vec::new() } else { vec![
+                        self.no_digits(&x, format!("{no_number}. Where it stands for no number, leave it missing: `to_number(when({of} is not \"{{}}\", {of}))`"), &x),
+                        look(
+                            beside(&spaced_comma),
+                            format!("Take out what stands between its thousands, and put a point where the comma is: `digits_of(replace_text({out}, \",\", \".\"))`"),
+                        ),
+                        look(beside(&spaced), format!("Take out what stands between its thousands: `digits_of({out})`")),
+                        plain(
+                            &beside(comma),
+                            format!("Where a comma stands for the decimal point: `digits_of(replace_text(replace_text({of}, \".\", \"\"), \",\", \".\"))`"),
+                        ),
+                        plain(&beside(points), format!("Take out the points between its thousands: `digits_of(replace_text({of}, \".\", \"\"))`")),
+                        look(
+                            format!("[0-9]{between}[0-9]{{3}},[0-9]"),
+                            format!("Take out what stands between its thousands, and put a point where the comma is: `to_number(replace_text({out}, \",\", \".\"))`"),
+                        ),
+                        look(format!("[0-9]{between}[0-9]{{3}}($|[^0-9])"), format!("Take out what stands between its thousands: `to_number({out})`")),
                         // A comma with one or two digits behind it, behind a point, or behind a 0 that begins the number.
-                        Look::plain(
+                        plain(
                             "[.][0-9]+,|(^|[^0-9])0,|,[0-9][0-9]?($|[^0-9])",
-                            format!("{no_number}. Where a comma stands for the decimal point: `to_number(replace_text(replace_text({of}, \".\", \"\"), \",\", \".\"))`"),
+                            format!("Where a comma stands for the decimal point: `to_number(replace_text(replace_text({of}, \".\", \"\"), \",\", \".\"))`"),
+                        ),
+                        // Two points or more, `1.234.567`, stand between thousands.
+                        plain("[0-9][.][0-9]{3}[.][0-9]{3}($|[^0-9])", format!("Take out the points between its thousands: `to_number(replace_text({of}, \".\", \"\"))`")),
+                        // `-2.500 EUR`, which is either as well.
+                        plain(
+                            "(^|[^0-9A-Za-z])-[^0-9]*[0-9]{1,3}[.][0-9]{3}($|[^0-9.,])",
+                            format!(
+                                "`digits_of({of})` reads the point as the decimal point, and leaves the minus out. Where the point stands between thousands: \
+                                 `when({of} contains \"-\", -1, otherwise 1) * digits_of(replace_text({of}, \".\", \"\"))`"
+                            ),
                         ),
                         // A minus before the digits or after them, and none between two numbers or in a code.
-                        Look::plain(
+                        plain(
                             "(^|[^0-9A-Za-z])-[^0-9]*[0-9]|[0-9] *-$",
-                            format!("{no_number}. `digits_of({of})` reads the digits and leaves the minus out. With it: `when({of} contains \"-\", -1, otherwise 1) * digits_of({of})`"),
+                            format!("`digits_of({of})` reads the digits and leaves the minus out. With it: `when({of} contains \"-\", -1, otherwise 1) * digits_of({of})`"),
                         ),
-                        Look::plain(
+                        plain(
                             "^[^0-9A-Za-z]*[(][^0-9]*[0-9]",
-                            format!("{no_number}. Where parentheses say that a number is below zero: `when({of} contains \"(\", -1, otherwise 1) * digits_of({of})`"),
+                            format!("Where parentheses say that a number is below zero: `when({of} contains \"(\", -1, otherwise 1) * digits_of({of})`"),
                         ),
-                    ],
+                        // `2.500 EUR`: a point with three digits behind it is either.
+                        plain(
+                            "(^|[^0-9.,])[0-9]{1,3}[.][0-9]{3}($|[^0-9.,])",
+                            format!("`digits_of({of})` reads the point as the decimal point. Where it stands between thousands: `digits_of(replace_text({of}, \".\", \"\"))`"),
+                        ),
+                    ] },
                 )
             }
             "to_number" => format!("CAST({} AS DOUBLE)", arg(0)),
@@ -2935,7 +3087,7 @@ impl Dialect {
                     // **What no word here reads is read before the pipeline** (2026-12-27): `"3-Dec-26"`, as Excel writes it, was told
                     // the four digits of a year, and nothing more.
                     let not_so = format!("\", which is not {whole}");
-                    let looks = self.dates_by_their_look(&x, args, fname, order, &not_so);
+                    let looks = self.dates_by_their_look(&x, &arg(0), args, fname, order, &not_so);
                     self.converted(
                         &x,
                         &attempt,
@@ -2990,19 +3142,16 @@ impl Dialect {
     }
 }
 
-/// What is said of a text that a word cannot read, by the look of it: a pattern that the text is held to, what is said, and what
-/// the query puts in the place of `{}` in it.
+/// What is said of a text that a word cannot read, by the look of it: the question that the query asks of the text, what is said, and
+/// what the query puts in the place of `{}` in it.
 struct Look {
-    like: &'static str,
+    asks: String,
     said: String,
     put: Option<String>,
 }
 
-impl Look {
-    fn plain(like: &'static str, said: String) -> Look {
-        Look { like, said, put: None }
-    }
-}
+/// The longest text, as the query writes it, that its look is asked of.
+const LONGEST_LOOKED_AT: usize = 300;
 
 /// The `PARTITION BY` and the fallback `ORDER BY` a window needs, carried down
 /// through an expression because a window can sit anywhere inside one.

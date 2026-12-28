@@ -10,13 +10,16 @@ built on proxies passes for years while the thing it covers is broken.
 """
 
 import contextlib
+import copy
 import io
 import os
 import doctest
 import importlib
 import pathlib
+import pickle
 import inspect
 import linecache
+import math
 import re
 import shutil
 import sys
@@ -960,8 +963,8 @@ for _label, _thunk, _told, _paste in [
      'keep((col.v > 1) & (col.g == "a"))', lambda: _patchy >> keep((col.v > 1) & (col.g == "a"))),
     ("a group given to the function", lambda: _patchy >> summarize(m=average(col.v, by=col.g)),
      "summarize(answer=average(col.v), by=col.g)", lambda: _patchy >> summarize(answer=average(col.v), by=col.g)),
-    ("two columns in total", lambda: collect(_patchy >> add(m=total(col.v, col.w))), "col.v + col.w",
-     lambda: _patchy >> add(m=col.v + col.w)),
+    ("two columns in total", lambda: collect(_patchy >> add(m=total(col.v, col.w))), 'total(where(is_in(name, "v", "w")))',
+     lambda: _patchy >> add(m=total(where(is_in(name, "v", "w"))))),
     ("two columns in largest", lambda: collect(_patchy >> add(m=god.largest(col.v, col.w))),
      'largest(where(is_in(name, "v", "w")))', lambda: _patchy >> add(m=god.largest(where(is_in(name, "v", "w"))))),
     ("pandas' named aggregates", lambda: _patchy >> summarize(m=("v", "mean")), "summarize(m=average(col.v))",
@@ -1051,8 +1054,8 @@ check_error("a name with no `{name}` in it is told where it goes",
             lambda: collect(_parts >> add(where(_q, god.value * 2, name="twice"))), "{name}_twice")
 check_error("a list of names is told the names, and `*`", lambda: collect(_parts >> pick(["q1", "q2"])),
             "`pick(col.q1, col.q2)`. A list that you keep as `names` goes in as `pick(*names)`")
-check_error("a function of names is told the rule", lambda: _parts >> god.rename(columns=str.upper), "rename(upper(name))")
-check_error("and so is one on its own", lambda: _parts >> god.rename(str.lower), "rename(lower(name))")
+check_error("a function of names is told the rule", lambda: collect(_parts >> god.rename(columns=str.upper)), "rename(upper(name))")
+check_error("and so is one on its own", lambda: collect(_parts >> god.rename(str.lower)), "rename(lower(name))")
 check_error("a method on `name` is told the word around it", lambda: collect(_parts >> god.rename(god.name.lower())), "`lower(name)`")
 check("a rule renames every column", list(collect(_parts >> god.rename(god.upper(god.name))).columns),
       ["ID", "REGION", "Q1", "Q2", "NOTES"])
@@ -1403,11 +1406,11 @@ try:
 except god.GodError as e:
     _stopped_said = str(e)
 check("text to_number cannot read is refused in god's words", _stopped_said,
-      "\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. To read the digits out of "
-      "text such as \"$1,200\", write `digits_of([product])`, which is missing where there are none. It leaves a minus sign out")
+      "\nillegal: `to_number([product])` met the text \"Widget\", which is not a number. Where it stands for no number, "
+      "leave it missing: `to_number(when([product] is not \"Widget\", [product]))`")
 check_error("and in Python's spelling, from Python",
             lambda: collect(pd.DataFrame({"day": ["soon"]}) >> add(d = god.to_date(col.day))),
-            "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. A date is read written year first, as \"2026-01-15\"")
+            "illegal: `to_date(col.day)` met the text \"soon\", which is not a date. Where it stands for no date, leave it missing: `to_date(when(col.day != \"soon\", col.day))`")
 check("a missing value is not refused, and converts to missing",
       collect(pd.DataFrame({"x": ["1", None]}) >> add(n = god.to_number(col.x)))["n"].isna().tolist(), [False, True])
 check_error("a line break in the value is shown, and the refusal kept whole",
@@ -3234,9 +3237,11 @@ _months = pd.Series(pd.to_datetime(["2026-12-01", "2027-01-01", None, "2026-05-0
 for _asks, _way, _right in (
         ("to_date(col.day)", "%d-%b-%y", _days), ("to_date(col.day)", "%d-%b-%Y", _days), ("to_date(col.day)", "%d %B %Y", _days), ('to_date(col.day, "day first")', "%d.%b.%Y", _days),
         ("to_date(col.day)", "%B %d, %Y", _days), ("to_date(col.day)", "%b %d %Y", _days), ("to_date(col.day)", "%d.%m.%y", _days), ('to_date(col.day, "month first")', "%m/%d/%y", _days),
+        ("to_date(col.day)", "%d. %B %Y", _days), ("to_date(col.day)", "%a, %d %b %Y", _days), ("to_date(col.day)", "%A, %B %d, %Y", _days), ("to_date(col.day)", "%Y-%b-%d", _days),
+        ("to_date(col.day)", "%d%b%Y", _days), ("to_date(col.day)", "%b-%y", _months), ("to_datetime(col.day)", "%d %b %Y %I:%M %p", _times), ("to_datetime(col.day)", "%d%b%Y:%H:%M:%S", _times),
         ("to_datetime(col.day)", "%d %B %Y %H:%M", _times), ("to_datetime(col.day)", "%B %d, %Y %H:%M:%S", _times), ("to_datetime(col.day)", "%d/%m/%y %H:%M", _times),
         ('to_date(col.day, format="%d-%b-%y")', "%d-%b-%y", _days), ('to_date(col.day, "%d %B %Y")', "%d %B %Y", _days), ('pd.to_datetime(col.day, format="%d-%b-%y")', "%d-%b-%y", _days)):
-    _asked_of["sent"] = pd.DataFrame({"id": range(1, 5), "day": [None if pd.isna(each) else each.strftime(_way) for each in (_times if "%H" in _way else _days)]})
+    _asked_of["sent"] = pd.DataFrame({"id": range(1, 5), "day": [None if pd.isna(each) else each.strftime(_way) for each in (_times if "%M" in _way else _days)]})
     _said_there = _said_of(lambda: _answer_to(f"sent >> add(x={_asks})"))
     try:
         exec(next(each for each in re.findall("`([^`]*)`", _said_there) if each.startswith('sent["day"] = ')), _asked_of)
@@ -3263,6 +3268,119 @@ for _asks in ('~col.town.isin(["Ulm"])', '~col.town.str.contains("Ulm")'):
     check(f"{_asks} says that a row with a missing value is left out", "has no answer, and is left out. To keep it too: `" in _said_there, True)
     _keeps = _said_there.split("To keep it too: `")[-1].split("`")[0]
     check("and its line keeps it, as pandas does", _answer_to(f"towns >> keep({_keeps})").id.tolist(), _town.id[_town.town != "Ulm"].tolist())
+# The whole step with a `~` in it keeps the rows that pandas keeps. The `~` stood twice, and the line kept the others (2026-12-27).
+_asked_of["kept_towns"] = _town >> keep(col.id > 0)
+for _asks, _right in (
+        ('kept_towns[~kept_towns.town.isin(["Ulm"])]', _town.town != "Ulm"), ('kept_towns.loc[~kept_towns["town"].isin(["Ulm"])]', _town.town != "Ulm"),
+        ('kept_towns[~kept_towns.town.isin(["Ulm"]) & (kept_towns.id > 2)]', (_town.town != "Ulm") & (_town.id > 2)),
+        ('kept_towns[(kept_towns.id > 2) & ~kept_towns.town.isin(["Ulm"])]', (_town.town != "Ulm") & (_town.id > 2)),
+        ('kept_towns[~kept_towns.town.isin(["Ulm"]) | (kept_towns.id == 1)]', _town.id > 0),
+        ('kept_towns[~kept_towns.town.str.startswith("U")]', _town.town != "Ulm"), ('kept_towns[~kept_towns.town.str.contains("lm")]', _town.town != "Ulm"),
+        ('kept_towns[~(kept_towns.id > 2)]', _town.id <= 2), ('kept_towns[~kept_towns.town.isna()]', _town.town.notna()), ('kept_towns[~kept_towns.id.between(2, 3)]', ~_town.id.between(2, 3)),
+        ('kept_towns[kept_towns.town.isin(["Ulm"])]', _town.town == "Ulm")):
+    _pasted(_asks, "kept_towns >> keep(", "{}", _town[_right])
+_pasted('towns[~col.town.isin(["Ulm"])]', "towns >> keep(", "{}", _town[_town.town != "Ulm"])
+# What a reader writes who has used pandas for years, on a table with gaps in every column (2026-12-27).
+_shops = pd.DataFrame({"id": range(1, 5), "shop": ["Ulm", None, "Hof", "Ulm"], "q1": [1, 2, None, 4], "q2": [5, None, 7, 8], "price": [5, None, 9, 2.0],
+                       "day": pd.to_datetime(["2026-11-29", "2026-11-30", None, "2026-12-05"]), "title": [" On the Road", "Emma", None, "The  Trial"]})
+_asked_of["shops"], _asked_of["open_shops"] = _shops, _shops >> keep(col.id > 0)
+_quarters = _shops[["q1", "q2"]]
+for _asks, _starts, _whole, _right in (
+        # The table asked of all its columns at once, which ended in a RecursionError.
+        ("open_shops[open_shops.isna().any(axis=1)]", "open_shops >> keep(", "{}", _shops[_shops.isna().any(axis=1)]),
+        ("open_shops[open_shops.notna().all(axis=1)]", "open_shops >> keep(", "{}", _shops[_shops.notna().all(axis=1)]),
+        ('open_shops[open_shops[["q1", "q2"]].isna().any(axis=1)]', "open_shops >> keep(", "{}", _shops[_quarters.isna().any(axis=1)]),
+        ('open_shops[(open_shops[["q1", "q2"]] > 3).all(axis=1)]', "open_shops >> keep(", "{}", _shops[(_quarters > 3).all(axis=1)]),
+        # The table's own columns inside the word that changes it.
+        ("open_shops.assign(total=open_shops.price * open_shops.id)", "open_shops >> add(", "{}", _shops.assign(total=_shops.price * _shops.id)),
+        ("open_shops.assign(total=lambda d: d.price * d.id)", "open_shops >> add(", "{}", _shops.assign(total=_shops.price * _shops.id)),
+        ('open_shops.assign(most=open_shops.groupby("shop").price.transform("max"))', "open_shops >> add(", "{} >> keep(~is_missing(col.shop))",
+         _shops.assign(most=_shops.groupby("shop").price.transform("max")).dropna(subset=["shop"])),
+        # A question about the reader's group, whose groups were left out of the line (2026-12-28), and groups that are worked out.
+        ('open_shops[open_shops.price < open_shops.groupby("shop").price.transform("max")]', "open_shops >> drop_missing(", "{} >> pick(all_but(col.largest_price))",
+         _shops[_shops.price < _shops.groupby("shop").price.transform("max")]),
+        ('open_shops[(open_shops.price == open_shops.groupby("shop").price.transform("max")) & (open_shops.id < 4)]', "open_shops >> drop_missing(", "{} >> pick(all_but(col.largest_price))",
+         _shops[(_shops.price == _shops.groupby("shop").price.transform("max")) & (_shops.id < 4)]),
+        # pandas leaves out the rows whose group is empty, and here they are a group (2026-12-28).
+        ('open_shops.groupby("shop").price.sum()', "open_shops >> drop_missing(col.shop) >> summarize(", "{}", _shops.groupby("shop", as_index=False).price.sum()),
+        ('open_shops.groupby("shop", dropna=False).id.sum()', "open_shops >> summarize(", "{} >> sort(col.shop)", _shops.groupby("shop", as_index=False, dropna=False).id.sum()),
+        ('open_shops.groupby("shop").filter(lambda d: len(d) > 0)', "open_shops >> drop_missing(", "{} >> pick(all_but(col.rows))", _shops.groupby("shop").filter(lambda d: len(d) > 0)),
+        ('open_shops.pivot_table(index="shop", values="id", aggfunc="sum")', "open_shops >> drop_missing(", "{}", _shops.groupby("shop", as_index=False).id.sum()),
+        ('open_shops.value_counts("shop")', "open_shops >> drop_missing(", "{}", _shops.value_counts("shop").reset_index()),
+        ('open_shops[open_shops.day.dt.date > pd.Timestamp("2026-11-29").date()]', "open_shops >> keep(", "{}", _shops[_shops.day > "2026-11-29"]),
+        ("open_shops.groupby(open_shops.day.dt.month).id.sum()", "open_shops >> drop_missing(", "{}",
+         _shops.groupby(_shops.day.dt.month).id.sum().rename_axis("key").reset_index()),
+        ('open_shops.groupby(["shop", open_shops.day.dt.year]).id.agg(["min", "max"])', "open_shops >> drop_missing(", "{}",
+         _shops.groupby(["shop", _shops.day.dt.year.rename("key")], as_index=False).id.agg(["min", "max"])),
+        # Several columns in one word, where one of them is missing.
+        ("shops >> add(s=total(col.q1, col.q2)) >> pick(col.id, col.s)", "total(where(", "shops >> add(s={}) >> pick(col.id, col.s)", _shops[["id"]].assign(s=_quarters.sum(axis=1))),
+        ("shops >> add(s=average([col.q1, col.q2])) >> pick(col.id, col.s)", "add(", "shops >> {} >> pick(col.id, col.s)", _shops[["id"]].assign(s=_quarters.mean(axis=1))),
+        ("shops >> keep(where_any(is_missing(value))) >> pick(col.id)", "keep(", "shops >> {} >> pick(col.id)", _shops[_shops.isna().any(axis=1)][["id"]]),
+        # A `not` over a gap, which pandas answers with yes.
+        ('shops >> keep(~col.price.isin([5, 2])) >> pick(col.id)', "~is_in(col.price, 5, 2) |", "shops >> keep({}) >> pick(col.id)", _shops[~_shops.price.isin([5, 2])][["id"]]),
+        # The first word of a text that has a space in front, or two between.
+        ("shops >> add(w=col.title.str.split().str[0]) >> pick(col.id, col.w)", "split_text(", "shops >> add(w={}) >> pick(col.id, col.w)", _shops[["id"]].assign(w=_shops.title.str.split().str[0])),
+        # Small letters and capitals.
+        ("open_shops.rename(columns=lambda n: n.upper())", "open_shops >> rename(", "{}", _shops.rename(columns=str.upper)),
+        ("open_shops.rename(columns=str.upper)", "open_shops >> rename(", "{}", _shops.rename(columns=str.upper)),
+        ('open_shops.groupby("shop").price.agg(lambda s: s.max() - s.min())', "open_shops >> drop_missing(", "{}",
+         _shops.groupby("shop", as_index=False).price.agg(lambda s: s.max() - s.min()))):
+    _pasted(_asks, _starts, _whole, _right)
+# A function of the reader's own is not run by a refusal: it may write a file, or ask a server.
+_ran = []
+
+
+def _of_the_readers(what):
+    _ran.append(what)
+    return what
+
+
+_asked_of["of_the_readers"] = _of_the_readers
+for _asks in ("open_shops.assign(z=of_the_readers)", "open_shops.agg(of_the_readers)", 'open_shops.groupby("shop").price.agg(of_the_readers)', 'open_shops.groupby("shop").price.transform(of_the_readers)',
+              'open_shops.groupby("shop").agg(z=("price", of_the_readers))', "shops >> add(z=col.price.apply(of_the_readers))"):
+    _said_there = _said_of(lambda: _answer_to(_asks))
+    check(f"a refusal runs no function of the reader's: {_asks}", [bool(_said_there), len(_ran)], [True, 0])
+# A column that is copied, or sent to another process, is the same column.
+for _way, _twin in (("copied", copy.copy(col.price)), ("copied whole", copy.deepcopy(col.price * 2)), ("pickled", pickle.loads(pickle.dumps(col.price)))):
+    check(f"a column {_way} is a column", collect(_shops >> add(x=_twin) >> pick(col.x)).x.tolist()[0], 10.0 if _way == "copied whole" else 5.0)
+# A column put into a table of the reader's own, and the functions of `math`.
+_asked_of["math"] = math
+_shops_too = _shops.copy()
+_asked_of["shops_too"] = _shops_too
+_line = 'shops_too["z"] = col.price * 2'
+linecache.cache["<put>"] = (len(_line), None, [_line + "\n"], "<put>")
+check_error("a column put into a table is told the step that adds it", lambda: exec(compile(_line, "<put>", "exec"), _asked_of), "shops_too >> add(z = col.price * 2)")
+check_error("`math.exp` is told that it has no word here", lambda: _answer_to("shops >> summarize(g=math.exp(average(log(col.price))))"), "exp")
+# polars' own words, asked of a pipeline (2026-12-27): a total is one row, and a choice of columns is a `where`.
+if "pl" in _asked_of:
+    import polars.selectors as _selectors
+
+    _asked_of["cs"] = _selectors
+    for _asks, _starts, _whole, _right in (
+            ('open_shops.select(pl.col("price").sum())', "open_shops >> summarize(", "{}", pd.DataFrame({"price": [16.0]})),
+            ('open_shops.select(pl.col("price").max(), pl.col("price").min().alias("lo"))', "open_shops >> summarize(", "{}", pd.DataFrame({"price": [9.0], "lo": [2.0]})),
+            ('open_shops.select("id", pl.col("price").sum())', "open_shops >> add(", "{}", _shops[["id"]].assign(price=16.0)),
+            ('open_shops.select(pl.col("shop", "price"))', "open_shops >> pick(", "{}", _shops[["shop", "price"]]),
+            ("open_shops.select(pl.all())", "open_shops >> pick(", "{}", _shops), ('open_shops.select(pl.exclude("price"))', "open_shops >> pick(", "{}", _shops.drop(columns="price")),
+            ("open_shops.select(cs.numeric())", "open_shops >> pick(", "{}", _shops[["id", "q1", "q2", "price"]]), ("open_shops.select(~cs.numeric())", "open_shops >> pick(", "{}", _shops[["shop", "day", "title"]]),
+            ('open_shops.select(cs.starts_with("q"))', "open_shops >> pick(", "{}", _quarters), ('open_shops.select(pl.col("^q.*$"))', "open_shops >> pick(", "{}", _quarters),
+            # A group that is worked out, whose line had `.sum` in it and was in the text form (2026-12-28).
+            ('open_shops.group_by(pl.col("day").dt.month()).agg(pl.col("price").sum())', "open_shops >> add(", "{} >> drop_missing(col.key)",
+             _shops.groupby(_shops.day.dt.month).price.sum().rename_axis("key").reset_index()),
+            ('open_shops.group_by(pl.col("day").dt.month().alias("month"), "shop").agg(n=pl.len())', "open_shops >> add(", "{} >> drop_missing()",
+             _shops.groupby([_shops.day.dt.month.rename("month"), "shop"], as_index=False).size().rename(columns={"size": "n"})),
+            ('open_shops.select(pl.col("price").null_count())', "open_shops >> summarize(", "{}", pd.DataFrame({"price": [1]})),
+            ('open_shops.filter(pl.col("day") > pl.date(2026, 11, 29))', "open_shops >> keep(", "{}", _shops[_shops.day > "2026-11-29"]),
+            ('open_shops.filter(pl.col("day") < pl.datetime(2026, 11, 29, 12))', "open_shops >> keep(", "{}", _shops[_shops.day < "2026-11-29 12:00"]),
+            ("open_shops.select(cs.numeric().sum())", "open_shops >> summarize(", "{}", pd.DataFrame({"id": [10], "q1": [7.0], "q2": [20.0], "price": [16.0]})),
+            ('open_shops.with_columns(pl.col("price", "id") * 2)', "open_shops >> add(", "{}", _shops.assign(price=_shops.price * 2, id=_shops.id * 2)),
+            ("open_shops.with_columns(pl.all().fill_null(0))", "open_shops >> add(", "{}", _shops.fillna({"q1": 0, "q2": 0, "price": 0})),
+            ("open_shops.filter(pl.any_horizontal(pl.all().is_null()))", "open_shops >> keep(", "{}", _shops[_shops.isna().any(axis=1)]),
+            ("shops >> add(cs.numeric() * 2)", "add(", "shops >> {}", _shops.assign(**{_name: _shops[_name] * 2 for _name in ("id", "q1", "q2", "price")})),
+            ('open_shops.filter(pl.col("price") == pl.col("price").max().over("shop")) >> pick(col.id)', "open_shops >> add(", "{} >> pick(col.id)", _shops[_shops.price == _shops.groupby("shop").price.transform("max")][["id"]])):
+        _pasted(_asks, _starts, _whole, _right)
+    check_error("what a table of polars' alone has is asked of one", lambda: _answer_to("open_shops.height"), "`pl.from_pandas(collect(open_shops)).height` asks the table it makes")
+    check_error("and what pandas has too, of the table that `collect` makes", lambda: _answer_to("open_shops.shape"), "`collect(open_shops).shape` asks the table it makes")
 # A list that is kept by a name goes in with Python's own `*`, inside `all_but` too.
 _kept_names = ["day", "price"]
 check_error("a list kept by a name is told the star", lambda: collect(_o >> pick(_kept_names)), "goes in as `pick(*names)`")
@@ -3316,7 +3434,7 @@ for _case in (
     ('kept.nlargest(2, "price")', "kept >> sort(", "{}", _o.nlargest(2, "price")),
     ('kept.query("price > 20 and customer == \'Ana\'")', "kept >> keep(", "{}", _o.query("price > 20 and customer == 'Ana'")),
     ('kept.query("price > @limit")', "kept >> keep(", "{}", _o[_o.price > 20]),
-    ('kept.query("customer in @wanted and not (10 < price < 50)")', "kept >> keep(", "{}", _o[_o.customer.isin(["Ana", "Cem"]) & ((_o.price <= 10) | (_o.price >= 50))]),
+    ('kept.query("customer in @wanted and not (10 < price < 50)")', "kept >> keep(", "{}", _o[_o.customer.isin(["Ana", "Cem"]) & ~((_o.price > 10) & (_o.price < 50))]),
     ('kept.filter(["id", "price"])', "kept >> pick(", "{}", _o[["id", "price"]]),
     ('kept.filter(like="pri")', "kept >> pick(", "{}", _o[["price"]]),
     ('kept.drop(columns=["day", "id"])', "kept >> pick(", "{}", _o.drop(columns=["day", "id"])),
@@ -3469,7 +3587,7 @@ check_error("a method of pandas' goes into the line as god's word", _asks_orders
 check_error("a method of a text that no word answers is told the words for a text", _asks_orders("orders >> add(x = col.customer.str.swapcase())"),
             "a column has no method called `str.swapcase`. For a text the grammar has: lower, upper, trim")
 check("and not every function", "standard_deviation" in _said_of(_asks_orders("orders >> add(x = col.customer.str.swapcase())")), False)
-check_error("a text that is a number is asked of `to_number`", _asks_orders("orders >> keep(col.customer.str.isdigit())"), "`~is_missing(to_number(col.customer))`")
+check_error("a text that is a number is asked of `to_number`", _asks_orders("orders >> keep(col.customer.str.isdigit())"), """`orders["is_number"] = orders["customer"].str.isdigit()`""")
 check_error("a pattern is not shown as itself", _asks_orders('orders >> add(x = col.customer.str.replace("[A-Z]+", "", regex=True))'), "`replace_text` takes plain text, not a pattern")
 try:
     import polars as _polars_column

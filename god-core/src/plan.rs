@@ -1270,6 +1270,19 @@ impl Expr {
         }
     }
 
+    /// The number that a sum of written numbers makes: 0.5 for `1 / 2`.
+    pub(crate) fn number_made(&self) -> Option<f64> {
+        let Expr::Arithmetic { op, left, right, .. } = self else { return self.written_number() };
+        let (left, right) = (left.number_made()?, right.number_made()?);
+        let made = match op {
+            Arith::Add => left + right,
+            Arith::Subtract => left - right,
+            Arith::Multiply => left * right,
+            Arith::Divide => left / right,
+        };
+        made.is_finite().then_some(made)
+    }
+
     /// The whole number written in the sentence, if this is one.
     pub fn written_whole(&self) -> Option<i64> {
         match self {
