@@ -19,8 +19,8 @@ sales <- god_table("sales")   # an example table; any data frame works
 sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
-  summarize(margin = total(margin), by = product) |>
-  sort(margin, desc = TRUE)
+  summarize(total_margin = total(margin), by = product) |>
+  sort(total_margin, desc = TRUE)
 ```
 
 In Python:
@@ -32,8 +32,8 @@ sales = god_table("sales")   # an example table; any DataFrame works
 (sales
   >> keep(col.region == "West")
   >> add(margin = col.revenue - col.cost)
-  >> summarize(margin = total(col.margin), by = col.product)
-  >> sort(col.margin, desc = True))
+  >> summarize(total_margin = total(col.margin), by = col.product)
+  >> sort(col.total_margin, desc = True))
 ```
 
 In Julia:
@@ -45,18 +45,18 @@ sales = god_table("sales")   # an example table; any DataFrame works
 sales |>
   keep(col.region == "West") |>
   add(margin = col.revenue - col.cost) |>
-  summarize(margin = total(col.margin), by = col.product) |>
-  sort(col.margin, desc = true)
+  summarize(total_margin = total(col.margin), by = col.product) |>
+  sort(col.total_margin, desc = true)
 ```
 
 One answer, in all three:
 
 ```
-  product    margin
-  Widget        165
-  Gadget        100
-  Doohickey      45
-  Sprocket       18
+  product    total_margin
+  Widget              165
+  Gadget              100
+  Doohickey            45
+  Sprocket             18
 ```
 
 **📖 Read the book, free and online: <https://psychometrician.github.io/god-book/>**

@@ -8,8 +8,8 @@ Python, and on a cluster.
     (sales
       >> keep(col.region == "West")
       >> add(margin = col.revenue - col.cost)
-      >> summarize(margin = total(col.margin), orders = row_count(), by = col.product)
-      >> sort(col.margin, desc=True)
+      >> summarize(total_margin = total(col.margin), orders = row_count(), by = col.product)
+      >> sort(col.total_margin, desc=True)
       >> take(10))
 
 The same sentence in R is the same sentence. A column there is a bare name rather

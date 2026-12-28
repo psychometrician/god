@@ -485,7 +485,7 @@ add <- function(.data, ..., by) {
 #'
 #' @param .data A table, or a pipeline.
 #' @param ... Named columns, each one an aggregation:
-#'   `margin = total(margin)`. `where()` gives one answer for every column a
+#'   `total_margin = total(margin)`. `where()` gives one answer for every column a
 #'   question chooses, leaving out the ones in `by`:
 #'   `where(kind == "number", average(value), name = "\{name\}_average")`.
 #' @param by Columns to group by. Without it the whole table is one group, and so is

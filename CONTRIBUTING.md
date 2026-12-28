@@ -221,8 +221,8 @@ same grammar, written as text:
 sales
   then keep where [region] is "West"
   then add [margin] as [revenue] - [cost]
-  then summarize [margin] as total([margin]) by [product]
-  then sort [margin] descending
+  then summarize [total_margin] as total([margin]) by [product]
+  then sort [total_margin] descending
 ```
 
 The sentence at the top of the README is exactly this in every language, so a

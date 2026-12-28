@@ -10,7 +10,7 @@ summarize(.data, ..., by)
 \item{.data}{A table, or a pipeline.}
 
 \item{...}{Named columns, each one an aggregation:
-\code{margin = total(margin)}. \code{where()} gives one answer for every column a
+\code{total_margin = total(margin)}. \code{where()} gives one answer for every column a
 question chooses, leaving out the ones in \code{by}:
 \code{where(kind == "number", average(value), name = "\\{name\\}_average")}.}
 

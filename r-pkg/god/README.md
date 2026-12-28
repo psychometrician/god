@@ -17,16 +17,16 @@ sales <- god_table("sales")   # an example table; any data frame works
 sales |>
   keep(region == "West") |>
   add(margin = revenue - cost) |>
-  summarize(margin = total(margin), by = product) |>
-  sort(margin, desc = TRUE)
+  summarize(total_margin = total(margin), by = product) |>
+  sort(total_margin, desc = TRUE)
 ```
 
 ```
-  product    margin
-  Widget        165
-  Gadget        100
-  Doohickey      45
-  Sprocket       18
+  product    total_margin
+  Widget              165
+  Gadget              100
+  Doohickey            45
+  Sprocket             18
 ```
 
 **📖 Read the book, free and online: <https://psychometrician.github.io/god-book/>**
