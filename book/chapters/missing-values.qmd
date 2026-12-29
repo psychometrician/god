@@ -484,19 +484,24 @@ run("
 ### R
 
 ```{r}
-contacts |> add(reach = first_present(mobile, landline, email))
+contacts |>
+  add(reach = first_present(mobile, landline, email))
 ```
 
 ### Python
 
 ```{python}
-contacts >> add(reach = first_present(col.mobile, col.landline, col.email))
+(contacts
+  >> add(reach = first_present(col.mobile, col.landline,
+                               col.email)))
 ```
 
 ### Julia
 
 ```{julia}
-contacts |> add(reach = first_present(col.mobile, col.landline, col.email))
+contacts |>
+  add(reach = first_present(col.mobile, col.landline,
+                            col.email))
 ```
 
 :::

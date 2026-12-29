@@ -215,8 +215,8 @@ data(top) + bar + x(gained) + y(country) + color(continent)
 ### Python
 
 ```{python}
-(gog.data(top) + gog.bar + gog.x(gog.col.gained) + gog.y(gog.col.country)
-   + gog.color(gog.col.continent))
+(gog.data(top) + gog.bar + gog.x(gog.col.gained)
+   + gog.y(gog.col.country) + gog.color(gog.col.continent))
 ```
 
 :::
@@ -242,7 +242,8 @@ trends |> take(5)
 
 ```{python}
 trends = collect(gapminder
-  >> summarize(life = average(col.life), by = [col.continent, col.year])
+  >> summarize(life = average(col.life),
+               by = [col.continent, col.year])
   >> sort(col.year))
 
 trends >> take(5)
@@ -264,8 +265,8 @@ data(trends) + line + x(year) + y(life) + color(continent)
 ### Python
 
 ```{python}
-(gog.data(trends) + gog.line + gog.x(gog.col.year) + gog.y(gog.col.life)
-   + gog.color(gog.col.continent))
+(gog.data(trends) + gog.line + gog.x(gog.col.year)
+   + gog.y(gog.col.life) + gog.color(gog.col.continent))
 ```
 
 :::
@@ -367,8 +368,8 @@ angle hides what you came to see:
 ### R
 
 ```{r}
-data(latest) + point + x(gdp, scale = "log") + y(life) + z(population) +
-  color(continent) + space(turn = -50, tilt = 15)
+data(latest) + point + x(gdp, scale = "log") + y(life) +
+  z(population) + color(continent) + space(turn = -50, tilt = 15)
 ```
 
 ### Python
@@ -376,7 +377,8 @@ data(latest) + point + x(gdp, scale = "log") + y(life) + z(population) +
 ```{python}
 (gog.data(latest) + gog.point + gog.x(gog.col.gdp, scale = "log")
    + gog.y(gog.col.life) + gog.z(gog.col.population)
-   + gog.color(gog.col.continent) + gog.space(turn = -50, tilt = 15))
+   + gog.color(gog.col.continent)
+   + gog.space(turn = -50, tilt = 15))
 ```
 
 :::
@@ -389,8 +391,8 @@ with nothing taught about the combination:
 ### R
 
 ```{r}
-data(gapminder) + point + x(gdp, scale = "log") + y(life) + z(population) +
-  color(continent) + play(year)
+data(gapminder) + point + x(gdp, scale = "log") + y(life) +
+  z(population) + color(continent) + play(year)
 ```
 
 ### Python

@@ -219,19 +219,25 @@ run("
 ### R
 
 ```{r}
-sales |> keep(matching(listed, by = product == item)) |> take(3)
+sales |>
+  keep(matching(listed, by = product == item)) |>
+  take(3)
 ```
 
 ### Python
 
 ```{python}
-sales >> keep(matching(listed, by = col.product == col.item)) >> take(3)
+(sales
+  >> keep(matching(listed, by = col.product == col.item))
+  >> take(3))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> keep(matching(listed, by = col.product == col.item)) |> take(3)
+sales |>
+  keep(matching(listed, by = col.product == col.item)) |>
+  take(3)
 ```
 
 :::
@@ -284,24 +290,28 @@ restocks
 ### R
 
 ```{r}
-nrow(collect(sales |> keep(matching(restocks, by = product))))
-nrow(collect(sales |> join(restocks, by = product, unmatched = "none")))
+nrow(collect(sales |>
+  keep(matching(restocks, by = product))))
+nrow(collect(sales |>
+  join(restocks, by = product, unmatched = "none")))
 ```
 
 ### Python
 
 ```{python}
-print(len(collect(sales >> keep(matching(restocks, by = col.product)))))
-print(len(collect(
-    sales >> join(restocks, by = col.product, unmatched = "none"))))
+print(len(collect(sales
+  >> keep(matching(restocks, by = col.product)))))
+print(len(collect(sales
+  >> join(restocks, by = col.product, unmatched = "none"))))
 ```
 
 ### Julia
 
 ```{julia}
-println(nrow(collect(sales |> keep(matching(restocks, by = col.product)))))
-println(nrow(collect(
-  sales |> join(restocks, by = col.product, unmatched = "none"))))
+println(nrow(collect(sales |>
+  keep(matching(restocks, by = col.product)))))
+println(nrow(collect(sales |>
+  join(restocks, by = col.product, unmatched = "none"))))
 ```
 
 :::
@@ -372,7 +382,8 @@ peek(products)
 
 ```{r}
 #| error: true
-collect(sales |> keep(matching(products, by = product) & revenue > 100))
+collect(sales |>
+  keep(matching(products, by = product) & revenue > 100))
 ```
 
 ### Python
@@ -381,7 +392,8 @@ collect(sales |> keep(matching(products, by = product) & revenue > 100))
 #| classes: refusal
 try:
     collect(sales
-      >> keep(matching(products, by = col.product) & (col.revenue > 100)))
+      >> keep(matching(products, by = col.product) &
+              (col.revenue > 100)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -391,7 +403,8 @@ except GodError as refusal:
 ```{julia}
 #| error: true
 collect(sales |>
-  keep(matching(products, by = col.product) & (col.revenue > 100)))
+  keep(matching(products, by = col.product) &
+       (col.revenue > 100)))
 ```
 
 :::
@@ -411,7 +424,9 @@ run("
 ### R
 
 ```{r}
-sales |> keep(matching(products, by = product)) |> keep(revenue > 100)
+sales |>
+  keep(matching(products, by = product)) |>
+  keep(revenue > 100)
 ```
 
 ### Python

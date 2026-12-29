@@ -237,19 +237,25 @@ run("
 ### R
 
 ```{r}
-sales |> summarize(orders = row_count(), by = region) |> keep(orders >= 5)
+sales |>
+  summarize(orders = row_count(), by = region) |>
+  keep(orders >= 5)
 ```
 
 ### Python
 
 ```{python}
-sales >> summarize(orders = row_count(), by = col.region) >> keep(col.orders >= 5)
+(sales
+  >> summarize(orders = row_count(), by = col.region)
+  >> keep(col.orders >= 5))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> summarize(orders = row_count(), by = col.region) |> keep(col.orders >= 5)
+sales |>
+  summarize(orders = row_count(), by = col.region) |>
+  keep(col.orders >= 5)
 ```
 
 :::

@@ -136,19 +136,28 @@ run("
 ### R
 
 ```{r}
-sales |> sort(revenue) |> take_last(3) |> pick(product, revenue)
+sales |>
+  sort(revenue) |>
+  take_last(3) |>
+  pick(product, revenue)
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(col.revenue) >> take_last(3) >> pick(col.product, col.revenue)
+(sales
+  >> sort(col.revenue)
+  >> take_last(3)
+  >> pick(col.product, col.revenue))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> sort(col.revenue) |> take_last(3) |> pick(col.product, col.revenue)
+sales |>
+  sort(col.revenue) |>
+  take_last(3) |>
+  pick(col.product, col.revenue)
 ```
 
 :::

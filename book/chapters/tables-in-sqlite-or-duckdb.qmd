@@ -54,7 +54,8 @@ library(god)
 database <- DBI::dbConnect(duckdb::duckdb())
 DBI::dbExecute(database, "INSTALL sqlite")
 DBI::dbExecute(database, "LOAD sqlite")
-DBI::dbExecute(database, "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+DBI::dbExecute(database,
+  "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -68,7 +69,8 @@ from god import *
 database = duckdb.connect()
 database.execute("INSTALL sqlite")
 database.execute("LOAD sqlite")
-database.execute("ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+database.execute(
+  "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -81,7 +83,8 @@ using DuckDB, GrammarOfData
 database = DBInterface.connect(DuckDB.DB)
 DBInterface.execute(database, "INSTALL sqlite")
 DBInterface.execute(database, "LOAD sqlite")
-DBInterface.execute(database, "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
+DBInterface.execute(database,
+  "ATTACH 'shop.db' AS store (TYPE sqlite, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -245,7 +248,8 @@ connects, and the names of its tables have two parts:
 ### R
 
 ```{r}
-database <- DBI::dbConnect(duckdb::duckdb(), "shop.duckdb", read_only = TRUE)
+database <- DBI::dbConnect(duckdb::duckdb(), "shop.duckdb",
+                           read_only = TRUE)
 use_engine(database)
 
 sales <- god_table("main.sales")
@@ -265,7 +269,8 @@ sales >> take(3)
 ### Julia
 
 ```{julia}
-database = DBInterface.connect(DuckDB.DB, "shop.duckdb"; readonly = true)
+database = DBInterface.connect(DuckDB.DB, "shop.duckdb";
+                               readonly = true)
 use_engine(database)
 
 sales = god_table("main.sales")
@@ -282,19 +287,22 @@ another. The same sentence as above lists the tables, without its `keep`:
 ### R
 
 ```{r}
-god_table("information_schema.tables") |> pick(table_schema, table_name)
+god_table("information_schema.tables") |>
+  pick(table_schema, table_name)
 ```
 
 ### Python
 
 ```{python}
-god_table("information_schema.tables") >> pick(col.table_schema, col.table_name)
+(god_table("information_schema.tables")
+  >> pick(col.table_schema, col.table_name))
 ```
 
 ### Julia
 
 ```{julia}
-god_table("information_schema.tables") |> pick(col.table_schema, col.table_name)
+god_table("information_schema.tables") |>
+  pick(col.table_schema, col.table_name)
 ```
 
 :::

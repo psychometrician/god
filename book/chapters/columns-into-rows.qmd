@@ -137,7 +137,8 @@ answers |>
 
 ```{python}
 (answers
-  >> lengthen(all_but(col.student), name = col.question, value = col.mark)
+  >> lengthen(all_but(col.student), name = col.question,
+              value = col.mark)
   >> take(3))
 ```
 
@@ -145,7 +146,8 @@ answers |>
 
 ```{julia}
 answers |>
-  lengthen(all_but(col.student), name = col.question, value = col.mark) |>
+  lengthen(all_but(col.student), name = col.question,
+           value = col.mark) |>
   take(3)
 ```
 
@@ -204,14 +206,16 @@ show_steps(answers |>
 
 ```{python}
 show_steps(answers
-           >> lengthen(all_but(col.student), name = col.question, value = col.mark))
+  >> lengthen(all_but(col.student), name = col.question,
+              value = col.mark))
 ```
 
 ### Julia
 
 ```{julia}
 show_steps(answers |>
-           lengthen(all_but(col.student), name = col.question, value = col.mark))
+  lengthen(all_but(col.student), name = col.question,
+           value = col.mark))
 ```
 
 :::
@@ -237,7 +241,8 @@ terms
 ```{r}
 run('
   terms
-    then lengthen all_but [id] as name "{question}_{year}", value [mark]
+    then lengthen all_but [id] as name "{question}_{year}",
+         value [mark]
     then take 4
 ')
 ```
@@ -254,7 +259,8 @@ terms |>
 
 ```{python}
 (terms
-  >> lengthen(all_but(col.id), name = "{question}_{year}", value = col.mark)
+  >> lengthen(all_but(col.id), name = "{question}_{year}",
+              value = col.mark)
   >> take(4))
 ```
 
@@ -262,7 +268,8 @@ terms |>
 
 ```{julia}
 terms |>
-  lengthen(all_but(col.id), name = "{question}_{year}", value = col.mark) |>
+  lengthen(all_but(col.id), name = "{question}_{year}",
+           value = col.mark) |>
   take(4)
 ```
 

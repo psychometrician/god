@@ -251,7 +251,9 @@ What did each product earn in total, and across how many orders?
 ```{r}
 answer_run <- run("
   sales
-    then summarize [earned] as total([revenue]), [orders] as row_count() by [product]
+    then summarize [earned] as total([revenue]),
+         [orders] as row_count()
+         by [product]
 ")
 ```
 
@@ -259,14 +261,16 @@ answer_run <- run("
 
 ```{r}
 answer <- collect(sales |>
-  summarize(earned = total(revenue), orders = row_count(), by = product))
+  summarize(earned = total(revenue), orders = row_count(),
+            by = product))
 ```
 
 ### god: Python
 
 ```{python}
-answer_py = sales >> summarize(earned = total(col.revenue), orders = row_count(),
-                               by = col.product)
+answer_py = (sales
+  >> summarize(earned = total(col.revenue), orders = row_count(),
+               by = col.product))
 ```
 
 ### dplyr
@@ -297,7 +301,8 @@ by_polars = pl_sales.group_by("product").agg(
 ### data.table
 
 ```{r}
-by_dt <- as.data.table(sales)[, .(earned = sum(revenue), orders = .N), by = product]
+by_dt <- as.data.table(sales)[,
+  .(earned = sum(revenue), orders = .N), by = product]
 ```
 
 :::
@@ -337,7 +342,8 @@ answer_run <- run("
 ### god: R
 
 ```{r}
-answer <- collect(marks |> widen(name = question, value = mark, by = student))
+answer <- collect(marks |>
+  widen(name = question, value = mark, by = student))
 ```
 
 ### god: Python
@@ -350,7 +356,8 @@ answer_py = marks >> widen(name = col.question, value = col.mark,
 ### tidyr
 
 ```{r}
-by_dplyr <- marks |> pivot_wider(names_from = question, values_from = mark)
+by_dplyr <- marks |>
+  pivot_wider(names_from = question, values_from = mark)
 ```
 
 ### pandas
@@ -365,13 +372,15 @@ by_pandas = (marks
 ### polars
 
 ```{python}
-by_polars = pl_marks.pivot(on="question", index="student", values="mark")
+by_polars = pl_marks.pivot(on="question", index="student",
+                           values="mark")
 ```
 
 ### data.table
 
 ```{r}
-by_dt <- dcast(as.data.table(marks), student ~ question, value.var = "mark")
+by_dt <- dcast(as.data.table(marks), student ~ question,
+               value.var = "mark")
 ```
 
 :::
@@ -605,7 +614,9 @@ answer_run <- run("
 ### god: R
 
 ```{r}
-answer <- collect(sales |> add(margin = revenue - cost) |> pick(product, margin))
+answer <- collect(sales |>
+  add(margin = revenue - cost) |>
+  pick(product, margin))
 ```
 
 ### god: Python
@@ -618,20 +629,24 @@ answer_py = (sales >> add(margin = col.revenue - col.cost)
 ### dplyr
 
 ```{r}
-by_dplyr <- sales |> mutate(margin = revenue - cost) |> select(product, margin)
+by_dplyr <- sales |>
+  mutate(margin = revenue - cost) |>
+  select(product, margin)
 ```
 
 ### pandas
 
 ```{python}
-by_pandas = sales.assign(margin=sales.revenue - sales.cost)[["product", "margin"]]
+by_pandas = sales.assign(
+    margin=sales.revenue - sales.cost)[["product", "margin"]]
 ```
 
 ### polars
 
 ```{python}
 by_polars = (pl_sales
-  .with_columns((pl.col("revenue") - pl.col("cost")).alias("margin"))
+  .with_columns((pl.col("revenue") - pl.col("cost"))
+                  .alias("margin"))
   .select("product", "margin"))
 ```
 
@@ -672,13 +687,15 @@ answer_run <- run("
 ### god: R
 
 ```{r}
-answer <- collect(sales |> summarize(typical = average(revenue), by = region))
+answer <- collect(sales |>
+  summarize(typical = average(revenue), by = region))
 ```
 
 ### god: Python
 
 ```{python}
-answer_py = sales >> summarize(typical = average(col.revenue), by = col.region)
+answer_py = (sales
+  >> summarize(typical = average(col.revenue), by = col.region))
 ```
 
 ### dplyr
@@ -708,7 +725,8 @@ by_polars = pl_sales.group_by("region").agg(
 ### data.table
 
 ```{r}
-by_dt <- as.data.table(sales)[, .(typical = mean(revenue)), by = region]
+by_dt <- as.data.table(sales)[,
+  .(typical = mean(revenue)), by = region]
 ```
 
 :::
@@ -753,14 +771,19 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> sort(col.revenue, col.product, desc = col.revenue) >> take(5)
-                   >> pick(col.product, col.revenue))
+answer_py = (sales
+  >> sort(col.revenue, col.product, desc = col.revenue)
+  >> take(5)
+  >> pick(col.product, col.revenue))
 ```
 
 ### dplyr
 
 ```{r}
-by_dplyr <- sales |> arrange(desc(revenue), product) |> head(5) |> select(product, revenue)
+by_dplyr <- sales |>
+  arrange(desc(revenue), product) |>
+  head(5) |>
+  select(product, revenue)
 ```
 
 ### pandas
@@ -783,7 +806,8 @@ by_polars = (pl_sales
 ### data.table
 
 ```{r}
-by_dt <- head(as.data.table(sales)[order(-revenue, product)], 5)[, .(product, revenue)]
+by_dt <- head(as.data.table(sales)[order(-revenue, product)], 5)[,
+  .(product, revenue)]
 ```
 
 :::
@@ -828,7 +852,10 @@ answer_run <- run("
 ### god: R
 
 ```{r}
-answer <- collect(sales |> sort(revenue, desc = TRUE) |> take_last(3) |> pick(product, revenue))
+answer <- collect(sales |>
+  sort(revenue, desc = TRUE) |>
+  take_last(3) |>
+  pick(product, revenue))
 ```
 
 ### god: Python
@@ -841,7 +868,10 @@ answer_py = (sales >> sort(col.revenue, desc = True) >> take_last(3)
 ### dplyr
 
 ```{r}
-by_dplyr <- sales |> arrange(desc(revenue)) |> tail(3) |> select(product, revenue)
+by_dplyr <- sales |>
+  arrange(desc(revenue)) |>
+  tail(3) |>
+  select(product, revenue)
 ```
 
 ### pandas
@@ -864,7 +894,8 @@ by_polars = (pl_sales
 ### data.table
 
 ```{r}
-by_dt <- tail(as.data.table(sales)[order(-revenue)], 3)[, .(product, revenue)]
+by_dt <- tail(as.data.table(sales)[order(-revenue)], 3)[,
+  .(product, revenue)]
 ```
 
 :::
@@ -929,7 +960,8 @@ by_dplyr <- sales |>
 ### pandas
 
 ```{python}
-by_pandas = sales.merge(products, on="product", how="left")[["product", "maker", "revenue"]]
+by_pandas = sales.merge(products, on="product", how="left")[
+    ["product", "maker", "revenue"]]
 ```
 
 ### polars
@@ -944,7 +976,8 @@ by_polars = (pl_sales
 
 ```{r}
 by_dt <- merge(as.data.table(sales), as.data.table(products),
-               by = "product", all.x = TRUE)[, .(product, maker, revenue)]
+               by = "product", all.x = TRUE)[,
+  .(product, maker, revenue)]
 ```
 
 :::
@@ -997,13 +1030,16 @@ answer_py = (sales >> keep(matching(products, by = col.product))
 ### dplyr
 
 ```{r}
-by_dplyr <- sales |> semi_join(products, by = "product") |> select(product, revenue)
+by_dplyr <- sales |>
+  semi_join(products, by = "product") |>
+  select(product, revenue)
 ```
 
 ### pandas
 
 ```{python}
-by_pandas = sales[sales["product"].isin(products["product"])][["product", "revenue"]]
+by_pandas = sales[sales["product"].isin(products["product"])][
+    ["product", "revenue"]]
 ```
 
 ### polars
@@ -1017,7 +1053,8 @@ by_polars = (pl_sales
 ### data.table
 
 ```{r}
-by_dt <- as.data.table(sales)[product %chin% products$product, .(product, revenue)]
+by_dt <- as.data.table(sales)[
+  product %chin% products$product, .(product, revenue)]
 ```
 
 :::
@@ -1061,9 +1098,10 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> pick(col.product, col.revenue, col.cost)
-                   >> lengthen(col.revenue, col.cost, name = col.measure,
-                               value = col.amount))
+answer_py = (sales
+  >> pick(col.product, col.revenue, col.cost)
+  >> lengthen(col.revenue, col.cost, name = col.measure,
+              value = col.amount))
 ```
 
 ### tidyr
@@ -1071,7 +1109,8 @@ answer_py = (sales >> pick(col.product, col.revenue, col.cost)
 ```{r}
 by_dplyr <- sales |>
   select(product, revenue, cost) |>
-  pivot_longer(c(revenue, cost), names_to = "measure", values_to = "amount")
+  pivot_longer(c(revenue, cost), names_to = "measure",
+               values_to = "amount")
 ```
 
 ### pandas
@@ -1086,7 +1125,8 @@ by_pandas = (sales[["product", "revenue", "cost"]]
 ```{python}
 by_polars = (pl_sales
   .select("product", "revenue", "cost")
-  .unpivot(index="product", variable_name="measure", value_name="amount"))
+  .unpivot(index="product", variable_name="measure",
+           value_name="amount"))
 ```
 
 ### data.table
@@ -1121,7 +1161,8 @@ Label each order by size.
 ```{r}
 answer_run <- run('
   sales
-    then add [size] as when([revenue] >= 200, "big", [revenue] >= 100, "medium", otherwise "small")
+    then add [size] as when([revenue] >= 200, "big",
+         [revenue] >= 100, "medium", otherwise "small")
     then pick [product, revenue, size]
 ')
 ```
@@ -1130,7 +1171,8 @@ answer_run <- run('
 
 ```{r}
 answer <- collect(sales |>
-  add(size = when(revenue >= 200, "big", revenue >= 100, "medium", otherwise = "small")) |>
+  add(size = when(revenue >= 200, "big", revenue >= 100, "medium",
+                  otherwise = "small")) |>
   pick(product, revenue, size))
 ```
 
@@ -1159,16 +1201,18 @@ by_dplyr <- sales |>
 import numpy as np
 by_pandas = sales.assign(size=np.select(
     [sales.revenue >= 200, sales.revenue >= 100],
-    ["big", "medium"], default="small"))[["product", "revenue", "size"]]
+    ["big", "medium"], default="small"))[
+    ["product", "revenue", "size"]]
 ```
 
 ### polars
 
 ```{python}
 by_polars = (pl_sales
-  .with_columns(pl.when(pl.col("revenue") >= 200).then(pl.lit("big"))
-                  .when(pl.col("revenue") >= 100).then(pl.lit("medium"))
-                  .otherwise(pl.lit("small")).alias("size"))
+  .with_columns(
+    pl.when(pl.col("revenue") >= 200).then(pl.lit("big"))
+      .when(pl.col("revenue") >= 100).then(pl.lit("medium"))
+      .otherwise(pl.lit("small")).alias("size"))
   .select("product", "revenue", "size"))
 ```
 
@@ -1176,7 +1220,8 @@ by_polars = (pl_sales
 
 ```{r}
 by_dt <- as.data.table(sales)[, .(product, revenue,
-  size = fifelse(revenue >= 200, "big", fifelse(revenue >= 100, "medium", "small")))]
+  size = fifelse(revenue >= 200, "big",
+                 fifelse(revenue >= 100, "medium", "small")))]
 ```
 
 :::
@@ -1236,7 +1281,8 @@ by_dplyr <- sales |>
 
 ```{python}
 by_pandas = sales.assign(
-    place=sales.revenue.rank(ascending=False, method="min").astype("int64")
+    place=sales.revenue.rank(ascending=False, method="min")
+                       .astype("int64")
 )[["product", "revenue", "place"]]
 ```
 
@@ -1244,7 +1290,8 @@ by_pandas = sales.assign(
 
 ```{python}
 by_polars = (pl_sales
-  .with_columns(pl.col("revenue").rank(method="min", descending=True)
+  .with_columns(pl.col("revenue")
+                  .rank(method="min", descending=True)
                   .cast(pl.Int64).alias("place"))
   .select("product", "revenue", "place"))
 ```
@@ -1253,7 +1300,7 @@ by_polars = (pl_sales
 
 ```{r}
 by_dt <- as.data.table(sales)[, .(product, revenue,
-                                  place = frank(-revenue, ties.method = "min"))]
+  place = frank(-revenue, ties.method = "min"))]
 ```
 
 :::
@@ -1316,7 +1363,8 @@ by_dplyr <- sales |>
 
 ```{python}
 _sorted = sales.sort_values("revenue", kind="stable")
-by_pandas = _sorted.assign(so_far=_sorted.revenue.cumsum())[["revenue", "so_far"]]
+by_pandas = _sorted.assign(
+    so_far=_sorted.revenue.cumsum())[["revenue", "so_far"]]
 ```
 
 ### polars
@@ -1331,7 +1379,8 @@ by_polars = (pl_sales
 ### data.table
 
 ```{r}
-by_dt <- as.data.table(sales)[order(revenue), .(revenue, so_far = cumsum(revenue))]
+by_dt <- as.data.table(sales)[order(revenue),
+  .(revenue, so_far = cumsum(revenue))]
 ```
 
 :::
@@ -1379,7 +1428,9 @@ answer <- collect(messy |> add(name = trim(raw)) |> pick(name, n))
 ### god: Python
 
 ```{python}
-answer_py = messy >> add(name = trim(col.raw)) >> pick(col.name, col.n)
+answer_py = (messy
+  >> add(name = trim(col.raw))
+  >> pick(col.name, col.n))
 ```
 
 ### dplyr
@@ -1440,7 +1491,9 @@ answer_run <- run("
 ### god: R
 
 ```{r}
-answer <- collect(sales |> add(loud = upper(region)) |> pick(region, loud))
+answer <- collect(sales |>
+  add(loud = upper(region)) |>
+  pick(region, loud))
 ```
 
 ### god: Python
@@ -1453,13 +1506,16 @@ answer_py = (sales >> add(loud = upper(col.region))
 ### dplyr
 
 ```{r}
-by_dplyr <- sales |> mutate(loud = toupper(region)) |> select(region, loud)
+by_dplyr <- sales |>
+  mutate(loud = toupper(region)) |>
+  select(region, loud)
 ```
 
 ### pandas
 
 ```{python}
-by_pandas = sales.assign(loud=sales.region.str.upper())[["region", "loud"]]
+by_pandas = sales.assign(
+    loud=sales.region.str.upper())[["region", "loud"]]
 ```
 
 ### polars
@@ -1508,7 +1564,9 @@ answer_run <- run('
 ### god: R
 
 ```{r}
-answer <- collect(sales |> add(head = split_text(product, "d", 1)) |> pick(product, head))
+answer <- collect(sales |>
+  add(head = split_text(product, "d", 1)) |>
+  pick(product, head))
 ```
 
 ### god: Python
@@ -1522,7 +1580,8 @@ answer_py = (sales >> add(head = split_text(col.product, "d", 1))
 
 ```{r}
 by_dplyr <- sales |>
-  mutate(head = vapply(strsplit(product, "d", fixed = TRUE), `[`, "", 1L)) |>
+  mutate(head = vapply(strsplit(product, "d", fixed = TRUE), `[`,
+                       "", 1L)) |>
   select(product, head)
 ```
 
@@ -1530,14 +1589,16 @@ by_dplyr <- sales |>
 
 ```{python}
 by_pandas = sales.assign(
-    head=sales["product"].str.split("d").str[0])[["product", "head"]]
+    head=sales["product"].str.split("d").str[0])[
+    ["product", "head"]]
 ```
 
 ### polars
 
 ```{python}
 by_polars = (pl_sales
-  .with_columns(pl.col("product").str.split("d").list.get(0).alias("head"))
+  .with_columns(pl.col("product").str.split("d")
+                  .list.get(0).alias("head"))
   .select("product", "head"))
 ```
 
@@ -1589,8 +1650,9 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> add(label = join_text(col.region, " ", col.product))
-                   >> pick(col.label, col.revenue))
+answer_py = (sales
+  >> add(label = join_text(col.region, " ", col.product))
+  >> pick(col.label, col.revenue))
 ```
 
 ### dplyr
@@ -1605,22 +1667,25 @@ by_dplyr <- sales |>
 
 ```{python}
 by_pandas = sales.assign(
-    label=sales.region + " " + sales["product"])[["label", "revenue"]]
+    label=sales.region + " " + sales["product"])[
+    ["label", "revenue"]]
 ```
 
 ### polars
 
 ```{python}
 by_polars = (pl_sales
-  .with_columns(pl.concat_str([pl.col("region"), pl.lit(" "), pl.col("product")])
-                  .alias("label"))
+  .with_columns(
+    pl.concat_str([pl.col("region"), pl.lit(" "),
+                   pl.col("product")]).alias("label"))
   .select("label", "revenue"))
 ```
 
 ### data.table
 
 ```{r}
-by_dt <- as.data.table(sales)[, .(label = paste0(region, " ", product), revenue)]
+by_dt <- as.data.table(sales)[,
+  .(label = paste0(region, " ", product), revenue)]
 ```
 
 :::
@@ -1684,7 +1749,8 @@ by_dplyr <- sales |>
 
 ```{python}
 _d = pd.to_datetime(sales.date)
-by_pandas = sales.assign(y=_d.dt.year, m=_d.dt.month)[["date", "y", "m"]]
+by_pandas = sales.assign(
+    y=_d.dt.year, m=_d.dt.month)[["date", "y", "m"]]
 ```
 
 ### polars
@@ -1702,7 +1768,8 @@ by_polars = (pl_sales
 ```{r}
 by_dt <- as.data.table(sales)[, {
   d <- as.Date(date)
-  .(date, y = as.numeric(format(d, "%Y")), m = as.numeric(format(d, "%m")))
+  .(date, y = as.numeric(format(d, "%Y")),
+    m = as.numeric(format(d, "%m")))
 }]
 ```
 
@@ -1867,8 +1934,8 @@ by_polars = (pl_sales
 
 ```{r}
 by_dt <- merge(as.data.table(sales), as.data.table(products),
-               by = "product", all.x = TRUE)[!is.na(maker),
-                                             .(product, maker, revenue)]
+               by = "product", all.x = TRUE)[
+  !is.na(maker), .(product, maker, revenue)]
 ```
 
 :::
@@ -2001,7 +2068,8 @@ by_dplyr <- sales |>
 _g = sales.groupby(["region", "product"], as_index=False).agg(
     earned=("revenue", "sum"))
 _full = pd.MultiIndex.from_product(
-    [sorted(sales.region.unique()), sorted(sales["product"].unique())],
+    [sorted(sales.region.unique()),
+     sorted(sales["product"].unique())],
     names=["region", "product"])
 by_pandas = (_g.set_index(["region", "product"])
   .reindex(_full, fill_value=0)
@@ -2022,8 +2090,10 @@ by_polars = (pl_sales.select("region").unique()
 ### data.table
 
 ```{r}
-by_dt <- as.data.table(sales)[, .(earned = sum(revenue)), by = .(region, product)][
-  CJ(region = unique(sales$region), product = unique(sales$product)),
+by_dt <- as.data.table(sales)[,
+  .(earned = sum(revenue)), by = .(region, product)][
+  CJ(region = unique(sales$region),
+     product = unique(sales$product)),
   on = .(region, product)][is.na(earned), earned := 0][]
 ```
 

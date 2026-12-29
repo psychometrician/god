@@ -52,7 +52,8 @@ sales |>
 (sales
   >> keep(col.region == "West")
   >> add(margin = col.revenue - col.cost)
-  >> summarize(total_margin = total(col.margin), orders = row_count(),
+  >> summarize(total_margin = total(col.margin),
+               orders = row_count(),
                by = col.product)
   >> sort(col.total_margin, desc = True))
 ```
@@ -63,7 +64,8 @@ sales |>
 sales |>
   keep(col.region == "West") |>
   add(margin = col.revenue - col.cost) |>
-  summarize(total_margin = total(col.margin), orders = row_count(),
+  summarize(total_margin = total(col.margin),
+            orders = row_count(),
             by = col.product) |>
   sort(col.total_margin, desc = true)
 ```

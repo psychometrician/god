@@ -122,7 +122,8 @@ database <- DBI::dbConnect(duckdb::duckdb())
 DBI::dbExecute(database, "INSTALL mssql FROM community")
 DBI::dbExecute(database, "LOAD mssql")
 DBI::dbExecute(database, paste0(
-  "ATTACH '", Sys.getenv("SQL_SERVER"), "' AS store (TYPE mssql, READ_ONLY)"))
+  "ATTACH '", Sys.getenv("SQL_SERVER"),
+  "' AS store (TYPE mssql, READ_ONLY)"))
 use_engine(database)
 ```
 
@@ -141,7 +142,8 @@ database = duckdb.connect()
 database.execute("INSTALL mssql FROM community")
 database.execute("LOAD mssql")
 database.execute(
-    "ATTACH '" + os.environ["SQL_SERVER"] + "' AS store (TYPE mssql, READ_ONLY)")
+    "ATTACH '" + os.environ["SQL_SERVER"] +
+    "' AS store (TYPE mssql, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -195,7 +197,8 @@ god_table("information_schema.tables") |>
 ```{python}
 #| eval: false
 (god_table("information_schema.tables")
-  >> keep((col.table_catalog == "store") & (col.table_schema == "dbo"))
+  >> keep((col.table_catalog == "store") &
+          (col.table_schema == "dbo"))
   >> pick(col.table_name))
 ```
 
@@ -204,7 +207,8 @@ god_table("information_schema.tables") |>
 ```{julia}
 #| eval: false
 god_table("information_schema.tables") |>
-  keep((col.table_catalog == "store") & (col.table_schema == "dbo")) |>
+  keep((col.table_catalog == "store") &
+       (col.table_schema == "dbo")) |>
   pick(col.table_name)
 ```
 

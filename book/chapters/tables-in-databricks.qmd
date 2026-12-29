@@ -160,9 +160,10 @@ its SQL is Spark's. That is why it needs `dialect = "spark"`, which names the SQ
 library(god)
 readRenviron("~/databricks.env")
 
-warehouse <- DBI::dbConnect(brickster::DatabricksSQL(),
-                            http_path = Sys.getenv("DATABRICKS_HTTP_PATH"),
-                            show_progress = FALSE)
+warehouse <- DBI::dbConnect(
+  brickster::DatabricksSQL(),
+  http_path = Sys.getenv("DATABRICKS_HTTP_PATH"),
+  show_progress = FALSE)
 use_engine(warehouse, dialect = "spark")
 ```
 
@@ -177,9 +178,10 @@ from god import *
 
 load_dotenv(os.path.expanduser("~/databricks.env"), override = True)
 
-warehouse = sql.connect(server_hostname = os.environ["DATABRICKS_HOST"],
-                        http_path = os.environ["DATABRICKS_HTTP_PATH"],
-                        access_token = os.environ["DATABRICKS_TOKEN"])
+warehouse = sql.connect(
+  server_hostname = os.environ["DATABRICKS_HOST"],
+  http_path = os.environ["DATABRICKS_HTTP_PATH"],
+  access_token = os.environ["DATABRICKS_TOKEN"])
 use_engine(warehouse, dialect = "spark")
 ```
 
@@ -191,7 +193,8 @@ using DotEnv, GrammarOfData, ODBC
 
 DotEnv.load!(joinpath(homedir(), "databricks.env"), override = true)
 
-driver = "/Library/databricks/databricksodbc/lib/libdatabricksodbc.dylib"
+driver =
+  "/Library/databricks/databricksodbc/lib/libdatabricksodbc.dylib"
 warehouse = ODBC.Connection(
   "Driver=$driver;Host=$(ENV["DATABRICKS_HOST"]);Port=443;" *
   "HTTPPath=$(ENV["DATABRICKS_HTTP_PATH"]);" *
@@ -429,7 +432,8 @@ digit, and it cannot be a word of the grammar such as `by`. For another kind of 
 you are allowed to make one:
 
 ```sql
-CREATE VIEW main.shop.order_lines AS SELECT * FROM main.shop.`order-lines`
+CREATE VIEW main.shop.order_lines AS
+SELECT * FROM main.shop.`order-lines`
 ```
 
 R has another package that connects to Databricks, called `odbc`. Choose `brickster` if you

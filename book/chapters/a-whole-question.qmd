@@ -82,7 +82,8 @@ run('
     then add [q1] as first_present([q1], [q1_alt])
     then pick all_but [q1_alt]
     then join places by [code]
-    then summarize where (name starts with "q") as average(value) by [area]
+    then summarize where (name starts with "q") as average(value)
+         by [area]
     then add [place] as rank([q1] descending)
     then sort [place]
 ')
@@ -96,7 +97,8 @@ result <- returns |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
-  summarize(where(starts_with(name, "q"), average(value)), by = area) |>
+  summarize(where(starts_with(name, "q"), average(value)),
+            by = area) |>
   add(place = rank(q1, desc = TRUE)) |>
   sort(place)
 
@@ -111,7 +113,8 @@ result = (returns
   >> add(q1 = first_present(col.q1, col.q1_alt))
   >> pick(all_but(col.q1_alt))
   >> join(places, by = col.code)
-  >> summarize(where(starts_with(name, "q"), average(value)), by = col.area)
+  >> summarize(where(starts_with(name, "q"), average(value)),
+               by = col.area)
   >> add(place = rank(col.q1, desc = True))
   >> sort(col.place))
 
@@ -126,7 +129,8 @@ result =  returns |>
   add(q1 = first_present(col.q1, col.q1_alt)) |>
   pick(all_but(col.q1_alt)) |>
   join(places, by = col.code) |>
-  summarize(where(starts_with(name, "q"), average(value)), by = col.area) |>
+  summarize(where(starts_with(name, "q"), average(value)),
+            by = col.area) |>
   add(place = rank(col.q1, desc = true)) |>
   sort(col.place)
 
@@ -163,7 +167,8 @@ show_as(returns |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
-  summarize(where(starts_with(name, "q"), average(value)), by = area) |>
+  summarize(where(starts_with(name, "q"), average(value)),
+            by = area) |>
   add(place = rank(q1, desc = TRUE)) |>
   sort(place), "sql")
 ```
@@ -183,7 +188,8 @@ collect(returns |>
   add(q1 = first_present(q1, q1_alt)) |>
   pick(all_but(q1_alt)) |>
   join(places, by = code) |>
-  summarize(where(starts_with(name, "q"), average(value)), by = aera) |>
+  summarize(where(starts_with(name, "q"), average(value)),
+            by = aera) |>
   add(place = rank(q1, desc = TRUE)) |>
   sort(place))
 ```
@@ -198,7 +204,8 @@ try:
       >> add(q1 = first_present(col.q1, col.q1_alt))
       >> pick(all_but(col.q1_alt))
       >> join(places, by = col.code)
-      >> summarize(where(starts_with(name, "q"), average(value)), by = col.aera)
+      >> summarize(where(starts_with(name, "q"), average(value)),
+                   by = col.aera)
       >> add(place = rank(col.q1, desc = True))
       >> sort(col.place))
 except GodError as refusal:
@@ -214,7 +221,8 @@ collect(returns |>
   add(q1 = first_present(col.q1, col.q1_alt)) |>
   pick(all_but(col.q1_alt)) |>
   join(places, by = col.code) |>
-  summarize(where(starts_with(name, "q"), average(value)), by = col.aera) |>
+  summarize(where(starts_with(name, "q"), average(value)),
+            by = col.aera) |>
   add(place = rank(col.q1, desc = true)) |>
   sort(col.place))
 ```

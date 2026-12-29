@@ -118,7 +118,8 @@ sales |>
 (sales
   >> keep(col.date >= "2026-01-01")
   >> add(margin = col.revenue - col.cost)
-  >> summarize(earned = total(col.margin), sold = total(col.quantity),
+  >> summarize(earned = total(col.margin),
+               sold = total(col.quantity),
                by = col.product))
 ```
 
@@ -128,7 +129,8 @@ sales |>
 sales |>
   keep(col.date >= "2026-01-01") |>
   add(margin = col.revenue - col.cost) |>
-  summarize(earned = total(col.margin), sold = total(col.quantity),
+  summarize(earned = total(col.margin),
+            sold = total(col.quantity),
             by = col.product)
 ```
 
@@ -172,7 +174,8 @@ sales |>
 (sales
   >> keep(col.date >= "2026-01-01")
   >> add(margin = col.revenue - col.cost)
-  >> summarize(earned = total(col.margin), sold = total(col.quantity),
+  >> summarize(earned = total(col.margin),
+               sold = total(col.quantity),
                by = col.product)
   >> sort(col.earned, desc = True)
   >> take(2))
@@ -184,7 +187,8 @@ sales |>
 sales |>
   keep(col.date >= "2026-01-01") |>
   add(margin = col.revenue - col.cost) |>
-  summarize(earned = total(col.margin), sold = total(col.quantity),
+  summarize(earned = total(col.margin),
+            sold = total(col.quantity),
             by = col.product) |>
   sort(col.earned, desc = true) |>
   take(2)
@@ -364,8 +368,9 @@ by_product
 
 ```{python}
 by_product = collect(sales
-  >> summarize(sold = total(col.quantity), revenue = total(col.revenue),
-               cost = total(col.cost), by = col.product)
+  >> summarize(sold = total(col.quantity),
+               revenue = total(col.revenue), cost = total(col.cost),
+               by = col.product)
   >> add(earned = col.revenue - col.cost)
   >> sort(col.earned, desc = True))
 by_product
@@ -375,8 +380,9 @@ by_product
 
 ```{julia}
 by_product = collect(sales |>
-  summarize(sold = total(col.quantity), revenue = total(col.revenue),
-            cost = total(col.cost), by = col.product) |>
+  summarize(sold = total(col.quantity),
+            revenue = total(col.revenue), cost = total(col.cost),
+            by = col.product) |>
   add(earned = col.revenue - col.cost) |>
   sort(col.earned, desc = true))
 by_product

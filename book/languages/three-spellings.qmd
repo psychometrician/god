@@ -36,26 +36,32 @@ The `run` tab holds the fourth spelling, the text form:
 ```{r}
 run('
   sales
-    then keep where ([region] is in {"West", "East"} and [product] contains "dge")
+    then keep where ([region] is in {"West", "East"}
+         and [product] contains "dge")
 ')
 ```
 
 ### R
 
 ```{r}
-sales |> keep(is_in(region, "West", "East") & contains(product, "dge"))
+sales |>
+  keep(is_in(region, "West", "East") & contains(product, "dge"))
 ```
 
 ### Python
 
 ```{python}
-sales >> keep(is_in(col.region, "West", "East") & contains(col.product, "dge"))
+(sales
+  >> keep(is_in(col.region, "West", "East") &
+          contains(col.product, "dge")))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> keep(is_in(col.region, "West", "East") & contains(col.product, "dge"))
+sales |>
+  keep(is_in(col.region, "West", "East") &
+       contains(col.product, "dge"))
 ```
 
 :::

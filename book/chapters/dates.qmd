@@ -41,7 +41,8 @@ diary
 run("
   diary
     then add [d] as to_date([on_])
-    then add [year] as year([d]), [month] as month([d]), [weekday] as weekday([d])
+    then add [year] as year([d]),
+         [month] as month([d]), [weekday] as weekday([d])
 ")
 ```
 
@@ -57,16 +58,18 @@ diary |>
 
 ```{python}
 (diary
- >> add(d = to_date(col.on_))
- >> add(year = year(col.d), month = month(col.d), weekday = weekday(col.d)))
+  >> add(d = to_date(col.on_))
+  >> add(year = year(col.d), month = month(col.d),
+         weekday = weekday(col.d)))
 ```
 
 ### Julia
 
 ```{julia}
 diary |>
- add(d = to_date(col.on_)) |>
- add(year = year(col.d), month = month(col.d), weekday = weekday(col.d))
+  add(d = to_date(col.on_)) |>
+  add(year = year(col.d), month = month(col.d),
+      weekday = weekday(col.d))
 ```
 
 :::
@@ -89,8 +92,8 @@ date, and each is named for what it returns.
 run("
   diary
     then add [on] as to_date([on_])
-    then add [y] as year([on]), [m] as month([on]), [d] as day([on]),
-         [wd] as weekday([on])
+    then add [y] as year([on]),
+         [m] as month([on]), [d] as day([on]), [wd] as weekday([on])
     then pick [on_, y, m, d, wd]
 ")
 ```
@@ -348,25 +351,26 @@ run('
 ```{r}
 diary |>
   add(d = to_date(on_)) |>
-  add(since = days_between(to_date("2026-01-01"), d), due = days_after(d, 30))
+  add(since = days_between(to_date("2026-01-01"), d),
+      due = days_after(d, 30))
 ```
 
 ### Python
 
 ```{python}
 (diary
- >> add(d = to_date(col.on_))
- >> add(since = days_between(to_date("2026-01-01"), col.d),
-        due = days_after(col.d, 30)))
+  >> add(d = to_date(col.on_))
+  >> add(since = days_between(to_date("2026-01-01"), col.d),
+         due = days_after(col.d, 30)))
 ```
 
 ### Julia
 
 ```{julia}
 diary |>
- add(d = to_date(col.on_)) |>
- add(since = days_between(to_date("2026-01-01"), col.d),
-     due = days_after(col.d, 30))
+  add(d = to_date(col.on_)) |>
+  add(since = days_between(to_date("2026-01-01"), col.d),
+      due = days_after(col.d, 30))
 ```
 
 :::
@@ -643,7 +647,9 @@ date does hold:
 
 ```{r}
 #| error: true
-collect(sales |> add(day = to_date(date)) |> add(n = to_number(day)))
+collect(sales |>
+  add(day = to_date(date)) |>
+  add(n = to_number(day)))
 ```
 
 ### Python
@@ -651,7 +657,9 @@ collect(sales |> add(day = to_date(date)) |> add(n = to_number(day)))
 ```{python}
 #| classes: refusal
 try:
-    collect(sales >> add(day = to_date(col.date)) >> add(n = to_number(col.day)))
+    collect(sales
+      >> add(day = to_date(col.date))
+      >> add(n = to_number(col.day)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -660,7 +668,9 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(sales |> add(day = to_date(col.date)) |> add(n = to_number(col.day)))
+collect(sales |>
+  add(day = to_date(col.date)) |>
+  add(n = to_number(col.day)))
 ```
 
 :::

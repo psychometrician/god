@@ -65,7 +65,8 @@ instead.
 ```{r}
 run('
   survey
-    then summarize where (name ends with "_score") as average(value) by [region]
+    then summarize where (name ends with "_score") as average(value)
+         by [region]
 ')
 ```
 
@@ -73,21 +74,24 @@ run('
 
 ```{r}
 survey |>
-  summarize(where(ends_with(name, "_score"), average(value)), by = region)
+  summarize(where(ends_with(name, "_score"), average(value)),
+            by = region)
 ```
 
 ### Python
 
 ```{python}
 (survey
-  >> summarize(where(ends_with(name, "_score"), average(value)), by = col.region))
+  >> summarize(where(ends_with(name, "_score"), average(value)),
+               by = col.region))
 ```
 
 ### Julia
 
 ```{julia}
 survey |>
-  summarize(where(ends_with(name, "_score"), average(value)), by = col.region)
+  summarize(where(ends_with(name, "_score"), average(value)),
+            by = col.region)
 ```
 
 :::
@@ -102,7 +106,8 @@ group each row is about, so a rule about every text column counts the others:
 ```{r}
 run('
   survey
-    then summarize where (kind is "text") as unique_count(value) by [region]
+    then summarize where (kind is "text") as unique_count(value)
+         by [region]
 ')
 ```
 
@@ -117,14 +122,16 @@ survey |>
 
 ```{python}
 (survey
-  >> summarize(where(kind == "text", unique_count(value)), by = col.region))
+  >> summarize(where(kind == "text", unique_count(value)),
+               by = col.region))
 ```
 
 ### Julia
 
 ```{julia}
 survey |>
-  summarize(where(kind == "text", unique_count(value)), by = col.region)
+  summarize(where(kind == "text", unique_count(value)),
+            by = col.region)
 ```
 
 :::
@@ -144,7 +151,8 @@ the column it refused rather than the condition.
 
 ```{r}
 #| error: true
-collect(survey |> summarize(where(starts_with(name, "q"), value * 2)))
+collect(survey |>
+  summarize(where(starts_with(name, "q"), value * 2)))
 ```
 
 ### Python
@@ -152,7 +160,8 @@ collect(survey |> summarize(where(starts_with(name, "q"), value * 2)))
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> summarize(where(starts_with(name, "q"), value * 2)))
+    collect(survey
+      >> summarize(where(starts_with(name, "q"), value * 2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -161,7 +170,8 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(survey |> summarize(where(starts_with(name, "q"), value * 2)))
+collect(survey |>
+  summarize(where(starts_with(name, "q"), value * 2)))
 ```
 
 :::
@@ -209,7 +219,8 @@ run('
 ```{r}
 contacts |>
   summarize(
-    where(kind == "text", total(when(is_missing(value), 1, otherwise = 0)))
+    where(kind == "text",
+          total(when(is_missing(value), 1, otherwise = 0)))
   )
 ```
 
@@ -218,7 +229,9 @@ contacts |>
 ```{python}
 (contacts
   >> summarize(
-    where(kind == "text", total(when(is_missing(value), 1, otherwise = 0)))))
+    where(kind == "text",
+          total(when(is_missing(value), 1, otherwise = 0)))
+  ))
 ```
 
 ### Julia
@@ -226,7 +239,9 @@ contacts |>
 ```{julia}
 contacts |>
   summarize(
- where(kind == "text", total(when(is_missing(value), 1, otherwise = 0))))
+    where(kind == "text",
+          total(when(is_missing(value), 1, otherwise = 0)))
+  )
 ```
 
 :::
@@ -289,13 +304,15 @@ show_as(survey |>
 ### Python
 
 ```{python}
-show_as(survey >> add(where(starts_with(name, "q"), value * 10)), "god")
+show_as(survey
+  >> add(where(starts_with(name, "q"), value * 10)), "god")
 ```
 
 ### Julia
 
 ```{julia}
-show_as(survey |> add(where(starts_with(name, "q"), value * 10)), "god")
+show_as(survey |>
+  add(where(starts_with(name, "q"), value * 10)), "god")
 ```
 
 :::
@@ -378,8 +395,10 @@ and with one it keeps them and puts new columns after them:
 ```{r}
 run('
   sales
-    then add where (name is in {"revenue", "cost"}) as (value / 1000) name "{name}_thousands"
-    then pick where (name contains "revenue" or name contains "cost")
+    then add where (name is in {"revenue", "cost"})
+         as (value / 1000) name "{name}_thousands"
+    then pick where (name contains "revenue"
+         or name contains "cost")
     then take 3
 ')
 ```
@@ -482,7 +501,8 @@ is missing from each person's row of `contacts`:
 ```{r}
 run('
   contacts
-    then add [gaps] as total(where (name is not "name") as when(value is missing, 1, otherwise 0))
+    then add [gaps] as total(where (name is not "name")
+         as when(value is missing, 1, otherwise 0))
 ')
 ```
 
@@ -490,7 +510,9 @@ run('
 
 ```{r}
 contacts |>
-  add(gaps = total(where(name != "name", when(is_missing(value), 1, otherwise = 0))))
+  add(gaps = total(where(name != "name",
+                         when(is_missing(value), 1,
+                              otherwise = 0))))
 ```
 
 ### Python
@@ -498,7 +520,8 @@ contacts |>
 ```{python}
 (contacts
   >> add(gaps = total(where(name != "name",
-                            when(is_missing(value), 1, otherwise = 0)))))
+                            when(is_missing(value), 1,
+                                 otherwise = 0)))))
 ```
 
 ### Julia
@@ -506,7 +529,8 @@ contacts |>
 ```{julia}
 contacts |>
   add(gaps = total(where(name != "name",
-                         when(is_missing(value), 1, otherwise = 0))))
+                         when(is_missing(value), 1,
+                              otherwise = 0))))
 ```
 
 :::
@@ -577,19 +601,25 @@ run('
 ### R
 
 ```{r}
-survey |> keep(where_every(starts_with(name, "q"), value > 2)) |> pick(respondent)
+survey |>
+  keep(where_every(starts_with(name, "q"), value > 2)) |>
+  pick(respondent)
 ```
 
 ### Python
 
 ```{python}
-survey >> keep(where_every(starts_with(name, "q"), value > 2)) >> pick(col.respondent)
+(survey
+  >> keep(where_every(starts_with(name, "q"), value > 2))
+  >> pick(col.respondent))
 ```
 
 ### Julia
 
 ```{julia}
-survey |> keep(where_every(starts_with(name, "q"), value > 2)) |> pick(col.respondent)
+survey |>
+  keep(where_every(starts_with(name, "q"), value > 2)) |>
+  pick(col.respondent)
 ```
 
 :::
@@ -611,7 +641,8 @@ otherwise silently empty your table or leave it whole.
 
 ```{r}
 #| error: true
-collect(survey |> keep(where_any(starts_with(name, "z"), value > 2)))
+collect(survey |>
+  keep(where_any(starts_with(name, "z"), value > 2)))
 ```
 
 ### Python
@@ -619,7 +650,8 @@ collect(survey |> keep(where_any(starts_with(name, "z"), value > 2)))
 ```{python}
 #| classes: refusal
 try:
-    collect(survey >> keep(where_any(starts_with(name, "z"), value > 2)))
+    collect(survey
+      >> keep(where_any(starts_with(name, "z"), value > 2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -628,7 +660,8 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(survey |> keep(where_any(starts_with(name, "z"), value > 2)))
+collect(survey |>
+  keep(where_any(starts_with(name, "z"), value > 2)))
 ```
 
 :::

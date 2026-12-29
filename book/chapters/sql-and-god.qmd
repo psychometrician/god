@@ -157,9 +157,11 @@ it? Here is one way to ask that in SQL:
 SELECT region, product, sold, share
 FROM (
   SELECT *,
-    row_number() OVER (PARTITION BY region ORDER BY sold DESC) AS place
+    row_number() OVER (
+      PARTITION BY region ORDER BY sold DESC) AS place
   FROM (
-    SELECT *, 100 * sold / sum(sold) OVER (PARTITION BY region) AS share
+    SELECT *,
+      100 * sold / sum(sold) OVER (PARTITION BY region) AS share
     FROM (
       SELECT region, product, sum(quantity) AS sold
       FROM sales
@@ -207,7 +209,8 @@ sales |>
 
 ```{python}
 (sales
-  >> summarize(sold = total(col.quantity), by = [col.region, col.product])
+  >> summarize(sold = total(col.quantity),
+               by = [col.region, col.product])
   >> add(share = 100 * col.sold / total(col.sold), by = col.region)
   >> sort(col.sold, desc = True)
   >> take(1, by = col.region))
@@ -217,7 +220,8 @@ sales |>
 
 ```{julia}
 sales |>
-  summarize(sold = total(col.quantity), by = [col.region, col.product]) |>
+  summarize(sold = total(col.quantity),
+            by = [col.region, col.product]) |>
   add(share = 100 * col.sold / total(col.sold), by = col.region) |>
   sort(col.sold, desc = true) |>
   take(1, by = col.region)
@@ -296,7 +300,8 @@ sales |>
 (sales
   >> add(day = to_date(col.date))
   >> add(year = year(col.day), month = month(col.day))
-  >> summarize(sold = total(col.revenue), by = [col.year, col.month])
+  >> summarize(sold = total(col.revenue),
+               by = [col.year, col.month])
   >> sort(col.year, col.month)
   >> add(change = col.sold - previous(col.sold),
          so_far = running_total(col.sold)))
@@ -308,7 +313,8 @@ sales |>
 sales |>
   add(day = to_date(col.date)) |>
   add(year = year(col.day), month = month(col.day)) |>
-  summarize(sold = total(col.revenue), by = [col.year, col.month]) |>
+  summarize(sold = total(col.revenue),
+            by = [col.year, col.month]) |>
   sort(col.year, col.month) |>
   add(change = col.sold - previous(col.sold),
       so_far = running_total(col.sold))
@@ -349,7 +355,8 @@ FROM (
   SELECT *
   FROM (
     SELECT *,
-      row_number() OVER (PARTITION BY product ORDER BY date DESC) AS place
+      row_number() OVER (
+        PARTITION BY product ORDER BY date DESC) AS place
     FROM sales
   )
   WHERE place = 1
@@ -391,7 +398,8 @@ sales |>
   >> sort(col.date, desc = True)
   >> take(1, by = col.product)
   >> join(products, by = col.product)
-  >> pick(col.product, col.maker, col.date, col.region, col.revenue))
+  >> pick(col.product, col.maker, col.date, col.region,
+          col.revenue))
 ```
 
 ### Julia
@@ -401,7 +409,8 @@ sales |>
   sort(col.date, desc = true) |>
   take(1, by = col.product) |>
   join(products, by = col.product) |>
-  pick(col.product, col.maker, col.date, col.region, col.revenue)
+  pick(col.product, col.maker, col.date, col.region,
+       col.revenue)
 ```
 
 :::
@@ -435,8 +444,10 @@ In SQL:
 SELECT halves.*, 100 * (second - first) / first AS change, manager
 FROM (
   SELECT region,
-    sum(CASE WHEN date < '2026-05-01' THEN revenue ELSE 0 END) AS first,
-    sum(CASE WHEN date >= '2026-05-01' THEN revenue ELSE 0 END) AS second
+    sum(CASE WHEN date < '2026-05-01' THEN revenue ELSE 0 END)
+      AS first,
+    sum(CASE WHEN date >= '2026-05-01' THEN revenue ELSE 0 END)
+      AS second
   FROM sales
   GROUP BY region
 ) AS halves

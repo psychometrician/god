@@ -184,7 +184,8 @@ run("
 
 ```{r}
 sales |>
-  summarize(total_revenue = total(revenue), total_cost = total(cost),
+  summarize(total_revenue = total(revenue),
+            total_cost = total(cost),
             by = region) |>
   add(share = 1 - total_cost / total_revenue) |>
   sort(share, desc = TRUE)

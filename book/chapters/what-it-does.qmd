@@ -99,13 +99,15 @@ show_steps(sales |>
 ### Python
 
 ```{python}
-show_steps(sales >> summarize(gross = total(col.revenue), by = col.region))
+show_steps(sales
+  >> summarize(gross = total(col.revenue), by = col.region))
 ```
 
 ### Julia
 
 ```{julia}
-show_steps(sales |> summarize(gross = total(col.revenue), by = col.region))
+show_steps(sales |>
+  summarize(gross = total(col.revenue), by = col.region))
 ```
 
 :::

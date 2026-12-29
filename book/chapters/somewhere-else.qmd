@@ -30,9 +30,11 @@ warehouse <- DBI::dbConnect(duckdb::duckdb())
 DBI::dbExecute(warehouse, "CREATE SCHEMA shop")
 DBI::dbExecute(warehouse, "
   CREATE TABLE shop.orders (region VARCHAR, revenue INTEGER);
-  INSERT INTO shop.orders VALUES ('West', 100), ('West', 250), ('East', 400);
+  INSERT INTO shop.orders VALUES
+    ('West', 100), ('West', 250), ('East', 400);
   CREATE TABLE shop.managers (region VARCHAR, manager VARCHAR);
-  INSERT INTO shop.managers VALUES ('West', 'Ada'), ('East', 'Grace')")
+  INSERT INTO shop.managers VALUES
+    ('West', 'Ada'), ('East', 'Grace')")
 
 use_engine(warehouse)
 ```
@@ -46,9 +48,11 @@ warehouse = duckdb.connect()
 warehouse.execute("CREATE SCHEMA shop")
 warehouse.execute("""
   CREATE TABLE shop.orders (region VARCHAR, revenue INTEGER);
-  INSERT INTO shop.orders VALUES ('West', 100), ('West', 250), ('East', 400);
+  INSERT INTO shop.orders VALUES
+    ('West', 100), ('West', 250), ('East', 400);
   CREATE TABLE shop.managers (region VARCHAR, manager VARCHAR);
-  INSERT INTO shop.managers VALUES ('West', 'Ada'), ('East', 'Grace')""")
+  INSERT INTO shop.managers VALUES
+    ('West', 'Ada'), ('East', 'Grace')""")
 
 use_engine(warehouse)
 ```
@@ -62,9 +66,11 @@ warehouse = DBInterface.connect(DuckDB.DB)
 DBInterface.execute(warehouse, "CREATE SCHEMA shop")
 DuckDB.query(warehouse, """
   CREATE TABLE shop.orders (region VARCHAR, revenue INTEGER);
-  INSERT INTO shop.orders VALUES ('West', 100), ('West', 250), ('East', 400);
+  INSERT INTO shop.orders VALUES
+    ('West', 100), ('West', 250), ('East', 400);
   CREATE TABLE shop.managers (region VARCHAR, manager VARCHAR);
-  INSERT INTO shop.managers VALUES ('West', 'Ada'), ('East', 'Grace')""")
+  INSERT INTO shop.managers VALUES
+    ('West', 'Ada'), ('East', 'Grace')""")
 
 use_engine(warehouse)
 ```
@@ -224,19 +230,31 @@ sentence names a table, and `run` finds it in the connection:
 ### R
 
 ```{r}
-run("shop.orders then join shop.managers by [region] then sort [revenue]")
+run("
+  shop.orders
+    then join shop.managers by [region]
+    then sort [revenue]
+")
 ```
 
 ### Python
 
 ```{python}
-run("shop.orders then join shop.managers by [region] then sort [revenue]")
+run("""
+  shop.orders
+    then join shop.managers by [region]
+    then sort [revenue]
+""")
 ```
 
 ### Julia
 
 ```{julia}
-run("shop.orders then join shop.managers by [region] then sort [revenue]")
+run("""
+  shop.orders
+    then join shop.managers by [region]
+    then sort [revenue]
+""")
 ```
 
 :::
@@ -327,7 +345,8 @@ customers = god_table("samples.tpch.customer")
 
 (orders
   >> join(customers, by = col.o_custkey == col.c_custkey)
-  >> summarize(spent = total(col.o_totalprice), by = col.c_mktsegment)
+  >> summarize(spent = total(col.o_totalprice),
+               by = col.c_mktsegment)
   >> sort(col.spent, desc=True))
 ```
 
@@ -340,7 +359,8 @@ customers = god_table("samples.tpch.customer")
 
 orders |>
   join(customers, by = col.o_custkey == col.c_custkey) |>
-  summarize(spent = total(col.o_totalprice), by = col.c_mktsegment) |>
+  summarize(spent = total(col.o_totalprice),
+            by = col.c_mktsegment) |>
   sort(col.spent, desc = true)
 ```
 
@@ -366,7 +386,8 @@ quietly moving one of them:
 
 ```{r}
 #| error: true
-regions <- data.frame(region = c("West", "East"), country = c("USA", "Canada"))
+regions <- data.frame(region = c("West", "East"),
+                      country = c("USA", "Canada"))
 collect(orders |> join(regions, by = region))
 ```
 
@@ -374,7 +395,8 @@ collect(orders |> join(regions, by = region))
 
 ```{python}
 #| classes: refusal
-regions = pd.DataFrame({"region": ["West", "East"], "country": ["USA", "Canada"]})
+regions = pd.DataFrame({"region": ["West", "East"],
+                        "country": ["USA", "Canada"]})
 try:
     collect(orders >> join(regions, by = col.region))
 except GodError as refusal:
@@ -385,7 +407,8 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-regions = DataFrame(region = ["West", "East"], country = ["USA", "Canada"])
+regions = DataFrame(region = ["West", "East"],
+                    country = ["USA", "Canada"])
 collect(orders |> join(regions, by = col.region))
 ```
 
@@ -568,19 +591,25 @@ such table exists. `show_as` shows the query, written here for Spark:
 ### R
 
 ```{r}
-show_as(orders |> sort(revenue, desc = TRUE) |> take(2), "spark")
+show_as(orders |>
+  sort(revenue, desc = TRUE) |>
+  take(2), "spark")
 ```
 
 ### Python
 
 ```{python}
-show_as(orders >> sort(col.revenue, desc=True) >> take(2), "spark")
+show_as(orders
+  >> sort(col.revenue, desc=True)
+  >> take(2), "spark")
 ```
 
 ### Julia
 
 ```{julia}
-show_as(orders |> sort(col.revenue, desc = true) |> take(2), "spark")
+show_as(orders |>
+  sort(col.revenue, desc = true) |>
+  take(2), "spark")
 ```
 
 :::

@@ -43,19 +43,24 @@ run("
 ### R
 
 ```{r}
-sales |> summarize(sold = total(revenue), by = c(region, product))
+sales |>
+  summarize(sold = total(revenue), by = c(region, product))
 ```
 
 ### Python
 
 ```{python}
-sales >> summarize(sold = total(col.revenue), by = [col.region, col.product])
+(sales
+  >> summarize(sold = total(col.revenue),
+               by = [col.region, col.product]))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> summarize(sold = total(col.revenue), by = [col.region, col.product])
+sales |>
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product])
 ```
 
 :::
@@ -101,7 +106,8 @@ sales |>
 ```{python}
 (sales
   >> add_combinations(col.region, col.product)
-  >> summarize(sold = total(col.revenue), by = [col.region, col.product]))
+  >> summarize(sold = total(col.revenue),
+               by = [col.region, col.product]))
 ```
 
 ### Julia
@@ -109,7 +115,8 @@ sales |>
 ```{julia}
 sales |>
   add_combinations(col.region, col.product) |>
-  summarize(sold = total(col.revenue), by = [col.region, col.product])
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product])
 ```
 
 :::
@@ -149,7 +156,8 @@ sales |>
 (sales
   >> add_combinations(col.region, col.product)
   >> fill_missing(revenue = 0)
-  >> summarize(sold = total(col.revenue), by = [col.region, col.product])
+  >> summarize(sold = total(col.revenue),
+               by = [col.region, col.product])
   >> keep(col.sold < 100))
 ```
 
@@ -159,7 +167,8 @@ sales |>
 sales |>
   add_combinations(col.region, col.product) |>
   fill_missing(revenue = 0) |>
-  summarize(sold = total(col.revenue), by = [col.region, col.product]) |>
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product]) |>
   keep(col.sold < 100)
 ```
 
@@ -209,19 +218,22 @@ run("
 ### R
 
 ```{r}
-sittings |> add_combinations(student, question, by = school)
+sittings |>
+  add_combinations(student, question, by = school)
 ```
 
 ### Python
 
 ```{python}
-sittings >> add_combinations(col.student, col.question, by = col.school)
+(sittings
+  >> add_combinations(col.student, col.question, by = col.school))
 ```
 
 ### Julia
 
 ```{julia}
-sittings |> add_combinations(col.student, col.question, by = col.school)
+sittings |>
+  add_combinations(col.student, col.question, by = col.school)
 ```
 
 :::
@@ -280,7 +292,8 @@ tables, so the grammar leaves the choice to you.
 
 ```{r}
 #| error: true
-collect(sales |> add_combinations(region, product, by = region))
+collect(sales |>
+  add_combinations(region, product, by = region))
 ```
 
 ### Python
@@ -288,7 +301,8 @@ collect(sales |> add_combinations(region, product, by = region))
 ```{python}
 #| classes: refusal
 try:
-    collect(sales >> add_combinations(col.region, col.product, by = col.region))
+    collect(sales
+      >> add_combinations(col.region, col.product, by = col.region))
 except GodError as refusal:
     print(refusal)
 ```
@@ -297,7 +311,8 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(sales |> add_combinations(col.region, col.product, by = col.region))
+collect(sales |>
+  add_combinations(col.region, col.product, by = col.region))
 ```
 
 :::

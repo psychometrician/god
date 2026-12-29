@@ -114,7 +114,8 @@ together. Which orders from the West or the East brought in more than 150?
 ```{r}
 run('
   sales
-    then keep where ([region] is "West" or [region] is "East") and [revenue] > 150
+    then keep where ([region] is "West" or [region] is "East")
+         and [revenue] > 150
 ')
 ```
 
@@ -311,7 +312,10 @@ always yes or no:
 ### run
 
 ```{r}
-run("patchy then keep where [revenue] is not 100 or [revenue] is missing")
+run("
+  patchy
+    then keep where [revenue] is not 100 or [revenue] is missing
+")
 ```
 
 ### R

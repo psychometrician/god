@@ -292,13 +292,22 @@ details.answer > summary {
  * -------------------------------------------------------------------------- */
 
 .cell-output pre,
-.cell-output pre code {
+.cell-output pre code,
+pre:not(.sourceCode),
+pre:not(.sourceCode) > code {
   white-space: pre-wrap;
   /* `break-word` rather than `anywhere`: a diagnostic is prose and breaks at
    * its spaces, and this is only for the rare token with no space in it, such
    * as a long column name or a path. `anywhere` splits short words mid-letter
    * to tighten a line, which reads worse than a slightly ragged edge. */
   overflow-wrap: break-word;
+}
+
+/* A block of code wraps already (`code-overflow: wrap`), but only at a space. A web address has
+ * none, so the page scrolled sideways to show the end of it. `anywhere` here, because each line
+ * is a box of its own, and `break-word` does not make such a box narrower. */
+pre.sourceCode > code.sourceCode > span {
+  overflow-wrap: anywhere;
 }
 
 /* Fatal: Illegal or Unsupported, and nothing ran. */

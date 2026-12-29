@@ -48,19 +48,25 @@ run("
 ### R
 
 ```{r}
-messy |> add(word = to_text(n)) |> add(digits = characters(word))
+messy |>
+  add(word = to_text(n)) |>
+  add(digits = characters(word))
 ```
 
 ### Python
 
 ```{python}
-messy >> add(word = to_text(col.n)) >> add(digits = characters(col.word))
+(messy
+  >> add(word = to_text(col.n))
+  >> add(digits = characters(col.word)))
 ```
 
 ### Julia
 
 ```{julia}
-messy |> add(word = to_text(col.n)) |> add(digits = characters(col.word))
+messy |>
+  add(word = to_text(col.n)) |>
+  add(digits = characters(col.word))
 ```
 
 :::

@@ -27,13 +27,15 @@ peek(sales)
 ```
 
 ```{r}
-# god remembers a sentence it has translated, so each of these is a new one.
+# god remembers a sentence it has translated, so each of these
+# is a new one.
 sentence <- function(i) paste(
   'sales then keep where [revenue] > 100',
   'then add [margin] as ([revenue] - [cost])',
   'then summarize [total_margin] as total([margin]) by [region]',
   'then sort [total_margin] descending then take', i)
-columns <- "region:text,product:text,quantity:number,revenue:number,cost:number"
+columns <- paste0("region:text,product:text,quantity:number,",
+                  "revenue:number,cost:number")
 
 timings <- vapply(1:50, function(i) {
   started <- Sys.time()
@@ -41,8 +43,9 @@ timings <- vapply(1:50, function(i) {
   as.numeric(Sys.time() - started)
 }, 0)
 
-cat(sprintf("%.1f milliseconds per pipeline, on the machine that built this page",
-            median(timings) * 1000))
+cat(sprintf("%.1f milliseconds per pipeline",
+            median(timings) * 1000),
+    "on the machine that built this page", sep = ", ")
 ```
 
 A hundred rows and a hundred million compile in the same time, because the

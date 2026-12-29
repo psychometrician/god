@@ -73,8 +73,8 @@ back and one row forward:
 run("
   diary
     then sort [on_]
-    then add [so_far] as running_total([x]), [before] as previous([x]),
-         [after] as following([x])
+    then add [so_far] as running_total([x]),
+         [before] as previous([x]), [after] as following([x])
          by [g]
 ")
 ```
@@ -123,7 +123,8 @@ earlier:
 run("
   diary
     then sort [on_]
-    then add [two_back] as previous([x], 2), [two_on] as following([x], 2)
+    then add [two_back] as previous([x], 2),
+         [two_on] as following([x], 2)
     then pick [on_, x, two_back, two_on]
 ")
 ```
@@ -169,7 +170,9 @@ with the name of the word that goes the other way.
 
 ```{r}
 #| error: true
-collect(diary |> sort(on_) |> add(back = previous(x, -2)))
+collect(diary |>
+  sort(on_) |>
+  add(back = previous(x, -2)))
 ```
 
 ### Python
@@ -177,7 +180,9 @@ collect(diary |> sort(on_) |> add(back = previous(x, -2)))
 ```{python}
 #| classes: refusal
 try:
-    collect(diary >> sort(col.on_) >> add(back = previous(col.x, -2)))
+    collect(diary
+      >> sort(col.on_)
+      >> add(back = previous(col.x, -2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -186,7 +191,9 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(diary |> sort(col.on_) |> add(back = previous(col.x, -2)))
+collect(diary |>
+  sort(col.on_) |>
+  add(back = previous(col.x, -2)))
 ```
 
 :::
@@ -217,19 +224,25 @@ run("
 ### R
 
 ```{r}
-patchy |> sort(product) |> add(so_far = running_total(revenue))
+patchy |>
+  sort(product) |>
+  add(so_far = running_total(revenue))
 ```
 
 ### Python
 
 ```{python}
-patchy >> sort(col.product) >> add(so_far = running_total(col.revenue))
+(patchy
+  >> sort(col.product)
+  >> add(so_far = running_total(col.revenue)))
 ```
 
 ### Julia
 
 ```{julia}
-patchy |> sort(col.product) |> add(so_far = running_total(col.revenue))
+patchy |>
+  sort(col.product) |>
+  add(so_far = running_total(col.revenue))
 ```
 
 :::

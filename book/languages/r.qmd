@@ -258,7 +258,8 @@ is the one R users most often write:
 
 ```{r}
 #| error: true
-collect(sales |> add(size = ifelse(revenue > 150, "large", "small")))
+collect(sales |>
+  add(size = ifelse(revenue > 150, "large", "small")))
 ```
 
 The table below was made the same way as the one above. Each call was run on
@@ -419,7 +420,8 @@ because attaching god masked `sort`:
 
 ```{r}
 shared <- function(package) {
-  base::sort(intersect(getNamespaceExports("god"), getNamespaceExports(package)))
+  base::sort(intersect(getNamespaceExports("god"),
+                       getNamespaceExports(package)))
 }
 shared("dplyr")
 shared("purrr")
@@ -529,7 +531,8 @@ put West first, and the groups still come in the order of their names:
 
 ```{r}
 leveled <- sales
-leveled$region <- factor(sales$region, levels = c("West", "North", "East"))
+leveled$region <- factor(sales$region,
+                         levels = c("West", "North", "East"))
 leveled |> summarize(orders = row_count(), by = region)
 ```
 
@@ -541,7 +544,10 @@ factor with the same levels, so a plot still puts West first. A column that a
 step makes or changes comes back as text:
 
 ```{r}
-answer <- leveled |> keep(revenue > 100) |> add(place = upper(region)) |> collect()
+answer <- leveled |>
+  keep(revenue > 100) |>
+  add(place = upper(region)) |>
+  collect()
 levels(answer$region)
 class(answer$place)
 ```
@@ -592,8 +598,9 @@ and gives it back in UTC. So the hour of 08:30 in New York is 13, and a note tel
 ```{r}
 #| message: true
 visits <- data.frame(id = 1:2)
-visits$arrived <- as.POSIXct(c("2026-01-15 08:30", "2026-01-15 19:45"),
-                             tz = "America/New_York")
+visits$arrived <- as.POSIXct(
+  c("2026-01-15 08:30", "2026-01-15 19:45"),
+  tz = "America/New_York")
 visits |> add(h = hour(arrived))
 ```
 
@@ -714,14 +721,16 @@ version before it, ready-built.
 And this installs it on Linux:
 
 ```r
-linux <- paste0("https://packagemanager.posit.co/cran/latest/bin/linux/manylinux_2_28-",
-                R.version$arch, "/", getRversion()[1, 1:2])
-install.packages("god", repos = c("https://psychometrician.r-universe.dev", linux))
+linux <- paste0(
+  "https://packagemanager.posit.co/cran/latest/bin/linux/",
+  "manylinux_2_28-", R.version$arch, "/", getRversion()[1, 1:2])
+install.packages("god",
+  repos = c("https://psychometrician.r-universe.dev", linux))
 ```
 
 The first address is R-universe, which has god. The second has the two packages that god
 uses, ready-built for each system. On Linux its address says which processor and which R
-you have, so the first two lines ask R for them. The two packages are:
+you have, so the first command asks R for them. The two packages are:
 
 - **duckdb** does the heavy work. god needs version 2.0 or newer.
 - **DBI** is what R uses to talk to a database, and DuckDB is one.

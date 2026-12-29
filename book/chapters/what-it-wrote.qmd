@@ -65,16 +65,18 @@ query
 ### Python
 
 ```{python}
-query = show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
-                "sql")
+query = show_as(sales
+  >> summarize(revenue = total(col.revenue),
+               by = col.product), "sql")
 query
 ```
 
 ### Julia
 
 ```{julia}
-query = show_as(sales |> summarize(revenue = total(col.revenue), by = col.product),
-                "sql")
+query = show_as(sales |>
+  summarize(revenue = total(col.revenue),
+            by = col.product), "sql")
 query
 ```
 
@@ -106,15 +108,17 @@ show_as(sales |>
 ### Python
 
 ```{python}
-show_as(sales >> summarize(revenue = total(col.revenue), by = col.product),
-        "spark")
+show_as(sales
+  >> summarize(revenue = total(col.revenue),
+               by = col.product), "spark")
 ```
 
 ### Julia
 
 ```{julia}
-show_as(sales |> summarize(revenue = total(col.revenue), by = col.product),
-        "spark")
+show_as(sales |>
+  summarize(revenue = total(col.revenue),
+            by = col.product), "spark")
 ```
 
 :::
@@ -275,8 +279,8 @@ show_as(marks |>
 #| classes: refusal
 try:
     show_as(marks
-      >> widen(name = col.question, value = col.mark, by = col.student),
-      "spark")
+      >> widen(name = col.question, value = col.mark,
+               by = col.student), "spark")
 except GodError as refusal:
     print(refusal)
 ```
@@ -286,8 +290,8 @@ except GodError as refusal:
 ```{julia}
 #| error: true
 show_as(marks |>
-  widen(name = col.question, value = col.mark, by = col.student),
-"spark")
+  widen(name = col.question, value = col.mark,
+        by = col.student), "spark")
 ```
 
 :::
@@ -543,7 +547,7 @@ still write this one and say whether it asks the right thing:
 
 ```
 sales
-  then keep where [region] is "West"          # this quarter's question
+  then keep where [region] is "West"   # this quarter's question
   then summarize [total] as total([revenue]) by [product]
 ```
 

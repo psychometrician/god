@@ -55,7 +55,8 @@ run("
 
 ```{r}
 sales |>
-  add(share = round_to(cost / revenue, 2), hundreds = round_to(revenue, -2)) |>
+  add(share = round_to(cost / revenue, 2),
+      hundreds = round_to(revenue, -2)) |>
   pick(product, revenue, cost, share, hundreds) |>
   take(4)
 ```
@@ -66,7 +67,8 @@ sales |>
 (sales
   >> add(share = round_to(col.cost / col.revenue, 2),
          hundreds = round_to(col.revenue, -2))
-  >> pick(col.product, col.revenue, col.cost, col.share, col.hundreds)
+  >> pick(col.product, col.revenue, col.cost, col.share,
+          col.hundreds)
   >> take(4))
 ```
 
@@ -76,7 +78,8 @@ sales |>
 sales |>
   add(share = round_to(col.cost / col.revenue, 2),
       hundreds = round_to(col.revenue, -2)) |>
-  pick(col.product, col.revenue, col.cost, col.share, col.hundreds) |>
+  pick(col.product, col.revenue, col.cost, col.share,
+       col.hundreds) |>
   take(4)
 ```
 
@@ -117,7 +120,8 @@ run("
 
 ```{r}
 edges |>
-  add(below = round_below(n), above = round_above(n), nearest = round_to(n, 0))
+  add(below = round_below(n), above = round_above(n),
+      nearest = round_to(n, 0))
 ```
 
 ### Python
@@ -212,7 +216,8 @@ times 1.05, three times over, which is `power(1.05, 3)`:
 ```{r}
 run("
   sales
-    then add [in_three_years] as round_to([revenue] * power(1.05, 3), 2)
+    then add [in_three_years]
+         as round_to([revenue] * power(1.05, 3), 2)
     then pick [product, revenue, in_three_years]
     then take 4
 ")
@@ -266,7 +271,8 @@ puts numbers of very different sizes on one short scale:
 ```{r}
 run("
   sales
-    then add [base_ten] as log([revenue], 10), [natural] as log([revenue])
+    then add [base_ten] as log([revenue], 10),
+         [natural] as log([revenue])
     then pick [product, revenue, base_ten, natural]
     then take 4
 ")
@@ -285,7 +291,8 @@ sales |>
 
 ```{python}
 (sales
-  >> add(base_ten = log(col.revenue, 10), natural = log(col.revenue))
+  >> add(base_ten = log(col.revenue, 10),
+         natural = log(col.revenue))
   >> pick(col.product, col.revenue, col.base_ten, col.natural)
   >> take(4))
 ```
@@ -294,7 +301,8 @@ sales |>
 
 ```{julia}
 sales |>
-  add(base_ten = log(col.revenue, 10), natural = log(col.revenue)) |>
+  add(base_ten = log(col.revenue, 10),
+      natural = log(col.revenue)) |>
   pick(col.product, col.revenue, col.base_ten, col.natural) |>
   take(4)
 ```
@@ -331,8 +339,8 @@ run("
 
 ```{r}
 steps |>
-  add(size = absolute(n), root = square_root(n), base_ten = log(n, 10),
-      split = 12 / n)
+  add(size = absolute(n), root = square_root(n),
+      base_ten = log(n, 10), split = 12 / n)
 ```
 
 ### Python
@@ -413,8 +421,8 @@ sales |>
 
 ```{julia}
 sales |>
-  add(gap = abs(col.revenue - median(col.revenue)), squared = col.quantity^2,
-      root = sqrt(col.quantity)) |>
+  add(gap = abs(col.revenue - median(col.revenue)),
+      squared = col.quantity^2, root = sqrt(col.quantity)) |>
   pick(col.quantity, col.revenue, col.gap, col.squared, col.root) |>
   take(4)
 ```

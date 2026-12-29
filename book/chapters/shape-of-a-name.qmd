@@ -74,26 +74,32 @@ one exact name, so a column named in full can be part of the same question:
 ```{r}
 run('
   survey
-    then pick where ((name ends with "_score") or (name is "respondent"))
+    then pick where ((name ends with "_score")
+         or (name is "respondent"))
 ')
 ```
 
 ### R
 
 ```{r}
-survey |> pick(where(ends_with(name, "_score") | name == "respondent"))
+survey |>
+  pick(where(ends_with(name, "_score") | name == "respondent"))
 ```
 
 ### Python
 
 ```{python}
-survey >> pick(where(ends_with(name, "_score") | (name == "respondent")))
+(survey
+  >> pick(where(ends_with(name, "_score") |
+                (name == "respondent"))))
 ```
 
 ### Julia
 
 ```{julia}
-survey |> pick(where(ends_with(name, "_score") | (name == "respondent")))
+survey |>
+  pick(where(ends_with(name, "_score") |
+             (name == "respondent")))
 ```
 
 :::
@@ -220,7 +226,8 @@ columns into rows, and names only the column that says who each row is about:
 run('
   survey
     then pick [name], where (name ends with "_score")
-    then lengthen where (name ends with "_score") as name [question], value [score]
+    then lengthen where (name ends with "_score")
+         as name [question], value [score]
     then take 3
 ')
 ```
@@ -230,7 +237,8 @@ run('
 ```{r}
 survey |>
   pick(name, where(ends_with(name, "_score"))) |>
-  lengthen(where(ends_with(name, "_score")), name = question, value = score) |>
+  lengthen(where(ends_with(name, "_score")), name = question,
+           value = score) |>
   take(3)
 ```
 
@@ -312,7 +320,8 @@ to the columns it chooses:
 ```{r}
 run('
   survey
-    then rename where (name ends with "_score") as replace_text(name, "_score", "")
+    then rename where (name ends with "_score")
+         as replace_text(name, "_score", "")
     then take 2
 ')
 ```
@@ -321,7 +330,8 @@ run('
 
 ```{r}
 survey |>
-  rename(where(ends_with(name, "_score"), replace_text(name, "_score", ""))) |>
+  rename(where(ends_with(name, "_score"),
+               replace_text(name, "_score", ""))) |>
   take(2)
 ```
 
@@ -329,7 +339,8 @@ survey |>
 
 ```{python}
 (survey
-  >> rename(where(ends_with(name, "_score"), replace_text(name, "_score", "")))
+  >> rename(where(ends_with(name, "_score"),
+                  replace_text(name, "_score", "")))
   >> take(2))
 ```
 
@@ -337,7 +348,8 @@ survey |>
 
 ```{julia}
 survey |>
-  rename(where(ends_with(name, "_score"), replace_text(name, "_score", ""))) |>
+  rename(where(ends_with(name, "_score"),
+               replace_text(name, "_score", ""))) |>
   take(2)
 ```
 

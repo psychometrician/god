@@ -113,21 +113,24 @@ whichever kind you started with. `collect` gives it to you to keep:
 ### R
 
 ```{r}
-by_region <- collect(sales |> summarize(revenue = total(revenue), by = region))
+by_region <- collect(sales |>
+  summarize(revenue = total(revenue), by = region))
 class(by_region)
 ```
 
 ### Python
 
 ```{python}
-by_region = collect(sales >> summarize(revenue = total(col.revenue), by = col.region))
+by_region = collect(sales
+  >> summarize(revenue = total(col.revenue), by = col.region))
 type(by_region)
 ```
 
 ### Julia
 
 ```{julia}
-by_region = collect(sales |> summarize(revenue = total(col.revenue), by = col.region))
+by_region = collect(sales |>
+  summarize(revenue = total(col.revenue), by = col.region))
 typeof(by_region)
 ```
 

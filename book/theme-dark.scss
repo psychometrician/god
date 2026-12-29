@@ -273,9 +273,15 @@ details.answer > summary {
  * -------------------------------------------------------------------------- */
 
 .cell-output pre,
-.cell-output pre code {
+.cell-output pre code,
+pre:not(.sourceCode),
+pre:not(.sourceCode) > code {
   white-space: pre-wrap;
   overflow-wrap: break-word;
+}
+
+pre.sourceCode > code.sourceCode > span {
+  overflow-wrap: anywhere;
 }
 
 /* Fatal: Illegal or Unsupported, and nothing ran. */

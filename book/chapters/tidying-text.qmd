@@ -230,7 +230,8 @@ Here are the products of each region, in one piece of text:
 ```{r}
 run('
   sales
-    then summarize [products] as join_rows([product], ", ") by [region]
+    then summarize [products] as join_rows([product], ", ")
+         by [region]
 ')
 ```
 
@@ -245,14 +246,16 @@ sales |>
 
 ```{python}
 (sales
-  >> summarize(products = join_rows(col.product, ", "), by = col.region))
+  >> summarize(products = join_rows(col.product, ", "),
+               by = col.region))
 ```
 
 ### Julia
 
 ```{julia}
 sales |>
-  summarize(products = join_rows(col.product, ", "), by = col.region)
+  summarize(products = join_rows(col.product, ", "),
+            by = col.region)
 ```
 
 :::
@@ -273,7 +276,8 @@ here each region's products come in the order they were sold:
 run('
   sales
     then sort [date]
-    then summarize [products] as join_rows([product], ", ") by [region]
+    then summarize [products] as join_rows([product], ", ")
+         by [region]
 ')
 ```
 
@@ -290,7 +294,8 @@ sales |>
 ```{python}
 (sales
   >> sort(col.date)
-  >> summarize(products = join_rows(col.product, ", "), by = col.region))
+  >> summarize(products = join_rows(col.product, ", "),
+               by = col.region))
 ```
 
 ### Julia
@@ -298,7 +303,8 @@ sales |>
 ```{julia}
 sales |>
   sort(col.date) |>
-  summarize(products = join_rows(col.product, ", "), by = col.region)
+  summarize(products = join_rows(col.product, ", "),
+            by = col.region)
 ```
 
 :::
@@ -322,7 +328,8 @@ run('
   sales
     then sort [date]
     then summarize [sold] as total([revenue]) by [region, product]
-    then summarize [products] as join_rows([product], ", ") by [region]
+    then summarize [products] as join_rows([product], ", ")
+         by [region]
 ')
 ```
 
@@ -340,8 +347,10 @@ sales |>
 ```{python}
 (sales
   >> sort(col.date)
-  >> summarize(sold = total(col.revenue), by = [col.region, col.product])
-  >> summarize(products = join_rows(col.product, ", "), by = col.region))
+  >> summarize(sold = total(col.revenue),
+               by = [col.region, col.product])
+  >> summarize(products = join_rows(col.product, ", "),
+               by = col.region))
 ```
 
 ### Julia
@@ -349,8 +358,10 @@ sales |>
 ```{julia}
 sales |>
   sort(col.date) |>
-  summarize(sold = total(col.revenue), by = [col.region, col.product]) |>
-  summarize(products = join_rows(col.product, ", "), by = col.region)
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product]) |>
+  summarize(products = join_rows(col.product, ", "),
+            by = col.region)
 ```
 
 :::
@@ -380,7 +391,8 @@ ordinary functions on a value, so they go anywhere a value goes.
 ```{r}
 run("
   messy
-    then add [shout] as upper(trim([raw])), [quiet] as lower(trim([raw]))
+    then add [shout] as upper(trim([raw])),
+         [quiet] as lower(trim([raw]))
     then pick [shout, quiet]
 ")
 ```
@@ -480,7 +492,8 @@ run("
 
 ```{r}
 sales |>
-  add(short = first_characters(product, 3), ending = last_characters(product, 2),
+  add(short = first_characters(product, 3),
+      ending = last_characters(product, 2),
       middle = characters_from(product, 2, 3)) |>
   pick(product, short, ending, middle) |>
   take(4)
@@ -490,7 +503,8 @@ sales |>
 
 ```{python}
 (sales
-  >> add(short = first_characters(col.product, 3), ending = last_characters(col.product, 2),
+  >> add(short = first_characters(col.product, 3),
+         ending = last_characters(col.product, 2),
          middle = characters_from(col.product, 2, 3))
   >> pick(col.product, col.short, col.ending, col.middle)
   >> take(4))
@@ -500,7 +514,8 @@ sales |>
 
 ```{julia}
 sales |>
-  add(short = first_characters(col.product, 3), ending = last_characters(col.product, 2),
+  add(short = first_characters(col.product, 3),
+      ending = last_characters(col.product, 2),
       middle = characters_from(col.product, 2, 3)) |>
   pick(col.product, col.short, col.ending, col.middle) |>
   take(4)
@@ -529,7 +544,8 @@ peek(labels)
 ### run
 
 ```{r}
-run("labels then add [n] as digits_of([label])", labels = god_table("labels"))
+run("labels then add [n] as digits_of([label])",
+    labels = god_table("labels"))
 ```
 
 ### R

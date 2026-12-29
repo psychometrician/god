@@ -20,6 +20,9 @@
 #   3. The chapter ends on prose. A file whose last non-blank line is a fence
 #      or a `:::` drops the reader mid-demo, and seventeen chapters once did.
 #
+# And two for every page: it ends on prose too, and no line of its code is wider than the
+# page. See the rules themselves, below.
+#
 # The list below is explicit and grows session by session as parts are brought
 # up to depth; a chapter enters the list in the same change that gives it the
 # template. The full census this converges on is the twelve verb-owning
@@ -137,7 +140,44 @@ check_template <- function(book = "book") {
     fail("FAIL: a page ends mid-demo; the last thing on a page is a sentence:\n  ",
          paste(ends, collapse = "\n  "))
 
-  cat("PASS: every verb chapter follows the template, and every page ends on prose (",
+  # --- The width rule, for every page ---------------------------------------
+  # A line of code has 68 characters at most. That is what fits beside the text of the web
+  # page; the PDF has room for a few more. A longer line is wrapped in both, so nothing is
+  # lost, but it breaks where the page ends and not where the sentence does: one step to a
+  # line is how a reader sees what happens first.
+  #
+  # **Only code in a language is held to it.** A block without one is a transcript of a
+  # shell or a message, and it shows exactly what was typed or printed. A setting in a file
+  # (`ini`) has to stay on one line.
+  WIDE <- 68L
+  wide <- character()
+  for (f in every) {
+    ln <- readLines(f, warn = FALSE, encoding = "UTF-8")
+    ticks <- ""
+    for (i in seq_along(ln)) {
+      mark <- regmatches(ln[i], regexec("^(`{3,})\\s*(.*)$", ln[i]))[[1L]]
+      if (!nzchar(ticks)) {
+        if (length(mark)) {
+          ticks <- mark[2L]
+          shown <- nzchar(mark[3L]) && !grepl("^[{]?(ini|=)", mark[3L])
+        }
+      } else if (length(mark) && !nzchar(mark[3L]) && nchar(mark[2L]) >= nchar(ticks)) {
+        ticks <- ""
+      } else if (grepl("^#\\|", ln[i])) {
+        if (grepl("^#\\|\\s*(echo|include):\\s*false", ln[i])) shown <- FALSE
+      } else if (shown && nchar(ln[i]) > WIDE) {
+        wide <- c(wide, sprintf("%s:%d has %d characters: %s", sub("^.*book/", "", f), i,
+                                nchar(ln[i]), trimws(ln[i])))
+      }
+    }
+  }
+  if (length(wide))
+    fail("FAIL: ", length(wide), " line(s) of code wider than the page, which fits ", WIDE,
+         " characters:\n  ", paste(head(wide, 20L), collapse = "\n  "),
+         if (length(wide) > 20L) "\n  and more",
+         "\n  Put each step on a line of its own, in the same places in every language.")
+
+  cat("PASS: every verb chapter follows the template, every page ends on prose, and no code is too wide (",
       length(chapters), "verb chapters,", length(every), "pages )\n")
   invisible(TRUE)
 }

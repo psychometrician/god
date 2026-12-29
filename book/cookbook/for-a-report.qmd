@@ -42,19 +42,22 @@ run("
 ### R
 
 ```{r}
-marks |> widen(name = question, value = mark, by = student)
+marks |>
+  widen(name = question, value = mark, by = student)
 ```
 
 ### Python
 
 ```{python}
-marks >> widen(name = col.question, value = col.mark, by = col.student)
+(marks
+  >> widen(name = col.question, value = col.mark, by = col.student))
 ```
 
 ### Julia
 
 ```{julia}
-marks |> widen(name = col.question, value = col.mark, by = col.student)
+marks |>
+  widen(name = col.question, value = col.mark, by = col.student)
 ```
 
 :::
@@ -99,19 +102,24 @@ run("
 ### R
 
 ```{r}
-sales |> widen(name = product, value = total(revenue), by = region)
+sales |>
+  widen(name = product, value = total(revenue), by = region)
 ```
 
 ### Python
 
 ```{python}
-sales >> widen(name = col.product, value = total(col.revenue), by = col.region)
+(sales
+  >> widen(name = col.product, value = total(col.revenue),
+           by = col.region))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> widen(name = col.product, value = total(col.revenue), by = col.region)
+sales |>
+  widen(name = col.product, value = total(col.revenue),
+        by = col.region)
 ```
 
 :::
@@ -152,25 +160,28 @@ run("
 ```{r}
 sales |>
   widen(name = product, value = total(revenue), by = region,
-        missing = 0, giving = c(Gadget, Widget, Doohickey, Sprocket))
+        missing = 0,
+        giving = c(Gadget, Widget, Doohickey, Sprocket))
 ```
 
 ### Python
 
 ```{python}
 (sales
-  >> widen(name = col.product, value = total(col.revenue), by = col.region,
-           missing = 0,
-           giving = [col.Gadget, col.Widget, col.Doohickey, col.Sprocket]))
+  >> widen(name = col.product, value = total(col.revenue),
+           by = col.region, missing = 0,
+           giving = [col.Gadget, col.Widget, col.Doohickey,
+                     col.Sprocket]))
 ```
 
 ### Julia
 
 ```{julia}
 sales |>
-  widen(name = col.product, value = total(col.revenue), by = col.region,
-        missing = 0,
-        giving = [col.Gadget, col.Widget, col.Doohickey, col.Sprocket])
+  widen(name = col.product, value = total(col.revenue),
+        by = col.region, missing = 0,
+        giving = [col.Gadget, col.Widget, col.Doohickey,
+                  col.Sprocket])
 ```
 
 :::
@@ -214,7 +225,8 @@ the answer stays short.
 run('
   survey
     then keep where ([region] is "West")
-    then lengthen where (name ends with "_score") as name "q{question}_score", value [score]
+    then lengthen where (name ends with "_score")
+         as name "q{question}_score", value [score]
     then pick [name, question, score]
 ')
 ```
@@ -313,7 +325,8 @@ gapminder |>
 (gapminder
   >> keep(col.year == 2007)
   >> summarize(life = round_to(average(col.life), 1),
-               millions = round_to(total(col.population) / 1000000, 0),
+               millions = round_to(total(col.population) / 1000000,
+                                   0),
                by = col.continent)
   >> sort(col.life, desc = True))
 ```
@@ -324,7 +337,8 @@ gapminder |>
 gapminder |>
   keep(col.year == 2007) |>
   summarize(life = round_to(average(col.life), 1),
-            millions = round_to(total(col.population) / 1000000, 0),
+            millions = round_to(total(col.population) / 1000000,
+                                0),
             by = col.continent) |>
   sort(col.life, desc = true)
 ```
@@ -380,7 +394,8 @@ gapminder |>
   sort(life, desc = TRUE) |>
   take(1, by = continent) |>
   pick(continent, country, life) |>
-  rename(Continent = continent, Country = country, `Life expectancy` = life)
+  rename(Continent = continent, Country = country,
+         `Life expectancy` = life)
 ```
 
 ### Python
@@ -438,7 +453,8 @@ is the grid of revenue again, with `revenue` where `total(revenue)` was:
 
 ```{r}
 #| error: true
-collect(sales |> widen(name = product, value = revenue, by = region))
+collect(sales |>
+  widen(name = product, value = revenue, by = region))
 ```
 
 ### Python
@@ -446,8 +462,9 @@ collect(sales |> widen(name = product, value = revenue, by = region))
 ```{python}
 #| classes: refusal
 try:
-    collect(sales >> widen(name = col.product, value = col.revenue,
-                           by = col.region))
+    collect(sales
+      >> widen(name = col.product, value = col.revenue,
+               by = col.region))
 except GodError as refusal:
     print(refusal)
 ```
@@ -456,8 +473,9 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(sales |> widen(name = col.product, value = col.revenue,
-                       by = col.region))
+collect(sales |>
+  widen(name = col.product, value = col.revenue,
+        by = col.region))
 ```
 
 :::

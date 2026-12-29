@@ -348,7 +348,9 @@ because "the first three rows" could be a different three in each place:
 
 ```{r}
 #| error: true
-collect(sales |> join(managers, by = region == area) |> take(3))
+collect(sales |>
+  join(managers, by = region == area) |>
+  take(3))
 ```
 
 ### Python
@@ -356,7 +358,9 @@ collect(sales |> join(managers, by = region == area) |> take(3))
 ```{python}
 #| classes: refusal
 try:
-    collect(sales >> join(managers, by = col.region == col.area) >> take(3))
+    collect(sales
+      >> join(managers, by = col.region == col.area)
+      >> take(3))
 except GodError as refusal:
     print(refusal)
 ```
@@ -365,7 +369,9 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(sales |> join(managers, by = col.region == col.area) |> take(3))
+collect(sales |>
+  join(managers, by = col.region == col.area) |>
+  take(3))
 ```
 
 :::

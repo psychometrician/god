@@ -36,7 +36,8 @@ pupils
 ```{r}
 run('
   pupils
-    then add [band] as when([score] >= 90, "A", [score] >= 70, "B", otherwise "C")
+    then add [band] as when([score] >= 90, "A", [score] >= 70, "B",
+         otherwise "C")
 ')
 ```
 
@@ -44,21 +45,24 @@ run('
 
 ```{r}
 pupils |>
-  add(band = when(score >= 90, "A", score >= 70, "B", otherwise = "C"))
+  add(band = when(score >= 90, "A", score >= 70, "B",
+                  otherwise = "C"))
 ```
 
 ### Python
 
 ```{python}
-pupils >> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
-                          otherwise = "C"))
+(pupils
+  >> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
+                     otherwise = "C")))
 ```
 
 ### Julia
 
 ```{julia}
-pupils |> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
-                          otherwise = "C"))
+pupils |>
+  add(band = when(col.score >= 90, "A", col.score >= 70, "B",
+                  otherwise = "C"))
 ```
 
 :::
@@ -85,21 +89,24 @@ run('
 
 ```{r}
 pupils |>
-  add(band = when(score >= 70, "B", score >= 90, "A", otherwise = "C"))
+  add(band = when(score >= 70, "B", score >= 90, "A",
+                  otherwise = "C"))
 ```
 
 ### Python
 
 ```{python}
-pupils >> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
-                          otherwise = "C"))
+(pupils
+  >> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
+                     otherwise = "C")))
 ```
 
 ### Julia
 
 ```{julia}
-pupils |> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
-                          otherwise = "C"))
+pupils |>
+  add(band = when(col.score >= 70, "B", col.score >= 90, "A",
+                  otherwise = "C"))
 ```
 
 :::
@@ -125,19 +132,22 @@ run('
 ### R
 
 ```{r}
-pupils |> add(top = when(score >= 90, "yes", otherwise = NA))
+pupils |>
+  add(top = when(score >= 90, "yes", otherwise = NA))
 ```
 
 ### Python
 
 ```{python}
-pupils >> add(top = when(col.score >= 90, "yes", otherwise = None))
+(pupils
+  >> add(top = when(col.score >= 90, "yes", otherwise = None)))
 ```
 
 ### Julia
 
 ```{julia}
-pupils |> add(top = when(col.score >= 90, "yes", otherwise = missing))
+pupils |>
+  add(top = when(col.score >= 90, "yes", otherwise = missing))
 ```
 
 :::
@@ -185,7 +195,8 @@ column:
 
 ```{r}
 #| error: true
-collect(pupils |> add(band = when(score >= 90, "A", otherwise = 0)))
+collect(pupils |>
+  add(band = when(score >= 90, "A", otherwise = 0)))
 ```
 
 ### Python
@@ -193,7 +204,8 @@ collect(pupils |> add(band = when(score >= 90, "A", otherwise = 0)))
 ```{python}
 #| classes: refusal
 try:
-    collect(pupils >> add(band = when(col.score >= 90, "A", otherwise = 0)))
+    collect(pupils
+      >> add(band = when(col.score >= 90, "A", otherwise = 0)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -202,7 +214,8 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(pupils |> add(band = when(col.score >= 90, "A", otherwise = 0)))
+collect(pupils |>
+  add(band = when(col.score >= 90, "A", otherwise = 0)))
 ```
 
 :::
@@ -242,7 +255,8 @@ what it becomes:
 ```{r}
 run('
   sales
-    then add [short] as look_up([region], "West", "W", "East", "E", otherwise [region])
+    then add [short] as look_up([region], "West", "W", "East", "E",
+         otherwise [region])
     then pick [region, short]
     then drop_duplicates
 ')
@@ -252,7 +266,8 @@ run('
 
 ```{r}
 sales |>
-  add(short = look_up(region, "West", "W", "East", "E", otherwise = region)) |>
+  add(short = look_up(region, "West", "W", "East", "E",
+                      otherwise = region)) |>
   pick(region, short) |>
   drop_duplicates()
 ```
@@ -261,20 +276,20 @@ sales |>
 
 ```{python}
 (sales
- >> add(short = look_up(col.region, "West", "W", "East", "E",
-                        otherwise = col.region))
- >> pick(col.region, col.short)
- >> drop_duplicates())
+  >> add(short = look_up(col.region, "West", "W", "East", "E",
+                         otherwise = col.region))
+  >> pick(col.region, col.short)
+  >> drop_duplicates())
 ```
 
 ### Julia
 
 ```{julia}
 sales |>
- add(short = look_up(col.region, "West", "W", "East", "E",
-                     otherwise = col.region)) |>
- pick(col.region, col.short) |>
- drop_duplicates()
+  add(short = look_up(col.region, "West", "W", "East", "E",
+                      otherwise = col.region)) |>
+  pick(col.region, col.short) |>
+  drop_duplicates()
 ```
 
 :::

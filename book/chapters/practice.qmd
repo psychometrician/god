@@ -181,8 +181,10 @@ run("
 ```{r}
 gapminder |>
   keep(year == 2007) |>
-  summarize(millions = round_below(total(population) / 1000000),
-            by = continent) |>
+  summarize(
+    millions = round_below(total(population) / 1000000),
+    by = continent
+  ) |>
   sort(millions, desc = TRUE)
 ```
 
@@ -191,8 +193,10 @@ gapminder |>
 ```{python}
 (gapminder
   >> keep(col.year == 2007)
-  >> summarize(millions = round_below(total(col.population) / 1000000),
-               by = col.continent)
+  >> summarize(
+    millions = round_below(total(col.population) / 1000000),
+    by = col.continent
+  )
   >> sort(col.millions, desc = True))
 ```
 
@@ -201,8 +205,10 @@ gapminder |>
 ```{julia}
 gapminder |>
   keep(col.year == 2007) |>
-  summarize(millions = round_below(total(col.population) / 1000000),
-            by = col.continent) |>
+  summarize(
+    millions = round_below(total(col.population) / 1000000),
+    by = col.continent
+  ) |>
   sort(col.millions, desc = true)
 ```
 

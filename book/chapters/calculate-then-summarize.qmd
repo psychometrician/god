@@ -111,7 +111,8 @@ A function such as `average` can take a calculation as well as a column:
 ```{r}
 run("
   sales
-    then summarize [usual] as average([revenue] - [cost]) by [product]
+    then summarize [usual] as average([revenue] - [cost])
+         by [product]
 ")
 ```
 
@@ -183,7 +184,8 @@ sales |>
 (sales
   >> add(margin = col.revenue - col.cost)
   >> keep(col.margin >= 75)
-  >> summarize(orders = row_count(), total_margin = total(col.margin),
+  >> summarize(orders = row_count(),
+               total_margin = total(col.margin),
                by = col.product)
   >> sort(col.total_margin, desc = True))
 ```
@@ -194,7 +196,8 @@ sales |>
 sales |>
   add(margin = col.revenue - col.cost) |>
   keep(col.margin >= 75) |>
-  summarize(orders = row_count(), total_margin = total(col.margin),
+  summarize(orders = row_count(),
+            total_margin = total(col.margin),
             by = col.product) |>
   sort(col.total_margin, desc = true)
 ```

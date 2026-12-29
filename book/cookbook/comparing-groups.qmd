@@ -32,9 +32,10 @@ column, so the regions can be read side by side.
 ```{r}
 run("
   sales
-    then summarize [orders] as row_count(), [total] as total([revenue]),
-         [average] as average([revenue]), [median] as median([revenue]),
-         [smallest] as smallest([revenue]), [largest] as largest([revenue])
+    then summarize [orders] as row_count(), [total]
+         as total([revenue]), [average] as average([revenue]),
+         [median] as median([revenue]), [smallest]
+         as smallest([revenue]), [largest] as largest([revenue])
          by [region]
     then sort [total] descending
 ")
@@ -45,8 +46,10 @@ run("
 ```{r}
 sales |>
   summarize(orders = row_count(), total = total(revenue),
-            average = average(revenue), median = median(revenue),
-            smallest = smallest(revenue), largest = largest(revenue),
+            average = average(revenue),
+            median = median(revenue),
+            smallest = smallest(revenue),
+            largest = largest(revenue),
             by = region) |>
   sort(total, desc = TRUE)
 ```
@@ -56,8 +59,10 @@ sales |>
 ```{python}
 (sales
   >> summarize(orders = row_count(), total = total(col.revenue),
-               average = average(col.revenue), median = median(col.revenue),
-               smallest = smallest(col.revenue), largest = largest(col.revenue),
+               average = average(col.revenue),
+               median = median(col.revenue),
+               smallest = smallest(col.revenue),
+               largest = largest(col.revenue),
                by = col.region)
   >> sort(col.total, desc = True))
 ```
@@ -67,8 +72,10 @@ sales |>
 ```{julia}
 sales |>
   summarize(orders = row_count(), total = total(col.revenue),
-            average = average(col.revenue), median = median(col.revenue),
-            smallest = smallest(col.revenue), largest = largest(col.revenue),
+            average = average(col.revenue),
+            median = median(col.revenue),
+            smallest = smallest(col.revenue),
+            largest = largest(col.revenue),
             by = col.region) |>
   sort(col.total, desc = true)
 ```
@@ -101,7 +108,8 @@ Summarize first, then keep. The `keep` then tests each group, not each order.
 ```{r}
 run("
   sales
-    then summarize [orders] as row_count(), [revenue] as total([revenue])
+    then summarize [orders] as row_count(),
+         [revenue] as total([revenue])
          by [product]
     then keep where ([orders] >= 4)
     then sort [revenue] descending
@@ -112,7 +120,8 @@ run("
 
 ```{r}
 sales |>
-  summarize(orders = row_count(), revenue = total(revenue), by = product) |>
+  summarize(orders = row_count(), revenue = total(revenue),
+            by = product) |>
   keep(orders >= 4) |>
   sort(revenue, desc = TRUE)
 ```
@@ -223,7 +232,9 @@ the answer.
 ```{r}
 run("
   sales
-    then summarize [orders] as row_count(), [total] as total([revenue]) by [product]
+    then summarize [orders] as row_count(),
+         [total] as total([revenue])
+         by [product]
     then add [place] as rank([total] descending)
     then sort [place]
 ")
@@ -233,7 +244,8 @@ run("
 
 ```{r}
 sales |>
-  summarize(orders = row_count(), total = total(revenue), by = product) |>
+  summarize(orders = row_count(), total = total(revenue),
+            by = product) |>
   add(place = rank(total, desc = TRUE)) |>
   sort(place)
 ```
@@ -242,7 +254,8 @@ sales |>
 
 ```{python}
 (sales
-  >> summarize(orders = row_count(), total = total(col.revenue), by = col.product)
+  >> summarize(orders = row_count(), total = total(col.revenue),
+               by = col.product)
   >> add(place = rank(col.total, desc = True))
   >> sort(col.place))
 ```
@@ -251,7 +264,8 @@ sales |>
 
 ```{julia}
 sales |>
-  summarize(orders = row_count(), total = total(col.revenue), by = col.product) |>
+  summarize(orders = row_count(), total = total(col.revenue),
+            by = col.product) |>
   add(place = rank(col.total, desc = true)) |>
   sort(col.place)
 ```
@@ -313,8 +327,8 @@ gapminder |>
 ```{python}
 (gapminder
   >> keep(is_in(col.year, 1952, 2007))
-  >> widen(name = col.year, value = average(col.life), by = col.continent,
-           giving = [col["1952"], col["2007"]])
+  >> widen(name = col.year, value = average(col.life),
+           by = col.continent, giving = [col["1952"], col["2007"]])
   >> add(gain = col["2007"] - col["1952"])
   >> sort(col.gain, desc = True))
 ```
@@ -324,8 +338,8 @@ gapminder |>
 ```{julia}
 gapminder |>
   keep(is_in(col.year, 1952, 2007)) |>
-  widen(name = col.year, value = average(col.life), by = col.continent,
-        giving = [col["1952"], col["2007"]]) |>
+  widen(name = col.year, value = average(col.life),
+        by = col.continent, giving = [col["1952"], col["2007"]]) |>
   add(gain = col["2007"] - col["1952"]) |>
   sort(col.gain, desc = true)
 ```
@@ -374,7 +388,8 @@ collect(sales |>
 #| classes: refusal
 try:
     collect(sales
-     >> summarize(gap = col.revenue - average(col.revenue), by = col.region))
+      >> summarize(gap = col.revenue - average(col.revenue),
+                   by = col.region))
 except GodError as refusal:
     print(refusal)
 ```
@@ -384,7 +399,8 @@ except GodError as refusal:
 ```{julia}
 #| error: true
 collect(sales |>
- summarize(gap = col.revenue - average(col.revenue), by = col.region))
+  summarize(gap = col.revenue - average(col.revenue),
+            by = col.region))
 ```
 
 :::

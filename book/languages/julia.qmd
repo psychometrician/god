@@ -115,7 +115,8 @@ A new name goes before `=`, and there a name with a space or a comma is written
 `rename` and `summarize` take a new name the same way:
 
 ```{julia}
-show_as(orders |> add(var"total, with tax" = col.total * 1.2), "god")
+show_as(orders |>
+  add(var"total, with tax" = col.total * 1.2), "god")
 ```
 
 Inside a name, a space needs nothing in the text form, as `[order date]` shows. A
@@ -246,7 +247,8 @@ grammar means, and god reads them as that word. `abs` is one, and so is `mod`:
 
 ```{julia}
 sales |>
-  add(gap = abs(col.revenue - col.cost), left_over = mod(col.quantity, 3)) |>
+  add(gap = abs(col.revenue - col.cost),
+      left_over = mod(col.quantity, 3)) |>
   pick(col.product, col.gap, col.left_over) |>
   take(3)
 ```
@@ -543,7 +545,8 @@ the package Tables.jl writes down, works as well. `CSV.File` and `Arrow.Table` m
 two of them, and a named tuple of lists is a third:
 
 ```{julia}
-visits = (region = ["West", "East", "West"], revenue = [100, 120, 150])
+visits = (region = ["West", "East", "West"],
+          revenue = [100, 120, 150])
 visits |> summarize(takings = total(col.revenue), by = col.region)
 ```
 
@@ -572,7 +575,9 @@ level of your session. Inside a function of your own, hand the table over by its
 name:
 
 ```{julia}
-best(table) = run("sales then sort [revenue] descending then take 2"; sales = table)
+best(table) =
+  run("sales then sort [revenue] descending then take 2";
+      sales = table)
 best(sales)
 ```
 
@@ -619,13 +624,17 @@ Then download the library from DuckDB's own page, and say where it is:
 ```julia
 using Downloads, DuckDB_jll, Preferences
 
-file, library = Sys.isapple() ? ("osx-universal", "libduckdb.dylib") :
-                Sys.iswindows() ? ("windows-amd64", "duckdb.dll") :
-                                  ("linux-amd64", "libduckdb.so")
-packed = Downloads.download("https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-shared-libs-$file.tar.gz")
+file, library =
+  Sys.isapple() ? ("osx-universal", "libduckdb.dylib") :
+  Sys.iswindows() ? ("windows-amd64", "duckdb.dll") :
+                    ("linux-amd64", "libduckdb.so")
+packed = Downloads.download(
+  "https://github.com/duckdb/duckdb/releases/download/" *
+  "v2.0.1/duckdb-shared-libs-$file.tar.gz")
 folder = mkpath(joinpath(homedir(), "duckdb-2.0.1"))
 run(`tar -xzf $packed -C $folder`)
-set_preferences!(DuckDB_jll, "libduckdb_path" => joinpath(folder, library))
+set_preferences!(DuckDB_jll,
+  "libduckdb_path" => joinpath(folder, library))
 ```
 
 On Linux with an ARM chip, write `linux-arm64` in the place of `linux-amd64`. Then
@@ -634,7 +643,8 @@ it worked:
 
 ```julia
 using DuckDB
-DBInterface.execute(DBInterface.connect(DuckDB.DB), "INSTALL sqlite")
+DBInterface.execute(
+  DBInterface.connect(DuckDB.DB), "INSTALL sqlite")
 ```
 
 The answer is `(Success = Bool[],)`. An error that begins with

@@ -117,7 +117,8 @@ database <- DBI::dbConnect(duckdb::duckdb())
 DBI::dbExecute(database, "INSTALL mysql")
 DBI::dbExecute(database, "LOAD mysql")
 DBI::dbExecute(database, "SET mysql_session_time_zone = '+00:00'")
-DBI::dbExecute(database, "ATTACH '' AS store (TYPE mysql, READ_ONLY)")
+DBI::dbExecute(database,
+  "ATTACH '' AS store (TYPE mysql, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -151,8 +152,10 @@ DotEnv.load!(joinpath(homedir(), "mysql.env"), override = true)
 database = DBInterface.connect(DuckDB.DB)
 DBInterface.execute(database, "INSTALL mysql")
 DBInterface.execute(database, "LOAD mysql")
-DBInterface.execute(database, "SET mysql_session_time_zone = '+00:00'")
-DBInterface.execute(database, "ATTACH '' AS store (TYPE mysql, READ_ONLY)")
+DBInterface.execute(database,
+  "SET mysql_session_time_zone = '+00:00'")
+DBInterface.execute(database,
+  "ATTACH '' AS store (TYPE mysql, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -192,7 +195,8 @@ god_table("information_schema.tables") |>
 ```{python}
 #| eval: false
 (god_table("information_schema.tables")
-  >> keep((col.table_catalog == "store") & (col.table_schema == "shop"))
+  >> keep((col.table_catalog == "store") &
+          (col.table_schema == "shop"))
   >> pick(col.table_name))
 ```
 
@@ -201,7 +205,8 @@ god_table("information_schema.tables") |>
 ```{julia}
 #| eval: false
 god_table("information_schema.tables") |>
-  keep((col.table_catalog == "store") & (col.table_schema == "shop")) |>
+  keep((col.table_catalog == "store") &
+       (col.table_schema == "shop")) |>
   pick(col.table_name)
 ```
 

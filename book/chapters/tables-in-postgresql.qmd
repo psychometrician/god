@@ -125,7 +125,8 @@ readRenviron("~/postgres.env")
 database <- DBI::dbConnect(duckdb::duckdb())
 DBI::dbExecute(database, "INSTALL postgres")
 DBI::dbExecute(database, "LOAD postgres")
-DBI::dbExecute(database, "ATTACH '' AS store (TYPE postgres, READ_ONLY)")
+DBI::dbExecute(database,
+  "ATTACH '' AS store (TYPE postgres, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -158,7 +159,8 @@ DotEnv.load!(joinpath(homedir(), "postgres.env"), override = true)
 database = DBInterface.connect(DuckDB.DB)
 DBInterface.execute(database, "INSTALL postgres")
 DBInterface.execute(database, "LOAD postgres")
-DBInterface.execute(database, "ATTACH '' AS store (TYPE postgres, READ_ONLY)")
+DBInterface.execute(database,
+  "ATTACH '' AS store (TYPE postgres, READ_ONLY)")
 use_engine(database)
 ```
 
@@ -195,7 +197,8 @@ god_table("information_schema.tables") |>
 ```{python}
 #| eval: false
 (god_table("information_schema.tables")
-  >> keep((col.table_catalog == "store") & (col.table_schema == "public"))
+  >> keep((col.table_catalog == "store") &
+          (col.table_schema == "public"))
   >> pick(col.table_name))
 ```
 
@@ -204,7 +207,8 @@ god_table("information_schema.tables") |>
 ```{julia}
 #| eval: false
 god_table("information_schema.tables") |>
-  keep((col.table_catalog == "store") & (col.table_schema == "public")) |>
+  keep((col.table_catalog == "store") &
+       (col.table_schema == "public")) |>
   pick(col.table_name)
 ```
 

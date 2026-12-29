@@ -127,21 +127,24 @@ run("
 ### R
 
 ```{r}
-sales |> summarize(products = unique_count(product), orders = row_count())
+sales |>
+  summarize(products = unique_count(product), orders = row_count())
 ```
 
 ### Python
 
 ```{python}
 (sales
-  >> summarize(products = unique_count(col.product), orders = row_count()))
+  >> summarize(products = unique_count(col.product),
+               orders = row_count()))
 ```
 
 ### Julia
 
 ```{julia}
 sales |>
-  summarize(products = unique_count(col.product), orders = row_count())
+  summarize(products = unique_count(col.product),
+            orders = row_count())
 ```
 
 :::
@@ -206,7 +209,8 @@ A common mistake: a total of a column that is not a number.
 
 ```{r}
 #| error: true
-collect(sales |> summarize(t = total(product), by = region))
+collect(sales |>
+  summarize(t = total(product), by = region))
 ```
 
 ### Python
@@ -214,7 +218,8 @@ collect(sales |> summarize(t = total(product), by = region))
 ```{python}
 #| classes: refusal
 try:
-    collect(sales >> summarize(t = total(col.product), by = col.region))
+    collect(sales
+      >> summarize(t = total(col.product), by = col.region))
 except GodError as refusal:
     print(refusal)
 ```
@@ -223,7 +228,8 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(sales |> summarize(t = total(col.product), by = col.region))
+collect(sales |>
+  summarize(t = total(col.product), by = col.region))
 ```
 
 :::

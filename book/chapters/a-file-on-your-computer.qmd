@@ -238,7 +238,8 @@ A zip code is a code and not a number. The file says `02139`, and the table now 
 ### R
 
 ```{r}
-members <- read.csv("data/members.csv", colClasses = c(zip = "character"))
+members <- read.csv("data/members.csv",
+                    colClasses = c(zip = "character"))
 members |> pick(name, zip)
 ```
 
@@ -252,7 +253,8 @@ members >> pick(col.name, col.zip)
 ### Julia
 
 ```{julia}
-members = CSV.read("data/members.csv", DataFrame, types = Dict("zip" => String))
+members = CSV.read("data/members.csv", DataFrame,
+                   types = Dict("zip" => String))
 members |> pick(col.name, col.zip)
 ```
 
@@ -441,7 +443,8 @@ sales >> take(3)
 ```{julia}
 #| eval: false
 using DuckDB
-sales = DataFrame(DuckDB.query(DuckDB.DB(), "FROM 'data/sales.parquet'"))
+sales = DataFrame(
+  DuckDB.query(DuckDB.DB(), "FROM 'data/sales.parquet'"))
 sales |> take(3)
 ```
 
@@ -483,7 +486,8 @@ members >> take(3)
 
 ```{julia}
 #| eval: false
-members = DataFrame(DuckDB.query(DuckDB.DB(), "FROM 'data/members.json'"))
+members = DataFrame(
+  DuckDB.query(DuckDB.DB(), "FROM 'data/members.json'"))
 members |> take(3)
 ```
 
@@ -577,7 +581,8 @@ file as codes and not as letters.
 
 ```{r}
 #| eval: false
-by_region <- collect(sales |> summarize(revenue = total(revenue), by = region))
+by_region <- collect(sales |>
+  summarize(revenue = total(revenue), by = region))
 write.csv(by_region, "by-region.csv", row.names = FALSE)
 ```
 
@@ -585,7 +590,8 @@ write.csv(by_region, "by-region.csv", row.names = FALSE)
 
 ```{python}
 #| eval: false
-by_region = collect(sales >> summarize(revenue = total(col.revenue), by = col.region))
+by_region = collect(sales
+  >> summarize(revenue = total(col.revenue), by = col.region))
 by_region.to_csv("by-region.csv", index = False)
 ```
 
@@ -593,7 +599,8 @@ by_region.to_csv("by-region.csv", index = False)
 
 ```{julia}
 #| eval: false
-by_region = collect(sales |> summarize(revenue = total(col.revenue), by = col.region))
+by_region = collect(sales |>
+  summarize(revenue = total(col.revenue), by = col.region))
 CSV.write("by-region.csv", by_region)
 ```
 
@@ -619,7 +626,8 @@ you open it like a table. No rows are read yet. `use_engine` gives the connectio
 ```{r}
 #| output: false
 files <- DBI::dbConnect(duckdb::duckdb())
-DBI::dbExecute(files, "CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
+DBI::dbExecute(files,
+  "CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
 use_engine(files)
 ```
 
@@ -639,7 +647,8 @@ use_engine(files)
 #| output: false
 using DuckDB
 files = DBInterface.connect(DuckDB.DB)
-DBInterface.execute(files, "CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
+DBInterface.execute(files,
+  "CREATE VIEW sales AS SELECT * FROM 'data/sales.csv'")
 use_engine(files)
 ```
 

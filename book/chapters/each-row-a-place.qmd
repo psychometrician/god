@@ -173,19 +173,28 @@ run("
 ### R
 
 ```{r}
-races |> sort(score, name) |> add(n = row_number()) |> sort(n)
+races |>
+  sort(score, name) |>
+  add(n = row_number()) |>
+  sort(n)
 ```
 
 ### Python
 
 ```{python}
-races >> sort(col.score, col.name) >> add(n = row_number()) >> sort(col.n)
+(races
+  >> sort(col.score, col.name)
+  >> add(n = row_number())
+  >> sort(col.n))
 ```
 
 ### Julia
 
 ```{julia}
-races |> sort(col.score, col.name) |> add(n = row_number()) |> sort(col.n)
+races |>
+  sort(col.score, col.name) |>
+  add(n = row_number()) |>
+  sort(col.n)
 ```
 
 :::
@@ -391,19 +400,25 @@ run("
 ### R
 
 ```{r}
-races |> add(place = rank(score, desc = TRUE)) |> keep(place <= 2)
+races |>
+  add(place = rank(score, desc = TRUE)) |>
+  keep(place <= 2)
 ```
 
 ### Python
 
 ```{python}
-races >> add(place = rank(col.score, desc = True)) >> keep(col.place <= 2)
+(races
+  >> add(place = rank(col.score, desc = True))
+  >> keep(col.place <= 2))
 ```
 
 ### Julia
 
 ```{julia}
-races |> add(place = rank(col.score, desc = true)) |> keep(col.place <= 2)
+races |>
+  add(place = rank(col.score, desc = true)) |>
+  keep(col.place <= 2)
 ```
 
 :::

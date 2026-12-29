@@ -119,7 +119,8 @@ of passing a name it cannot write bare, and `rename` and `summarize` take a
 new name the same way:
 
 ```{python}
-show_as(orders >> add(**{"total, with tax": col.total * 1.2}), "god")
+show_as(orders
+  >> add(**{"total, with tax": col.total * 1.2}), "god")
 ```
 
 Inside a name, a space needs nothing in the text form, as `[order date]`
@@ -140,7 +141,8 @@ braces:
 
 ```{python}
 reviewed = (sales
-  >> keep(is_in(col.region, {'West', 'East'}) & ~is_missing(col.cost))
+  >> keep(is_in(col.region, {'West', 'East'}) &
+          ~is_missing(col.cost))
   >> add(large = col.revenue > 150, checked = False,
          cost = when(col.cost > 100, None, otherwise = col.cost)))
 show_as(reviewed, "god")
@@ -250,7 +252,8 @@ so are numpy's `np.sqrt` and `np.mod`:
 ```{python}
 import numpy as np
 (sales
-  >> add(gap = abs(col.revenue - col.cost), root = np.sqrt(col.quantity),
+  >> add(gap = abs(col.revenue - col.cost),
+         root = np.sqrt(col.quantity),
          left_over = np.mod(col.quantity, 3))
   >> pick(col.product, col.gap, col.root, col.left_over)
   >> take(3))
@@ -378,7 +381,8 @@ Several are told at once:
 ```{python}
 #| classes: refusal
 try:
-    sales >> widen(index="region", columns="product", values="revenue")
+    (sales
+      >> widen(index="region", columns="product", values="revenue"))
 except GodError as refusal:
     print(refusal)
 ```
@@ -474,7 +478,8 @@ the page was built:
 
 ```{python}
 import builtins, gog, polars
-for package, names in [("builtins", dir(builtins)), ("polars", polars.__all__),
+for package, names in [("builtins", dir(builtins)),
+                       ("polars", polars.__all__),
                        ("gog", gog.__all__)]:
     print(f"{package}:", sorted(set(god.__all__) & set(names)))
 ```
@@ -550,7 +555,8 @@ Parquet file:
 
 ```{python}
 import pyarrow as pa
-arrowed = pa.table({"region": ["West", "East", "West"], "revenue": [100, 120, 150]})
+arrowed = pa.table({"region": ["West", "East", "West"],
+                    "revenue": [100, 120, 150]})
 arrowed >> summarize(total = total(col.revenue), by = col.region)
 ```
 
@@ -564,7 +570,8 @@ not decide the order. Here the categories put West first, and the groups still
 come in the order of their names:
 
 ```{python}
-leveled = sales.assign(region=pd.Categorical(sales.region, categories=["West", "North", "East"]))
+leveled = sales.assign(region=pd.Categorical(
+    sales.region, categories=["West", "North", "East"]))
 leveled >> summarize(orders = row_count(), by = col.region)
 ```
 
@@ -576,7 +583,9 @@ comes back as one with the same categories, so a plot still puts West first. A
 column that a step makes or changes comes back as text:
 
 ```{python}
-answer = collect(leveled >> keep(col.revenue > 100) >> add(place=upper(col.region)))
+answer = collect(leveled
+  >> keep(col.revenue > 100)
+  >> add(place=upper(col.region)))
 print(list(answer.region.cat.categories))
 print(answer.place.dtype)
 ```
