@@ -346,7 +346,8 @@ does the heavy work, and DBI, which R uses to talk to a database. You do not loa
 yourself. On Linux, R also asks for a C compiler, which most computers with R have.
 
 Then `library(god)` attaches the verbs. With the book's tables loaded, which the
-next section shows, every example in this book runs as printed.
+next section shows, every example in this book runs as printed. If Windows says that it
+has blocked a file, the chapter [Writing it in R](languages/r.qmd) explains why.
 
 In Python, version 3.11 or later:
 

@@ -753,6 +753,14 @@ Homebrew's R builds every package, DuckDB too. With R from
 If you install god from a file on your computer, install duckdb and DBI first, from the
 second address. R brings no other packages when it installs a file.
 
+On some computers with Windows 11, `library(god)` stops with "An Application Control
+policy has blocked this file". The package is not broken. Windows has a protection called
+Smart App Control, and it blocks a file that Microsoft does not know and that nobody has
+signed. R packages are not signed as a rule, so it can block others too, such as jsonlite.
+To see if it is on, open Windows Security and choose "App & browser control". Windows has
+no way to let one package through. [Microsoft's page about Smart App Control](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003)
+says what it protects you from, and how to turn it on and off.
+
 `library(god)` attaches the verbs, and `packageVersion` says which god you
 have:
 
