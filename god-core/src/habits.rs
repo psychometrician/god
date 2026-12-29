@@ -1207,7 +1207,7 @@ enum Which {
 
 fn some_of_a_group(e: &Expr) -> Option<SomeOfAGroup> {
     let Expr::Call { name, args, span } = e else { return None };
-    let alone = matches!(respell::language(), Some(Language::R | Language::Julia)) && name == SOME_OF;
+    let alone = matches!(respell::language(), Some(Language::R | Language::Julia | Language::Python)) && name == SOME_OF;
     let (which, some) = match (bare_name(name), args.as_slice()) {
         ("first", [some]) => (Which::First, some),
         ("last", [some]) => (Which::Last, some),
@@ -1234,8 +1234,8 @@ fn some_of_a_group(e: &Expr) -> Option<SomeOfAGroup> {
     let Expr::Call { name, args, span: inner } = some else { return None };
     let (SOME_OF | "filter" | "kept_where", [of, question]) = (bare_name(name), args.as_slice()) else { return None };
     let named = |name: &str| match bare_name(name) {
-        "max" | "maximum" | "largest" | "which.max" | "argmax" => Some(true),
-        "min" | "minimum" | "smallest" | "which.min" | "argmin" => Some(false),
+        "max" | "maximum" | "largest" | "which.max" | "argmax" | "arg_max" | "idxmax" => Some(true),
+        "min" | "minimum" | "smallest" | "which.min" | "argmin" | "arg_min" | "idxmin" => Some(false),
         _ => None,
     };
     let question = match question {
@@ -1247,12 +1247,17 @@ fn some_of_a_group(e: &Expr) -> Option<SomeOfAGroup> {
             (Expr::Column(column), Expr::Call { name, args, .. }) if args.first().map(written) == Some(written(left)) => named(name).map(|down| (column.text.clone(), down)),
             _ => None,
         },
-        Expr::Call { name, args, .. } if name.contains("which.") || name.contains("arg") => match args.as_slice() {
+        Expr::Call { name, args, .. } if name.contains("which.") || name.contains("arg") || name.contains("idx") => match args.as_slice() {
             [Expr::Column(column)] => Some((column.text.clone(), named(name)?)),
             _ => return None,
         },
         _ => None,
     };
+    // **In Python only an end is read alone** (2026-12-28). `pet[kg.idxmax()]` beside `pet[id.idxmin()]` was told two `sort`s, and the second
+    // undid the first. Some of a column's values, `fee[kind == "dog"]`, are many there, and have a line of their own.
+    if which == Which::Only && end.is_none() && respell::language() == Some(Language::Python) {
+        return None;
+    }
     question.written_whole().is_none().then(|| SomeOfAGroup { which, of: of.clone(), question: question.clone(), end, span: *span, inner: *inner })
 }
 
@@ -1514,8 +1519,10 @@ fn some_of_its_rows(span: Span, schema: &Schema) -> Option<String> {
         let (line, rest) = with_each(&|some| call("largest", vec![where_it_is(test(some), &some.of)]))?;
         let before = if before.is_empty() { String::new() } else { format!("then add {}{by_groups} ", adds(&before)) };
         let place = crate::parse::piece(&place);
+        // Another library takes the first of two equal rows, and here the `sort` of the line has moved them (2026-12-28).
+        let of_equals = if by_end.is_some() && mixed { format!(". Where two rows share such a value, the `sort` says which is taken, {ROWS_STAND_IN}") } else { String::new() };
         return Some(format!(
-            ". Number the rows, find the place of each one that is wanted, and then the value in it: `{sort}then add [{place}] as row_number() {before}then add {}{by_groups} then {line}`{goes_by}{note}{rest}",
+            ". Number the rows, find the place of each one that is wanted, and then the value in it: `{sort}then add [{place}] as row_number() {before}then add {}{by_groups} then {line}`{goes_by}{of_equals}{note}{rest}",
             adds(&made)
         ));
     }

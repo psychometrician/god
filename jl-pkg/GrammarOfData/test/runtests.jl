@@ -332,6 +332,8 @@ end
             (() -> collect(texts |> keep(col.price == largest(col.price), by = col.code))) => "add(largest_price = largest(col.price), by = col.code) |> keep(col.price == col.largest_price)",
             (() -> collect(texts |> fill_missing(price = average(col.price)))) => "add(average_price = average(col.price)) |> fill_missing(price = col.average_price)",
             (() -> collect(texts |> drop_duplicates(col.code, keep = :last))) => "`|> sort(col.day) |> take_last(1, by = col.code)`",
+            (() -> collect(texts |> drop_duplicates(by = col.code))) => "take(1, by = col.code)",
+            (() -> collect(texts |> drop_duplicates(subset = [col.code, col.day]))) => "take(1, by = [col.code, col.day])",
             (() -> collect(texts |> drop_duplicates(col.code, keep = :nonduplicates))) => "`|> add(rows = row_count(), by = col.code) |> keep(col.rows == 1)`",
             (() -> collect(texts |> take(1, by = col.code))) => "sort(col.day)",
             # A computed value where a column's name goes: the step before it, and then the name.
@@ -657,12 +659,46 @@ end
             (() -> keep(region = "West")) => "keep(col.region == \"West\")",
             (() -> keep(col.price > 5, region = "West")) => "keep((col.price > 5) & (col.region == \"West\"))",
             (() -> add_rows(texts, by = col.id)) => "`add_rows` takes no argument called `by`. It takes the other table and nothing more",
+            # A group given to the function was told a `summarize` with a column of the manual's, in an `add` too.
+            (() -> average(col.price, by = col.region)) => "`add(answer = average(col.price), by = col.region)` gives it on every row, and `summarize(answer = average(col.price), by = col.region)` one row for each group",
+            (() -> rank(col.price, by = [col.a, col.b])) => "beside the answer: `add(answer = rank(col.price), by = [col.a, col.b])`",
+            # What the function takes stays in the line: without its `desc` the largest was the last.
+            (() -> rank(col.price, desc = true, by = col.a)) => "beside the answer: `add(answer = rank(col.price, desc = true), by = col.a)`",
+            (() -> previous(col.price, how_far = 2, by = col.a)) => "`add(answer = previous(col.price, how_far = 2), by = col.a)`",
+            (() -> previous(col.price, 2, by = col.a)) => "`add(answer = previous(col.price, 2), by = col.a)`",
+            (() -> rolling(col.price, rows = 3, by = col.a)) => "`add(answer = rolling(col.price, rows = 3), by = col.a)`",
+            (() -> between(col.price, high = 3)) => "`between` is written `between(column, low, high)`",
+            (() -> percentile(col.price, shar = 90)) => "`percentile` takes no argument called `shar`. It is written `percentile(column, share)`",
+            (() -> collect(texts |> add(m = largest(col.day), group = ["code", "day"]))) => "`add(m = largest(col.day), by = [col.code, col.day])`",
+            (() -> join_rows(col.a, "-", by = col.b)) => "`summarize(answer = join_rows(col.a, \"-\"), by = col.b)`",
+            (() -> row_count(by = col.b)) => "`summarize(answer = row_count(), by = col.b)`",
+            (() -> average(col.price, digits = 2)) => "`average` takes no argument called `digits`. It is written `average(column)`",
+            (() -> pick(col.a, drop = col.b)) => "The columns to leave out go in `all_but`: pick(all_but(col.b))",
+            # `with_ties = false` was told `ties = true`, the other way round.
+            (() -> take(2, with_ties = false)) => "`take` takes no argument called `with_ties`. Rows level with the last one are left out with nothing said",
+            (() -> take_last(2, with_ties = true)) => "Rows level with the last one are `ties`: ties = true",
             # `asc = true` was asked whether `desc` was meant (2026-12-28).
             (() -> sort(col.id, asc = true)) => "`sort` takes no argument called `asc`. Smallest first is what `sort` does with nothing said: sort(col.id)",
             (() -> sort(col.id, ascending = false)) => "Largest first is `desc`: sort(col.id, desc = true)",
             (() -> pick(area = col.region)) => "rename(area = col.region)",
             (() -> take(2, tie = true)) => "Did you mean `ties`?", (() -> take(2, silly = 1)) => "It takes `by`, `ties`")
         @test occursin(words, told(act))
+    end
+    # R and Python take the number of rows by its name, and Julia asked whether `by` was meant.
+    @test isequal(collect(sales |> take(n = 2)), collect(sales |> take(2)))
+    # And every argument behind the first, which was Julia's own error.
+    for (named, placed) in [
+            percentile(col.a, share = 90) => percentile(col.a, 90),
+            rolling(average(col.a), rows = 3) => rolling(average(col.a), 3),
+            between(col.a, low = 1, high = 3) => between(col.a, 1, 3),
+            between(col.a, 1, high = 3) => between(col.a, 1, 3),
+            replace_text(col.a, look_for = "x", put_there = "y") => replace_text(col.a, "x", "y"),
+            split_text(col.a, cut_on = "-", piece = 2) => split_text(col.a, "-", 2),
+            characters_from(col.a, start = 2) => characters_from(col.a, 2),
+            characters_from(col.a, start = 2, count = 1) => characters_from(col.a, 2, 1),
+            join_rows(col.a, separator = ", ") => join_rows(col.a, ", "),
+            round_to(col.a, places = 1) => round_to(col.a, 1)]
+        @test named.text == placed.text
     end
     # And what Julia itself refuses has god's step, or god's way of writing it, under Julia's words.
     for (act, words) in (

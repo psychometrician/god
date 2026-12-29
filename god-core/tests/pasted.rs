@@ -907,6 +907,69 @@ fn a_step_in_another_librarys_words_takes_one_refusal() {
     assert!(!refusal(r#"orders then summarize [x] as some_of([price], "a")"#).contains("some_of"));
 }
 
+/// **A line is followed past the `[when]` that stands for the order** (2026-12-28). A table with no such column was told of the `n()` alone,
+/// and beside a `row_number()` the brackets were shown by the engine's own name for them, which runs nowhere.
+#[test]
+fn a_line_is_whole_where_no_column_holds_the_order() {
+    let conn = Connection::open_in_memory().expect("duckdb");
+    conn.execute_batch(
+        "CREATE TABLE orders AS SELECT * FROM (VALUES (1, 'x', 'dog', 'Bo', 3), (2, 'x', 'cat', 'Kim', 1), (3, 'x', 'dog', 'Ada', 2), (4, 'y', 'cat', 'Rex', 4)) AS t(\"when\", vet, kind, pet, kg)",
+    )
+    .expect("a table");
+    let bare = Schema::new([("vet", Type::Text), ("kind", Type::Text), ("pet", Type::Text), ("kg", Type::Number)]);
+    let numbered = Schema::new([("when", Type::Number), ("vet", Type::Text), ("kind", Type::Text), ("pet", Type::Text), ("kg", Type::Number)]);
+    let rows = |query: &str, columns: &str| -> String {
+        conn.query_row(&format!("SELECT string_agg(concat_ws(' ', {columns}), '; ' ORDER BY vet) FROM ({query})"), [], |row| row.get(0)).expect("runs")
+    };
+    for (theirs, columns, answer) in [
+        (r#"summarize [n] as n(), [dog] as first(some_of([pet], [kind] is "dog")) by [vet]"#, "vet, n, dog", "x 3 Bo; y 1"),
+        (r#"summarize [top] as max([kg]), [n] as n(), [dog] as last(some_of([pet], [kind] is "dog")) by [vet]"#, "vet, top, n, dog", "x 3 3 Ada; y 4 1"),
+        (r#"summarize [n] as n(), [a] as first(some_of([pet], [kind] is "dog")), [z] as last(some_of([pet], [kind] is "dog")) by [vet]"#, "vet, n, a, z", "x 3 Bo Ada; y 1"),
+    ] {
+        let said = god_core::compile(&format!("orders then {theirs}"), &bare, "sql").err().expect(theirs).message;
+        assert!(said.contains("`[when]` stands for the column that says which row came first") && !said.contains("some_of"), "{said}");
+        let line = said.split("`then ").nth(1).and_then(|rest| rest.split('`').next()).expect("a whole line");
+        let sql = god_core::compile(&format!("orders then {line}"), &numbered, "sql").unwrap_or_else(|d| panic!("{line}: {}", d.message)).text;
+        assert_eq!(rows(&sql, columns), answer, "{line}");
+    }
+    for beside in ["row_number()", "cumsum([kg])", "lag([kg])"] {
+        let said = god_core::compile(&format!(r#"orders then add [n] as {beside}, [dog] as first(some_of([pet], [kind] is "dog")) by [vet]"#), &bare, "sql").err().expect(beside).message;
+        assert!(!said.contains("some_of"), "{said}");
+        let line = said.split("`then ").nth(1).and_then(|rest| rest.split('`').next()).expect("a whole line");
+        assert!(god_core::compile(&format!("orders then {line}"), &numbered, "sql").is_ok(), "{line}");
+    }
+    // A reader who wrote `[when]` is told that there is none.
+    let own = god_core::compile("orders then summarize [n] as n(), [first] as first([when]) by [vet]", &bare, "sql").err().expect("no such column").message;
+    assert!(!own.contains("stands for"), "{own}");
+}
+
+/// **Two values beside two ends are read from the rows that their places name**, in Python as in R and Julia (2026-12-28). Python was told two
+/// `sort`s, and the second undid the first. And `group = [vet, kind]` is the groups.
+#[test]
+fn two_ends_in_one_step_share_no_sort() {
+    let conn = Connection::open_in_memory().expect("duckdb");
+    conn.execute_batch("CREATE TABLE visits AS SELECT * FROM (VALUES (1, 'x', 'Bo', 3), (2, 'x', 'Kim', 9), (3, 'x', 'Ada', 5), (4, 'y', 'Rex', 4)) AS t(id, vet, pet, kg)").expect("a table");
+    let schema = Schema::new([("id", Type::Number), ("vet", Type::Text), ("pet", Type::Text), ("kg", Type::Number)]);
+    for theirs in ["some_of([pet], .idxmax([kg]))", "some_of([pet], .argmax([kg]))", "some_of([pet], [kg] is .max([kg]))"] {
+        let sentence = format!("visits then summarize [a] as {theirs}, [b] as some_of([pet], .idxmin([id])) by [vet]");
+        let said = speaking(Some(Language::Python), || god_core::compile(&sentence, &schema, "sql").err().expect("refused").message);
+        assert!(said.contains("and not by the order that the rows stand in"), "{said}");
+        let line = said.split("`then ").nth(1).and_then(|rest| rest.split('`').next()).expect("a line");
+        let sql = god_core::compile(&format!("visits then {line}"), &schema, "sql").unwrap_or_else(|d| panic!("{line}: {}", d.message)).text;
+        let got: String = conn.query_row(&format!("SELECT string_agg(concat_ws(' ', vet, a, b), '; ' ORDER BY vet) FROM ({sql})"), [], |row| row.get(0)).expect("runs");
+        assert_eq!(got, "x Kim Bo; y Rex Rex", "{line}");
+    }
+    let said = god_core::compile("visits then add [most] as largest([kg]), [group] as [vet, pet]", &schema, "sql").err().expect("refused").message;
+    assert!(said.contains("The groups go in `by`: `add [most] as largest([kg]) by [vet, pet]`"), "{said}");
+}
+
+/// `split_text` counts from 1, and a piece 0 was a column with nothing in it.
+#[test]
+fn there_is_no_piece_0() {
+    let said = refusal(r#"orders then add [p] as split_text([customer], "-", 0)"#);
+    assert!(said.contains(r#"The first one is `split_text([customer], "-", 1)`, and the last one `split_text([customer], "-", -1)`"#), "{said}");
+}
+
 /// **An answer about the group inside another one** (2026-12-26): `price[price > mean(price)]` in
 /// R. The inner answer was taken away and a column held against itself, `when(price > price,
 /// price)`, which runs and keeps nothing.
@@ -1914,6 +1977,9 @@ fn a_column_remade_and_read_again_is_noted() {
     assert_eq!(noted("orders then add [price] as [price], [twice] as [price] * 2"), "");
     let grouped = noted("orders then add [share] as [price] / total([price]), [group_by] as [shop]");
     assert!(grouped.contains("`add [share] as [price] / total([price]) by [shop]`"), "{grouped}");
+    // `group` is the word of somebody who has forgotten `by`, and a column of that name beside nothing about a group is only a column.
+    assert!(noted("orders then add [most] as largest([price]), [group] as [shop]").contains("`add [most] as largest([price]) by [shop]`"));
+    assert_eq!(noted("orders then add [twice] as [price] * 2, [group] as [shop]"), "");
 }
 
 /// **A choice of columns in a place of the reader's own** (2026-12-27), `summarize(average(where(kind == "number")))`,

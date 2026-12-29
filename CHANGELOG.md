@@ -32,7 +32,8 @@ line to write.
   and `take` read the rows as the table has them, and give the same answer on every
   run.
 - `join_rows` with no `sort` puts its texts in alphabetical order.
-- `split_text` is missing where a text has no such piece. It was an empty text.
+- `split_text` is missing where a text has no such piece. It was an empty text. The
+  pieces count from 1, so a piece 0 is refused.
 - A column that `add` replaces keeps its place in the table.
 - `widen` makes its new columns in the order of their values.
 - Text that `to_number` or `to_date` cannot read is refused, and the message shows

@@ -207,11 +207,18 @@ impl Parser<'_> {
 
     /// `summarize average(where Q)`, `add (where Q) * 2`, `summarize where Q as average`.
     fn made_of_each(&mut self, verb: &str, schema: &Schema) -> Option<(String, String)> {
-        let (items, rest) = self.items()?;
+        let (mut items, mut rest) = self.items()?;
         let mut why: Option<String> = None;
         let mut say = |reason: String| {
             why.get_or_insert(reason);
         };
+        // **`group = c(vet, kind)` is the groups, and no column** (2026-12-28). It was told a `where` that makes the same of each, which runs
+        // and gives the largest of the whole table on every row.
+        if let Some((called, groups, at)) = groups_by_another_word(&items, schema).filter(|_| rest.is_empty()) {
+            items.remove(at);
+            rest = format!(" by [{}]", groups.join(", "));
+            say(format!("`[{called}]` names a new column here, and one value belongs in it. The groups go in `by`"));
+        }
         let mut out = Vec::new();
         let mut items = items.iter().peekable();
         while let Some(item) = items.next() {
@@ -777,6 +784,16 @@ fn question(e: &Expr, schema: &Schema) -> Option<(Expr, Option<String>)> {
         Expr::Not { inner, span } => question(inner, schema).map(|(inner, wrong)| (Expr::Not { inner: Box::new(inner), span: *span }, wrong)),
         other => asks_about_columns(other).then(|| (other.clone(), None)),
     }
+}
+
+/// Several columns under another library's word for the groups, beside an answer about many rows: the word, the columns, and which item it is.
+fn groups_by_another_word(items: &[Item], schema: &Schema) -> Option<(String, Vec<String>, usize)> {
+    let word = |item: &Item| item.name.as_deref().is_some_and(|name| crate::check::GROUPS_ELSEWHERE.contains(&name));
+    let at = items.iter().position(|item| word(item) && is_choice(&item.value, SEVERAL))?;
+    let Expr::Call { args, .. } = &items[at].value else { return None };
+    let groups = args.iter().map(|c| if let Expr::Column(n) = c { schema.get(&n.text).map(|_| piece(&n.text)) } else { None }).collect::<Option<Vec<_>>>()?;
+    let of_many = items.iter().enumerate().any(|(i, item)| i != at && (item.value.aggregates() || item.value.windows() || habits::holds_theirs(&item.value)));
+    of_many.then(|| (items[at].name.clone().unwrap_or_default(), groups, at))
 }
 
 /// The columns that a `where` named, where it asked nothing else.

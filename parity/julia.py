@@ -20,7 +20,7 @@ that the text form answers with. A refusal has to be the text form's as well, wo
 word, with its examples written in Julia.
 
 **And the vocabulary**: every word that Python exports is there in Julia, and every
-argument that Python takes by its name.
+argument behind the first goes in by the name that it has in Python.
 
 **And the book's tables**: `god_table` gives the same columns and values in both.
 
@@ -112,10 +112,11 @@ def not_in_julia(known: dict) -> list[str]:
         value = getattr(god, word)
         if not inspect.isfunction(value) or word == "show_as":
             continue
-        # Julia has no argument that goes by its place and by its name at once, so only
-        # one that may be left out has to go by its name.
-        named = [p.name for p in inspect.signature(value).parameters.values()
-                 if p.default is not p.empty and p.name not in ("pipeline", "column", "text", "connection")]
+        # The first argument goes by its place alone in Julia, and so do both dates of `days_between`, whose second is
+        # called `end`: that word closes a block there.
+        named = [p.name for i, p in enumerate(inspect.signature(value).parameters.values())
+                 if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY) and (i > 0 and word != "days_between" or p.default is not p.empty)
+                 and p.name not in ("pipeline", "column", "text", "connection")]
         missed += [f"  `{word}({name} = )` is in Python only" for name in named if name not in known[word]]
     return missed
 

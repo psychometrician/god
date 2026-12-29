@@ -127,9 +127,9 @@ _SURVIVORS = {
 }
 
 
-def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
+def other_arguments(verb: str, given: dict, positional: tuple = (), ours: dict | None = None) -> str:
     """What god calls the arguments of another library's, all told at once, or
-    nothing where there is nothing to say of any of them."""
+    nothing where there is nothing to say of any of them. `ours` are the reader's others, which god takes by the names they have."""
     said, named = [], []
 
     def tell(words, sentence):
@@ -194,18 +194,24 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
         made = of("aggfunc", "aggregate_function")
         made = _aggregate_of(made if isinstance(made, str) or callable(made) and not isinstance(made, Expr) else "mean", cells) or f"average({cells})"
         tell(("aggfunc", "aggregate_function"), f"What to do with several values in one cell goes in `value`: value={made}")
-        tell("fill_value", f"What an empty cell holds is missing={_shown(of('fill_value'))}. It needs `giving` beside it, "
+        tell(("fill_value", "values_fill"), f"What an empty cell holds is missing={_shown(of('fill_value', 'values_fill'))}. It needs `giving` beside it, "
                            "with the names of the columns that `widen` makes")
     elif verb in ("pick", "drop_missing"):
         word = next((w for w in ("columns", "subset", "items", "axis", "how") if w in given), None)
-        if word in ("columns", "subset", "items"):
+        out = next((w for w in _LEFT_OUT if w in given), None)
+        if verb == "pick" and out is not None:
+            # `pick(col.pet, drop=col.fee)` was told to rename `fee` to `drop` (2026-12-28).
+            tell(out, f"The columns to leave out go in `all_but`: pick(all_but({_listed(given[out])}))")
+        elif word in ("columns", "subset", "items"):
             tell(word, f"Its columns go in unnamed: {verb}({_listed(given[word])})")
         elif verb == "pick" and word is None:
             new, old = next(iter(given.items()))
             if isinstance(old, Expr) and old._column is not None:
                 tell(new, f"It chooses columns by the names they have, and a new name is a step of its own: rename({new}={_shown(old)})")
     elif verb in ("take", "take_last"):
-        tell(("with_ties", "keep"), "Rows level with the last one are `ties`: ties=True")
+        # **`with_ties=False` was told `ties=True`**, which puts in the rows that the reader wants out (2026-12-28).
+        wanted = of("with_ties", "keep") in (True, "all")
+        tell(("with_ties", "keep"), "Rows level with the last one are " + ("`ties`: ties=True" if wanted else "left out with nothing said"))
     elif verb == "add_combinations":
         tell("fill_value", "Fill the new rows in the next step, with `fill_missing`")
     elif verb in ("to_date", "to_datetime"):
@@ -217,7 +223,16 @@ def other_arguments(verb: str, given: dict, positional: tuple = ()) -> str:
             tell(("format", "dayfirst", "day_first"),
                  f"Which part comes first is said in words, and year first needs none: {verb}({first or 'col.date'}{order})")
     elif verb in _REDUCES and "by" in given:
-        tell("by", f"The group goes in the verb, beside the answer: summarize(answer={verb}({first or 'col.revenue'}), by={_column(given['by'])})")
+        # **The verb is the reader's to choose** (2026-12-28). `add(m = average(col.fee, by = col.vet))` was told the `summarize`, one row
+        # of each group for a column on every row, and `rank(...)` a `summarize` that refuses it.
+        # What god takes stays in the line: without its `desc` the largest was the last (2026-12-28).
+        kept = dict(ours or {})
+        if verb == "rank" and of(*_LARGEST_FIRST) is True:
+            kept["desc"] = True
+        kept = [*(_shown(each) for each in positional), *(f"{name} = {_shown(each)}" for name, each in kept.items())]
+        own = f"answer = {verb}({', '.join(kept)}), by = {_column(given['by'])}"
+        tell("by", f"The group goes in the verb, beside the answer: `add({own})`" if verb in _FOR_EACH_ROW else
+             f"The group goes in the verb, beside the answer: `add({own})` gives it on every row, and `summarize({own})` one row for each group")
     if not said:
         return ""
     words = [f"`{w}`" for w in given if w in named]
@@ -253,9 +268,12 @@ def _by_name(verb: str, args: tuple) -> str:
 
 
 # The functions that reduce a group to one value, whose group is the verb's.
-_REDUCES = ("total", "average", "median", "smallest", "largest", "standard_deviation",
-            "first", "last", "unique_count", "row_count", "join_rows", "rank", "running_total",
-            "previous", "following", "rolling", "latest")
+_FOR_EACH_ROW = ("rank", "running_total", "previous", "following", "rolling", "latest", "row_number")
+_REDUCES = ("total", "average", "median", "percentile", "smallest", "largest", "standard_deviation",
+            "first", "last", "unique_count", "row_count", "join_rows", *_FOR_EACH_ROW)
+
+# What a reader calls the columns that a `pick` leaves out.
+_LEFT_OUT = ("drop", "except", "except_", "exclude", "exclude_", "without", "omit", "remove")
 
 
 # The ones that read one column and nothing beside it.
@@ -296,7 +314,7 @@ def misfit(function, args: tuple, kwargs: dict):
     else:
         extra = {k: v for k, v in kwargs.items() if k not in takes}
     if extra:
-        told = other_arguments(name, extra, args)
+        told = other_arguments(name, extra, args, {k: v for k, v in kwargs.items() if k in takes})
         if told:
             return told
         # A misspelling of another library's word, `desending`, is told what the

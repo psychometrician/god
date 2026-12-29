@@ -390,6 +390,12 @@ pick <- function(.data, ...) {
         placed[[1L]], moved, moved, moved, moved
       ), call. = FALSE)
     }
+    # `pick(pet, drop = fee)` was told to rename `fee` to `drop` (2026-12-28).
+    out <- intersect(renamed, c("drop", "except", "exclude", "without", "omit", "remove"))
+    if (length(out) && length(left <- god_columns_in(chosen[[match(out[[1L]], renamed)]]))) {
+      god_stop(sprintf("`pick` takes no argument called `%s`. The columns to leave out go in `all_but`: pick(all_but(%s))", out[[1L]],
+                       paste(vapply(left, god_r_name, ""), collapse = ", ")), call. = FALSE)
+    }
     i <- which(nzchar(renamed) & vapply(chosen, function(x) is.symbol(x) && nzchar(as.character(x)), logical(1)))
     if (length(i)) {
       god_stop(sprintf(
@@ -915,6 +921,8 @@ drop_duplicates <- function(.data, ...) {
   chosen <- as.list(substitute(list(...)))[-1L]
   god_no_empty_place(chosen, "drop_duplicates")
   given <- if (is.null(names(chosen))) rep("", length(chosen)) else names(chosen)
+  # `on` is what a join calls it, and `subset` is pandas' word.
+  if (!"by" %in% given && any(given %in% c("on", "subset"))) names(chosen) <- given <- replace(given, match(TRUE, given %in% c("on", "subset")), "by")
   other <- setdiff(given[nzchar(given)], c("by", ".keep_all", "keep", "fromLast"))
   if (length(other)) {
     god_stop(sprintf(paste0(
@@ -1551,7 +1559,8 @@ god_other_argument <- function(verb, wrong, value, given) {
       else if (!length(own)) "Largest first is `desc = TRUE`, beside the column"
       else sprintf("Largest first is `desc`: %s", god_ordered(own, rep_len(down %in% TRUE, length(own))))
     },
-    "sort .by_group" = if (length(own)) sprintf("Write the group's column first, in front of `%s`", own[[1L]]) else "Write the group's column first",
+    # `.by_group = FALSE` was told what `TRUE` means (2026-12-28).
+    "sort .by_group" = if (!yes) "The rows are sorted by the columns that it names alone with nothing said" else if (length(own)) sprintf("Write the group's column first, in front of `%s`", own[[1L]]) else "Write the group's column first",
     "sort na.last" = if (yes) "The rows with no value go last with nothing said" else "Where the rows with no value go is missing = \"first\"",
     "lengthen names_to" = if (is_word) sprintf("`names_to` is `name` here: name = %s", bare) else shape,
     "lengthen values_to" = sprintf("`values_to` is `value` here: value = %s", bare),
@@ -1576,7 +1585,7 @@ god_other_argument <- function(verb, wrong, value, given) {
               else sprintf("%s(%s)", if (length(word)) words[[word[[1L]]]] else "average", column("values_from", "value")))
     },
     "take .by" = , "take_last .by" = , "take group_by" = , "add_combinations .by" = sprintf("The group is `by` here: by = %s", bare),
-    "take with_ties" = , "take_last with_ties" = sprintf("Level rows are `ties` here: ties = %s", shown),
+    "take with_ties" = , "take_last with_ties" = paste("Rows level with the last one are", if (identical(value, FALSE) || identical(value, quote(F))) "left out with nothing said" else sprintf("`ties`: ties = %s", shown)),
     "take order_by" = , "take_last order_by" = {
       keys <- if (is.call(value) && god_called(value) %in% c("c", "list", "tibble", "data.frame", "pick")) as.list(value)[-1L] else list(value)
       down <- vapply(keys, function(key) is.call(key) && god_called(key) %in% c("desc", "-") && length(key) == 2L, NA)

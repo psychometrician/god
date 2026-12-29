@@ -88,6 +88,7 @@ using GrammarOfData
 print(god_sql("sales then take 1", "region:text,revenue:number"))
 ```
 """
+god_sql(sentence::AbstractString; columns::AbstractString) = god_sql(sentence, columns)
 god_sql(sentence::AbstractString, columns::AbstractString) =
     Written(ask(["--columns", String(columns)], sentence))
 

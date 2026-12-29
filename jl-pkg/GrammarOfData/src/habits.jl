@@ -306,9 +306,25 @@ const SURVIVORS = Dict(
     "semi" => "Keeping the rows with a partner, and no column of the other table, is `keep(matching(other, by = ...))`",
     "anti" => "Keeping the rows with no partner is `keep(!matching(other, by = ...))`")
 
+"""
+Where the group goes that a function was given, `average(col.fee, by = col.vet)`. The verb is the reader's to choose, and a function does not
+know which one it stands in: a `summarize` makes one row of each group, and takes no answer that each row has.
+"""
+function group_in_the_verb(word, given, group, named = ())
+    shown(each) = each isa Union{Piece, Symbol} ? shown_column(each) : shown_value(each)
+    # What the function takes stays in the line: without its `desc` the largest was the last (2026-12-28).
+    kept = [[shown(each) for each in given]; ["$name = $(shown(each))" for (name, each) in pairs(named)]]
+    own = "(answer = $word($(join(kept, ", "))), by = $(shown_column(group)))"
+    says = "The group goes in the verb, beside the answer: `add$own`"
+    word in ("rank", "running_total", "previous", "following", "rolling", "latest", "row_number") && return says
+    return "$says gives it on every row, and `summarize$own` one row for each group"
+end
+
 """What god calls an argument that another library has by the name `said`, or `nothing`."""
 function gods_argument(verb, said::Symbol, value, columns)
     named = [shown_column(each) for each in columns if each isa Union{Piece, Symbol, AbstractString}]
+    verb == "pick" && said in (:drop, :except, :exclude, :without, :omit, :remove) &&
+        return "The columns to leave out go in `all_but`: pick(all_but($(one_by_one(value))))"
     if verb in ("sort", "rank")
         isempty(named) && (named = ["col.revenue"])
         up = said in (:asc, :ascending, :increasing)
@@ -341,7 +357,8 @@ function gods_argument(verb, said::Symbol, value, columns)
         said in (:names_from, :names) && return "The column that the new names come from is `name`: name = $(shown_column(value))"
         said in (:values_from, :values) && return "What fills the cells is `value`: value = $(shown_column(value))"
     elseif verb in ("take", "take_last")
-        said in (:with_ties, :keep) && return "Rows level with the last one are `ties`: ties = true"
+        # `with_ties = false` was told `ties = true`, which puts in the rows that the reader wants out (2026-12-28).
+        said in (:with_ties, :keep) && return "Rows level with the last one are " * (value in (true, "all") ? "`ties`: ties = true" : "left out with nothing said")
     elseif verb == "pick" && value isa Piece && value.column !== nothing
         return "It chooses columns by the names they have, and a new name is a step of its own: rename($said = $(shown_value(value)))"
     elseif verb == "keep"
@@ -460,10 +477,6 @@ function hint_method(io::IO, problem, _, named)
         print(io, "In god a column is written `$(columns[1])` rather than `:$(given[1])`: `sales |> $word($(join(columns, ", ")))`$down")
     elseif word === :rename && !isempty(given) && all(each -> each isa Pair, given)
         print(io, from_dataframes(given, "rename"))
-    elseif haskey(SIGNATURES, word) && :by in map(first, collect(named))
-        # Julia says here what kind of value `by` was given, and not which.
-        print(io, "The groups go in the step, beside the answer: ",
-              "`summarize(answer = $word($(join(columns, ", "))), by = col.region)`")
     elseif haskey(SIGNATURES, word)
         print(io, "god's `$word` is written `$(SIGNATURES[word])`")
     else

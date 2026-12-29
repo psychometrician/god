@@ -522,12 +522,16 @@ end
 
 function assignments(values, verb)
     isempty(values) && throw(GodError("`$verb` needs at least one column"))
-    return join(("[$(bracket(String(name)))] as $(value_of(name, value))" for (name, value) in pairs(values)), ", ")
+    return join(("[$(bracket(String(name)))] as $(length(values) > 1 ? value_of(name, value) : written(value))" for (name, value) in pairs(values)), ", ")
 end
 
-# pandas' and polars' word for the groups, which the engine tells `by`.
-value_of(name, value) = name in (:group_by, :groupby, :partition_by, :over) && in_a_list(value) && !isempty(value) ?
-    "c($(join((key_of(each, "by") for each in in_order(value)), ", ")))" : written(value)
+# Another library's word for the groups, which the engine tells `by`. The columns may be `col.shop`, `:shop` or `"shop"`.
+function value_of(name, value)
+    name in (:group_by, :groupby, :partition_by, :over, :group, :groups) && in_a_list(value) && !isempty(value) || return written(value)
+    names = [each isa Union{Symbol, AbstractString} ? String(each) : each isa Piece ? each.column : nothing for each in in_order(value)]
+    all(!isnothing, names) && return "[$(join(map(bracket, names), ", "))]"
+    return name in (:group, :groups) ? written(value) : "c($(join((key_of(each, "by") for each in in_order(value)), ", ")))"
+end
 
 function grouping(by)
     by === nothing && return ""
@@ -609,6 +613,9 @@ end
 
 for verb in ("take", "take_last")
     @eval function $(Symbol(verb))(n = nothing, more...; by = nothing, ties = false, others...)
+        # `take(n = 3)` runs in R and in Python too.
+        n === nothing && haskey(others, :n) &&
+            return $(Symbol(verb))(others[:n], more...; by, ties, (each for each in pairs(others) if first(each) !== :n)...)
         isempty(more) || by_name($verb, n, more)
         isempty(others) || misfit($verb, (:by, :ties), others)
         n isa Integer && !(n isa Bool) || throw(GodError(
@@ -708,7 +715,11 @@ end
 
 # **Which row of each set stays goes on to the engine**: DataFrames.jl's `keep = :last` asks for the last of each.
 function drop_duplicates(columns...; others...)
-    rest = [name => value for (name, value) in others if name !== :keep]
+    # `by`, `on` and `subset` say which columns are to be compared, and the engine tells what that can mean.
+    for (name, value) in others
+        name in (:by, :on, :subset) && (columns = (columns..., (value isa Union{AbstractVector, Tuple} ? value : (value,))...))
+    end
+    rest = [name => value for (name, value) in others if name ∉ (:keep, :by, :on, :subset)]
     isempty(rest) || misfit("drop_duplicates", (), rest)
     kept = get(others, :keep, nothing)
     said = kept isa Union{Symbol, AbstractString} ? String(kept) : ""
@@ -838,8 +849,8 @@ end
 where_any(condition, test) = quantified(condition, test, "any")
 where_every(condition, test) = quantified(condition, test, "every")
 # With nothing said of what is asked of each, `where_any(starts_with(name, "q")) > 3`, the engine has the whole question.
-where_any(condition) = quantified(condition, "any")
-where_every(condition) = quantified(condition, "every")
+where_any(condition; test = nothing) = test === nothing ? quantified(condition, "any") : where_any(condition, test)
+where_every(condition; test = nothing) = test === nothing ? quantified(condition, "every") : where_every(condition, test)
 
 function quantified(condition, word)
     chosen = way_of_choosing(condition)
@@ -886,34 +897,72 @@ function aggregate(word, rule::Where)
     return Piece("$word(where $(rule.condition.text)$(rule.value === nothing ? "" : " as " * rule.value.text))")
 end
 
+"""
+Names that a function was handed and does not take. **A group is the verb's** (2026-12-28), and the reader's own is in the line for it, which
+Julia's own error does not have.
+"""
+function unnamed(word, others, given...; ours = ())
+    isempty(others) && return
+    called, said = nameof(word), haskey(others, :by) ? :by : first(keys(others))
+    throw(GodError("`$called` takes no argument called `$said`. " * (said === :by ? group_in_the_verb(String(called), given, others[:by], ours) :
+        "It is written `$(SIGNATURES[called])`")))
+end
+
 for word in (:total, :average, :smallest, :largest, :standard_deviation, :unique_count)
-    @eval $word(column) = aggregate($(String(word)), column)
+    @eval $word(column; others...) = (unnamed($word, others, column); aggregate($(String(word)), column))
     # Several columns at once, which the engine has the `where` for.
     @eval $word(column, more...) = called($(String(word)), column, more...)
 end
-Base.first(column::Union{Piece, Where}) = aggregate("first", column)
-Base.last(column::Union{Piece, Where}) = aggregate("last", column)
-Statistics.median(column::Union{Piece, Where}) = aggregate("median", column)
+Base.first(column::Union{Piece, Where}; others...) = (unnamed(first, others, column); aggregate("first", column))
+Base.last(column::Union{Piece, Where}; others...) = (unnamed(last, others, column); aggregate("last", column))
+Statistics.median(column::Union{Piece, Where}; others...) = (unnamed(Statistics.median, others, column); aggregate("median", column))
 
 for word in (:lower, :upper, :to_number, :to_text, :trim, :characters, :digits_of, :round_below, :round_above,
-             :weekday, :absolute, :square_root, :latest, :running_total)
+             :weekday, :absolute, :square_root)
     @eval $word(column) = called($(String(word)), column)
+end
+for word in (:latest, :running_total)
+    @eval $word(column; others...) = (unnamed($word, others, column); called($(String(word)), column))
 end
 for word in (:year, :month, :day, :hour)
     @eval Dates.$word(column::Piece) = called($(String(word)), column)
 end
-for word in (:percentile, :remainder, :round_to, :power, :days_between, :days_after, :first_characters,
-             :last_characters, :rolling)
+for word in (:remainder, :round_to, :power, :days_between, :days_after, :first_characters, :last_characters)
     @eval $word(column, second) = called($(String(word)), column, second)
+end
+for word in (:percentile, :rolling)
+    @eval $word(column, second; others...) = (unnamed($word, others, column, second); called($(String(word)), column, second))
 end
 for word in (:between, :replace_text, :split_text)
     @eval $word(column, second, third) = called($(String(word)), column, second, third)
 end
+# **An argument goes in by its place or by its name, as in R and Python** (2026-12-28). `percentile(col.fee, share = 0.9)` was Julia's own error.
+# The second date of `days_between` is called `end`, which is no name in Julia.
+const BY_NAME = (percentile = (:share,), rolling = (:rows,), remainder = (:divisor,), round_to = (:places,), power = (:exponent,), days_after = (:days,),
+    first_characters = (:count,), last_characters = (:count,), join_rows = (:separator,), between = (:low, :high),
+    replace_text = (:look_for, :put_there), split_text = (:cut_on, :piece))
+for (word, takes) in pairs(BY_NAME), n in 0:length(takes)-1
+    given, left = takes[1:n], takes[n+1:end]
+    @eval $word(column, $(given...); $((Expr(:kw, name, nothing) for name in left)...), others...) =
+        by_its_name($word, (column, $(given...)), (; $(left...)), others)
+end
+characters_from(column; start = nothing, count = nothing, others...) =
+    by_its_name(characters_from, (column,), count === nothing ? (; start) : (; start, count), others)
+
+function by_its_name(word, given, left, others)
+    named = [name => value for (name, value) in pairs(left) if value !== nothing]
+    isempty(others) || unnamed(word, others, given...; ours = (; named...))
+    length(named) == length(left) && return word(given..., values(left)...)
+    # What is left out altogether is the engine's to tell, as it is for R and Python.
+    isempty(named) && return called(String(nameof(word)), given...)
+    throw(GodError("`$(nameof(word))` is written `$(SIGNATURES[nameof(word)])`"))
+end
+
 characters_from(column, start, count) = called("characters_from", column, start, count)
 characters_from(column, start; count = nothing) =
     count === nothing ? called("characters_from", column, start) : characters_from(column, start, count)
-row_count() = Piece("row_count()")
-row_number() = Piece("row_number()")
+row_count(; others...) = (unnamed(row_count, others); Piece("row_count()"))
+row_number(; others...) = (unnamed(row_number, others); Piece("row_number()"))
 
 # An argument that may be left out goes in by its place or by its name, as in R and Python.
 for word in (:to_date, :to_datetime)
@@ -925,8 +974,10 @@ for word in (:to_date, :to_datetime)
     end
 end
 for word in (:previous, :following)
-    @eval $word(column, how_far) = how_far === 1 ? called($(String(word)), column) : called($(String(word)), column, how_far)
-    @eval $word(column; how_far = 1) = $word(column, how_far)
+    @eval $word(column, how_far; others...) =
+        (unnamed($word, others, column, how_far); how_far === 1 ? called($(String(word)), column) : called($(String(word)), column, how_far))
+    @eval $word(column; how_far = 1, others...) =
+        (unnamed($word, others, column; ours = how_far === 1 ? () : (; how_far)); $word(column, how_far))
 end
 
 Base.log(column::Piece, base) = called("log", column, base)
@@ -935,6 +986,7 @@ Base.log(column::Piece; base = nothing) = base === nothing ? called("log", colum
 Base.log(base::Number, column::Piece) = called("log", column, base)
 
 function LinearAlgebra.rank(column::Piece; desc = false, others...)
+    haskey(others, :by) && unnamed(rank, others, column; ours = desc === false ? () : (; desc))
     isempty(others) || misfit("rank", (:desc,), others, (column,))
     no_minus((column,), "rank")
     # The engine makes a column of it first, and the way it runs goes with it.
@@ -947,7 +999,8 @@ LinearAlgebra.rank(columns::AbstractVector{<:Piece}; desc = false, others...) = 
     (length(columns) == 1 && only(columns).column !== nothing ?
         ", with no list around it: $(ordered([spelled(only(columns).column)], [desc !== false], "rank"))" : ", and this is a list of $(length(columns))")))
 
-function join_rows(column, separator)
+function join_rows(column, separator; others...)
+    unnamed(join_rows, others, column, separator)
     separator isa AbstractString || throw(GodError(
         "`join_rows` puts the same text between every pair, so its separator is written out: join_rows(col.product, \", \")"))
     return called("join_rows", column, separator)

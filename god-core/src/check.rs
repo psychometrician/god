@@ -344,18 +344,26 @@ fn followed(refusal: Diagnostic, plan: &Plan, at: usize, input: &Schema, others:
     let mut chosen = String::new();
     // What a value further on says of its line, which goes behind the whole.
     let mut beside: Vec<String> = Vec::new();
+    // A `sort` that an example puts in front holds `[when]` where no column says which row came first. **The line is followed as if the
+    // table had one** (2026-12-28). It stopped there, so `n()` beside `first(pet[kind == "dog"])` was told of the `n()` alone, and
+    // `row_number()` beside it was shown the brackets by the name that the engine has for them.
+    let holds_when = |steps: &[Step]| steps.iter().any(|step| said(step).contains("[when]"));
+    let stands_in = input.get("when").is_none() && !holds_when(&plan.steps);
+    let with_when = Schema { columns: input.columns.iter().cloned().chain([("when".to_string(), Type::Number)]).collect() };
     for _ in 0..6 {
         let whole = Plan { steps: plan.steps[..at].iter().chain(&steps).cloned().collect(), ..plan.clone() };
         let mut reached = 0;
-        let Err(next) = check_steps(&whole, input, others, &mut reached) else { break };
-        // A `sort` that an example puts in front holds `[when]` where no column says which row came first.
-        if next.message.starts_with("there is no column called `[when]`") && !steps.iter().any(|s| line.steps.contains(s)) {
-            chosen = ", where `[when]` stands for the column that says which row came first".to_string();
-            break;
-        }
+        let table = if stands_in && holds_when(&steps) { &with_when } else { input };
+        let Err(next) = check_steps(&whole, table, others, &mut reached) else { break };
         let Some(place) = reached.checked_sub(at).filter(|place| *place < steps.len()) else { return refusal };
         let Some(instead) = line_of(&next, &steps[place]) else { return refusal };
         beside.extend(crate::habits::of_which_row(&next.message).filter(|said| !beside.contains(said) && !refusal.message.contains(said.as_str())));
+        // `mutate(x = lag(kg), y = first(pet[kind == "dog"]))` was told a line with a `sort` in it, and no word of why (2026-12-28).
+        const NO_ORDER: &str = "othing has said what order the rows are in";
+        let unordered = next.message.contains("nothing has said what");
+        if unordered && !refusal.message.contains("othing has said what") && !beside.iter().any(|said| said.contains(NO_ORDER)) {
+            beside.push(format!(". N{NO_ORDER}, so the line sorts them first"));
+        }
         let written: Vec<String> = steps[..place].iter().chain(&instead.steps).chain(&steps[place + 1..]).map(said).collect();
         // No line grows to many times what the reader wrote, whatever its steps say of each other.
         if written.iter().map(String::len).sum::<usize>() > 600 + 6 * said(&plan.steps[at]).len() {
@@ -369,6 +377,10 @@ fn followed(refusal: Diagnostic, plan: &Plan, at: usize, input: &Schema, others:
     }
     if steps.iter().map(said).eq(line.steps.iter().map(said)) {
         return refusal;
+    }
+    let told = |mark: &str| refusal.message.contains(mark) || beside.iter().any(|said| said.contains(mark));
+    if stands_in && holds_when(&steps) && !told("`[when]` stands for") && !told("the column that holds the order") {
+        chosen = ", where `[when]` stands for the column that says which row came first".to_string();
     }
     let whole = format!("`then {}`{chosen}", steps.iter().map(said).collect::<Vec<_>>().join(" then "));
     let message = if line.is_a_value {
@@ -6891,6 +6903,8 @@ fn remade_and_read(schema: &Schema) -> Option<Diagnostic> {
 ///
 /// pandas' reader names the column in quotes, `group_by="shop"`, and that is a text here. It is the groups where the table has a column
 /// of that name.
+pub(crate) const GROUPS_ELSEWHERE: [&str; 6] = ["group_by", "groupby", "partition_by", "over", "group", "groups"];
+
 fn groups_by_another_word(values: &[Named], by: &[Name], span: Span, summarized: bool, schema: &Schema) -> Option<(String, Span)> {
     let one = |e: &Expr| match e {
         Expr::Column(one) => Some(one.clone()),
@@ -6898,7 +6912,9 @@ fn groups_by_another_word(values: &[Named], by: &[Name], span: Span, summarized:
         _ => None,
     };
     let theirs = |v: &&Named| {
-        matches!(v.name.text.as_str(), "group_by" | "groupby" | "partition_by" | "over") || (summarized && matches!(v.name.text.as_str(), "group" | "groups"))
+        // **`group` is the first word that somebody tries who has forgotten `by`** (2026-12-28): `add(m = largest(fee), group = vet)` gave the
+        // largest of the whole table without a word. The note stops nothing, for a table that is to have a column of that name.
+        GROUPS_ELSEWHERE.contains(&v.name.text.as_str())
     };
     let named = values.iter().find(theirs)?;
     let groups: Vec<Name> = match &named.value {
@@ -8666,6 +8682,14 @@ pub(crate) fn check_expr(expr: &Expr, schema: &Schema) -> Result<Type, Diagnosti
                             } else {
                                 format!("the last thing `split_text` takes is which piece to keep, counting from 1, and this is {}", kinds[2].name())
                             },
+                            caret_of(&args[2]),
+                        ));
+                    }
+                    // **There is no piece 0** (2026-12-28). A reader who counts from 0 had a column with nothing in it, without a word.
+                    if args[2].written_whole() == Some(0) {
+                        let piece = |which: &str| format!("`split_text({}, {}, {which})`", written(&args[0]), written(&args[1]));
+                        return Err(Diagnostic::illegal(
+                            format!("`split_text` counts its pieces from 1, so there is no piece 0. The first one is {}, and the last one {}", piece("1"), piece("-1")),
                             caret_of(&args[2]),
                         ));
                     }

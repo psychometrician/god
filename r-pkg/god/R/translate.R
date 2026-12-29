@@ -1099,6 +1099,9 @@ god_positional <- c("row_count", "first_present", "join_text")
 # Every function the grammar has.
 god_words <- c(names(god_arguments), god_positional, "row_number", "when", "look_up", "matching")
 
+# The ones that have an answer on each row.
+god_of_each_row <- c("rank", "running_total", "previous", "following", "rolling", "latest", "row_number")
+
 # The answers about many rows that pass over a missing value.
 god_past_missing <- c("total", "average", "median", "percentile", "smallest", "largest", "standard_deviation",
                       "unique_count", "join_rows")
@@ -1181,6 +1184,72 @@ god_named_days <- function(op, args) {
           god_coded(god_shown(as.call(c(list(as.name("look_up"), bare), pairs, list(otherwise = NA))))), if (identical(op, "month")) "months" else "days")
 }
 
+# **The group goes in the verb, and the line is the reader's own step** (2026-12-28). `add(m = average(fee, by = vet))` was told a `summarize` of
+# the book's columns, one row of each group for a column on every row. A step that has no groups of its own is told where the answer goes.
+god_group_in_the_verb <- function(op, args, name) {
+  group <- args[[name]]
+  bare <- function(e) {
+    if (!is.call(e)) return(e)
+    if (god_called(e) %in% god_words && identical(e[[name]], group)) e[[name]] <- NULL
+    for (i in seq_along(e)[-1L]) if (!identical(e[[i]], quote(expr = )) && !is.null(e[[i]])) e[[i]] <- bare(e[[i]])
+    e
+  }
+  row <- op %in% god_of_each_row
+  says <- "The group goes in the verb, beside the answer: "
+  step <- .god$call
+  if (is.call(step) && god_called(step) %in% c("add", if (!row) "summarize") && !"by" %in% names(step)) {
+    if (nzchar(line <- god_steps_by_group(step))) return(paste0(says, line))
+  }
+  # `rank` has read its `desc` by now, and the reader's own call still has it.
+  own <- NULL
+  find <- function(e) {
+    if (!is.call(e) || !is.null(own)) return()
+    if (god_called(e) == op && identical(e[[name]], group)) own <<- e
+    for (part in as.list(e)[-1L]) if (is.null(own) && !identical(part, quote(expr = ))) find(part)
+  }
+  find(step)
+  own <- sprintf("(answer = %s, by = %s)", god_shown(bare(own %||% as.call(c(list(as.name(op)), args)))), god_shown(group))
+  if (row) return(sprintf("%s`add%s`", says, own))
+  sprintf("%s`add%s` gives it on every row, and `summarize%s` one row for each group", says, own, own)
+}
+
+# **Each group of a step is a step** (2026-12-28). `add(a = total(fee, by = vet), b = total(fee, by = kind))` was told one `by` for both, and
+# `total(fee, by = vet) / total(fee)`, a part of the whole table, an answer that is 1 on every row. Empty where one value has two groups.
+god_steps_by_group <- function(step) {
+  said <- c("by", ".by", "over")
+  of_many <- c(god_past_missing, "first", "last", "row_count", god_of_each_row)
+  groups <- list()
+  bare <- function(e) {
+    if (!is.call(e)) return(e)
+    if (god_called(e) %in% of_many) {
+      name <- intersect(names(e), said)
+      groups[length(groups) + 1L] <<- list(if (length(name)) e[[name[[1L]]]])
+      if (length(name)) e[[name[[1L]]]] <- NULL
+    }
+    for (i in seq_along(e)[-1L]) if (!identical(e[[i]], quote(expr = )) && !is.null(e[[i]])) e[[i]] <- bare(e[[i]])
+    e
+  }
+  values <- as.list(step)[-(1:2)]
+  if (!length(values) || is.null(names(values)) || !names(step)[[2L]] %in% c("", ".data")) return("")
+  of <- vector("list", length(values))
+  for (i in seq_along(values)) {
+    groups <- list()
+    values[[i]] <- bare(values[[i]])
+    of[[i]] <- unique(groups)
+  }
+  # In a `summarize` the rows are the groups, so a value with none is of the same ones.
+  if (god_called(step) == "summarize") of <- lapply(of, function(each) if (length(each) == 1L && is.null(each[[1L]])) list() else each)
+  if (any(lengths(of) > 1L)) return("")
+  every <- unique(unlist(of, recursive = FALSE))
+  if (length(every) > 1L && (god_called(step) == "summarize" || any(names(values) %in% unlist(lapply(values, all.vars))))) return("")
+  at <- vapply(of, function(each) if (length(each)) match(each, every) else 1L, 1L)
+  steps <- vapply(seq_along(every), function(k) {
+    god_shown(as.call(c(list(step[[1L]]), values[at == k], if (!is.null(every[[k]])) list(by = every[[k]]))))
+  }, "")
+  line <- paste(steps, collapse = " |> ")
+  if (nchar(line) <= 160L) god_coded(line) else ""
+}
+
 god_match_arguments <- function(op, args) {
   # `format` is base R's name for how a date is written, and what it holds is told of as the `order` that it stands for.
   pattern <- names(args) %in% c("format", "tryFormats", "orders")
@@ -1189,7 +1258,8 @@ god_match_arguments <- function(op, args) {
   if (is.null(given) || !any(nzchar(given))) return(args)
   takes <- god_arguments[[op]]
   if (is.null(takes)) {
-    if (!op %in% god_positional) return(args)
+    if (!op %in% god_positional && !(op == "row_number" && any(given %in% c("by", ".by", "over")))) return(args)
+    if (length(group <- intersect(given, c("by", ".by", "over")))) god_stop(sprintf("`%s` takes no argument called `%s`. %s", op, group[[1L]], god_group_in_the_verb(op, args, group[[1L]])), call. = FALSE)
     god_stop(sprintf("`%s` takes its arguments by position, and was given `%s` by name",
                  op, given[nzchar(given)][[1L]]), call. = FALSE)
   }
@@ -1208,7 +1278,7 @@ god_match_arguments <- function(op, args) {
       distance <- utils::adist(name, known, ignore.case = TRUE)[1L, ]
       near <- if (name %in% c("by", ".by", "over")) {
         # **A group given to the function and not the verb** (2026-12-22).
-        " The group goes in the verb, beside the answer: summarize(sold = total(revenue), by = region)"
+        paste0(" ", god_group_in_the_verb(op, args, name))
       } else if (min(distance) <= 2L) {
         sprintf(" Did you mean `%s`?", known[which.min(distance)])
       } else {

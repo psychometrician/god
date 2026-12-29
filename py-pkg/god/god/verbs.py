@@ -1340,7 +1340,12 @@ def drop_duplicates(*columns, **given):
     # sentence that keeps the first row of each, which runs and gives another table. `keep=False`,
     # which keeps no row that has a copy, was told that nothing here does it, and a count of the
     # rows does.
+    #
+    # **`by=` and `on=` are read as `subset=` is** (2026-12-28), as R reads its `by`: they were told `drop_duplicates()`.
     subset = given.pop("subset", None)
+    for word in ("by", "on"):
+        if subset is None and word in given:
+            subset = given.pop(word)
     kept = given.pop("keep", _UNGIVEN)
     if kept is not _UNGIVEN and kept is not False and kept not in ("first", "last", "any", "none"):
         raise GodError(f'`drop_duplicates(keep=)` is pandas\' word, which takes "first", "last" or False, and this is {handed(kept)}')
@@ -3548,8 +3553,14 @@ def _assignments(values: dict, verb: str, by=None) -> str:
             # `m=orders.price.mean()` hands over one number for the whole table.
             if isinstance(value, numbers.Number):
                 ask_again()
-        groups = _in_a_list(value) if name in ("group_by", "groupby", "partition_by", "over") else None
-        if groups:
+        groups = _in_a_list(value) if name in ("group_by", "groupby", "partition_by", "over", "group", "groups") else None
+        if groups and len(values) > 1:
+            # `group=["vet", "kind"]` was told `is_in`, which asks another question (2026-12-28).
+            names = [each if isinstance(each, str) else each._column if isinstance(each, Expr) else None for each in groups]
+            if all(names):
+                parts.append(f"[{piece(name)}] as [{', '.join(map(piece, names))}]")
+                continue
+        if groups and name not in ("group", "groups"):
             # pandas' and polars' word for the groups, which the engine tells `by`.
             parts.append(f"[{piece(name)}] as c({', '.join(_key(each, 'by') for each in groups)})")
             continue
