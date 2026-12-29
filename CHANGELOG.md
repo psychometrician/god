@@ -4,7 +4,7 @@ What changed in each version of god, for someone who uses it. One number is for
 all the packages: `god` in R, `grammar-of-data` on PyPI, and `GrammarOfData` in
 Julia. The commits have every detail.
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-29)
 
 ### Changed
 
