@@ -707,6 +707,10 @@ With R 4.4 or older, install the tools for your system first, and start R again.
 asks "Do you want to attempt to install these from sources?", and the answer is yes.
 Without the tools, R says "These will not be installed", and god is not installed.
 
+If R offers to build duckdb from its source, answer no. R asks this on Windows and on a
+Mac in the days after a new DuckDB, when only its source is there. With no, you get the
+version before it, ready-built.
+
 And this installs it on Linux:
 
 ```r
