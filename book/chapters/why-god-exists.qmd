@@ -127,6 +127,10 @@ columns and made it the index, so this table has one column, `x`. If you now ask
 at the top ends in `.reset_index()`. It makes `g` a column again, and you have to remember
 to write it.
 
+The index has its uses: pandas can find a row quickly by its label, as in `totals.loc['a']`.
+And you can keep `g` as a column from the start, with `df.groupby('g', as_index=False)`. It is
+one more rule to know.
+
 dplyr has two ways to group:
 
 ```
@@ -151,6 +155,7 @@ by_pandas = df.groupby("g")["x"].sum().reset_index()
 by_polars = pl.from_pandas(df).group_by("g").agg(pl.col("x").sum().alias("total")).sort("g")
 assert by_pandas["x"].tolist() == by_polars["total"].to_list() == [35, 28] and by_pandas["g"].tolist() == by_polars["g"].to_list()
 assert "g" not in totals.columns and totals.index.name == "g" and "g" in totals.reset_index().columns
+assert totals.loc["a"]["x"] == 35 and df.groupby("g", as_index=False)["x"].sum().equals(by_pandas)
 try:
     totals["g"]
 except KeyError:
@@ -173,23 +178,27 @@ local({
 })
 ```
 
-What you have to memorize in the five tools is their rules. The *ideas* behind them are
-not difficult. They are small: about fifteen operations, and you already know most of
-them.
+The rules are what you have to memorize, such as `.reset_index()` in pandas, and each tool
+has its own. The ideas behind them are the same in all five tools: keep some of the rows,
+put the rows in order, add up a number for each group. Each of these ideas is an
+**operation**. There are only about fifteen of them, and you probably know most of them
+already.
 
-The ideas are also old, which matters when you ask whether they need a sixth
-spelling, god's. Choosing rows, choosing columns and joining were set out as an
-algebra by E. F. Codd in 1970 [@codd1970]. Each operation takes a table and gives a
-table back, so they can be combined without limit. The ambition to write that
-algebra as English sentences is nearly as old: SEQUEL, the query language that
-became SQL, stated it in its title in 1974 [@chamberlin1974]. Grouping and
-totals came with the query languages, and little has been added since except
-window functions and the two directions of reshaping, and the pattern behind
-`summarize ... by` had a name, split-apply-combine, before this project existed
-[@wickham2011]. What changes every few years is the syntax, not the operations.
-pandas [@mckinney2010] and dplyr [@wickham2023dplyr; @wickham2019tidyverse] are
-the two tools this vocabulary is written for, and the shape its tables arrive in
-has a name and a paper of its own [@wickham2014tidy].
+These operations are old. E. F. Codd described choosing rows, choosing columns and joining
+tables in 1970 [@codd1970]. Each one takes a table and gives a table back, so you can put
+one after another, as many as you need. The first version of SQL, in 1974, set out to write
+them in English, and it had groups and totals too [@chamberlin1974]. Little has been added
+since. What changes every few years is how you write the operations, not what they do. So
+god does not bring new ones. It brings one way to write the old ones in three languages.
+
+The main additions since 1974 are two. **Window functions** give each row an answer that
+depends on other rows, such as a total so far. **Reshaping** turns columns into rows, and
+rows into columns. Some of the ideas have also been given names. To split a table into
+groups, calculate an answer for each and put the answers together is called
+split-apply-combine [@wickham2011], and god writes it `summarize ... by`. A table with one
+row for each observation and one column for each variable is called *tidy data*
+[@wickham2014tidy]. god's words were chosen with the users of two tools in mind, pandas
+[@mckinney2010] and dplyr [@wickham2023dplyr; @wickham2019tidyverse].
 
 ## The order of the steps
 
@@ -297,159 +306,159 @@ own database, reads SQL in this form [@chen2024pipe], and so does Spark. Many ot
 databases do not. DuckDB, which this book runs on, lets a query begin with `FROM`, but it
 does not read the pipe.
 
-So the order is not god's invention. dplyr had it years before, and god keeps it, because a
-sentence that follows your thinking is easier to write and easier to remember.
+SQL did not take this pipe from R. The paper names Unix first, which has had pipes since
+1972 [@ritchie1984unix], and then other tools for data. In the 1980s, a database for Unix
+called /rdb already joined its steps on tables with pipes [@manis1988rdb]. The sign `|>` is
+older than R's pipe too: it was invented in 1994 for another language, and F# made it popular
+[@syme2020fsharp]. R's first well-known pipe, `%>%`, came in 2014, and its makers say that F#
+and Unix gave them the idea [@bache2014magrittr].
+
+So god invented neither the order nor the pipe. dplyr used both years before, and god keeps
+them, because a sentence that follows your thinking is easier to write and easier to
+remember.
 
 ## Five engines, one vocabulary
 
-There is evidence that a grammar outlives the engine underneath it, and it comes
-from the tool god borrows from. dplyr's own documentation names five other
-backends it runs on: `arrow`, `dbplyr`, `dtplyr`, `duckplyr` and `sparklyr`. The
-same verbs reach Arrow, a SQL database, data.table, DuckDB and Spark.
+An **engine** is the program that does the work on your table, such as DuckDB. dplyr shows
+that the words can stay the same when the engine changes. Its documentation names five
+packages that run its verbs on another engine: `arrow` on Arrow, `dbplyr` on a SQL
+database, `dtplyr` on data.table, `duckplyr` on DuckDB and `sparklyr` on Spark. You do not
+need to know any of these. What matters is that you write the same verbs each time.
 
-Read that list again, because it is the argument of this book made by somebody
-else. Five engines, one vocabulary, and the sentence you write does not change
-when the thing underneath it does. Nobody had to invent new words to reach
-DuckDB, and nobody will have to invent new words to reach whatever replaces it.
+So words can last longer than an engine. If a faster engine comes after DuckDB, you should
+not have to learn new words for it. god is built on the same idea.
 
-What that list does not cross is a language. Every one of those backends is
-reached from R, so a person who opens a Python or a Julia notebook usually starts again from the
-beginning. That gap is the whole of what this project is aimed at, and it is the
-reason a sixth spelling is worth learning.
+But you can use those five packages only from R. A person who works in Python or in Julia
+usually has to learn other words for the same work. god is made for that gap. This chapter
+began with one operation written five ways, and god is a sixth. It is worth learning
+because it is the same in R, in Python and in Julia.
 
-SQL does reach every language. R, Python and Julia can each send it to a database, and if
-you know it well, it is a good choice. But the order of its steps is the same in all
-three, and that is the part that is hard to keep.
+SQL works in every language too. It is the language of databases, and a database is a
+program that stores tables. In R, Python and Julia, you can write a question in SQL as text
+and send it to a database. If you know SQL well, it is a good choice. But you have to write
+the steps in SQL's order, and not in the order in which you think of them, as the section
+[The order of the steps](#the-order-of-the-steps) shows. With god, you write them in your
+own order, in R, in Python or in Julia. god then writes the SQL for you, and DuckDB runs it.
 
 ## Where this one came from
 
-The rest of this book is written in one voice about a system. This section is
-not, because the honest answer to "why build another one of these" is personal.
+This section is different from the rest of the book. It is my own story, as the author, because
+the reason for building one more tool is a personal one.
 
-dplyr and tidyr are what I use for my own work, most days. Nothing here is a
-complaint about them and nothing here is meant to replace them. If R is the only
-place you work, they are better than this is and they will stay better. They have
-years of care in them and a large community around them.
+dplyr and tidyr are what I use for my own work, most days. Nothing here is a complaint about
+them, and god is not meant to replace them. If R is the only place you work, they are better
+than god, and they will stay better. They have years of care in them and a large community
+around them.
 
-The difficulty starts when I leave R. Some work has to happen in Python, and some
-has to happen in Databricks.
+The difficulty starts when I leave R. Some of my work has to be done in Python, and some in
+Databricks, an online service for storing large tables and working with them.
 
-I have tried to learn pandas more than once, and PySpark more than once. Each
-time I learned it, and each time, about a week later, most of the syntax was gone
-again. Not the ideas. The ideas are the same in every tool.
-What I lost was which method, in which order, taking which argument.
+I have tried to learn pandas more than once. I have also tried PySpark more than once, which is
+the way to use Spark from Python. Each time I learned it, and about a week later most of the
+syntax was gone again. The ideas stayed, because they are the same in every tool. What I lost
+was how to write them: which word, in which order, with what inside the parentheses.
 
-That is twenty years of pattern, not one bad month. pandas, data.table, polars,
-and every other package I have worked in have gone the same way. dplyr and tidyr
-are the exception, and they are the only exception.
+This has gone on for twenty years. I learn a tool, I move to another language, and I cannot
+keep what I learned. It happened with pandas, data.table, polars and every other package I
+have worked in. dplyr and tidyr are the only exception. Other people have the same
+experience, but what stays with them is pandas or SQL, and not dplyr and tidyr.
 
-That is not a claim about pandas, which is a serious tool that a great deal of
-the world runs on. It is a claim about what I can remember. A tool you have to
-relearn every time you pick it up is a tool you put off using, and the work goes
-back to the language you already know, which is not always the right place for
-it.
+So this is not a claim about pandas, which is a serious tool that a great deal of the world
+runs on. It is a claim about what I can remember. If you have to learn a tool again each time,
+you put off using it. Then the work goes back to the language you already know, which is not
+always the right place for it.
 
 ### The data.table case
 
-You could reasonably stop here and say this is just someone who likes R. The
-piece of evidence that says otherwise is data.table, which is in R.
+You could say that I only like R. But data.table is in R too, and I could not keep it either.
+So the reason is not the language.
 
-data.table is fast, concise, and admired by people who work with large tables
-every day. I tried to learn it and lost it the same way, on the same schedule as
-pandas.
+data.table is fast, its code is short, and people who work with large tables every day admire
+it. I tried to learn it, and I lost it as quickly as I lost pandas.
 
-That is the useful part. The tools I could not retain do not sort by language.
-They sort by shape: `df[i, j, by]` and `df.groupby('g')['x'].sum()` are
-punctuation and brackets, and the two tools I did retain read from left to right
-as a sentence.
+The reason is how the code reads. In data.table you write `df[, .(total = sum(x)), by = g]`, and in pandas
+`df.groupby('g')['x'].sum()`. Both are short, and people who use them every day read them
+easily. I could not, after some time away from them. The two tools that I did keep read like a
+sentence to me.
 
-So this is a preference, and it is worth naming as one rather than presenting it
-as a finding. It is a preference about shape, and data.table is how I know it is
-not about the language.
+This is only my preference. Other people find data.table or pandas easier to keep.
 
 ### The polars question
 
-polars deserves its own paragraph, because it is what a reader should ask about
-first. It has an R port and a Python port, so one API in two languages already
-exists. It is fast, lazy, and carefully designed. It did not solve this for me
-either.
+What about polars? It has the same words in R and in Python. Its [R
+package](https://pola-rs.github.io/r-polars/) stays as close to the Python one as it can, and
+the main difference is that R writes `$` where Python writes a dot. So one tool for two
+languages is already here, and it is fast and carefully designed. It is also **lazy**, which
+means that it can wait until it knows all your steps, and then find a fast way to run them.
 
-What did not survive the week was the words. polars is written as method chains
-over column objects, `pl.col('x').sum().alias('total')`, and its vocabulary comes
-from the dataframe tradition rather than from English. That is a defensible
-design and it suits people who work in it every day. It was not the thing I could
-still read six months later.
+But I could not keep polars either. After a week, I had forgotten its words. In polars, you join the steps with dots, as in
+`pl.col('x').sum().alias('total')`, and many of its words come from programming, not from
+everyday English. That is a good design for people who work in it every day. But I could not
+still read it six months later.
 
-dbplyr is the other answer worth naming, and it comes closest. It translates
-dplyr into SQL, so one grammar already reaches a database. It is R only. It does
-not help in a Python notebook and it does not help in a Databricks Python job.
+### Other tools that come close
 
-[Ibis](https://ibis-project.org/) is the same idea approached from the other
-side, and it is the nearest thing to this in Python. One API reaches more than
-twenty engines, it compiles a query rather than running one itself, and it is a
-serious piece of work by people who have thought about this longer than I have.
-It is Python only. Its sentences are method chains over an expression object,
-which is the shape I have already said I cannot hold.
+Three more tools come close to what I wanted, one in each language.
 
-So the two best answers to this each solve one half of the problem. One grammar
-over many engines has been built twice, once in each language, and neither one
-crosses to the other. Standing in both languages at once is the part nobody had
-done, and it is a smaller ambition than either of them: not twenty engines, but
-two languages saying the same sentence.
+dbplyr is for R. It changes the verbs of dplyr into SQL, so you can use them on a database. But
+it works only in R, so it does not help when the work has to be done in Python.
 
-Julia has an answer of its own. [TidierData](https://github.com/TidierOrg/TidierData.jl)
-keeps the names of dplyr and tidyr, with an `@` in front of each verb. It helps a person
-who moves between R and Julia, and it does not reach Python. Many people now use two or
-three languages, because they want to or because they have to. god is for them.
+[Ibis](https://ibis-project.org/) does something like that in Python. You write your steps in
+one way, and Ibis writes them again for the engine that you use, one of more than twenty. It is
+serious work by people who have thought about this for longer than I have. But it works only in
+Python, and it joins the steps with dots too, which is the style that I cannot keep.
 
-### What was actually wanted
+[TidierData](https://github.com/TidierOrg/TidierData.jl) is for Julia. It keeps the names of
+dplyr and tidyr, with an `@` in front of each verb. So it helps a person who moves between R and
+Julia, and it does not reach Python.
 
-All three attempts have one thing in common, and it is the connector. pandas and
-polars chain with `.`, polars in R chains with `$`, and data.table nests inside
-brackets.
+Each of the three solves a part of the problem. dbplyr and Ibis let you use one set of words on
+many engines, but the words in R are not the words in Python. TidierData shares its words with
+R, and not with Python. god tries to do the part that is left: the same sentence in all three
+languages. It does not aim at twenty engines. Many people now use two or three languages,
+because they want to or because they have to. god is for them.
 
-A dot is how English ends a sentence. Using it to join the steps of one works
-against what the mark already means, and what I had left after a week was a row
-of dots with no memory of which order they went in.
+### What I wanted
 
-`|>` does not read that way. It points at the next step, and what it says is
-*then*.
+pandas, polars and data.table are the three tools that I could not keep. For me, the difficulty
+was how the steps are joined. pandas and polars use a dot, polars in R uses `$`, and data.table
+writes the steps inside square brackets.
 
-So the ask was narrow. dplyr and tidyr's sentence, in Python and in a SQL job,
-with as little changed as the languages allow.
+Many people read a dot there without any trouble. For me, a dot ends a sentence, as in English.
+What I had left after a week was a row of dots, and no memory of the order they went in.
 
-That turned out to be two things: `>>` where R writes `|>`, and `col.revenue`
-where R writes `revenue`. Every verb, every keyword and every argument position
-is the same in both. `>>` was picked to point the same way `|>` points, which is
-the whole of its job here. Python cannot have `|>` itself, and the [Writing it in
-Python](../languages/python.qmd) chapter says why.
+`|>` works better for me. It points at the next step, and I can read it as *then*.
 
-Julia came later, and it needed no spelling of its own. It writes `|>` as R
-does, and `col.revenue` as Python does.
+So what I wanted was small: the sentence of dplyr and tidyr, in Python and for tables in a
+database, with as little changed as the languages allow.
 
-So this is not a better dplyr, and it is not trying to be. It is dplyr's reading
-experience in the places dplyr cannot go, and the price of carrying it there is
-a much smaller vocabulary than dplyr has. Whether that trade is worth making is
-yours to judge, and the [All of it at once](all-of-it-at-once.qmd)
-chapter shows the size of it.
+That turned out to be two changes: `>>` where R writes `|>`, and `col.revenue` where R writes
+`revenue`. The verbs, the small words and the order of everything are the same in both. `>>` was
+chosen because it points the same way as `|>`. Python cannot have `|>` itself, and the chapter
+[Writing it in Python](../languages/python.qmd) says why.
 
-### The bar this sets
+Julia came later, and it needed nothing new. It writes `|>` as R does, and `col.revenue` as
+Python does.
 
-Reading it on day one and writing it on day two is the promise the preface makes. There
-is a second half, and it is the harder one. You should still have it after a year away.
-Not remember that it exists. Be able to write a sentence in it, after twelve months of
-not touching it, without opening this book.
+So god is not a better dplyr, and it is not trying to be. It reads like dplyr in the places where
+dplyr cannot go. The price is that god has far fewer words than dplyr. You can judge for yourself
+whether that is worth it: the chapter [All of it at once](all-of-it-at-once.qmd) shows them all.
 
-That is the standard a physical skill meets and a syntax usually does not. It is
-the reason the vocabulary is closed, the reason a word means one thing in every
-sentence, and the reason several useful things are deliberately missing.
+### What god has to do well
 
-It also sets what counts as success, and that is not what a feature list would
-suggest. No vocabulary this small covers everything anyone does with data, and
-this one is not trying to. Covering enough of it, in a form that stays
-learned, is what this one is for. The [What this grammar does not
-do](../appendices/e-coverage.qmd) appendix says what happens when you reach the
-edge.
+The preface makes a promise: you can read a sentence of god on day one, and write one on day two.
+There is a second half, and it is harder. You should still be able to do it after a year away.
+That does not mean remembering that god exists. It means writing a sentence after twelve months
+without it, and without opening this book.
+
+People keep a skill like riding a bicycle in that way, and they usually do not keep a syntax. So
+god has a short list of words, and a word means the same thing in every sentence. That is also
+why several useful things are missing on purpose.
+
+So success is not a long list of features. No list of words this short covers everything that
+people do with data, and god does not try to. It tries to cover enough, in a form that you can
+keep. The appendix [What this grammar does not do](../appendices/e-coverage.qmd) says what to do
+when you need more.
 
 ## What this grammar borrows, and from where
 
@@ -459,15 +468,21 @@ grouping and its two reshaping directions are all recognizable from there, and
 where god differs it is usually because it had to say the same thing in two
 languages at once.
 
-One further idea comes from **Hangeul**, the Korean alphabet designed in 1443,
-by way of this project's sibling. It is one idea rather than a theme: parts that
-combine the same way every time are easy to read and easy to write. That is the
-whole of the borrowing, and nothing else about the alphabet is claimed here.
+The other idea comes from **Hangeul** (한글), the Korean alphabet. King Sejong made its
+twenty-eight letters in 1443. The book that introduced them in 1446 ends with a text by
+the scholar Jeong Inji. It says how easy the letters are to learn, here in English
+[@hunminjeongeum1446]:
 
-Applied, it means a small set of verbs, functions and delimiters where a rule
-you learn in one place works the same in every other. The promise at the top
-of the preface is what that regularity is *for*. And one working test checks
-it: if you can say something two ways, one of them is a bug. Report it.
+> A wise person can understand them before the morning is over, and even a foolish person
+> can learn them in ten days.
+
+The same text gives the reason: there are only twenty-eight letters, they are simple, and
+they can be used in endless ways. The hope for god is to be like that for work with
+tables. It has a small set of words, and a rule you learn for one task works the same in
+every other. So it should be quick to learn, and stay with you for a long time.
+
+One test checks the rules: if you can say something two ways, one of them is a bug.
+Report it.
 
 Those are the reasons. The words come next, in the part [The six
 verbs](../parts/six-verbs.qmd), and its first chapter answers a whole question with
