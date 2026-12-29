@@ -3590,6 +3590,66 @@ if (!is.null(god:::god_walk_up(dirname(god:::god_source_dir())))) {
 }
 unlink(tmp_engine)
 
+# **The engine that `configure` downloads** (2026-12-28). `.prepare` lists it in a copy of the repository, the package
+# is taken out of that copy, and `configure` runs there with no Rust to be found, as on a reader's Linux. The address is
+# a file's, so this needs no network.
+if (.Platform$OS.type == "unix" && dir.exists(pkg_src) && file.exists(".github/engine-sources.sh") &&
+    file.exists("target/release/god-cli")) local({
+  at <- normalizePath(tempfile("fetch"), mustWork = FALSE)
+  dir.create(file.path(at, "tree", "r-pkg", "god"), recursive = TRUE)
+  on.exit(unlink(at, recursive = TRUE))
+  tree <- file.path(at, "tree")
+  for (part in c("Cargo.toml", "Cargo.lock", ".github")) file.copy(part, tree, recursive = TRUE)
+  for (crate in c("god-core", "god-cli")) {
+    dir.create(file.path(tree, crate))
+    file.copy(file.path(crate, c("Cargo.toml", "src")), file.path(tree, crate), recursive = TRUE)
+  }
+  file.copy(file.path(pkg_src, c(".prepare", "configure", "DESCRIPTION", "tools")), file.path(tree, "r-pkg", "god"), recursive = TRUE)
+
+  # The archive, with the engine as a program and as a library, and the listing that names it.
+  packed <- file.path(at, "packed")
+  dir.create(packed)
+  library <- if (Sys.info()[["sysname"]] == "Darwin") "libgod_engine.dylib" else "libgod_engine.so"
+  file.copy(file.path("target/release", c("god-cli", library)), packed, copy.date = TRUE)
+  archive <- file.path(at, "engine.tar.gz")
+  before <- setwd(packed); utils::tar(archive, c("god-cli", library), compression = "gzip", tar = "internal"); setwd(before)
+  tools_of <- new.env()
+  sys.source(file.path(pkg_src, "tools/engine.R"), tools_of)
+  computer <- strsplit(tools_of$this_computer(), " ")[[1L]]
+  sources <- system2("sh", ".github/engine-sources.sh", stdout = TRUE)
+  install <- function(sha = tools_of$sha256(archive), of = sources, address = paste0("file://", archive), arch = computer[2L]) {
+    listing <- file.path(at, "Artifacts.toml")
+    writeLines(c(paste("# Built from the sources", of), "", "[[god_engine]]", sprintf('arch = "%s"', arch), sprintf('os = "%s"', computer[1L]),
+                 "    [[god_engine.download]]", sprintf('    url = "%s"', address), sprintf('    sha256 = "%s"', sha)), listing)
+    alone <- file.path(at, "alone")
+    unlink(alone, recursive = TRUE)
+    said <- system(sprintf("cd %s && sh .prepare %s 2>&1", shQuote(file.path(tree, "r-pkg", "god")), shQuote(listing)), intern = TRUE)
+    dir.create(alone)
+    file.copy(file.path(tree, "r-pkg", "god"), alone, recursive = TRUE)
+    # `/usr/bin` can have a Rust of its own, so a case that is to fail names one that is too old for the build.
+    writeLines(c("#!/bin/sh", "echo 'cargo 1.10.0'"), file.path(alone, "cargo"))
+    Sys.chmod(file.path(alone, "cargo"), "755")
+    said <- c(said, suppressWarnings(system(sprintf(
+      "cd %s && env -u GOD_CLI HOME=%s PATH=%s:/usr/bin:/bin:/usr/sbin:/sbin R_HOME=%s sh ./configure 2>&1",
+      shQuote(file.path(alone, "god")), shQuote(alone), shQuote(alone), shQuote(R.home())), intern = TRUE)))
+    list(said = paste(said, collapse = " "), files = base::sort(list.files(file.path(alone, "god", "inst", "bin"))),
+         left = file.exists(file.path(alone, "god", "tools", "fetched")))
+  }
+  good <- install()
+  check("an install with no Rust downloads its engine, as a program and as a library", good$files, base::sort(c("god-cli", library)))
+  check("and leaves nothing of the download behind", good$left, FALSE)
+  wrong <- install(sha = strrep("0", 64L))
+  check("a file that is not the right one is not used", wrong$files, character())
+  check("and the reader is told so", grepl("is not the one it should be, so it was not used", wrong$said, fixed = TRUE), TRUE)
+  gone <- install(address = paste0("file://", archive, ".gone"))
+  check("a file that is not there is told of too", c(length(gone$files), grepl("It could not be downloaded", gone$said, fixed = TRUE)), c(0, 1))
+  other <- install(arch = "vax")
+  check("and so is a kind of computer that has none", grepl("none ready-made for this kind of computer", other$said, fixed = TRUE), TRUE)
+  older <- install(of = strrep("0", 64L))
+  check("an engine of other sources is never offered", c(length(older$files), grepl("no engine of these sources to download", older$said, fixed = TRUE),
+                                                          grepl("downloading", older$said, fixed = TRUE)), c(0, 1, 0))
+})
+
 # knitr stays optional: `.onLoad` registers `knit_print` only where knitr
 # exists, and an `S3method(knit_print, ...)` line in NAMESPACE would make it a
 # load-time dependency. A default `roxygenise()` once nearly wrote that line,
@@ -4179,7 +4239,9 @@ for (version in c("2.0.0", "2.1.0.9000", "10.0.1")) {
   check(paste("DuckDB", version, "is one god runs on"), god:::god_check_duckdb(version), NULL)
 }
 check_error("DuckDB 1.5.5 is told of, with what to run", god:::god_check_duckdb("1.5.5"),
-            "god needs DuckDB 2.0 or later, and this R has 1.5.5. Run `install.packages(\"duckdb\")`")
+            "god needs DuckDB 2.0 or later, and this R has 1.5.5. Run `install.packages(\"duckdb\", repos = \"https://packagemanager.posit.co/cran/latest")
+check_error("and on Linux from the address that has it ready-built there", god:::god_check_duckdb("1.5.5", "Linux"),
+            paste0("cran/latest/bin/linux/manylinux_2_28-", R.version$arch, "/", R.version$major, ".", sub("[.].*", "", R.version$minor), "\")`, and then"))
 
 # **A table in the connection starts a sentence as a data frame does**
 # (2026-12-23). The Python suite asks the same of it.

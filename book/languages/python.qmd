@@ -741,6 +741,16 @@ Each platform has its own **wheel**, a ready-built package with the engine
 inside, so nothing is compiled and no Rust is needed. The wheels cover macOS,
 Linux and 64-bit Windows.
 
+Homebrew's Python, and the Python of a newer Debian or Ubuntu, let `pip` install only into
+an environment of your own. `pip` then stops with the words `externally-managed-environment`.
+Make an environment in your project's folder, and install god there:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install grammar-of-data
+```
+
 god needs Python 3.11 or newer and DuckDB 2.0 or newer. `pip` brings DuckDB with god. If
 yours is older, god says so, and `pip install --upgrade duckdb` brings the new one. `pip`
 brings pandas and pyarrow too. pyarrow carries text between a pandas table and DuckDB, so

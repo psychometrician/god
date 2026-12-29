@@ -11,8 +11,8 @@
 # tarball: `.Rbuildignore` keeps `inst/bin/` out, because in a development
 # checkout it holds whatever the last install left there, and a tarball that
 # carried it installed an engine from weeks before its own sources. A tarball
-# gets its engine at install, from the crates `.prepare` stages in
-# `tools/rust/`, or from `$GOD_CLI`:
+# gets its engine at install: the release's own, by the list that `.prepare` puts
+# in `tools/rust/`, or one built from the crates beside that list, or `$GOD_CLI`:
 #
 #   r-pkg/god/.prepare                                  # stage the crates
 #   R CMD build r-pkg/god                               # tars the package
@@ -20,13 +20,14 @@
 #
 #   GOD_CLI="$PWD/target/release/god-cli" R CMD check god_*.tar.gz
 #
-# Five ways the engine arrives, in the order they are tried:
+# Six ways the engine arrives, in the order they are tried:
 #
 #   1. already in `inst/bin/`   — a release tarball, and no workspace beside it
 #   2. $GOD_CLI                 — an engine built somewhere else
 #   3. a `target/` above us     — a development checkout
 #   4. built from the workspace — the crate sources that traveled with the repo
-#   5. built from `tools/rust/` — the crate sources staged *inside* the package
+#   5. downloaded               — the one the release made for this computer
+#   6. built from `tools/rust/` — the crate sources staged *inside* the package
 #
 # **Step 4 is what makes `remotes::install_github()` work.** A GitHub tarball
 # carries `god-core/`, `god-cli/`, `Cargo.toml` and `Cargo.lock` but not
@@ -34,14 +35,20 @@
 # step 3. Building takes seconds, which is why it is last of the two: any engine
 # already present is preferred over compiling one.
 #
-# **Step 5 is what makes a subdirectory build work, and it is the one the package
-# farm needs.** That farm clones the whole repository but then runs `R CMD build`
+# **Step 5 is what most readers on Linux get, and every reader whose R is older than
+# the ones the package farm builds for.** R gives them the source package, and until
+# 0.3.0 that asked for Rust. `tools/engine.R` downloads the engine that was made and
+# tried for this kind of computer, checks it against the SHA-256 in the package, and
+# leaves the build for a computer where that does not work.
+#
+# **Step 6 needs the sources inside the package**, because a subdirectory build has
+# nothing above it. The farm clones the whole repository but then runs `R CMD build`
 # on the `subdir` alone, so `../../` does not exist in the resulting tarball and
 # steps 3 and 4 both miss. `.prepare` runs before that build, in the full clone,
 # and copies the crates to `tools/rust/` — a directory `R CMD build` ships and
-# `R CMD INSTALL` does not try to compile. That is the only source left.
+# `R CMD INSTALL` does not try to compile.
 #
-# Failing loudly when none of the five holds is the point. Installing a package
+# Failing loudly when none of the six holds is the point. Installing a package
 # that is guaranteed not to answer anything is the silent drop this project
 # refuses everywhere else, so the diagnostic below gives direction rather than a
 # verdict.
@@ -200,7 +207,7 @@ build_engine() {
     return 0
   fi
 
-  say "* god: no prebuilt engine found — building it from ${_root}/."
+  say "* god: building the engine from its source, in ${_root}/. This takes a few minutes on a small computer."
   "${_cargo}" --version >&2 || true
 
   # **Build from inside the workspace, not with `--manifest-path` from outside.**
@@ -333,7 +340,32 @@ if [ -z "${FOUND}" ] && [ -n "${WORKSPACE}" ]; then
   FOUND="${BUILT_ENGINE}"
 fi
 
-# 5. Build it from the crate sources staged *inside* the package by `.prepare` —
+# 5. The engine that the release made for this kind of computer.
+#
+#    Never in a checkout, where the engine wanted is the one of these sources. It is asked for its
+#    version, as every engine that is found is. That also tells whether it runs here: one for a newer
+#    Linux than this does not, and then the build below is what works.
+FETCHED="tools/fetched"
+WHY_NOT_FETCHED=""
+if [ -z "${FOUND}" ] && [ -z "${WORKSPACE}" ] && [ -f "${STAGED}/engines.txt" ]; then
+  _rscript="${R_HOME}/bin/Rscript"
+  if [ ! -x "${_rscript}" ] && [ ! -x "${_rscript}.exe" ]; then _rscript="Rscript"; fi
+  say "* god: downloading the engine that was made for this kind of computer."
+  rm -rf "${FETCHED}"
+  if WHY_NOT_FETCHED="$("${_rscript}" --vanilla tools/engine.R "${STAGED}/engines.txt" "${FETCHED}" 2>/dev/null)"; then
+    if [ "$(engine_version "${FETCHED}/${EXE}")" = "${VERSION}" ]; then
+      FOUND="${FETCHED}/${EXE}"
+    else
+      WHY_NOT_FETCHED="The one for this kind of computer came, and does not run here."
+    fi
+  fi
+  if [ -z "${FOUND}" ]; then
+    WHY_NOT_FETCHED="${WHY_NOT_FETCHED:-R could not be started to download it.}"
+    say "* god: no ready-made engine. ${WHY_NOT_FETCHED}"
+  fi
+fi
+
+# 6. Build it from the crate sources staged *inside* the package by `.prepare` —
 #    a subdirectory build, which is how the package farm arrives. There is no
 #    workspace above that tarball, so this is the only source left.
 HAS_SOURCES=""
@@ -353,6 +385,17 @@ fi
 # last.
 if [ -z "${FOUND}" ]; then
   say "----------------------------- god ------------------------------"
+  if [ -n "${WHY_NOT_FETCHED}" ]; then
+    say "god's engine comes ready-made, and not here:"
+    say "  ${WHY_NOT_FETCHED}"
+    case "${WHY_NOT_FETCHED}" in
+      *"could not be downloaded"*)
+        say "If this computer was not online, install the package again when it is." ;;
+    esac
+    say ""
+    say "It can also be built on this computer, and that did not work either."
+    say ""
+  fi
   case "${WHY}" in
     old)
       say "god builds its engine from the Rust sources this package carries,"
@@ -436,5 +479,6 @@ for _library in libgod_engine.so libgod_engine.dylib god_engine.dll; do
     echo "* god: and the same engine as a library, ${_library}"
   fi
 done
+rm -rf "${FETCHED}"
 
 exit 0

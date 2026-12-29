@@ -32,7 +32,12 @@
 # nothing. DuckDB appears in the manifest as a *dev*-dependency, which that build
 # never touches. A vendoring step would therefore copy nothing and prove nothing.
 #
-# Usage:  sh .prepare
+# **It also stages where the engine can be downloaded ready-made.** A release puts the engine on the web for
+# five kinds of computer, and `Artifacts.toml` in Julia's package names each file with its SHA-256. The same
+# files are R's: `tools/rust/engines.txt` has a line for each. **A listing that was made from other sources
+# than these is left out**, and then the package builds its engine. The listing says which sources it is of.
+#
+# Usage:  sh .prepare [a listing in the form of Artifacts.toml, in the place of Julia's]
 
 set -e
 
@@ -88,5 +93,26 @@ for f in "${DEST}/Cargo.toml" "${DEST}/Cargo.lock" \
     exit 1
   fi
 done
+
+LISTING="${1:-${WORKSPACE}/jl-pkg/GrammarOfData/Artifacts.toml}"
+if [ -n "${1:-}" ] && [ ! -f "$1" ]; then
+  echo "god/.prepare: there is no listing of engines at $1." >&2
+  exit 1
+fi
+SOURCES="$(sh "${WORKSPACE}/.github/engine-sources.sh")"
+if [ -f "${LISTING}" ] && grep -q "^# Built from the sources ${SOURCES}" "${LISTING}"; then
+  awk '
+    { value = $0; sub(/^[^"]*"/, "", value); sub(/".*$/, "", value) }
+    $1 == "arch" { arch = value }
+    $1 == "os" { os = value }
+    $1 == "url" { url = value }
+    $1 == "sha256" { print os, arch, value, url }' "${LISTING}" > "${DEST}/engines.txt"
+fi
+if [ -s "${DEST}/engines.txt" ]; then
+  echo "* god/.prepare: the engine can be downloaded for $(wc -l < "${DEST}/engines.txt" | tr -d ' ') kinds of computer"
+else
+  rm -f "${DEST}/engines.txt"
+  echo "* god/.prepare: no engine of these sources to download, so the package builds its own"
+fi
 
 echo "* god/.prepare: staged $(du -sh "${DEST}" | cut -f1) into ${DEST}/"

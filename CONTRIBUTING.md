@@ -340,7 +340,8 @@ Inside the R package, which is the one with files a reader has to tell apart:
 | `R/zzz.R` | How a pipeline prints inside a rendered document |
 | `NAMESPACE` | Hand maintained, not roxygen generated |
 | `man/` | roxygen's output. Regenerate it; see below |
-| `configure` | Builds or bundles the engine into `inst/bin/`, and refuses rather than installing a package that cannot run |
+| `configure` | Finds, downloads or builds the engine for `inst/bin/`, and refuses rather than installing a package that cannot run |
+| `tools/engine.R` | The download of the engine at the install, and the check that it is the right file |
 
 **What does not go in either binding: any decision at all.** Validation,
 defaults, coercion and every error message live in the grammar. A binding finds
@@ -692,8 +693,16 @@ shuffled, and compares the values. A `take` with no `sort`, `summarize` or
 purpose is listed in the file with the rows that tie, and an entry nothing
 needs any more fails the check. Each sentence it cannot run is named with why.
 
-**The engine builds with Rust 1.75**, which `Cargo.toml` names. On Linux the R package
-builds it with the Rust that the machine has, and Ubuntu 22.04 and 24.04 install that
+**The R package downloads its engine where R installs it from source.** That is so on
+Linux, and with an R that is older than the ones R-universe builds for. The files are the ones that Julia's package
+downloads, and `Artifacts.toml` names them, with the SHA-256 of each and one of the
+sources they were built from. `.prepare` puts the list into the package only where those
+sources are its own, so a change to the engine is never hidden by an older download. Then,
+and where the download does not work, the package builds its engine with Rust.
+`r-install.yml` installs it on GitHub as a reader does, on R 4.2 and later.
+
+**The engine builds with Rust 1.75**, which `Cargo.toml` names. Where the R package builds
+it, the Rust is the one that the machine has, and Ubuntu 22.04 and 24.04 install that
 version. So newer parts of Rust's own library are out of reach: write `map_or(true, …)`
 for `Option::is_none_or`, and a `match` for `Option::inspect`. A job on GitHub builds with
 that version. To do it here, run `rustup toolchain install 1.75 --profile minimal` once,

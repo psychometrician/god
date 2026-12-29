@@ -87,6 +87,9 @@ line to write.
 ### Installing
 
 - On Windows, god needs no other library. 0.2.3 needed one from Microsoft's Visual C++.
+- The page of the R package says how to get DuckDB ready-built on Windows, macOS and Linux, for R 4.2 and later.
+- On Linux, and with an older R, the R package downloads its engine. You no longer need Rust.
+- On a Mac with an Intel processor, R gets an engine that runs there. 0.2.3 from R-universe did not.
 - When the R package cannot install, it says why, and how to mend it.
 - `pip` installs pyarrow with god.
 

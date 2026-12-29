@@ -57,8 +57,8 @@ jobs:
       - name: The Rust suite
         run: cargo test --release
 
-  # **The R package on the oldest R and the oldest Rust that it names.** On Linux it is built from its source with what the
-  # machine has, and Ubuntu 22.04 and 24.04 install Rust 1.75. Every other job here has the newest of both, so a part of
+  # **The R package on the oldest R and the oldest Rust that it names.** Where its engine cannot be downloaded it is built with
+  # the Rust that the machine has, and Ubuntu 22.04 and 24.04 install 1.75. So the list of downloads is taken out here. Every other job here has the newest of both, so a part of
   # either that came later stops a reader and nothing else. `R CMD check` builds the engine, installs the package and runs
   # its suite. The engine's own suite is not run, because the DuckDB that it asks needs a newer Rust.
   oldest:
@@ -93,8 +93,8 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
         with:
           working-directory: r-pkg/god
-      - name: Stage the engine sources
-        run: cd r-pkg/god && sh .prepare
+      - name: Stage the engine sources, and no engine to download
+        run: cd r-pkg/god && sh .prepare && rm -f tools/rust/engines.txt
       - name: Build and check with no engine path
         run: |
           unset GOD_CLI

@@ -5,7 +5,8 @@
 # A Julia package brings a program with it as an artifact: `Pkg.add` reads Artifacts.toml, downloads the
 # archive for the reader's computer and unpacks it. Each wheel already holds the engine for one kind of
 # computer, as a program and as a library, built and tried by `python-wheels.yml`. So Julia's readers get
-# those same files, and there is one build of the engine and not two.
+# those same files, and there is one build of the engine and not two. The R package downloads them too, from
+# the addresses in this file, where the sources that it names are the package's own.
 #
 # `git-tree-sha1` is a hash of the unpacked folder and not of the archive, so Julia works it out here.
 #
@@ -58,7 +59,9 @@ function main(tag, wheels, address = "https://github.com/psychometrician/god/rel
     end
     length(entries) == needs || error("$(length(entries)) wheels in $wheels, and $needs are needed")
     out = joinpath("jl-pkg", "GrammarOfData", "Artifacts.toml")
-    write(out, "# Written by .github/make-julia-artifacts.jl. The engine, one entry for each kind of computer.\n\n" * join(entries, "\n"))
+    sources = readchomp(`sh $(joinpath(@__DIR__, "engine-sources.sh"))`)
+    write(out, "# Written by .github/make-julia-artifacts.jl. The engine, one entry for each kind of computer.\n" *
+               "# Built from the sources $sources, as .github/engine-sources.sh counts them.\n\n" * join(entries, "\n"))
     println("$out names $(length(entries)) archives")
 end
 

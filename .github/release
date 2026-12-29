@@ -5,8 +5,8 @@
 #     .github/release --ci          run CI on commits that `main` has not published, through a draft pull request
 #     .github/release <version>     move the number, build and run the suites, then stop
 #     .github/release --tag py      push py-v<version>, which goes to PyPI after an approval in the browser
-#     .github/release --engines     make the engines' release that Julia's package downloads from; then git pull
-#     .github/release --r           push main to `release`, and ask r-universe to build it
+#     .github/release --engines     make the engines' release that R's and Julia's packages download from; then git pull
+#     .github/release --r           install R's package as a reader does, push main to `release`, and ask r-universe to build it
 #     .github/release --julia notes.md
 #                                   install the release copy of Julia's package, then register it in General
 #
@@ -121,6 +121,36 @@ engines() {
   note "then: .github/release --r, and .github/release --julia notes.md"
 }
 
+# The engines' release has to be out, and of these sources: a change to the engine after it would leave R's readers
+# with a package that builds its own, and Julia's with an older one.
+engines_are_out() {
+  local toml="$JULIA/Artifacts.toml"
+  [ -f "$toml" ] || die "$toml is missing. Run .github/release --engines, let it finish, then git pull"
+  grep -q "/engine-v$VERSION/" "$toml" || die "$toml is of another version. Run .github/release --engines, then git pull"
+  grep -q "^# Built from the sources $(sh .github/engine-sources.sh)" "$toml" ||
+    die "the engine's sources have changed since $toml was made. Run .github/release --engines, then git pull"
+  ok "$toml names engine-v$VERSION for $(grep -c '^\[\[god_engine\]\]' "$toml") kinds of computer"
+}
+
+# What the farm will have, installed here before it does: a fresh copy of the commit, made ready and built as the
+# farm does it. The engine has to be the one downloaded, because a reader on Linux may have no other.
+try_r() {
+  local dir
+  dir="$(mktemp -d)"
+  step "Building R's package from this commit, and installing it as a reader does"
+  git clone -q "file://$ROOT" "$dir/god"
+  (cd "$dir/god/r-pkg/god" && sh .prepare) >"$dir/said.txt" 2>&1 || { cat "$dir/said.txt"; die ".prepare failed"; }
+  mkdir "$dir/built" "$dir/library"
+  if (cd "$dir/built" && R CMD build "$dir/god/r-pkg/god" && env -u GOD_CLI R CMD INSTALL --library="$dir/library" god_*.tar.gz) >>"$dir/said.txt" 2>&1 &&
+     grep "bundled god-cli $VERSION from tools/fetched/" "$dir/said.txt" &&
+     (cd "$dir/built" && env -u GOD_CLI R_LIBS="$dir/library" Rscript "$ROOT/.github/check-r-on-windows.R"); then
+    rm -rf "$dir"
+    ok "it downloads its engine and answers"
+  else
+    die "the release copy did not install with a downloaded engine. What it said is in $dir/said.txt. Do not release it."
+  fi
+}
+
 # r-universe builds the `release` branch and not `main`. It builds mostly on Linux, and the `installed` job of
 # tests.yml is that check, so this waits for it at this exact commit.
 release_r() {
@@ -130,6 +160,8 @@ release_r() {
   head_is_main
   said="$(ci_says)"
   [ "$said" = green ] || die "tests.yml is '$said' at $(here), and the release branch waits for green"
+  engines_are_out
+  try_r
   step "Releasing god $VERSION to r-universe"
   git push origin main:release || die "could not push main to release"
   said="$(curl -s -X PATCH https://psychometrician.r-universe.dev/api/sync)"
@@ -167,7 +199,7 @@ try_julia() {
 }
 
 release_julia() {
-  local notes="${1:-}" toml="$JULIA/Artifacts.toml" sha
+  local notes="${1:-}" sha
   versions_agree "$VERSION"
   # The registry asks what changed, and stops a version whose middle number moved if the notes name nothing
   # that broke. The first registration is asked for the same, so that the habit is there from the start.
@@ -175,9 +207,7 @@ release_julia() {
   need_gh
   head_is_main
   sha="$(git rev-parse HEAD)"
-  [ -f "$toml" ] || die "$toml is missing. Run .github/release --engines, let it finish, then git pull"
-  grep -q "/engine-v$VERSION/" "$toml" || die "$toml is of another version. Run .github/release --engines, then git pull"
-  ok "$toml names engine-v$VERSION for $(grep -c '^\[\[god_engine\]\]' "$toml") kinds of computer"
+  engines_are_out
   try_julia
   step "Registering GrammarOfData $VERSION from $(here)"
   gh api "repos/$REPO/commits/$sha/comments" -f body="$(printf '@JuliaRegistrator register subdir=%s\n\nRelease notes:\n\n%s\n' "$JULIA" "$(cat "$notes")")" >/dev/null ||

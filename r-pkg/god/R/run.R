@@ -653,11 +653,16 @@ god_ended <- function(said) {
 # package reached with `::` is never checked again. DuckDB 1.5.5 answered a
 # `take_last` over a PostgreSQL table with no rows and no error (2026-12-23), so an
 # old one is told of and not run on.
-god_check_duckdb <- function(version = getNamespaceVersion("duckdb")[[1L]]) {
+#
+# The line in the message brings DuckDB ready-built. CRAN has none for Linux, where R would build it for a long time,
+# and for an R older than about two years it has only a DuckDB that is refused here again.
+god_check_duckdb <- function(version = getNamespaceVersion("duckdb")[[1L]], system = Sys.info()[["sysname"]]) {
   if (numeric_version(version) < "2.0.0") {
     god_stop(sprintf(paste0(
       "god needs DuckDB 2.0 or later, and this R has %s. Run ",
-      "`install.packages(\"duckdb\")`, and then start R again"), version), call. = FALSE)
+      "`install.packages(\"duckdb\", repos = \"https://packagemanager.posit.co/cran/latest%s\")`, and then start R again"),
+      version, if (system == "Linux") paste0("/bin/linux/manylinux_2_28-", R.version$arch, "/", getRversion()[1L, 1:2]) else ""),
+      call. = FALSE)
   }
 }
 

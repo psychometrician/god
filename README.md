@@ -84,14 +84,23 @@ run("sales then sort [revenue] descending then take 3")
 
 ## Install
 
-In R:
+In R 4.2 or later:
+
+On Windows and macOS:
 
 ```r
 install.packages("god",
-  repos = c("https://psychometrician.r-universe.dev", "https://cloud.r-project.org"))
+  repos = c("https://psychometrician.r-universe.dev",
+            "https://packagemanager.posit.co/cran/latest"))
 ```
 
-On Linux, and with Homebrew's R, [read this first](https://github.com/psychometrician/god/blob/main/r-pkg/god/README.md#install).
+On Linux:
+
+```r
+linux <- paste0("https://packagemanager.posit.co/cran/latest/bin/linux/manylinux_2_28-",
+                R.version$arch, "/", getRversion()[1, 1:2])
+install.packages("god", repos = c("https://psychometrician.r-universe.dev", linux))
+```
 
 In Python 3.11 or later:
 

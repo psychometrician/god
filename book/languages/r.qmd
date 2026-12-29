@@ -694,22 +694,54 @@ even then, which helps when you want to see what a verb made of your R.
 
 ## Installing god and checking the version
 
-god installs from R-universe:
+god needs R 4.2 or newer. This installs it on Windows and macOS:
 
 ```r
 install.packages("god",
   repos = c("https://psychometrician.r-universe.dev",
-            "https://cloud.r-project.org"))
+            "https://packagemanager.posit.co/cran/latest"))
 ```
 
-On Windows, and on macOS with CRAN's build of R, this installs a binary with
-the engine inside, and nothing else is needed. An R that installs packages
-from source, as Homebrew's R and most Linux builds do, compiles the engine
-during the install. That needs [Rust](https://rustup.rs/) 1.75 or newer, and a C compiler,
-which most computers that build R packages have.
+And this installs it on Linux:
 
-god needs R 4.2 or newer and DuckDB 2.0 or newer. R brings DuckDB with god. If yours is
-older, god says so, and `install.packages("duckdb")` brings the new one.
+```r
+linux <- paste0("https://packagemanager.posit.co/cran/latest/bin/linux/manylinux_2_28-",
+                R.version$arch, "/", getRversion()[1, 1:2])
+install.packages("god", repos = c("https://psychometrician.r-universe.dev", linux))
+```
+
+The first address is R-universe, which has god. The second has the two packages that god
+uses, ready-built for each system. On Linux its address says which processor and which R
+you have, so the first two lines ask R for them. The two packages are:
+
+- **duckdb** does the heavy work. god needs version 2.0 or newer.
+- **DBI** is what R uses to talk to a database, and DuckDB is one.
+
+You do not load either of them yourself.
+
+CRAN has both packages too. But CRAN has no ready-built packages for Linux, so your
+computer would build DuckDB, and that takes a long time. For an R older than about two
+years, CRAN has only an older DuckDB, which god cannot use. The ready-built packages for
+Linux need a Linux from 2019 or later.
+
+On Windows and on a Mac, god itself is ready-built if your R is newer than about two
+years. On Linux, and with an older R, your computer puts god together. It downloads god's
+engine, checks that it is the right file, and compiles a small piece of C. This takes a
+few seconds and needs a C compiler:
+
+- On Windows, install [Rtools](https://cran.r-project.org/bin/windows/Rtools/).
+- On a Mac, run `xcode-select --install` in a terminal.
+- On Debian or Ubuntu, run `sudo apt install build-essential` in a terminal.
+
+If the engine cannot be downloaded, god builds it, and that needs
+[Rust](https://rustup.rs/) 1.75 or newer. If you have no Rust, the install stops and says
+what to do.
+
+Homebrew's R builds every package, DuckDB too. With R from
+[CRAN](https://cran.r-project.org/bin/macosx/) you do not have to wait for that.
+
+If you install god from a file on your computer, install duckdb and DBI first, from the
+second address. R brings no other packages when it installs a file.
 
 `library(god)` attaches the verbs, and `packageVersion` says which god you
 have:

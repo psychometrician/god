@@ -109,6 +109,14 @@ registry has taken it in, which is a few days after this release.
 
 * On Windows god needs no other library. 0.2.3 asked for `VCRUNTIME140.dll`,
   which comes with Microsoft's Visual C++, and could not start without it.
+* The package's front page has a line that installs god with DuckDB ready-built,
+  one for Windows and macOS and one for Linux.
+* On Linux, and with an older R, the package downloads the engine that was made
+  for that kind of computer, and checks that it is the right file. You no longer
+  need Rust. Without a connection to GitHub, the package builds the engine with
+  Rust, as before.
+* On a Mac with an Intel processor, the package has an engine that runs there.
+  0.2.3 from R-universe had the one for Apple's processors.
 * When the R package cannot install, it says why: no Rust, a Rust that is too
   old, or a build that the system stopped, with a fix for each.
 * `pip` installs pyarrow with god.

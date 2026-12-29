@@ -54,21 +54,28 @@ run("sales then sort [revenue] descending then take 3")
 
 ## Install
 
-On Linux, begin with the second block below: it saves a long wait.
+On Windows and macOS:
 
 ```r
 install.packages("god",
-  repos = c("https://psychometrician.r-universe.dev", "https://cloud.r-project.org"))
+  repos = c("https://psychometrician.r-universe.dev",
+            "https://packagemanager.posit.co/cran/latest"))
 ```
 
-On Windows, and on macOS with R from CRAN, that is all. On Linux, and with Homebrew's R, the package is built on
-your computer, which needs a C compiler and [Rust](https://rustup.rs/) 1.75 or newer. DuckDB takes long to build, so on
-Linux take it ready-built first (glibc 2.28 or later):
+On Linux:
 
 ```r
-install.packages(c("DBI", "duckdb"),
-  repos = "https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/latest")
+linux <- paste0("https://packagemanager.posit.co/cran/latest/bin/linux/manylinux_2_28-",
+                R.version$arch, "/", getRversion()[1, 1:2])
+install.packages("god", repos = c("https://psychometrician.r-universe.dev", linux))
 ```
+
+It needs R 4.2 or later. This also installs the two packages that god uses: duckdb, which does the heavy work, and
+DBI, which R uses to talk to a database. The second address has both of them ready-built for your system and your R.
+Without it, a computer with Linux has to build DuckDB, and that takes a long time.
+
+On Linux, and with an R older than about two years, R puts god together on your computer. That takes a few seconds
+and needs a C compiler.
 
 Load god after the tidyverse, because dplyr and purrr use some of the same words. `?keep` opens the page of a word,
 and every word has one.

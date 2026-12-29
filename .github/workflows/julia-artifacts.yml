@@ -6,7 +6,8 @@
 #
 # Each wheel for Python holds the engine for one kind of computer, as a program and as a library. The
 # archives are made from the wheels, built and tried here as for PyPI, so readers of both languages run
-# the same files. Nothing goes to PyPI from here.
+# the same files. Nothing goes to PyPI from here. R's package downloads them too, on Linux and with an older R,
+# so its release waits for this one.
 #
 # `.github/release --engines` starts it.
 
@@ -62,7 +63,7 @@ jobs:
         run: |
           tag="engine-v$VERSION"
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "Engines $tag" --notes \
-            "The engine that Julia's package downloads, one archive for each kind of computer. This is not a release of a package."
+            "The engine that the packages for Julia and R download, one archive for each kind of computer. This is not a release of a package."
           gh release upload "$tag" dist/*.tar.gz --clobber
 
       # A registered package carries its own `Artifacts.toml`, so the file is committed.

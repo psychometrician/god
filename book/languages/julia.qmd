@@ -752,6 +752,13 @@ because the names of Julia packages are written out. It brings DataFrames.jl and
 DuckDB with it. The engine is a small program built for your computer, so nothing is
 compiled in Rust, and you need no Rust.
 
+Julia's `using` finds only the packages that you added yourself. So to write
+`using DataFrames`, and make a table of your own, add that one too:
+
+```julia
+Pkg.add("DataFrames")
+```
+
 god needs Julia 1.10 or newer. The first sentence of a session takes longer than the
 ones after it, because Julia compiles code the first time that it runs it.
 `pkgversion` says which god you have:

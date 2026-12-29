@@ -1,0 +1,157 @@
+# The R package, installed as a reader installs it: the line of its front page, on a computer with no checkout.
+#
+# On Linux, and with an R that is older than the ones the package farm builds for, R gives a reader the source
+# package. That package downloads the engine that the release made for this kind of computer. No release has to
+# exist for this to be tried: the package and the engines are served from the machine that installs them.
+#
+# Every place has to say that the engine came as a download and that DuckDB came ready-built. Either one can be
+# built from its source instead, so an install that ended well would not tell.
+
+name: r install
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "r-pkg/**"
+      - "god-core/**"
+      - "god-cli/**"
+      - ".github/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wheels:
+    uses: ./.github/workflows/python-wheels.yml
+
+  site:
+    name: the package and its engines, as a release has them
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+      - uses: julia-actions/setup-julia@4c0cb0fce8556fdb04a90347310e5db8b1f98fb9 # v2
+        with:
+          version: "1"
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          use-public-rspm: true
+      - name: The engines, and the package that names them
+        run: |
+          mkdir -p site/engines site/src/contrib
+          julia .github/make-julia-artifacts.jl engines dist http://127.0.0.1:8765/engines
+          mv dist/*.tar.gz site/engines/
+          (cd r-pkg/god && sh .prepare)
+          test "$(wc -l < r-pkg/god/tools/rust/engines.txt)" = 5
+          (cd site/src/contrib && R CMD build "$GITHUB_WORKSPACE/r-pkg/god")
+          Rscript -e 'tools::write_PACKAGES("site/src/contrib", type = "source")'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: r-site
+          path: site
+          retention-days: 7
+
+  # These images hold R, a C compiler and nothing of Rust's.
+  linux:
+    name: ${{ matrix.image }}, ${{ matrix.os }}
+    needs: site
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, image: "rocker/r-ver:4.2.3" }
+          - { os: ubuntu-latest, image: "rocker/r-ver:4.4.3" }
+          - { os: ubuntu-latest, image: "rocker/r-ver:4.6" }
+          - { os: ubuntu-latest, image: "r-base:4.6.2" }
+          - { os: ubuntu-24.04-arm, image: "rocker/r-ver:4.6" }
+    # Named, because the shell that GitHub takes otherwise does not notice where the first part of a pipe fails.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: r-site
+          path: site
+      - name: Install it
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory site >/dev/null 2>&1 &
+          sleep 2
+          docker run --rm --network host -v "$PWD:/checkout:ro" "${{ matrix.image }}" sh -c '
+            ! command -v cargo || exit 1
+            mkdir /tmp/reader && cp -R /checkout/.github /checkout/r-pkg /tmp/reader/ && cd /tmp/reader &&
+            Rscript .github/install-as-a-reader.R http://127.0.0.1:8765 /tmp/library 2>&1 &&
+            cd /tmp && R_LIBS=/tmp/library Rscript /tmp/reader/.github/check-r-on-windows.R 2>&1' | tee said.txt
+      - name: The engine was downloaded, and DuckDB came ready-built
+        run: |
+          grep "bundled god-cli .* from tools/fetched/" said.txt
+          grep "the same engine as a library" said.txt
+          if grep "installing \*source\* package .*duckdb" said.txt; then exit 1; fi
+
+  # An R that the package farm has no ready-made package for. These machines have Rust, so only the words
+  # below tell that it was not used.
+  others:
+    name: R ${{ matrix.r }}, ${{ matrix.os }}
+    needs: site
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, r: "4.2" }
+          - { os: windows-latest, r: "4.4" }
+          - { os: macos-15, r: "4.4" }
+          - { os: macos-15-intel, r: "4.4" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        if: matrix.os != 'macos-15-intel'
+        with:
+          r-version: ${{ matrix.r }}
+      # The step above also asks Homebrew for tools that god does not need, and Homebrew builds them on an Intel Mac,
+      # which takes longer than the job may. So R alone, from the file that CRAN has for a reader.
+      - name: R from CRAN
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/R.pkg" https://cloud.r-project.org/bin/macosx/big-sur-x86_64/base/R-4.4.3-x86_64.pkg
+          pkgutil --check-signature "$RUNNER_TEMP/R.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/R.pkg" -target /
+          Rscript -e 'stopifnot(R.version$arch == "x86_64"); R.version.string'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: r-site
+          path: site
+      - name: Install it
+        run: |
+          mkdir -p "$RUNNER_TEMP/reader/r-pkg/god"
+          cp -R .github "$RUNNER_TEMP/reader/"
+          cp r-pkg/god/README.md "$RUNNER_TEMP/reader/r-pkg/god/"
+          python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          "$python" -m http.server 8765 --bind 127.0.0.1 --directory site >/dev/null 2>&1 &
+          sleep 2
+          cd "$RUNNER_TEMP/reader"
+          Rscript .github/install-as-a-reader.R http://127.0.0.1:8765 library 2>&1 | tee said.txt
+          R_LIBS=library Rscript .github/check-r-on-windows.R
+      - name: The engine was downloaded, and DuckDB came ready-built
+        run: |
+          cd "$RUNNER_TEMP/reader"
+          grep "bundled god-cli .* from tools/fetched/" said.txt
+          grep "the same engine as a library" said.txt
+          if grep "installing \*source\* package .*duckdb" said.txt; then exit 1; fi

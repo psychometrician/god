@@ -64,9 +64,20 @@ ANSWER = """```
 ```"""
 
 INSTALL = {
-    "R": """```r
+    "R": """On Windows and macOS:
+
+```r
 install.packages("god",
-  repos = c("https://psychometrician.r-universe.dev", "https://cloud.r-project.org"))
+  repos = c("https://psychometrician.r-universe.dev",
+            "https://packagemanager.posit.co/cran/latest"))
+```
+
+On Linux:
+
+```r
+linux <- paste0("https://packagemanager.posit.co/cran/latest/bin/linux/manylinux_2_28-",
+                R.version$arch, "/", getRversion()[1, 1:2])
+install.packages("god", repos = c("https://psychometrician.r-universe.dev", linux))
 ```""",
     "Python": """```bash
 pip install grammar-of-data
@@ -77,18 +88,13 @@ Pkg.add("GrammarOfData")
 ```""",
 }
 
-# What stands in front of the line that installs it, on the language's own page.
-BEFORE = {"R": "On Linux, begin with the second block below: it saves a long wait.\n\n"}
-
 NOTES = {
-    "R": """On Windows, and on macOS with R from CRAN, that is all. On Linux, and with Homebrew's R, the package is built on
-your computer, which needs a C compiler and [Rust](https://rustup.rs/) 1.75 or newer. DuckDB takes long to build, so on
-Linux take it ready-built first (glibc 2.28 or later):
+    "R": """It needs R 4.2 or later. This also installs the two packages that god uses: duckdb, which does the heavy work, and
+DBI, which R uses to talk to a database. The second address has both of them ready-built for your system and your R.
+Without it, a computer with Linux has to build DuckDB, and that takes a long time.
 
-```r
-install.packages(c("DBI", "duckdb"),
-  repos = "https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/latest")
-```
+On Linux, and with an R older than about two years, R puts god together on your computer. That takes a few seconds
+and needs a C compiler.
 
 Load god after the tidyverse, because dplyr and purrr use some of the same words. `?keep` opens the page of a word,
 and every word has one.""",
@@ -114,12 +120,11 @@ def page(language):
         first = "\n\n".join(["In R:", FIRST["R"], "In Python:", FIRST["Python"], "In Julia:", FIRST["Julia"],
                              "One answer, in all three:", ANSWER])
         install = "\n\n".join(
-            ["In R:", INSTALL["R"],
-             f"On Linux, and with Homebrew's R, [read this first]({CODE}/blob/main/r-pkg/god/README.md#install).",
+            ["In R 4.2 or later:", INSTALL["R"],
              "In Python 3.11 or later:", INSTALL["Python"], "In Julia 1.10 or later:", INSTALL["Julia"]])
     else:
         first = "\n\n".join([FIRST[language], ANSWER])
-        install = BEFORE.get(language, "") + "\n\n".join([INSTALL[language], NOTES[language]])
+        install = "\n\n".join([INSTALL[language], NOTES[language]])
     written = "" if language != "Julia" else (
         "\nMuch of this package's code was written with AI models, and is reviewed and maintained by its author.\n")
     return f"""{title}

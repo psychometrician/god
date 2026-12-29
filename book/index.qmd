@@ -316,30 +316,32 @@ chapter [What it wrote](chapters/what-it-wrote.qmd) has examples.
 
 ## Installing it
 
-god brings the other packages that it needs, and DuckDB is one of them.
+DuckDB comes with god, so there is nothing else to install.
 
-In R, from R-universe:
+In R, version 4.2 or later, on Windows and macOS:
 
 ```r
 install.packages("god",
   repos = c("https://psychometrician.r-universe.dev",
-            "https://cloud.r-project.org"))
+            "https://packagemanager.posit.co/cran/latest"))
 ```
 
-On Windows, and on a Mac with R from CRAN, god arrives ready to use. On Linux, and with
-Homebrew's R, your computer has to build it, and that needs
-[Rust](https://rustup.rs/) and a C compiler. DuckDB takes a long time to build. So on
-Linux, run this first, and DuckDB arrives ready-built:
+In R on Linux:
 
 ```r
-install.packages(c("DBI", "duckdb"),
-  repos = "https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/latest")
+linux <- paste0("https://packagemanager.posit.co/cran/latest/bin/linux/manylinux_2_28-",
+                R.version$arch, "/", getRversion()[1, 1:2])
+install.packages("god", repos = c("https://psychometrician.r-universe.dev", linux))
 ```
+
+The first address has god. The second has the two packages that god uses: duckdb, which
+does the heavy work, and DBI, which R uses to talk to a database. You do not load them
+yourself. On Linux, R also asks for a C compiler, which most computers with R have.
 
 Then `library(god)` attaches the verbs. With the book's tables loaded, which the
 next section shows, every example in this book runs as printed.
 
-In Python, from PyPI, ready to use on Windows, macOS and Linux:
+In Python, version 3.11 or later:
 
 ```bash
 pip install grammar-of-data
@@ -349,7 +351,7 @@ The install name and the import name differ, because `god` was taken on PyPI
 in 2016 by an unrelated package: you install `grammar-of-data`. Then
 `from god import *` adds the verbs, as `library(god)` does in R.
 
-In Julia, from its own package manager:
+In Julia, version 1.10 or later:
 
 ```julia
 using Pkg
