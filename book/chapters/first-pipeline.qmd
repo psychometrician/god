@@ -304,7 +304,7 @@ Nothing ran and nothing broke. The message says what stopped and what to write
 instead, and every refusal in this book is held to that standard. It shows your
 step in the text form, whichever language you wrote it in.
 
-The code has a few words you have not met. `collect` asks for the answer. In
+`collect` is here because it asks for the answer, and god checks the sentence then. In
 Python, the lines with `try` and `except` print god's message without the long
 error report Python puts around it. You will see them again in other Python tabs
 that show a refusal, and you do not need them in your own work.
