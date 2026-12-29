@@ -158,3 +158,9 @@ for _up in (_here, *_here.parents):
 for _name in (n.strip() for n in _cast if n.strip() and not n.lstrip().startswith("#")):
     globals()[_name] = god_table(_name)
 ```
+
+```{r}
+#| include: false
+# A PDF cannot show HTML. `on-paper.R` says how a drawing and Python's tables are shown there.
+if (knitr::is_latex_output()) source(find_up("book/on-paper.R"), local = TRUE)
+```

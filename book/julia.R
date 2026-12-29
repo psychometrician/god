@@ -120,7 +120,7 @@ god_julia_engine <- function(options) {
   out <- lapply(answer$pieces, function(piece) {
     switch(piece$is,
            table = knitr::knit_print(god_julia_words(god_julia_table(piece)), options),
-           picture = knitr::asis_output(piece$text),
+           picture = knitr::asis_output(if (knitr::is_latex_output()) on_paper_picture(piece$text) else piece$text),
            note = if (isTRUE(options$message)) piece$text,
            piece$text)
   })

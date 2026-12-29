@@ -357,11 +357,9 @@ format:
     # remember. The list is measured from the book rather than guessed, and the
     # filter carries the measurement and the reasoning beside it.
     #
-    # It sits under `html:` rather than at the top level because that is the
-    # only format this book has. If a PDF is ever added, name the filter again
-    # under `pdf:` instead of hoisting this: a format's `filters:` replaces the
-    # value above it rather than adding to it, so hoisting would silently drop
-    # whatever the other format lists.
+    # It is named under `html:` and again under `pdf:`, and not once above both: a
+    # format's `filters:` replaces the value above it rather than adding to it, so
+    # a list above would be dropped without a word.
     filters:
       - package-names.lua
       # The release number beside the book's title, in the sidebar and on the front page.
@@ -380,6 +378,60 @@ format:
     # A pipeline hands this setting straight through, so every language prints
     # the same way and none picks a format of its own.
     df-print: kable
+
+  # **The book as one file**, for reading without a connection, for printing and for an
+  # archive. `quarto render` makes both, and `quarto render --to html` the site alone, which
+  # is what the published site is built with. A preview shows the site.
+  #
+  # Every page's code runs once for each format, so making both takes twice as long.
+  pdf:
+    documentclass: scrreprt
+    number-sections: true
+    toc-depth: 2
+    pdf-engine: lualatex
+    date-format: long
+    df-print: kable
+    filters:
+      - package-names.lua
+      - version.lua
+      - run-quotes.lua
+      - tabs-on-paper.lua
+      # Last, since it splits one piece of code into several.
+      - code-breaks.lua
+    include-in-header:
+      text: |
+        % A long line wraps instead of running off the paper. `Highlighting` is the code
+        % that a chunk shows, and `verbatim` is what it printed, a refusal's message too.
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+        \DefineVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+        % The name of a language above its example, kept on the page of the code below it.
+        % A label needs room for some lines of its code below it, or it goes to the next page with them.
+        % Right after a heading it does not ask, because the heading would stay behind.
+        \usepackage{needspace}
+        \makeatletter
+        \newcommand{\exampletab}[2][8]{\par\if@nobreak\else\Needspace{#1\baselineskip}\fi
+          \addvspace{0.9\baselineskip}{\sffamily\small\bfseries #2}\nopagebreak\par\nopagebreak}
+        % The contents, with room for a page number of four digits.
+        \renewcommand{\@pnumwidth}{2.2em}
+        \renewcommand{\@tocrmarg}{3.2em}
+        \makeatother
+        % The day this copy was made, so that a reader of a kept file knows how old it is.
+        \publishers{\normalsize Updated \today}
+        % The chapter and the page number at the top of every page but a chapter's first.
+        \usepackage[headsepline]{scrlayer-scrpage}
+        \clearpairofpagestyles
+        \automark[section]{chapter}
+        \ihead{\headmark}
+        \ohead{\pagemark}
+        \cfoot[\pagemark]{}
+        \pagestyle{scrheadings}
+        % Latin Modern has no Korean letter and not every sign, and prints nothing in their
+        % place. Two fonts that every TeX Live has stand behind it.
+        \directlua{luaotfload.add_fallback("godletters", { "batang.ttf:mode=harf;", "STIX-Regular.otf:mode=harf;" })}
+        \setmainfont{Latin Modern Roman}[RawFeature={fallback=godletters}]
+        \setsansfont{Latin Modern Sans}[RawFeature={fallback=godletters}]
+        \setmonofont{Latin Modern Mono}[RawFeature={fallback=godletters}]
 
 # Freeze stays off, and it has to. The tables in this book are computed by the
 # engine binary rather than by the `.qmd`, and freeze invalidates on `.qmd`

@@ -33,7 +33,15 @@ local function beside(title, number)
 end
 
 function Pandoc(doc)
-  local number = pandoc.Span(read_version(), pandoc.Attr("", { "book-version" }))
+  local version = read_version()
+  -- A PDF has one title, on its cover. Its own name, in a list of files, is the title alone.
+  if FORMAT:match("latex") then
+    local alone = pandoc.utils.stringify(doc.meta.title)
+    doc.meta["title-meta"] = doc.meta["title-meta"] or alone
+    doc.meta.title = beside(doc.meta.title, pandoc.RawInline("latex", "{\\normalfont\\sffamily\\large " .. version .. "}"))
+    return doc
+  end
+  local number = pandoc.Span(version, pandoc.Attr("", { "book-version" }))
   local book
   doc.blocks = doc.blocks:walk({
     Span = function(el)

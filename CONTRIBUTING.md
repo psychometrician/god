@@ -596,15 +596,21 @@ python3 book/check_same.py                # and its tabs are one sentence, but f
 Rscript book/check_agreement.R            # and every tab of an example answers with
                                           # one table, in one order, the `run` tab from
                                           # every language (needs book/.venv and Julia)
-Rscript book/check_template.R             # the verb-chapter shape, and every page ends on prose
+Rscript book/check_template.R             # the verb-chapter shape, every page ends on prose,
+                                          # and no code is wider than the page
 Rscript book/check_links.R                # every link into the book says what it leads to
 Rscript book/check_promises.R             # the five rules the book states
 Rscript book/check_peeks.R                # every page shows a table before an example reads it
 Rscript book/check_render.R               # the rendered book, for the defects only output has
 python3 book/readability.py               # a report, not a gate
 
-cd book && quarto render --to html
+cd book && quarto render --to html         # the site
+cd book && quarto render                   # the site and the book as one PDF, in book/_book
 ```
+
+The PDF needs LaTeX, which `quarto install tinytex` brings, and `rsvg-convert` for the
+drawings (`brew install librsvg` on a Mac). It runs every example a second time. The published
+site is built with `--to html`, so neither is needed to change a page.
 
 The book's examples run in R, in Python and in Julia. R reaches Python through
 reticulate, and no Jupyter kernel is involved, so neither `jupyter` nor
