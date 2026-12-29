@@ -561,9 +561,9 @@ sales |>
 
 :::
 
-If the answer should leave those sales out, drop them first with `drop_missing
-[maker]`. Either way the sentence says what happens to them. The North sold no
-Sprocket, so its `unlisted` cell is empty, and `missing 0` before `giving` fills
+If the answer should leave those sales out, drop them first, with `drop_missing`
+on `maker`. Either way the sentence says what happens to them. The North sold no
+Sprocket, so its `unlisted` cell is empty, and a `missing` of 0 fills
 it, as the section [Saying what it makes](#saying-what-it-makes) shows. The
 chapter [The rows that are not there](rows-that-are-not-there.qmd) closes this
 part with the rows a table never held.

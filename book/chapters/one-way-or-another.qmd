@@ -321,9 +321,9 @@ Half of the neighboring tools keep an unpaired value and half make it missing,
 so whichever way god chose, the sentence would surprise someone arriving from
 the other half. Writing the ending is how you say you thought about it.
 
-A pair may make a value missing. That is how "this value means absent" is
-written: `look_up([code], "", missing, otherwise [code])` turns empty text
-into a hole and leaves everything else alone. The pairs are written values on
+A pair may make a value missing. That is how you say "this value means absent". Pair empty
+text with a missing value, and let `otherwise` name the column itself. Then empty text
+becomes a hole, and everything else stays as it was. The pairs are written values on
 both sides, and that is the boundary between the two words. When a question is
 a comparison, or an answer is computed, the sentence needs `when`.
 

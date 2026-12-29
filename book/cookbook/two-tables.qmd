@@ -206,7 +206,7 @@ and Python's `is` means something else. Every region has a manager, so no row is
 left without one. The answer groups by `manager`, a column `sales` never had.
 
 **One verb away.** A short lookup can be written inside the sentence, with no
-second table.
+second table. In the `run` tab,
 `sales then add [manager] as look_up([region], "West", "Ada", "East", "Grace", "North", "Alan", otherwise missing)`
 gives each row its manager with no `managers` at all. The [One way or
 another](../chapters/one-way-or-another.qmd) chapter teaches `look_up`. Keys
@@ -301,9 +301,8 @@ Gizmo is listed, and no sale is for a Gizmo. `not` is `!` in R and Julia, and
 belong to the table the sentence starts from.
 
 **One verb away.** The sales of a product that `products` does not list:
-swap the two tables,
-`sales then keep where (not matching(products, by [product]))`, which finds
-the two Sprocket sales. The products that *were* sold: remove the `not`.
+swap the two tables, so that the sentence begins with `sales` and `matching` asks about
+`products`. It finds the two Sprocket sales. The products that *were* sold: remove the `not`.
 
 ## How do you stack a second batch? {#stack-two-tables}
 

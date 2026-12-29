@@ -25,8 +25,8 @@ to be learned again in the other. The other laws serve this one.
 
 ## One word, one meaning
 
-`by` groups, wherever it appears. `as` names, wherever it appears. `where` asks,
-wherever it appears. The temptation is convenience: one word that means roughly
+`by` makes groups, wherever it appears. `all_but` leaves columns out, wherever it appears.
+The temptation is convenience: one word that means roughly
 similar things in different places. The cost is that a reader is never sure
 again, and keeps checking the manual. You saw this law in the chapter [The words
 that repeat](words-that-repeat.qmd). It is the reason a verb you have never seen

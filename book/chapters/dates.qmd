@@ -414,7 +414,7 @@ collect(diary |>
 
 :::
 
-Counting the days of the month instead, `day([e]) - day([d])`, gives the wrong
+Counting the days of the month instead, `day(e) - day(d)`, gives the wrong
 answer whenever the two dates fall in different months.
 
 ## Rows after a date
@@ -505,7 +505,7 @@ collect(sales |>
 :::
 
 `between` asks for the days from one date to another and includes both, as in
-`between([date], to_date("2026-08-01"), to_date("2026-08-31"))`.
+`between(date, to_date("2026-08-01"), to_date("2026-08-31"))`.
 
 ## Rows from one month
 

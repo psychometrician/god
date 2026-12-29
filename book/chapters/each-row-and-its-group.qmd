@@ -207,8 +207,8 @@ sales |>
 
 :::
 
-Doohickey and Sprocket pass, and all of their orders come back. `keep where
-[revenue] >= 80` asks a different question. It looks at each order alone, so it
+Doohickey and Sprocket pass, and all of their orders come back. To keep
+every order of 80 or more is a different question. It looks at each order alone, so it
 also keeps the larger orders of a Widget and a Gadget.
 
 To ask whether at least one row passes, compare the group's `largest` value. A

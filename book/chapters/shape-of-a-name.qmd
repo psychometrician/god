@@ -61,11 +61,11 @@ survey |> pick(where(starts_with(name, "q")))
 
 :::
 
-`name` is the word for whichever column is being considered. There are three
-tests of its shape, `starts with`, `ends with` and `contains`, and they combine
-with `and`, `or` and `not` like any other condition. In R, Python and Julia each
-is a function, with `name` first. `is` still means an exact match, so a column
-named in full can be part of the same question:
+`name` is the word for whichever column is being considered. There are three tests of its
+shape: what it starts with, what it ends with, and what it contains. They combine with
+*and*, *or* and *not* like any other condition. In R, Python and Julia each test is a
+function, with `name` first: `starts_with`, `ends_with` and `contains`. You can also ask for
+one exact name, so a column named in full can be part of the same question:
 
 ::: {.panel-tabset}
 
@@ -133,7 +133,7 @@ survey |> pick(where(contains(name, "q")))
 
 :::
 
-When you know the names themselves, `is in` asks whether the name is on a list.
+When you know the names themselves, you can ask whether the name is on a list.
 Names and a `where` can stand in one `pick`, so the column that says who each
 row is about can come first:
 

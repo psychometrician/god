@@ -81,7 +81,7 @@ revenue: two orders with a total of 500.
 
 **One verb away.** A year at a time: take `month` out of the `by` and out of
 the `sort`, and two rows come back. The day of the week instead of the month:
-`[weekday] as weekday([d])` in place of `[month] as month([d])`, with
+make `weekday` with `weekday(d)`, in place of `month` with `month(d)`, and write
 `weekday` for `month` in the `by` and the `sort`. Monday counts as 1. The
 number of orders beside the revenue: add `row_count()` to the `summarize`.
 Each region's months: add `region` to the `by`.
@@ -141,7 +141,7 @@ that row's date.
 
 **One verb away.** A total that starts again in each region: `by = region` on
 the `add`, or `by = col.region` in Python and Julia. Units instead of money:
-`running_total([quantity])`. For a total of only the last few orders, rather
+`running_total(quantity)`. For a total of only the last few orders, rather
 than of every order so far, see the `rolling` recipe below.
 
 ## What changed since the period before? {#change-since-before}
@@ -206,9 +206,9 @@ years up to that row's year. The first `change` is missing, because the table
 has no year before 1952. The largest gain, 3.23 years, came between 1957 and
 1962. The smallest, 0.603 years, came between 2002 and 2007.
 
-**One verb away.** Ten years back instead of five: `previous([life], 2)`,
+**One verb away.** Ten years back instead of five: `previous(life, 2)`,
 because the rows are five years apart. The change as a share of the earlier
-value: divide the difference by `previous([life])`. Several countries at once:
+value: divide the difference by `previous(life)`. Several countries at once:
 keep more than one country, and put `by = country` on the `add`, or `by =
 col.country` in Python and Julia. Each country is then compared only with its
 own earlier rows. The value one row ahead rather than behind: `following`.
@@ -339,7 +339,7 @@ steps as the repair.
 `previous`, with the two dates swapped inside `days_between`. The wait between
 one region's orders: `by = region` on the `add` that holds `previous`, or `by =
 col.region` in Python and Julia. The days since a fixed start:
-`days_between(to_date("2025-11-03"), [d])`, which needs no sort at all.
+`days_between(to_date("2025-11-03"), d)`, which needs no sort at all.
 
 ## How long did each streak last? {#streaks}
 
@@ -412,15 +412,15 @@ is. The longest is the first: six orders of 100 or more, from November to
 January. The longest streak of smaller orders is three, from July to
 September.
 
-**One verb away.** The longest streak first: `sort [orders] descending` at the
-end, or `sort(orders, desc = TRUE)` in R. Only the streaks of large orders:
-`keep where [large]` at the end. Streaks of the same product: leave out the step
+**One verb away.** The longest streak first: a `sort` on `orders` at the end, with
+the largest first. Only the streaks of large orders: a `keep` at the end, for the rows
+where `large` is true. Streaks of the same product: leave out the step
 that makes `large`, and write `product` wherever the sentence says `large`.
 Streaks within each region: `by = region` on the `add` that makes `changed` and
 on the one that makes `streak`, or `by = col.region` in Python and Julia, and
 `region` in the `by` of the `summarize`. How far into its streak each order is:
-`[place] as row_number()` in an `add` with `by = streak`, in place of the
-`summarize`. In a column with missing values, each missing value starts a streak
+a column `place` with `row_number()`, in an `add` with `by = streak`, in place
+of the `summarize`. In a column with missing values, each missing value starts a streak
 of its own, because god does not treat two missing values as equal. To count
 neighboring ones as one streak, use `fill_missing` first.
 

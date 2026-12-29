@@ -63,10 +63,9 @@ sortable, and summable like anything the table arrived with.
 
 ## The name goes first
 
-`as` is the word that names what was made, and the name comes first: new name,
-then the value. In R, Python and Julia you type `=`, and it does the job of
-`as`; the text form writes the word out. `rename` and `summarize` use the same
-order, so there is one direction to remember across the whole grammar.
+When you make a column, its new name comes first, and then its value. In the `run` tab, the
+word between them is `as`. In the other tabs, it is `=`. `rename` and `summarize` use the
+same order, so there is one direction to remember across the whole grammar.
 
 In English you might say it in the other order, "total revenue as sold", and SQL writes it
 that way: `SUM(revenue) AS sold`. god puts the name first because R, Python and Julia do, so
@@ -178,9 +177,9 @@ new column goes after all of them. The doubled `revenue` exists only in the
 sentence's answer. The `sales` your session holds is unchanged, the way every
 verb leaves its table.
 
-Another value in the same step reads the old column too. In
-`add [revenue] as [revenue] * 2, [margin] as [revenue] - [cost]`, the margin
-comes from the revenue before it was doubled. A note tells you so, and shows
+Another value in the same step reads the old column too. Suppose one `add` doubles
+`revenue`, and also makes `margin` from `revenue` and `cost`. The margin then comes from the
+revenue before it was doubled. A note tells you so, and shows
 the two steps that read the new one.
 
 ## `remainder`: what is left after dividing
@@ -275,7 +274,7 @@ sentence cannot come back two ways depending on where it ran. It is the same
 decision [`weekday`](dates.qmd) needed, for the same reason: a difference that
 never announces itself is worse than one that stops you.
 
-Integer division has no word of its own. It is `round_below([n] / 3)`, using a
+Integer division has no word of its own. It is `round_below(n / 3)`, using a
 word the next section introduces.
 
 You do not have to write either one. R's `%%` and `%/%` are read as `remainder`
@@ -421,7 +420,7 @@ edges |> add(below = round_below(col.n), above = round_above(col.n))
 :::
 
 Both can stand around an aggregation too. In a `summarize`,
-`round_below(average([revenue]))` is the average without its decimal places.
+`round_below(average(revenue))` is the average without its decimal places.
 
 For the nearest whole number, or a number kept to a given number of decimal
 places, the word is `round_to`. It has a chapter of its own,
@@ -430,8 +429,7 @@ sign, its powers, its roots and its logarithms.
 
 ## What travels with it
 
-- `as` names what a step makes, name first, exactly as it does in `rename` and in
-  `summarize`.
+- The new name comes first, exactly as it does in `rename` and in `summarize`.
 - The whole expression language works inside `add`: arithmetic here, and, in the
   part [What goes in a column](../parts/values.qmd), the text repairs,
   conversions, rounding and powers, dates, and conditionals, all written in this

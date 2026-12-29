@@ -303,7 +303,7 @@ SQL?](chapters/sql-and-god.qmd#why-not-write-sql) puts the two side by side.
 
 The engine checks your sentence before any calculation starts. It compares the sentence with
 the names of your columns, and with what each one holds, such as text or numbers. Suppose
-you write `[revenu]`, and your table has `[revenue]`. The engine tells you so at once, and
+you write `revenu`, and your table has `revenue`. The engine tells you so at once, and
 DuckDB does not start.
 
 If your table is in a database, the database usually does some of DuckDB's work. A

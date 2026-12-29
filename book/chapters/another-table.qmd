@@ -185,12 +185,17 @@ arrive. The two hold the same value on every row that matched, so bringing
 both would be bringing one column twice. Keeping this table's name is what
 lets the rest of the sentence go on saying `region`.
 
-`is` here is the same word the grammar uses for equality everywhere else. R,
-Python and Julia write `==`: R and Julia have no `is` operator, and Python's
-`is` already means something else. That one word is the only difference.
+In the `run` tab, `is` means equal, as it does in every other place. The other tabs write
+`==`, because R and Julia have no `is` operator, and Python's `is` already means something
+else. That one word is the only difference.
 
-A key with one name and a key with two names can share one `by`, separated by
-commas: `by [product], [region] is [area]`.
+A key with one name and a key with two names can share one `by`:
+
+| Where | Two keys in one `by` |
+|---|---|
+| `run` | `by [product], [region] is [area]` |
+| R | `by = c(product, region == area)` |
+| Python and Julia | `by = [col.product, col.region == col.area]` |
 
 What arrives is a column like any other. The next step groups by `manager`,
 a column `sales` never had.

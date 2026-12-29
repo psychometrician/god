@@ -601,5 +601,5 @@ more on a cluster. A word that is not above is not in the grammar. Asking for
 one gets a refusal that lists the words it could have been, and names the
 nearest when the spelling is close. When another tool's name means a word the
 grammar has, the refusal names that word, with your column in it. The refusal
-of `mean([revenue])` names `average([revenue])`, and the refusal of `round`
+of `mean(revenue)` names `average(revenue)`, and the refusal of `round`
 names `round_to`.

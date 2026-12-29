@@ -238,7 +238,7 @@ not in the answer, not even with a 0. So when a product you expected is not ther
 had no such order.
 
 Two of the products have one order each. Counts are often equal, so this `sort` has a
-second key, `[product]`, to put equal counts in a fixed order.
+second key, `product`, to put equal counts in a fixed order.
 
 ## The `sort` goes last
 
@@ -354,12 +354,14 @@ them. After the `summarize`, one row stands for one country, and there are 30. T
 
 Each of these four questions differs from the first one in this chapter by one step:
 
-| Question | Step to change | Write |
+| Question | Step to change | What you write in `run` |
 |---|---|---|
 | And in 2025? | `keep` | `[date] < "2026-01-01"` |
 | And for each product? | `summarize` | `by [product]` |
 | How much on an average order? | `summarize` | `average([revenue])` |
-| Which region brought in the least? | `sort` | leave out `descending`, or `desc` in the other tabs |
+| Which region brought in the least? | `sort` | leave out `descending` |
+
+In the other tabs, you change the same step. For the last question, leave out `desc`.
 
 The steps you do not change keep their meaning, so you never have to write the whole
 sentence again. The next chapter, [Calculate, then

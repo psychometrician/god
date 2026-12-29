@@ -55,9 +55,14 @@ and `add` gives them another column, but neither one moves a row.
 
 ## Why there is no ascending
 
-The text form writes `descending` after a column to put its largest value first.
-The three languages say the same thing with `desc = TRUE` in R, `desc = True` in
-Python and `desc = true` in Julia.
+To put the largest value first, you say so:
+
+| Where | Largest first |
+|---|---|
+| `run` | `sort [revenue] descending` |
+| R | `sort(revenue, desc = TRUE)` |
+| Python | `sort(col.revenue, desc = True)` |
+| Julia | `sort(col.revenue, desc = true)` |
 
 There is no matching word `ascending`, because ascending is what happens when
 you do not ask for anything. A word that means "do the default" is a second way
@@ -104,11 +109,12 @@ sales |> sort(col.product, col.revenue, desc = col.revenue)
 :::
 
 Each key has its own direction. Here the products run from A to Z, and inside
-each product the largest revenue comes first. The text form marks the key, with
-`descending` after it. R, Python and Julia name the key in `desc`: `desc =
-revenue`, or `desc = col.revenue`. To reverse two keys, give both in a list:
-`desc = c(product, revenue)` in R, and `desc = [col.product, col.revenue]` in
-Python and Julia.
+each product the largest revenue comes first. In the `run` tab, `descending` stands after
+the key that it reverses.
+
+In the other tabs, `desc` names that key: `desc = revenue` in R, and `desc = col.revenue` in
+Python and Julia. To reverse two keys, give both in a list: `desc = c(product, revenue)` in
+R, and `desc = [col.product, col.revenue]` in Python and Julia.
 
 ## `take_last`: the rows at the end
 
@@ -300,8 +306,8 @@ drops them unless you tell it to keep them.
 
 ## What travels with it
 
-- `descending`, which is `desc` in the three languages, works in every place that gives an
-  order.
+- You can ask for the largest first in every place that gives an order, and not only in
+  `sort`.
 - A `sort` in front of `take` answers "which are the largest?" for the whole table.
   The chapter [The first of each group](the-first-of-each-group.qmd) asks it for
   each region.

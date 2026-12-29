@@ -46,8 +46,8 @@ Only the name changed. The values are the same, and the column is still in the
 same place. `sales` itself still says `revenue`, because every verb makes a new
 table.
 
-The new name goes first, and the old name follows it. The text form puts `as`
-between the two, and R, Python and Julia put `=`. In Python and Julia the new
+The new name goes first, and the old name follows it. In the `run` tab, `as` stands between
+the two. In the other tabs, it is `=`. In Python and Julia the new
 name has no `col.` before it, because you are giving a name and not reading a
 column.
 
@@ -106,8 +106,8 @@ rule](shape-of-a-name.qmd#renaming-by-a-rule), in a later part, shows how.
 
 ## What travels with it
 
-- The new name goes first in every verb that makes a column. `summarize` and `add`
-  use the same order, with the same `as`, or `=` in the three languages.
+- The new name goes first in every verb that makes a column, so `summarize` and `add` use
+  the same order.
 - `rename` never removes a column. To choose which columns stay, use `pick`.
 
 ## What it refuses

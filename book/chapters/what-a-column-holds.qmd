@@ -65,7 +65,7 @@ survey |> pick(where(kind == "number"))
 
 :::
 
-Both questions can go in the same `where`, combined with `and`.
+Both questions can go in the same `where`, combined with *and*.
 
 ::: {.panel-tabset}
 
@@ -259,7 +259,7 @@ survey |> keep(starts_with(col.region, "W"))
 
 :::
 
-So `starts with` means one thing, "this text begins with that text", and the subject
+So `starts_with` means one thing, "this text begins with that text", and the subject
 says what text is being asked about. Writing it is what keeps the two apart.
 
 The alternative would have been `pick(starting("q"))`, which is shorter and
@@ -276,7 +276,7 @@ and Julia write that one `starts_with(col.region, "W")`.
 The three tests read text literally, with no pattern language hiding inside.
 Regular expressions and SQL `LIKE` patterns treat marks such as `.` and `%` as
 instructions; here they only ever mean themselves. They mean themselves when
-the text is read from a column too, as in `[product] starts with [prefix]`. If you
+the text is read from a column too, as in `starts_with(product, prefix)`. If you
 know R, you may write the test with `grepl`, which reads a regular expression.
 god reads a `grepl` as `contains` only where its pattern means the same either
 way. A `grepl` whose pattern holds a mark such as `^` or `.` is refused, and

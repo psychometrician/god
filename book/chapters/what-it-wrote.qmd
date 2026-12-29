@@ -246,7 +246,7 @@ writes `d["margin"]` inside a small function.
 That is why the pandas code reads least like the other two. A plainer form was
 not missed; pandas has none. pandas has no single way to chain steps. Its
 chaining form uses `.assign` and `.loc[lambda d: ...]`, and a column inside
-either one has to name the frame again. The grammar says `[margin]` once.
+either one has to name the frame again. god says `margin` once.
 
 One R dialect is missing from the list on purpose, and the reason is meaning
 rather than effort. Idiomatic data.table works by reference: `:=` changes

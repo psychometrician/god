@@ -300,19 +300,19 @@ Ben's visits were `n/a`, so that value is missing.
 
 These are the repairs you will need most often:
 
-| The column holds | You want | Write |
+| The column holds | You want | Write, for a column `x` |
 |---|---|---|
-| `12` as text | a number | `to_number([x])` |
-| `$1,200` | a number | `digits_of([x])` |
-| `43,20`, with a comma for the decimal point | a number | `to_number(replace_text([x], ",", "."))` |
-| `45%` | a share, 0.45 | `digits_of([x]) / 100` |
-| numbers, and `n/a` where there is none | a number, or missing | `digits_of([x])` |
-| `Y` and `N` | yes or no | `[x] is "Y"` |
-| `2026-01-05` as text | a date | `to_date([x])` |
-| `1/5/2026`, for the fifth of January | a date | `to_date([x], "month first")` |
-| `5/1/2026`, for the same day | a date | `to_date([x], "day first")` |
-| `2026-01-05 14:30` as text | a date with its time | `to_datetime([x])` |
-| a number or a date | text | `to_text([x])` |
+| `12` as text | a number | `to_number(x)` |
+| `$1,200` | a number | `digits_of(x)` |
+| `43,20`, with a comma for the decimal point | a number | `to_number(replace_text(x, ",", "."))` |
+| `45%` | a share, 0.45 | `digits_of(x) / 100` |
+| numbers, and `n/a` where there is none | a number, or missing | `digits_of(x)` |
+| `Y` and `N` | yes or no | `x == "Y"` |
+| `2026-01-05` as text | a date | `to_date(x)` |
+| `1/5/2026`, for the fifth of January | a date | `to_date(x, "month first")` |
+| `5/1/2026`, for the same day | a date | `to_date(x, "day first")` |
+| `2026-01-05 14:30` as text | a date with its time | `to_datetime(x)` |
+| a number or a date | text | `to_text(x)` |
 
 Choose `to_number` when every value should be a number, because it refuses the
 first one that is not. `digits_of` never refuses. It reads `12 of 30` as 12, and

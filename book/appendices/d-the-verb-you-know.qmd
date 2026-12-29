@@ -8,16 +8,17 @@ follow the link to the chapter that teaches the idea. The other appendices run
 the opposite way, from god's sentence outward.
 
 The god column shows words, not whole sentences, because most of these names map
-to a word plus a place to put it rather than to a verb alone.
+to a word plus a place to put it rather than to a verb alone. They are the words that you
+write in R, Python and Julia. Only the last table, for SQL, has the words of `run`.
 
 ## From dplyr
 
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `%in%` | `is in`, which the other tabs write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is.na()` | `is missing`, which the other tabs write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
-| `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `%in%` | `is_in` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is.na()` | `is_missing` | [Missing values](../chapters/missing-values.qmd) |
+| `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add`; a column that uses another new one goes in a second `add` | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -41,9 +42,9 @@ to a word plus a place to put it rather than to a verb alone.
 | `case_when()`, `if_else()`, `ifelse()` | `when ... otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `replace_values()`, `recode_values()` | `look_up`, ending with `otherwise` | [One way or another](../chapters/one-way-or-another.qmd) |
 | `coalesce()` | `first_present` | [Missing values](../chapters/missing-values.qmd) |
-| `select(starts_with())`, `select(ends_with())` | `pick where`, `name`, `starts with`, `ends with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
-| `select(all_of(vars))` | `pick where`, `name in` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
-| `select(where(is.numeric))` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `select(starts_with())`, `select(ends_with())` | `pick`, `where`, `name`, `starts_with`, `ends_with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `select(all_of(vars))` | `pick`, `where`, `name`, `is_in` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `select(where(is.numeric))` | `pick`, `where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `across(starts_with())` | `where`, `name`, `value` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `across(..., .names = "{.col}_mean")` | `where`, with `name = "{name}_mean"` | [One value per column](../chapters/one-value-per-column.qmd) |
 | `rowSums(across())`, `rowMeans()`, `pmin()`, `pmax()` | `total`, `average`, `smallest`, `largest` with a `where` inside | [One value per column](../chapters/one-value-per-column.qmd) |
@@ -85,10 +86,10 @@ of it.
 | you know | god says | the chapter |
 |---|---|---|
 | `query()`, boolean mask | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `isin([...])` of values | `is in`, which the other tabs write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `isna()` | `is missing`, which the other tabs write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
-| `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-| `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `isin([...])` of values | `is_in` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `isna()` | `is_missing` | [Missing values](../chapters/missing-values.qmd) |
+| `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `select_dtypes()` | `pick`, `where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `insert()`, `df[["x"] + rest]` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `assign()` | `add`; a column that uses another new one goes in a second `add` | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -146,13 +147,13 @@ so there is nothing for the method to read.
 | you know | god says | the chapter |
 |---|---|---|
 | `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is_in([...])` of values | `is in`, which the other tabs write `is_in(…)` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `is_null()` | `is missing`, which the other tabs write `is_missing(…)` | [Missing values](../chapters/missing-values.qmd) |
-| `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `is_in([...])` of values | `is_in` | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `is_null()` | `is_missing` | [Missing values](../chapters/missing-values.qmd) |
+| `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `drop()` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `select("x", pl.exclude("x"))` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `cs.starts_with()`, `cs.ends_with()` | `pick where`, `name`, `starts with`, `ends with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
-| `cs.numeric()`, `cs.string()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `cs.starts_with()`, `cs.ends_with()` | `pick`, `where`, `name`, `starts_with`, `ends_with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `cs.numeric()`, `cs.string()` | `pick`, `where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `with_columns()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `.alias("x")` | the name in front of the value, as in every `add` and `summarize` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort(descending=True)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
@@ -208,12 +209,12 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 | you know | god says | the chapter |
 |---|---|---|
 | `subset()`, `filter()` | `keep` | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `in([...])`, `∈` | `is in`, which the other tabs write `is_in(…)`; `in` is read as it is | [Keeping rows](../chapters/keeping-rows.qmd) |
-| `ismissing()` | `is missing`, which the other tabs write `is_missing(…)`; `ismissing` is read as it is | [Missing values](../chapters/missing-values.qmd) |
-| `startswith()`, `endswith()`, `contains()`, `occursin()` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `in([...])`, `∈` | `is_in`; `in` is read as it is | [Keeping rows](../chapters/keeping-rows.qmd) |
+| `ismissing()` | `is_missing`; `ismissing` is read as it is | [Missing values](../chapters/missing-values.qmd) |
+| `startswith()`, `endswith()`, `contains()`, `occursin()` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `select(Not(...))`, `df[:, [...]]` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `select(r"^q")`, `Cols(startswith("q"))` | `pick where`, `name`, `starts with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
-| `names(df, Number)` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
+| `select(r"^q")`, `Cols(startswith("q"))` | `pick`, `where`, `name`, `starts_with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
+| `names(df, Number)` | `pick`, `where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `rename(:old => :new)` | `rename`, the other direction | [Renaming columns](../chapters/renaming-columns.qmd) |
 | `transform()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort(rev = true)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |

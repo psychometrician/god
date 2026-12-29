@@ -87,7 +87,7 @@ by both measures, with an average of 146 and a median of 150.
 `summarize`, as the recipe [How do the groups rank?](#groups-ranked) shows. The
 same measures for each product: `by = product`, or `by = col.product` in Python
 and Julia. How spread out each region's orders are: add
-`standard_deviation([revenue])` to the list. The most orders first instead of
+`standard_deviation(revenue)` to the list. The most orders first instead of
 the most money: sort by `orders`.
 
 ## Which groups pass a threshold? {#groups-above-a-bar}
@@ -148,7 +148,7 @@ has a separate word for a filter on groups, `HAVING`. Here it is the same
 720 against 700, from four orders against six.
 
 **One verb away.** A threshold on money instead of on orders:
-`keep where [revenue] > 500`. The groups below the threshold: `<` instead of
+keep the rows whose `revenue` is above 500. The groups below the threshold: `<` instead of
 `>=`.
 
 ## How does each row compare with its group? {#against-its-group}
@@ -205,11 +205,10 @@ collapses rows. The West's order of 300 is about 169 above its region's
 average. The other five West orders are all below that average, because the
 one large order raises it.
 
-**One verb away.** Only the orders above their region's average: add `keep
-where [gap] > 0` at the end. A comparison with the median instead of the
+**One verb away.** Only the orders above their region's average: add a
+`keep` at the end, for a `gap` above 0. A comparison with the median instead of the
 average: replace `average` with `median`. A place in the region instead of a
-distance: `rank([revenue] descending)` with the same `by`, or
-`rank(revenue, desc = TRUE)` in R.
+distance: the `rank` of `revenue`, largest first, with the same `by`.
 
 ## How do the groups rank? {#groups-ranked}
 
@@ -261,15 +260,15 @@ sales |>
 
 Gadget comes first, with 720, and Widget second, with 700. Widget has more
 orders, six against four, so the place depends on the measure you rank by. The
-`rank` needs no `sort` in front of it, because `[total] descending` inside it
+`rank` needs no `sort` in front of it, because the column inside it
 says which value sets the place. The `sort` after it only puts the rows in the
 order of their places. Two products with the same total would share a place,
 and the place after them would be skipped.
 
-**One verb away.** The most orders first: rank by `[orders]` instead. The last
-place first: leave out `descending`, or `desc`. Only the top two: add `keep
-where [place] <= 2` at the end. A place within each region: summarize by both
-`region` and `product`, then give the `rank` a `by [region]`. The [Each row a
+**One verb away.** The most orders first: rank by `orders` instead. The smallest total
+first: do not ask `rank` for the largest first. Only the top two: at the end, add a `keep`
+for the rows whose `place` is 2 or less. A place within each region: summarize by both
+`region` and `product`, then give the `rank` a `by` with `region`. The [Each row a
 place](../chapters/each-row-a-place.qmd) chapter teaches `rank` and its ties.
 
 ## How much did each group change? {#change-per-group}
@@ -347,7 +346,7 @@ Julia write `col["2007"]`, because no language reads a bare number as a column.
 [Appendix A](../appendices/a-two-languages.qmd) shows all the spellings.
 
 **One verb away.** The change as a share of the start: divide the `gain` by
-`[1952]`. Two other years: change the years in the `keep`, in `giving` and in
+the column `1952`. Two other years: change the years in the `keep`, in `giving` and in
 the `add`. The change at every five-year step: summarize by `continent` and
 `year`, sort by `year`, then use `previous` with `by` on the `add`. The chapter
 [The total so far](../chapters/the-total-so-far.qmd) teaches `previous`, and the
@@ -357,7 +356,7 @@ before?](over-time.qmd#change-since-before) uses it on one country.
 ## What this section refuses
 
 A first attempt at each row's distance from its group's average is often a
-`summarize`. It uses `[revenue]` bare, beside `average([revenue])`:
+`summarize`. It uses `revenue` on its own, beside `average(revenue)`:
 
 ::: {.panel-tabset}
 
@@ -391,11 +390,11 @@ collect(sales |>
 :::
 
 `summarize` returns one row for each region, and a region holds several
-revenues. The bare `[revenue]` has no single value for its group, so god
+revenues. On its own, `revenue` has no single value for its group, so god
 refuses the sentence before anything runs. Some tools accept this mistake and
 silently take one of the group's values, and the answer can look right.
 
-The message names aggregates that would give `[revenue]` one value for the
+The message names aggregates that would give `revenue` one value for the
 group, such as `average`. None of them is what this sentence meant.
 With `average`, the gap is an average minus itself, 0 in every region. A
 distance for each order needs a row for each order, and that is an `add` with

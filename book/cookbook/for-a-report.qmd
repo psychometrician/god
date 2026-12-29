@@ -66,7 +66,7 @@ every cell receives exactly one mark. The values of `question` became the
 column names, `q1` and `q2`.
 
 **One verb away.** A row per question and a column per student: swap the two
-names, `name [student]` and `by [question]`. The wide table made long again:
+columns, so that `name` has `student` and `by` has `question`. The wide table made long again:
 `lengthen`, which [the recipe for one row per value](#one-row-per-value) uses.
 A table with more than one row for a cell, such as `sales`: an aggregate in
 `value`, which the next recipe shows.
@@ -123,10 +123,10 @@ prints `missing`. The `widen` sorts the rows by `region`, the column in `by`.
 The product columns come in alphabetical order here, and the next recipe chooses
 an order of its own.
 
-**One verb away.** Units instead of money: `total([quantity])`. The number of
+**One verb away.** Units instead of money: `total(quantity)`. The number of
 orders in each cell: `row_count()`. A count of no rows is 0, so that grid has
 no empty cell. Products down the side and regions across the top: swap the
-names, `name [region]` and `by [product]`.
+columns, so that `name` has `region` and `by` has `product`.
 
 ## What goes in an empty cell? {#empty-cells}
 
@@ -251,17 +251,18 @@ survey |>
 
 :::
 
-`where (name ends with "_score")` chooses the score columns by the end of their
-names. Inside `where`, `name` is the name of each column, not the column that
+The question inside `where` chooses the score columns by the end of their names, `_score`.
+There, `name` is the name of each column, not the column that
 `survey` calls `name`. The pattern `"q{question}_score"` reads a name such as
 `q3_score`. The part where the braces stand, `3`, goes into a new column,
-`question`. `value [score]` names the column that holds the scores. Each
+`question`. `value` names the column that holds the scores, `score`. Each
 respondent becomes eight rows: ana's eight come first, then dee's.
 
 **One verb away.** Every respondent: leave out the `keep`, and the answer has
-48 rows. The average score for each question: a `summarize` with `by
-[question]` after the `lengthen`. A wide table again, one column per question,
-named `1` to `8`: `widen name [question], value [score] by [name]`, as [the
+48 rows. The average score for each question: a `summarize` with `by`
+and `question`, after the `lengthen`. A wide table again, one column per question,
+named `1` to `8`: a `widen` with `question` as the `name`, `score` as the `value`,
+and `name` in the `by`, as [the
 first recipe](#one-row-per-thing) does with `marks`.
 
 ## How do you round numbers for a reader? {#rounded-numbers}
@@ -342,7 +343,7 @@ later step that added up `millions` would carry that difference into its
 answer.
 
 **One verb away.** Two decimal places instead of one:
-`round_to(average([life]), 2)`. `millions` to the nearest hundred: `-2`
+`round_to(average(life), 2)`. `millions` to the nearest hundred: `-2`
 decimal places. The total of all five continents: leave out the `by`, and
 `millions` reads 6251. A column name that gives the unit, such as `People
 (millions)`: a `rename`, which [the next recipe](#order-and-headers) shows.
@@ -420,16 +421,16 @@ Put the `rename` last. Every step after it would have to write the new names,
 including the spaces. The rows stay in the order of the `sort`, from the
 highest life expectancy to the lowest.
 
-**One verb away.** The rows in continent order: `sort [continent]` before the
-`rename`. The same three columns, in the table's own order: `pick all_but [year,
-population, gdp]`. The two countries with the highest life expectancy on each
-continent: `take 2 by [continent]`, as the recipe [The top one per
-group](which-rows.qmd#the-top-one-per-group) shows with `take 1`.
+**One verb away.** The rows in continent order: a `sort` on `continent` before the
+`rename`. The same three columns, in the table's own order: `pick` with
+`all_but`, for `year`, `population` and `gdp`. The two countries with the highest life expectancy on each
+continent: take 2 for each `continent`, as the recipe [The top one per
+group](which-rows.qmd#the-top-one-per-group) shows with 1.
 
 ## What this section refuses
 
 The mistake made most often with a grid is a `value` with no aggregate. Here
-is the grid of revenue again, with `[revenue]` where `total([revenue])` was:
+is the grid of revenue again, with `revenue` where `total(revenue)` was:
 
 ::: {.panel-tabset}
 

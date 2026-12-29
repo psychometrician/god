@@ -48,7 +48,7 @@ walk the rows once a `sort` has said in what order.
 
 A **group's answer** in `summarize` must span its group, so every column it
 reads is read inside an aggregate. A scalar stands inside an aggregate's
-argument, and around one too: `round_below(average([cost]))` is the group's
+argument, and around one too: `round_below(average(cost))` is the group's
 average, rounded down.
 
 An **ordering position** names a column and never an expression, in `sort`

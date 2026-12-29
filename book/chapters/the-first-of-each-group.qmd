@@ -114,7 +114,7 @@ sales |>
 :::
 
 The rows stay in the order of the `sort`, so the two rows of a region may be apart.
-Add `then sort [region]` at the end if you want them to be. A group with fewer rows
+If you want them together, add a second `sort` at the end, on `region`. A group with fewer rows
 than you ask for gives all the rows it has.
 
 `take_last` accepts a `by` as well, and keeps the rows at the end of each group:
@@ -161,12 +161,12 @@ sales |>
 
 :::
 
-East has two orders of 200. The `sort` names `[date]` as well, so the later of the two
+East has two orders of 200. The `sort` names `date` as well, so the later of the two
 is the last one. Without a second key, the engine would choose between them.
 
 ## The whole row, or one number
 
-`summarize` can find each region's largest order too, with `largest([revenue])`. It
+`summarize` can find each region's largest order too, with `largest(revenue)`. It
 gives you the number and nothing else about the order. `take 1 by` keeps the whole
 row, so you also see which product it was and when. Use `summarize` when you want
 the number, and `take` when you want the row.
@@ -207,5 +207,5 @@ collect(sales |> take(1, by = col.region))
 A tool that answered this would be choosing your answer for you. The message shows the
 sentence with a `sort` in it, and you put in the column that holds your order.
 
-The next chapter, [Adding a column](adding-a-column.qmd), makes a number that the table
+The next chapter, [Adding a column](adding-a-column.qmd), makes a column that the table
 does not have.

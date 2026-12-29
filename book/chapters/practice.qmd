@@ -318,7 +318,7 @@ survey |>
 :::
 
 This question has a problem in it. Two people, ana and dee, both have a score of 4, and
-only one of them fits in three rows. The second key, `[name]`, decides between them, and
+only one of them fits in three rows. The second key, `name`, decides between them, and
 everyone who reads the sentence can see how. Without it, `take` keeps the one that comes
 first in the table. That is ana too, so your answer is the same, but your sentence does
 not say why it is ana and not dee.

@@ -195,7 +195,7 @@ sales |>
 
 :::
 
-`median([revenue])` inside an `add` is the middle revenue of the whole table,
+`median(revenue)` inside an `add` is the middle revenue of the whole table,
 written on every row, so each row can be compared with it. A sale below the
 middle and a sale above it, the same distance away, get the same gap.
 
@@ -248,8 +248,8 @@ sales |>
 :::
 
 `square_root` undoes a square. It finds the number that, multiplied by
-itself, gives the one you have, so `square_root([x])` is the same number as
-`power([x], 0.5)`.
+itself, gives the one you have, so `square_root(x)` is the same number as
+`power(x, 0.5)`.
 
 ## Logarithms
 
@@ -363,7 +363,7 @@ Dividing by zero is the case you are most likely to meet, because the divisor is
 often computed rather than typed. Growth since a month that sold nothing divides
 by zero, and so does a ratio to a total that comes to zero. On their own, R and
 Julia answer `Inf` there and pandas answers `inf`, and one of those makes every
-average that includes it infinite too. `remainder([n], 0)` is missing for the
+average that includes it infinite too. `remainder(n, 0)` is missing for the
 same reason.
 
 ## The spellings you already know

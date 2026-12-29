@@ -167,7 +167,7 @@ messy |>
 
 :::
 
-Numbers are refused rather than converted. `join_text([raw], [n])` will not
+Numbers are refused rather than converted. `join_text(raw, n)` will not
 run, and the message names `to_text`, because how a number should look is a
 decision you make rather than one the grammar makes for you.
 
@@ -204,8 +204,8 @@ addition already follows. Engines disagree about it without any warning:
 several of them drop the absent part and hand back the rest. So a label built
 from a name nobody recorded comes back looking finished. If you would rather
 fill the hole than lose the whole label, say what to fill it with:
-`join_text([first], " ", first_present([last], ""))`. Here `first_present`
-takes `[last]` where it has a value and empty text where it does not.
+`join_text(first, " ", first_present(last, ""))`. Here `first_present`
+takes `last` where it has a value and empty text where it does not.
 
 ## Joining the rows of a group
 
@@ -304,8 +304,8 @@ sales |>
 :::
 
 Two products sold on the same day come in the order your table has them. A table in a
-database has no order of its own, so there a second key in the `sort`, as in
-`sort [date], [product]`, says which of the two comes first.
+database has no order of its own, so there a second key in the `sort`,
+such as `product` after `date`, says which of the two comes first.
 
 The sort holds until a step makes rows of its own. `summarize` and
 `drop_duplicates` are two such steps, and later parts have more. After one of them, the rows are no longer in the sort's order, so `join_rows`
@@ -411,8 +411,8 @@ messy |>
 
 :::
 
-Capital letters count in a comparison. `[product] is "gadget"` keeps no rows of
-`sales`, because the table writes `Gadget` with a capital G. When you do not know
+Capital letters count in a comparison. If you ask for the product `"gadget"`, you get no
+rows of `sales`, because the table writes `Gadget` with a capital G. When you do not know
 how a text was typed, make it lowercase first and then compare:
 
 ::: {.panel-tabset}

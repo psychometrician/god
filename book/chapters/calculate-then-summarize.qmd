@@ -310,7 +310,7 @@ gapminder |>
 Asia had the largest economy, and Oceania the smallest. The division turns dollars into
 billions of dollars, and `round_below` leaves out the decimal places.
 
-`total([gdp])` would also run, and its answer would mean nothing. It adds the amount
+`total(gdp)` would also run, and its answer would mean nothing. It adds the amount
 for one person in China to the amount for one person in Japan. god can check that a
 column exists and that it holds numbers. It cannot know what one value stands for.
 Decide that yourself before you add the values up.

@@ -54,7 +54,7 @@ sales |> summarize(revenue = total(col.revenue), by = col.product)
 [col.region, col.product]` in Python and Julia. Average instead of total: swap
 `total` for `average`. A count instead of a total: `row_count()`, which takes no
 column at all. An average kept to two decimal places:
-`round_to(average([revenue]), 2)`.
+`round_to(average(revenue), 2)`.
 
 ## How much of the whole is each group? {#share-of-the-whole}
 

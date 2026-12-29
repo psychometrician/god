@@ -130,7 +130,7 @@ sales |> pick(col.revenue, all_but(col.revenue)) |> take(3)
 
 :::
 
-Turn the two around, `all_but [revenue], [revenue]`, and `revenue` goes last.
+Turn the two around, with `all_but` first, and `revenue` goes last.
 The parts of a `pick` are read from left to right, and each column comes back once.
 That is why `revenue` is named in the first part and left out of the second.
 

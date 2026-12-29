@@ -511,7 +511,7 @@ contacts |>
 
 :::
 
-`+` does the opposite. `[q1_score] + [q2_score]` is missing where either one
+`+` does the opposite. `q1_score + q2_score` is missing where either one
 is, so the two spellings can differ on a table with holes in it.
 
 ## Asking one question of every column

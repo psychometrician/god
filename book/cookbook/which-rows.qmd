@@ -55,8 +55,8 @@ The fifth and sixth largest sales are both 150, and the engine kept one of
 them. To say which, add a second key to the sort, such as `date`.
 
 **One verb away.** The bottom few: `take_last(5)`, with the sort left as it is.
-Leaving out `descending`, or `desc` in the other tabs, reaches the same rows in
-the opposite order, which is a different table. The top few of a different
+If you sort with the smallest first and take the first five, you get the same rows in the
+opposite order, which is a different table. The top few of a different
 measure: change the sort key, and nothing else. Every row tied with the fifth as
 well: `take(5, ties = TRUE)`, or `ties = True` in Python and `ties = true` in
 Julia, so a tie at the cut is kept whole.

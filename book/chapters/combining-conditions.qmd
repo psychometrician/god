@@ -147,8 +147,10 @@ multiplication is read before addition. The question becomes *every order from
 the West, and the East's orders above 150*, and small orders from the West come
 back too. R, Python, Julia and SQL all read it that way.
 
-This condition asks about one column twice, so `is in` is the shorter way to write
-it: `[region] is in {"West", "East"} and [revenue] > 150`.
+This condition asks about one column twice, so there is a shorter way to write it. Ask
+whether the region is in a set, as the section [One of several
+values](keeping-rows.qmd#one-of-several-values) showed. In the `run` tab, the whole condition is then
+`[region] is in {"West", "East"} and [revenue] > 150`.
 
 ## The rows you do not want
 
@@ -296,9 +298,9 @@ Gadget is not in the answer. Nobody knows what it earned, so nobody can say
 whether that was 100. The answer to the question is neither yes nor no, and
 `keep` keeps only the rows where it is yes.
 
-This is true of every comparison, and it is easy to miss. `[revenue] > 200`
-leaves Gadget out, and so does `not ([revenue] > 200)`. `is not in` leaves it
-out too. A row can be absent from a question and from its opposite, so the two
+This is true of every comparison, and it is easy to miss. If you ask
+for a revenue above 200, Gadget is left out, and it is left out of the opposite question
+too. The same is true when you ask whether a value is in a set, or not in it. A row can be absent from a question and from its opposite, so the two
 answers together can hold fewer rows than the table.
 
 If you want those rows, ask for them. `is missing` is a question whose answer is
@@ -332,8 +334,8 @@ patchy |> keep((col.revenue != 100) | is_missing(col.revenue))
 
 :::
 
-In R, Python and Julia the question is `is_missing`, with the column inside. The
-opposite is `is not missing`, which is `!is_missing(revenue)` in R,
+In R, Python and Julia the question is `is_missing`, with the column inside. For the
+opposite, put the sign for *not* in front: `!is_missing(revenue)` in R,
 `~is_missing(col.revenue)` in Python and `!is_missing(col.revenue)` in Julia.
 R's own `is.na` and Julia's own `ismissing` are read the same way. The [Missing
 values](missing-values.qmd) chapter shows how to fill in missing values, and

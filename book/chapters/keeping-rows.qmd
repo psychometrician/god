@@ -152,7 +152,7 @@ sales |> keep(col.revenue > 2 * col.cost)
 
 :::
 
-`keep` calculated `2 * [cost]` for each row, compared it, and added no column to
+`keep` calculated two times the `cost` for each row, compared it, and added no column to
 the table. If you want to see the calculated number too, make it a column with
 `add` first and then keep. The [Adding a column](adding-a-column.qmd) chapter
 teaches `add`.
@@ -231,9 +231,9 @@ real dates first. The [Dates](dates.qmd) chapter shows how.
 
 ## One of several values
 
-Which orders were for a Gadget or a Doohickey? `is in` asks whether a value is
-in a **set**, which is a list of values you write. The text form puts the set in
-braces, `{ }`:
+Which orders were for a Gadget or a Doohickey? You can ask whether a value is in a **set**,
+which is a list of values you write. In the `run` tab, the question is `is in`, and the set
+goes in braces, `{ }`:
 
 ::: {.panel-tabset}
 
@@ -273,9 +273,9 @@ refuses it, and the message shows `is_in`.
 
 ## Part of a text
 
-Which orders were for a product whose name begins with S? Three words ask about
-a piece of a text. `starts with` looks at its beginning, `ends with` looks at its end,
-and `contains` looks anywhere in it:
+Which orders were for a product whose name begins with S? Three questions ask about a piece
+of a text. The first looks at its beginning, the second at its end, and the third looks
+anywhere in it:
 
 ::: {.panel-tabset}
 
@@ -340,20 +340,20 @@ In R, Python and Julia the three are functions, like `is_in`: `starts_with`,
 `ends_with` and `contains`. The column comes first, and the text to look for
 comes second.
 
-Capital and small letters are different. `[product] is "gadget"` keeps no rows, because the table
-writes `Gadget` with a capital G. No message appears, because an answer with no
+Capital and small letters are different. If you ask for the product `"gadget"`, you get no
+rows, because the table writes `Gadget` with a capital G. No message appears, because an answer with no
 rows can be the right answer. The section [Upper and lower
 case](tidying-text.qmd#upper-and-lower-case), in the Tidying text chapter, shows
 how to find a word in any mix of the two.
 
 ## What travels with it
 
-- `where` is how the text form marks the condition. You never type it in R, Python or
-  Julia, because the condition sits inside the verb.
+- In the `run` tab, `where` stands in front of the condition. The other tabs need no word
+  there, because the condition is inside the parentheses of `keep`.
 - The same conditions work in `when`, which chooses a value by a question. The
   [One way or another](one-way-or-another.qmd) chapter teaches it.
-- `starts with`, `ends with` and `contains` also ask about the names of columns. The chapter [The shape of a
-  name](shape-of-a-name.qmd) shows that.
+- The three questions about a piece of a text can also be asked about the names of columns.
+  The chapter [The shape of a name](shape-of-a-name.qmd) shows that.
 
 ## What it refuses
 

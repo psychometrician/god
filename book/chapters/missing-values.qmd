@@ -174,8 +174,8 @@ collect(patchy |> add(price = missing))
 
 Where something beside it says the kind, `missing` takes that kind and needs
 nothing more: the column `fill_missing` fills, or the other answer of a
-`when`. Handed to a function or an operator, as in `year(missing)` or
-`[revenue] + missing`, it is refused as well. The answer would be missing on
+`when`. Handed to a function such as `year`, or to an operator such as `+`,
+it is refused as well. The answer would be missing on
 every row, and the hole it was handed has no kind. So the refusal shows what
 you wrote, with the hole given a kind by a conversion such as `to_date` or
 `to_number`:
@@ -301,13 +301,13 @@ patchy |> summarize(revenue = total(col.revenue), by = col.product)
 :::
 
 `sum(revenue, na.rm = TRUE)` in R and `.sum()` in pandas give 0 here. If 0 is what
-you want, write `first_present(total([revenue]), 0)`.
+you want, write `first_present(total(revenue), 0)`.
 
 ## Asking whether a value is missing
 
-Which rows have a hole? `is missing` asks that of each row, and `is not missing`
-asks the opposite. It is a question like any other, so it goes in `keep` or in a
-`when`. R, Python and Julia write it as a function, `is_missing`:
+Which rows have a hole? You can ask each row whether a value is missing, and you can also
+ask the opposite. It is a question like any other, so it goes in `keep` or in a `when`. In
+R, Python and Julia it is a function, `is_missing`:
 
 ::: {.panel-tabset}
 
@@ -360,8 +360,8 @@ except GodError as refusal:
 R has no `is`, so it has no such mistake to make. Julia's `===` answers at once
 in the same way, and god refuses that one too.
 
-A set with a missing value in it is refused in every language. `[cost] is in
-{40, missing}` looks like "40, or missing", but the tools underneath do not
+A set with a missing value in it is refused in every language. A set of 40 and a missing
+value looks like "40, or missing", but the tools underneath do not
 agree on what it means. SQL and Julia answer missing, not no, for every row the
 set does not hold, while dplyr, pandas and polars answer no. The refusal asks
 the two questions separately:
@@ -703,7 +703,7 @@ The grammar's answer is *last*, and you get it without asking: first the values 
 have, then the rows with none. The row stays last when you reverse the sort, too.
 Reversing a sort reverses the values, and a row with no value has nothing to reverse.
 
-When you want the holes first, say so. `missing first` goes after the keys,
+When you want the holes first, say so. You write it after the keys,
 because it applies to the whole sort rather than to one of them:
 
 ::: {.panel-tabset}

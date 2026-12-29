@@ -20,27 +20,27 @@ can read because you watched it being written.
 
 | the gap | what to do today |
 |---|---|
-| Regular expressions | `starts with`, `ends with`, `contains`, `replace_text`, `split_text`, `first_characters`, `last_characters`, `characters_from` and `digits_of` cover the common cases; regex stays in the host |
+| Regular expressions | `starts_with`, `ends_with`, `contains`, `replace_text`, `split_text`, `first_characters`, `last_characters`, `characters_from` and `digits_of` cover the common cases; regex stays in the host |
 | Arbitrary functions in a cell (`apply`, a lambda) | the scalar vocabulary is closed; the host is the place for host code |
 | List-columns and nested data | god reads a table of plain values; nest and unnest in the host |
 | `widen` with several value columns at once | one `name`, one `value` per `widen`; run it twice and `join` |
 | Joins on anything but equality (ranges, nearest) | equality joins only; inequality joins in the host |
 | Rows by the order they are stored in (`slice(5:10)`, a `lag()` with no order given) | a table here has no order until you `sort` it, so that the answer is the same on every engine; if the stored order means something, number the rows in the host and `sort` by that number |
 | A second table that needs steps of its own before a `join` | `collect` it first, then `join` the result by its name |
-| Adding rows from a table with other columns | give the shorter table the missing column first, with `add [discount] as to_number(missing)`, then `add_rows` |
+| Adding rows from a table with other columns | give the shorter table that column first, with an `add` that fills it with missing values, then `add_rows` |
 | Choosing a run of columns by where they stand (`select(a:c)`) | name them, or `pick where` on what their names share |
 | The name of a column held in a variable, as `.data[[v]]` | Python and Julia write `col[v]`. In R, `pick(where(is_in(name, v)))` chooses the columns, and [`bquote`](../languages/r.qmd) puts a name anywhere else |
 | One cell of text into several rows (`separate_longer_delim()`, `explode()`) | `split_text` makes columns, not rows; split into rows in the host |
-| Minutes, seconds and time zones | `hour` is the one part of a time with a word; the minutes are `to_number(characters_from(to_text([at]), 15, 2))`; move a time from another zone to UTC in the host |
+| Minutes, seconds and time zones | `hour` is the one part of a time with a word; the minutes are `to_number(characters_from(to_text(at), 15, 2))`; move a time from another zone to UTC in the host |
 | Dates in text with a month's name, a year of two digits, or no marks between the parts (`3 Jan 26`, `20260103`) | take it apart with `split_text` or `characters_from`, and `join_text` puts it back as year, month and day for `to_date` |
-| Groups holding equal numbers of rows (`ntile()`, `pd.qcut()`) | after a `sort`, `add [n] as row_number()`, then `round_above([n] * 4 / row_count())` for four groups |
+| Groups holding equal numbers of rows (`ntile()`, `pd.qcut()`) | after a `sort`, number the rows as `n` with `row_number()`, then `round_above(n * 4 / row_count())` for four groups |
 | Capital letters at the start of each word, a running product, holes filled by interpolation, bits and bytes | the host |
 | Random sampling | neither built nor refused, for the reason below; sample in the host, then hand the table over |
-| The long aggregate shelf (weighted means, variance, mode) | twelve aggregations; variance is `power(standard_deviation([x]), 2)`, and a weighted mean is `total([x] * [w]) / total(when([x] is not missing, [w], otherwise missing))`; the mode is a count, a `sort` and a `take` |
+| The long aggregate shelf (weighted means, variance, mode) | twelve aggregations; variance is `power(standard_deviation(x), 2)`, and a weighted mean is `total(x * w) / total(w)`, after a `drop_missing` on `x`; the mode is a count, a `sort` and a `take` |
 | A median or a spread across the columns of one row | `total`, `average`, `smallest` and `largest` [read across a row](../chapters/one-value-per-column.qmd#one-answer-across-a-row); for the rest, `lengthen` and then `summarize` |
-| Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average([x]), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
+| Window frames beyond a count of rows (`RANGE`, a duration) | `rolling(average(x), 7)` is the seven-row window; a window measured by a value's distance (the last seven *days*, however many rows) stays in the host |
 | Joining every row to every row (a cross join) | no spelling; `add_combinations` crosses the values two columns already hold, and a cross join of two whole tables stays in the host |
-| Subtotals and a grand total as extra rows (`ROLLUP`, `CUBE`, `GROUPING SETS`, pandas' `margins=True`) | refused, for the reason below; after the `summarize`, `add [all_regions] as total([revenue])` puts the grand total beside every group; for a last row in a report, `add_rows` a second `summarize`, collected first |
+| Subtotals and a grand total as extra rows (`ROLLUP`, `CUBE`, `GROUPING SETS`, pandas' `margins=True`) | refused, for the reason below; after the `summarize`, an `add` with a `total` puts the grand total beside every group; for a last row in a report, `add_rows` a second `summarize`, collected first |
 | Reading a file inside a sentence (`scan_csv`, `scan_parquet`) | read it in the host and hand the frame over: a data frame in R, a pandas or a polars table in Python, a DataFrame in Julia, or an Arrow table in any of them, with its rows read first, as [a file on your computer](../chapters/a-file-on-your-computer.qmd) shows; the same page opens a file too large for memory; for data that outgrows the machine, [somewhere else](../chapters/somewhere-else.qmd) |
 
 Some of these are refusals rather than absences, and the distinction matters,

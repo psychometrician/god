@@ -78,9 +78,8 @@ The alternative is just as common in other tools: numbering the *distinct
 values*. That gives 1, 2, 2, 3, and awards third place to the runner who came
 fourth.
 
-`descending` reverses it, and R, Python and Julia write `desc`. Each is the same
-word `sort` takes, because a column in an ordering position is one idea wherever
-it appears.
+You can also reverse the order, so that the largest value gets the first place. You write
+that as you do in `sort`, because putting values in order is one idea, wherever it appears.
 
 ::: {.panel-tabset}
 
@@ -191,7 +190,7 @@ races |> sort(col.score, col.name) |> add(n = row_number()) |> sort(col.n)
 
 :::
 
-The two 20s tie, so the sort names `[name]` as well. Without it, the one that comes
+The two 20s tie, so the sort names `name` as well. Without it, the one that comes
 first in the table would be 2, and a table in a database has no first row.
 
 `row_number()` takes no argument, so it can only mean the order the rows are already
@@ -337,8 +336,8 @@ patchy |>
 
 :::
 
-`row_number()` counts every row where the `sort` put it, so Gadget is 3. With `sort
-[revenue] missing first` it would be 1. `rank` compares values, and Gadget has none to
+`row_number()` counts every row where the `sort` put it, so Gadget is 3. If the
+`sort` put the missing value first, it would be 1. `rank` compares values, and Gadget has none to
 compare, so its place is missing. SQL would give that row a place.
 
 ## Where a place can stand
@@ -447,7 +446,7 @@ races |> sort(col.score, desc = true) |> take(1, by = col.heat)
 That answer hides a choice. The two rows of heat x tie at 20, and `take 1` kept the
 one that comes first in the table. The sentence does not say so, and the answer does
 not show that there were two. The [Sorting and taking](sorting-and-taking.qmd) chapter
-has the word for keeping both: `take 1 by [heat] with ties`.
+shows how to keep both, with `ties`.
 
 `summarize` also refuses a place, for the opposite reason. It returns one row
 per group, but a place is computed for every row, so there is nowhere to put

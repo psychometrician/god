@@ -5,9 +5,20 @@ title: "The words that repeat"
 {{< include ../_setup.qmd >}}
 
 Why did each new verb take less time to learn than the one before it? You have met
-nine verbs now, and a handful of small words that traveled between them: `by`,
-`where`, `as`, `all_but`, `descending`. This chapter is about those small words. The
-answer to the question above is that the small words never changed.
+nine verbs now, and five small words that came back with one verb after another. This
+chapter is about those small words. The answer to the question above is that the small words
+never changed.
+
+Some of them look different in `run` and in the three languages, so here is each one in
+both:
+
+| What it does | In `run` | In R, Python and Julia |
+|---|---|---|
+| Says which rows go together | `by` | `by` |
+| Gives something a name | `as` | `=` |
+| Names the columns to leave out | `all_but` | `all_but` |
+| Puts the largest first | `descending` | `desc` |
+| Asks a question about each row | `where` | no word: `keep` holds the question |
 
 The examples in this chapter use `sales`:
 
@@ -148,9 +159,8 @@ correspond.
 
 ## `as` gives something a name
 
-`add [margin] as ([revenue] - [cost])`. The name goes first, the way
-assignment reads, and the same shape names the result of `rename` and the
-filler in `fill_missing`.
+In the `run` tab, the word is `as`. In the other tabs, it is `=`. The name goes first in all
+of them, and `rename` and `fill_missing` use the same order:
 
 ::: {.panel-tabset}
 
@@ -232,9 +242,8 @@ sales |> pick(all_but(col.cost, col.region))
 
 ## `descending` reverses an ordering
 
-It is a modifier on a column, in a place where an order is being given. `sort`
-puts the smallest value first, and `descending` after a column puts its largest
-value first. In R, Python and Julia the word is `desc`:
+`sort` puts the smallest value first, unless you ask for the largest first. In the `run`
+tab, you ask with `descending`, after the column. In the other tabs, you ask with `desc`:
 
 ::: {.panel-tabset}
 
@@ -280,9 +289,11 @@ teaches `rank`.
 
 ## `where` asks a question
 
-On `keep` the question is about a row. Later you will see it on `pick`, where the question is about a column, and the
-difference is written down rather than guessed. Inside `pick` you say `name` or
-`kind` to name what you are asking about.
+In the `run` tab, `keep where` asks a question about each row. The other tabs need no word
+there, because `keep` holds the question.
+
+Later you will see `where` on `pick`, in every tab, and there it asks about each column. Inside
+it, you write `name` or `kind` to say what you are asking about.
 
 ::: {.panel-tabset}
 
