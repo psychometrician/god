@@ -20,7 +20,7 @@ to a word plus a place to put it rather than to a verb alone.
 | `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `mutate()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
+| `mutate()` | `add`; a column that uses another new one goes in a second `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `arrange()`, `desc()` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by()` + `summarise()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `count(x)`, `tally()` | `summarize` with `row_count()`, `by` the same column | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
@@ -91,7 +91,7 @@ of it.
 | `select_dtypes()` | `pick where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
 | `insert()`, `df[["x"] + rest]` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `assign()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
+| `assign()` | `add`; a column that uses another new one goes in a second `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `groupby().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
 | `groupby(dropna=False)` | what `by` does. `drop_missing` before it leaves those rows out | [Another table](../chapters/another-table.qmd) |

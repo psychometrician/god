@@ -74,10 +74,10 @@ the order is the same in all four tabs.
 
 ## Columns made in one step
 
-A column made in a step is not there yet for the rest of that same step. Every
-value in a step is computed from the table as it arrives, so a second value
-cannot read the first. When one column needs another, give it a step of its own,
-and the sentence says what it does in the order it does it:
+In one `add`, you cannot use a column that the same `add` is making. god calculates every
+value in a step from the table as it was when the step began, and the new column is not in
+that table yet. So give the second column an `add` of its own. Here the first `add` makes
+`margin`, and the second one uses it:
 
 ::: {.panel-tabset}
 
@@ -125,19 +125,21 @@ sales |>
 
 :::
 
-This matters most if you are arriving from dplyr or pandas, because `mutate` and
-`assign` both let the second column read the first. This grammar does not, for
-the same reason SQL does not: a step is one step, not a sequence hiding inside
-one. If two values in a step could depend on each other, their order would
-matter. A reader would then have to trace hidden steps inside every line. Two
-short steps cost nothing: no step runs until the whole sentence is asked for, so
-the two become one query (the [Nothing runs until you ask](nothing-runs-yet.qmd)
-chapter). And they read as what they are.
+If you know dplyr or pandas, this is different. In `mutate` and `assign`, a column can use
+another one that the same call makes. Write that in god, and it stops and shows you the
+two steps, as in the section [What it refuses](#what-it-refuses) at the end of this chapter.
+
+The reason is that a step is one step, as in standard SQL. The order of the values inside
+it never matters, so you do not have to look for hidden steps in a line. A second `add`
+costs nothing. No step runs until you ask for the answer, and then the two become one
+query, as the chapter [Nothing runs until you ask](nothing-runs-yet.qmd) shows.
 
 ## Replacing a column
 
-Replacing a column is different from reading a column made in the same step,
-and it is allowed, because the old value is on the table when the step begins:
+`add` can also replace a column. If the name you give is already in the table, the new
+values take the place of the old ones. Your own table does not change. The calculation can
+use the old values, because they are in the table when the step begins. This sentence
+doubles `revenue`:
 
 ::: {.panel-tabset}
 
@@ -441,8 +443,7 @@ sign, its powers, its roots and its logarithms.
 
 ## What it refuses
 
-That a step is one step is enforced, not advised. A value that reads a
-column made in its own step is refused whole, before anything runs:
+An `add` that uses a column it is making is refused, before anything runs:
 
 ::: {.panel-tabset}
 
