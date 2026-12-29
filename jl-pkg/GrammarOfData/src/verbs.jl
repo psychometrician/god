@@ -942,9 +942,10 @@ const BY_NAME = (percentile = (:share,), rolling = (:rows,), remainder = (:divis
     first_characters = (:count,), last_characters = (:count,), join_rows = (:separator,), between = (:low, :high),
     replace_text = (:look_for, :put_there), split_text = (:cut_on, :piece))
 for (word, takes) in pairs(BY_NAME), n in 0:length(takes)-1
-    given, left = takes[1:n], takes[n+1:end]
-    @eval $word(column, $(given...); $((Expr(:kw, name, nothing) for name in left)...), others...) =
-        by_its_name($word, (column, $(given...)), (; $(left...)), others)
+    # Neither is the name of a function here: Julia 1.10 warns of that as it installs the package.
+    at_place, at_name = takes[1:n], takes[n+1:end]
+    @eval $word(column, $(at_place...); $((Expr(:kw, name, nothing) for name in at_name)...), others...) =
+        by_its_name($word, (column, $(at_place...)), (; $(at_name...)), others)
 end
 characters_from(column; start = nothing, count = nothing, others...) =
     by_its_name(characters_from, (column,), count === nothing ? (; start) : (; start, count), others)
