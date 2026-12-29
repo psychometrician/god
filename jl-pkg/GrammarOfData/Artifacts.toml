@@ -1,0 +1,54 @@
+# Written by .github/make-julia-artifacts.jl. The engine, one entry for each kind of computer.
+# Built from the sources b7a20155a6fbcfe9110243fc8b4a2aef8267b1b1ea67ac60b583a3cc74e939a7, as .github/engine-sources.sh counts them.
+
+[[god_engine]]
+arch = "aarch64"
+os = "macos"
+git-tree-sha1 = "f6022541d0df0704466a1af85955e6f22989db6b"
+lazy = false
+
+    [[god_engine.download]]
+    url = "https://github.com/psychometrician/god/releases/download/engine-v0.3.0/god_engine-aarch64-macos.tar.gz"
+    sha256 = "77f7aa66db69d3274bba1baf5ce57b6e1272793dce12bdf5f0b4ac28cd724da1"
+
+[[god_engine]]
+arch = "x86_64"
+os = "macos"
+git-tree-sha1 = "ddf0d1be542823a0a4660e0969a6c7c27147891e"
+lazy = false
+
+    [[god_engine.download]]
+    url = "https://github.com/psychometrician/god/releases/download/engine-v0.3.0/god_engine-x86_64-macos.tar.gz"
+    sha256 = "8fdc816a76786ec63c7d16de379ed150b8c6be3a01524a6946af01e5ea896d0c"
+
+[[god_engine]]
+arch = "x86_64"
+os = "linux"
+libc = "glibc"
+git-tree-sha1 = "0529ae628dfaed5fdd35df48dd724d4724bc61cb"
+lazy = false
+
+    [[god_engine.download]]
+    url = "https://github.com/psychometrician/god/releases/download/engine-v0.3.0/god_engine-x86_64-linux.tar.gz"
+    sha256 = "dc3288e8ff16bc87bed982d2036499b9da0a5440f1fc6ed8c6a6397fbec17bbd"
+
+[[god_engine]]
+arch = "aarch64"
+os = "linux"
+libc = "glibc"
+git-tree-sha1 = "f5b6c242168f2e572cd1a51b8aac60a4f6c642d5"
+lazy = false
+
+    [[god_engine.download]]
+    url = "https://github.com/psychometrician/god/releases/download/engine-v0.3.0/god_engine-aarch64-linux.tar.gz"
+    sha256 = "e654e88fe268b6e1ccfb0aad33b7845c3e2fdcbf57e456dfa53c4d42bef76238"
+
+[[god_engine]]
+arch = "x86_64"
+os = "windows"
+git-tree-sha1 = "fbbdea9b4ba71c09202de375c12b5758f0b04a1e"
+lazy = false
+
+    [[god_engine.download]]
+    url = "https://github.com/psychometrician/god/releases/download/engine-v0.3.0/god_engine-x86_64-windows.tar.gz"
+    sha256 = "655ebbd6c9362d492ae79e747cc43a8c28a16755e722074b48056009918b704c"
