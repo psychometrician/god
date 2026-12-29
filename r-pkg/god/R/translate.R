@@ -1208,7 +1208,8 @@ god_group_in_the_verb <- function(op, args, name) {
     for (part in as.list(e)[-1L]) if (is.null(own) && !identical(part, quote(expr = ))) find(part)
   }
   find(step)
-  own <- sprintf("(answer = %s, by = %s)", god_shown(bare(own %||% as.call(c(list(as.name(op)), args)))), god_shown(group))
+  if (is.null(own)) own <- as.call(c(list(as.name(op)), args))
+  own <- sprintf("(answer = %s, by = %s)", god_shown(bare(own)), god_shown(group))
   if (row) return(sprintf("%s`add%s`", says, own))
   sprintf("%s`add%s` gives it on every row, and `summarize%s` one row for each group", says, own, own)
 }

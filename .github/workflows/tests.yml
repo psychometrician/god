@@ -57,27 +57,55 @@ jobs:
       - name: The Rust suite
         run: cargo test --release
 
-  # **The R package is built from its source on Linux, with the Rust that the machine has**, and Ubuntu 22.04 and 24.04
-  # install 1.75. `Cargo.toml` names that version, and nothing else holds the engine to it: every other job has the newest.
-  # The suite itself is not run here, because the DuckDB that it asks needs a newer Rust.
-  oldest-rust:
-    name: the oldest Rust that the engine builds with
+  # **The R package on the oldest R and the oldest Rust that it names.** On Linux it is built from its source with what the
+  # machine has, and Ubuntu 22.04 and 24.04 install Rust 1.75. Every other job here has the newest of both, so a part of
+  # either that came later stops a reader and nothing else. `R CMD check` builds the engine, installs the package and runs
+  # its suite. The engine's own suite is not run, because the DuckDB that it asks needs a newer Rust.
+  oldest:
+    name: the R package on the oldest R and Rust that it names
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      RUSTFLAGS: "-D warnings"
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Build with the Rust that Cargo.toml names, and ask for a query
+      - name: Read both from the files that name them
+        id: oldest
         run: |
-          floor=$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' Cargo.toml)
-          test -n "$floor"
-          rustup toolchain install "$floor" --profile minimal
-          cargo "+$floor" --version
-          cargo "+$floor" build --release --locked
-          target/release/god-cli --columns "region:text,revenue:number" \
-            "sales then summarize [total_revenue] as total([revenue]) by [region]" | tee query.sql
-          grep -q "GROUP BY" query.sql
+          rust=$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' Cargo.toml)
+          r=$(sed -n 's/^ *R (>= *\([0-9.]*\)).*/\1/p' r-pkg/god/DESCRIPTION)
+          test -n "$rust"
+          test -n "$r"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+      - name: That Rust, in the place of the other one
+        run: |
+          rustup toolchain install "${{ steps.oldest.outputs.rust }}" --profile minimal
+          rustup default "${{ steps.oldest.outputs.rust }}"
+          cargo --version
+      - name: The engine builds with no warning
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --release --locked --target-dir "$RUNNER_TEMP/engine"
+
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          r-version: ${{ steps.oldest.outputs.r }}
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          working-directory: r-pkg/god
+      - name: Stage the engine sources
+        run: cd r-pkg/god && sh .prepare
+      - name: Build and check with no engine path
+        run: |
+          unset GOD_CLI
+          mkdir -p "$RUNNER_TEMP/rcheck"
+          cd "$RUNNER_TEMP/rcheck"
+          R --version
+          R CMD build "$GITHUB_WORKSPACE/r-pkg/god"
+          R CMD check --no-manual --no-vignettes god_*.tar.gz
+      - name: What it said, where it failed
+        if: ${{ failure() }}
+        run: tail -n 80 "$RUNNER_TEMP"/rcheck/god.Rcheck/00install.out "$RUNNER_TEMP"/rcheck/god.Rcheck/tests/*.fail || true
 
   tests:
     runs-on: ubuntu-latest
