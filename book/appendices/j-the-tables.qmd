@@ -53,7 +53,14 @@ page_text <- vapply(entries, function(f)
 page_title <- vapply(entries, function(f) {
   lines <- readLines(file.path(book_dir, f), warn = FALSE)
   found <- grep("^title:", lines, value = TRUE)[1]
-  if (is.na(found)) found <- sub("^#\\s*", "", grep("^# ", lines, value = TRUE)[1])
+  if (is.na(found)) {
+    # The heading comes after the settings, whose comments begin with `# ` too.
+    marks <- which(lines == "---")
+    if (length(marks) > 1 && marks[1] == 1) lines <- lines[-seq_len(marks[2])]
+    found <- sub("^#\\s*", "", grep("^# ", lines, value = TRUE)[1])
+  }
+  # A heading can end in a mark for Quarto, such as `{.unnumbered}`, which is not its name.
+  found <- sub("\\s*\\{[^}]*\\}\\s*$", "", found)
   gsub('^title:\\s*"?|"?\\s*$', "", found)
 }, "")
 read_on <- function(name) {
