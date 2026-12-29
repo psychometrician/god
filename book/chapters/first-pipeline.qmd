@@ -226,6 +226,47 @@ The steps happen in the order you read them, from top to bottom. SQL is differen
 
 And you can learn one verb at a time, because a verb works on any table that it is given.
 
+## Keeping the answer as a table
+
+When you print a sentence, god runs it and shows you the answer. To go on working with
+that answer, put `collect` around the sentence and save the result under a name:
+
+::: {.panel-tabset}
+
+### R
+
+```{r}
+west <- collect(sales |> keep(region == "West"))
+nrow(west)
+```
+
+### Python
+
+```{python}
+west = collect(sales >> keep(col.region == "West"))
+len(west)
+```
+
+### Julia
+
+```{julia}
+west = collect(sales |> keep(col.region == "West"))
+nrow(west)
+```
+
+:::
+
+Now `west` is an ordinary table: a data frame in R, a pandas table in Python and a
+`DataFrame` in Julia. You can plot it, or give it to any other package.
+
+Without `collect`, `west` holds the sentence and not its answer. It looks like a table,
+because printing it runs it, but its class is `god_pipeline` in R, and `Pipeline` in
+Python and Julia. Ask it for a column, as in `west$revenue`, and god stops and tells you
+to use `collect`. The chapter [Nothing runs until you ask](nothing-runs-yet.qmd) says why
+god waits.
+
+`run` does not wait. It gives you the table at once, so it needs no `collect`.
+
 ## The first refusal, met on purpose
 
 You will mistype something soon, so see now what happens. A `keep` needs a

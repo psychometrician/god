@@ -182,8 +182,8 @@ sales |>
 
 :::
 
-The answer is an ordinary data frame in R, an ordinary pandas table in Python, and an
-ordinary `DataFrame` in Julia. Use `collect` to keep it, as with any other sentence.
+To keep the answer, use `collect`, as with any other sentence. It gives you an ordinary
+data frame in R, an ordinary pandas table in Python, and an ordinary `DataFrame` in Julia.
 
 ## The kinds SQLite does not keep
 
