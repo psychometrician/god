@@ -26,8 +26,8 @@ read anything about it.
 ```{r}
 run('
   sales
-    then keep where ([region] is "West")
-    then add [margin] as ([revenue] - [cost])
+    then keep where [region] is "West"
+    then add [margin] as [revenue] - [cost]
     then summarize [total_margin] as total([margin]),
          [orders] as row_count()
          by [product]
@@ -95,6 +95,7 @@ words. A few marks around those words are different:
 | A new column | `[margin] as …` | `margin = …` | `margin = …` | `margin = …` |
 | A text value | `"West"` | `"West"` | `"West"` | `"West"` |
 | The next step | `then` | <code>&#124;&gt;</code> | `>>` | <code>&#124;&gt;</code> |
+| Largest first | `descending` | `desc = TRUE` | `desc = True` | `desc = true` |
 
 : {tbl-colwidths="[19,24,19,19,19]"}
 
@@ -108,13 +109,20 @@ is called the **pipe**.
 
 In Python, a column has `col.` before its name, `col.region`. Python reads
 `region` alone as one of your own variables, and stops with an error if you have
-none called that. The pipe is `>>`.
+none called that. The pipe is `>>`. A sentence of several lines has parentheses around it,
+because Python takes the end of a line as the end of the code, unless a parenthesis is
+still open.
 
 Julia writes a column as Python does, `col.region`, and its pipe is R's, `|>`.
 
 A new column has no `col.` in Python or in Julia, because there you are naming a
 column and not reading one. The first example makes `margin` in its `add`, and a
 later step reads it as `col.margin`.
+
+Everything else is the same in all of them: the verbs, their order, and what goes into
+each one. So when you have learned god in one language, you have learned it in the others.
+[Appendix A](../appendices/a-two-languages.qmd) has the few differences that are left,
+and you do not need it yet.
 
 ## Who the `run` tab is for
 
@@ -178,14 +186,6 @@ In Python and in Julia, three double quotes on each side are right for every sen
 so you can always write those. R does not have them. Under a `run` tab in this book, a
 small line says when Python or Julia needs other quotes than the tab shows.
 
-With single quotes, Julia stops with a `ParseError` before god is called. Python
-reads single quotes too when the sentence is on one line, and stops with a
-`SyntaxError` when it is on several.
-
-If the sentence ends with a double quote, as in `is "West"`, put a space after it.
-Otherwise four quotes stand together, and neither language can tell where the
-sentence ends.
-
 ## The `run` tab, and why it comes first
 
 The `run` tab holds the sentence in the grammar's own words, and it is the tab to
@@ -199,10 +199,7 @@ first. It is also the only spelling that is not tied to one language. A pipe wri
 works only in R. A sentence in the text form works in all three, so a colleague who
 writes Python can run the one you wrote in R.
 
-The `run` tab above puts parentheses around the comparison and the subtraction, the
-way the engine prints a sentence back. You can leave them out, and the sentence means
-the same. And because the text form is real, this book's build runs every `run` tab on
-every page, and refuses to publish if one stops working.
+Every `run` tab in this book was run when the page was built, as the other tabs were.
 
 ## The table
 
@@ -218,48 +215,16 @@ same rows in your session, and the appendix [The book's
 tables](../appendices/j-the-tables.qmd) lists every table. None of them changes shape
 from one chapter to the next.
 
-## The same sentence, three times
-
-The R, Python and Julia tabs of the first example are not translations of each
-other. They are the same sentence. They differ in two marks and in the word for
-yes, which is `TRUE` in R, `True` in Python and `true` in Julia. The Python one
-also has parentheses around it.
-
-The first mark is the pipe. R and Julia write `|>`, which is their own. Python
-writes `>>`, because Python cannot have `|>` at all, and of the operators a data
-frame leaves free that is the one available everywhere.
-
-The second is the `col.` before a column. R can look a name up in your data
-before it looks in your session, so a bare `revenue` is unambiguous there.
-Python and Julia cannot do that, so a column says that it is one: `col.revenue`.
-
-The parentheses are there because the sentence takes several lines. Python ends
-a statement at the end of a line unless a parenthesis is still open. In R and in
-Julia, the pipe at the end of a line says that there is more. A sentence on one
-line needs neither.
-
-The verbs, the grammar words and the order of arguments do not change between
-the languages. Someone who learned the grammar in one language has learned it in
-the others. Every tab on every page of this book is executed when the book is
-built, so that claim is checked on every page rather than asserted once here.
-
-[Appendix A](../appendices/a-two-languages.qmd) has the rest of the differences
-between the languages, and you do not need it yet.
-
 ## What a step is
 
-Each step in the sentence takes a table and gives a table back. That one fact
-has large consequences. It means you can stop the sentence anywhere and look at
-what you have so far. It means the order you read is the order things happen,
-top to bottom. Nothing runs earlier than it reads. SQL is different: its `WHERE`
-runs before the `SELECT` written above it. And it means every chapter in this
-book can teach one verb at a time, because a verb never needs to know which
-verbs came before it.
+Each step in the sentence takes a table and gives a table back. So you can stop after
+any step, and look at what you have so far. In the first example, stop after `add`, and
+you see the orders of the West with their margins.
 
-There is one more fact about the sentence you just read, and it can wait for its
-own chapter: in every tab but `run`, nothing ran until the page asked to see the
-answer. The sentence is a plan, not a command, and the [Nothing runs until
-you ask](nothing-runs-yet.qmd) chapter shows what that buys you.
+The steps happen in the order you read them, from top to bottom. SQL is different: its
+`WHERE` runs before the `SELECT` written above it.
+
+And you can learn one verb at a time, because a verb works on any table that it is given.
 
 ## The first refusal, met on purpose
 
@@ -310,8 +275,7 @@ curious. The explanation under a tabset is written once and covers every tab.
 
 The next page names the parts of a sentence. The one after it lays out the whole
 vocabulary at once, so you can see how little there is to meet. The teaching
-chapters after those take the verbs one or two at a time. They share one shape, declared on the part page you just
-passed: a question, the verb that answers it, what the verb can vary, then
-what travels with it and what it refuses. They are short. By the end of
-them you can answer real questions about a table. The [Practice](practice.qmd)
+chapters after those take the verbs one or two at a time. They are short, and each one
+begins with a question and the verb that answers it. By the end of them you can answer
+real questions about a table. The [Practice](practice.qmd)
 chapter, at the end of the part after this one, asks you to prove it.

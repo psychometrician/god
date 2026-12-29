@@ -14,13 +14,33 @@ this chapter gives the reasons, and it begins with the tools that are here alrea
 
 You have probably met at least one tool for working with tables already. To compare a few
 of them, take one small table. Its name is `df`, and it has two columns: `g` says which
-group a row belongs to, and `x` is a number.
+group a row belongs to, and `x` is a number. It comes with the book, so `god_table` loads
+it, as it loads `sales`:
+
+::: {.panel-tabset}
+
+### R
 
 ```{r}
-#| echo: false
-df <- data.frame(g = c("a", "b", "a", "b"), x = c(5, 20, 30, 8))
-peek(df)
+df <- god_table("df")
+df
 ```
+
+### Python
+
+```{python}
+df = god_table("df")
+df
+```
+
+### Julia
+
+```{julia}
+df = god_table("df")
+df
+```
+
+:::
 
 Now add up `x` for each group in `g`. Here is that one operation, written five ways:
 
@@ -31,6 +51,11 @@ polars      df.group_by('g').agg(pl.col('x').sum().alias('total'))
 data.table  df[, .(total = sum(x)), by = g]
 SQL         SELECT g, SUM(x) AS total FROM df GROUP BY g
 ```
+
+You can follow this page without running these lines. To run one, you need the package it
+is from, or a database for the SQL line. polars and data.table also need `df` as their own
+kind of table: `df = pl.from_pandas(df)` for polars, and `df <- as.data.table(df)` for
+data.table.
 
 All five give the same two totals:
 
@@ -82,7 +107,6 @@ And a pandas table has an **index**. Here is `df` again, as pandas prints it:
 ```{python}
 #| include: false
 import pandas as pd
-df = pd.DataFrame({"g": ["a", "b", "a", "b"], "x": [5, 20, 30, 8]})
 ```
 
 ```{python}

@@ -716,7 +716,8 @@ run(sentence)
 You can write the sentence yourself too, as in `run("sales then take 2")`. Over several
 lines, or with a text such as `"West"` inside, put three double quotes on each side,
 `run("""…""")`. Where the sentence ends with a double quote, leave a space before the
-last three.
+last three. Single quotes work around a sentence on one line. Around several lines, Python
+stops with a `SyntaxError` before god is called.
 
 `show_as` returns the code as text, as it does in R. A cell that ends in
 `show_as(...)` shows the code. Saving it in a name, as the first line above

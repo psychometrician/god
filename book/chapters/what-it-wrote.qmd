@@ -45,6 +45,10 @@ show_as(sales |> keep(col.region == "West") |> take(10), "dplyr")
 `show_as('sales then take 3', "dplyr", sales = sales)`; the [phrasebook
 appendix](../appendices/c-phrasebook.qmd) is generated that way.
 
+Ask for `"god"`, and you get the sentence in the text form. It has parentheses around a
+comparison or a calculation, as in `([region] is "West")`. You can leave them out when you
+write one yourself.
+
 All three languages return the code as text. Saving it in a name shows nothing,
 and the name shows the code when you ask for it. Here is the query for a total:
 

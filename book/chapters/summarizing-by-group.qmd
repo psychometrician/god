@@ -228,8 +228,10 @@ at the end. Here each step says its own grouping, so there is nothing to undo.
 
 ## Group and total in five tools
 
-Tools disagree about this one operation more than about any other. Group and
-total, five ways:
+Tools disagree about this one operation more than about any other. Here it is five ways,
+on a small table named `df`: add up `x` for each group in `g`. The section [One operation,
+five spellings](why-god-exists.qmd#one-operation-five-spellings) of the chapter "Why god
+exists" shows the table and its two totals.
 
 ```
 dplyr       df |> group_by(g) |> summarise(total = sum(x))
