@@ -108,13 +108,17 @@ book says *sentence* for what you write and read. It says *pipeline* when it
 explains how god holds a sentence and runs it, and god's own messages use both
 words.
 
-god works on the table you already have: a data frame, a tibble or a data.table
-in R, a pandas or a polars table in Python, a `DataFrame` in Julia, or an Arrow
-table in any of them. god reads your sentence, checks it, and passes the work to
-DuckDB. DuckDB is installed along with god and runs inside R, Python or Julia, on
-your own computer, so there is no database to set up. god shows
-you the answer, and gives it to you as an ordinary data frame when you ask for it
-with `collect`. Your own table is not changed. The appendix [The machine
+god works on the table you already have. It can be a table in your own language: a
+data frame, a tibble or a data.table in R, a pandas or a polars table in Python, a
+`DataFrame` in Julia, or an Arrow table in any of them. It can also be a table in a
+database. The database can be on your own computer, such as a SQLite or DuckDB file, or
+on a server, such as PostgreSQL, SQL Server, MySQL or Databricks.
+
+god reads your sentence, checks it, and passes the work to DuckDB. DuckDB is installed
+along with god and runs inside R, Python or Julia, on your own computer. So you do not
+need a database of your own to use god. If your table is in one, that database usually
+does some of the work, and Databricks does all of it. god shows you the answer, and
+gives it to you as an ordinary data frame when you ask for it with `collect`. Your own table is not changed. The appendix [The machine
 underneath](appendices/h-the-machine-underneath.qmd) says why god uses DuckDB.
 
 ## Where god begins and ends
@@ -128,12 +132,12 @@ answer:
 |---|---|
 | Open a file: CSV, Excel, Parquet, JSON, SPSS, SAS or Stata | R, Python or Julia, often with a package for that kind of file |
 | Connect to a database | a package that connects your language to it |
-| Open a table in that database | god |
+| Use a table in that database, or a table in the memory of your computer | god |
 | Correct a column that arrived as the wrong kind, such as a date that is text | often the package that opens the file, and god when you need it |
 | Keep rows, choose or add columns, sort | god |
 | Summarize, join tables, change the shape of a table | god |
 | Save the answer to a file | R, Python or Julia |
-| Draw the answer | a package for drawing, such as [gog](https://psychometrician.github.io/gog-book/) |
+| Make a chart of the answer | a package for data visualization, such as [gog](https://psychometrician.github.io/gog-book/) |
 
 So your work often starts with a line from another package, and god's sentences
 follow it. The chapter [A file on your
@@ -169,8 +173,9 @@ run('sales
 ```
 
 To copy this into Python or Julia, write three double quotes in the place of
-each single one, at the start of the sentence and at the end. That is how both
-write text of several lines, and nothing else changes.
+each single one, at the start of the sentence and at the end. Nothing else changes.
+Python needs them because the sentence has several lines, and Julia because it has
+double quotes of its own, around `"West"`.
 
 Read it aloud, and it says what it does. Keep the rows where the region is West.
 Add a margin column. For each product, total the margin and count the orders.
@@ -197,7 +202,8 @@ If you already write Python, it has a pipe spelling there too.
 (sales
   >> keep(col.region == "West")
   >> add(margin = col.revenue - col.cost)
-  >> summarize(total_margin = total(col.margin), orders = row_count(),
+  >> summarize(total_margin = total(col.margin),
+               orders = row_count(),
                by = col.product)
   >> sort(col.total_margin, desc = True)
   >> take(10))
@@ -286,8 +292,8 @@ Four parts share the work, and each one has its own task:
 | DuckDB | It does the heavy work: it reads your rows, runs the SQL and calculates the answer. |
 
 You install R, Python or Julia yourself, and the other three parts come together
-when you install god. You never start the engine or DuckDB, and you do not need to
-know Rust or SQL.
+when you install god. god starts the engine and DuckDB for you when you run a sentence,
+and you do not need to know Rust or SQL.
 
 Why is there an engine in the middle? DuckDB reads SQL, and it does not know god's
 words. So something has to check your sentence and write it as SQL. If R, Python and
@@ -336,9 +342,11 @@ yes.
 In R on Linux:
 
 ```r
-linux <- paste0("https://packagemanager.posit.co/cran/latest/bin/linux/manylinux_2_28-",
-                R.version$arch, "/", getRversion()[1, 1:2])
-install.packages("god", repos = c("https://psychometrician.r-universe.dev", linux))
+linux <- paste0(
+  "https://packagemanager.posit.co/cran/latest/bin/linux/",
+  "manylinux_2_28-", R.version$arch, "/", getRversion()[1, 1:2])
+install.packages("god",
+  repos = c("https://psychometrician.r-universe.dev", linux))
 ```
 
 The first address has god. The second has the two packages that god uses: duckdb, which
