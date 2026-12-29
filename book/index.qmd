@@ -243,14 +243,22 @@ turning your code into the text form. god's engine reads that text, checks it,
 and writes it as SQL, which DuckDB runs. So anything you can write with a pipe,
 you can also write as text.
 
-**Start with `run`.** If this kind of work is new to you, it is the shortest
-thing to learn. The sentence is identical in every language, and only the quotes
-around a long one differ. And it is the one spelling that still means something
-where there is no R, Python or Julia at all. The pipe spellings are here for
-readers who already write dplyr, pandas or DataFrames.jl and would rather keep
-writing that way. The section [Who the `run` tab is
-for](chapters/first-pipeline.qmd#who-the-run-tab-is-for) says more, and shows
-the quotes.
+**Start with `run`.** If this kind of work is new to you, it is the easiest one to
+learn. A sentence in `run` reads like *pseudocode*, the plain notes that people write
+before the real code, and god can run it. You do not need to know how your language
+writes a column or a pipe. A colleague who writes no code can read it too.
+
+The sentence in `run` is also identical in R, Python and Julia. If you use more than one
+of them, you can copy it from one to the other. Only the quote marks around the whole
+sentence can differ. A text value inside it, such as `"West"`, always has double quotes.
+Around such a sentence, R needs a single quote on each side, `'`, and Python and Julia
+need three double quotes, `"""`.
+
+The pipe spellings are for readers who already write code in R, Python or Julia. If you
+use dplyr in R, you know this style already. In pandas, a dot joins the steps, and here
+`>>` takes its place. Julia has the same pipe as R, `|>`, in the language itself. The
+section [Who the `run` tab is for](chapters/first-pipeline.qmd#who-the-run-tab-is-for)
+says more, and shows the quotes.
 
 ## What happens to your sentence
 
@@ -273,14 +281,13 @@ Four parts share the work, and each one has its own task:
 | The part | What it does |
 |----|---------|
 | R, Python or Julia | It holds your table, and it is where you write the sentence. |
-| god's package for that language | It turns a pipe spelling into the text form and gives it to the engine. Then it sends the engine's SQL to DuckDB, and it brings you the answer as a table. |
+| god's package for that language | If you wrote a pipe, it changes it into the text form. A sentence in `run` is in that form already. Then it gives the text to the engine, sends the engine's SQL to DuckDB, and brings you the answer as a table. |
 | god's engine, written in Rust | It checks the sentence and tells you if something is wrong. Then it writes the sentence as SQL, the language that databases read. |
 | DuckDB | It does the heavy work: it reads your rows, runs the SQL and calculates the answer. |
 
 You install R, Python or Julia yourself, and the other three parts come together
 when you install god. You never start the engine or DuckDB, and you do not need to
-know Rust or SQL. A sentence in `run` is in the text form already, so the package
-has nothing to turn.
+know Rust or SQL.
 
 Why is there an engine in the middle? DuckDB reads SQL, and it does not know god's
 words. So something has to check your sentence and write it as SQL. If R, Python and
@@ -294,18 +301,24 @@ you if you want to write the steps in the order in which they happen, with one w
 one task, and to use the same sentence in each language. The section [Why not write
 SQL?](chapters/sql-and-god.qmd#why-not-write-sql) puts the two side by side.
 
-The engine gets your sentence, and the names and kinds of your columns. It never gets
-your rows. So it finds a mistake, such as a column that is not there, before DuckDB
-starts.
+The engine checks your sentence before any calculation starts. It compares the sentence with
+the names of your columns, and with what each one holds, such as text or numbers. Suppose
+you write `[revenu]`, and your table has `[revenue]`. The engine tells you so at once, and
+DuckDB does not start.
 
 If your table is in a database, the database usually does some of DuckDB's work. A
 Databricks warehouse does all of it. The chapter [Somewhere else](chapters/somewhere-else.qmd) says
-which database does what. The chapter [What it wrote](chapters/what-it-wrote.qmd) shows how
-to see the text form and the SQL of your own sentence.
+which database does what.
+
+You can also see what god writes for you. `show_as` takes your sentence, from `run` or
+from a pipe, and shows it as SQL, or as code for dplyr, pandas, polars or PySpark. The
+chapter [What it wrote](chapters/what-it-wrote.qmd) has examples.
 
 ## Installing it
 
-In R, from R-universe, as a binary with nothing else to set up:
+god brings the other packages that it needs, and DuckDB is one of them.
+
+In R, from R-universe:
 
 ```r
 install.packages("god",
@@ -313,10 +326,20 @@ install.packages("god",
             "https://cloud.r-project.org"))
 ```
 
+On Windows, and on a Mac with R from CRAN, god arrives ready to use. On Linux, and with
+Homebrew's R, your computer has to build it, and that needs
+[Rust](https://rustup.rs/) and a C compiler. DuckDB takes a long time to build. So on
+Linux, run this first, and DuckDB arrives ready-built:
+
+```r
+install.packages(c("DBI", "duckdb"),
+  repos = "https://packagemanager.posit.co/cran/__linux__/manylinux_2_28/latest")
+```
+
 Then `library(god)` attaches the verbs. With the book's tables loaded, which the
 next section shows, every example in this book runs as printed.
 
-In Python, from PyPI, one wheel per platform with the engine inside:
+In Python, from PyPI, ready to use on Windows, macOS and Linux:
 
 ```bash
 pip install grammar-of-data
@@ -354,14 +377,22 @@ exactly as printed.
 
 ## The tables in the examples
 
-For your own work there is nothing to load: write the name of your table where
-an example says `sales`. This section is only for running the book's examples.
-An example needs its table in your session, so load the tables before you copy
-one. Every table in this book is published beside it. `god_table` reads one by
-name in every language, so the rows in your session are the rows every page here
-computed from. If you have a `data/sales.csv` of your own, `god_table` reads
-that one first. Here are the three that carry most pages, and the first five
-rows of the first one:
+For your own work, open your file with the package you already use, such as readr in R,
+pandas in Python or CSV.jl in Julia. If your table is in a database, open a connection
+to the database instead, and god opens the table there. Either way, give the table a
+name, and write that name where an example says `sales`. The part [Your own
+data](parts/your-own-data.qmd) shows how, for each kind of file and for each database.
+
+The book's examples use tables that come with the book, such as `sales`. To try an
+example yourself:
+
+1. Load its table with `god_table`, which downloads it from the book's website. Give the
+   table the name that the example uses, such as `sales`.
+2. Copy the code of the example from the page, paste it into R, Python or Julia, and run
+   it.
+
+These lines load the three tables that most pages use. The last line shows the first five
+rows of `sales`:
 
 ::: {.panel-tabset}
 
@@ -397,8 +428,9 @@ sales |> take(5)
 
 :::
 
-Fifteen rows in `sales`, four in `products`, six in `survey`. The few tables that
-most pages use are called **the cast**. The rest of the cast reads the same way:
+You now have the same rows that the book uses: fifteen in `sales`, four in `products` and
+six in `survey`. The few tables that most pages use are called **the cast**. The rest of
+the cast loads in the same way:
 `god_table("answers")`, `god_table("diary")`, one name at a time. Dates arrive as text,
 and the chapter [Dates](chapters/dates.qmd) shows how to turn them into dates. The appendix
 [The book's tables](appendices/j-the-tables.qmd) lists them all, and shows how to
@@ -429,20 +461,21 @@ chapters on R, on Python and on Julia are each written in one language.
 
 ## Who this book is for
 
-You have worked with data in a table before. You know what a row is, what a
-column is, and what it means to group by something and count. That is the whole
-assumption.
+This book is for two kinds of readers: people who are new to writing code for data, and
+people who already use a tool such as dplyr, pandas or SQL. It assumes one thing of both.
+You have worked with data in a table before, so you know what a row is, what a column is,
+and what it means to group by something and count.
 
-If you are near the start, read the book in order. After one chapter of reasons,
+If you are new to writing code, read the book in order. After one chapter of reasons,
 the part [The six verbs](parts/six-verbs.qmd) teaches the words, one chapter at a
 time, and when you finish it you can answer real questions about a table. Before
 it, you need only two things from this preface: the section [Installing
 it](#installing-it) and the section [The tables in the
 examples](#the-tables-in-the-examples).
 
-If you have used several of these tools already, you are the other reader this
-book is written for, and you will get more out of it by starting with the
-appendices. god can print any sentence as dplyr, pandas, polars, PySpark or SQL
+If you already use one of these tools, start with the appendices. In [Appendix
+D](appendices/d-the-verb-you-know.qmd), you look up a word that you already know, and find
+god's word for it. god can also print any sentence as dplyr, pandas, polars, PySpark or SQL
 code. [Appendix C](appendices/c-phrasebook.qmd) writes the same sentences out
 side by side in every dialect god prints, which is the fastest way to see what
 is being proposed. [Appendix B](appendices/b-every-word.qmd) is the entire

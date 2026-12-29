@@ -125,11 +125,13 @@ of these cases:
   code around it is one call, `run`.
 - **You use more than one language.** The sentence is the same in R, Python and
   Julia, so you learn it once.
-- **You keep a sentence outside a script**, in a database cell or a settings
-  file, where there is no R, Python or Julia.
+- **You want to save or share a sentence.** It is plain text, so you can keep it in a
+  text file, and anyone can run it in R, Python or Julia.
 
 The other three tabs are for readers who already write R, Python or Julia, and
-want each step to be code in that language.
+want each step to be code in that language. Such a step can use a value that you
+saved under a name, such as `limit` in `keep(revenue > limit)`. `run` holds only
+text, so there you write the number itself.
 
 The sentence inside `run` never changes between the languages, but the quotes
 around it can. In R and in Julia, `run("…")` holds a sentence on one line or on
@@ -191,10 +193,11 @@ read aloud. Reading it aloud has a purpose: it practices the preface's promise
 that you will still know the grammar after a year away. A sentence you can say
 is a sentence you can still say after a year away.
 
-The text form is not decoration, and it is not pseudocode. It is the grammar's
+The text form reads like pseudocode, but it is real, and god runs it. It is the grammar's
 main spelling, the one `run` takes, and the one this book points a new reader at
-first. It is also the only spelling that still means something where there is no R,
-Python or Julia: a database cell, a configuration file, a stored sentence.
+first. It is also the only spelling that is not tied to one language. A pipe written in R
+works only in R. A sentence in the text form works in all three, so a colleague who
+writes Python can run the one you wrote in R.
 
 The `run` tab above puts parentheses around the comparison and the subtraction, the
 way the engine prints a sentence back. You can leave them out, and the sentence means
