@@ -702,6 +702,11 @@ install.packages("god",
             "https://packagemanager.posit.co/cran/latest"))
 ```
 
+With R 4.4 or older, install the tools for your system first, and start R again.
+`R.version.string` shows which R you have, and the tools are in the list below. R then
+asks "Do you want to attempt to install these from sources?", and the answer is yes.
+Without the tools, R says "These will not be installed", and god is not installed.
+
 And this installs it on Linux:
 
 ```r
@@ -724,12 +729,13 @@ computer would build DuckDB, and that takes a long time. For an R older than abo
 years, CRAN has only an older DuckDB, which god cannot use. The ready-built packages for
 Linux need a Linux from 2019 or later.
 
-On Windows and on a Mac, god itself is ready-built if your R is newer than about two
-years. On Linux, and with an older R, your computer puts god together. It downloads god's
-engine, checks that it is the right file, and compiles a small piece of C. This takes a
-few seconds and needs a C compiler:
+On Windows and on a Mac, god itself is ready-built for R 4.5 and newer. On Linux, and with
+an older R, your computer builds god. It downloads god's engine, checks that it is the
+right file, and compiles a small piece of C. This takes a few seconds and needs a C
+compiler:
 
-- On Windows, install [Rtools](https://cran.r-project.org/bin/windows/Rtools/).
+- On Windows, install [Rtools](https://cran.r-project.org/bin/windows/Rtools/). Each
+  version of R has its own, and the page says which.
 - On a Mac, run `xcode-select --install` in a terminal.
 - On Debian or Ubuntu, run `sudo apt install build-essential` in a terminal.
 

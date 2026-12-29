@@ -101,6 +101,31 @@ if [ -n "${GOD_WASM_HOST}" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# The compiler that R uses for the package's own C
+# ---------------------------------------------------------------------------
+#
+# R compiles `src/` after this script, and where a computer has no compiler the install
+# ends in the words of `make` and `xcrun`. So a line of C is compiled here first, by the
+# command that R uses itself, and what fails here would fail there. On Windows R looks
+# for its tools before it comes this far.
+if [ "${EXE}" = "god-cli" ] && [ -x "${R_HOME}/bin/R" ]; then
+  TRY="$(mktemp -d "${TMPDIR:-/tmp}/god-c-XXXXXX")"
+  echo "int god_try(void) { return 0; }" > "${TRY}/try.c"
+  if ! (cd "${TRY}" && "${R_HOME}/bin/R" CMD SHLIB try.c) > "${TRY}/said.txt" 2>&1; then
+    tail -n 5 "${TRY}/said.txt" >&2
+    rm -rf "${TRY}"
+    echo "" >&2
+    echo "god: R needs a C compiler to install this package, and it has none that works." >&2
+    echo "" >&2
+    echo "On a Mac, run \`xcode-select --install\` in a terminal. On Debian or Ubuntu, run" >&2
+    echo "\`sudo apt install build-essential\`. On another Linux, install gcc and make." >&2
+    echo "Then install this package again." >&2
+    exit 1
+  fi
+  rm -rf "${TRY}"
+fi
+
+# ---------------------------------------------------------------------------
 # Climb once, and record both things worth finding on the way up. Counting
 # levels would work today and break the first time the package moves; this
 # counts nothing, which is what both bindings already do at run time.

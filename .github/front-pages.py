@@ -72,6 +72,11 @@ install.packages("god",
             "https://packagemanager.posit.co/cran/latest"))
 ```
 
+With R 4.4 or older, R builds god on your computer, and it needs tools for that. `R.version.string` shows which R you
+have. Install the tools first: on Windows, [Rtools](https://cran.r-project.org/bin/windows/Rtools/) for your version of R. On
+a Mac, run `xcode-select --install` in a terminal, and wait until it is finished. Then start R again and run the line
+above. When R asks whether to install from sources, answer yes.
+
 On Linux:
 
 ```r
@@ -93,8 +98,7 @@ NOTES = {
 DBI, which R uses to talk to a database. The second address has both of them ready-built for your system and your R.
 Without it, a computer with Linux has to build DuckDB, and that takes a long time.
 
-On Linux, and with an R older than about two years, R puts god together on your computer. That takes a few seconds
-and needs a C compiler.
+On Linux, R builds god on your computer. That takes a few seconds and needs a C compiler.
 
 Load god after the tidyverse, because dplyr and purrr use some of the same words. `?keep` opens the page of a word,
 and every word has one.""",

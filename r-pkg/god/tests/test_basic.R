@@ -3617,7 +3617,8 @@ if (.Platform$OS.type == "unix" && dir.exists(pkg_src) && file.exists(".github/e
   sys.source(file.path(pkg_src, "tools/engine.R"), tools_of)
   computer <- strsplit(tools_of$this_computer(), " ")[[1L]]
   sources <- system2("sh", ".github/engine-sources.sh", stdout = TRUE)
-  install <- function(sha = tools_of$sha256(archive), of = sources, address = paste0("file://", archive), arch = computer[2L]) {
+  install <- function(sha = tools_of$sha256(archive), of = sources, address = paste0("file://", archive), arch = computer[2L],
+                      compiler = TRUE) {
     listing <- file.path(at, "Artifacts.toml")
     writeLines(c(paste("# Built from the sources", of), "", "[[god_engine]]", sprintf('arch = "%s"', arch), sprintf('os = "%s"', computer[1L]),
                  "    [[god_engine.download]]", sprintf('    url = "%s"', address), sprintf('    sha256 = "%s"', sha)), listing)
@@ -3628,6 +3629,11 @@ if (.Platform$OS.type == "unix" && dir.exists(pkg_src) && file.exists(".github/e
     file.copy(file.path(tree, "r-pkg", "god"), alone, recursive = TRUE)
     # `/usr/bin` can have a Rust of its own, so a case that is to fail names one that is too old for the build.
     writeLines(c("#!/bin/sh", "echo 'cargo 1.10.0'"), file.path(alone, "cargo"))
+    # A Mac without its command line tools has a `clang` that says this and stops.
+    if (!compiler) for (cc in c("cc", "clang", "gcc")) {
+      writeLines(c("#!/bin/sh", "echo 'xcrun: error: invalid active developer path' >&2", "exit 1"), file.path(alone, cc))
+      Sys.chmod(file.path(alone, cc), "755")
+    }
     Sys.chmod(file.path(alone, "cargo"), "755")
     said <- c(said, suppressWarnings(system(sprintf(
       "cd %s && env -u GOD_CLI HOME=%s PATH=%s:/usr/bin:/bin:/usr/sbin:/sbin R_HOME=%s sh ./configure 2>&1",
@@ -3645,6 +3651,10 @@ if (.Platform$OS.type == "unix" && dir.exists(pkg_src) && file.exists(".github/e
   check("a file that is not there is told of too", c(length(gone$files), grepl("It could not be downloaded", gone$said, fixed = TRUE)), c(0, 1))
   other <- install(arch = "vax")
   check("and so is a kind of computer that has none", grepl("none ready-made for this kind of computer", other$said, fixed = TRUE), TRUE)
+  bare <- install(compiler = FALSE)
+  check("a computer with no C compiler is told what to install, before anything is downloaded",
+        c(length(bare$files), grepl("R needs a C compiler to install this package", bare$said, fixed = TRUE),
+          grepl("xcode-select --install", bare$said, fixed = TRUE), grepl("downloading", bare$said, fixed = TRUE)), c(0, 1, 1, 0))
   older <- install(of = strrep("0", 64L))
   check("an engine of other sources is never offered", c(length(older$files), grepl("no engine of these sources to download", older$said, fixed = TRUE),
                                                           grepl("downloading", older$said, fixed = TRUE)), c(0, 1, 0))
