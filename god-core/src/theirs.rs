@@ -156,7 +156,7 @@ pub(crate) fn told(source: &str, refusal: Diagnostic, input: &Schema, others: &T
         return told;
     }
     // A step before this one is wrong as well, and is told once the verb is right.
-    let starts = |step: &Step| next.span.is_none_or(|at| step.span().start <= at.start);
+    let starts = |step: &Step| next.span.map_or(true, |at| step.span().start <= at.start);
     let Some(place) = theirs.iter().rposition(starts) else { return refusal };
     // The refusal has a line for the one step that is wrong, and the rest of theirs stands round it.
     let whole = check::line_of(&next, &theirs[place]).and_then(|line| {

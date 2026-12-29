@@ -70,7 +70,7 @@ pub(crate) fn reckoned() -> bool {
 /// Whether a step does arithmetic that can leave the range of a small whole
 /// number. A division cannot: its answer is a fraction in both libraries.
 fn reckons(step: &crate::plan::Step) -> bool {
-    use crate::plan::{Arith, Step};
+    use crate::plan::Arith;
     let mut found = false;
     let mut look = |e: &Expr| {
         e.walk(&mut |x| {
@@ -163,7 +163,7 @@ fn follow(step: &Step, leaving: Option<&Schema>, columns: &mut [Option<String>])
     for column in columns {
         *column = column.take().and_then(|name| {
             let now = renamed.get(name.as_str()).map_or(name.clone(), |new| new.to_string());
-            let kept = !written.contains(name.as_str()) && held.as_ref().is_none_or(|h| h.contains(now.as_str()));
+            let kept = !written.contains(name.as_str()) && held.as_ref().map_or(true, |h| h.contains(now.as_str()));
             kept.then_some(now)
         });
     }

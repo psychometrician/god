@@ -692,6 +692,14 @@ shuffled, and compares the values. A `take` with no `sort`, `summarize` or
 purpose is listed in the file with the rows that tie, and an entry nothing
 needs any more fails the check. Each sentence it cannot run is named with why.
 
+**The engine builds with Rust 1.75**, which `Cargo.toml` names. On Linux the R package
+builds it with the Rust that the machine has, and Ubuntu 22.04 and 24.04 install that
+version. So newer parts of Rust's own library are out of reach: write `map_or(true, …)`
+for `Option::is_none_or`, and a `match` for `Option::inspect`. A job on GitHub builds with
+that version. To do it here, run `rustup toolchain install 1.75 --profile minimal` once,
+and then `cargo +1.75 build --release --locked`, with `CARGO_TARGET_DIR` set to another
+folder so that your own build stays.
+
 `cargo test` passing does not mean `target/release/god-cli` was rebuilt. They are
 separate artifacts. Run `cargo build --release` explicitly, and re-render the
 **whole** book after a change to the grammar: every table in it is computed by

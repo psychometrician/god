@@ -57,6 +57,28 @@ jobs:
       - name: The Rust suite
         run: cargo test --release
 
+  # **The R package is built from its source on Linux, with the Rust that the machine has**, and Ubuntu 22.04 and 24.04
+  # install 1.75. `Cargo.toml` names that version, and nothing else holds the engine to it: every other job has the newest.
+  # The suite itself is not run here, because the DuckDB that it asks needs a newer Rust.
+  oldest-rust:
+    name: the oldest Rust that the engine builds with
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build with the Rust that Cargo.toml names, and ask for a query
+        run: |
+          floor=$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' Cargo.toml)
+          test -n "$floor"
+          rustup toolchain install "$floor" --profile minimal
+          cargo "+$floor" --version
+          cargo "+$floor" build --release --locked
+          target/release/god-cli --columns "region:text,revenue:number" \
+            "sales then summarize [total_revenue] as total([revenue]) by [region]" | tee query.sql
+          grep -q "GROUP BY" query.sql
+
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 60

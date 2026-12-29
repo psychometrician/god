@@ -788,7 +788,14 @@ fn read_schema(list: &str, table: impl Fn() -> Result<String, Failure>) -> Resul
             Some(kind) => {
                 gaps.push(name.clone());
                 // A second one: a question about it has no answer there either.
-                kind.strip_suffix('?').inspect(|_| open.push(name.clone())).unwrap_or(kind)
+                // `Option::inspect` came with Rust 1.76, and the engine builds on 1.75.
+                match kind.strip_suffix('?') {
+                    Some(kind) => {
+                        open.push(name.clone());
+                        kind
+                    }
+                    None => kind,
+                }
             }
             None => kind,
         };

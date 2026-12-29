@@ -2992,7 +2992,7 @@ fn reads_a_gap(e: &Expr) -> bool {
             // The last of them is there for the rows that have none of the others, and a `when` always picks one of its answers.
             Expr::Call { name, args, .. } if name == "first_present" => args.iter().all(|each| reads(each, empty)),
             Expr::When { arms, otherwise, .. } => {
-                arms.iter().any(|(_, answer)| reads(answer, empty)) || otherwise.as_deref().is_none_or(|rest| matches!(rest, Expr::Missing { .. }) || reads(rest, empty))
+                arms.iter().any(|(_, answer)| reads(answer, empty)) || otherwise.as_deref().map_or(true, |rest| matches!(rest, Expr::Missing { .. }) || reads(rest, empty))
             }
             other => other.clone().children_mut().into_iter().any(|each| reads(each, empty)),
         }

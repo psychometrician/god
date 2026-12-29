@@ -2181,7 +2181,7 @@ impl InTheGrammarsWords {
     /// that nothing else is wrong with it.
     fn refusal(self, needs: Option<Diagnostic>, runs: impl Fn(&[Step]) -> bool) -> Diagnostic {
         let line = needs.as_ref().and_then(|needs| line_of(needs, &self.step));
-        let for_a_part = needs.is_some() && line.as_ref().is_none_or(|line| {
+        let for_a_part = needs.is_some() && line.as_ref().map_or(true, |line| {
             let whole = |value: &Expr| crate::parse::value_in(&line.text).is_some_and(|told| written(&told) == written(value));
             let behind_a_part = || needs.as_ref().and_then(|needs| first_example(&needs.message)).is_some_and(|first| first != line.text);
             if line.is_a_value { !line.steps.iter().flat_map(values_in).any(whole) } else { behind_a_part() }

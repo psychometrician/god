@@ -210,7 +210,7 @@ pub(crate) fn text_columns(plan: &Plan, entering: &[Schema]) -> Option<Vec<(Stri
 
 /// Whether a step asks if two texts are the same, or which comes first.
 fn compares_text(step: &Step, schema: &Schema) -> bool {
-    let column = |name: &Name| schema.held(&name.text).is_none_or(may_be_text);
+    let column = |name: &Name| schema.held(&name.text).map_or(true, may_be_text);
     let any = || schema.columns.iter().any(|(_, kind)| may_be_text(*kind));
     let keys = |by: &[JoinKey]| by.iter().any(|key| column(&key.this));
     let text = |e: &Expr| type_of(e, schema).map_or(true, may_be_text);
