@@ -1,10 +1,21 @@
 # The six verbs
 
-Six words do most of the work anyone does to a table. You can keep rows,
-choose columns, add a column, summarize by group, sort, and take the first
-few. Almost everything else people do is an arrangement of those six.
+Six verbs do most of the day-to-day work with a table. With them you can keep rows,
+choose columns, add a column, summarize by group, sort, and take the first few.
 
-The claim is older than any tool you have used. The chapter [Why god
+god has sixteen verbs, and these six are the ones that you will use on most days. The same
+is true of many things: a small part does most of the work. People call this the **80/20
+rule**, because about 80 percent of the work is often done with about 20 percent of the
+tools. The two numbers are only a rough guide, and here they are not exact either.
+
+The guides that dplyr, tidyr, pandas and polars publish show it too. Of the tasks in them
+that god can answer, about seven in ten need only these six verbs. Most of the others need a
+second table, or a table of a different shape, and later parts of this book teach the verbs
+for those.
+
+So learn these six well first. You can do a lot of real work before you need another one.
+
+The idea is not new. The chapter [Why god
 exists](../chapters/why-god-exists.qmd) tells where the operations come from, and
 every tool since has carried the same handful under different names: dplyr, pandas,
 polars, Spark. Two of the six verbs in this part, `keep` and `pick`, are in the
@@ -12,11 +23,11 @@ algebra that E. F. Codd wrote in 1970 [@codd1970], and the query languages that
 followed added the rest. Here all six are spelled once. Nothing here is god's
 invention, and that is the point.
 
-The part runs in one direction. The first chapter shows a whole sentence, so you
-know what the pieces are for before you meet them one at a time. The second names
-the parts of a sentence: the verb, the noun and the details. The page after it lays
-out every word the grammar has, so you know how small the whole of it is before you
-start.
+Read the chapters of this part in order, because each one uses what you learned in the
+ones before it. The first chapter shows a whole sentence, so that you see how the words
+work together before you learn them one at a time. The second chapter names the parts of a
+sentence: the verb, the noun and the details. The third chapter lists every word that god
+has, so that you can see how short the list is. You do not have to learn that list.
 
 The chapters after those follow the questions you would ask of a new table:
 
@@ -29,7 +40,7 @@ The chapters after those follow the questions you would ask of a new table:
 | I need only some of the rows | `keep` |
 | How many, and how much altogether? | `summarize` |
 | How much for each region? | `by` |
-| I need a number the table does not have | `add` |
+| I need a new column, or I want to change one | `add` |
 | Some rows are in the table twice | `drop_duplicates` |
 
 The chapters also teach three verbs that are not among the six. `rename` and
@@ -39,12 +50,13 @@ taking](../chapters/sorting-and-taking.qmd) chapter, is `take` from the other
 end.
 
 Each chapter teaches one new idea, and its examples use only words you have
-already met. After them, one chapter gathers the small words (`by`, `as`,
-`where`, `all_but`, `descending`) that travel between verbs.
+already met. After them, the chapter [The words that
+repeat](../chapters/words-that-repeat.qmd) gathers the small words, such as `by` and
+`all_but`, which work with more than one verb.
 
 One law holds the part together: **one word, one meaning**. `by` means the same
-thing after `summarize` as it does after `take`; `as` always names what was made;
-nothing is spelled two ways. The same law is applied to this book's own structure.
+thing after `summarize` as it does after `take`. In each language, there is one way to say each
+thing. The same law is applied to this book's own structure.
 Every verb chapter is built one way, and you can check each one against that shape.
 It opens with a question about data, and the verb arrives as the answer. The first
 example begins with a `run` tab, which holds the sentence in the grammar's own words;
