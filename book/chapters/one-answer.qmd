@@ -20,26 +20,32 @@ peek(sales)
 ```{r}
 run("
   sales
-    then summarize [orders] as row_count(), [revenue] as total([revenue])
+    then summarize [orders] as row_count(),
+         [total_revenue] as total([revenue])
 ")
 ```
 
 ### R
 
 ```{r}
-sales |> summarize(orders = row_count(), revenue = total(revenue))
+sales |>
+  summarize(orders = row_count(), total_revenue = total(revenue))
 ```
 
 ### Python
 
 ```{python}
-sales >> summarize(orders = row_count(), revenue = total(col.revenue))
+(sales
+  >> summarize(orders = row_count(),
+               total_revenue = total(col.revenue)))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> summarize(orders = row_count(), revenue = total(col.revenue))
+sales |>
+  summarize(orders = row_count(),
+            total_revenue = total(col.revenue))
 ```
 
 :::
@@ -59,12 +65,12 @@ Each one reads many values and gives one. These seven answer most questions:
 | Question | Write |
 |---|---|
 | How many rows are there? | `row_count()` |
-| How much is it altogether? | `total([revenue])` |
-| How much is it on average? | `average([revenue])` |
-| What is the middle value? | `median([revenue])` |
-| What is the smallest? | `smallest([revenue])` |
-| What is the largest? | `largest([revenue])` |
-| How many different values are there? | `unique_count([product])` |
+| How much is it altogether? | `total(revenue)` |
+| How much is it on average? | `average(revenue)` |
+| What is the middle value? | `median(revenue)` |
+| What is the smallest? | `smallest(revenue)` |
+| What is the largest? | `largest(revenue)` |
+| How many different values are there? | `unique_count(product)` |
 
 One `summarize` can ask several of them:
 
@@ -75,7 +81,8 @@ One `summarize` can ask several of them:
 ```{r}
 run("
   sales
-    then summarize [usual] as average([revenue]), [middle] as median([revenue]),
+    then summarize [usual] as average([revenue]),
+         [middle] as median([revenue]),
          [low] as smallest([revenue]), [high] as largest([revenue]),
          [products] as unique_count([product])
 ")
@@ -94,8 +101,10 @@ sales |>
 
 ```{python}
 (sales
-  >> summarize(usual = average(col.revenue), middle = median(col.revenue),
-               low = smallest(col.revenue), high = largest(col.revenue),
+  >> summarize(usual = average(col.revenue),
+               middle = median(col.revenue),
+               low = smallest(col.revenue),
+               high = largest(col.revenue),
                products = unique_count(col.product)))
 ```
 
@@ -103,8 +112,10 @@ sales |>
 
 ```{julia}
 sales |>
-  summarize(usual = average(col.revenue), middle = median(col.revenue),
-            low = smallest(col.revenue), high = largest(col.revenue),
+  summarize(usual = average(col.revenue),
+            middle = median(col.revenue),
+            low = smallest(col.revenue),
+            high = largest(col.revenue),
             products = unique_count(col.product))
 ```
 
@@ -129,26 +140,32 @@ How much did the West bring in? Keep its rows first, and then ask:
 run('
   sales
     then keep where [region] is "West"
-    then summarize [revenue] as total([revenue])
+    then summarize [total_revenue] as total([revenue])
 ')
 ```
 
 ### R
 
 ```{r}
-sales |> keep(region == "West") |> summarize(revenue = total(revenue))
+sales |>
+  keep(region == "West") |>
+  summarize(total_revenue = total(revenue))
 ```
 
 ### Python
 
 ```{python}
-sales >> keep(col.region == "West") >> summarize(revenue = total(col.revenue))
+(sales
+  >> keep(col.region == "West")
+  >> summarize(total_revenue = total(col.revenue)))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> keep(col.region == "West") |> summarize(revenue = total(col.revenue))
+sales |>
+  keep(col.region == "West") |>
+  summarize(total_revenue = total(col.revenue))
 ```
 
 :::
@@ -165,7 +182,10 @@ What was left after the costs? An answer can be part of a calculation:
 ### run
 
 ```{r}
-run("sales then summarize [margin] as total([revenue]) - total([cost])")
+run("
+  sales
+    then summarize [margin] as total([revenue]) - total([cost])
+")
 ```
 
 ### R
@@ -193,8 +213,8 @@ Each `total` gives one number, and the subtraction uses the two numbers.
 ## Where most of the values lie
 
 `percentile` takes a second value, a number from 0 to 100. It is the percentage of
-the values that lie below the answer. So `percentile([revenue], 90)` is the revenue
-that about nine orders in ten stay under, and `percentile([revenue], 50)` is the
+the values that lie below the answer. So `percentile(revenue, 90)` is the revenue
+that about nine orders in ten stay under, and `percentile(revenue, 50)` is the
 median. `standard_deviation` says how far the values lie from their average:
 
 ::: {.panel-tabset}

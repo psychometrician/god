@@ -21,7 +21,7 @@ answer for each group of them:
 ```{r}
 run("
   sales
-    then summarize [revenue] as total([revenue]),
+    then summarize [total_revenue] as total([revenue]),
          [orders] as row_count()
          by [product]
 ")
@@ -31,14 +31,17 @@ run("
 
 ```{r}
 sales |>
-  summarize(revenue = total(revenue), orders = row_count(), by = product)
+  summarize(total_revenue = total(revenue),
+            orders = row_count(),
+            by = product)
 ```
 
 ### Python
 
 ```{python}
 (sales
-  >> summarize(revenue = total(col.revenue), orders = row_count(),
+  >> summarize(total_revenue = total(col.revenue),
+               orders = row_count(),
                by = col.product))
 ```
 
@@ -46,7 +49,8 @@ sales |>
 
 ```{julia}
 sales |>
-  summarize(revenue = total(col.revenue), orders = row_count(),
+  summarize(total_revenue = total(col.revenue),
+            orders = row_count(),
             by = col.product)
 ```
 
@@ -56,7 +60,7 @@ Fifteen rows went in and four came out, one for each product. The groups come ba
 the order of their `by` column, here alphabetical.
 
 `by` belongs to the whole step, and not only to the column written just before it. Here
-`revenue` and `orders` are both calculated for each product. When a step takes several
+`total_revenue` and `orders` are both calculated for each product. When a step takes several
 lines, this book puts `by` on a line of its own, to show that it covers every column.
 
 ## Several columns after `by`
@@ -71,21 +75,23 @@ the data gets a row:
 ```{r}
 run("
   sales
-    then summarize [revenue] as total([revenue]) by [region, product]
+    then summarize [total_revenue] as total([revenue])
+         by [region, product]
 ")
 ```
 
 ### R
 
 ```{r}
-sales |> summarize(revenue = total(revenue), by = c(region, product))
+sales |>
+  summarize(total_revenue = total(revenue), by = c(region, product))
 ```
 
 ### Python
 
 ```{python}
 (sales
-  >> summarize(revenue = total(col.revenue),
+  >> summarize(total_revenue = total(col.revenue),
                by = [col.region, col.product]))
 ```
 
@@ -93,7 +99,7 @@ sales |> summarize(revenue = total(revenue), by = c(region, product))
 
 ```{julia}
 sales |>
-  summarize(revenue = total(col.revenue),
+  summarize(total_revenue = total(col.revenue),
             by = [col.region, col.product])
 ```
 
@@ -110,8 +116,8 @@ Every question from the last chapter can be asked of each group:
 ```{r}
 run("
   sales
-    then summarize [cheapest] as smallest([cost]),
-         [costliest] as largest([cost]), [middle] as median([revenue]),
+    then summarize [cheapest] as smallest([cost]), [costliest]
+         as largest([cost]), [middle] as median([revenue]),
          [spread] as standard_deviation([revenue]),
          [kinds] as unique_count([product])
          by [region]
@@ -168,7 +174,7 @@ Which product was in the largest order of each region, and which was in the smal
 them decides which row they mean. Without a `sort`, a group has no first row, and
 both are refused.
 
-East has two orders of 200. The sort names `[date]` as well, so the earlier of the two
+East has two orders of 200. The sort names `date` as well, so the earlier of the two
 comes first. Without a second key, the engine would choose between them:
 
 ::: {.panel-tabset}
@@ -179,7 +185,8 @@ comes first. Without a second key, the engine would choose between them:
 run("
   sales
     then sort [revenue] descending, [date]
-    then summarize [best] as first([product]), [worst] as last([product])
+    then summarize [best] as first([product]),
+         [worst] as last([product])
          by [region]
 ")
 ```
@@ -187,31 +194,37 @@ run("
 ### R
 
 ```{r}
-sales |> sort(revenue, date, desc = revenue) |> summarize(
-  best  = first(product),
-  worst = last(product),
-  by = region
-)
+sales |>
+  sort(revenue, date, desc = revenue) |>
+  summarize(
+    best  = first(product),
+    worst = last(product),
+    by = region
+  )
 ```
 
 ### Python
 
 ```{python}
-sales >> sort(col.revenue, col.date, desc = col.revenue) >> summarize(
-  best  = first(col.product),
-  worst = last(col.product),
-  by = col.region
-)
+(sales
+  >> sort(col.revenue, col.date, desc = col.revenue)
+  >> summarize(
+    best  = first(col.product),
+    worst = last(col.product),
+    by = col.region
+  ))
 ```
 
 ### Julia
 
 ```{julia}
-sales |> sort(col.revenue, col.date, desc = col.revenue) |> summarize(
-  best  = first(col.product),
-  worst = last(col.product),
-  by = col.region
-)
+sales |>
+  sort(col.revenue, col.date, desc = col.revenue) |>
+  summarize(
+    best  = first(col.product),
+    worst = last(col.product),
+    by = col.region
+  )
 ```
 
 :::
@@ -268,9 +281,10 @@ peek(gapminder)
 run("
   gapminder
     then keep where ([year] is 2007)
-    then summarize [life] as average([life]), [countries] as row_count()
+    then summarize [average_life] as average([life]),
+         [countries] as row_count()
          by [continent]
-    then sort [life] descending
+    then sort [average_life] descending
 ")
 ```
 
@@ -279,9 +293,9 @@ run("
 ```{r}
 gapminder |>
   keep(year == 2007) |>
-  summarize(life = average(life), countries = row_count(),
+  summarize(average_life = average(life), countries = row_count(),
             by = continent) |>
-  sort(life, desc = TRUE)
+  sort(average_life, desc = TRUE)
 ```
 
 ### Python
@@ -289,9 +303,10 @@ gapminder |>
 ```{python}
 (gapminder
   >> keep(col.year == 2007)
-  >> summarize(life = average(col.life), countries = row_count(),
+  >> summarize(average_life = average(col.life),
+               countries = row_count(),
                by = col.continent)
-  >> sort(col.life, desc = True))
+  >> sort(col.average_life, desc = True))
 ```
 
 ### Julia
@@ -299,9 +314,10 @@ gapminder |>
 ```{julia}
 gapminder |>
   keep(col.year == 2007) |>
-  summarize(life = average(col.life), countries = row_count(),
+  summarize(average_life = average(col.life),
+            countries = row_count(),
             by = col.continent) |>
-  sort(col.life, desc = true)
+  sort(col.average_life, desc = true)
 ```
 
 :::
@@ -330,13 +346,15 @@ show_steps(sales |>
 ### Python
 
 ```{python}
-show_steps(sales >> summarize(total = total(col.revenue), by = col.region))
+show_steps(sales
+  >> summarize(total = total(col.revenue), by = col.region))
 ```
 
 ### Julia
 
 ```{julia}
-show_steps(sales |> summarize(total = total(col.revenue), by = col.region))
+show_steps(sales |>
+  summarize(total = total(col.revenue), by = col.region))
 ```
 
 :::
@@ -404,7 +422,8 @@ and the grammar will not guess which of a group's values you meant:
 
 ```{r}
 #| error: true
-collect(sales |> summarize(revenue = revenue, by = region))
+collect(sales |>
+  summarize(revenue = revenue, by = region))
 ```
 
 ### Python
@@ -412,7 +431,8 @@ collect(sales |> summarize(revenue = revenue, by = region))
 ```{python}
 #| classes: refusal
 try:
-    collect(sales >> summarize(revenue = col.revenue, by = col.region))
+    collect(sales
+      >> summarize(revenue = col.revenue, by = col.region))
 except GodError as refusal:
     print(refusal)
 ```
@@ -421,7 +441,8 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(sales |> summarize(revenue = col.revenue, by = col.region))
+collect(sales |>
+  summarize(revenue = col.revenue, by = col.region))
 ```
 
 :::
