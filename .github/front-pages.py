@@ -82,8 +82,8 @@ BEFORE = {"R": "On Linux, begin with the second block below: it saves a long wai
 
 NOTES = {
     "R": """On Windows, and on macOS with R from CRAN, that is all. On Linux, and with Homebrew's R, the package is built on
-your computer, which needs a C compiler and [Rust](https://rustup.rs/). DuckDB takes long to build, so on Linux take it
-ready-built first (glibc 2.28 or later):
+your computer, which needs a C compiler and [Rust](https://rustup.rs/) 1.75 or newer. DuckDB takes long to build, so on
+Linux take it ready-built first (glibc 2.28 or later):
 
 ```r
 install.packages(c("DBI", "duckdb"),

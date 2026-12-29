@@ -1016,6 +1016,8 @@ wide <- as.data.frame(matrix(1, nrow = 1, ncol = 60000))
 names(wide) <- sprintf("gene_%06d", seq_len(60000))
 check("a table too wide for the command line still answers",
       ncol(run("wide then take 1", wide = wide)), 60000L)
+check("a text longer than a million characters is read to its end, on an older R too",
+      nchar(god:::god_from(strrep("a", 1500000L), 2L)), 1499999L)
 
 cat("\nthe same pipeline, written as dplyr\n")
 
@@ -3455,8 +3457,10 @@ local({
   unnamed <- data.frame(1:3, c("a", "b", "a"), c(10, 20, 30))
   names(unnamed) <- c("id", "shop")
   check("a column with no name is carried", names(collect(unnamed |> sort(id, desc = TRUE))), c("id", "shop", "NA"))
-  # A time that R keeps in whole seconds came back with the class of a number.
-  whole <- data.frame(id = 1:3, at = as.POSIXct(c(1767225600L, 1767229200L, 1767312000L)))
+  # A time that R keeps in whole seconds came back with the class of a number. `as.POSIXct` takes a
+  # number alone since R 4.3.
+  whole <- data.frame(id = 1:3, at = .POSIXct(c(1767225600L, 1767229200L, 1767312000L)))
+  stopifnot(is.integer(unclass(whole$at)))
   check("a time kept in whole seconds is a time", format(collect(whole |> take(2))$at, "%H:%M", tz = "UTC"), c("00:00", "01:00"))
   check("and its hour is read", as.integer(collect(whole |> add(h = hour(at)))$h), c(0L, 1L, 0L))
   # The line that has to be written, in full.

@@ -26,6 +26,12 @@ god_own <- function(table) {
   }, logical(1))
 }
 
+# A text from one place to its end.
+#
+# **`substring(text, at)` stops at the millionth character before R 4.6**, and the query for a table of
+# sixty thousand columns is longer than that: DuckDB was given a part of it.
+god_from <- function(text, at) substr(text, at, .Machine$integer.max)
+
 # What the engine wrote: the query as `sql`, and what it asks of R.
 #
 # `read` is the columns it reads, for each table, `keys` the text among them whose letters it does
@@ -42,7 +48,7 @@ god_placed <- function(said) {
   lines <- god_named_lines(substr(said, 1L, head - 1L))
   what <- vapply(lines, `[[`, "", 1L)
   piece <- function(of, at) vapply(lines[what %in% of], `[`, "", at)
-  asked <- list(sql = substring(said, head + 2L), order = if ("order" %in% what) piece("order", 2L),
+  asked <- list(sql = god_from(said, head + 2L), order = if ("order" %in% what) piece("order", 2L),
                 read = stats::setNames(lapply(lines[what == "read"], `[`, -(1:2)), piece("read", 2L)),
                 keys = split(piece("key", 3L), piece("key", 2L)), text = lines[what == "text"],
                 place = stats::setNames(piece("place", 3L), piece("place", 2L)))
@@ -198,7 +204,7 @@ god_asker <- function(con, parts, ordered = FALSE) {
   if (is.null(parts) || parts$pivot) return(plain)
   named <- paste0(god_quoted(names(parts$read)), " AS NOT MATERIALIZED (", parts$read, ")", collapse = ",\n     ")
   ask <- function(query) {
-    query <- if (startsWith(query, "WITH ")) paste0("WITH ", named, ",\n     ", substring(query, 6L)) else paste0("WITH ", named, "\n", query)
+    query <- if (startsWith(query, "WITH ")) paste0("WITH ", named, ",\n     ", god_from(query, 6L)) else paste0("WITH ", named, "\n", query)
     if (!ordered) return(DBI::dbGetQuery(con, query))
     on.exit(DBI::dbExecute(con, "DROP TABLE IF EXISTS \"the answer\""))
     tryCatch(
