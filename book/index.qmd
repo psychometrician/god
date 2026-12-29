@@ -497,6 +497,30 @@ You do not need to know dplyr, and you do not need to know pandas. If you know
 one of them, some chapters will read as a vocabulary list, and that is fine. If
 you know neither, nothing here assumes you do.
 
+## god is young
+
+You should know one thing before you start: god is young. Its version number is
+`r read.dcf("../r-pkg/god/DESCRIPTION", "Version")[[1]]`. A version number that begins with 0
+means that a package has not reached its first stable version. You can learn the grammar and
+use it now, but the work on god is not finished, so do not expect everything to work the first
+time. If you use it for a report or a paper, you are taking a risk. This page says so now, so
+that you can choose that risk, and do not find out about it later.
+
+Expect god to change quickly. New features will come often, and new words will not. The list of
+words is meant to stay short, and each new word is a decision of its own.
+
+I will try hard to take nothing away. A sentence that works today should still work a year from
+now. I cannot promise it, and before version 1.0 nobody honestly could.
+
+A few things have changed already. Where a word changed, god stops at the old one, and the
+message shows what to write now. A few answers changed too, such as what a division by 0 gives,
+and there god shows no message. So when you install a new version, read the
+[changelog](https://github.com/psychometrician/god/blob/main/CHANGELOG.md), which lists the
+changes that you would notice.
+
+This book changes with god. Every example runs again each time the book is built, and the text
+is corrected when it no longer matches.
+
 ## About the name
 
 god is **G**rammar **O**f **D**ata. Its sibling is [gog](https://psychometrician.github.io/gog-book/),
