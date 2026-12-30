@@ -43,7 +43,8 @@ show_as(sales |> keep(col.region == "West") |> take(10), "dplyr")
 
 `show_as` also takes the sentence itself, with any tables passed by name, as
 `show_as('sales then take 3', "dplyr", sales = sales)`; the [phrasebook
-appendix](../appendices/c-phrasebook.qmd) is generated that way.
+appendix](../appendices/c-phrasebook.qmd) is generated that way. Give it the text
+alone, without `run`, because `run` gives back the answer and no longer the sentence.
 
 Ask for `"god"`, and you get the sentence in the text form. It has parentheses around a
 comparison or a calculation, as in `([region] is "West")`. You can leave them out when you

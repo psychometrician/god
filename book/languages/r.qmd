@@ -735,7 +735,7 @@ you have, so the first command asks R for them. The two packages are:
 - **duckdb** does the heavy work. god needs version 2.0 or newer.
 - **DBI** is what R uses to talk to a database, and DuckDB is one.
 
-You do not load either of them yourself.
+You load only god, with `library(god)`. It uses the other two by itself.
 
 CRAN has both packages too. But CRAN has no ready-built packages for Linux, so your
 computer would build DuckDB, and that takes a long time. For an R older than about two
@@ -749,7 +749,7 @@ compiler:
 
 - On Windows, install [Rtools](https://cran.r-project.org/bin/windows/Rtools/). Each
   version of R has its own, and the page says which.
-- On a Mac, run `xcode-select --install` in a terminal.
+- On a Mac, run `xcode-select --install` in a terminal, and wait until it is finished.
 - On Debian or Ubuntu, run `sudo apt install build-essential` in a terminal.
 
 If the engine cannot be downloaded, god builds it, and that needs

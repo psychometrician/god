@@ -316,13 +316,27 @@ If your table is in a database, the database usually does some of DuckDB's work.
 Databricks warehouse does all of it. The chapter [Somewhere else](chapters/somewhere-else.qmd) says
 which database does what.
 
-You can also see what god writes for you. `show_as` takes your sentence, from `run` or
-from a pipe, and shows it as SQL, or as code for dplyr, pandas, polars or PySpark. The
-chapter [What it wrote](chapters/what-it-wrote.qmd) has examples.
+You can also see what god writes for you. Write `show_as` in the place of `run`, and
+say what you want to see:
+
+```{r}
+show_as("sales then take 5", "sql")
+```
+
+`"sql"` shows the SQL, and `"dplyr"`, `"pandas"`, `"polars"` or `"pyspark"` shows the
+code for that package. If you name none of them, you see dplyr code. A sentence with
+pipes works too: `show_as(sales |> take(5), "sql")` in R.
+
+Do not put `run` inside `show_as`. `run` gives back the answer, which is a table, and
+`show_as` needs the sentence. The chapter [What it wrote](chapters/what-it-wrote.qmd) has
+more examples.
 
 ## Installing it
 
-DuckDB comes with god, so there is nothing else to install.
+When you install god, DuckDB is installed too. **DuckDB** is the name of the database.
+The package that brings it to your language has the same name, written `duckdb` in R and
+Python and `DuckDB` in Julia. The whole database is inside that package, so you do not
+install DuckDB separately.
 
 In R, version 4.2 or later, on Windows and macOS:
 
@@ -332,12 +346,10 @@ install.packages("god",
             "https://packagemanager.posit.co/cran/latest"))
 ```
 
-With R 4.4 or older, R builds god on your computer, and it needs tools for that.
-`R.version.string` shows which R you have. Install the tools first: on Windows,
-[Rtools](https://cran.r-project.org/bin/windows/Rtools/) for your version of R. On a
-Mac, run `xcode-select --install` in a terminal, and wait until it is finished. Then
-start R again and run the line above. When R asks whether to install from sources, answer
-yes.
+With R 4.5 or newer, that is all. `R.version.string` shows which R you have. If yours is
+older, the easiest way is to install a new R first. To keep the older one, follow the
+section [Installing god and checking the version](languages/r.qmd#installing-god-and-checking-the-version)
+in the chapter on R.
 
 In R on Linux:
 
@@ -349,13 +361,15 @@ install.packages("god",
   repos = c("https://psychometrician.r-universe.dev", linux))
 ```
 
-The first address has god. The second has the two packages that god uses: duckdb, which
-does the heavy work, and DBI, which R uses to talk to a database. You do not load them
-yourself. On Linux, R also asks for a C compiler, which most computers with R have.
+The first address has god. The second has the two packages that god uses: `duckdb`, which
+has the database DuckDB inside it, and `DBI`, which R uses to talk to a database. On
+Linux, R also asks for a C compiler, which most computers with R have.
 
-Then `library(god)` attaches the verbs. With the book's tables loaded, which the
-next section shows, every example in this book runs as printed. If Windows says that it
-has blocked a file, the chapter [Writing it in R](languages/r.qmd) explains why.
+Then load god with `library(god)`, as you load any package in R. You do not need
+`library(duckdb)` or `library(DBI)`, because god uses these two by itself. With the book's
+tables loaded, which the next section shows, every example in this book runs as printed.
+If Windows says that it has blocked a file, the chapter [Writing it in R](languages/r.qmd)
+explains why.
 
 In Python, version 3.11 or later:
 
@@ -377,13 +391,19 @@ Pkg.add("GrammarOfData")
 `GrammarOfData` is what the letters of god stand for, because Julia writes the
 names of its packages out. Then `using GrammarOfData` adds the verbs.
 
-A word of god's can have the name of something else you use. In R, god's `sort`
-takes the place of R's own, which is still there as `base::sort`. In Python, god
-hides none of the built-in names, and in Julia it hides none either. If you also
-load the tidyverse in R, load god after it, because dplyr and purrr use some of
-the same words. The chapters [Writing it in R](languages/r.qmd), [Writing it in
-Python](languages/python.qmd) and [Writing it in Julia](languages/julia.qmd)
-show what to do when another package, or a variable of yours, has the same name.
+A few functions in god have the same name as a function in R or in another package. R
+then uses the one from the package that you loaded last:
+
+- **R's own `sort`.** After `library(god)`, `sort` is god's, and it sorts a table. To
+  sort a vector with R's own, write `base::sort`. No other function of R's own is
+  replaced.
+- **The tidyverse.** purrr has a `keep` too, and dplyr has a `pick`. So load god last:
+  first `library(tidyverse)`, then `library(god)`.
+
+In Python and Julia, god replaces no built-in function. The chapters [Writing it in
+R](languages/r.qmd), [Writing it in Python](languages/python.qmd) and [Writing it in
+Julia](languages/julia.qmd) show what to do when another package, or a variable of yours,
+has the same name.
 
 This book describes god `r read.dcf("../r-pkg/god/DESCRIPTION", "Version")[[1]]`, and the number is the same in all three languages. An
 older copy can refuse a word that a page here uses. So if an example does not run for
@@ -396,9 +416,9 @@ exactly as printed.
 ## The tables in the examples
 
 For your own work, open your file with the package you already use, such as readr in R,
-pandas in Python or CSV.jl in Julia. If your table is in a database, open a connection
-to the database instead, and god opens the table there. Either way, give the table a
-name, and write that name where an example says `sales`. The part [Your own
+pandas in Python or CSV.jl in Julia. If your table is in a database, connect to the
+database instead, and god works on the table there. Either way, give the table a name,
+and write that name where an example says `sales`. The part [Your own
 data](parts/your-own-data.qmd) shows how, for each kind of file and for each database.
 
 The book's examples use tables that come with the book, such as `sales`. To try an
@@ -446,6 +466,10 @@ sales |> take(5)
 
 :::
 
+On your computer, god also shows a note for each table. It says that the table comes from
+the book's website, and it is not an error. god first looks for a file of your own, such as
+`sales.csv` in a folder named `data`. If there is none, it downloads the book's table.
+
 You now have the same rows that the book uses: fifteen in `sales`, four in `products` and
 six in `survey`. The few tables that most pages use are called **the cast**. The rest of
 the cast loads in the same way:
@@ -456,26 +480,32 @@ read a CSV file of your own the same way.
 
 ## How to read the examples
 
-An example that manipulates data is written once in each language, and the three
-sit in tabs above the same explanation. Click the one you write.
+Every example that works on a table is written three times: in R, in Python and in
+Julia. All three do the same thing, so the explanation is written only once.
 
-Many tabsets carry one more tab, `run`, placed first. It holds the same sentence
-a fourth way: the grammar's own text form, inside `run`, a call that works in
-all three languages. It is the sentence of the tabs beside it, in the grammar's
-own words, and the chunk runs like any other, so all the tabs answer with the
-same table. You can copy the sentence into any of the three. Where Python or Julia
-needs other quotes around it, a small line under the code says so.
+::: {.content-visible when-format="html"}
+Above the code there is a tab for each language. Click the tab of the language that you
+use.
+:::
 
-The tabs are not illustrations of each other. Every tab is executed when the
-book is built, so a tab showing a table is a tab whose code ran, and the tables
-come back from the same engine. Suppose a sentence stopped meaning the same
-thing in two of the languages, or the text form drifted from one of them. The
-tabs of that example would stop agreeing, which is the easiest place to notice
-it.
+::: {.content-visible when-format="pdf"}
+On the website you click a tab to choose your language. In this PDF, the languages
+stand one below the other, each under its name. Where the book says "the `run` tab",
+look for the part with the name **run**.
+:::
 
-The part [The three languages](parts/languages.qmd) is the exception, and
-deliberately so. It is about what each language does around the sentence, so its
-chapters on R, on Python and on Julia are each written in one language.
+Many examples have one more tab, `run`, which comes first. It has the same sentence in
+the grammar's own words, as text inside the function `run`. This works in all three
+languages, so you can copy it into any of them. Where Python or Julia needs other quotes
+around the text, a small line under the code says so.
+
+All the tabs of an example give the same table. When this book was built, the code in
+every tab ran on the same engine, and the tables that you see are its answers. A program
+then compares the tabs of each example, and the book is published only when they agree.
+
+The part [The three languages](parts/languages.qmd) is the exception. It is about what
+each language does around the sentence, so its chapters on R, on Python and on Julia are
+each written in one language.
 
 ## Who this book is for
 
@@ -484,26 +514,30 @@ people who already use a tool such as dplyr, pandas or SQL. It assumes one thing
 You have worked with data in a table before, so you know what a row is, what a column is,
 and what it means to group by something and count.
 
-If you are new to writing code, read the book in order. After one chapter of reasons,
-the part [The six verbs](parts/six-verbs.qmd) teaches the words, one chapter at a
-time, and when you finish it you can answer real questions about a table. Before
-it, you need only two things from this preface: the section [Installing
-it](#installing-it) and the section [The tables in the
-examples](#the-tables-in-the-examples).
+If you are new to writing code, first install god and load the tables, as the sections
+[Installing it](#installing-it) and [The tables in the
+examples](#the-tables-in-the-examples) show. Then read the book in order. The next
+chapter, [Why god exists](chapters/why-god-exists.qmd), says why god was made. If you want
+to start writing at once, you can read that chapter later. Next comes the part [The six
+verbs](parts/six-verbs.qmd), which teaches the words, one chapter at a time. When you
+finish it, you can answer real questions about a table.
 
-If you already use one of these tools, start with the appendices. In [Appendix
-D](appendices/d-the-verb-you-know.qmd), you look up a word that you already know, and find
-god's word for it. god can also print any sentence as dplyr, pandas, polars, PySpark or SQL
-code. [Appendix C](appendices/c-phrasebook.qmd) writes the same sentences out
-side by side in every dialect god prints, which is the fastest way to see what
-is being proposed. [Appendix B](appendices/b-every-word.qmd) is the entire
-vocabulary on one page. The part [How god works](parts/how-it-works.qmd) is
-where the claims in this preface are demonstrated rather than asserted, and
-where one sentence runs unchanged on a cluster.
+If you already use one of these tools, start with the appendices:
 
-You do not need to know dplyr, and you do not need to know pandas. If you know
-one of them, some chapters will read as a vocabulary list, and that is fine. If
-you know neither, nothing here assumes you do.
+- [Appendix D](appendices/d-the-verb-you-know.qmd) lists the words of dplyr, pandas,
+  polars, DataFrames.jl and SQL. Look up the word you know, and you find god's word for it.
+- [Appendix C](appendices/c-phrasebook.qmd) shows the same sentences in god and as dplyr,
+  pandas, polars, PySpark and SQL code, side by side.
+- [Appendix B](appendices/b-every-word.qmd) has all of god's words on one page.
+
+Then read the part [How god works](parts/how-it-works.qmd). It shows what god does with a
+sentence after you write it. One of its chapters, [Somewhere
+else](chapters/somewhere-else.qmd), shows that the same sentence also works on a table in a
+database, such as Databricks. There, many computers can share the work on a large table.
+
+You do not need to know dplyr, pandas or SQL to read this book. It explains god's words
+from the beginning. If you know one of these tools, you already know many of the ideas,
+and often only the word is new. You can read those chapters quickly.
 
 ## god is young
 
