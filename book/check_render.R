@@ -210,11 +210,18 @@ check_render <- function(book = "book") {
       paste(head(reprs, 5), collapse = "\n    ")))
   }
 
-  pdfs <- list.files(out, pattern = "[.]pdf$", recursive = TRUE)
+  # The book as one PDF stands beside the pages after a plain `quarto render`, and no
+  # page links to it. The published site is built with `--to html` and has none.
+  pdfs <- setdiff(list.files(out, pattern = "[.]pdf$", recursive = TRUE), "god--A-Grammar-of-Data.pdf")
   if (length(pdfs)) {
     bad <- c(bad, paste0(
-      "a PDF is in the render, which makes Quarto offer the book as a download: ",
+      "a PDF that is not the book is in the render: ",
       paste(head(pdfs, 3), collapse = ", ")))
+  }
+  offered <- pages[vapply(pages, function(f) any(grepl("href=\"[^\"]*god--A-Grammar-of-Data[.]pdf\"", readLines(f, warn = FALSE))), NA)]
+  if (length(offered)) {
+    bad <- c(bad, paste0("a page offers the PDF as a download, and the published site has none: ",
+                         paste(basename(head(offered, 3)), collapse = ", ")))
   }
 
   # **A virtualenv in the render is published to the public site.**

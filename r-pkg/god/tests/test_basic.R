@@ -4616,8 +4616,12 @@ local({
 # class "god_pipeline"`. Each of these generics has a method now. The engine answers with god's word and with the step put right.
 cat("\nthe next step in another package's word\n")
 local({
-  # A page of the book attaches gog, whose `mean` is no function, and dplyr's `across(c(revenue, cost), mean)` finds that one.
+  # A page of the book attaches gog, whose `mean`, `max`, `min` and `sum` are no functions, and a word handed over as one, as in
+  # dplyr's `across(c(revenue, cost), mean)` and tidyr's `values_fn = max`, finds gog's.
   mean <- base::mean
+  max <- base::max
+  min <- base::min
+  sum <- base::sum
   west <- sales |> keep(region == "West")
   late <- data.frame(region = "West", product = "Gizmo", revenue = 90, cost = 30)
   makers <- data.frame(product = c("Widget", "Gizmo"), maker = c("Acme", "Corp"))
