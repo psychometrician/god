@@ -32,6 +32,22 @@ Most databases read a language called **SQL**, and a question written in it is a
 god writes the query for you. Each chapter about one shows where to find them, how to keep
 the password out of your code, and what to do about the usual errors.
 
+You connect once in a session. After that, `god_table` opens a table in the database by its
+full name, which has two or three parts with dots between them:
+
+| Your table is in | The line that opens it |
+|---|---|
+| Databricks | `god_table("samples.nyctaxi.trips")` |
+| PostgreSQL | `god_table("store.public.sales")` |
+| SQL Server or Azure SQL | `god_table("store.dbo.sales")` |
+| MySQL | `god_table("store.shop.sales")` |
+| SQLite | `god_table("store.main.sales")` |
+| DuckDB | `god_table("main.sales")` |
+
+These are the names in the chapters, and you write your own in their place. `store` is a name
+that you choose when you connect. The last part is always the table. No rows come to your
+computer until you write a sentence, and you write it as you did for the tables of this book.
+
 If your database is not in the list, look for the package that connects your language to it.
 Such a package can bring a table to your computer as a data frame, and god reads that. The
 chapter [The table you already have](../chapters/the-table-you-already-have.qmd) begins

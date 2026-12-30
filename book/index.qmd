@@ -481,6 +481,10 @@ and the chapter [Dates](chapters/dates.qmd) shows how to turn them into dates. T
 [The book's tables](appendices/j-the-tables.qmd) lists them all, and shows how to
 read a CSV file of your own the same way.
 
+`god_table` does more than load these examples. Once you are connected to a database, it
+opens a table there by its full name, such as `god_table("shop.orders")`. The part [Your own
+data](parts/your-own-data.qmd) has the line to write for each kind of database.
+
 ## How to read the examples
 
 Every example that works on a table is written three times: in R, in Python and in

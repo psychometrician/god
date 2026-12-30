@@ -47,9 +47,10 @@ table that god reads.
 Once the file is open, the work is god's. You correct a column that arrived as the wrong
 kind, and you ask your question. Those sentences are the same for every kind of file.
 
-`god_table` is different. It opens the tables of this book, so that you can run the
-examples. It also opens a table of a database, once you are connected to one. The section
-[A file too large to open](#a-file-too-large-to-open) uses it so, at the end of this page.
+`god_table` is different, because it opens a table by its name. It has two main uses. It
+loads the tables of this book, so that you can run the examples. And once you are connected
+to a database, it opens the tables there. The section [A file too large to
+open](#a-file-too-large-to-open) uses it for a database, at the end of this page.
 
 ## Open a CSV file
 

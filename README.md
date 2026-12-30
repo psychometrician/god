@@ -82,6 +82,22 @@ New to code? Write it as plain text. This line is the same in all three language
 run("sales then sort [revenue] descending then take 3")
 ```
 
+## Your tables in a database
+
+Connect once. Then `god_table` opens a table there by its full name:
+
+| Your table is in | The line that opens it |
+|---|---|
+| Databricks | `god_table("samples.nyctaxi.trips")` |
+| PostgreSQL | `god_table("store.public.sales")` |
+| SQL Server or Azure SQL | `god_table("store.dbo.sales")` |
+| MySQL | `god_table("store.shop.sales")` |
+| SQLite | `god_table("store.main.sales")` |
+| DuckDB | `god_table("main.sales")` |
+
+`store` is a name that you choose when you connect. The sentence under the line does not change, and god reads no rows
+until you write one. [Your own data](https://psychometrician.github.io/god-book/parts/your-own-data.html) shows how to connect to each of them.
+
 ## Install
 
 In R 4.2 or later:

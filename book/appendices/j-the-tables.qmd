@@ -161,8 +161,8 @@ together.
 
 For your own work, open the file with a package that you know. The chapter [A file on
 your computer](../chapters/a-file-on-your-computer.qmd) has the line for each kind of
-file. `god_table` is made for the tables of this book, and it can read a CSV file of
-yours in the same way. It looks for a `data/` folder before
+file. `god_table` is made for the tables of this book and for tables in a database. It can
+also read a CSV file of yours by its name. It looks for a `data/` folder before
 it looks at the network. So put `invoices.csv` in one and
 `god_table("invoices")` reads it, offline, and you do not pass a path. A name is
 a name rather than a path: letters, digits, `_` and `-`, and a `/` or a `..` is
