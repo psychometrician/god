@@ -47,10 +47,10 @@ peek(messy)
 
 ```{r}
 run("
-  messy
-    then add [before] as characters([raw])
-    then add [raw] as trim([raw])
-    then add [after] as characters([raw])
+  messy then
+    add [before] as characters([raw]) then
+    add [raw] as trim([raw]) then
+    add [after] as characters([raw])
 ")
 ```
 
@@ -66,10 +66,10 @@ messy |>
 ### Python
 
 ```{python}
-(messy
-  >> add(before = characters(col.raw))
-  >> add(raw = trim(col.raw))
-  >> add(after = characters(col.raw)))
+(messy >>
+  add(before = characters(col.raw)) >>
+  add(raw = trim(col.raw)) >>
+  add(after = characters(col.raw)))
 ```
 
 ### Julia
@@ -113,8 +113,8 @@ labels
 
 ```{r}
 run("
-  labels
-    then add [amount] as digits_of([label])
+  labels then
+    add [amount] as digits_of([label])
 ")
 ```
 
@@ -172,10 +172,10 @@ maker. Fill the hole with a label before you group by `maker`:
 
 ```{r}
 run('
-  sales
-    then join products by [product]
-    then fill_missing [maker] as "unknown"
-    then summarize [revenue] as total([revenue]) by [maker]
+  sales then
+    join products by [product] then
+    fill_missing [maker] as "unknown" then
+    summarize [revenue] as total([revenue]) by [maker]
 ')
 ```
 
@@ -191,10 +191,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(products, by = col.product)
-  >> fill_missing(maker = "unknown")
-  >> summarize(revenue = total(col.revenue), by = col.maker))
+(sales >>
+  join(products, by = col.product) >>
+  fill_missing(maker = "unknown") >>
+  summarize(revenue = total(col.revenue), by = col.maker))
 ```
 
 ### Julia
@@ -239,8 +239,8 @@ repeats
 
 ```{r}
 run("
-  repeats
-    then drop_duplicates
+  repeats then
+    drop_duplicates
 ")
 ```
 
@@ -290,8 +290,8 @@ peek(diary)
 
 ```{r}
 run("
-  diary
-    then rename [group] as [g], [date] as [on_], [amount] as [x]
+  diary then
+    rename [group] as [g], [date] as [on_], [amount] as [x]
 ")
 ```
 

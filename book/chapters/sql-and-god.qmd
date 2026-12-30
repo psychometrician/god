@@ -69,11 +69,11 @@ And in god:
 
 ```{r}
 run('
-  sales
-    then keep where [region] is "West"
-    then summarize [sold] as total([revenue]) by [product]
-    then keep where [sold] > 200
-    then sort [sold] descending
+  sales then
+    keep where [region] is "West" then
+    summarize [sold] as total([revenue]) by [product] then
+    keep where [sold] > 200 then
+    sort [sold] descending
 ')
 ```
 
@@ -90,11 +90,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.region == "West")
-  >> summarize(sold = total(col.revenue), by = col.product)
-  >> keep(col.sold > 200)
-  >> sort(col.sold, desc = True))
+(sales >>
+  keep(col.region == "West") >>
+  summarize(sold = total(col.revenue), by = col.product) >>
+  keep(col.sold > 200) >>
+  sort(col.sold, desc = True))
 ```
 
 ### Julia
@@ -187,11 +187,11 @@ In god, the same steps stand one under the other:
 
 ```{r}
 run("
-  sales
-    then summarize [sold] as total([quantity]) by [region, product]
-    then add [share] as 100 * [sold] / total([sold]) by [region]
-    then sort [sold] descending
-    then take 1 by [region]
+  sales then
+    summarize [sold] as total([quantity]) by [region, product] then
+    add [share] as 100 * [sold] / total([sold]) by [region] then
+    sort [sold] descending then
+    take 1 by [region]
 ")
 ```
 
@@ -208,12 +208,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(sold = total(col.quantity),
-               by = [col.region, col.product])
-  >> add(share = 100 * col.sold / total(col.sold), by = col.region)
-  >> sort(col.sold, desc = True)
-  >> take(1, by = col.region))
+(sales >>
+  summarize(sold = total(col.quantity),
+            by = [col.region, col.product]) >>
+  add(share = 100 * col.sold / total(col.sold), by = col.region) >>
+  sort(col.sold, desc = True) >>
+  take(1, by = col.region))
 ```
 
 ### Julia
@@ -272,13 +272,13 @@ And in god:
 
 ```{r}
 run("
-  sales
-    then add [day] as to_date([date])
-    then add [year] as year([day]), [month] as month([day])
-    then summarize [sold] as total([revenue]) by [year, month]
-    then sort [year], [month]
-    then add [change] as [sold] - previous([sold]),
-             [so_far] as running_total([sold])
+  sales then
+    add [day] as to_date([date]) then
+    add [year] as year([day]), [month] as month([day]) then
+    summarize [sold] as total([revenue]) by [year, month] then
+    sort [year], [month] then
+    add [change] as [sold] - previous([sold]),
+        [so_far] as running_total([sold])
 ")
 ```
 
@@ -297,14 +297,14 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(day = to_date(col.date))
-  >> add(year = year(col.day), month = month(col.day))
-  >> summarize(sold = total(col.revenue),
-               by = [col.year, col.month])
-  >> sort(col.year, col.month)
-  >> add(change = col.sold - previous(col.sold),
-         so_far = running_total(col.sold)))
+(sales >>
+  add(day = to_date(col.date)) >>
+  add(year = year(col.day), month = month(col.day)) >>
+  summarize(sold = total(col.revenue),
+            by = [col.year, col.month]) >>
+  sort(col.year, col.month) >>
+  add(change = col.sold - previous(col.sold),
+      so_far = running_total(col.sold)))
 ```
 
 ### Julia
@@ -373,11 +373,11 @@ And in god:
 
 ```{r}
 run("
-  sales
-    then sort [date] descending
-    then take 1 by [product]
-    then join products by [product]
-    then pick [product, maker, date, region, revenue]
+  sales then
+    sort [date] descending then
+    take 1 by [product] then
+    join products by [product] then
+    pick [product, maker, date, region, revenue]
 ")
 ```
 
@@ -394,12 +394,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date, desc = True)
-  >> take(1, by = col.product)
-  >> join(products, by = col.product)
-  >> pick(col.product, col.maker, col.date, col.region,
-          col.revenue))
+(sales >>
+  sort(col.date, desc = True) >>
+  take(1, by = col.product) >>
+  join(products, by = col.product) >>
+  pick(col.product, col.maker, col.date, col.region,
+       col.revenue))
 ```
 
 ### Julia
@@ -463,15 +463,15 @@ And in god:
 
 ```{r}
 run('
-  sales
-    then add [first] as when([date] < "2026-05-01", [revenue],
-                             otherwise 0)
-    then add [second] as [revenue] - [first]
-    then summarize [first] as total([first]),
-                   [second] as total([second]) by [region]
-    then add [change] as 100 * ([second] - [first]) / [first]
-    then join managers by [region] is [area]
-    then sort [change] descending
+  sales then
+    add [first] as when([date] < "2026-05-01", [revenue],
+                        otherwise 0) then
+    add [second] as [revenue] - [first] then
+    summarize [first] as total([first]),
+              [second] as total([second]) by [region] then
+    add [change] as 100 * ([second] - [first]) / [first] then
+    join managers by [region] is [area] then
+    sort [change] descending
 ')
 ```
 
@@ -491,15 +491,15 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(first = when(col.date < "2026-05-01", col.revenue,
-                      otherwise = 0))
-  >> add(second = col.revenue - col.first)
-  >> summarize(first = total(col.first), second = total(col.second),
-               by = col.region)
-  >> add(change = 100 * (col.second - col.first) / col.first)
-  >> join(managers, by = col.region == col.area)
-  >> sort(col.change, desc = True))
+(sales >>
+  add(first = when(col.date < "2026-05-01", col.revenue,
+                   otherwise = 0)) >>
+  add(second = col.revenue - col.first) >>
+  summarize(first = total(col.first), second = total(col.second),
+            by = col.region) >>
+  add(change = 100 * (col.second - col.first) / col.first) >>
+  join(managers, by = col.region == col.area) >>
+  sort(col.change, desc = True))
 ```
 
 ### Julia

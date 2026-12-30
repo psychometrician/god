@@ -53,10 +53,10 @@ peek(products)
 
 ```{r}
 run("
-  sales
-    then join products by [product]
-    then pick [date, product, maker, revenue]
-    then sort [date]
+  sales then
+    join products by [product] then
+    pick [date, product, maker, revenue] then
+    sort [date]
 ")
 ```
 
@@ -72,10 +72,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(products, by = col.product)
-  >> pick(col.date, col.product, col.maker, col.revenue)
-  >> sort(col.date))
+(sales >>
+  join(products, by = col.product) >>
+  pick(col.date, col.product, col.maker, col.revenue) >>
+  sort(col.date))
 ```
 
 ### Julia
@@ -111,9 +111,9 @@ The column to group by is in the other table, so join it first.
 
 ```{r}
 run("
-  sales
-    then join products by [product]
-    then summarize [revenue] as total([revenue]) by [maker]
+  sales then
+    join products by [product] then
+    summarize [revenue] as total([revenue]) by [maker]
 ")
 ```
 
@@ -128,9 +128,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(products, by = col.product)
-  >> summarize(revenue = total(col.revenue), by = col.maker))
+(sales >>
+  join(products, by = col.product) >>
+  summarize(revenue = total(col.revenue), by = col.maker))
 ```
 
 ### Julia
@@ -168,9 +168,9 @@ managers
 
 ```{r}
 run("
-  sales
-    then join managers by [region] is [area]
-    then summarize [revenue] as total([revenue]) by [manager]
+  sales then
+    join managers by [region] is [area] then
+    summarize [revenue] as total([revenue]) by [manager]
 ")
 ```
 
@@ -185,9 +185,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(managers, by = col.region == col.area)
-  >> summarize(revenue = total(col.revenue), by = col.manager))
+(sales >>
+  join(managers, by = col.region == col.area) >>
+  summarize(revenue = total(col.revenue), by = col.manager))
 ```
 
 ### Julia
@@ -223,8 +223,8 @@ none of its columns.
 
 ```{r}
 run("
-  sales
-    then keep where matching(products, by [product])
+  sales then
+    keep where matching(products, by [product])
 ")
 ```
 
@@ -271,8 +271,8 @@ product in `sales`.
 
 ```{r}
 run("
-  products
-    then keep where (not matching(sales, by [product]))
+  products then
+    keep where (not matching(sales, by [product]))
 ")
 ```
 
@@ -320,10 +320,10 @@ more
 
 ```{r}
 run("
-  sales
-    then add_rows more
-    then sort [date] descending
-    then take 3
+  sales then
+    add_rows more then
+    sort [date] descending then
+    take 3
 ")
 ```
 

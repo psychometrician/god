@@ -133,9 +133,9 @@ orders |>
 ### Python
 
 ```{python}
-(orders
-  >> summarize(total = total(col.revenue), by = col.region)
-  >> sort(col.region))
+(orders >>
+  summarize(total = total(col.revenue), by = col.region) >>
+  sort(col.region))
 ```
 
 ### Julia
@@ -168,9 +168,9 @@ orders |>
 ### Python
 
 ```{python}
-(orders
-  >> sort(col.revenue, desc=True)
-  >> take(2))
+(orders >>
+  sort(col.revenue, desc=True) >>
+  take(2))
 ```
 
 ### Julia
@@ -206,9 +206,9 @@ orders |>
 
 ```{python}
 managers = god_table("shop.managers")
-(orders
-  >> join(managers, by = col.region)
-  >> sort(col.revenue))
+(orders >>
+  join(managers, by = col.region) >>
+  sort(col.revenue))
 ```
 
 ### Julia
@@ -231,9 +231,9 @@ sentence names a table, and `run` finds it in the connection:
 
 ```{r}
 run("
-  shop.orders
-    then join shop.managers by [region]
-    then sort [revenue]
+  shop.orders then
+    join shop.managers by [region] then
+    sort [revenue]
 ")
 ```
 
@@ -241,9 +241,9 @@ run("
 
 ```{python}
 run("""
-  shop.orders
-    then join shop.managers by [region]
-    then sort [revenue]
+  shop.orders then
+    join shop.managers by [region] then
+    sort [revenue]
 """)
 ```
 
@@ -251,9 +251,9 @@ run("""
 
 ```{julia}
 run("""
-  shop.orders
-    then join shop.managers by [region]
-    then sort [revenue]
+  shop.orders then
+    join shop.managers by [region] then
+    sort [revenue]
 """)
 ```
 
@@ -291,11 +291,11 @@ by_hour
 
 ```{python}
 #| eval: false
-by_hour = collect(trips
-  >> add(pickup_hour = hour(col.tpep_pickup_datetime))
-  >> summarize(rides = row_count(), fare = average(col.fare_amount),
-               by = col.pickup_hour)
-  >> sort(col.rides, desc = True))
+by_hour = collect(trips >>
+  add(pickup_hour = hour(col.tpep_pickup_datetime)) >>
+  summarize(rides = row_count(), fare = average(col.fare_amount),
+            by = col.pickup_hour) >>
+  sort(col.rides, desc = True))
 by_hour
 ```
 
@@ -343,11 +343,11 @@ orders |>
 orders = god_table("samples.tpch.orders")
 customers = god_table("samples.tpch.customer")
 
-(orders
-  >> join(customers, by = col.o_custkey == col.c_custkey)
-  >> summarize(spent = total(col.o_totalprice),
-               by = col.c_mktsegment)
-  >> sort(col.spent, desc=True))
+(orders >>
+  join(customers, by = col.o_custkey == col.c_custkey) >>
+  summarize(spent = total(col.o_totalprice),
+            by = col.c_mktsegment) >>
+  sort(col.spent, desc=True))
 ```
 
 ### Julia
@@ -599,9 +599,9 @@ show_as(orders |>
 ### Python
 
 ```{python}
-show_as(orders
-  >> sort(col.revenue, desc=True)
-  >> take(2), "spark")
+show_as(orders >>
+  sort(col.revenue, desc=True) >>
+  take(2), "spark")
 ```
 
 ### Julia

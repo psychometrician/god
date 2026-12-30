@@ -35,8 +35,8 @@ The `run` tab holds the fourth spelling, the text form:
 
 ```{r}
 run('
-  sales
-    then keep where ([region] is in {"West", "East"}
+  sales then
+    keep where ([region] is in {"West", "East"}
          and [product] contains "dge")
 ')
 ```
@@ -51,9 +51,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(is_in(col.region, "West", "East") &
-          contains(col.product, "dge")))
+(sales >>
+  keep(is_in(col.region, "West", "East") &
+       contains(col.product, "dge")))
 ```
 
 ### Julia
@@ -89,14 +89,14 @@ stored or generated rather than typed. All of them can hold one of these, and it
 is the same grammar sitting there.
 
 ```
-sales
-  then keep where [region] is "West"
-  then add [margin] as [revenue] - [cost]
-  then summarize [total_margin] as total([margin]),
-       [orders] as row_count()
-       by [product]
-  then sort [total_margin] descending
-  then take 10
+sales then
+  keep where [region] is "West" then
+  add [margin] as [revenue] - [cost] then
+  summarize [total_margin] as total([margin]),
+            [orders] as row_count()
+            by [product] then
+  sort [total_margin] descending then
+  take 10
 ```
 
 The preface writes this sentence in R, in Python and in Julia too. Every version

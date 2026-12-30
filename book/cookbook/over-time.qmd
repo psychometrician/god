@@ -31,11 +31,11 @@ one row.
 
 ```{r}
 run("
-  sales
-    then add [d] as to_date([date])
-    then add [year] as year([d]), [month] as month([d])
-    then summarize [revenue] as total([revenue]) by [year, month]
-    then sort [year], [month]
+  sales then
+    add [d] as to_date([date]) then
+    add [year] as year([d]), [month] as month([d]) then
+    summarize [revenue] as total([revenue]) by [year, month] then
+    sort [year], [month]
 ")
 ```
 
@@ -52,12 +52,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(d = to_date(col.date))
-  >> add(year = year(col.d), month = month(col.d))
-  >> summarize(revenue = total(col.revenue),
-               by = [col.year, col.month])
-  >> sort(col.year, col.month))
+(sales >>
+  add(d = to_date(col.date)) >>
+  add(year = year(col.d), month = month(col.d)) >>
+  summarize(revenue = total(col.revenue),
+            by = [col.year, col.month]) >>
+  sort(col.year, col.month))
 ```
 
 ### Julia
@@ -100,10 +100,10 @@ as text, so this recipe sorts `date` without reading it as a date.
 
 ```{r}
 run("
-  sales
-    then sort [date]
-    then add [so_far] as running_total([revenue])
-    then pick [date, revenue, so_far]
+  sales then
+    sort [date] then
+    add [so_far] as running_total([revenue]) then
+    pick [date, revenue, so_far]
 ")
 ```
 
@@ -119,10 +119,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date)
-  >> add(so_far = running_total(col.revenue))
-  >> pick(col.date, col.revenue, col.so_far))
+(sales >>
+  sort(col.date) >>
+  add(so_far = running_total(col.revenue)) >>
+  pick(col.date, col.revenue, col.so_far))
 ```
 
 ### Julia
@@ -163,11 +163,11 @@ Keep one country, sort by year, and subtract the value one row back.
 
 ```{r}
 run('
-  gapminder
-    then keep where ([country] is "Japan")
-    then sort [year]
-    then add [change] as ([life] - previous([life]))
-    then pick [year, life, change]
+  gapminder then
+    keep where ([country] is "Japan") then
+    sort [year] then
+    add [change] as ([life] - previous([life])) then
+    pick [year, life, change]
 ')
 ```
 
@@ -184,11 +184,11 @@ gapminder |>
 ### Python
 
 ```{python}
-(gapminder
-  >> keep(col.country == "Japan")
-  >> sort(col.year)
-  >> add(change = col.life - previous(col.life))
-  >> pick(col.year, col.life, col.change))
+(gapminder >>
+  keep(col.country == "Japan") >>
+  sort(col.year) >>
+  add(change = col.life - previous(col.life)) >>
+  pick(col.year, col.life, col.change))
 ```
 
 ### Julia
@@ -227,10 +227,10 @@ called the window. It keeps every row and adds one value beside each.
 
 ```{r}
 run("
-  sales
-    then sort [date]
-    then add [recent] as rolling(average([revenue]), 3)
-    then pick [date, revenue, recent]
+  sales then
+    sort [date] then
+    add [recent] as rolling(average([revenue]), 3) then
+    pick [date, revenue, recent]
 ")
 ```
 
@@ -246,10 +246,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date)
-  >> add(recent = rolling(average(col.revenue), 3))
-  >> pick(col.date, col.revenue, col.recent))
+(sales >>
+  sort(col.date) >>
+  add(recent = rolling(average(col.revenue), 3)) >>
+  pick(col.date, col.revenue, col.recent))
 ```
 
 ### Julia
@@ -287,12 +287,12 @@ one decimal place: `round_to` in an `add` of its own, after this one. Writing
 
 ```{r}
 run("
-  sales
-    then add [d] as to_date([date])
-    then sort [d]
-    then add [before] as previous([d])
-    then add [waited] as days_between([before], [d])
-    then pick [date, region, waited]
+  sales then
+    add [d] as to_date([date]) then
+    sort [d] then
+    add [before] as previous([d]) then
+    add [waited] as days_between([before], [d]) then
+    pick [date, region, waited]
 ")
 ```
 
@@ -310,12 +310,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(d = to_date(col.date))
-  >> sort(col.d)
-  >> add(before = previous(col.d))
-  >> add(waited = days_between(col.before, col.d))
-  >> pick(col.date, col.region, col.waited))
+(sales >>
+  add(d = to_date(col.date)) >>
+  sort(col.d) >>
+  add(before = previous(col.d)) >>
+  add(waited = days_between(col.before, col.d)) >>
+  pick(col.date, col.region, col.waited))
 ```
 
 ### Julia
@@ -356,15 +356,16 @@ gives every streak a number of its own.
 
 ```{r}
 run("
-  sales
-    then sort [date]
-    then add [large] as ([revenue] >= 100)
-    then add [changed] as when([large] is previous([large]), 0,
-         otherwise 1)
-    then add [streak] as running_total([changed])
-    then summarize [orders] as row_count(),
-         [first_day] as first([date]), [last_day] as last([date])
-         by [streak, large]
+  sales then
+    sort [date] then
+    add [large] as ([revenue] >= 100) then
+    add [changed] as when([large] is previous([large]), 0,
+        otherwise 1) then
+    add [streak] as running_total([changed]) then
+    summarize [orders] as row_count(),
+              [first_day] as first([date]),
+              [last_day] as last([date])
+              by [streak, large]
 ")
 ```
 
@@ -383,15 +384,15 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date)
-  >> add(large = col.revenue >= 100)
-  >> add(changed = when(col.large == previous(col.large), 0,
-                        otherwise = 1))
-  >> add(streak = running_total(col.changed))
-  >> summarize(orders = row_count(), first_day = first(col.date),
-               last_day = last(col.date),
-               by = [col.streak, col.large]))
+(sales >>
+  sort(col.date) >>
+  add(large = col.revenue >= 100) >>
+  add(changed = when(col.large == previous(col.large), 0,
+                     otherwise = 1)) >>
+  add(streak = running_total(col.changed)) >>
+  summarize(orders = row_count(), first_day = first(col.date),
+            last_day = last(col.date),
+            by = [col.streak, col.large]))
 ```
 
 ### Julia
@@ -452,9 +453,9 @@ collect(gapminder |>
 ```{python}
 #| classes: refusal
 try:
-    collect(gapminder
-     >> keep(col.country == "Japan")
-     >> add(change = col.life - previous(col.life)))
+    collect(gapminder >>
+     keep(col.country == "Japan") >>
+     add(change = col.life - previous(col.life)))
 except GodError as refusal:
     print(refusal)
 ```

@@ -20,11 +20,11 @@ messy
 
 ```{r}
 run('
-  messy
-    then add [name] as trim([raw])
-    then add [first] as split_text([name], " ", 1),
-             [size] as characters([name]),
-             [fixed] as replace_text([name], "a", "A")
+  messy then
+    add [name] as trim([raw]) then
+    add [first] as split_text([name], " ", 1),
+        [size] as characters([name]),
+        [fixed] as replace_text([name], "a", "A")
 ')
 ```
 
@@ -41,21 +41,21 @@ messy |>
 ### Python
 
 ```{python}
-(messy
- >> add(name = trim(col.raw))
- >> add(first = split_text(col.name, " ", 1),
-        size = characters(col.name),
-        fixed = replace_text(col.name, "a", "A")))
+(messy >>
+  add(name = trim(col.raw)) >>
+  add(first = split_text(col.name, " ", 1),
+      size = characters(col.name),
+      fixed = replace_text(col.name, "a", "A")))
 ```
 
 ### Julia
 
 ```{julia}
 messy |>
- add(name = trim(col.raw)) |>
- add(first = split_text(col.name, " ", 1),
-     size = characters(col.name),
-     fixed = replace_text(col.name, "a", "A"))
+  add(name = trim(col.raw)) |>
+  add(first = split_text(col.name, " ", 1),
+      size = characters(col.name),
+      fixed = replace_text(col.name, "a", "A"))
 ```
 
 :::
@@ -71,10 +71,10 @@ piece, and the answer is missing:
 
 ```{r}
 run('
-  messy
-    then add [name] as trim([raw])
-    then add [second] as split_text([name], " ", 2)
-    then pick [name, second]
+  messy then
+    add [name] as trim([raw]) then
+    add [second] as split_text([name], " ", 2) then
+    pick [name, second]
 ')
 ```
 
@@ -90,10 +90,10 @@ messy |>
 ### Python
 
 ```{python}
-(messy
- >> add(name = trim(col.raw))
- >> add(second = split_text(col.name, " ", 2))
- >> pick(col.name, col.second))
+(messy >>
+ add(name = trim(col.raw)) >>
+ add(second = split_text(col.name, " ", 2)) >>
+ pick(col.name, col.second))
 ```
 
 ### Julia
@@ -131,10 +131,10 @@ somewhere else.
 
 ```{r}
 run('
-  messy
-    then add [name] as trim([raw])
-    then add [greeting] as join_text("hello ", [name])
-    then pick [greeting, n]
+  messy then
+    add [name] as trim([raw]) then
+    add [greeting] as join_text("hello ", [name]) then
+    pick [greeting, n]
 ')
 ```
 
@@ -150,10 +150,10 @@ messy |>
 ### Python
 
 ```{python}
-(messy
-  >> add(name = trim(col.raw))
-  >> add(greeting = join_text("hello ", col.name))
-  >> pick(col.greeting, col.n))
+(messy >>
+  add(name = trim(col.raw)) >>
+  add(greeting = join_text("hello ", col.name)) >>
+  pick(col.greeting, col.n))
 ```
 
 ### Julia
@@ -229,9 +229,9 @@ Here are the products of each region, in one piece of text:
 
 ```{r}
 run('
-  sales
-    then summarize [products] as join_rows([product], ", ")
-         by [region]
+  sales then
+    summarize [products] as join_rows([product], ", ")
+              by [region]
 ')
 ```
 
@@ -245,9 +245,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(products = join_rows(col.product, ", "),
-               by = col.region))
+(sales >>
+  summarize(products = join_rows(col.product, ", "),
+            by = col.region))
 ```
 
 ### Julia
@@ -274,10 +274,10 @@ here each region's products come in the order they were sold:
 
 ```{r}
 run('
-  sales
-    then sort [date]
-    then summarize [products] as join_rows([product], ", ")
-         by [region]
+  sales then
+    sort [date] then
+    summarize [products] as join_rows([product], ", ")
+              by [region]
 ')
 ```
 
@@ -292,10 +292,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date)
-  >> summarize(products = join_rows(col.product, ", "),
-               by = col.region))
+(sales >>
+  sort(col.date) >>
+  summarize(products = join_rows(col.product, ", "),
+            by = col.region))
 ```
 
 ### Julia
@@ -325,11 +325,11 @@ in their own order, not by date:
 
 ```{r}
 run('
-  sales
-    then sort [date]
-    then summarize [sold] as total([revenue]) by [region, product]
-    then summarize [products] as join_rows([product], ", ")
-         by [region]
+  sales then
+    sort [date] then
+    summarize [sold] as total([revenue]) by [region, product] then
+    summarize [products] as join_rows([product], ", ")
+              by [region]
 ')
 ```
 
@@ -345,12 +345,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date)
-  >> summarize(sold = total(col.revenue),
-               by = [col.region, col.product])
-  >> summarize(products = join_rows(col.product, ", "),
-               by = col.region))
+(sales >>
+  sort(col.date) >>
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product]) >>
+  summarize(products = join_rows(col.product, ", "),
+            by = col.region))
 ```
 
 ### Julia
@@ -390,10 +390,10 @@ ordinary functions on a value, so they go anywhere a value goes.
 
 ```{r}
 run("
-  messy
-    then add [shout] as upper(trim([raw])),
-         [quiet] as lower(trim([raw]))
-    then pick [shout, quiet]
+  messy then
+    add [shout] as upper(trim([raw])),
+        [quiet] as lower(trim([raw])) then
+    pick [shout, quiet]
 ")
 ```
 
@@ -408,9 +408,9 @@ messy |>
 ### Python
 
 ```{python}
-(messy
-  >> add(shout = upper(trim(col.raw)), quiet = lower(trim(col.raw)))
-  >> pick(col.shout, col.quiet))
+(messy >>
+  add(shout = upper(trim(col.raw)), quiet = lower(trim(col.raw))) >>
+  pick(col.shout, col.quiet))
 ```
 
 ### Julia
@@ -433,8 +433,8 @@ how a text was typed, make it lowercase first and then compare:
 
 ```{r}
 run('
-  sales
-    then keep where lower([product]) is "gadget"
+  sales then
+    keep where lower([product]) is "gadget"
 ')
 ```
 
@@ -479,12 +479,12 @@ and `characters_from` takes them from a position, to the end or for so many:
 
 ```{r}
 run("
-  sales
-    then add [short] as first_characters([product], 3),
-         [ending] as last_characters([product], 2),
-         [middle] as characters_from([product], 2, 3)
-    then pick [product, short, ending, middle]
-    then take 4
+  sales then
+    add [short] as first_characters([product], 3),
+        [ending] as last_characters([product], 2),
+        [middle] as characters_from([product], 2, 3) then
+    pick [product, short, ending, middle] then
+    take 4
 ")
 ```
 
@@ -502,12 +502,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(short = first_characters(col.product, 3),
-         ending = last_characters(col.product, 2),
-         middle = characters_from(col.product, 2, 3))
-  >> pick(col.product, col.short, col.ending, col.middle)
-  >> take(4))
+(sales >>
+  add(short = first_characters(col.product, 3),
+      ending = last_characters(col.product, 2),
+      middle = characters_from(col.product, 2, 3)) >>
+  pick(col.product, col.short, col.ending, col.middle) >>
+  take(4))
 ```
 
 ### Julia

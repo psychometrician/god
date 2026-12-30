@@ -48,10 +48,10 @@ more
 
 ```{r}
 run("
-  sales
-    then add_rows more
-    then sort [date] descending
-    then take 3
+  sales then
+    add_rows more then
+    sort [date] descending then
+    take 3
 ")
 ```
 
@@ -86,9 +86,9 @@ The other table can even be this one, which is how a table is doubled:
 
 ```{r}
 run("
-  sales
-    then add_rows sales
-    then summarize [rows] as row_count()
+  sales then
+    add_rows sales then
+    summarize [rows] as row_count()
 ")
 ```
 

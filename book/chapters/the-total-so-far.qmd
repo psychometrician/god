@@ -36,9 +36,9 @@ point.
 
 ```{r}
 run("
-  diary
-    then sort [on_]
-    then add [so_far] as running_total([x])
+  diary then
+    sort [on_] then
+    add [so_far] as running_total([x])
 ")
 ```
 
@@ -71,11 +71,11 @@ back and one row forward:
 
 ```{r}
 run("
-  diary
-    then sort [on_]
-    then add [so_far] as running_total([x]),
-         [before] as previous([x]), [after] as following([x])
-         by [g]
+  diary then
+    sort [on_] then
+    add [so_far] as running_total([x]),
+        [before] as previous([x]), [after] as following([x])
+        by [g]
 ")
 ```
 
@@ -91,10 +91,10 @@ diary |>
 ### Python
 
 ```{python}
-(diary
- >> sort(col.on_)
- >> add(so_far = running_total(col.x), before = previous(col.x),
-        after = following(col.x), by = col.g))
+(diary >>
+ sort(col.on_) >>
+ add(so_far = running_total(col.x), before = previous(col.x),
+     after = following(col.x), by = col.g))
 ```
 
 ### Julia
@@ -121,11 +121,11 @@ earlier:
 
 ```{r}
 run("
-  diary
-    then sort [on_]
-    then add [two_back] as previous([x], 2),
-         [two_on] as following([x], 2)
-    then pick [on_, x, two_back, two_on]
+  diary then
+    sort [on_] then
+    add [two_back] as previous([x], 2),
+        [two_on] as following([x], 2) then
+    pick [on_, x, two_back, two_on]
 ")
 ```
 
@@ -141,10 +141,10 @@ diary |>
 ### Python
 
 ```{python}
-(diary
- >> sort(col.on_)
- >> add(two_back = previous(col.x, 2), two_on = following(col.x, 2))
- >> pick(col.on_, col.x, col.two_back, col.two_on))
+(diary >>
+ sort(col.on_) >>
+ add(two_back = previous(col.x, 2), two_on = following(col.x, 2)) >>
+ pick(col.on_, col.x, col.two_back, col.two_on))
 ```
 
 ### Julia
@@ -180,9 +180,9 @@ collect(diary |>
 ```{python}
 #| classes: refusal
 try:
-    collect(diary
-      >> sort(col.on_)
-      >> add(back = previous(col.x, -2)))
+    collect(diary >>
+      sort(col.on_) >>
+      add(back = previous(col.x, -2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -215,9 +215,9 @@ So its row has no total so far either:
 
 ```{r}
 run("
-  patchy
-    then sort [product]
-    then add [so_far] as running_total([revenue])
+  patchy then
+    sort [product] then
+    add [so_far] as running_total([revenue])
 ")
 ```
 
@@ -232,9 +232,9 @@ patchy |>
 ### Python
 
 ```{python}
-(patchy
-  >> sort(col.product)
-  >> add(so_far = running_total(col.revenue)))
+(patchy >>
+  sort(col.product) >>
+  add(so_far = running_total(col.revenue)))
 ```
 
 ### Julia
@@ -270,10 +270,10 @@ itself included:
 
 ```{r}
 run("
-  diary
-    then sort [on_]
-    then add [pair] as rolling(average([x]), 2)
-    then pick [on_, x, pair]
+  diary then
+    sort [on_] then
+    add [pair] as rolling(average([x]), 2) then
+    pick [on_, x, pair]
 ")
 ```
 
@@ -289,10 +289,10 @@ diary |>
 ### Python
 
 ```{python}
-(diary
- >> sort(col.on_)
- >> add(pair = rolling(average(col.x), 2))
- >> pick(col.on_, col.x, col.pair))
+(diary >>
+ sort(col.on_) >>
+ add(pair = rolling(average(col.x), 2)) >>
+ pick(col.on_, col.x, col.pair))
 ```
 
 ### Julia

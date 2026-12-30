@@ -25,9 +25,9 @@ peek(sales)
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending
-    then take 5
+  sales then
+    sort [revenue] descending then
+    take 5
 ")
 ```
 
@@ -69,9 +69,9 @@ Julia, so a tie at the cut is kept whole.
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending
-    then take 1 by [region]
+  sales then
+    sort [revenue] descending then
+    take 1 by [region]
 ")
 ```
 
@@ -110,9 +110,9 @@ Python and Julia. The most recent per group instead of the largest: sort by
 
 ```{r}
 run("
-  sales
-    then keep where ([quantity] >= 5)
-    then sort [quantity] descending
+  sales then
+    keep where ([quantity] >= 5) then
+    sort [quantity] descending
 ")
 ```
 
@@ -149,9 +149,9 @@ group?](comparing-groups.qmd#against-its-group).
 
 ```{r}
 run("
-  sales
-    then pick [region, product]
-    then drop_duplicates
+  sales then
+    pick [region, product] then
+    drop_duplicates
 ")
 ```
 

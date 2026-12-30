@@ -77,9 +77,9 @@ show_steps(sales |>
 ### Python
 
 ```{python}
-show_steps(sales
-           >> summarize(total = total(col.revenue), by = col.region)
-           >> keep(col.product == "Widget"))
+show_steps(sales >>
+           summarize(total = total(col.revenue), by = col.region) >>
+           keep(col.product == "Widget"))
 ```
 
 ### Julia

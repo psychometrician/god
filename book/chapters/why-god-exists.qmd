@@ -313,10 +313,10 @@ left.
 A sentence of god is written in that order:
 
 ```
-sales
-  then keep where [region] is "West"
-  then summarize [sold] as total([revenue]) by [product]
-  then sort [sold] descending
+sales then
+  keep where [region] is "West" then
+  summarize [sold] as total([revenue]) by [product] then
+  sort [sold] descending
 ```
 
 `then` is the word you would use yourself, to explain the work to a colleague. In R and
@@ -342,9 +342,9 @@ local({
   DBI::dbWriteTable(con, "sales", as.data.frame(sales))
   theirs <- DBI::dbGetQuery(con, "SELECT product, sum(revenue) AS sold FROM sales WHERE region = 'West'
                                   GROUP BY product ORDER BY sold DESC")
-  west <<- as.data.frame(run('sales then keep where [region] is "West"
-                              then summarize [sold] as total([revenue]) by [product]
-                              then sort [sold] descending', sales = sales))
+  west <<- as.data.frame(run('sales then keep where [region] is "West" then
+                              summarize [sold] as total([revenue]) by [product] then
+                              sort [sold] descending', sales = sales))
   stopifnot(nrow(west) > 1L, identical(theirs$product, west$product), all(theirs$sold == west$sold))
 })
 ```

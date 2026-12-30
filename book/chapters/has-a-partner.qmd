@@ -62,8 +62,8 @@ stocked
 
 ```{r}
 run("
-  sales
-    then keep where matching(stocked, by [product])
+  sales then
+    keep where matching(stocked, by [product])
 ")
 ```
 
@@ -98,8 +98,8 @@ partner, so it is one of those.
 
 ```{r}
 run("
-  sales
-    then keep where (not matching(stocked, by [product]))
+  sales then
+    keep where (not matching(stocked, by [product]))
 ")
 ```
 
@@ -210,9 +210,9 @@ listed
 
 ```{r}
 run("
-  sales
-    then keep where matching(listed, by [product] is [item])
-    then take 3
+  sales then
+    keep where matching(listed, by [product] is [item]) then
+    take 3
 ")
 ```
 
@@ -227,9 +227,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(matching(listed, by = col.product == col.item))
-  >> take(3))
+(sales >>
+  keep(matching(listed, by = col.product == col.item)) >>
+  take(3))
 ```
 
 ### Julia
@@ -250,8 +250,8 @@ With no `by` at all, god says which column it used:
 
 ```{r}
 run("
-  sales
-    then keep where matching(stocked)
+  sales then
+    keep where matching(stocked)
 ")
 ```
 
@@ -299,10 +299,10 @@ nrow(collect(sales |>
 ### Python
 
 ```{python}
-print(len(collect(sales
-  >> keep(matching(restocks, by = col.product)))))
-print(len(collect(sales
-  >> join(restocks, by = col.product, unmatched = "none"))))
+print(len(collect(sales >>
+  keep(matching(restocks, by = col.product)))))
+print(len(collect(sales >>
+  join(restocks, by = col.product, unmatched = "none"))))
 ```
 
 ### Julia
@@ -328,10 +328,10 @@ first, ask, and then take. These are the two largest orders of a product in `sto
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending, [date]
-    then keep where matching(stocked, by [product])
-    then take 2
+  sales then
+    sort [revenue] descending, [date] then
+    keep where matching(stocked, by [product]) then
+    take 2
 ")
 ```
 
@@ -347,10 +347,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue, col.date, desc = col.revenue)
-  >> keep(matching(stocked, by = col.product))
-  >> take(2))
+(sales >>
+  sort(col.revenue, col.date, desc = col.revenue) >>
+  keep(matching(stocked, by = col.product)) >>
+  take(2))
 ```
 
 ### Julia
@@ -391,9 +391,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> keep(matching(products, by = col.product) &
-              (col.revenue > 100)))
+    collect(sales >>
+      keep(matching(products, by = col.product) &
+           (col.revenue > 100)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -415,9 +415,9 @@ collect(sales |>
 
 ```{r}
 run("
-  sales
-    then keep where matching(products, by [product])
-    then keep where ([revenue] > 100)
+  sales then
+    keep where matching(products, by [product]) then
+    keep where ([revenue] > 100)
 ")
 ```
 
@@ -432,9 +432,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(matching(products, by = col.product))
-  >> keep(col.revenue > 100))
+(sales >>
+  keep(matching(products, by = col.product)) >>
+  keep(col.revenue > 100))
 ```
 
 ### Julia

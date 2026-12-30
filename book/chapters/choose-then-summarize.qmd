@@ -20,10 +20,10 @@ needs one total, and the largest total comes first. There is a verb for each par
 
 ```{r}
 run('
-  sales
-    then keep where [date] >= "2026-01-01"
-    then summarize [revenue] as total([revenue]) by [region]
-    then sort [revenue] descending
+  sales then
+    keep where [date] >= "2026-01-01" then
+    summarize [revenue] as total([revenue]) by [region] then
+    sort [revenue] descending
 ')
 ```
 
@@ -39,10 +39,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.date >= "2026-01-01")
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> sort(col.revenue, desc = True))
+(sales >>
+  keep(col.date >= "2026-01-01") >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  sort(col.revenue, desc = True))
 ```
 
 ### Julia
@@ -104,9 +104,9 @@ column is still there. Now add the `summarize`:
 
 ```{r}
 run('
-  sales
-    then keep where [date] >= "2026-01-01"
-    then summarize [revenue] as total([revenue]) by [region]
+  sales then
+    keep where [date] >= "2026-01-01" then
+    summarize [revenue] as total([revenue]) by [region]
 ')
 ```
 
@@ -121,9 +121,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.date >= "2026-01-01")
-  >> summarize(revenue = total(col.revenue), by = col.region))
+(sales >>
+  keep(col.date >= "2026-01-01") >>
+  summarize(revenue = total(col.revenue), by = col.region))
 ```
 
 ### Julia
@@ -150,9 +150,9 @@ Leave the `keep` out, and the same question is about the whole table:
 
 ```{r}
 run("
-  sales
-    then summarize [revenue] as total([revenue]) by [region]
-    then sort [revenue] descending
+  sales then
+    summarize [revenue] as total([revenue]) by [region] then
+    sort [revenue] descending
 ")
 ```
 
@@ -167,9 +167,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> sort(col.revenue, desc = True))
+(sales >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  sort(col.revenue, desc = True))
 ```
 
 ### Julia
@@ -196,10 +196,10 @@ How many orders of more than 150 did each product have?
 
 ```{r}
 run("
-  sales
-    then keep where [revenue] > 150
-    then summarize [orders] as row_count() by [product]
-    then sort [orders] descending, [product]
+  sales then
+    keep where [revenue] > 150 then
+    summarize [orders] as row_count() by [product] then
+    sort [orders] descending, [product]
 ")
 ```
 
@@ -215,10 +215,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.revenue > 150)
-  >> summarize(orders = row_count(), by = col.product)
-  >> sort(col.orders, col.product, desc = col.orders))
+(sales >>
+  keep(col.revenue > 150) >>
+  summarize(orders = row_count(), by = col.product) >>
+  sort(col.orders, col.product, desc = col.orders))
 ```
 
 ### Julia
@@ -252,9 +252,9 @@ answers in order:
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending
-    then summarize [revenue] as total([revenue]) by [region]
+  sales then
+    sort [revenue] descending then
+    summarize [revenue] as total([revenue]) by [region]
 ")
 ```
 
@@ -269,9 +269,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue, desc = True)
-  >> summarize(revenue = total(col.revenue), by = col.region))
+(sales >>
+  sort(col.revenue, desc = True) >>
+  summarize(revenue = total(col.revenue), by = col.region))
 ```
 
 ### Julia
@@ -306,11 +306,11 @@ After the `sort`, a `take` keeps the first answers:
 
 ```{r}
 run('
-  gapminder
-    then keep where [continent] is "Europe"
-    then summarize [life] as average([life]) by [country]
-    then sort [life] descending
-    then take 3
+  gapminder then
+    keep where [continent] is "Europe" then
+    summarize [life] as average([life]) by [country] then
+    sort [life] descending then
+    take 3
 ')
 ```
 
@@ -327,11 +327,11 @@ gapminder |>
 ### Python
 
 ```{python}
-(gapminder
-  >> keep(col.continent == "Europe")
-  >> summarize(life = average(col.life), by = col.country)
-  >> sort(col.life, desc = True)
-  >> take(3))
+(gapminder >>
+  keep(col.continent == "Europe") >>
+  summarize(life = average(col.life), by = col.country) >>
+  sort(col.life, desc = True) >>
+  take(3))
 ```
 
 ### Julia

@@ -36,8 +36,8 @@ survey |> take(2)
 
 ```{r}
 run('
-  survey
-    then pick where (name starts with "q")
+  survey then
+    pick where (name starts with "q")
 ')
 ```
 
@@ -73,8 +73,8 @@ one exact name, so a column named in full can be part of the same question:
 
 ```{r}
 run('
-  survey
-    then pick where ((name ends with "_score")
+  survey then
+    pick where ((name ends with "_score")
          or (name is "respondent"))
 ')
 ```
@@ -89,9 +89,9 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> pick(where(ends_with(name, "_score") |
-                (name == "respondent"))))
+(survey >>
+  pick(where(ends_with(name, "_score") |
+             (name == "respondent"))))
 ```
 
 ### Julia
@@ -114,8 +114,8 @@ columns as `starts "q"`, because no other name has a `q` in it:
 
 ```{r}
 run('
-  survey
-    then pick where (name contains "q")
+  survey then
+    pick where (name contains "q")
 ')
 ```
 
@@ -149,8 +149,8 @@ row is about can come first:
 
 ```{r}
 run('
-  survey
-    then pick [name], where (name is in {"q1_score", "q8_score"})
+  survey then
+    pick [name], where (name is in {"q1_score", "q8_score"})
 ')
 ```
 
@@ -224,11 +224,11 @@ columns into rows, and names only the column that says who each row is about:
 
 ```{r}
 run('
-  survey
-    then pick [name], where (name ends with "_score")
-    then lengthen where (name ends with "_score")
-         as name [question], value [score]
-    then take 3
+  survey then
+    pick [name], where (name ends with "_score") then
+    lengthen where (name ends with "_score")
+             as name [question], value [score] then
+    take 3
 ')
 ```
 
@@ -245,11 +245,11 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> pick(col.name, where(ends_with(name, "_score")))
-  >> lengthen(where(ends_with(name, "_score")),
-              name = col.question, value = col.score)
-  >> take(3))
+(survey >>
+  pick(col.name, where(ends_with(name, "_score"))) >>
+  lengthen(where(ends_with(name, "_score")),
+           name = col.question, value = col.score) >>
+  take(3))
 ```
 
 ### Julia
@@ -284,8 +284,8 @@ This makes all three lowercase:
 
 ```{r}
 run("
-  mixed
-    then rename as lower(name)
+  mixed then
+    rename as lower(name)
 ")
 ```
 
@@ -319,10 +319,10 @@ to the columns it chooses:
 
 ```{r}
 run('
-  survey
-    then rename where (name ends with "_score")
-         as replace_text(name, "_score", "")
-    then take 2
+  survey then
+    rename where (name ends with "_score")
+           as replace_text(name, "_score", "") then
+    take 2
 ')
 ```
 
@@ -338,10 +338,10 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> rename(where(ends_with(name, "_score"),
-                  replace_text(name, "_score", "")))
-  >> take(2))
+(survey >>
+  rename(where(ends_with(name, "_score"),
+               replace_text(name, "_score", ""))) >>
+  take(2))
 ```
 
 ### Julia

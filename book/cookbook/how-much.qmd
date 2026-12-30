@@ -25,8 +25,8 @@ peek(sales)
 
 ```{r}
 run("
-  sales
-    then summarize [revenue] as total([revenue]) by [product]
+  sales then
+    summarize [revenue] as total([revenue]) by [product]
 ")
 ```
 
@@ -66,10 +66,10 @@ Collapse to totals, then divide each total by their sum.
 
 ```{r}
 run("
-  sales
-    then summarize [revenue] as total([revenue]) by [region]
-    then add [share] as ([revenue] / total([revenue]))
-    then sort [share] descending
+  sales then
+    summarize [revenue] as total([revenue]) by [region] then
+    add [share] as ([revenue] / total([revenue])) then
+    sort [share] descending
 ")
 ```
 
@@ -85,10 +85,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> add(share = col.revenue / total(col.revenue))
-  >> sort(col.share, desc = True))
+(sales >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  add(share = col.revenue / total(col.revenue)) >>
+  sort(col.share, desc = True))
 ```
 
 ### Julia
@@ -118,9 +118,9 @@ the chapter [The words that repeat](../chapters/words-that-repeat.qmd) shows.
 
 ```{r}
 run("
-  sales
-    then summarize [products] as unique_count([product]),
-         [orders] as row_count()
+  sales then
+    summarize [products] as unique_count([product]),
+              [orders] as row_count()
 ")
 ```
 
@@ -134,9 +134,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(products = unique_count(col.product),
-               orders = row_count()))
+(sales >>
+  summarize(products = unique_count(col.product),
+            orders = row_count()))
 ```
 
 ### Julia
@@ -163,9 +163,9 @@ Make the derived number first, then collapse it like any other column.
 
 ```{r}
 run("
-  sales
-    then add [margin] as ([revenue] - [cost])
-    then summarize [total_margin] as total([margin]) by [region]
+  sales then
+    add [margin] as ([revenue] - [cost]) then
+    summarize [total_margin] as total([margin]) by [region]
 ")
 ```
 
@@ -180,9 +180,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(total_margin = total(col.margin), by = col.region))
+(sales >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(total_margin = total(col.margin), by = col.region))
 ```
 
 ### Julia
@@ -218,8 +218,8 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> summarize(t = total(col.product), by = col.region))
+    collect(sales >>
+      summarize(t = total(col.product), by = col.region))
 except GodError as refusal:
     print(refusal)
 ```

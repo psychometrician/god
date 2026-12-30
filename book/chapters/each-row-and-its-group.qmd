@@ -20,11 +20,11 @@ each order with it. `add` with a `by` does the first part, and `keep` does the s
 
 ```{r}
 run("
-  sales
-    then add [usual] as average([revenue]) by [region]
-    then keep where [revenue] > [usual]
-    then pick [region, product, revenue, usual]
-    then sort [region], [product]
+  sales then
+    add [usual] as average([revenue]) by [region] then
+    keep where [revenue] > [usual] then
+    pick [region, product, revenue, usual] then
+    sort [region], [product]
 ")
 ```
 
@@ -41,11 +41,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(usual = average(col.revenue), by = col.region)
-  >> keep(col.revenue > col.usual)
-  >> pick(col.region, col.product, col.revenue, col.usual)
-  >> sort(col.region, col.product))
+(sales >>
+  add(usual = average(col.revenue), by = col.region) >>
+  keep(col.revenue > col.usual) >>
+  pick(col.region, col.product, col.revenue, col.usual) >>
+  sort(col.region, col.product))
 ```
 
 ### Julia
@@ -120,10 +120,10 @@ the same, and this time the group's answer is a count of its rows:
 
 ```{r}
 run("
-  sales
-    then add [orders] as row_count() by [region]
-    then keep where [orders] >= 5
-    then sort [region], [date]
+  sales then
+    add [orders] as row_count() by [region] then
+    keep where [orders] >= 5 then
+    sort [region], [date]
 ")
 ```
 
@@ -139,10 +139,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(orders = row_count(), by = col.region)
-  >> keep(col.orders >= 5)
-  >> sort(col.region, col.date))
+(sales >>
+  add(orders = row_count(), by = col.region) >>
+  keep(col.orders >= 5) >>
+  sort(col.region, col.date))
 ```
 
 ### Julia
@@ -171,10 +171,10 @@ are all the others:
 
 ```{r}
 run("
-  sales
-    then add [lowest] as smallest([revenue]) by [product]
-    then keep where [lowest] >= 80
-    then sort [product], [date]
+  sales then
+    add [lowest] as smallest([revenue]) by [product] then
+    keep where [lowest] >= 80 then
+    sort [product], [date]
 ")
 ```
 
@@ -190,10 +190,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(lowest = smallest(col.revenue), by = col.product)
-  >> keep(col.lowest >= 80)
-  >> sort(col.product, col.date))
+(sales >>
+  add(lowest = smallest(col.revenue), by = col.product) >>
+  keep(col.lowest >= 80) >>
+  sort(col.product, col.date))
 ```
 
 ### Julia
@@ -228,9 +228,9 @@ about the region:
 
 ```{r}
 run("
-  sales
-    then summarize [orders] as row_count() by [region]
-    then keep where [orders] >= 5
+  sales then
+    summarize [orders] as row_count() by [region] then
+    keep where [orders] >= 5
 ")
 ```
 
@@ -245,9 +245,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(orders = row_count(), by = col.region)
-  >> keep(col.orders >= 5))
+(sales >>
+  summarize(orders = row_count(), by = col.region) >>
+  keep(col.orders >= 5))
 ```
 
 ### Julia

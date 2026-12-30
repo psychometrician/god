@@ -47,10 +47,10 @@ table, so an `add` makes it. Look at a few rows before you go on:
 
 ```{r}
 run('
-  sales
-    then keep where [date] >= "2026-01-01"
-    then add [margin] as [revenue] - [cost]
-    then take 3
+  sales then
+    keep where [date] >= "2026-01-01" then
+    add [margin] as [revenue] - [cost] then
+    take 3
 ')
 ```
 
@@ -66,10 +66,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.date >= "2026-01-01")
-  >> add(margin = col.revenue - col.cost)
-  >> take(3))
+(sales >>
+  keep(col.date >= "2026-01-01") >>
+  add(margin = col.revenue - col.cost) >>
+  take(3))
 ```
 
 ### Julia
@@ -93,12 +93,12 @@ next step is a `summarize` by product, with the two numbers from the list:
 
 ```{r}
 run('
-  sales
-    then keep where [date] >= "2026-01-01"
-    then add [margin] as [revenue] - [cost]
-    then summarize [earned] as total([margin]),
-         [sold] as total([quantity])
-         by [product]
+  sales then
+    keep where [date] >= "2026-01-01" then
+    add [margin] as [revenue] - [cost] then
+    summarize [earned] as total([margin]),
+              [sold] as total([quantity])
+              by [product]
 ')
 ```
 
@@ -115,12 +115,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.date >= "2026-01-01")
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(earned = total(col.margin),
-               sold = total(col.quantity),
-               by = col.product))
+(sales >>
+  keep(col.date >= "2026-01-01") >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(earned = total(col.margin),
+            sold = total(col.quantity),
+            by = col.product))
 ```
 
 ### Julia
@@ -145,14 +145,14 @@ most money first, and a `take` to keep two rows:
 
 ```{r}
 run('
-  sales
-    then keep where [date] >= "2026-01-01"
-    then add [margin] as [revenue] - [cost]
-    then summarize [earned] as total([margin]),
-         [sold] as total([quantity])
-         by [product]
-    then sort [earned] descending
-    then take 2
+  sales then
+    keep where [date] >= "2026-01-01" then
+    add [margin] as [revenue] - [cost] then
+    summarize [earned] as total([margin]),
+              [sold] as total([quantity])
+              by [product] then
+    sort [earned] descending then
+    take 2
 ')
 ```
 
@@ -171,14 +171,14 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.date >= "2026-01-01")
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(earned = total(col.margin),
-               sold = total(col.quantity),
-               by = col.product)
-  >> sort(col.earned, desc = True)
-  >> take(2))
+(sales >>
+  keep(col.date >= "2026-01-01") >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(earned = total(col.margin),
+            sold = total(col.quantity),
+            by = col.product) >>
+  sort(col.earned, desc = True) >>
+  take(2))
 ```
 
 ### Julia
@@ -225,11 +225,11 @@ There are three conditions, so ask what each one is about:
 
 ```{r}
 run("
-  gapminder
-    then keep where [year] is 2007 and [life] >= 70
-    then summarize [countries] as row_count() by [continent]
-    then keep where [countries] > 10
-    then sort [countries] descending, [continent]
+  gapminder then
+    keep where [year] is 2007 and [life] >= 70 then
+    summarize [countries] as row_count() by [continent] then
+    keep where [countries] > 10 then
+    sort [countries] descending, [continent]
 ")
 ```
 
@@ -246,11 +246,11 @@ gapminder |>
 ### Python
 
 ```{python}
-(gapminder
-  >> keep((col.year == 2007) & (col.life >= 70))
-  >> summarize(countries = row_count(), by = col.continent)
-  >> keep(col.countries > 10)
-  >> sort(col.countries, col.continent, desc = col.countries))
+(gapminder >>
+  keep((col.year == 2007) & (col.life >= 70)) >>
+  summarize(countries = row_count(), by = col.continent) >>
+  keep(col.countries > 10) >>
+  sort(col.countries, col.continent, desc = col.countries))
 ```
 
 ### Julia
@@ -283,12 +283,12 @@ after costs, so ask for all three:
 
 ```{r}
 run("
-  sales
-    then add [margin] as [revenue] - [cost]
-    then summarize [sold] as total([quantity]),
-         [total_revenue] as total([revenue]),
-         [earned] as total([margin])
-         by [product]
+  sales then
+    add [margin] as [revenue] - [cost] then
+    summarize [sold] as total([quantity]),
+              [total_revenue] as total([revenue]),
+              [earned] as total([margin])
+              by [product]
 ")
 ```
 
@@ -304,11 +304,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(sold = total(col.quantity),
-               total_revenue = total(col.revenue),
-               earned = total(col.margin), by = col.product))
+(sales >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(sold = total(col.quantity),
+            total_revenue = total(col.revenue),
+            earned = total(col.margin), by = col.product))
 ```
 
 ### Julia
@@ -342,13 +342,13 @@ How much did each product sell, and how much money was left after costs?
 
 ```{r}
 by_product = run("
-  sales
-    then summarize [sold] as total([quantity]),
-         [revenue] as total([revenue]),
-         [cost] as total([cost])
-         by [product]
-    then add [earned] as [revenue] - [cost]
-    then sort [earned] descending
+  sales then
+    summarize [sold] as total([quantity]),
+              [revenue] as total([revenue]),
+              [cost] as total([cost])
+              by [product] then
+    add [earned] as [revenue] - [cost] then
+    sort [earned] descending
 ")
 by_product
 ```
@@ -367,12 +367,12 @@ by_product
 ### Python
 
 ```{python}
-by_product = collect(sales
-  >> summarize(sold = total(col.quantity),
-               revenue = total(col.revenue), cost = total(col.cost),
-               by = col.product)
-  >> add(earned = col.revenue - col.cost)
-  >> sort(col.earned, desc = True))
+by_product = collect(sales >>
+  summarize(sold = total(col.quantity),
+            revenue = total(col.revenue), cost = total(col.cost),
+            by = col.product) >>
+  add(earned = col.revenue - col.cost) >>
+  sort(col.earned, desc = True))
 by_product
 ```
 
@@ -404,10 +404,10 @@ the next sentence begins with it:
 
 ```{r}
 run("
-  by_product
-    then add [per_item] as [earned] / [sold]
-    then pick [product, sold, per_item]
-    then sort [per_item]
+  by_product then
+    add [per_item] as [earned] / [sold] then
+    pick [product, sold, per_item] then
+    sort [per_item]
 ")
 ```
 
@@ -423,10 +423,10 @@ by_product |>
 ### Python
 
 ```{python}
-(by_product
-  >> add(per_item = col.earned / col.sold)
-  >> pick(col.product, col.sold, col.per_item)
-  >> sort(col.per_item))
+(by_product >>
+  add(per_item = col.earned / col.sold) >>
+  pick(col.product, col.sold, col.per_item) >>
+  sort(col.per_item))
 ```
 
 ### Julia
@@ -449,11 +449,11 @@ the reason. Is the price of a Sprocket low, or is its cost high?
 
 ```{r}
 run("
-  by_product
-    then add [price] as [revenue] / [sold],
-         [item_cost] as [cost] / [sold]
-    then pick [product, price, item_cost]
-    then sort [price]
+  by_product then
+    add [price] as [revenue] / [sold],
+        [item_cost] as [cost] / [sold] then
+    pick [product, price, item_cost] then
+    sort [price]
 ")
 ```
 
@@ -469,11 +469,11 @@ by_product |>
 ### Python
 
 ```{python}
-(by_product
-  >> add(price = col.revenue / col.sold,
-         item_cost = col.cost / col.sold)
-  >> pick(col.product, col.price, col.item_cost)
-  >> sort(col.price))
+(by_product >>
+  add(price = col.revenue / col.sold,
+      item_cost = col.cost / col.sold) >>
+  pick(col.product, col.price, col.item_cost) >>
+  sort(col.price))
 ```
 
 ### Julia

@@ -51,8 +51,8 @@ patchy
 
 ```{r}
 run("
-  patchy
-    then drop_missing [revenue]
+  patchy then
+    drop_missing [revenue]
 ")
 ```
 
@@ -84,8 +84,8 @@ patchy |> drop_missing(col.revenue)
 
 ```{r}
 run("
-  patchy
-    then fill_missing [revenue] as 0
+  patchy then
+    fill_missing [revenue] as 0
 ")
 ```
 
@@ -234,8 +234,8 @@ march = DataFrame(item = ["cup", "pen"], price = [8, 3], discount = [missing, mi
 
 ```{r}
 run("
-  march
-    then add [paid] as [price] - first_present([discount], 0)
+  march then
+    add [paid] as [price] - first_present([discount], 0)
 ")
 ```
 
@@ -275,8 +275,8 @@ missing:
 
 ```{r}
 run("
-  patchy
-    then summarize [revenue] as total([revenue]) by [product]
+  patchy then
+    summarize [revenue] as total([revenue]) by [product]
 ")
 ```
 
@@ -315,8 +315,8 @@ R, Python and Julia it is a function, `is_missing`:
 
 ```{r}
 run("
-  patchy
-    then keep where [revenue] is missing
+  patchy then
+    keep where [revenue] is missing
 ")
 ```
 
@@ -416,10 +416,10 @@ empty. So the word is gone, and `to_number` reads the numbers:
 
 ```{r}
 run('
-  signups
-    then add [visits] as to_number(
-      when([visits] is not "n/a", [visits], otherwise missing))
-    then pick [name, visits]
+  signups then
+    add [visits] as to_number(
+      when([visits] is not "n/a", [visits], otherwise missing)) then
+    pick [name, visits]
 ')
 ```
 
@@ -435,10 +435,10 @@ signups |>
 ### Python
 
 ```{python}
-(signups
-  >> add(visits = to_number(
-       when(col.visits != "n/a", col.visits, otherwise = None)))
-  >> pick(col.name, col.visits))
+(signups >>
+  add(visits = to_number(
+    when(col.visits != "n/a", col.visits, otherwise = None))) >>
+  pick(col.name, col.visits))
 ```
 
 ### Julia
@@ -476,8 +476,8 @@ contacts
 
 ```{r}
 run("
-  contacts
-    then add [reach] as first_present([mobile], [landline], [email])
+  contacts then
+    add [reach] as first_present([mobile], [landline], [email])
 ")
 ```
 
@@ -491,9 +491,9 @@ contacts |>
 ### Python
 
 ```{python}
-(contacts
-  >> add(reach = first_present(col.mobile, col.landline,
-                               col.email)))
+(contacts >>
+  add(reach = first_present(col.mobile, col.landline,
+                            col.email)))
 ```
 
 ### Julia
@@ -529,8 +529,8 @@ sensors
 
 ```{r}
 run("
-  sensors
-    then add [used] as first_present([sensor], [backup])
+  sensors then
+    add [used] as first_present([sensor], [backup])
 ")
 ```
 
@@ -587,9 +587,9 @@ hourly
 
 ```{r}
 run("
-  hourly
-    then sort [taken_at]
-    then add [reading] as latest([reading])
+  hourly then
+    sort [taken_at] then
+    add [reading] as latest([reading])
 ", hourly = hourly)
 ```
 
@@ -631,9 +631,9 @@ logged
 
 ```{r}
 run("
-  logged
-    then sort [sensor], [taken_at]
-    then add [reading] as latest([reading]) by [sensor]
+  logged then
+    sort [sensor], [taken_at] then
+    add [reading] as latest([reading]) by [sensor]
 ", logged = logged)
 ```
 
@@ -648,9 +648,9 @@ logged |>
 ### Python
 
 ```{python}
-(logged
-  >> sort(col.sensor, col.taken_at)
-  >> add(reading = latest(col.reading), by = col.sensor))
+(logged >>
+  sort(col.sensor, col.taken_at) >>
+  add(reading = latest(col.reading), by = col.sensor))
 ```
 
 ### Julia
@@ -679,8 +679,8 @@ this chapter, has no revenue for Gadget:
 
 ```{r}
 run("
-  patchy
-    then sort [revenue]
+  patchy then
+    sort [revenue]
 ")
 ```
 
@@ -717,8 +717,8 @@ because it applies to the whole sort rather than to one of them:
 
 ```{r}
 run("
-  patchy
-    then sort [revenue] missing first
+  patchy then
+    sort [revenue] missing first
 ")
 ```
 

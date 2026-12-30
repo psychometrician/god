@@ -39,10 +39,10 @@ diary
 
 ```{r}
 run("
-  diary
-    then add [d] as to_date([on_])
-    then add [year] as year([d]),
-         [month] as month([d]), [weekday] as weekday([d])
+  diary then
+    add [d] as to_date([on_]) then
+    add [year] as year([d]),
+        [month] as month([d]), [weekday] as weekday([d])
 ")
 ```
 
@@ -57,10 +57,10 @@ diary |>
 ### Python
 
 ```{python}
-(diary
-  >> add(d = to_date(col.on_))
-  >> add(year = year(col.d), month = month(col.d),
-         weekday = weekday(col.d)))
+(diary >>
+  add(d = to_date(col.on_)) >>
+  add(year = year(col.d), month = month(col.d),
+      weekday = weekday(col.d)))
 ```
 
 ### Julia
@@ -90,11 +90,11 @@ date, and each is named for what it returns.
 
 ```{r}
 run("
-  diary
-    then add [on] as to_date([on_])
-    then add [y] as year([on]),
-         [m] as month([on]), [d] as day([on]), [wd] as weekday([on])
-    then pick [on_, y, m, d, wd]
+  diary then
+    add [on] as to_date([on_]) then
+    add [y] as year([on]), [m] as month([on]),
+        [d] as day([on]), [wd] as weekday([on]) then
+    pick [on_, y, m, d, wd]
 ")
 ```
 
@@ -110,11 +110,11 @@ diary |>
 ### Python
 
 ```{python}
-(diary
-  >> add(on = to_date(col.on_))
-  >> add(y = year(col.on), m = month(col.on), d = day(col.on),
-         wd = weekday(col.on))
-  >> pick(col.on_, col.y, col.m, col.d, col.wd))
+(diary >>
+  add(on = to_date(col.on_)) >>
+  add(y = year(col.on), m = month(col.on), d = day(col.on),
+      wd = weekday(col.on)) >>
+  pick(col.on_, col.y, col.m, col.d, col.wd))
 ```
 
 ### Julia
@@ -149,9 +149,9 @@ stamps
 
 ```{r}
 run("
-  stamps
-    then add [moment] as to_datetime([at])
-    then add [h] as hour([moment])
+  stamps then
+    add [moment] as to_datetime([at]) then
+    add [h] as hour([moment])
 ")
 ```
 
@@ -166,9 +166,9 @@ stamps |>
 ### Python
 
 ```{python}
-(stamps
-  >> add(moment = to_datetime(col.at))
-  >> add(h = hour(col.moment)))
+(stamps >>
+  add(moment = to_datetime(col.at)) >>
+  add(h = hour(col.moment)))
 ```
 
 ### Julia
@@ -255,10 +255,10 @@ The second value answers. It is `"month first"` or `"day first"`, and
 
 ```{r}
 run('
-  bookings
-    then add [day] as to_date([booked], "month first"),
-             [begins] as to_datetime([starts], "month first")
-    then pick [room, day, begins]
+  bookings then
+    add [day] as to_date([booked], "month first"),
+        [begins] as to_datetime([starts], "month first") then
+    pick [room, day, begins]
 ')
 ```
 
@@ -274,10 +274,10 @@ bookings |>
 ### Python
 
 ```{python}
-(bookings
-  >> add(day = to_date(col.booked, "month first"),
-         begins = to_datetime(col.starts, "month first"))
-  >> pick(col.room, col.day, col.begins))
+(bookings >>
+  add(day = to_date(col.booked, "month first"),
+      begins = to_datetime(col.starts, "month first")) >>
+  pick(col.room, col.day, col.begins))
 ```
 
 ### Julia
@@ -339,10 +339,10 @@ so many days, or back by a negative number:
 
 ```{r}
 run('
-  diary
-    then add [d] as to_date([on_])
-    then add [since] as days_between(to_date("2026-01-01"), [d]),
-         [due] as days_after([d], 30)
+  diary then
+    add [d] as to_date([on_]) then
+    add [since] as days_between(to_date("2026-01-01"), [d]),
+        [due] as days_after([d], 30)
 ')
 ```
 
@@ -358,10 +358,10 @@ diary |>
 ### Python
 
 ```{python}
-(diary
-  >> add(d = to_date(col.on_))
-  >> add(since = days_between(to_date("2026-01-01"), col.d),
-         due = days_after(col.d, 30)))
+(diary >>
+  add(d = to_date(col.on_)) >>
+  add(since = days_between(to_date("2026-01-01"), col.d),
+      due = days_after(col.d, 30)))
 ```
 
 ### Julia
@@ -398,10 +398,10 @@ collect(diary |>
 ```{python}
 #| classes: refusal
 try:
-    collect(diary
-     >> add(d = to_date(col.on_))
-     >> add(e = days_after(col.d, 30))
-     >> add(gap = col.e - col.d))
+    collect(diary >>
+     add(d = to_date(col.on_)) >>
+     add(e = days_after(col.d, 30)) >>
+     add(gap = col.e - col.d))
 except GodError as refusal:
     print(refusal)
 ```
@@ -439,9 +439,9 @@ The day you type is text until `to_date` reads it, exactly as a column of text i
 
 ```{r}
 run('
-  sales
-    then add [date] as to_date([date])
-    then keep where [date] > to_date("2026-08-01")
+  sales then
+    add [date] as to_date([date]) then
+    keep where [date] > to_date("2026-08-01")
 ')
 ```
 
@@ -456,9 +456,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(date = to_date(col.date))
-  >> keep(col.date > to_date("2026-08-01")))
+(sales >>
+  add(date = to_date(col.date)) >>
+  keep(col.date > to_date("2026-08-01")))
 ```
 
 ### Julia
@@ -490,9 +490,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> add(date = to_date(col.date))
-      >> keep(col.date > "2026-08-01"))
+    collect(sales >>
+      add(date = to_date(col.date)) >>
+      keep(col.date > "2026-08-01"))
 except GodError as refusal:
     print(refusal)
 ```
@@ -523,8 +523,8 @@ month out of it, as a number from 1 to 12:
 
 ```{r}
 run("
-  sales
-    then keep where month(to_date([date])) is 12
+  sales then
+    keep where month(to_date([date])) is 12
 ")
 ```
 
@@ -657,9 +657,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> add(day = to_date(col.date))
-      >> add(n = to_number(col.day)))
+    collect(sales >>
+      add(day = to_date(col.date)) >>
+      add(n = to_number(col.day)))
 except GodError as refusal:
     print(refusal)
 ```

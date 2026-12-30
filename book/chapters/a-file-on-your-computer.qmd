@@ -89,9 +89,9 @@ import pandas as pd
 from god import *
 sales = pd.read_csv("data/sales.csv")
 
-(sales
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> sort(col.revenue, desc = True))
+(sales >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  sort(col.revenue, desc = True))
 ```
 
 ### Julia
@@ -591,8 +591,8 @@ write.csv(by_region, "by-region.csv", row.names = FALSE)
 
 ```{python}
 #| eval: false
-by_region = collect(sales
-  >> summarize(revenue = total(col.revenue), by = col.region))
+by_region = collect(sales >>
+  summarize(revenue = total(col.revenue), by = col.region))
 by_region.to_csv("by-region.csv", index = False)
 ```
 
@@ -675,9 +675,9 @@ sales |>
 ```{python}
 sales = god_table("main.sales")
 
-(sales
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> sort(col.revenue, desc = True))
+(sales >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  sort(col.revenue, desc = True))
 ```
 
 ### Julia

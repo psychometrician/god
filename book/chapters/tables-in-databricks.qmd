@@ -316,10 +316,10 @@ by_zip
 
 ```{python}
 #| eval: false
-by_zip = collect(trips
-  >> summarize(rides = row_count(), fare = average(col.fare_amount),
-               by = col.pickup_zip)
-  >> sort(col.rides, desc = True))
+by_zip = collect(trips >>
+  summarize(rides = row_count(), fare = average(col.fare_amount),
+            by = col.pickup_zip) >>
+  sort(col.rides, desc = True))
 by_zip
 ```
 

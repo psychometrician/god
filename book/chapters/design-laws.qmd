@@ -159,10 +159,10 @@ Here is a sentence about it that nobody needs:
 
 ```{r}
 run("
-  sales
-    then add [loud] as upper(lower(upper([product])))
-    then pick [product, loud]
-    then take 2
+  sales then
+    add [loud] as upper(lower(upper([product]))) then
+    pick [product, loud] then
+    take 2
 ")
 ```
 
@@ -178,10 +178,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(loud = upper(lower(upper(col.product))))
-  >> pick(col.product, col.loud)
-  >> take(2))
+(sales >>
+  add(loud = upper(lower(upper(col.product)))) >>
+  pick(col.product, col.loud) >>
+  take(2))
 ```
 
 ### Julia

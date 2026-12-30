@@ -52,12 +52,12 @@ show_as(sales |>
 ### Python
 
 ```{python}
-show_as(sales
-  >> keep(col.region == "West")
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(total_margin = total(col.margin), by = col.product)
-  >> sort(col.total_margin, desc = True)
-  >> take(10), "sql")
+show_as(sales >>
+  keep(col.region == "West") >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(total_margin = total(col.margin), by = col.product) >>
+  sort(col.total_margin, desc = True) >>
+  take(10), "sql")
 ```
 
 ### Julia

@@ -40,8 +40,8 @@ date carrying a time.
 
 ```{r}
 run('
-  survey
-    then pick where (kind is "number")
+  survey then
+    pick where (kind is "number")
 ')
 ```
 
@@ -73,8 +73,8 @@ Both questions can go in the same `where`, combined with *and*.
 
 ```{r}
 run('
-  survey
-    then pick where ((kind is "number") and (name starts with "q"))
+  survey then
+    pick where ((kind is "number") and (name starts with "q"))
 ')
 ```
 
@@ -107,8 +107,8 @@ every number, whatever the numbers happen to be called.
 
 ```{r}
 run('
-  survey
-    then summarize where (kind is "number") as average(value)
+  survey then
+    summarize where (kind is "number") as average(value)
 ')
 ```
 
@@ -160,8 +160,8 @@ mixed
 
 ```{r}
 run('
-  mixed
-    then pick where lower(name) starts with "q"
+  mixed then
+    pick where lower(name) starts with "q"
 ')
 ```
 
@@ -194,8 +194,8 @@ same way.
 
 ```{r}
 run('
-  mixed
-    then keep where (lower([Region]) is "west")
+  mixed then
+    keep where (lower([Region]) is "west")
 ')
 ```
 
@@ -234,8 +234,8 @@ is the column itself.
 
 ```{r}
 run('
-  survey
-    then keep where ([region] starts with "W")
+  survey then
+    keep where ([region] starts with "W")
 ')
 ```
 
@@ -293,8 +293,8 @@ notes
 
 ```{r}
 run('
-  notes
-    then keep where [note] contains "100%"
+  notes then
+    keep where [note] contains "100%"
 ')
 ```
 

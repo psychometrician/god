@@ -196,10 +196,10 @@ god_table("information_schema.tables") |>
 
 ```{python}
 #| eval: false
-(god_table("information_schema.tables")
-  >> keep((col.table_catalog == "store") &
-          (col.table_schema == "dbo"))
-  >> pick(col.table_name))
+(god_table("information_schema.tables") >>
+  keep((col.table_catalog == "store") &
+       (col.table_schema == "dbo")) >>
+  pick(col.table_name))
 ```
 
 ### Julia
@@ -300,9 +300,9 @@ by_region
 
 ```{python}
 #| eval: false
-by_region = collect(sales
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> sort(col.revenue, desc = True))
+by_region = collect(sales >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  sort(col.revenue, desc = True))
 by_region
 ```
 

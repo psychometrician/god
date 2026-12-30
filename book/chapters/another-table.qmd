@@ -43,10 +43,10 @@ lists.
 
 ```{r}
 run("
-  sales
-    then join products by [product]
-    then pick [product, maker, revenue]
-    then sort [product], [revenue]
+  sales then
+    join products by [product] then
+    pick [product, maker, revenue] then
+    sort [product], [revenue]
 ")
 ```
 
@@ -62,10 +62,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(products, by = col.product)
-  >> pick(col.product, col.maker, col.revenue)
-  >> sort(col.product, col.revenue))
+(sales >>
+  join(products, by = col.product) >>
+  pick(col.product, col.maker, col.revenue) >>
+  sort(col.product, col.revenue))
 ```
 
 ### Julia
@@ -96,10 +96,10 @@ make.
 
 ```{r}
 run("
-  sales
-    then join products
-    then sort [revenue] descending
-    then take 2
+  sales then
+    join products then
+    sort [revenue] descending then
+    take 2
 ")
 ```
 
@@ -140,11 +140,11 @@ Say both, with `is` between them, and this table's name comes first.
 
 ```{r}
 run("
-  sales
-    then join managers by [region] is [area]
-    then pick [region, manager, revenue]
-    then sort [revenue] descending
-    then take 3
+  sales then
+    join managers by [region] is [area] then
+    pick [region, manager, revenue] then
+    sort [revenue] descending then
+    take 3
 ")
 ```
 
@@ -161,11 +161,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(managers, by = col.region == col.area)
-  >> pick(col.region, col.manager, col.revenue)
-  >> sort(col.revenue, desc = True)
-  >> take(3))
+(sales >>
+  join(managers, by = col.region == col.area) >>
+  pick(col.region, col.manager, col.revenue) >>
+  sort(col.revenue, desc = True) >>
+  take(3))
 ```
 
 ### Julia
@@ -206,9 +206,9 @@ a column `sales` never had.
 
 ```{r}
 run("
-  sales
-    then join managers by [region] is [area]
-    then summarize [total] as total([revenue]) by [manager]
+  sales then
+    join managers by [region] is [area] then
+    summarize [total] as total([revenue]) by [manager]
 ")
 ```
 
@@ -223,9 +223,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(managers, by = col.region == col.area)
-  >> summarize(total = total(col.revenue), by = col.manager))
+(sales >>
+  join(managers, by = col.region == col.area) >>
+  summarize(total = total(col.revenue), by = col.manager))
 ```
 
 ### Julia
@@ -259,9 +259,9 @@ only the other table has come after all of them.
 
 ```{r}
 run('
-  sales
-    then join products unmatched "none"
-    then summarize [revenue] as total([revenue]) by [maker]
+  sales then
+    join products unmatched "none" then
+    summarize [revenue] as total([revenue]) by [maker]
 ')
 ```
 
@@ -276,9 +276,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(products, unmatched = "none")
-  >> summarize(revenue = total(col.revenue), by = col.maker))
+(sales >>
+  join(products, unmatched = "none") >>
+  summarize(revenue = total(col.revenue), by = col.maker))
 ```
 
 ### Julia
@@ -300,9 +300,9 @@ Without `unmatched`, the Sprocket rows stay, and they have no maker. A summary b
 
 ```{r}
 run("
-  sales
-    then join products
-    then summarize [revenue] as total([revenue]) by [maker]
+  sales then
+    join products then
+    summarize [revenue] as total([revenue]) by [maker]
 ")
 ```
 
@@ -317,9 +317,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(products)
-  >> summarize(revenue = total(col.revenue), by = col.maker))
+(sales >>
+  join(products) >>
+  summarize(revenue = total(col.revenue), by = col.maker))
 ```
 
 ### Julia
@@ -358,9 +358,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> join(managers, by = col.region == col.area)
-      >> take(3))
+    collect(sales >>
+      join(managers, by = col.region == col.area) >>
+      take(3))
 except GodError as refusal:
     print(refusal)
 ```

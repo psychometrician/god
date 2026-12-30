@@ -41,8 +41,8 @@ marks
 
 ```{r}
 run("
-  marks
-    then widen name [question], value [mark] by [student]
+  marks then
+    widen name [question], value [mark] by [student]
 ")
 ```
 
@@ -56,8 +56,8 @@ marks |>
 ### Python
 
 ```{python}
-(marks
-  >> widen(name = col.question, value = col.mark, by = col.student))
+(marks >>
+  widen(name = col.question, value = col.mark, by = col.student))
 ```
 
 ### Julia
@@ -92,9 +92,9 @@ peek(answers)
 
 ```{r}
 run("
-  answers
-    then lengthen [q1, q2, q3]
-    then widen
+  answers then
+    lengthen [q1, q2, q3] then
+    widen
 ")
 ```
 
@@ -149,9 +149,9 @@ collect(twice |>
 ```{python}
 #| classes: refusal
 try:
-    collect(twice
-      >> widen(name = col.question, value = col.mark,
-               by = col.student))
+    collect(twice >>
+      widen(name = col.question, value = col.mark,
+            by = col.student))
 except GodError as refusal:
     # This refusal is raised by the engine as the query runs, and
     # the binding hands it over as a `GodError` like every other
@@ -179,8 +179,8 @@ expression, so an aggregation there is the answer:
 
 ```{r}
 run("
-  twice
-    then widen name [question], value average([mark]) by [student]
+  twice then
+    widen name [question], value average([mark]) by [student]
 ")
 ```
 
@@ -193,9 +193,9 @@ twice |> widen(name = question, value = average(mark), by = student)
 ### Python
 
 ```{python}
-(twice
-  >> widen(name = col.question, value = average(col.mark),
-           by = col.student))
+(twice >>
+  widen(name = col.question, value = average(col.mark),
+        by = col.student))
 ```
 
 ### Julia
@@ -218,10 +218,10 @@ and join them with `join_rows`, which puts the text you choose between them:
 
 ```{r}
 run('
-  twice
-    then add [said] as to_text([mark])
-    then widen name [question], value join_rows([said], " and ")
-         by [student]
+  twice then
+    add [said] as to_text([mark]) then
+    widen name [question], value join_rows([said], " and ")
+          by [student]
 ')
 ```
 
@@ -238,11 +238,11 @@ twice |>
 ### Python
 
 ```{python}
-(twice
-  >> add(said = to_text(col.mark))
-  >> widen(name = col.question,
-           value = join_rows(col.said, " and "),
-           by = col.student))
+(twice >>
+  add(said = to_text(col.mark)) >>
+  widen(name = col.question,
+        value = join_rows(col.said, " and "),
+        by = col.student))
 ```
 
 ### Julia
@@ -274,8 +274,8 @@ show_steps(marks |>
 ### Python
 
 ```{python}
-show_steps(marks
-  >> widen(name = col.question, value = col.mark, by = col.student))
+show_steps(marks >>
+  widen(name = col.question, value = col.mark, by = col.student))
 ```
 
 ### Julia
@@ -311,8 +311,8 @@ end:
 
 ```{r}
 run('
-  sales
-    then widen name "q{quantity}", value row_count() by [region]
+  sales then
+    widen name "q{quantity}", value row_count() by [region]
 ')
 ```
 
@@ -326,9 +326,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> widen(name = "q{quantity}", value = row_count(),
-           by = col.region))
+(sales >>
+  widen(name = "q{quantity}", value = row_count(),
+        by = col.region))
 ```
 
 ### Julia
@@ -369,10 +369,10 @@ collect(marks |>
 ```{python}
 #| classes: refusal
 try:
-    collect(marks
-      >> widen(name = col.question, value = col.mark,
-               by = col.student)
-      >> take(1))
+    collect(marks >>
+      widen(name = col.question, value = col.mark,
+            by = col.student) >>
+      take(1))
 except GodError as refusal:
     print(refusal)
 ```
@@ -397,10 +397,10 @@ Write the columns down and everything after the `widen` is checked as usual:
 
 ```{r}
 run("
-  marks
-    then widen name [question], value [mark]
-         by [student] giving [q1, q2]
-    then add [gain] as ([q2] - [q1])
+  marks then
+    widen name [question], value [mark]
+          by [student] giving [q1, q2] then
+    add [gain] as ([q2] - [q1])
 ")
 ```
 
@@ -416,10 +416,10 @@ marks |>
 ### Python
 
 ```{python}
-(marks
-  >> widen(name = col.question, value = col.mark, by = col.student,
-           giving = [col.q1, col.q2])
-  >> add(gain = col.q2 - col.q1))
+(marks >>
+  widen(name = col.question, value = col.mark, by = col.student,
+        giving = [col.q1, col.q2]) >>
+  add(gain = col.q2 - col.q1))
 ```
 
 ### Julia
@@ -451,9 +451,9 @@ sparse
 
 ```{r}
 run("
-  sparse
-    then widen name [question], value [mark]
-         by [student] missing 0 giving [q1, q2]
+  sparse then
+    widen name [question], value [mark]
+          by [student] missing 0 giving [q1, q2]
 ")
 ```
 
@@ -468,9 +468,9 @@ sparse |>
 ### Python
 
 ```{python}
-(sparse
-  >> widen(name = col.question, value = col.mark, by = col.student,
-           missing = 0, giving = [col.q1, col.q2]))
+(sparse >>
+  widen(name = col.question, value = col.mark, by = col.student,
+        missing = 0, giving = [col.q1, col.q2]))
 ```
 
 ### Julia
@@ -519,11 +519,11 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> join(products, by = col.product)
-      >> widen(name = col.maker, value = total(col.revenue),
-               by = col.region,
-               giving = [col.Acme, col.Globex, col.Initech]))
+    collect(sales >>
+      join(products, by = col.product) >>
+      widen(name = col.maker, value = total(col.revenue),
+            by = col.region,
+            giving = [col.Acme, col.Globex, col.Initech]))
 except GodError as refusal:
     print(refusal)
 ```
@@ -551,11 +551,11 @@ with `fill_missing`, and list what fills it in `giving`:
 
 ```{r}
 run('
-  sales
-    then join products by [product]
-    then fill_missing [maker] as "unlisted"
-    then widen name [maker], value total([revenue])
-         by [region] giving [Acme, Globex, Initech, unlisted]
+  sales then
+    join products by [product] then
+    fill_missing [maker] as "unlisted" then
+    widen name [maker], value total([revenue])
+          by [region] giving [Acme, Globex, Initech, unlisted]
 ')
 ```
 
@@ -572,13 +572,13 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> join(products, by = col.product)
-  >> fill_missing(maker = "unlisted")
-  >> widen(name = col.maker, value = total(col.revenue),
-           by = col.region,
-           giving = [col.Acme, col.Globex, col.Initech,
-                     col.unlisted]))
+(sales >>
+  join(products, by = col.product) >>
+  fill_missing(maker = "unlisted") >>
+  widen(name = col.maker, value = total(col.revenue),
+        by = col.region,
+        giving = [col.Acme, col.Globex, col.Initech,
+                  col.unlisted]))
 ```
 
 ### Julia

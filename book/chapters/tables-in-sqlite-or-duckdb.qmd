@@ -122,9 +122,9 @@ god_table("information_schema.tables") |>
 ### Python
 
 ```{python}
-(god_table("information_schema.tables")
-  >> keep(col.table_catalog == "store")
-  >> pick(col.table_schema, col.table_name))
+(god_table("information_schema.tables") >>
+  keep(col.table_catalog == "store") >>
+  pick(col.table_schema, col.table_name))
 ```
 
 ### Julia
@@ -168,9 +168,9 @@ sales |>
 ```{python}
 sales = god_table("store.main.sales")
 
-(sales
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> sort(col.revenue, desc = True))
+(sales >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  sort(col.revenue, desc = True))
 ```
 
 ### Julia
@@ -294,8 +294,8 @@ god_table("information_schema.tables") |>
 ### Python
 
 ```{python}
-(god_table("information_schema.tables")
-  >> pick(col.table_schema, col.table_name))
+(god_table("information_schema.tables") >>
+  pick(col.table_schema, col.table_name))
 ```
 
 ### Julia

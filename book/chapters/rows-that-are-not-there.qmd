@@ -35,8 +35,8 @@ each product, and the answer comes back looking complete.
 
 ```{r}
 run("
-  sales
-    then summarize [sold] as total([revenue]) by [region, product]
+  sales then
+    summarize [sold] as total([revenue]) by [region, product]
 ")
 ```
 
@@ -50,9 +50,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(sold = total(col.revenue),
-               by = [col.region, col.product]))
+(sales >>
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product]))
 ```
 
 ### Julia
@@ -87,9 +87,9 @@ combination of them a row.
 
 ```{r}
 run("
-  sales
-    then add_combinations [region, product]
-    then summarize [sold] as total([revenue]) by [region, product]
+  sales then
+    add_combinations [region, product] then
+    summarize [sold] as total([revenue]) by [region, product]
 ")
 ```
 
@@ -104,10 +104,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add_combinations(col.region, col.product)
-  >> summarize(sold = total(col.revenue),
-               by = [col.region, col.product]))
+(sales >>
+  add_combinations(col.region, col.product) >>
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product]))
 ```
 
 ### Julia
@@ -132,11 +132,11 @@ step that says it.
 
 ```{r}
 run("
-  sales
-    then add_combinations [region, product]
-    then fill_missing [revenue] as 0
-    then summarize [sold] as total([revenue]) by [region, product]
-    then keep where [sold] < 100
+  sales then
+    add_combinations [region, product] then
+    fill_missing [revenue] as 0 then
+    summarize [sold] as total([revenue]) by [region, product] then
+    keep where [sold] < 100
 ")
 ```
 
@@ -153,12 +153,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add_combinations(col.region, col.product)
-  >> fill_missing(revenue = 0)
-  >> summarize(sold = total(col.revenue),
-               by = [col.region, col.product])
-  >> keep(col.sold < 100))
+(sales >>
+  add_combinations(col.region, col.product) >>
+  fill_missing(revenue = 0) >>
+  summarize(sold = total(col.revenue),
+            by = [col.region, col.product]) >>
+  keep(col.sold < 100))
 ```
 
 ### Julia
@@ -210,8 +210,8 @@ sittings
 
 ```{r}
 run("
-  sittings
-    then add_combinations [student, question] by [school]
+  sittings then
+    add_combinations [student, question] by [school]
 ")
 ```
 
@@ -225,8 +225,8 @@ sittings |>
 ### Python
 
 ```{python}
-(sittings
-  >> add_combinations(col.student, col.question, by = col.school))
+(sittings >>
+  add_combinations(col.student, col.question, by = col.school))
 ```
 
 ### Julia
@@ -301,8 +301,8 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> add_combinations(col.region, col.product, by = col.region))
+    collect(sales >>
+      add_combinations(col.region, col.product, by = col.region))
 except GodError as refusal:
     print(refusal)
 ```

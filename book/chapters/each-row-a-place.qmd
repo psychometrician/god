@@ -40,9 +40,9 @@ races
 
 ```{r}
 run("
-  races
-    then add [place] as rank([score])
-    then sort [place]
+  races then
+    add [place] as rank([score]) then
+    sort [place]
 ")
 ```
 
@@ -87,8 +87,8 @@ that as you do in `sort`, because putting values in order is one idea, wherever 
 
 ```{r}
 run("
-  races
-    then add [place] as rank([score] descending)
+  races then
+    add [place] as rank([score] descending)
 ")
 ```
 
@@ -120,9 +120,9 @@ races |> add(place = rank(col.score, desc = true))
 
 ```{r}
 run("
-  races
-    then add [place] as rank([score] descending) by [heat]
-    then sort [heat], [place]
+  races then
+    add [place] as rank([score] descending) by [heat] then
+    sort [heat], [place]
 ")
 ```
 
@@ -137,9 +137,9 @@ races |>
 ### Python
 
 ```{python}
-(races
-  >> add(place = rank(col.score, desc = True), by = col.heat)
-  >> sort(col.heat, col.place))
+(races >>
+  add(place = rank(col.score, desc = True), by = col.heat) >>
+  sort(col.heat, col.place))
 ```
 
 ### Julia
@@ -163,10 +163,10 @@ from `rank` only where rows tie, and it shows on the same table.
 
 ```{r}
 run("
-  races
-    then sort [score], [name]
-    then add [n] as row_number()
-    then sort [n]
+  races then
+    sort [score], [name] then
+    add [n] as row_number() then
+    sort [n]
 ")
 ```
 
@@ -182,10 +182,10 @@ races |>
 ### Python
 
 ```{python}
-(races
-  >> sort(col.score, col.name)
-  >> add(n = row_number())
-  >> sort(col.n))
+(races >>
+  sort(col.score, col.name) >>
+  add(n = row_number()) >>
+  sort(col.n))
 ```
 
 ### Julia
@@ -256,11 +256,11 @@ This keeps every third one:
 
 ```{r}
 run("
-  sales
-    then sort [date]
-    then add [n] as row_number()
-    then keep where remainder([n], 3) is 0
-    then pick [n, product, revenue]
+  sales then
+    sort [date] then
+    add [n] as row_number() then
+    keep where remainder([n], 3) is 0 then
+    pick [n, product, revenue]
 ")
 ```
 
@@ -277,11 +277,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date)
-  >> add(n = row_number())
-  >> keep(remainder(col.n, 3) == 0)
-  >> pick(col.n, col.product, col.revenue))
+(sales >>
+  sort(col.date) >>
+  add(n = row_number()) >>
+  keep(remainder(col.n, 3) == 0) >>
+  pick(col.n, col.product, col.revenue))
 ```
 
 ### Julia
@@ -313,9 +313,9 @@ The two words treat that row differently:
 
 ```{r}
 run("
-  patchy
-    then sort [revenue]
-    then add [n] as row_number(), [place] as rank([revenue])
+  patchy then
+    sort [revenue] then
+    add [n] as row_number(), [place] as rank([revenue])
 ")
 ```
 
@@ -330,9 +330,9 @@ patchy |>
 ### Python
 
 ```{python}
-(patchy
-  >> sort(col.revenue)
-  >> add(n = row_number(), place = rank(col.revenue)))
+(patchy >>
+  sort(col.revenue) >>
+  add(n = row_number(), place = rank(col.revenue)))
 ```
 
 ### Julia
@@ -391,9 +391,9 @@ Make the column first, then filter on it like any other column.
 
 ```{r}
 run("
-  races
-    then add [place] as rank([score] descending)
-    then keep where ([place] <= 2)
+  races then
+    add [place] as rank([score] descending) then
+    keep where ([place] <= 2)
 ")
 ```
 
@@ -408,9 +408,9 @@ races |>
 ### Python
 
 ```{python}
-(races
-  >> add(place = rank(col.score, desc = True))
-  >> keep(col.place <= 2))
+(races >>
+  add(place = rank(col.score, desc = True)) >>
+  keep(col.place <= 2))
 ```
 
 ### Julia
@@ -432,9 +432,9 @@ says it in one step and leaves no extra column behind.
 
 ```{r}
 run("
-  races
-    then sort [score] descending
-    then take 1 by [heat]
+  races then
+    sort [score] descending then
+    take 1 by [heat]
 ")
 ```
 

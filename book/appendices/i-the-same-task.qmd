@@ -185,8 +185,8 @@ Which orders brought in more than 150?
 
 ```{r}
 answer_run <- run("
-  sales
-    then keep where ([revenue] > 150)
+  sales then
+    keep where ([revenue] > 150)
 ")
 ```
 
@@ -250,10 +250,10 @@ What did each product earn in total, and across how many orders?
 
 ```{r}
 answer_run <- run("
-  sales
-    then summarize [earned] as total([revenue]),
-         [orders] as row_count()
-         by [product]
+  sales then
+    summarize [earned] as total([revenue]),
+              [orders] as row_count()
+              by [product]
 ")
 ```
 
@@ -268,9 +268,9 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales
-  >> summarize(earned = total(col.revenue), orders = row_count(),
-               by = col.product))
+answer_py = (sales >>
+  summarize(earned = total(col.revenue), orders = row_count(),
+            by = col.product))
 ```
 
 ### dplyr
@@ -334,8 +334,8 @@ peek(marks)
 
 ```{r}
 answer_run <- run("
-  marks
-    then widen name [question], value [mark] by [student]
+  marks then
+    widen name [question], value [mark] by [student]
 ")
 ```
 
@@ -413,8 +413,8 @@ Which orders came from the West?
 
 ```{r}
 answer_run <- run('
-  sales
-    then keep where ([region] is "West")
+  sales then
+    keep where ([region] is "West")
 ')
 ```
 
@@ -477,8 +477,8 @@ Just the product and what it earned.
 
 ```{r}
 answer_run <- run("
-  sales
-    then pick [product, revenue]
+  sales then
+    pick [product, revenue]
 ")
 ```
 
@@ -541,8 +541,8 @@ Everything except what it cost.
 
 ```{r}
 answer_run <- run("
-  sales
-    then pick all_but [cost]
+  sales then
+    pick all_but [cost]
 ")
 ```
 
@@ -605,9 +605,9 @@ What did each order make?
 
 ```{r}
 answer_run <- run("
-  sales
-    then add [margin] as ([revenue] - [cost])
-    then pick [product, margin]
+  sales then
+    add [margin] as ([revenue] - [cost]) then
+    pick [product, margin]
 ")
 ```
 
@@ -622,8 +622,8 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> add(margin = col.revenue - col.cost)
-                   >> pick(col.product, col.margin))
+answer_py = (sales >> add(margin = col.revenue - col.cost) >>
+                   pick(col.product, col.margin))
 ```
 
 ### dplyr
@@ -679,8 +679,8 @@ What is the typical order in each region?
 
 ```{r}
 answer_run <- run("
-  sales
-    then summarize [typical] as average([revenue]) by [region]
+  sales then
+    summarize [typical] as average([revenue]) by [region]
 ")
 ```
 
@@ -694,8 +694,8 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales
-  >> summarize(typical = average(col.revenue), by = col.region))
+answer_py = (sales >>
+  summarize(typical = average(col.revenue), by = col.region))
 ```
 
 ### dplyr
@@ -752,10 +752,10 @@ The five biggest orders.
 
 ```{r}
 answer_run <- run("
-  sales
-    then sort [revenue] descending, [product]
-    then take 5
-    then pick [product, revenue]
+  sales then
+    sort [revenue] descending, [product] then
+    take 5 then
+    pick [product, revenue]
 ")
 ```
 
@@ -771,10 +771,10 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales
-  >> sort(col.revenue, col.product, desc = col.revenue)
-  >> take(5)
-  >> pick(col.product, col.revenue))
+answer_py = (sales >>
+  sort(col.revenue, col.product, desc = col.revenue) >>
+  take(5) >>
+  pick(col.product, col.revenue))
 ```
 
 ### dplyr
@@ -842,10 +842,10 @@ The three smallest orders, smallest last.
 
 ```{r}
 answer_run <- run("
-  sales
-    then sort [revenue] descending
-    then take_last 3
-    then pick [product, revenue]
+  sales then
+    sort [revenue] descending then
+    take_last 3 then
+    pick [product, revenue]
 ")
 ```
 
@@ -861,8 +861,10 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> sort(col.revenue, desc = True) >> take_last(3)
-                   >> pick(col.product, col.revenue))
+answer_py = (sales >>
+  sort(col.revenue, desc = True) >>
+  take_last(3) >>
+  pick(col.product, col.revenue))
 ```
 
 ### dplyr
@@ -928,9 +930,9 @@ peek(products)
 
 ```{r}
 answer_run <- run("
-  sales
-    then join products by [product]
-    then pick [product, maker, revenue]
+  sales then
+    join products by [product] then
+    pick [product, maker, revenue]
 ")
 ```
 
@@ -945,8 +947,8 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> join(products, by = col.product)
-                   >> pick(col.product, col.maker, col.revenue))
+answer_py = (sales >> join(products, by = col.product) >>
+                   pick(col.product, col.maker, col.revenue))
 ```
 
 ### dplyr
@@ -1006,9 +1008,9 @@ Which orders are for a product the catalog lists?
 
 ```{r}
 answer_run <- run("
-  sales
-    then keep where matching(products, by [product])
-    then pick [product, revenue]
+  sales then
+    keep where matching(products, by [product]) then
+    pick [product, revenue]
 ")
 ```
 
@@ -1023,8 +1025,8 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> keep(matching(products, by = col.product))
-                   >> pick(col.product, col.revenue))
+answer_py = (sales >> keep(matching(products, by = col.product)) >>
+                   pick(col.product, col.revenue))
 ```
 
 ### dplyr
@@ -1081,9 +1083,9 @@ Two measures per order, one row each.
 
 ```{r}
 answer_run <- run("
-  sales
-    then pick [product, revenue, cost]
-    then lengthen [revenue, cost] as name [measure], value [amount]
+  sales then
+    pick [product, revenue, cost] then
+    lengthen [revenue, cost] as name [measure], value [amount]
 ")
 ```
 
@@ -1098,10 +1100,10 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales
-  >> pick(col.product, col.revenue, col.cost)
-  >> lengthen(col.revenue, col.cost, name = col.measure,
-              value = col.amount))
+answer_py = (sales >>
+  pick(col.product, col.revenue, col.cost) >>
+  lengthen(col.revenue, col.cost, name = col.measure,
+           value = col.amount))
 ```
 
 ### tidyr
@@ -1160,10 +1162,10 @@ Label each order by size.
 
 ```{r}
 answer_run <- run('
-  sales
-    then add [size] as when([revenue] >= 200, "big",
-         [revenue] >= 100, "medium", otherwise "small")
-    then pick [product, revenue, size]
+  sales then
+    add [size] as when([revenue] >= 200, "big",
+        [revenue] >= 100, "medium", otherwise "small") then
+    pick [product, revenue, size]
 ')
 ```
 
@@ -1181,8 +1183,8 @@ answer <- collect(sales |>
 ```{python}
 answer_py = (sales >> add(size = when(col.revenue >= 200, "big",
                                       col.revenue >= 100, "medium",
-                                      otherwise = "small"))
-                   >> pick(col.product, col.revenue, col.size))
+                                      otherwise = "small")) >>
+                   pick(col.product, col.revenue, col.size))
 ```
 
 ### dplyr
@@ -1248,9 +1250,9 @@ Where does each order place, biggest first?
 
 ```{r}
 answer_run <- run("
-  sales
-    then add [place] as rank([revenue] descending)
-    then pick [product, revenue, place]
+  sales then
+    add [place] as rank([revenue] descending) then
+    pick [product, revenue, place]
 ")
 ```
 
@@ -1265,8 +1267,8 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> add(place = rank(col.revenue, desc = True))
-                   >> pick(col.product, col.revenue, col.place))
+answer_py = (sales >> add(place = rank(col.revenue, desc = True)) >>
+                   pick(col.product, col.revenue, col.place))
 ```
 
 ### dplyr
@@ -1326,10 +1328,10 @@ How does revenue accumulate, smallest order first?
 
 ```{r}
 answer_run <- run("
-  sales
-    then sort [revenue]
-    then add [so_far] as running_total([revenue])
-    then pick [revenue, so_far]
+  sales then
+    sort [revenue] then
+    add [so_far] as running_total([revenue]) then
+    pick [revenue, so_far]
 ")
 ```
 
@@ -1345,9 +1347,9 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> sort(col.revenue)
-                   >> add(so_far = running_total(col.revenue))
-                   >> pick(col.revenue, col.so_far))
+answer_py = (sales >> sort(col.revenue) >>
+                   add(so_far = running_total(col.revenue)) >>
+                   pick(col.revenue, col.so_far))
 ```
 
 ### dplyr
@@ -1413,9 +1415,9 @@ peek(messy)
 
 ```{r}
 answer_run <- run("
-  messy
-    then add [name] as trim([raw])
-    then pick [name, n]
+  messy then
+    add [name] as trim([raw]) then
+    pick [name, n]
 ")
 ```
 
@@ -1428,9 +1430,9 @@ answer <- collect(messy |> add(name = trim(raw)) |> pick(name, n))
 ### god: Python
 
 ```{python}
-answer_py = (messy
-  >> add(name = trim(col.raw))
-  >> pick(col.name, col.n))
+answer_py = (messy >>
+  add(name = trim(col.raw)) >>
+  pick(col.name, col.n))
 ```
 
 ### dplyr
@@ -1482,9 +1484,9 @@ The region in capital letters.
 
 ```{r}
 answer_run <- run("
-  sales
-    then add [loud] as upper([region])
-    then pick [region, loud]
+  sales then
+    add [loud] as upper([region]) then
+    pick [region, loud]
 ")
 ```
 
@@ -1499,8 +1501,8 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> add(loud = upper(col.region))
-                   >> pick(col.region, col.loud))
+answer_py = (sales >> add(loud = upper(col.region)) >>
+                   pick(col.region, col.loud))
 ```
 
 ### dplyr
@@ -1555,9 +1557,9 @@ The part of each product name before the letter `d`.
 
 ```{r}
 answer_run <- run('
-  sales
-    then add [head] as split_text([product], "d", 1)
-    then pick [product, head]
+  sales then
+    add [head] as split_text([product], "d", 1) then
+    pick [product, head]
 ')
 ```
 
@@ -1572,8 +1574,8 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> add(head = split_text(col.product, "d", 1))
-                   >> pick(col.product, col.head))
+answer_py = (sales >> add(head = split_text(col.product, "d", 1)) >>
+                   pick(col.product, col.head))
 ```
 
 ### dplyr
@@ -1633,9 +1635,9 @@ Label each order with its region and product.
 
 ```{r}
 answer_run <- run('
-  sales
-    then add [label] as join_text([region], " ", [product])
-    then pick [label, revenue]
+  sales then
+    add [label] as join_text([region], " ", [product]) then
+    pick [label, revenue]
 ')
 ```
 
@@ -1650,9 +1652,9 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales
-  >> add(label = join_text(col.region, " ", col.product))
-  >> pick(col.label, col.revenue))
+answer_py = (sales >>
+  add(label = join_text(col.region, " ", col.product)) >>
+  pick(col.label, col.revenue))
 ```
 
 ### dplyr
@@ -1711,10 +1713,10 @@ The year and the month of each order.
 
 ```{r}
 answer_run <- run("
-  sales
-    then add [d] as to_date([date])
-    then add [y] as year([d]), [m] as month([d])
-    then pick [date, y, m]
+  sales then
+    add [d] as to_date([date]) then
+    add [y] as year([d]), [m] as month([d]) then
+    pick [date, y, m]
 ")
 ```
 
@@ -1730,9 +1732,9 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> add(d = to_date(col.date))
-                   >> add(y = year(col.d), m = month(col.d))
-                   >> pick(col.date, col.y, col.m))
+answer_py = (sales >> add(d = to_date(col.date)) >>
+                   add(y = year(col.d), m = month(col.d)) >>
+                   pick(col.date, col.y, col.m))
 ```
 
 ### dplyr
@@ -1799,10 +1801,10 @@ rather than leaving a blank.
 
 ```{r}
 answer_run <- run('
-  sales
-    then join products by [product]
-    then fill_missing [maker] as "unlisted"
-    then pick [product, maker]
+  sales then
+    join products by [product] then
+    fill_missing [maker] as "unlisted" then
+    pick [product, maker]
 ')
 ```
 
@@ -1818,9 +1820,9 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> join(products, by = col.product)
-                   >> fill_missing(maker = "unlisted")
-                   >> pick(col.product, col.maker))
+answer_py = (sales >> join(products, by = col.product) >>
+                   fill_missing(maker = "unlisted") >>
+                   pick(col.product, col.maker))
 ```
 
 ### dplyr
@@ -1880,10 +1882,10 @@ Only the orders whose product the catalog lists.
 
 ```{r}
 answer_run <- run("
-  sales
-    then join products by [product]
-    then drop_missing [maker]
-    then pick [product, maker, revenue]
+  sales then
+    join products by [product] then
+    drop_missing [maker] then
+    pick [product, maker, revenue]
 ")
 ```
 
@@ -1899,9 +1901,9 @@ answer <- collect(sales |>
 ### god: Python
 
 ```{python}
-answer_py = (sales >> join(products, by = col.product)
-                   >> drop_missing(col.maker)
-                   >> pick(col.product, col.maker, col.revenue))
+answer_py = (sales >> join(products, by = col.product) >>
+                   drop_missing(col.maker) >>
+                   pick(col.product, col.maker, col.revenue))
 ```
 
 ### dplyr
@@ -1962,9 +1964,9 @@ Which regions appear at all?
 
 ```{r}
 answer_run <- run("
-  sales
-    then pick [region]
-    then drop_duplicates
+  sales then
+    pick [region] then
+    drop_duplicates
 ")
 ```
 
@@ -2028,10 +2030,10 @@ Every region crossed with every product, including the pairs nobody sold.
 
 ```{r}
 answer_run <- run("
-  sales
-    then summarize [earned] as total([revenue]) by [region, product]
-    then add_combinations [region, product]
-    then fill_missing [earned] as 0
+  sales then
+    summarize [earned] as total([revenue]) by [region, product] then
+    add_combinations [region, product] then
+    fill_missing [earned] as 0
 ")
 ```
 
@@ -2048,9 +2050,9 @@ answer <- collect(sales |>
 
 ```{python}
 answer_py = (sales >> summarize(earned = total(col.revenue),
-                                by = [col.region, col.product])
-                   >> add_combinations(col.region, col.product)
-                   >> fill_missing(earned = 0))
+                                by = [col.region, col.product]) >>
+                   add_combinations(col.region, col.product) >>
+                   fill_missing(earned = 0))
 ```
 
 ### tidyr

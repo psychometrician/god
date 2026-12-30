@@ -30,10 +30,10 @@ show_steps(sales |>
 
 ```{python}
 show_steps(
-  sales
-  >> add(margin = col.revenue - col.cost)
-  >> keep(col.margin > 50)
-  >> take(3)
+  sales >>
+  add(margin = col.revenue - col.cost) >>
+  keep(col.margin > 50) >>
+  take(3)
 )
 ```
 
@@ -99,8 +99,8 @@ show_steps(sales |>
 ### Python
 
 ```{python}
-show_steps(sales
-  >> summarize(gross = total(col.revenue), by = col.region))
+show_steps(sales >>
+  summarize(gross = total(col.revenue), by = col.region))
 ```
 
 ### Julia
@@ -222,9 +222,9 @@ show_steps(sales |>
 
 ```{python}
 show_steps(
-  sales
-  >> summarize(gross = total(col.revenue), by = col.region)
-  >> keep(col.product == "Widget")
+  sales >>
+  summarize(gross = total(col.revenue), by = col.region) >>
+  keep(col.product == "Widget")
 )
 ```
 

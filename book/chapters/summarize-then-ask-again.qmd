@@ -19,9 +19,9 @@ First count the regions of each product. There are three regions, so then keep t
 
 ```{r}
 run("
-  sales
-    then summarize [regions] as unique_count([region]) by [product]
-    then keep where [regions] < 3
+  sales then
+    summarize [regions] as unique_count([region]) by [product] then
+    keep where [regions] < 3
 ")
 ```
 
@@ -36,9 +36,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(regions = unique_count(col.region), by = col.product)
-  >> keep(col.regions < 3))
+(sales >>
+  summarize(regions = unique_count(col.region), by = col.product) >>
+  keep(col.regions < 3))
 ```
 
 ### Julia
@@ -69,11 +69,11 @@ to the total of a product:
 
 ```{r}
 run('
-  sales
-    then keep where [date] >= "2026-01-01"
-    then summarize [total] as total([revenue]) by [product]
-    then keep where [total] > 300
-    then sort [total] descending
+  sales then
+    keep where [date] >= "2026-01-01" then
+    summarize [total] as total([revenue]) by [product] then
+    keep where [total] > 300 then
+    sort [total] descending
 ')
 ```
 
@@ -90,11 +90,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.date >= "2026-01-01")
-  >> summarize(total = total(col.revenue), by = col.product)
-  >> keep(col.total > 300)
-  >> sort(col.total, desc = True))
+(sales >>
+  keep(col.date >= "2026-01-01") >>
+  summarize(total = total(col.revenue), by = col.product) >>
+  keep(col.total > 300) >>
+  sort(col.total, desc = True))
 ```
 
 ### Julia
@@ -136,9 +136,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> keep(col.total > 300)
-      >> summarize(total = total(col.revenue), by = col.product))
+    collect(sales >>
+      keep(col.total > 300) >>
+      summarize(total = total(col.revenue), by = col.product))
 except GodError as refusal:
     print(refusal)
 ```
@@ -171,12 +171,12 @@ the `add` comes after the `summarize`:
 
 ```{r}
 run("
-  sales
-    then summarize [total_revenue] as total([revenue]),
-         [total_cost] as total([cost])
-         by [region]
-    then add [share] as 1 - [total_cost] / [total_revenue]
-    then sort [share] descending
+  sales then
+    summarize [total_revenue] as total([revenue]),
+              [total_cost] as total([cost])
+              by [region] then
+    add [share] as 1 - [total_cost] / [total_revenue] then
+    sort [share] descending
 ")
 ```
 
@@ -194,11 +194,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(total_revenue = total(col.revenue),
-               total_cost = total(col.cost), by = col.region)
-  >> add(share = 1 - col.total_cost / col.total_revenue)
-  >> sort(col.share, desc = True))
+(sales >>
+  summarize(total_revenue = total(col.revenue),
+            total_cost = total(col.cost), by = col.region) >>
+  add(share = 1 - col.total_cost / col.total_revenue) >>
+  sort(col.share, desc = True))
 ```
 
 ### Julia
@@ -224,10 +224,10 @@ for each order first, and then the average of the shares:
 
 ```{r}
 run("
-  sales
-    then add [share] as 1 - [cost] / [revenue]
-    then summarize [average_share] as average([share]) by [region]
-    then sort [average_share] descending
+  sales then
+    add [share] as 1 - [cost] / [revenue] then
+    summarize [average_share] as average([share]) by [region] then
+    sort [average_share] descending
 ")
 ```
 
@@ -243,10 +243,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(share = 1 - col.cost / col.revenue)
-  >> summarize(average_share = average(col.share), by = col.region)
-  >> sort(col.average_share, desc = True))
+(sales >>
+  add(share = 1 - col.cost / col.revenue) >>
+  summarize(average_share = average(col.share), by = col.region) >>
+  sort(col.average_share, desc = True))
 ```
 
 ### Julia
@@ -281,10 +281,10 @@ each region, and then the largest one of each region:
 
 ```{r}
 run("
-  sales
-    then summarize [sold] as total([quantity]) by [region, product]
-    then sort [sold] descending
-    then take 1 by [region]
+  sales then
+    summarize [sold] as total([quantity]) by [region, product] then
+    sort [sold] descending then
+    take 1 by [region]
 ")
 ```
 
@@ -300,11 +300,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(sold = total(col.quantity),
-               by = [col.region, col.product])
-  >> sort(col.sold, desc = True)
-  >> take(1, by = col.region))
+(sales >>
+  summarize(sold = total(col.quantity),
+            by = [col.region, col.product]) >>
+  sort(col.sold, desc = True) >>
+  take(1, by = col.region))
 ```
 
 ### Julia
@@ -336,9 +336,9 @@ How much does a product usually bring in? A second `summarize` can read the firs
 
 ```{r}
 run("
-  sales
-    then summarize [total] as total([revenue]) by [product]
-    then summarize [usual] as average([total])
+  sales then
+    summarize [total] as total([revenue]) by [product] then
+    summarize [usual] as average([total])
 ")
 ```
 
@@ -353,9 +353,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(total = total(col.revenue), by = col.product)
-  >> summarize(usual = average(col.total)))
+(sales >>
+  summarize(total = total(col.revenue), by = col.product) >>
+  summarize(usual = average(col.total)))
 ```
 
 ### Julia

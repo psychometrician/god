@@ -35,9 +35,9 @@ pupils
 
 ```{r}
 run('
-  pupils
-    then add [band] as when([score] >= 90, "A", [score] >= 70, "B",
-         otherwise "C")
+  pupils then
+    add [band] as when([score] >= 90, "A", [score] >= 70, "B",
+        otherwise "C")
 ')
 ```
 
@@ -52,9 +52,9 @@ pupils |>
 ### Python
 
 ```{python}
-(pupils
-  >> add(band = when(col.score >= 90, "A", col.score >= 70, "B",
-                     otherwise = "C")))
+(pupils >>
+  add(band = when(col.score >= 90, "A", col.score >= 70, "B",
+                  otherwise = "C")))
 ```
 
 ### Julia
@@ -79,9 +79,9 @@ them in an order:
 
 ```{r}
 run('
-  pupils
-    then add [band] as when([score] >= 70, "B", [score] >= 90, "A",
-         otherwise "C")
+  pupils then
+    add [band] as when([score] >= 70, "B", [score] >= 90, "A",
+        otherwise "C")
 ')
 ```
 
@@ -96,9 +96,9 @@ pupils |>
 ### Python
 
 ```{python}
-(pupils
-  >> add(band = when(col.score >= 70, "B", col.score >= 90, "A",
-                     otherwise = "C")))
+(pupils >>
+  add(band = when(col.score >= 70, "B", col.score >= 90, "A",
+                  otherwise = "C")))
 ```
 
 ### Julia
@@ -124,8 +124,8 @@ more gets a `yes`, and the others are left empty:
 
 ```{r}
 run('
-  pupils
-    then add [top] as when([score] >= 90, "yes", otherwise missing)
+  pupils then
+    add [top] as when([score] >= 90, "yes", otherwise missing)
 ')
 ```
 
@@ -139,8 +139,8 @@ pupils |>
 ### Python
 
 ```{python}
-(pupils
-  >> add(top = when(col.score >= 90, "yes", otherwise = None)))
+(pupils >>
+  add(top = when(col.score >= 90, "yes", otherwise = None)))
 ```
 
 ### Julia
@@ -204,8 +204,8 @@ collect(pupils |>
 ```{python}
 #| classes: refusal
 try:
-    collect(pupils
-      >> add(band = when(col.score >= 90, "A", otherwise = 0)))
+    collect(pupils >>
+      add(band = when(col.score >= 90, "A", otherwise = 0)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -254,11 +254,11 @@ what it becomes:
 
 ```{r}
 run('
-  sales
-    then add [short] as look_up([region], "West", "W", "East", "E",
-         otherwise [region])
-    then pick [region, short]
-    then drop_duplicates
+  sales then
+    add [short] as look_up([region], "West", "W", "East", "E",
+        otherwise [region]) then
+    pick [region, short] then
+    drop_duplicates
 ')
 ```
 
@@ -275,11 +275,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(short = look_up(col.region, "West", "W", "East", "E",
-                         otherwise = col.region))
-  >> pick(col.region, col.short)
-  >> drop_duplicates())
+(sales >>
+  add(short = look_up(col.region, "West", "W", "East", "E",
+                      otherwise = col.region)) >>
+  pick(col.region, col.short) >>
+  drop_duplicates())
 ```
 
 ### Julia

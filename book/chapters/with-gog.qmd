@@ -77,8 +77,8 @@ From here it pipes like every table before it.
 
 ```{r}
 run("
-  gapminder
-    then take 5
+  gapminder then
+    take 5
 ")
 ```
 
@@ -127,12 +127,12 @@ gains |> take(5)
 ### Python
 
 ```{python}
-gains = (gapminder
-  >> sort(col.year)
-  >> summarize(started = first(col.life), ended = last(col.life),
-               by = [col.country, col.continent])
-  >> add(gained = col.ended - col.started)
-  >> sort(col.gained, desc = True))
+gains = (gapminder >>
+  sort(col.year) >>
+  summarize(started = first(col.life), ended = last(col.life),
+            by = [col.country, col.continent]) >>
+  add(gained = col.ended - col.started) >>
+  sort(col.gained, desc = True))
 
 gains >> take(5)
 ```
@@ -241,10 +241,10 @@ trends |> take(5)
 ### Python
 
 ```{python}
-trends = collect(gapminder
-  >> summarize(life = average(col.life),
-               by = [col.continent, col.year])
-  >> sort(col.year))
+trends = collect(gapminder >>
+  summarize(life = average(col.life),
+            by = [col.continent, col.year]) >>
+  sort(col.year))
 
 trends >> take(5)
 ```

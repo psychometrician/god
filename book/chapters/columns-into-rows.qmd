@@ -39,8 +39,8 @@ answers
 
 ```{r}
 run("
-  answers
-    then lengthen [q1, q2, q3]
+  answers then
+    lengthen [q1, q2, q3]
 ")
 ```
 
@@ -78,8 +78,8 @@ Give them names that say what the values are:
 
 ```{r}
 run("
-  answers
-    then lengthen [q1, q2, q3] as name [question], value [mark]
+  answers then
+    lengthen [q1, q2, q3] as name [question], value [mark]
 ")
 ```
 
@@ -92,9 +92,9 @@ answers |> lengthen(q1, q2, q3, name = question, value = mark)
 ### Python
 
 ```{python}
-(answers
-  >> lengthen(col.q1, col.q2, col.q3,
-              name = col.question, value = col.mark))
+(answers >>
+  lengthen(col.q1, col.q2, col.q3,
+           name = col.question, value = col.mark))
 ```
 
 ### Julia
@@ -119,9 +119,9 @@ except the column that identifies a row:
 
 ```{r}
 run("
-  answers
-    then lengthen all_but [student] as name [question], value [mark]
-    then take 3
+  answers then
+    lengthen all_but [student] as name [question], value [mark] then
+    take 3
 ")
 ```
 
@@ -136,10 +136,10 @@ answers |>
 ### Python
 
 ```{python}
-(answers
-  >> lengthen(all_but(col.student), name = col.question,
-              value = col.mark)
-  >> take(3))
+(answers >>
+  lengthen(all_but(col.student), name = col.question,
+           value = col.mark) >>
+  take(3))
 ```
 
 ### Julia
@@ -205,9 +205,9 @@ show_steps(answers |>
 ### Python
 
 ```{python}
-show_steps(answers
-  >> lengthen(all_but(col.student), name = col.question,
-              value = col.mark))
+show_steps(answers >>
+  lengthen(all_but(col.student), name = col.question,
+           value = col.mark))
 ```
 
 ### Julia
@@ -240,10 +240,10 @@ terms
 
 ```{r}
 run('
-  terms
-    then lengthen all_but [id] as name "{question}_{year}",
-         value [mark]
-    then take 4
+  terms then
+    lengthen all_but [id] as name "{question}_{year}",
+             value [mark] then
+    take 4
 ')
 ```
 
@@ -258,10 +258,10 @@ terms |>
 ### Python
 
 ```{python}
-(terms
-  >> lengthen(all_but(col.id), name = "{question}_{year}",
-              value = col.mark)
-  >> take(4))
+(terms >>
+  lengthen(all_but(col.id), name = "{question}_{year}",
+           value = col.mark) >>
+  take(4))
 ```
 
 ### Julia
@@ -295,8 +295,8 @@ readings
 
 ```{r}
 run('
-  readings
-    then lengthen all_but [site] as name "{medium}_{value}"
+  readings then
+    lengthen all_but [site] as name "{medium}_{value}"
 ')
 ```
 

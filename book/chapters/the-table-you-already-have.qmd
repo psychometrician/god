@@ -85,9 +85,9 @@ sales |>
 import polars as pl
 sales = pl.from_pandas(sales)
 
-(sales
-  >> summarize(revenue = total(col.revenue), by = col.region)
-  >> sort(col.revenue, desc = True))
+(sales >>
+  summarize(revenue = total(col.revenue), by = col.region) >>
+  sort(col.revenue, desc = True))
 ```
 
 ### Julia
@@ -121,8 +121,8 @@ class(by_region)
 ### Python
 
 ```{python}
-by_region = collect(sales
-  >> summarize(revenue = total(col.revenue), by = col.region))
+by_region = collect(sales >>
+  summarize(revenue = total(col.revenue), by = col.region))
 type(by_region)
 ```
 
