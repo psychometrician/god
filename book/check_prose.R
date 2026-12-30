@@ -123,7 +123,7 @@ check_prose <- function(dirs = "book") {
   proper <- c("I",
               "R", "Python", "Julia", "Rust", "SQL", "CSV", "JSON", "Parquet", "Arrow", "DataFrames",
               "Quarto", "Quarto's", "Posit", "CRAN", "PyPI", "ISO", "UTF",
-              "Jupyter", "RStudio", "Windows", "macOS", "Linux", "Databricks", "Excel", "DuckDB", "SQLite", "UTC",
+              "Jupyter", "RStudio", "Windows", "macOS", "Linux", "Databricks", "Spark", "Excel", "DuckDB", "SQLite", "UTC",
               "SPSS", "SAS", "Stata",
               # Half of a name: SQL Server is the product.
               "Server",

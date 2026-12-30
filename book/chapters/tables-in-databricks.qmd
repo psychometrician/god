@@ -467,6 +467,27 @@ In an R notebook, connect with the package `sparklyr`, and give that connection 
 `use_engine` with `dialect = "spark"`. Databricks has no notebooks for Julia, so connect
 from your own computer.
 
+## What god leaves to Spark
+
+PySpark, for Python, and sparklyr, for R, are the usual ways to use Spark in Databricks. They
+can do much more there than god can. They can save an answer as a new table, change or delete
+rows, build models that predict something, and work with data that keeps arriving. god does
+none of these. That is a choice, and there are three reasons for it:
+
+- **god is for questions about a table.** Its verbs keep rows, add columns, summarize and
+  join. A model needs other words, and so does data that keeps arriving. PySpark and
+  sparklyr have those words already, and they do this work well.
+- **god has to stay small.** Each new word is one more to remember. With words for
+  everything that Spark does, god would be as large as Spark, and it would lose the reason
+  to use it.
+- **god only reads your tables.** No sentence of god changes a table in Databricks. So you
+  can try a question on a table that other people use too, and their rows stay as they are.
+
+You do not have to choose one of them. Ask the question in god, and use PySpark, sparklyr or
+SQL for the rest. If you know one of these well and work only there, you may not need god at
+all. god helps most when you also work in another language, or when you come back to
+Databricks after a long time.
+
 ## What has been tested
 
 In December 2026 the sentences of god's own tests ran on a Databricks SQL warehouse, from R,
