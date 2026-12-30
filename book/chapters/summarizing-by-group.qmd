@@ -11,8 +11,8 @@ How much did each product bring in over the year?
 peek(sales)
 ```
 
-The last chapter gave one answer for the whole table. `by` says which rows belong together, and `summarize` gives one
-answer for each group of them:
+The last chapter gave one answer for the whole table. `by` says which rows belong together,
+and then `summarize` gives one answer for each group of rows:
 
 ::: {.panel-tabset}
 
@@ -20,10 +20,10 @@ answer for each group of them:
 
 ```{r}
 run("
-  sales
-    then summarize [total_revenue] as total([revenue]),
-         [orders] as row_count()
-         by [product]
+  sales then
+    summarize [total_revenue] as total([revenue]),
+              [orders] as row_count()
+              by [product]
 ")
 ```
 
@@ -39,10 +39,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(total_revenue = total(col.revenue),
-               orders = row_count(),
-               by = col.product))
+(sales >>
+  summarize(total_revenue = total(col.revenue),
+            orders = row_count(),
+            by = col.product))
 ```
 
 ### Julia
@@ -65,8 +65,8 @@ lines, this book puts `by` on a line of its own, to show that it covers every co
 
 ## Several columns after `by`
 
-Grouping by several columns is a list, and every combination that appears in
-the data gets a row:
+How much did each product bring in, in each region? Give `by` a list of columns, and every
+combination that is in the table gets a row:
 
 ::: {.panel-tabset}
 
@@ -74,9 +74,9 @@ the data gets a row:
 
 ```{r}
 run("
-  sales
-    then summarize [total_revenue] as total([revenue])
-         by [region, product]
+  sales then
+    summarize [total_revenue] as total([revenue])
+              by [region, product]
 ")
 ```
 
@@ -90,9 +90,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(total_revenue = total(col.revenue),
-               by = [col.region, col.product]))
+(sales >>
+  summarize(total_revenue = total(col.revenue),
+            by = [col.region, col.product]))
 ```
 
 ### Julia
@@ -105,6 +105,9 @@ sales |>
 
 :::
 
+The three regions and four products could make twelve rows. Eleven came back, because the
+North has no order for a Sprocket.
+
 ## Several answers for each group
 
 Every question from the last chapter can be asked of each group:
@@ -115,12 +118,13 @@ Every question from the last chapter can be asked of each group:
 
 ```{r}
 run("
-  sales
-    then summarize [cheapest] as smallest([cost]), [costliest]
-         as largest([cost]), [middle] as median([revenue]),
-         [spread] as standard_deviation([revenue]),
-         [kinds] as unique_count([product])
-         by [region]
+  sales then
+    summarize [cheapest] as smallest([cost]),
+              [costliest] as largest([cost]),
+              [middle] as median([revenue]),
+              [spread] as standard_deviation([revenue]),
+              [kinds] as unique_count([product])
+              by [region]
 ")
 ```
 
@@ -170,12 +174,12 @@ Each region has one row, and each answer has one column.
 ## `first` and `last`
 
 Which product was in the largest order of each region, and which was in the smallest?
-`first` and `last` take a value by its position in the group, so a `sort` in front of
-them decides which row they mean. Without a `sort`, a group has no first row, and
-both are refused.
+`first` gives the value from the first row of a group, and `last` gives the value from its
+last row. A `sort` in front of them decides which rows those are. Without a `sort`, god
+refuses both.
 
-East has two orders of 200. The sort names `date` as well, so the earlier of the two
-comes first. Without a second key, the engine would choose between them:
+The East has two orders of 200, and they tie. The `sort` here names `date` as well, so the
+earlier of the two comes first:
 
 ::: {.panel-tabset}
 
@@ -183,11 +187,11 @@ comes first. Without a second key, the engine would choose between them:
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending, [date]
-    then summarize [best] as first([product]),
-         [worst] as last([product])
-         by [region]
+  sales then
+    sort [revenue] descending, [date] then
+    summarize [best] as first([product]),
+              [worst] as last([product])
+              by [region]
 ")
 ```
 
@@ -206,9 +210,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue, col.date, desc = col.revenue)
-  >> summarize(
+(sales >>
+  sort(col.revenue, col.date, desc = col.revenue) >>
+  summarize(
     best  = first(col.product),
     worst = last(col.product),
     by = col.region
@@ -229,22 +233,23 @@ sales |>
 
 :::
 
-## Grouping as an argument
+## Groups for one step only
 
-In this grammar, grouping is a word inside the step it affects. It is not a mode
-you switch the table into. Nothing needs ungrouping afterwards. No verb behaves
-differently because of what an earlier verb declared. A sentence read a year from
-now shows everything it does, at the step where it does it. dplyr readers will
-recognize the failure this avoids: a `group_by()` three steps up silently changing
-what `summarise()` and `mutate()` mean, and the `ungroup()` that many recipes add
-at the end. Here each step says its own grouping, so there is nothing to undo.
+`by` makes groups for its own step, and for no other step. The next step gets an ordinary
+table with no groups in it, so there is nothing to undo. When you read a sentence again
+after a year, you can see in each step whether it works by group.
+
+dplyr has two ways to group, and one of them is different. After `group_by()`, groups can
+stay for the steps that follow, until you write `ungroup()`. If you forget to write it, a
+later step can give you a result that is not the one you wanted, and no error. dplyr's other
+way, `.by`, is for one step only, as `by` is in god. The section [One operation, five
+spellings](why-god-exists.qmd#one-operation-five-spellings) of the chapter "Why god exists"
+shows what happens without the `ungroup()`.
 
 ## Group and total in five tools
 
-Tools disagree about this one operation more than about any other. Here it is five ways,
-on a small table named `df`: add up `x` for each group in `g`. The section [One operation,
-five spellings](why-god-exists.qmd#one-operation-five-spellings) of the chapter "Why god
-exists" shows the table and its two totals.
+Every tool has its own way to write a total for each group. Here are five of them, on the
+small table named `df` in that same section. Each one adds up `x` for each group in `g`:
 
 ```
 dplyr       df |> group_by(g) |> summarise(total = sum(x))
@@ -254,19 +259,20 @@ data.table  df[, .(total = sum(x)), by = g]
 SQL         SELECT g, SUM(x) AS total FROM df GROUP BY g
 ```
 
-Each one splits the rows into groups, calculates one answer for each group, and puts
-the answers in one table. The idea is old. SQL's first version had it in 1974, and its
-authors compared it to the groups in "An Information Algebra", a paper of 1962
-[@chamberlin1974]. That is older than the relational model itself [@codd1970]. The R world later named it split-apply-combine
-[@wickham2011]. It has been stable for fifty years. The spelling is what changes, and the spelling is what you
-forget. god's claim is that you will remember `summarize ... by ...` after you
-forget the others. Read aloud, it says what the operation does, in the words
-you would use to describe it.
+Each one splits the rows into groups, calculates one answer for each group, and puts the
+answers in one table. The idea is old. SQL's first version had it in 1974, and its authors
+compared it to the groups in "An Information Algebra", a paper of 1962 [@chamberlin1974].
+That is older than the relational model itself [@codd1970]. The R world later named it
+split-apply-combine [@wickham2011]. So the idea has stayed the same for fifty years. What
+changes from tool to tool is the spelling, and the spelling is what people forget. The hope
+is that you will remember `summarize ... by ...`, because it says what the step does in
+words that you would use yourself.
 
 ## The same sentence on a large table
 
-Everything above ran on fifteen rows, which you can check by hand. Here is the same
-verb on `gapminder`, the long table from the first chapter on `take`:
+What was the average life expectancy on each continent in 2007? This question needs
+`gapminder`, the long table from the chapter [A first look](a-first-look.qmd). Its column
+`life` has the life expectancy of a country in a year:
 
 ```{r}
 #| echo: false
@@ -279,12 +285,12 @@ peek(gapminder)
 
 ```{r}
 run("
-  gapminder
-    then keep where ([year] is 2007)
-    then summarize [average_life] as average([life]),
-         [countries] as row_count()
-         by [continent]
-    then sort [average_life] descending
+  gapminder then
+    keep where ([year] is 2007) then
+    summarize [average_life] as average([life]),
+              [countries] as row_count()
+              by [continent] then
+    sort [average_life] descending
 ")
 ```
 
@@ -301,12 +307,12 @@ gapminder |>
 ### Python
 
 ```{python}
-(gapminder
-  >> keep(col.year == 2007)
-  >> summarize(average_life = average(col.life),
-               countries = row_count(),
-               by = col.continent)
-  >> sort(col.average_life, desc = True))
+(gapminder >>
+  keep(col.year == 2007) >>
+  summarize(average_life = average(col.life),
+            countries = row_count(),
+            by = col.continent) >>
+  sort(col.average_life, desc = True))
 ```
 
 ### Julia
@@ -330,9 +336,9 @@ database.
 
 ## Where the other columns went
 
-`summarize` keeps the columns you grouped by and the ones you named, and takes
-away everything else. Many readers are surprised by that. `show_steps` draws what each
-step does to the columns, before anything runs:
+`summarize` keeps the columns you grouped by and the ones it made, and takes away all the
+others. To see this before anything runs, use `show_steps`. It draws what each step does to
+the columns:
 
 ::: {.panel-tabset}
 
@@ -346,8 +352,8 @@ show_steps(sales |>
 ### Python
 
 ```{python}
-show_steps(sales
-  >> summarize(total = total(col.revenue), by = col.region))
+show_steps(sales >>
+  summarize(total = total(col.revenue), by = col.region))
 ```
 
 ### Julia
@@ -381,9 +387,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> summarize(total = total(col.revenue), by = col.region)
-      >> keep(col.cost > 100))
+    collect(sales >>
+      summarize(total = total(col.revenue), by = col.region) >>
+      keep(col.cost > 100))
 except GodError as refusal:
     print(refusal)
 ```
@@ -404,17 +410,17 @@ column you expected is not there, an earlier `summarize` is usually the reason.
 
 ## What travels with it
 
-- `by` means the same with every verb that takes it: these rows belong together. The
-  next chapter uses it with `take`.
-- The twelve aggregations reappear inside `add ... by`. There they copy a
-  group's answer onto each of its rows instead of collapsing them, and the
-  chapter [The words that repeat](words-that-repeat.qmd) uses this to give each
-  row its share of the group.
+- `by` means the same with every verb that takes it: these rows belong together. The next
+  chapter uses it with `take`.
+- The same twelve aggregations work inside `add`. With a `by`, every row stays, and gets the
+  answer of its group beside it. The chapter [The words that repeat](words-that-repeat.qmd)
+  uses this to give each order its share of a total.
 
 ## What it refuses
 
-Every value in a `summarize` must span its group. A column on its own does not,
-and the grammar will not guess which of a group's values you meant:
+`summarize` gives one row for each group, so each of its values has to be one value for the
+whole group. A column on its own has a value for every order, and god does not guess which
+one you want:
 
 ::: {.panel-tabset}
 
@@ -431,8 +437,8 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> summarize(revenue = col.revenue, by = col.region))
+    collect(sales >>
+      summarize(revenue = col.revenue, by = col.region))
 except GodError as refusal:
     print(refusal)
 ```
@@ -447,11 +453,10 @@ collect(sales |>
 
 :::
 
-SQL answers this same mistake with an error about grouping clauses that has
-confused beginners for decades; some tools answer it by silently taking the
-first value, which is worse. This message names the actual problem, one row
-per group against many values per group, and lists the words that resolve it.
-A refusal that names the fix means you do not have to remember the rule.
+The message says what is wrong, and lists words that make one value from many: `total`,
+`average`, `largest` and `row_count`. Not every tool stops here. SQLite, a small database,
+takes the value of one of the rows and gives no message, so you can get a wrong number and
+not know it.
 
 The next chapter, [The first of each group](the-first-of-each-group.qmd), uses `by`
 with a verb you already know.

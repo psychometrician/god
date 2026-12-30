@@ -1,18 +1,18 @@
 ---
-title: "Choosing columns"
+title: "Picking columns"
 ---
 
 {{< include ../_setup.qmd >}}
 
-The table has six columns and your answer needs two of them. Which product, and
-how much revenue did it make?
+Which product was in each order, and how much did the order bring in? The table has six
+columns, and this answer needs only two of them:
 
 ```{r}
 #| echo: false
 peek(sales)
 ```
 
-`pick` names the columns you want, and the rest do not travel any further.
+`pick` keeps the columns that you name, and leaves out the rest:
 
 ::: {.panel-tabset}
 
@@ -20,8 +20,8 @@ peek(sales)
 
 ```{r}
 run("
-  sales
-    then pick [product, revenue]
+  sales then
+    pick [product, revenue]
 ")
 ```
 
@@ -48,10 +48,10 @@ sales |> pick(col.product, col.revenue)
 All fifteen rows are still here. `take` kept some of the rows and every column.
 `pick` keeps some of the columns and every row.
 
-## Saying which ones to drop
+## Naming the columns to leave out
 
-When the columns you want outnumber the ones you do not, name the ones to
-drop. Wrap the names in `all_but`:
+Sometimes you want most of the columns, and it is shorter to name the ones that you do not
+want. Put those names in `all_but`:
 
 ::: {.panel-tabset}
 
@@ -59,8 +59,8 @@ drop. Wrap the names in `all_but`:
 
 ```{r}
 run("
-  sales
-    then pick all_but [cost, region]
+  sales then
+    pick all_but [cost, region]
 ")
 ```
 
@@ -84,19 +84,17 @@ sales |> pick(all_but(col.cost, col.region))
 
 :::
 
-It is the same verb, deliberately. Choosing columns is choosing columns
-whichever way you say which ones, so there is no second verb called `drop`.
-`all_but` is a marker on the list, not a new idea, and it is the same word in
-all three languages and in the text form.
+The verb is still `pick`. god has no second verb, such as `drop`, because `pick` can say
+both. `all_but` is one of the grammar words, and it means *every column but these*. It is
+the same word in all four tabs.
 
 ## Column order
 
-`pick` also settles column order, because the order you name the columns is
-the order the table comes back in. There is no separate rearranging verb: if
-you want `revenue` first, ask for it first.
+`pick` also sets the order of the columns. They come back in the order in which you name
+them, so if you want `revenue` first, name it first. There is no other verb for this.
 
-To move one column and leave the rest alone, name it and then ask for all the
-others with `all_but`:
+To move one column to the front, name it first, and then ask for all the others with
+`all_but`:
 
 ::: {.panel-tabset}
 
@@ -104,9 +102,9 @@ others with `all_but`:
 
 ```{r}
 run("
-  sales
-    then pick [revenue], all_but [revenue]
-    then take 3
+  sales then
+    pick [revenue], all_but [revenue] then
+    take 3
 ")
 ```
 
@@ -130,21 +128,20 @@ sales |> pick(col.revenue, all_but(col.revenue)) |> take(3)
 
 :::
 
-Turn the two around, with `all_but` first, and `revenue` goes last.
-The parts of a `pick` are read from left to right, and each column comes back once.
-That is why `revenue` is named in the first part and left out of the second.
+god reads the parts of a `pick` from left to right. The first part puts `revenue` at the
+front, and the second part adds every other column after it. If you write the `all_but` part
+first, `revenue` goes last.
 
 A column you did not pick is gone for every later step. Each step sees only the
 table that the step before it made.
 
 ## When names are not enough
 
-Naming columns one at a time works until the table is wide, or until next
-month's file arrives with two more columns than this month's. There is a
-second form, `pick where`, that chooses columns by a question about them
-instead of by name. The part [Choosing columns without naming
-them](../parts/choosing-columns.qmd), near the end of the book, teaches it. Until
-then, every table is narrow enough to name.
+Some tables have hundreds of columns, and some have a few new ones every month. Then you do
+not want to name each column. `pick where` picks columns by a question about them, such as
+whether a column holds numbers. The part [Picking columns without naming
+them](../parts/choosing-columns.qmd), near the end of the book, teaches it. Until then,
+every table has few enough columns to name.
 
 ## What travels with it
 
@@ -154,8 +151,7 @@ then, every table is narrow enough to name.
 
 ## What it refuses
 
-A misspelled column is caught before anything runs, and the refusal does more
-than say no:
+Here `revenue` is misspelled. god finds the mistake before anything runs:
 
 ::: {.panel-tabset}
 
@@ -185,9 +181,8 @@ collect(sales |> pick(col.product, col.reveune))
 
 :::
 
-The message names the nearest real column and then lists everything the table
-has. If no name in the list is the one you meant, this may not be the table you
-thought it was.
+The message asks whether you meant `revenue`, and then lists every column that the table
+has. If the column you want is not in the list, you may have the wrong table.
 
 Another word for `all_but` is refused too, and the message gives god's word.
 This sentence is in the text form, so the call is the same in every tab:

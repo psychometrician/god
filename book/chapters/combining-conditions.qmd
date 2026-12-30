@@ -57,11 +57,11 @@ sales |> keep((col.revenue >= 150) & (col.cost < 100))
 
 :::
 
-R, Python and Julia all write `and` as `&`. Python and Julia need parentheses
-around each question and R does not, because those two read `&` before they read
-`>=` and `<`. That is a rule of each language, not of the grammar.
+R, Python and Julia all write `and` as `&`. In Python and Julia, put parentheses around each
+question, because there `&` is read before `>=` and `<`. R reads `&` last, so it needs none.
+These are rules of the languages, and not of god.
 
-Here is `sales` again, so you can check the answers by eye:
+Here is `sales` again, so you can check the answers yourself:
 
 ```{r}
 #| echo: false
@@ -113,8 +113,8 @@ together. Which orders from the West or the East brought in more than 150?
 
 ```{r}
 run('
-  sales
-    then keep where ([region] is "West" or [region] is "East")
+  sales then
+    keep where ([region] is "West" or [region] is "East")
          and [revenue] > 150
 ')
 ```
@@ -128,9 +128,9 @@ sales |> keep((region == "West" | region == "East") & revenue > 150)
 ### Python
 
 ```{python}
-(sales
-  >> keep(((col.region == "West") | (col.region == "East"))
-          & (col.revenue > 150)))
+(sales >>
+  keep(((col.region == "West") | (col.region == "East"))
+       & (col.revenue > 150)))
 ```
 
 ### Julia
@@ -150,8 +150,8 @@ back too. R, Python, Julia and SQL all read it that way.
 
 This condition asks about one column twice, so there is a shorter way to write it. Ask
 whether the region is in a set, as the section [One of several
-values](keeping-rows.qmd#one-of-several-values) showed. In the `run` tab, the whole condition is then
-`[region] is in {"West", "East"} and [revenue] > 150`.
+values](keeping-rows.qmd#one-of-several-values) showed. In the `run` tab, the whole
+condition is then `[region] is in {"West", "East"} and [revenue] > 150`.
 
 ## The rows you do not want
 
@@ -299,10 +299,10 @@ Gadget is not in the answer. Nobody knows what it earned, so nobody can say
 whether that was 100. The answer to the question is neither yes nor no, and
 `keep` keeps only the rows where it is yes.
 
-This is true of every comparison, and it is easy to miss. If you ask
-for a revenue above 200, Gadget is left out, and it is left out of the opposite question
-too. The same is true when you ask whether a value is in a set, or not in it. A row can be absent from a question and from its opposite, so the two
-answers together can hold fewer rows than the table.
+The same happens with every comparison, and it is easy to miss. Ask for a revenue above 200,
+and Gadget is left out. Ask for the opposite, a revenue of 200 or less, and Gadget is left
+out again. It is also left out when you ask whether its revenue is in a set, or not in it.
+So the two answers together can have fewer rows than the table.
 
 If you want those rows, ask for them. `is missing` is a question whose answer is
 always yes or no:
@@ -313,8 +313,8 @@ always yes or no:
 
 ```{r}
 run("
-  patchy
-    then keep where [revenue] is not 100 or [revenue] is missing
+  patchy then
+    keep where [revenue] is not 100 or [revenue] is missing
 ")
 ```
 
@@ -393,13 +393,13 @@ bare <- function(s) gsub("[()]", "", s)
 for (i in seq_len(nrow(asked))) {
   p <- eval(parse(text = sprintf("sales |> keep(%s)", asked$r[i])))
   collect(p)
-  wrote <- sub(".*then keep where ", "", paste(format(p), collapse = " "))
+  wrote <- sub("(?s).*then\\s+keep where ", "", paste(format(p), collapse = " "), perl = TRUE)
   if (bare(trimws(wrote)) != bare(asked$text[i])) {
     stop("the R spelling of `", asked$text[i], "` writes ", wrote)
   }
 }
 wrote <- god_julia_writes(sprintf("sales |> keep(%s)", asked$julia))
-wrote <- trimws(sub("(?s).*then keep where ", "", wrote, perl = TRUE))
+wrote <- trimws(sub("(?s).*then\\s+keep where ", "", wrote, perl = TRUE))
 if (any(bare(wrote) != bare(asked$text))) {
   stop("a Julia spelling writes ", paste(wrote[bare(wrote) != bare(asked$text)], collapse = "; "))
 }
@@ -426,7 +426,7 @@ def bare(s):
 for row in r.asked.itertuples():
     p = eval(f"sales >> keep({row.python})")
     collect(p)
-    wrote = p.written().split("then keep where ")[-1].strip()
+    wrote = p.written().split("keep where ")[-1].strip()
     if bare(wrote) != bare(row.text):
         raise AssertionError(f"the Python spelling of {row.text} writes {wrote}")
 ```

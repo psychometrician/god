@@ -20,10 +20,10 @@ peek(sales)
 
 ```{r}
 run("
-  sales
-    then sort [date] descending
-    then take 1 by [region]
-    then pick [region, date, product]
+  sales then
+    sort [date] descending then
+    take 1 by [region] then
+    pick [region, date, product]
 ")
 ```
 
@@ -39,10 +39,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date, desc = True)
-  >> take(1, by = col.region)
-  >> pick(col.region, col.date, col.product))
+(sales >>
+  sort(col.date, desc = True) >>
+  take(1, by = col.region) >>
+  pick(col.region, col.date, col.product))
 ```
 
 ### Julia
@@ -56,16 +56,17 @@ sales |>
 
 :::
 
-Three regions, three rows. `by` means what it meant in `summarize`: these rows
-belong together. In many tools this question has a name of its own to learn, such as
-`slice_max` or `nlargest`. Here it is two verbs and a word you already know.
+There are three regions, so three rows came back. `by` means what it meant in `summarize`:
+these rows belong together. Other tools have a special function for this question, such as
+`slice_max` in dplyr and `nlargest` in pandas, and SQL has window functions. In god, you
+need only two verbs and a word that you already know.
 
 The dates in `sales` have the year first, so they sort correctly as text. The
 [Dates](dates.qmd) chapter has the words for dates written another way.
 
-Always write `by =` in front of the column. `take(1, region)` in R, and `take(1,
-col.region)` in Python and Julia, are refused, and the message shows the call
-with `by` in it. A reader can then see which argument is the group.
+In R, Python and Julia, always write `by =` in front of the column, so that a reader can see
+what the groups are. Without it, as in `take(1, region)`, god refuses the step, and the
+message shows it with `by`.
 
 ## More than one from each group
 
@@ -77,10 +78,10 @@ Which were the two largest orders in each region? Change the `sort` and the numb
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending, [date]
-    then take 2 by [region]
-    then pick [region, date, product, revenue]
+  sales then
+    sort [revenue] descending, [date] then
+    take 2 by [region] then
+    pick [region, date, product, revenue]
 ")
 ```
 
@@ -96,10 +97,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue, col.date, desc = col.revenue)
-  >> take(2, by = col.region)
-  >> pick(col.region, col.date, col.product, col.revenue))
+(sales >>
+  sort(col.revenue, col.date, desc = col.revenue) >>
+  take(2, by = col.region) >>
+  pick(col.region, col.date, col.product, col.revenue))
 ```
 
 ### Julia
@@ -125,10 +126,10 @@ than you ask for gives all the rows it has.
 
 ```{r}
 run("
-  sales
-    then sort [revenue], [date]
-    then take_last 1 by [region]
-    then pick [region, product, revenue]
+  sales then
+    sort [revenue], [date] then
+    take_last 1 by [region] then
+    pick [region, product, revenue]
 ")
 ```
 
@@ -144,10 +145,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue, col.date)
-  >> take_last(1, by = col.region)
-  >> pick(col.region, col.product, col.revenue))
+(sales >>
+  sort(col.revenue, col.date) >>
+  take_last(1, by = col.region) >>
+  pick(col.region, col.product, col.revenue))
 ```
 
 ### Julia
@@ -161,15 +162,15 @@ sales |>
 
 :::
 
-East has two orders of 200. The `sort` names `date` as well, so the later of the two
-is the last one. Without a second key, the engine would choose between them.
+The East has two orders of 200, and they tie. The `sort` names `date` as well, so the later
+of the two is the last one.
 
 ## The whole row, or one number
 
-`summarize` can find each region's largest order too, with `largest(revenue)`. It
-gives you the number and nothing else about the order. `take 1 by` keeps the whole
-row, so you also see which product it was and when. Use `summarize` when you want
-the number, and `take` when you want the row.
+`summarize` can find the largest revenue of each region too, with `largest(revenue)`. It
+gives you the number, and nothing else about the order. `take` with a `by` keeps the whole
+row, so you also see which product it was, and when. Use `summarize` when you want the
+number, and `take` when you want the row.
 
 ## Why the `sort` is needed
 
@@ -204,8 +205,8 @@ collect(sales |> take(1, by = col.region))
 
 :::
 
-A tool that answered this would be choosing your answer for you. The message shows the
-sentence with a `sort` in it, and you put in the column that holds your order.
+The message shows the sentence with a `sort` in it. Put in the column that holds your order,
+such as `date`.
 
 The next chapter, [Adding a column](adding-a-column.qmd), makes a column that the table
 does not have.

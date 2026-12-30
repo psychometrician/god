@@ -28,7 +28,7 @@ the two differ, the cell has a line for each.
 | A column | `revenue` | `col.revenue` | `[revenue]` |
 | A name with a space, or made of digits | `` `order date` ``, `` `2007` `` | `col["order date"]`, `col["2007"]` | `[order date]`, `[2007]` |
 | A new name with a comma | `` add(`total, with tax` = …) `` | Python: `add(**{"total, with tax": …})`<br>Julia: `add(var"total, with tax" = …)` | `add ["total, with tax"] as …` |
-| A sentence over several lines | End each line with <code>&#124;&gt;</code> | Python: put the sentence in parentheses<br>Julia: end each line with <code>&#124;&gt;</code> | Break a line between any two words |
+| A sentence over several lines | End each line with <code>&#124;&gt;</code> | Python: put the sentence in parentheses, and end each line with `>>`<br>Julia: end each line with <code>&#124;&gt;</code> | End each line with `then` |
 | Yes and no | `TRUE`, `FALSE` | Python: `True`, `False`<br>Julia: `true`, `false` | `yes`, `no` |
 | A missing value | `NA` | Python: `None`<br>Julia: `missing` | `missing` |
 | Equal, not equal | `==`, `!=` | `==`, `!=` | `is`, `is not` |
@@ -46,9 +46,11 @@ the two differ, the cell has a line for each.
 # The first table's R column, handed to the verbs. Each row's text form must
 # be in what `format` writes, or the page stops building.
 orders <- god_table("orders")
-said_r <- function(p) paste(format(p), collapse = "\n")
+# On one line, because where a line breaks is no part of what a row says.
+one_line <- function(text) gsub("\\s+", " ", text)
+said_r <- function(p) one_line(paste(format(p), collapse = " "))
 checks_r <- list(
-  list(sales |> take(3), "sales\n  then take 3"),
+  list(sales |> take(3), "sales then take 3"),
   list(orders |> keep(`order date` > "2026-01-03"), "[order date]"),
   list(orders |> add(`total, with tax` = total * 1.2), "add [\"total, with tax\"] as"),
   list(sales |> add(flag = TRUE, none = FALSE, gap = NA), "[flag] as yes, [none] as no, [gap] as missing"),
@@ -80,7 +82,7 @@ for (check in checks_r) {
 # The same rows in Python, checked against what `written()` gives.
 orders = god_table("orders")
 checks_py = [
-    (sales >> take(3), "sales\n  then take 3"),
+    (sales >> take(3), "sales then take 3"),
     (orders >> keep(col["order date"] > "2026-01-03"), "[order date]"),
     (orders >> add(**{"total, with tax": col.total * 1.2}), 'add ["total, with tax"] as'),
     (sales >> add(flag = True, none = False, gap = None), "[flag] as yes, [none] as no, [gap] as missing"),
@@ -100,7 +102,7 @@ checks_py = [
                     giving = [col.Gadget, col.Widget]), "giving [Gadget, Widget]"),
 ]
 for pipeline, expected in checks_py:
-    written = pipeline.written()
+    written = " ".join(pipeline.written().split())
     if expected not in written:
         raise AssertionError(f"the Python spelling no longer writes {expected}:\n{written}")
 ```
@@ -114,7 +116,7 @@ orders = god_table("orders")
 #| include: false
 # And in Julia, each with what it has to hold.
 checks_jl <- c(
-  'sales |> take(3)' = 'sales\n  then take 3',
+  'sales |> take(3)' = 'sales then take 3',
   'orders |> keep(col["order date"] > "2026-01-03")' = '[order date]',
   'orders |> add(var"total, with tax" = col.total * 1.2)' = 'add ["total, with tax"] as',
   'sales |> add(flag = true, none = false)' = '[flag] as yes, [none] as no',
@@ -133,7 +135,7 @@ checks_jl <- c(
   'sales |> sort(col.region, col.revenue, desc = col.revenue)' = 'sort [region], [revenue] descending',
   'marks |> widen(name = col.question, value = col.mark, by = col.student, giving = [col.q2, col.q1])' = 'giving [q2, q1]'
 )
-written <- god_julia_writes(names(checks_jl))
+written <- one_line(god_julia_writes(names(checks_jl)))
 held <- mapply(grepl, checks_jl, written, MoreArgs = list(fixed = TRUE))
 if (!all(held)) {
   stop("the Julia spelling no longer writes ", checks_jl[!held][[1]], ":\n", written[!held][[1]])

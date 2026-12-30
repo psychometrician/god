@@ -149,7 +149,7 @@ Wherever the table came from, the sentence is the same.
 ## One sentence, four ways
 
 The main way to write a sentence in god is the **text form**: plain words, with
-`then` before each step. `run` takes the sentence and gives back the table. The
+`then` between the steps. `run` takes the sentence and gives back the table. The
 sentence is exactly the same in R, in Python and in Julia.
 
 The example here uses a table named `sales`, with one row for each order:
@@ -162,14 +162,14 @@ peek(sales)
 Which products earned the most in the West, after costs?
 
 ```{r}
-run('sales
-       then keep where [region] is "West"
-       then add [margin] as [revenue] - [cost]
-       then summarize [total_margin] as total([margin]),
-            [orders] as row_count()
-            by [product]
-       then sort [total_margin] descending
-       then take 10')
+run('sales then
+       keep where [region] is "West" then
+       add [margin] as [revenue] - [cost] then
+       summarize [total_margin] as total([margin]),
+                 [orders] as row_count()
+                 by [product] then
+       sort [total_margin] descending then
+       take 10')
 ```
 
 To copy this into Python or Julia, write three double quotes in the place of
@@ -199,14 +199,14 @@ sales |>
 If you already write Python, it has a pipe spelling there too.
 
 ```{python}
-(sales
-  >> keep(col.region == "West")
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(total_margin = total(col.margin),
-               orders = row_count(),
-               by = col.product)
-  >> sort(col.total_margin, desc = True)
-  >> take(10))
+(sales >>
+  keep(col.region == "West") >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(total_margin = total(col.margin),
+            orders = row_count(),
+            by = col.product) >>
+  sort(col.total_margin, desc = True) >>
+  take(10))
 ```
 
 If you already write Julia, it has one too, with the same pipe as R.

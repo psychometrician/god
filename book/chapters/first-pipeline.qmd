@@ -25,13 +25,13 @@ read anything about it.
 
 ```{r}
 run('
-  sales
-    then keep where [region] is "West"
-    then add [margin] as [revenue] - [cost]
-    then summarize [total_margin] as total([margin]),
-         [orders] as row_count()
-         by [product]
-    then sort [total_margin] descending
+  sales then
+    keep where [region] is "West" then
+    add [margin] as [revenue] - [cost] then
+    summarize [total_margin] as total([margin]),
+              [orders] as row_count()
+              by [product] then
+    sort [total_margin] descending
 ')
 ```
 
@@ -49,13 +49,13 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.region == "West")
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(total_margin = total(col.margin),
-               orders = row_count(),
-               by = col.product)
-  >> sort(col.total_margin, desc = True))
+(sales >>
+  keep(col.region == "West") >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(total_margin = total(col.margin),
+            orders = row_count(),
+            by = col.product) >>
+  sort(col.total_margin, desc = True))
 ```
 
 ### Julia
@@ -72,10 +72,19 @@ sales |>
 
 :::
 
-Keep the West rows. Add a margin. Total the margin by product and count the
-orders. Sort by total margin, largest first. That is the whole sentence. The table under
-the code is the answer that god gave. Its first row is the product that earned the most in
-the West, and that is what you wanted to know.
+Keep the West rows. Add a margin, which is the revenue minus the cost. Total the margin by
+product and count the orders. Sort by total margin, largest first. That is the whole
+sentence. The table under the code is the answer that god gave. Its first row is what you
+wanted to know: the `Widget` earned the most in the West, with a margin of 165.
+
+One sentence can have several verbs. This one has four: `keep`, `add`, `summarize` and
+`sort`. Each step has one verb, and a sentence has as many steps as its question needs.
+English does this too: *wash the rice, cook it and serve it* is one sentence with three verbs.
+
+Start each step on a new line, with its verb first, as the example does. What joins two
+steps, which is `then`, `|>` or `>>`, goes at the end of a line. god does not require this
+style, and gives the same answer when the whole sentence is on one line. But this book
+recommends it, because it makes the verbs easy to find: you can read them from top to bottom.
 
 You will also see the word **pipeline**, in god's messages and later in this book.
 It means the same thing as *sentence*. If you have used another tool for tables, it
@@ -84,6 +93,22 @@ may be the word you know.
 You did not have to learn anything about god to read this sentence, because its words are
 plain English. If you can read this one, you can already read most of the examples in this
 book.
+
+```{r}
+#| include: false
+# The prose names the first row of the answer and works it out by hand, so the table is asked too.
+local({
+  widget <- as.data.frame(sales)
+  widget <- widget[widget$region == "West" & widget$product == "Widget", ]
+  first <- as.data.frame(run('sales then keep where [region] is "West" then add [margin] as [revenue] - [cost] then
+                              summarize [total_margin] as total([margin]) by [product] then
+                              sort [total_margin] descending then take 1', sales = sales))
+  stopifnot(first$product == "Widget", first$total_margin == 165,
+            identical(as.numeric(widget$revenue), c(100, 50, 125)), identical(as.numeric(widget$cost), c(40, 20, 50)),
+            nrow(sales) == 15L, length(unique(sales$region)) == 3L, length(unique(sales$product)) == 4L,
+            identical(format(range(as.Date(sales$date)), "%Y-%m"), c("2025-11", "2026-10")))
+})
+```
 
 ## How to read the four tabs
 
@@ -97,17 +122,21 @@ words. A few marks around those words are different:
 | A text value | `"West"` | `"West"` | `"West"` | `"West"` |
 | The next step | `then` | <code>&#124;&gt;</code> | `>>` | <code>&#124;&gt;</code> |
 | Largest first | `descending` | `desc = TRUE` | `desc = True` | `desc = true` |
+| For each product | `by [product]` | `by = product` | `by = col.product` | `by = col.product` |
+| Is it the same? | `is` | `==` | `==` | `==` |
+| The first two rows | `take 2` | `take(2)` | `take(2)` | `take(2)` |
 
 : {tbl-colwidths="[19,24,19,19,19]"}
 
 The `run` tab holds what this book calls the **text form**. Square brackets mark
 a column, so its name can have a space in it, as in `[unit cost]`. Double quotes mark a
-text value.
-`[region]` is the column called region, and `"West"` is the text to look for in
-it. The word `then` starts the next step.
+text value. So `[region]` is the column called region, and `"West"` is the text to look for
+in it. Programmers call such a text a *string*, and this book says *text*. The word `then`
+starts the next step.
 
 In R, a column is only its name, `region`. The next step starts with `|>`, which
-is called the **pipe**.
+is called the **pipe**. Put it at the end of a line, and not at the start of the next one,
+because R takes a finished line as the end of the code.
 
 In Python, a column has `col.` before its name, `col.region`. Python reads `region` alone as
 the name of something that you saved before, and stops with an error if there is no such
@@ -115,7 +144,17 @@ thing. The pipe is `>>`. A sentence of several lines has parentheses around it,
 because Python takes the end of a line as the end of the code, unless a parenthesis is
 still open.
 
-Julia writes a column as Python does, `col.region`, and its pipe is R's, `|>`.
+Julia writes a column as Python does, `col.region`. Its pipe is R's, `|>`, and it goes at
+the end of a line too.
+
+All three languages ask whether two things are the same with two equal signs, `==`. One
+equal sign gives something a name, as in `margin = …`. The text form has a word for each,
+`is` and `as`.
+
+If you know SQL, `as` may look turned around. SQL puts the new name last, as in
+`SUM(margin) AS total_margin`. god puts it first, because R, Python and Julia do:
+`total_margin = total(margin)`. So the order is the same in all four tabs, and you read what
+a step makes before you read how it is made.
 
 A new column has no `col.` in Python or in Julia, because there you are naming a
 column and not reading one. The first example makes `margin` in its `add`, and a
@@ -145,18 +184,17 @@ of these cases:
   one you wrote in R.
 
 The other three tabs are for readers who already write R, Python or Julia, and
-want each step to be code in that language. Such a step can use a value that you
-saved under a name, such as `limit` in `keep(revenue > limit)`. `run` holds only
-text, so there you write the number itself.
+want each step to be code in that language. Such a step can use a value that you saved under
+a name. If you saved 100 as `limit`, you can write `keep(revenue > limit)` in R, and
+`keep(col.revenue > limit)` in Python and in Julia. `run` holds only text, so there you
+write the number itself.
 
 ## The quotes around the text form
 
-The sentence inside `run` never changes between the languages, but the quotes
-around it can. In R and in Julia, `run("…")` holds a sentence on one line or on
-several. Python needs three double quotes on each side where there are several lines.
-
-A text inside the sentence, such as `"West"`, has double quotes of its own. Then R
-needs single quotes around the sentence, and Python and Julia need three double ones:
+The sentence inside `run` never changes between the languages, but the quotes around it can.
+The reason is a text inside the sentence, such as `"West"`, which has double quotes of its
+own. The simplest way to remember it is this: in R, put single quotes around the sentence.
+In Python and in Julia, put three double quotes on each side:
 
 ::: {.panel-tabset}
 
@@ -164,9 +202,9 @@ needs single quotes around the sentence, and Python and Julia need three double 
 
 ```{r}
 run('
-  sales
-    then keep where [region] is "West"
-    then take 2
+  sales then
+    keep where [region] is "West" then
+    take 2
 ')
 ```
 
@@ -174,9 +212,9 @@ run('
 
 ```{python}
 run("""
-  sales
-    then keep where [region] is "West"
-    then take 2
+  sales then
+    keep where [region] is "West" then
+    take 2
 """)
 ```
 
@@ -184,30 +222,33 @@ run("""
 
 ```{julia}
 run("""
-  sales
-    then keep where [region] is "West"
-    then take 2
+  sales then
+    keep where [region] is "West" then
+    take 2
 """)
 ```
 
 :::
 
-In Python and in Julia, three double quotes on each side are right for every sentence,
-so you can always write those. R does not have them. Under a `run` tab in this book, a
-small line says when Python or Julia needs other quotes than the tab shows.
+In Python and in Julia, three double quotes on each side are right for every sentence, so
+you can always write those. R does not have them. A sentence with no text inside can have
+one double quote on each side, `run("…")`: in R and in Julia on one line or on several, and
+in Python on one line. Under a `run` tab in this book, a small line says when Python or Julia
+needs other quotes than the tab shows.
 
 ## The table
 
-Most examples in this book run on `sales`, the table at the top of this chapter. It is
-fifteen rows: three regions, four products, a year of dates, and for each order a
-quantity, the revenue, and the cost. The table is small, so you can check an answer by
-hand. Try it with one or two.
+Most examples in this book run on `sales`, the table at the top of this chapter. It has
+fifteen rows, with three regions, four products, dates from November 2025 to October 2026,
+and for each order a quantity, the revenue and the cost. The table is small, so you can
+check an answer by hand. Take the `Widget` in the West: its three orders brought in 100, 50
+and 125, and cost 40, 20 and 50. That is 275 minus 110, and the margin is 165.
 
 Each chapter shows the first rows of a table before it uses it. To see all the rows, load
 the table and write its name, `sales`. The section [The tables in the
 examples](../index.qmd#the-tables-in-the-examples) of the preface shows how to load it, and
-the appendix [The book's tables](../appendices/j-the-tables.qmd) lists every table. A table
-is the same in every chapter.
+the appendix [The book's tables](../appendices/j-the-tables.qmd) lists every table. Each
+table is the same in every chapter.
 
 ## What a step is
 
@@ -215,8 +256,9 @@ Each step in the sentence takes a table and gives a table back. So you can stop 
 any step, and look at what you have so far. In the first example, stop after `add`, and
 you see the orders of the West with their margins.
 
-The steps happen in the order you read them, from top to bottom. SQL is different: its
-`WHERE` runs before the `SELECT` written above it.
+The answer is the one you get when you do the steps in the order you read them, from top to
+bottom. DuckDB may find a faster way to that answer, but the answer stays the same. SQL is
+written in another order: its `WHERE` stands below the `SELECT`, and comes first in the work.
 
 And you can learn one verb at a time, because a verb works on any table that it is given.
 
@@ -256,8 +298,9 @@ Now `west` is an ordinary table: a data frame in R, a pandas table in Python and
 
 Without `collect`, `west` holds the sentence and not its answer. It looks like a table on
 the screen, because god runs the sentence each time you show it. But if you ask it for a
-column, as in `west$revenue` in R, god stops and tells you to use `collect`. The chapter [Nothing runs until you ask](nothing-runs-yet.qmd) says why
-god waits.
+column, as in `west$revenue` in R or `west.revenue` in Python and in Julia, god stops and
+tells you to use `collect`. The chapter [Nothing runs until you ask](nothing-runs-yet.qmd)
+says why god waits.
 
 `run` does not wait. It gives you the table at once, so it needs no `collect`.
 
@@ -309,9 +352,9 @@ that show a refusal, and you do not need them in your own work.
 Read the tab of the language you use, and look at the others when you are curious. The
 explanation is the same for all of them.
 
-The next page names the parts of a sentence. The one after it lays out the whole
-vocabulary at once, so you can see how little there is to meet. The teaching
-chapters after those take the verbs one or two at a time. They are short, and each one
-begins with a question and the verb that answers it. After them you can answer real
-questions about a table. The [Practice](practice.qmd) chapter, at the end of the part
+The next chapter, [The parts of a sentence](parts-of-a-sentence.qmd), says what each word in
+a step is for. After it, the chapter [All of it at once](all-of-it-at-once.qmd) shows every
+word that god has, so that you see how few there are. The chapters after those teach the
+verbs, one or two at a time. They are short, and each one begins with a question and the verb that answers it.
+After them you can answer real questions about a table. The [Practice](practice.qmd) chapter, at the end of the part
 [From words to sentences](../parts/sentences.qmd), has questions for you to try.

@@ -51,8 +51,8 @@ the two. In the other tabs, it is `=`. In Python and Julia the new
 name has no `col.` before it, because you are giving a name and not reading a
 column.
 
-If you know pandas, note the order. `rename(columns={"old": "new"})` puts the old
-name first.
+If you know pandas or SQL, note the order. pandas writes `rename(columns={"revenue":
+"earned"})`, and SQL writes `revenue AS earned`. Both put the old name first.
 
 ## Several names at once
 
@@ -64,9 +64,9 @@ One `rename` can change as many names as you like:
 
 ```{r}
 run("
-  sales
-    then rename [earned] as [revenue], [spent] as [cost]
-    then pick [product, earned, spent]
+  sales then
+    rename [earned] as [revenue], [spent] as [cost] then
+    pick [product, earned, spent]
 ")
 ```
 
@@ -81,9 +81,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> rename(earned = col.revenue, spent = col.cost)
-  >> pick(col.product, col.earned, col.spent))
+(sales >>
+  rename(earned = col.revenue, spent = col.cost) >>
+  pick(col.product, col.earned, col.spent))
 ```
 
 ### Julia
@@ -181,3 +181,6 @@ collect(sales |> rename(revenue = col.earned))
 
 The message has the two names in the right order, so you can copy that part into your
 sentence.
+
+The next chapter, [Sorting and taking](sorting-and-taking.qmd), puts the rows of a table in
+order.

@@ -43,11 +43,11 @@ Here the share is each sale's cost divided by its revenue:
 
 ```{r}
 run("
-  sales
-    then add [share] as round_to([cost] / [revenue], 2),
-         [hundreds] as round_to([revenue], -2)
-    then pick [product, revenue, cost, share, hundreds]
-    then take 4
+  sales then
+    add [share] as round_to([cost] / [revenue], 2),
+        [hundreds] as round_to([revenue], -2) then
+    pick [product, revenue, cost, share, hundreds] then
+    take 4
 ")
 ```
 
@@ -64,12 +64,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(share = round_to(col.cost / col.revenue, 2),
-         hundreds = round_to(col.revenue, -2))
-  >> pick(col.product, col.revenue, col.cost, col.share,
-          col.hundreds)
-  >> take(4))
+(sales >>
+  add(share = round_to(col.cost / col.revenue, 2),
+      hundreds = round_to(col.revenue, -2)) >>
+  pick(col.product, col.revenue, col.cost, col.share,
+       col.hundreds) >>
+  take(4))
 ```
 
 ### Julia
@@ -89,14 +89,69 @@ The Gadget's share is two thirds, and its digits after the point never end, so
 `round_to` keeps two decimal places and rounds what is left. A half goes away
 from zero, so a share of 0.625 becomes 0.63 and a revenue of 150 becomes 200.
 
+## `round_below` and `round_above`
+
+A box holds four items. How many boxes does each order fill, and how many does it need? A
+division often gives a number with decimal places, and here you need a whole number.
+`round_below` gives the whole number below, and `round_above` gives the whole number above.
+A number that is already whole stays as it is:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  sales then
+    add [filled] as round_below([quantity] / 4),
+        [needed] as round_above([quantity] / 4) then
+    pick [product, quantity, filled, needed] then
+    take 4
+")
+```
+
+### R
+
+```{r}
+sales |>
+  add(filled = round_below(quantity / 4),
+      needed = round_above(quantity / 4)) |>
+  pick(product, quantity, filled, needed) |>
+  take(4)
+```
+
+### Python
+
+```{python}
+(sales >>
+  add(filled = round_below(col.quantity / 4),
+      needed = round_above(col.quantity / 4)) >>
+  pick(col.product, col.quantity, col.filled, col.needed) >>
+  take(4))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  add(filled = round_below(col.quantity / 4),
+      needed = round_above(col.quantity / 4)) |>
+  pick(col.product, col.quantity, col.filled, col.needed) |>
+  take(4)
+```
+
+:::
+
+The order of 6 items fills one box and needs two.
+
+You can also put an aggregation inside them. In a `summarize`,
+`round_below(average(revenue))` is the average without its decimal places.
+
 ## Below, above and nearest
 
-A number can go to a whole number in three ways, and the grammar has a word for
-each. `round_below` takes the whole number below it, `round_above` the one above
-it, and `round_to` with 0 decimal places the nearest one. The first two arrive
-in the [Adding a column](adding-a-column.qmd) chapter. Here are all three, side
-by side. The table `edges` has two halves, two numbers that are not halves, and one whole
-number:
+With 0 decimal places, `round_to` gives the nearest whole number. So there are three ways to
+a whole number, and each has a word. Here are all three, side by side. The table `edges` has
+two halves, two numbers that are not halves, and one whole number:
 
 ```{r}
 #| echo: false
@@ -109,10 +164,10 @@ peek(edges)
 
 ```{r}
 run("
-  edges
-    then add [below] as round_below([n]),
-         [above] as round_above([n]),
-         [nearest] as round_to([n], 0)
+  edges then
+    add [below] as round_below([n]),
+        [above] as round_above([n]),
+        [nearest] as round_to([n], 0)
 ", edges = edges)
 ```
 
@@ -127,9 +182,9 @@ edges |>
 ### Python
 
 ```{python}
-(edges
-  >> add(below = round_below(col.n), above = round_above(col.n),
-         nearest = round_to(col.n, 0)))
+(edges >>
+  add(below = round_below(col.n), above = round_above(col.n),
+      nearest = round_to(col.n, 0)))
 ```
 
 ### Julia
@@ -142,14 +197,145 @@ edges |>
 
 :::
 
-`round_below` still means the smaller number, so -5.5 becomes -6. A half goes
-away from zero under `round_to`, so 5.5 becomes 6 and -5.5 becomes -6.
+Why *below* and *above*, and not *down* and *up*? Because of negative numbers.
+`round_below(-5.5)` is -6, the whole number below -5.5. In a spreadsheet, `ROUNDDOWN` goes
+toward zero and gives -5, so *down* can mean two things. *Below* means only one.
 
-That is a decision, not a default. The `round` that R, Python and Julia each
-have takes a half to the even number beside it, so it makes 2.5 into 2 where
-`round_to` makes it 3. The engines underneath have rules of their own as well.
-The grammar names one rule and writes the same arithmetic for every target, so
-the answer does not depend on where the sentence runs.
+`round_to` takes a half away from zero, so 5.5 becomes 6 and -5.5 becomes -6. The `round`
+that R, Python and Julia each have takes a half to the even number beside it. It makes 2.5
+into 2, and `round_to` makes it 3. The databases that run your sentence have rules of their
+own as well. god has one rule and writes the same arithmetic for all of them, so the answer
+does not depend on where the sentence runs.
+
+## `remainder`: what is left after dividing
+
+Which orders were for an even number of items? A number is even when nothing is left after
+you divide it by 2. `remainder` gives you what is left:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  sales then
+    keep where remainder([quantity], 2) is 0 then
+    pick [product, quantity]
+")
+```
+
+### R
+
+```{r}
+sales |>
+  keep(remainder(quantity, 2) == 0) |>
+  pick(product, quantity)
+```
+
+### Python
+
+```{python}
+(sales >>
+  keep(remainder(col.quantity, 2) == 0) >>
+  pick(col.product, col.quantity))
+```
+
+### Julia
+
+```{julia}
+sales |>
+  keep(remainder(col.quantity, 2) == 0) |>
+  pick(col.product, col.quantity)
+```
+
+:::
+
+What is the remainder of a negative number? Tools do not agree on this. In god, the
+remainder has the sign of the number you divide by. So when you divide by 3, it is always 0,
+1 or 2. The small table `steps` has numbers above and below zero:
+
+```{r}
+#| echo: false
+peek(steps)
+```
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  steps then
+    add [left_over] as remainder([n], 3)
+", steps = steps)
+```
+
+### R
+
+```{r}
+steps |> add(left_over = remainder(n, 3))
+```
+
+### Python
+
+```{python}
+steps >> add(left_over = remainder(col.n, 3))
+```
+
+### Julia
+
+```{julia}
+steps |> add(left_over = remainder(col.n, 3))
+```
+
+:::
+
+For -7, the remainder is 2. R, Python and Julia's `mod` give 2 as well. DuckDB and most
+other databases have a remainder of their own, `%`, and it gives -1. god writes its query so
+that you get 2 everywhere, and the same sentence gives the same answer wherever it runs.
+
+How many whole times does 3 go into a number? This is called *integer division*. It has no
+word of its own in god: write `round_below(n / 3)`.
+
+R, Python and Julia have signs or functions of their own for these two, and you can write
+those. god reads R's `%%`, Python's `%` and Julia's `mod` as `remainder`. It reads R's
+`%/%`, Python's `//` and Julia's `fld` as `round_below` of a division:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("
+  steps then
+    add [left_over] as remainder([n], 3),
+        [thirds] as round_below([n] / 3)
+", steps = steps)
+```
+
+### R
+
+```{r}
+steps |> add(left_over = n %% 3, thirds = n %/% 3)
+```
+
+### Python
+
+```{python}
+steps >> add(left_over = col.n % 3, thirds = col.n // 3)
+```
+
+### Julia
+
+```{julia}
+steps |> add(left_over = mod(col.n, 3), thirds = fld(col.n, 3))
+```
+
+:::
+
+For -7, `thirds` is -3, because -7 divided by 3 is about -2.33, and the whole number below
+that is -3. Julia also has `÷` and `%`, which give -2 and -1 here. god refuses those two,
+and tells you which word to use.
 
 ## A distance in either direction
 
@@ -163,10 +349,10 @@ and keeps the distance:
 
 ```{r}
 run("
-  sales
-    then add [gap] as absolute([revenue] - median([revenue]))
-    then pick [product, revenue, gap]
-    then take 5
+  sales then
+    add [gap] as absolute([revenue] - median([revenue])) then
+    pick [product, revenue, gap] then
+    take 5
 ")
 ```
 
@@ -182,10 +368,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(gap = absolute(col.revenue - median(col.revenue)))
-  >> pick(col.product, col.revenue, col.gap)
-  >> take(5))
+(sales >>
+  add(gap = absolute(col.revenue - median(col.revenue))) >>
+  pick(col.product, col.revenue, col.gap) >>
+  take(5))
 ```
 
 ### Julia
@@ -215,11 +401,11 @@ times 1.05, three times over, which is `power(1.05, 3)`:
 
 ```{r}
 run("
-  sales
-    then add [in_three_years]
-         as round_to([revenue] * power(1.05, 3), 2)
-    then pick [product, revenue, in_three_years]
-    then take 4
+  sales then
+    add [in_three_years]
+        as round_to([revenue] * power(1.05, 3), 2) then
+    pick [product, revenue, in_three_years] then
+    take 4
 ")
 ```
 
@@ -235,10 +421,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(in_three_years = round_to(col.revenue * power(1.05, 3), 2))
-  >> pick(col.product, col.revenue, col.in_three_years)
-  >> take(4))
+(sales >>
+  add(in_three_years = round_to(col.revenue * power(1.05, 3), 2)) >>
+  pick(col.product, col.revenue, col.in_three_years) >>
+  take(4))
 ```
 
 ### Julia
@@ -270,11 +456,11 @@ puts numbers of very different sizes on one short scale:
 
 ```{r}
 run("
-  sales
-    then add [base_ten] as log([revenue], 10),
-         [natural] as log([revenue])
-    then pick [product, revenue, base_ten, natural]
-    then take 4
+  sales then
+    add [base_ten] as log([revenue], 10),
+        [natural] as log([revenue]) then
+    pick [product, revenue, base_ten, natural] then
+    take 4
 ")
 ```
 
@@ -290,11 +476,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(base_ten = log(col.revenue, 10),
-         natural = log(col.revenue))
-  >> pick(col.product, col.revenue, col.base_ten, col.natural)
-  >> take(4))
+(sales >>
+  add(base_ten = log(col.revenue, 10),
+      natural = log(col.revenue)) >>
+  pick(col.product, col.revenue, col.base_ten, col.natural) >>
+  take(4))
 ```
 
 ### Julia
@@ -313,13 +499,9 @@ sales |>
 
 A negative number has no square root, neither zero nor a negative number has a
 logarithm, and nothing can be divided by zero. The grammar answers missing in
-all three cases, on every target. The table `steps` holds zero itself and two
-numbers on each side of it:
-
-```{r}
-#| echo: false
-peek(steps)
-```
+all three cases, on every target. The table `steps`, shown in the section
+[`remainder`: what is left after dividing](#remainder-what-is-left-after-dividing),
+has zero itself and two numbers on each side of it:
 
 ::: {.panel-tabset}
 
@@ -327,11 +509,11 @@ peek(steps)
 
 ```{r}
 run("
-  steps
-    then add [size] as absolute([n]),
-         [root] as square_root([n]),
-         [base_ten] as log([n], 10),
-         [split] as 12 / [n]
+  steps then
+    add [size] as absolute([n]),
+        [root] as square_root([n]),
+        [base_ten] as log([n], 10),
+        [split] as 12 / [n]
 ", steps = steps)
 ```
 
@@ -346,9 +528,9 @@ steps |>
 ### Python
 
 ```{python}
-(steps
-  >> add(size = absolute(col.n), root = square_root(col.n),
-         base_ten = log(col.n, 10), split = 12 / col.n))
+(steps >>
+  add(size = absolute(col.n), root = square_root(col.n),
+      base_ten = log(col.n, 10), split = 12 / col.n))
 ```
 
 ### Julia
@@ -388,12 +570,12 @@ reads, and the sentence is the same sentence:
 
 ```{r}
 run("
-  sales
-    then add [gap] as absolute([revenue] - median([revenue])),
-         [squared] as power([quantity], 2),
-         [root] as square_root([quantity])
-    then pick [quantity, revenue, gap, squared, root]
-    then take 4
+  sales then
+    add [gap] as absolute([revenue] - median([revenue])),
+        [squared] as power([quantity], 2),
+        [root] as square_root([quantity]) then
+    pick [quantity, revenue, gap, squared, root] then
+    take 4
 ")
 ```
 
@@ -410,11 +592,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(gap = abs(col.revenue - median(col.revenue)),
-         squared = col.quantity ** 2, root = np.sqrt(col.quantity))
-  >> pick(col.quantity, col.revenue, col.gap, col.squared, col.root)
-  >> take(4))
+(sales >>
+  add(gap = abs(col.revenue - median(col.revenue)),
+      squared = col.quantity ** 2, root = np.sqrt(col.quantity)) >>
+  pick(col.quantity, col.revenue, col.gap, col.squared, col.root) >>
+  take(4))
 ```
 
 ### Julia
@@ -430,11 +612,9 @@ sales |>
 :::
 
 numpy's functions that are an operator under another name, such as `np.square`
-and `np.reciprocal`, are read as that operator. R's `%%` and `%/%`, and Python's
-`%` and `//`, are read as `remainder` and as `round_below` of a division, which
-Adding a column shows. So are Julia's `mod` and `fld`. Its `%` and `÷` answer
-differently below zero, so they are refused, and the message names the word to
-use.
+and `np.reciprocal`, are read as that operator. The signs and functions that each
+language has for a remainder and for integer division are in the section
+[`remainder`: what is left after dividing](#remainder-what-is-left-after-dividing).
 
 A name the grammar does not have is refused. Where the grammar has a word for
 the same idea, the refusal names it and shows your call written with it, with
@@ -511,10 +691,10 @@ three of the four answers are too large for the small size:
 
 ```{r}
 run("
-  sales
-    then add [large] as [revenue] * 20000000
-    then pick [product, revenue, large]
-    then take 4
+  sales then
+    add [large] as [revenue] * 20000000 then
+    pick [product, revenue, large] then
+    take 4
 ")
 ```
 
@@ -530,10 +710,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(large = col.revenue * 20000000)
-  >> pick(col.product, col.revenue, col.large)
-  >> take(4))
+(sales >>
+  add(large = col.revenue * 20000000) >>
+  pick(col.product, col.revenue, col.large) >>
+  take(4))
 ```
 
 ### Julia

@@ -47,7 +47,7 @@ sales |>
 Julia ends a statement at the end of a line, unless the line says that there is
 more, and a `|>` at its end says so. A line that begins with `|>` is an error,
 "not a unary operator". Inside parentheses the pipe can stand at either end of a
-line, as in the Python tabs of this book.
+line.
 
 `>>` is Python's pipe. If you write it in Julia, god refuses it and shows the
 line with `|>`.
@@ -179,7 +179,7 @@ built, and the right column is what god wrote for it:
 """The sentence's own words for one spelling, handed to `add`."""
 function as_written(spelling)
     sentence = show_as(Core.eval(Main, Meta.parse("sales |> add(x = $spelling)")), "god")
-    return split(string(sentence), "then add [x] as "; limit = 2)[2]
+    return split(string(sentence), r"then\s+add \[x\] as "; limit = 2)[2]
 end
 spellings = split(strip(raw"""
 col.region == "West"

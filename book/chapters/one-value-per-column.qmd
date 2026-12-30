@@ -23,8 +23,8 @@ worked on.
 
 ```{r}
 run('
-  survey
-    then add where (name starts with "q") as (value * 10)
+  survey then
+    add where (name starts with "q") as (value * 10)
 ')
 ```
 
@@ -64,9 +64,9 @@ instead.
 
 ```{r}
 run('
-  survey
-    then summarize where (name ends with "_score") as average(value)
-         by [region]
+  survey then
+    summarize where (name ends with "_score") as average(value)
+              by [region]
 ')
 ```
 
@@ -81,9 +81,9 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> summarize(where(ends_with(name, "_score"), average(value)),
-               by = col.region))
+(survey >>
+  summarize(where(ends_with(name, "_score"), average(value)),
+            by = col.region))
 ```
 
 ### Julia
@@ -105,9 +105,9 @@ group each row is about, so a rule about every text column counts the others:
 
 ```{r}
 run('
-  survey
-    then summarize where (kind is "text") as unique_count(value)
-         by [region]
+  survey then
+    summarize where (kind is "text") as unique_count(value)
+              by [region]
 ')
 ```
 
@@ -121,9 +121,9 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> summarize(where(kind == "text", unique_count(value)),
-               by = col.region))
+(survey >>
+  summarize(where(kind == "text", unique_count(value)),
+            by = col.region))
 ```
 
 ### Julia
@@ -160,8 +160,8 @@ collect(survey |>
 ```{python}
 #| classes: refusal
 try:
-    collect(survey
-      >> summarize(where(starts_with(name, "q"), value * 2)))
+    collect(survey >>
+      summarize(where(starts_with(name, "q"), value * 2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -208,8 +208,8 @@ peek(contacts)
 
 ```{r}
 run('
-  contacts
-    then summarize where kind is "text"
+  contacts then
+    summarize where kind is "text"
       as total(when(value is missing, 1, otherwise 0))
 ')
 ```
@@ -227,8 +227,8 @@ contacts |>
 ### Python
 
 ```{python}
-(contacts
-  >> summarize(
+(contacts >>
+  summarize(
     where(kind == "text",
           total(when(is_missing(value), 1, otherwise = 0)))
   ))
@@ -260,8 +260,8 @@ fills, and `add where` fills every column that the condition chooses:
 
 ```{r}
 run('
-  contacts
-    then add where kind is "text" as first_present(value, "none")
+  contacts then
+    add where kind is "text" as first_present(value, "none")
 ')
 ```
 
@@ -304,8 +304,8 @@ show_as(survey |>
 ### Python
 
 ```{python}
-show_as(survey
-  >> add(where(starts_with(name, "q"), value * 10)), "god")
+show_as(survey >>
+  add(where(starts_with(name, "q"), value * 10)), "god")
 ```
 
 ### Julia
@@ -341,8 +341,8 @@ Each of the three gets two answers:
 
 ```{r}
 run('
-  sales
-    then summarize
+  sales then
+    summarize
       where (kind is "number") as smallest(value) name "{name}_low",
       where (kind is "number") as largest(value) name "{name}_high"
       by [region]
@@ -363,8 +363,8 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(
+(sales >>
+  summarize(
     where(kind == "number", smallest(value), name = "{name}_low"),
     where(kind == "number", largest(value), name = "{name}_high"),
     by = col.region))
@@ -394,12 +394,12 @@ and with one it keeps them and puts new columns after them:
 
 ```{r}
 run('
-  sales
-    then add where (name is in {"revenue", "cost"})
-         as (value / 1000) name "{name}_thousands"
-    then pick where (name contains "revenue"
-         or name contains "cost")
-    then take 3
+  sales then
+    add where (name is in {"revenue", "cost"})
+        as (value / 1000) name "{name}_thousands" then
+    pick where (name contains "revenue"
+         or name contains "cost") then
+    take 3
 ')
 ```
 
@@ -416,11 +416,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(where(is_in(name, "revenue", "cost"), value / 1000,
-               name = "{name}_thousands"))
-  >> pick(where(contains(name, "revenue") | contains(name, "cost")))
-  >> take(3))
+(sales >>
+  add(where(is_in(name, "revenue", "cost"), value / 1000,
+            name = "{name}_thousands")) >>
+  pick(where(contains(name, "revenue") | contains(name, "cost"))) >>
+  take(3))
 ```
 
 ### Julia
@@ -450,10 +450,10 @@ with no `value`, and it reads across the columns the question chooses:
 
 ```{r}
 run('
-  survey
-    then add [score] as total(where name starts with "q"),
-             [best] as largest(where name starts with "q")
-    then pick [name, score, best]
+  survey then
+    add [score] as total(where name starts with "q"),
+        [best] as largest(where name starts with "q") then
+    pick [name, score, best]
 ')
 ```
 
@@ -469,10 +469,10 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> add(score = total(where(starts_with(name, "q"))),
-         best = largest(where(starts_with(name, "q"))))
-  >> pick(col.name, col.score, col.best))
+(survey >>
+  add(score = total(where(starts_with(name, "q"))),
+      best = largest(where(starts_with(name, "q")))) >>
+  pick(col.name, col.score, col.best))
 ```
 
 ### Julia
@@ -500,9 +500,9 @@ is missing from each person's row of `contacts`:
 
 ```{r}
 run('
-  contacts
-    then add [gaps] as total(where (name is not "name")
-         as when(value is missing, 1, otherwise 0))
+  contacts then
+    add [gaps] as total(where (name is not "name")
+        as when(value is missing, 1, otherwise 0))
 ')
 ```
 
@@ -518,10 +518,10 @@ contacts |>
 ### Python
 
 ```{python}
-(contacts
-  >> add(gaps = total(where(name != "name",
-                            when(is_missing(value), 1,
-                                 otherwise = 0)))))
+(contacts >>
+  add(gaps = total(where(name != "name",
+                         when(is_missing(value), 1,
+                              otherwise = 0)))))
 ```
 
 ### Julia
@@ -551,9 +551,9 @@ same condition, with `any` in front of it.
 
 ```{r}
 run('
-  survey
-    then keep where any name starts with "q" as value < 3
-    then pick [respondent, q1_score, q2_score]
+  survey then
+    keep where any name starts with "q" as value < 3 then
+    pick [respondent, q1_score, q2_score]
 ')
 ```
 
@@ -568,9 +568,9 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-    >> keep(where_any(starts_with(name, "q"), value < 3))
-  >> pick(col.respondent, col.q1_score, col.q2_score))
+(survey >>
+    keep(where_any(starts_with(name, "q"), value < 3)) >>
+  pick(col.respondent, col.q1_score, col.q2_score))
 ```
 
 ### Julia
@@ -592,9 +592,9 @@ scored above 2 on all eight?
 
 ```{r}
 run('
-  survey
-    then keep where every name starts with "q" as value > 2
-    then pick [respondent]
+  survey then
+    keep where every name starts with "q" as value > 2 then
+    pick [respondent]
 ')
 ```
 
@@ -609,9 +609,9 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> keep(where_every(starts_with(name, "q"), value > 2))
-  >> pick(col.respondent))
+(survey >>
+  keep(where_every(starts_with(name, "q"), value > 2)) >>
+  pick(col.respondent))
 ```
 
 ### Julia
@@ -650,8 +650,8 @@ collect(survey |>
 ```{python}
 #| classes: refusal
 try:
-    collect(survey
-      >> keep(where_any(starts_with(name, "z"), value > 2)))
+    collect(survey >>
+      keep(where_any(starts_with(name, "z"), value > 2)))
 except GodError as refusal:
     print(refusal)
 ```
@@ -671,6 +671,6 @@ The words are `any` and `every` in the text form, and `where_any` and
 Julia already have, so god leaves that name to them and spells the pair
 `where_any` and `where_every`.
 
-This chapter closes the part on choosing columns. The
+This chapter closes the part on picking columns. The
 [cookbook](../parts/cookbook.qmd) comes next, and it is organized by the
 question rather than by the verb.

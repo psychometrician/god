@@ -11,9 +11,9 @@ Which of the year's orders happened in the West?
 peek(sales)
 ```
 
-Most questions about a table need only some of its rows. `keep` is the verb for that. It takes a **condition**, which
-is a question with a yes or no answer. It asks the question of every row, and keeps
-the rows where the answer is yes.
+Most questions about a table need only some of its rows. `keep` is the verb for that. It
+takes a **condition**, which is a question with a yes or no answer. It asks the question of
+every row, and keeps the rows where the answer is yes:
 
 ::: {.panel-tabset}
 
@@ -53,8 +53,8 @@ quotes in every tab. The section [How to read the four
 tabs](first-pipeline.qmd#how-to-read-the-four-tabs), in the first chapter, says
 more.
 
-This chapter asks one question at a time. Every example below asks about `sales`.
-Here are its fifteen orders, so you can check each answer by eye:
+This chapter asks one question at a time. Every example below asks about `sales`. Here are
+its fifteen orders, so you can check each answer yourself:
 
 ```{r}
 #| echo: false
@@ -109,11 +109,11 @@ the one inside the `run` tab.
 | Is it more? | `>` | `>` |
 | Is it more, or the same? | `>=` | `>=` |
 
-Two small things go wrong most often here. The comparison in R, Python and Julia
-is two equals signs, `==`, because one `=` gives a name to something, as it does
-in `rename`. And text goes in quotes, `"West"`, because a word without them is
-read as a name and not as text. The section [What it refuses](#what-it-refuses)
-shows what happens when the second `=` is left out.
+Two mistakes are easy to make here. The first is to write one equal sign in R, Python or
+Julia, where the comparison needs two, `==`. One equal sign gives a name to something, as it
+does in `rename`. The section [What it refuses](#what-it-refuses) shows the message you get.
+The second is to forget the quotes around a text. `"West"` is a text, and `West` without
+quotes is read as the name of something.
 
 The text form writes the word `is` because `=` has two jobs. SQL compares with
 it, and R, Python and Julia name things with it. `<` and `>` mean the same thing
@@ -204,8 +204,8 @@ dates. So this keeps the orders of the first three months of 2026:
 
 ```{r}
 run('
-  sales
-    then keep where between([date], "2026-01-01", "2026-03-31")
+  sales then
+    keep where between([date], "2026-01-01", "2026-03-31")
 ')
 ```
 
@@ -276,9 +276,9 @@ refuses it, and the message shows `is_in`.
 
 ## Part of a text
 
-Which orders were for a product whose name begins with S? Three questions ask about a piece
-of a text. The first looks at its beginning, the second at its end, and the third looks
-anywhere in it:
+Which orders were for a product whose name begins with S? There are three questions about a
+piece of a text: does the text start with it, does it end with it, and does it contain it?
+This is the first one:
 
 ::: {.panel-tabset}
 
@@ -308,8 +308,8 @@ sales |> keep(starts_with(col.product, "S"))
 
 :::
 
-`contains` finds the letters in any place, so this keeps the orders for a Widget
-or a Gadget:
+The third question finds the letters anywhere in the text. This keeps the orders for a
+Widget or a Gadget, because both names have `dge` in them:
 
 ::: {.panel-tabset}
 
@@ -344,10 +344,10 @@ In R, Python and Julia the three are functions, like `is_in`: `starts_with`,
 comes second.
 
 Capital and small letters are different. If you ask for the product `"gadget"`, you get no
-rows, because the table writes `Gadget` with a capital G. No message appears, because an answer with no
-rows can be the right answer. The section [Upper and lower
-case](tidying-text.qmd#upper-and-lower-case), in the Tidying text chapter, shows
-how to find a word in any mix of the two.
+rows, because the table writes `Gadget` with a capital G. god gives no message, because an
+answer with no rows can be the right answer. The section [Upper and lower
+case](tidying-text.qmd#upper-and-lower-case), in the Tidying text chapter, shows how to find
+a word in any mix of the two.
 
 ## What travels with it
 
@@ -392,8 +392,8 @@ collect(sales |> keep(region = "West"))
 
 :::
 
-Comparing text with a number is also a mistake, because a text is neither more nor
-less than a number. The grammar says so before anything runs:
+Comparing text with a number is also a mistake, because a text is neither more nor less than
+a number. god says so before anything runs:
 
 ::: {.panel-tabset}
 
@@ -423,9 +423,9 @@ collect(sales |> keep(col.region > 100))
 
 :::
 
-No row was read and no empty table came back. The whole sentence was refused, and
-the message shows the step that has the mistake. An empty table could make you
-believe that no order matched.
+The message shows the step that has the mistake. god refuses the whole sentence, and does
+not give you an empty table, because an empty table could make you believe that no order
+matched.
 
 Each example here asked one question. The next chapter, [Combining
 conditions](combining-conditions.qmd), asks two at once, and asks for the rows

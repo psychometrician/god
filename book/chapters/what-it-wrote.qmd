@@ -66,9 +66,9 @@ query
 ### Python
 
 ```{python}
-query = show_as(sales
-  >> summarize(revenue = total(col.revenue),
-               by = col.product), "sql")
+query = show_as(sales >>
+  summarize(revenue = total(col.revenue),
+            by = col.product), "sql")
 query
 ```
 
@@ -109,9 +109,9 @@ show_as(sales |>
 ### Python
 
 ```{python}
-show_as(sales
-  >> summarize(revenue = total(col.revenue),
-               by = col.product), "spark")
+show_as(sales >>
+  summarize(revenue = total(col.revenue),
+            by = col.product), "spark")
 ```
 
 ### Julia
@@ -164,10 +164,10 @@ show_as(sales |>
 ### Python
 
 ```{python}
-show_as(sales
-  >> add(margin = col.revenue - col.cost)
-  >> keep(col.margin > 50)
-  >> sort(col.margin, desc = True), "polars")
+show_as(sales >>
+  add(margin = col.revenue - col.cost) >>
+  keep(col.margin > 50) >>
+  sort(col.margin, desc = True), "polars")
 ```
 
 ### Julia
@@ -195,10 +195,10 @@ show_as(sales |>
 ### Python
 
 ```{python}
-show_as(sales
-  >> add(margin = col.revenue - col.cost)
-  >> keep(col.margin > 50)
-  >> sort(col.margin, desc = True), "pandas")
+show_as(sales >>
+  add(margin = col.revenue - col.cost) >>
+  keep(col.margin > 50) >>
+  sort(col.margin, desc = True), "pandas")
 ```
 
 ### Julia
@@ -226,10 +226,10 @@ show_as(sales |>
 ### Python
 
 ```{python}
-show_as(sales
-  >> add(margin = col.revenue - col.cost)
-  >> keep(col.margin > 50)
-  >> sort(col.margin, desc = True), "pyspark")
+show_as(sales >>
+  add(margin = col.revenue - col.cost) >>
+  keep(col.margin > 50) >>
+  sort(col.margin, desc = True), "pyspark")
 ```
 
 ### Julia
@@ -279,9 +279,9 @@ show_as(marks |>
 ```{python}
 #| classes: refusal
 try:
-    show_as(marks
-      >> widen(name = col.question, value = col.mark,
-               by = col.student), "spark")
+    show_as(marks >>
+      widen(name = col.question, value = col.mark,
+            by = col.student), "spark")
 except GodError as refusal:
     print(refusal)
 ```
@@ -547,9 +547,9 @@ Someone whose work is reading tables, and who will never write a program, can
 still write this one and say whether it asks the right thing:
 
 ```
-sales
-  then keep where [region] is "West"   # this quarter's question
-  then summarize [total] as total([revenue]) by [product]
+sales then
+  keep where [region] is "West" then   # this quarter's question
+  summarize [total] as total([revenue]) by [product]
 ```
 
 The `#` starts a comment that runs to the end of its line, exactly as in R,

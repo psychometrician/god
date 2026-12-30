@@ -13,7 +13,7 @@ its numbers and names are written. Two verbs change the shape: `widen`, from the
 [Rows into columns](../chapters/rows-into-columns.qmd) chapter, and `lengthen`,
 from the [Columns into rows](../chapters/columns-into-rows.qmd) chapter. The
 other three words come from the chapters [Numbers](../chapters/numbers.qmd)
-(`round_to`), [Choosing columns](../chapters/choosing-columns.qmd) (`pick`) and
+(`round_to`), [Picking columns](../chapters/choosing-columns.qmd) (`pick`) and
 [Renaming columns](../chapters/renaming-columns.qmd) (`rename`).
 
 ## How do you get one row per student? {#one-row-per-thing}
@@ -34,8 +34,8 @@ side.
 
 ```{r}
 run("
-  marks
-    then widen name [question], value [mark] by [student]
+  marks then
+    widen name [question], value [mark] by [student]
 ")
 ```
 
@@ -49,8 +49,8 @@ marks |>
 ### Python
 
 ```{python}
-(marks
-  >> widen(name = col.question, value = col.mark, by = col.student))
+(marks >>
+  widen(name = col.question, value = col.mark, by = col.student))
 ```
 
 ### Julia
@@ -94,8 +94,8 @@ into one number.
 
 ```{r}
 run("
-  sales
-    then widen name [product], value total([revenue]) by [region]
+  sales then
+    widen name [product], value total([revenue]) by [region]
 ")
 ```
 
@@ -109,9 +109,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> widen(name = col.product, value = total(col.revenue),
-           by = col.region))
+(sales >>
+  widen(name = col.product, value = total(col.revenue),
+        by = col.region))
 ```
 
 ### Julia
@@ -149,9 +149,9 @@ the grammar knows which cells there are.
 
 ```{r}
 run("
-  sales
-    then widen name [product], value total([revenue]) by [region]
-         missing 0 giving [Gadget, Widget, Doohickey, Sprocket]
+  sales then
+    widen name [product], value total([revenue]) by [region]
+          missing 0 giving [Gadget, Widget, Doohickey, Sprocket]
 ")
 ```
 
@@ -167,11 +167,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> widen(name = col.product, value = total(col.revenue),
-           by = col.region, missing = 0,
-           giving = [col.Gadget, col.Widget, col.Doohickey,
-                     col.Sprocket]))
+(sales >>
+  widen(name = col.product, value = total(col.revenue),
+        by = col.region, missing = 0,
+        giving = [col.Gadget, col.Widget, col.Doohickey,
+                  col.Sprocket]))
 ```
 
 ### Julia
@@ -223,11 +223,11 @@ the answer stays short.
 
 ```{r}
 run('
-  survey
-    then keep where ([region] is "West")
-    then lengthen where (name ends with "_score")
-         as name "q{question}_score", value [score]
-    then pick [name, question, score]
+  survey then
+    keep where ([region] is "West") then
+    lengthen where (name ends with "_score")
+             as name "q{question}_score", value [score] then
+    pick [name, question, score]
 ')
 ```
 
@@ -244,11 +244,11 @@ survey |>
 ### Python
 
 ```{python}
-(survey
-  >> keep(col.region == "West")
-  >> lengthen(where(ends_with(name, "_score")),
-              name = "q{question}_score", value = col.score)
-  >> pick(col.name, col.question, col.score))
+(survey >>
+  keep(col.region == "West") >>
+  lengthen(where(ends_with(name, "_score")),
+           name = "q{question}_score", value = col.score) >>
+  pick(col.name, col.question, col.score))
 ```
 
 ### Julia
@@ -297,12 +297,13 @@ life expectancy in 2007 is 80.7195 years, and a reader needs only 80.7.
 
 ```{r}
 run("
-  gapminder
-    then keep where ([year] is 2007)
-    then summarize [life] as round_to(average([life]), 1),
-         [millions] as round_to(total([population]) / 1000000, 0)
-      by [continent]
-    then sort [life] descending
+  gapminder then
+    keep where ([year] is 2007) then
+    summarize [life] as round_to(average([life]), 1),
+              [millions] as round_to(total([population])
+                                     / 1000000, 0)
+              by [continent] then
+    sort [life] descending
 ")
 ```
 
@@ -322,13 +323,13 @@ gapminder |>
 ### Python
 
 ```{python}
-(gapminder
-  >> keep(col.year == 2007)
-  >> summarize(life = round_to(average(col.life), 1),
-               millions = round_to(total(col.population) / 1000000,
-                                   0),
-               by = col.continent)
-  >> sort(col.life, desc = True))
+(gapminder >>
+  keep(col.year == 2007) >>
+  summarize(life = round_to(average(col.life), 1),
+            millions = round_to(total(col.population) / 1000000,
+                                0),
+            by = col.continent) >>
+  sort(col.life, desc = True))
 ```
 
 ### Julia
@@ -376,13 +377,13 @@ words.
 
 ```{r}
 run("
-  gapminder
-    then keep where ([year] is 2007)
-    then sort [life] descending
-    then take 1 by [continent]
-    then pick [continent, country, life]
-    then rename [Continent] as [continent], [Country] as [country],
-         [Life expectancy] as [life]
+  gapminder then
+    keep where ([year] is 2007) then
+    sort [life] descending then
+    take 1 by [continent] then
+    pick [continent, country, life] then
+    rename [Continent] as [continent], [Country] as [country],
+           [Life expectancy] as [life]
 ")
 ```
 
@@ -401,13 +402,13 @@ gapminder |>
 ### Python
 
 ```{python}
-(gapminder
-  >> keep(col.year == 2007)
-  >> sort(col.life, desc = True)
-  >> take(1, by = col.continent)
-  >> pick(col.continent, col.country, col.life)
-  >> rename(Continent = col.continent, Country = col.country,
-            **{"Life expectancy": col.life}))
+(gapminder >>
+  keep(col.year == 2007) >>
+  sort(col.life, desc = True) >>
+  take(1, by = col.continent) >>
+  pick(col.continent, col.country, col.life) >>
+  rename(Continent = col.continent, Country = col.country,
+         **{"Life expectancy": col.life}))
 ```
 
 ### Julia
@@ -462,9 +463,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> widen(name = col.product, value = col.revenue,
-               by = col.region))
+    collect(sales >>
+      widen(name = col.product, value = col.revenue,
+            by = col.region))
 except GodError as refusal:
     print(refusal)
 ```

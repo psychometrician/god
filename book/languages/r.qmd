@@ -211,7 +211,7 @@ unwrap <- function(s) {
 }
 written_as <- function(e) {
   sentence <- format(eval(bquote(sales |> add(x = .(e)))))
-  unwrap(sub("^.*then add \\[x\\] as ", "", sentence))
+  unwrap(sub("^.*then\\s+add \\[x\\] as ", "", sentence))
 }
 operators <- c(
   'region == "West"', 'region != "West"', 'quantity > 2 & cost < 100',
@@ -235,8 +235,7 @@ around each comparison, so the sentence groups the way R grouped. `%in%` and
 writes, because those two are the same in Python. A `!` in front of either
 becomes the grammar's own `is not missing` or `is not in`,
 which is what a person would write by hand. `%%` and `%/%` give R's own answers,
-signs included, as the [Adding a column](../chapters/adding-a-column.qmd)
-chapter shows.
+signs included, as the [Numbers](../chapters/numbers.qmd) chapter shows.
 
 ## R's functions, read or refused
 

@@ -139,7 +139,7 @@ for (i in seq_len(nrow(card))) {
   p <- eval(parse(text = paste(card$table[i], "|>", lead, card$r[i])))
   collect(p)
   # `then` as a whole word: "lengthen" ends in the same four letters.
-  wrote <- sub("(?s).*\\bthen ", "", paste(format(p), collapse = " "), perl = TRUE)
+  wrote <- sub("(?s).*\\bthen\\s+", "", paste(format(p), collapse = " "), perl = TRUE)
   if (bare(trimws(wrote)) != bare(card$text[i])) {
     stop("the R spelling of ", card$verb[i], " writes ", wrote)
   }
@@ -150,7 +150,7 @@ card$julia <- gsub("True", "true", card$python, fixed = TRUE)
 lead <- ifelse(card$verb == "take_last", "sort(col.date) |> ", "")
 invisible(god_julia_run('more = god_table("more")'))
 wrote <- god_julia_writes(paste0(card$table, " |> ", lead, card$julia))
-wrote <- trimws(gsub("\\s+", " ", sub("(?s).*\\bthen ", "", wrote, perl = TRUE)))
+wrote <- trimws(gsub("\\s+", " ", sub("(?s).*\\bthen\\s+", "", wrote, perl = TRUE)))
 if (any(bare(wrote) != bare(card$text))) {
   stop("the Julia spelling of ", card$verb[bare(wrote) != bare(card$text)][1], " writes ",
        wrote[bare(wrote) != bare(card$text)][1])
@@ -184,7 +184,7 @@ for row in r.card.itertuples():
     lead = "sort(col.date) >> " if row.verb == "take_last" else ""
     p = eval(f"{row.table} >> {lead}{row.python}")
     collect(p)
-    wrote = re.split(r"\bthen ", p.written())[-1].strip()
+    wrote = re.split(r"\bthen\s+", p.written())[-1].strip()
     if bare(wrote) != bare(row.text):
         raise AssertionError(f"the Python spelling of {row.verb} writes {wrote}")
 ```
@@ -204,13 +204,14 @@ teaches <- list(
                                smallest largest standard_deviation
                                unique_count row_count",
   "summarizing-by-group"    = "first last",
-  "adding-a-column"         = "add round_below round_above remainder",
+  "adding-a-column"         = "add",
   "dropping-repeats"        = "drop_duplicates",
   "tidying-text"            = "trim lower upper replace_text split_text
                                characters first_characters last_characters
                                characters_from digits_of join_text join_rows",
   "converting-kinds"        = "to_number to_text",
-  "numbers"                 = "round_to absolute square_root power log",
+  "numbers"                 = "round_to round_below round_above remainder
+                               absolute square_root power log",
   "dates"                   = "to_date to_datetime year month day weekday hour
                                days_between days_after",
   "missing-values"          = "drop_missing fill_missing first_present latest",
@@ -381,7 +382,7 @@ for (i in seq_len(nrow(functions))) {
     "page |> add(ordered = to_date(ordered), shipped = to_date(shipped), started = to_datetime(started)) |> sort(revenue) |> %s(x = %s)",
     functions$step[i], functions$r[i])))
   collect(p)
-  wrote <- sub("(?s).*\\bthen ", "", paste(format(p), collapse = " "), perl = TRUE)
+  wrote <- sub("(?s).*\\bthen\\s+", "", paste(format(p), collapse = " "), perl = TRUE)
   if (trimws(wrote) != paste0(functions$step[i], " [x] as ", functions$write[i])) {
     stop("the R spelling of ", functions$word[i], " writes ", wrote)
   }
@@ -407,7 +408,7 @@ for row in r.functions.itertuples():
              f"started = to_datetime(col.started)) >> sort(col.revenue) "
              f">> {row.step}(x = {row.python})")
     collect(p)
-    wrote = re.split(r"\bthen ", p.written())[-1].strip()
+    wrote = re.split(r"\bthen\s+", p.written())[-1].strip()
     if wrote != f"{row.step} [x] as {row.write}":
         raise AssertionError(f"the Python spelling of {row.word} writes {wrote}")
 ```
@@ -436,7 +437,7 @@ page = DataFrame(
 wrote <- god_julia_writes(sprintf(
   "page |> add(ordered = to_date(col.ordered), shipped = to_date(col.shipped), started = to_datetime(col.started)) |> sort(col.revenue) |> %s(x = %s)",
   functions$step, functions$python))
-wrote <- trimws(sub("(?s).*\\bthen ", "", wrote, perl = TRUE))
+wrote <- trimws(sub("(?s).*\\bthen\\s+", "", wrote, perl = TRUE))
 wanted <- paste0(functions$step, " [x] as ", functions$write)
 if (any(wrote != wanted)) {
   stop("the Julia spelling of ", functions$word[wrote != wanted][1], " writes ", wrote[wrote != wanted][1])

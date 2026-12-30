@@ -1,27 +1,32 @@
 # The six verbs
 
-Six verbs do most of the day-to-day work with a table. With them you can keep rows,
-choose columns, add a column, summarize by group, sort, and take the first few.
+Six verbs do most of the day-to-day work with a table. A **verb** is the first word of a
+step, and it says what the step does. With these six you can keep some of the rows (`keep`),
+pick some of the columns (`pick`), add a column (`add`), summarize by group (`summarize`),
+sort the rows (`sort`), and take the first few rows (`take`).
 
 god has sixteen verbs, and these six are the ones that you will use on most days. The same
 is true of many things: a small part does most of the work. People call this the **80/20
 rule**, because about 80 percent of the work is often done with about 20 percent of the
-tools. The two numbers are only a rough guide, and here they are not exact either.
+tools. The two numbers are only rough.
 
-The guides that dplyr, tidyr, pandas and polars publish show it too. Of the tasks in them
-that god can answer, about seven in ten need only these six verbs. Most of the others need a
-second table, or a table of a different shape, and later parts of this book teach the verbs
-for those.
+These six verbs are enough for most common tasks. The guides for dplyr, tidyr, pandas and
+polars are full of such tasks, because they teach with small examples, such as sorting a table
+by one column. Of the tasks in those guides that god can do, about 70 percent need only these
+six verbs. Most of the rest join two tables, which pandas also calls *merging*, or turn rows
+into columns or columns into rows. Later in this book, the part [More than one
+table](more-tables.qmd) teaches the first, and the part [Changing a table's shape](shape.qmd)
+teaches the other two. For what god cannot do, see the appendix [What this grammar does not
+do](../appendices/e-coverage.qmd).
 
 So learn these six well first. You can do a lot of real work before you need another one.
 
-The idea is not new. The chapter [Why god
-exists](../chapters/why-god-exists.qmd) tells where the operations come from, and
-every tool since has carried the same handful under different names: dplyr, pandas,
-polars, Spark. Two of the six verbs in this part, `keep` and `pick`, are in the
-algebra that E. F. Codd wrote in 1970 [@codd1970], and the query languages that
-followed added the rest. Here all six are spelled once. Nothing here is god's
-invention, and that is the point.
+What the six verbs do is not new, and god did not invent any of it. dplyr, pandas, polars and
+Spark can do the same six things, with names of their own. Two of the things are older than
+all of these tools: E. F. Codd described choosing rows and choosing columns in 1970
+[@codd1970], and SQL and the tools after it added the others. What god brings is one name
+for each, the same in R, in Python and in Julia. The chapter [Why god
+exists](../chapters/why-god-exists.qmd) tells more of this history.
 
 Read the chapters of this part in order, because each one uses what you learned in the
 ones before it. The first chapter shows a whole sentence, so that you see how the words
@@ -49,32 +54,38 @@ rows. `take_last`, in the [Sorting and
 taking](../chapters/sorting-and-taking.qmd) chapter, is `take` from the other
 end.
 
-Each chapter teaches one new idea, and its examples use only words you have
+Each of these chapters teaches one new idea, and its examples use only words you have
 already met. After them, the chapter [The words that
 repeat](../chapters/words-that-repeat.qmd) gathers the small words, such as `by` and
-`all_but`, which work with more than one verb.
+`all_but`, which work with more than one verb. They are not verbs. English has such words
+too: *by*, *but* and *where* say how the other words go together. This book calls them
+**grammar words**.
 
-One law holds the part together: **one word, one meaning**. `by` means the same
-thing after `summarize` as it does after `take`. In each language, there is one way to say
-each thing.
+One rule holds for every word: **one word, one meaning**. For example, `by` means *for each*.
+With `summarize`, it gives you the total for each region. With `take`, it gives you the first
+few rows for each region, and you say how many: `take 2` is two rows, and `take 5` is five.
+In each language, there is one way to say each thing.
 
-The chapters follow the same idea. Each chapter that teaches a new verb has the same parts,
-in the same order:
+The chapters are alike too. Each chapter that teaches a new verb has the same parts, in the
+same order:
 
 1. A question about data, which the new verb answers.
 2. The first example, with a tab for `run` and one for each language. The `run` tab has the
-   sentence in god's own words, so read that one aloud.
+   sentence in god's own words. It reads like pseudocode, but it is real code and it runs.
+   Read that one aloud.
 3. What else the verb can do, and the reason for one choice in its design.
-4. The section *What travels with it*, about what you can use in the same way with other
-   verbs.
+4. The section *What travels with it*, about two things: the grammar words that mean the
+   same with other verbs, such as `by` and `all_but`, and the verbs that work well before or
+   after this one.
 5. The section *What it refuses*, with sentences that god does not accept, and the message
    that it shows for each one.
 
-So after a chapter or two, you know where to find each thing.
+So after a chapter or two, you know where to find each thing. You can also find a word again
+quickly when you come back after a year.
 
-The preface set a goal: read a sentence of god aloud on day one, write one on day
-two, and still have it after a year away. In this part you read, and you learn the
-words. The next part, [Your own data](your-own-data.qmd), lets you use them on a table of
-your own. After it, the part [From words to sentences](sentences.qmd) is about writing,
-and its last chapter lets you check the reading and the writing. Because
-the chapters have the same parts, you can also find a word again quickly after a year.
+The preface set a goal: read a sentence of god aloud on day one, write one on day two, and
+still know how after a year away. In this part you read, and you learn the words. The next
+part, [Your own data](your-own-data.qmd), lets you use them on a table of your own. After it,
+the part [From words to sentences](sentences.qmd) is about writing. Its last chapter,
+[Practice](../chapters/practice.qmd), has questions for you to check your reading and your
+writing.

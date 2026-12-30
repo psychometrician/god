@@ -19,8 +19,8 @@ write in R, Python and Julia. Only the last table, for SQL, has the words of `ru
 | `%in%` | `is_in` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `is.na()` | `is_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `startsWith()`, `endsWith()`, `grepl(fixed = TRUE)` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-| `select()`, `select(-x)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `select()`, `select(-x)` | `pick`, `all_but` | [Picking columns](../chapters/choosing-columns.qmd) |
+| `relocate(x)`, `everything()` | `pick(x, all_but(x))` | [Picking columns](../chapters/choosing-columns.qmd) |
 | `mutate()` | `add`; a column that uses another new one goes in a second `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `arrange()`, `desc()` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `group_by()` + `summarise()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
@@ -61,7 +61,7 @@ write in R, Python and Julia. Only the last table, for SQL, has the words of `ru
 | `as.POSIXct()`, `ymd_hms()`, `mdy_hm()` | `to_datetime`, with the same order | [Dates](../chapters/dates.qmd) |
 | `between()` | `between`, both ends included | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `round()`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log(base = )` are read as they are | [Numbers](../chapters/numbers.qmd) |
-| `floor()`, `ceiling()`, `%%`, `%/%` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%%` and `%/%` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `floor()`, `ceiling()`, `%%`, `%/%` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%%` and `%/%` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `year()`, `month()`, `day()`, `wday()`, `hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
 | `difftime()`, a date `+ n` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
 | `tolower()`, `toupper()`, `str_trim()`, `nchar()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
@@ -90,8 +90,8 @@ of it.
 | `isna()` | `is_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `.str.startswith()`, `.str.endswith()`, `.str.contains(regex=False)` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `select_dtypes()` | `pick`, `where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-| `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `insert()`, `df[["x"] + rest]` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `[[...]]`, `drop(columns=)` | `pick`, `all_but` | [Picking columns](../chapters/choosing-columns.qmd) |
+| `insert()`, `df[["x"] + rest]` | `pick`, the column and then `all_but` it | [Picking columns](../chapters/choosing-columns.qmd) |
 | `assign()` | `add`; a column that uses another new one goes in a second `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `sort_values(ascending=False)` | `sort`, and its `desc` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `groupby().agg()` | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
@@ -127,7 +127,7 @@ of it.
 | `pd.to_datetime(format="%m/%d/%Y")`, `dayfirst=True` | `to_date` or `to_datetime`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `between()` | `between`, both ends included | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `round()`, `abs()`, `np.sqrt`, `**`, `np.log` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs()`, `**`, `np.abs`, `np.sqrt`, `np.log` and `np.power` are read as they are | [Numbers](../chapters/numbers.qmd) |
-| `np.floor`, `np.ceil`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `np.floor`, `np.ceil`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `.dt.year`, `.dt.month`, `.dt.day`, `.dt.dayofweek`, `.dt.hour` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
 | date `-` date, `+ pd.Timedelta(days=n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
 | `.str.lower()`, `.str.upper()`, `.str.strip()`, `.str.len()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
@@ -150,8 +150,8 @@ so there is nothing for the method to read.
 | `is_in([...])` of values | `is_in` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `is_null()` | `is_missing` | [Missing values](../chapters/missing-values.qmd) |
 | `str.starts_with()`, `str.ends_with()`, `str.contains(literal=True)` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-| `select()`, `drop()` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
-| `select("x", pl.exclude("x"))` | `pick`, the column and then `all_but` it | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `select()`, `drop()` | `pick`, `all_but` | [Picking columns](../chapters/choosing-columns.qmd) |
+| `select("x", pl.exclude("x"))` | `pick`, the column and then `all_but` it | [Picking columns](../chapters/choosing-columns.qmd) |
 | `cs.starts_with()`, `cs.ends_with()` | `pick`, `where`, `name`, `starts_with`, `ends_with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
 | `cs.numeric()`, `cs.string()` | `pick`, `where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `with_columns()` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
@@ -190,7 +190,7 @@ so there is nothing for the method to read.
 | `str.to_datetime()`, `str.strptime(pl.Date, "%m/%d/%Y")` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `is_between()` | `between`, both ends included | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `round()`, `abs()`, `sqrt()`, `pow()`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Numbers](../chapters/numbers.qmd) |
-| `floor()`, `ceil()`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `floor()`, `ceil()`, `%`, `//` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `%` and `//` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `dt.year()`, `dt.month()`, `dt.day()`, `dt.weekday()`, `dt.hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
 | date `-` date, `+ pl.duration(days=n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
 | `str.to_lowercase()`, `str.to_uppercase()`, `str.strip_chars()`, `str.len_chars()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
@@ -212,7 +212,7 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 | `in([...])`, `∈` | `is_in`; `in` is read as it is | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `ismissing()` | `is_missing`; `ismissing` is read as it is | [Missing values](../chapters/missing-values.qmd) |
 | `startswith()`, `endswith()`, `contains()`, `occursin()` | `starts_with`, `ends_with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-| `select()`, `select(Not(...))`, `df[:, [...]]` | `pick`, `all_but` | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `select()`, `select(Not(...))`, `df[:, [...]]` | `pick`, `all_but` | [Picking columns](../chapters/choosing-columns.qmd) |
 | `select(r"^q")`, `Cols(startswith("q"))` | `pick`, `where`, `name`, `starts_with` | [The shape of a name](../chapters/shape-of-a-name.qmd) |
 | `names(df, Number)` | `pick`, `where`, `kind` | [What a column holds](../chapters/what-a-column-holds.qmd) |
 | `rename(:old => :new)` | `rename`, the other direction | [Renaming columns](../chapters/renaming-columns.qmd) |
@@ -239,7 +239,7 @@ around it, so `pl.col("revenue").mean()` is `average(col.revenue)`.
 | `parse.(Float64, x)`, `string.(x)`, `Date.(x)` | `to_number`, `to_text`, `to_date` | [Converting kinds](../chapters/converting-kinds.qmd) |
 | `DateTime.(x)`, `dateformat"m/d/y"` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `round(digits = )`, `abs()`, `sqrt()`, `^`, `log()` | `round_to`, `absolute`, `square_root`, `power`, `log`; `abs`, `sqrt`, `^` and `log` are read as they are | [Numbers](../chapters/numbers.qmd) |
-| `floor()`, `ceil()`, `mod()`, `fld()`, `÷` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `mod` and `fld` are read as they are | [Adding a column](../chapters/adding-a-column.qmd) |
+| `floor()`, `ceil()`, `mod()`, `fld()`, `÷` | `round_below`, `round_above`, `remainder`, and `round_below` of a division; `mod` and `fld` are read as they are | [Numbers](../chapters/numbers.qmd) |
 | `year()`, `month()`, `day()`, `dayofweek()`, `hour()` | `year`, `month`, `day`, `weekday` with Monday as 1, `hour` | [Dates](../chapters/dates.qmd) |
 | date `-` date, `+ Day(n)` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
 | `lowercase()`, `uppercase()`, `strip()`, `length()` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |
@@ -262,7 +262,7 @@ differently](../languages/julia.qmd#what-dataframes.jl-writes-differently).
 | `AND`, `OR`, `NOT` | `and`, `or`, `not` | [Combining conditions](../chapters/combining-conditions.qmd) |
 | `IS NULL` | `is missing` | [Missing values](../chapters/missing-values.qmd) |
 | `LIKE 'W%'` | `starts with`, `ends with`, `contains` | [What a column holds](../chapters/what-a-column-holds.qmd) |
-| `SELECT a, b` | `pick` | [Choosing columns](../chapters/choosing-columns.qmd) |
+| `SELECT a, b` | `pick` | [Picking columns](../chapters/choosing-columns.qmd) |
 | computed column in `SELECT` | `add` | [Adding a column](../chapters/adding-a-column.qmd) |
 | `ORDER BY ... DESC`, `LIMIT` | `sort ... descending`, `take` | [Sorting and taking](../chapters/sorting-and-taking.qmd) |
 | `GROUP BY` with aggregates | `summarize ... by` | [Summarizing by group](../chapters/summarizing-by-group.qmd) |
@@ -286,7 +286,7 @@ differently](../languages/julia.qmd#what-dataframes.jl-writes-differently).
 | `CAST(x AS TIMESTAMP)`, `strptime(x, '%m/%d/%Y')` | `to_datetime`, `to_date`, with `"month first"` or `"day first"` | [Dates](../chapters/dates.qmd) |
 | `BETWEEN` | `between` | [Keeping rows](../chapters/keeping-rows.qmd) |
 | `ROUND`, `ABS`, `SQRT`, `POWER`, `LN`, `LOG10` | `round_to`, `absolute`, `square_root`, `power`, `log` | [Numbers](../chapters/numbers.qmd) |
-| `FLOOR`, `CEIL`, `MOD`, `%` | `round_below`, `round_above`, `remainder`, which takes the sign of the divisor where `MOD` takes the other's | [Adding a column](../chapters/adding-a-column.qmd) |
+| `FLOOR`, `CEIL`, `MOD`, `%` | `round_below`, `round_above`, `remainder`, which takes the sign of the divisor where `MOD` takes the other's | [Numbers](../chapters/numbers.qmd) |
 | `EXTRACT(YEAR FROM ...)`, `EXTRACT(ISODOW FROM ...)` | `year`, `month`, `day`, `weekday`, `hour` | [Dates](../chapters/dates.qmd) |
 | `DATEDIFF`, `DATE_ADD` | `days_between`, `days_after` | [Dates](../chapters/dates.qmd) |
 | `LOWER`, `UPPER`, `TRIM`, `LENGTH` | `lower`, `upper`, `trim`, `characters` | [Tidying text](../chapters/tidying-text.qmd) |

@@ -4,12 +4,12 @@ title: "All of it at once"
 
 {{< include ../_setup.qmd >}}
 
-How much is there to learn? Here is the whole of it, on one page, before you
-meet any of it properly. The sentences you just read used a handful of these
-words; every sentence of god you will ever write uses words from this page and
-no others.
+How much is there to learn? This page lists every word that god has. You do not have to
+learn them now. Look through the five lists once, to see how short they are, and come back
+when you need a word.
 
-The example uses `sales`, a table with one row for each order:
+First, here is a sentence that uses some of them. Which region sold the most items in its
+large orders? The table is `sales`, with one row for each order:
 
 ```{r}
 #| echo: false
@@ -22,10 +22,10 @@ peek(sales)
 
 ```{r}
 run("
-  sales
-    then keep where ([revenue] > 150)
-    then summarize [sold] as total([quantity]) by [region]
-    then sort [sold] descending
+  sales then
+    keep where ([revenue] > 150) then
+    summarize [sold] as total([quantity]) by [region] then
+    sort [sold] descending
 ")
 ```
 
@@ -41,10 +41,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.revenue > 150)
-  >> summarize(sold = total(col.quantity), by = col.region)
-  >> sort(col.sold, desc = True))
+(sales >>
+  keep(col.revenue > 150) >>
+  summarize(sold = total(col.quantity), by = col.region) >>
+  sort(col.sold, desc = True))
 ```
 
 ### Julia
@@ -58,9 +58,13 @@ sales |>
 
 :::
 
-One sentence, and it already drew on three of the five lists below. The lists
-are asked from the engine while this page is built. So what you are reading is
-the vocabulary, not a summary of one.
+The sentence keeps the orders that brought in more than 150, adds up their items for each
+region, and puts the largest number first. The answer is East, with 13 items.
+
+In the `run` tab, the words of this sentence come from three of the five lists. `keep`,
+`summarize` and `sort` are verbs. `total` is an aggregation. `then`, `where`, `as`, `by` and
+`descending` are grammar words. god itself writes the lists each time this page is built, so
+no word is missing.
 
 ```{r}
 #| echo: false
@@ -73,57 +77,64 @@ shelf <- function(kind) {
 }
 ```
 
-**The verbs**, each a step that takes a table and gives a table back. The next
-chapters of this part teach the ones that do most of the work, one at a time. The
-rest arrive in the parts that own them.
+**Verbs.** A verb is the first word of a step. It takes a table and gives a table back. The
+chapters of this part teach nine of them, and later parts teach the others.
 
 ```{r}
 #| echo: false
+#| output: asis
 shelf("verb") |> cat()
 ```
 
-**The aggregations**, which collapse a group of rows to one answer. They
-live inside `summarize`, and inside `add` when a group's answer should land
-on every row.
+**Aggregations.** An aggregation reads many values and gives one answer, such as their
+total. You write it inside `summarize`. You can also write it inside `add`, and then every
+row gets the answer beside it.
 
 ```{r}
 #| echo: false
+#| output: asis
 shelf("aggregate") |> cat()
 ```
 
-**The windows**, which answer once per row by looking along the other rows:
-a place, a running total, the value one row back.
+**Windows.** A window function gives an answer for each row, and looks at other rows to find
+it. Examples are the row's place in an order, a running total, and the value from the row
+before.
 
 ```{r}
 #| echo: false
+#| output: asis
 shelf("window") |> cat()
 ```
 
-**The scalar functions**, which compute one value for each row: arithmetic and
-rounding, text repairs and text by position, conversions, the parts of a date
-and the days between dates, a range test, and the first value present.
+**Scalar functions.** A scalar function gives an answer for each row, and looks at that row
+only. These functions round a number, change a text, turn text into a number or a date, or
+find the year of a date.
 
 ```{r}
 #| echo: false
+#| output: asis
 shelf("scalar") |> cat()
 ```
 
-**The grammar words**, which say how the words on either side relate. Five of
-them travel between the verbs so often they get a chapter of their own near
-the end of this part.
+**Grammar words.** These say how the other words go together, as *by*, *but* and *where* do
+in English. Five of them come back with one verb after another, so they have a chapter of
+their own at the end of this part, [The words that repeat](words-that-repeat.qmd).
 
 ```{r}
 #| echo: false
+#| output: asis
 shelf("word") |> cat()
 ```
 
-That is all of it. There is no second list after this one, no family of helper
-functions, and no extra dialect on a cluster. A word that is not on this page is
-not in the grammar, and asking for one gets a refusal that names the nearest
-word or lists the words there are. The size of the list is the argument. A
-vocabulary this size can be read in an hour and remembered whole. The rest of
-this book teaches these lists one or two words at a time, each with the design
-decision that put it there. When you want this page again as a reference, the
-[Every word in the grammar](../appendices/b-every-word.qmd) appendix is the same
-list. It also says what each function is for, what other tools call it, and
-which chapter teaches it.
+Those are all the words. They are the same when the table is in a database or in Spark. If
+you use a word that is not on this page, god refuses the sentence. For a word from another
+tool, such as `sum`, it tells you its own word, `total`. For a word that it does not know,
+it lists the words that it has.
+
+The list is short on purpose, because a short list is easier to remember after a year away.
+The rest of this book teaches the words one or two at a time, and says why each one is
+there. When you want to look up a word, use the appendix [Every word in the
+grammar](../appendices/b-every-word.qmd). It has the same lists, and it says what each
+function is for, what other tools call it, and which chapter teaches it.
+
+The next chapter, [A first look](a-first-look.qmd), begins with one verb, `take`.

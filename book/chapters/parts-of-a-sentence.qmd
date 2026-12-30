@@ -24,9 +24,9 @@ Which three orders brought in the most?
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending
-    then take 3
+  sales then
+    sort [revenue] descending then
+    take 3
 ")
 ```
 
@@ -41,9 +41,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue, desc = True)
-  >> take(3))
+(sales >>
+  sort(col.revenue, desc = True) >>
+  take(3))
 ```
 
 ### Julia
@@ -73,8 +73,8 @@ Here are the two steps of that sentence, in their parts:
 | `take 3` | `take` | `3` | |
 
 The first word of the sentence, `sales`, is a noun too. It is the table that the whole
-sentence is about, and every step works on it, as the step before left it. So you name it
-once.
+sentence is about, and you name it once. The first step works on it, and each later step
+works on the table that the step before it made.
 
 The parts are the same in every language, and they stand in the same order. Only their
 marks are different:
@@ -100,9 +100,9 @@ its usual way, and for `sort` that is the smallest value first:
 
 ```{r}
 run("
-  sales
-    then sort [revenue]
-    then take 3
+  sales then
+    sort [revenue] then
+    take 3
 ")
 ```
 
@@ -117,9 +117,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue)
-  >> take(3))
+(sales >>
+  sort(col.revenue) >>
+  take(3))
 ```
 
 ### Julia
@@ -146,15 +146,23 @@ How can you tell which part a word is? Look at where it stands. In English, *run
 verb in "I run every day" and a noun in "a long run", and its place tells you which one
 it is.
 
-It is the same in god. "Total the margin" is a command in English, but `total` is not a
-verb here. It stands inside a step, such as the `summarize` that makes `total_margin`, so
-it belongs to the noun: *the total of the margin*. The verb of that step is its first word,
+It is the same in god. "Total the margin" is a command in English, but `total` is not a verb
+here. It stands inside a step, such as the `summarize` that makes `total_margin`, so it
+belongs to the noun: *the total of the margin*. The verb of that step is its first word,
 `summarize`.
+
+The grammar words have their places too. In every tab, `by` begins a detail. In the `run`
+tab, `as` stands inside the noun, between a new name and its value. Here is a longer step
+from a `run` tab, in its parts:
+
+| Verb | Noun | Detail |
+|---|---|---|
+| `summarize` | `[total_margin] as total([margin])` | `by [product]` |
 
 ## From a step to a story
 
-Each step is one task. The word `then` joins the steps, and they happen in the order in
-which you read them. Together they make a sentence, and a sentence answers one question.
+Each step is one task. The steps happen in the order in which you read them. Together they
+make a sentence, and a sentence answers one question.
 
 An analysis usually has more than one question. So you keep an answer, give it a name, and
 begin the next sentence with it:
@@ -162,7 +170,7 @@ begin the next sentence with it:
 | In English | In god | What it is for |
 |---|---|---|
 | A command | A step | One task |
-| A sentence | Steps joined by `then` | One question |
+| A sentence | Several steps, one after another | One question |
 | A story | Several sentences | A whole analysis |
 
 The grammar covers the first two. The story is yours: which question comes first, and
@@ -175,9 +183,10 @@ god borrows from English what helps you remember, and leaves the rest. English h
 ways to say one thing, and god has one. English has exceptions to its rules, and you do
 not have to learn any for god.
 
-Two habits are god's own. A sentence begins with its table, so you know what it is about
-before the first verb. And a new name comes before what it stands for: first `total_margin`, and then
-the total of `margin`.
+Two more things are different. An English command begins with its verb, as in *sort the
+sales*. A sentence of god begins with its table, so you know what it is about before you
+read the first verb. And in god, a new name comes before its value: first `total_margin`,
+and then the total of `margin`.
 
-You now know how a sentence is built. The next page has all the words you can build one
-with.
+You now know how a sentence is built. The next chapter, [All of it at
+once](all-of-it-at-once.qmd), lists every word that you can build one with.

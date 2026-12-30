@@ -5,9 +5,12 @@ title: "The words that repeat"
 {{< include ../_setup.qmd >}}
 
 Why did each new verb take less time to learn than the one before it? You have met
-nine verbs now, and five small words that came back with one verb after another. This
-chapter is about those small words. The answer to the question above is that the small words
-never changed.
+nine verbs now, and five words that came back with one verb after another. Those five never
+changed, and that is the answer to the question.
+
+This chapter is about the five. They are not verbs, and they are not functions such as
+`total`. English has such words too: *by*, *but* and *where* say how the other words go
+together. This book calls them **grammar words**.
 
 Some of them look different in `run` and in the three languages, so here is each one in
 both:
@@ -27,15 +30,13 @@ The examples in this chapter use `sales`:
 peek(sales)
 ```
 
-Each of these small words means one thing. Not one thing per verb, one thing. When you meet
-a verb you have never seen, the small words in it already make sense. That is
-most of what makes this grammar easy to remember after a year away.
+Each of these grammar words means one thing, with every verb. So when you meet a new verb,
+you already know the grammar words that go with it. That is a large part of what makes god
+easy to remember after a year away.
 
 ## `by` says which rows go together
 
-You saw `by` on `summarize`, where it made the groups. It is the same word on
-`add`, where it says which rows a value is computed within. It is the same
-word again on `take`, where it says which rows the first few are taken from.
+You have used `by` with `summarize`, which gives one answer for each group:
 
 ::: {.panel-tabset}
 
@@ -43,8 +44,8 @@ word again on `take`, where it says which rows the first few are taken from.
 
 ```{r}
 run("
-  sales
-    then summarize [total] as total([revenue]) by [product]
+  sales then
+    summarize [total] as total([revenue]) by [product]
 ")
 ```
 
@@ -68,9 +69,9 @@ sales |> summarize(total = total(col.revenue), by = col.product)
 
 :::
 
-On `add`, the same word turns a collapse into a broadcast. The aggregation is
-still computed per group, and instead of one row per group, every row gets its
-group's answer, which is exactly what a share needs:
+`by` works with `add` too. What share of its product's revenue did each order bring in? With
+`add`, every row stays, and `total(revenue)` is the total of the row's own group. So you can
+divide the revenue of each order by the total of its product:
 
 ::: {.panel-tabset}
 
@@ -78,10 +79,10 @@ group's answer, which is exactly what a share needs:
 
 ```{r}
 run("
-  sales
-    then add [share] as ([revenue] / total([revenue])) by [product]
-    then pick [product, revenue, share]
-    then sort [product], [revenue]
+  sales then
+    add [share] as ([revenue] / total([revenue])) by [product] then
+    pick [product, revenue, share] then
+    sort [product], [revenue]
 ")
 ```
 
@@ -97,10 +98,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(share = col.revenue / total(col.revenue), by = col.product)
-  >> pick(col.product, col.revenue, col.share)
-  >> sort(col.product, col.revenue))
+(sales >>
+  add(share = col.revenue / total(col.revenue), by = col.product) >>
+  pick(col.product, col.revenue, col.share) >>
+  sort(col.product, col.revenue))
 ```
 
 ### Julia
@@ -114,12 +115,12 @@ sales |>
 
 :::
 
-Read a product's rows and their shares sum to one: each row's revenue over its
-own group's total. In dplyr this pattern needs a grouped mutate and an
-ungroup, and in SQL it needs a window function. Here it is the `by` you
-already know, on a different verb. The chapter [Each row and its
-group](each-row-and-its-group.qmd) uses it to keep rows by what their group says.
-And on `take`, the word means the same thing a third time:
+The shares of each product add up to 1. In SQL, this takes a window function: `revenue /
+SUM(revenue) OVER (PARTITION BY product)`. In god, it is the `by` that you already know. The
+chapter [Each row and its group](each-row-and-its-group.qmd) does more with it.
+
+With `take`, `by` gives you the first rows of each group. This is the largest order of each
+product:
 
 ::: {.panel-tabset}
 
@@ -127,9 +128,9 @@ And on `take`, the word means the same thing a third time:
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending
-    then take 1 by [product]
+  sales then
+    sort [revenue] descending then
+    take 1 by [product]
 ")
 ```
 
@@ -153,9 +154,8 @@ sales |> sort(col.revenue, desc = true) |> take(1, by = col.product)
 
 :::
 
-Three verbs, one word, one meaning. Later you will meet `by` on `join` and on
-`widen`, and it will mean the same thing there: the columns that say which rows
-correspond.
+With all three verbs, `by` says which rows belong together. Later you will meet it with
+`join` and `widen`, and there it says the same.
 
 ## `as` gives something a name
 
@@ -168,10 +168,10 @@ of them, and `rename` and `fill_missing` use the same order:
 
 ```{r}
 run("
-  sales
-    then add [margin] as ([revenue] - [cost])
-    then rename [earned] as [revenue]
-    then pick [product, earned, margin]
+  sales then
+    add [margin] as ([revenue] - [cost]) then
+    rename [earned] as [revenue] then
+    pick [product, earned, margin]
 ")
 ```
 
@@ -187,10 +187,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost)
-  >> rename(earned = col.revenue)
-  >> pick(col.product, col.earned, col.margin))
+(sales >>
+  add(margin = col.revenue - col.cost) >>
+  rename(earned = col.revenue) >>
+  pick(col.product, col.earned, col.margin))
 ```
 
 ### Julia
@@ -206,8 +206,8 @@ sales |>
 
 ## `all_but` names the columns to leave out
 
-Wrap the names you do *not* want. It is the same word in each verb that
-accepts it, which so far is `pick`, and later `lengthen`.
+Put the names of the columns that you do *not* want inside `all_but`. You have used it with
+`pick`, and later you will use it with `lengthen`:
 
 ::: {.panel-tabset}
 
@@ -215,8 +215,8 @@ accepts it, which so far is `pick`, and later `lengthen`.
 
 ```{r}
 run("
-  sales
-    then pick all_but [cost, region]
+  sales then
+    pick all_but [cost, region]
 ")
 ```
 
@@ -251,9 +251,9 @@ tab, you ask with `descending`, after the column. In the other tabs, you ask wit
 
 ```{r}
 run("
-  sales
-    then sort [region], [revenue] descending
-    then pick [region, product, revenue]
+  sales then
+    sort [region], [revenue] descending then
+    pick [region, product, revenue]
 ")
 ```
 
@@ -268,9 +268,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.region, col.revenue, desc = col.revenue)
-  >> pick(col.region, col.product, col.revenue))
+(sales >>
+  sort(col.region, col.revenue, desc = col.revenue) >>
+  pick(col.region, col.product, col.revenue))
 ```
 
 ### Julia
@@ -290,10 +290,7 @@ teaches `rank`.
 ## `where` asks a question
 
 In the `run` tab, `keep where` asks a question about each row. The other tabs need no word
-there, because `keep` holds the question.
-
-Later you will see `where` on `pick`, in every tab, and there it asks about each column. Inside
-it, you write `name` or `kind` to say what you are asking about.
+there, because `keep` holds the question:
 
 ::: {.panel-tabset}
 
@@ -301,8 +298,8 @@ it, you write `name` or `kind` to say what you are asking about.
 
 ```{r}
 run("
-  sales
-    then keep where ([revenue] > 150)
+  sales then
+    keep where ([revenue] > 150)
 ")
 ```
 
@@ -326,12 +323,14 @@ sales |> keep(col.revenue > 150)
 
 :::
 
+Later you will use `where` with `pick`, in every tab, and there it asks a question about each
+column, such as whether it holds numbers.
+
 ## Where `by` does not go
 
-A word that travels still has a boundary, and the boundary is stated rather than
-guessed. `by` means per group, and `sort` already orders every row, so the word
-has nothing to add there and is refused by name. The sentence below is the text
-form, so the call is the same string in every tab:
+`by` does not go with every verb. In English you say *sort by region*, and SQL writes `ORDER
+BY`. In god, `by` makes groups, and `sort` puts the rows of the whole table in order, so it
+takes no `by`. The sentence below is in the text form, so the text is the same in every tab:
 
 ::: {.panel-tabset}
 
@@ -361,27 +360,25 @@ run("sales then sort by [region]")
 
 :::
 
-The message says what `sort` does take: columns, with `descending` after any
-of them.
+The message shows the `sort` without the `by`, and tells you where `descending` goes.
 
 ## Why few rules matter more than many words
 
-A vocabulary is easy to learn and easy to lose. What survives a year away is
-not the word list. It is the rules for putting words together, and those only
-survive if there are few of them and they have no exceptions.
+Words are easy to learn, and easy to forget. After a year away you may have to look up a
+word, and that takes a moment. The rules for putting words together are harder to look up.
+You will remember them if they are few, and if they have no exceptions.
 
-So the test this grammar sets itself is not whether it has a word for
-everything. It is whether a word you learned in one place still means the same
-thing in the next place you meet it. Every part after this one is that test
-being run. You can now apply the grammar's working test yourself. If you can
-say something two ways in this grammar, one of them is a bug, and the author
-wants to hear about it. That sentence is not rhetoric. It is the standard every
-chapter of this part answered to, from the missing `drop` to the missing
-`ascending`. Any reader can test it.
+So god does not try to have a word for everything. It has two goals instead. A word that you
+learned in one place means the same in the next place where you meet it. And each thing has
+one way to say it, which is why there is no second verb for removing columns, and no word
+for a sort with the smallest value first.
 
-The nine verbs and five small words you now have are the everyday core of the
-grammar. You have been reading sentences of god since the first page. The next
-part, [Your own data](../parts/your-own-data.qmd), shows how to ask the same
-questions of a table of your own. After it, the part [From words to
-sentences](../parts/sentences.qmd) is about writing. It puts these words together,
-and its last chapter asks you to write the sentences yourself.
+You can test this as you read the rest of the book. If you find a word that means one thing
+here and another thing there, that is a mistake in god. Please report it on [god's page on
+GitHub](https://github.com/psychometrician/god/issues).
+
+You now know nine verbs and five grammar words, and they are enough for most everyday
+questions about a table. The next part, [Your own data](../parts/your-own-data.qmd), shows
+how to ask the same questions of a table of your own. After it, the part [From words to
+sentences](../parts/sentences.qmd) is about writing. It puts these words together, and its
+last chapter asks you to write the sentences yourself.

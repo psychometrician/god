@@ -41,9 +41,9 @@ reaches `keep`. pandas tries an elementwise *or*, with the verb as one more
 value, and the error that stops it says nothing about a pipe.
 
 A pipeline over several lines goes inside parentheses. Python ends a statement
-at the end of a line, unless a bracket is still open. Inside the parentheses,
-every line can begin with its `>>`, so each step starts a line of its own. The table here
-is `sales`:
+at the end of a line, unless a bracket is still open. This book puts each `>>` at the
+end of a line, so that every new line begins with its verb, as in R and in Julia. The
+table here is `sales`:
 
 ```{r}
 #| echo: false
@@ -53,17 +53,21 @@ peek(sales)
 And here is a pipeline of three steps:
 
 ```{python}
-(sales
-  >> keep(col.region == "West")
-  >> summarize(takings = total(col.revenue), by = col.product)
-  >> sort(col.takings, desc = True))
+(sales >>
+  keep(col.region == "West") >>
+  summarize(takings = total(col.revenue), by = col.product) >>
+  sort(col.takings, desc = True))
 ```
 
-Without the parentheses, Python reads `sales` as a whole statement and stops
-at the next line with a syntax error. A backslash, `\`, at the end of each line
+Without the parentheses, Python takes the end of the first line as the end of the
+code. Nothing follows the `>>` there, so it stops with a syntax error. A backslash, `\`, at the end of each line
 but the last also works. This book uses parentheses, because a backslash is easy
 to get wrong. It must be the very last character on its line, so a space after it
 is an error, and so is a comment. Inside parentheses, both are fine.
+
+Inside the parentheses, `>>` can also stand at the start of a line. Ruff, a program that
+tidies Python code, moves it there. The sentence means the same, so you can leave it as Ruff
+writes it.
 
 ## Columns as `col.name`
 
@@ -90,10 +94,10 @@ A name that you give to a column goes without `col.` in front. In `add(margin = 
 next step reads the new column, so there it is `col.margin`:
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost)
-  >> sort(col.margin, desc = True)
-  >> take(3))
+(sales >>
+  add(margin = col.revenue - col.cost) >>
+  sort(col.margin, desc = True) >>
+  take(3))
 ```
 
 This part is Python's own rule. Inside a call, only a plain name can stand before `=`, so
@@ -119,8 +123,8 @@ of passing a name it cannot write bare, and `rename` and `summarize` take a
 new name the same way:
 
 ```{python}
-show_as(orders
-  >> add(**{"total, with tax": col.total * 1.2}), "god")
+show_as(orders >>
+  add(**{"total, with tax": col.total * 1.2}), "god")
 ```
 
 Inside a name, a space needs nothing in the text form, as `[order date]`
@@ -140,11 +144,11 @@ quotes. Several values for `is_in` are a list, and the sentence writes them in
 braces:
 
 ```{python}
-reviewed = (sales
-  >> keep(is_in(col.region, {'West', 'East'}) &
-          ~is_missing(col.cost))
-  >> add(large = col.revenue > 150, checked = False,
-         cost = when(col.cost > 100, None, otherwise = col.cost)))
+reviewed = (sales >>
+  keep(is_in(col.region, {'West', 'East'}) &
+       ~is_missing(col.cost)) >>
+  add(large = col.revenue > 150, checked = False,
+      cost = when(col.cost > 100, None, otherwise = col.cost)))
 show_as(reviewed, "god")
 ```
 
@@ -173,6 +177,8 @@ page was built, and the right column is what god wrote for it:
 
 ```{python}
 #| include: false
+import re
+
 def unwrap(text):
     """The text without one pair of parentheses around all of it."""
     depth = 0
@@ -185,7 +191,7 @@ def unwrap(text):
 def as_written(spelling):
     """What the verbs wrote for one spelling, handed to `add`."""
     sentence = (sales >> add(x = eval(spelling))).written()
-    return unwrap(sentence.split("then add [x] as ", 1)[1])
+    return unwrap(re.split(r"then\s+add \[x\] as ", sentence, maxsplit=1)[1])
 
 operators = [
     'col.region == "West"', 'col.region != "West"',
@@ -215,8 +221,8 @@ knitr::kable(
 
 `<`, `>`, `<=`, `>=`, `+`, `-`, `*` and `/` keep their symbols, and `==` and
 `!=` become `is` and `is not`. `%`, `//` and `**` become words, and `%` and `//`
-give Python's own answers, signs included, as the [Adding a
-column](../chapters/adding-a-column.qmd) chapter shows. Asking whether a value
+give Python's own answers, signs included, as the
+[Numbers](../chapters/numbers.qmd) chapter shows. Asking whether a value
 is one of several, or whether it is missing, is a function with the column in
 it, as it is in R. Python's
 own `in` and `is` cannot ask either question, and the section [What Python
@@ -251,12 +257,12 @@ so are numpy's `np.sqrt` and `np.mod`:
 
 ```{python}
 import numpy as np
-(sales
-  >> add(gap = abs(col.revenue - col.cost),
-         root = np.sqrt(col.quantity),
-         left_over = np.mod(col.quantity, 3))
-  >> pick(col.product, col.gap, col.root, col.left_over)
-  >> take(3))
+(sales >>
+  add(gap = abs(col.revenue - col.cost),
+      root = np.sqrt(col.quantity),
+      left_over = np.mod(col.quantity, 3)) >>
+  pick(col.product, col.gap, col.root, col.left_over) >>
+  take(3))
 ```
 
 Most of the rest are refused, and the refusal names the grammar's word. It
@@ -381,8 +387,8 @@ Several are told at once:
 ```{python}
 #| classes: refusal
 try:
-    (sales
-      >> widen(index="region", columns="product", values="revenue"))
+    (sales >>
+      widen(index="region", columns="product", values="revenue"))
 except GodError as refusal:
     print(refusal)
 ```
@@ -583,9 +589,9 @@ comes back as one with the same categories, so a plot still puts West first. A
 column that a step makes or changes comes back as text:
 
 ```{python}
-answer = collect(leveled
-  >> keep(col.revenue > 100)
-  >> add(place=upper(col.region)))
+answer = collect(leveled >>
+  keep(col.revenue > 100) >>
+  add(place=upper(col.region)))
 print(list(answer.region.cat.categories))
 print(answer.place.dtype)
 ```

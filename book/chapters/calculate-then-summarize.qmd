@@ -21,10 +21,10 @@ average it for each product:
 
 ```{r}
 run("
-  sales
-    then add [margin] as [revenue] - [cost]
-    then summarize [usual] as average([margin]) by [product]
-    then sort [usual] descending
+  sales then
+    add [margin] as [revenue] - [cost] then
+    summarize [usual] as average([margin]) by [product] then
+    sort [usual] descending
 ")
 ```
 
@@ -40,10 +40,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost)
-  >> summarize(usual = average(col.margin), by = col.product)
-  >> sort(col.usual, desc = True))
+(sales >>
+  add(margin = col.revenue - col.cost) >>
+  summarize(usual = average(col.margin), by = col.product) >>
+  sort(col.usual, desc = True))
 ```
 
 ### Julia
@@ -110,9 +110,9 @@ A function such as `average` can take a calculation as well as a column:
 
 ```{r}
 run("
-  sales
-    then summarize [usual] as average([revenue] - [cost])
-         by [product]
+  sales then
+    summarize [usual] as average([revenue] - [cost])
+              by [product]
 ")
 ```
 
@@ -125,9 +125,9 @@ sales |> summarize(usual = average(revenue - cost), by = product)
 ### Python
 
 ```{python}
-(sales
-  >> summarize(usual = average(col.revenue - col.cost),
-               by = col.product))
+(sales >>
+  summarize(usual = average(col.revenue - col.cost),
+            by = col.product))
 ```
 
 ### Julia
@@ -157,13 +157,13 @@ altogether? Two steps need the margin now. `keep` chooses by it, and
 
 ```{r}
 run("
-  sales
-    then add [margin] as [revenue] - [cost]
-    then keep where [margin] >= 75
-    then summarize [orders] as row_count(),
-         [total_margin] as total([margin])
-         by [product]
-    then sort [total_margin] descending
+  sales then
+    add [margin] as [revenue] - [cost] then
+    keep where [margin] >= 75 then
+    summarize [orders] as row_count(),
+              [total_margin] as total([margin])
+              by [product] then
+    sort [total_margin] descending
 ")
 ```
 
@@ -181,13 +181,13 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost)
-  >> keep(col.margin >= 75)
-  >> summarize(orders = row_count(),
-               total_margin = total(col.margin),
-               by = col.product)
-  >> sort(col.total_margin, desc = True))
+(sales >>
+  add(margin = col.revenue - col.cost) >>
+  keep(col.margin >= 75) >>
+  summarize(orders = row_count(),
+            total_margin = total(col.margin),
+            by = col.product) >>
+  sort(col.total_margin, desc = True))
 ```
 
 ### Julia
@@ -227,9 +227,9 @@ collect(sales |> keep(margin >= 75) |> add(margin = revenue - cost))
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> keep(col.margin >= 75)
-      >> add(margin = col.revenue - col.cost))
+    collect(sales >>
+      keep(col.margin >= 75) >>
+      add(margin = col.revenue - col.cost))
 except GodError as refusal:
     print(refusal)
 ```
@@ -266,12 +266,11 @@ So multiply it by the population to get the whole country, and then add up the c
 
 ```{r}
 run("
-  gapminder
-    then keep where [year] is 2007
-    then add [economy] as [gdp] * [population] / 1000000000
-    then summarize [billions] as round_below(total([economy]))
-         by [continent]
-    then sort [billions] descending
+  gapminder then
+    keep where [year] is 2007 then
+    add [economy] as [gdp] * [population] / 1000000000 then
+    summarize [billions] as total([economy]) by [continent] then
+    sort [billions] descending
 ")
 ```
 
@@ -281,20 +280,18 @@ run("
 gapminder |>
   keep(year == 2007) |>
   add(economy = gdp * population / 1000000000) |>
-  summarize(billions = round_below(total(economy)),
-            by = continent) |>
+  summarize(billions = total(economy), by = continent) |>
   sort(billions, desc = TRUE)
 ```
 
 ### Python
 
 ```{python}
-(gapminder
-  >> keep(col.year == 2007)
-  >> add(economy = col.gdp * col.population / 1000000000)
-  >> summarize(billions = round_below(total(col.economy)),
-               by = col.continent)
-  >> sort(col.billions, desc = True))
+(gapminder >>
+  keep(col.year == 2007) >>
+  add(economy = col.gdp * col.population / 1000000000) >>
+  summarize(billions = total(col.economy), by = col.continent) >>
+  sort(col.billions, desc = True))
 ```
 
 ### Julia
@@ -303,15 +300,14 @@ gapminder |>
 gapminder |>
   keep(col.year == 2007) |>
   add(economy = col.gdp * col.population / 1000000000) |>
-  summarize(billions = round_below(total(col.economy)),
-            by = col.continent) |>
+  summarize(billions = total(col.economy), by = col.continent) |>
   sort(col.billions, desc = true)
 ```
 
 :::
 
 Asia had the largest economy, and Oceania the smallest. The division turns dollars into
-billions of dollars, and `round_below` leaves out the decimal places.
+billions of dollars.
 
 `total(gdp)` would also run, and its answer would mean nothing. It adds the amount
 for one person in China to the amount for one person in Japan. god can check that a

@@ -39,9 +39,9 @@ kind of mistake to find later.
 
 ```{r}
 run("
-  messy
-    then add [word] as to_text([n])
-    then add [digits] as characters([word])
+  messy then
+    add [word] as to_text([n]) then
+    add [digits] as characters([word])
 ")
 ```
 
@@ -56,9 +56,9 @@ messy |>
 ### Python
 
 ```{python}
-(messy
-  >> add(word = to_text(col.n))
-  >> add(digits = characters(col.word)))
+(messy >>
+  add(word = to_text(col.n)) >>
+  add(digits = characters(col.word)))
 ```
 
 ### Julia
@@ -112,10 +112,9 @@ direction.
 Making a number whole sounds like a conversion, and it is not. This grammar has
 one kind of number, so the step converts nothing; it rounds. A rounding has to
 say its direction, or no reader can tell whether -5.5 becomes -5 or -6. So there
-are two words, `round_below` and `round_above`, and they are in the [Adding a
-column](adding-a-column.qmd) chapter, where the arithmetic lives. `to_whole` is
-refused, and its message names both. `round_to`, for the nearest number, is in
-[the next chapter](numbers.qmd).
+are two words, `round_below` and `round_above`, and a third, `round_to`, for the
+nearest number. All three are in [the next chapter](numbers.qmd). `to_whole` is
+refused, and its message names the three.
 
 ::: {.panel-tabset}
 
@@ -123,9 +122,9 @@ refused, and its message names both. `round_to`, for the nearest number, is in
 
 ```{r}
 run("
-  messy
-    then add [as_text] as to_text([n]), [half] as to_number([n]) / 2
-    then pick [n, as_text, half]
+  messy then
+    add [as_text] as to_text([n]), [half] as to_number([n]) / 2 then
+    pick [n, as_text, half]
 ")
 ```
 
@@ -140,9 +139,9 @@ messy |>
 ### Python
 
 ```{python}
-(messy
-  >> add(as_text = to_text(col.n), half = to_number(col.n) / 2)
-  >> pick(col.n, col.as_text, col.half))
+(messy >>
+  add(as_text = to_text(col.n), half = to_number(col.n) / 2) >>
+  pick(col.n, col.as_text, col.half))
 ```
 
 ### Julia
@@ -210,8 +209,8 @@ none:
 
 ```{r}
 run("
-  notes
-    then add [n] as digits_of([note])
+  notes then
+    add [n] as digits_of([note])
 ")
 ```
 
@@ -261,11 +260,11 @@ place of the old one:
 
 ```{r}
 run('
-  signups
-    then add [joined] as to_date([joined], "month first"),
-             [fee] as digits_of([fee]),
-             [visits] as digits_of([visits]),
-             [paid] as [paid] is "Y"
+  signups then
+    add [joined] as to_date([joined], "month first"),
+        [fee] as digits_of([fee]),
+        [visits] as digits_of([visits]),
+        [paid] as [paid] is "Y"
 ')
 ```
 
@@ -282,11 +281,11 @@ signups |>
 ### Python
 
 ```{python}
-(signups
-  >> add(joined = to_date(col.joined, "month first"),
-         fee = digits_of(col.fee),
-         visits = digits_of(col.visits),
-         paid = col.paid == "Y"))
+(signups >>
+  add(joined = to_date(col.joined, "month first"),
+      fee = digits_of(col.fee),
+      visits = digits_of(col.visits),
+      paid = col.paid == "Y"))
 ```
 
 ### Julia
@@ -353,11 +352,11 @@ So the first step below makes them dates, and the second asks for two of their p
 
 ```{r}
 run("
-  sales
-    then add [date] as to_date([date])
-    then add [month] as month([date]), [weekday] as weekday([date])
-    then pick [date, month, weekday, revenue]
-    then take 3
+  sales then
+    add [date] as to_date([date]) then
+    add [month] as month([date]), [weekday] as weekday([date]) then
+    pick [date, month, weekday, revenue] then
+    take 3
 ")
 ```
 
@@ -374,11 +373,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(date = to_date(col.date))
-  >> add(month = month(col.date), weekday = weekday(col.date))
-  >> pick(col.date, col.month, col.weekday, col.revenue)
-  >> take(3))
+(sales >>
+  add(date = to_date(col.date)) >>
+  add(month = month(col.date), weekday = weekday(col.date)) >>
+  pick(col.date, col.month, col.weekday, col.revenue) >>
+  take(3))
 ```
 
 ### Julia
@@ -403,9 +402,9 @@ A date is compared with a date. So put `to_date` around the day you write, too:
 
 ```{r}
 run('
-  sales
-    then add [date] as to_date([date])
-    then keep where [date] >= to_date("2026-08-01")
+  sales then
+    add [date] as to_date([date]) then
+    keep where [date] >= to_date("2026-08-01")
 ')
 ```
 
@@ -420,9 +419,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(date = to_date(col.date))
-  >> keep(col.date >= to_date("2026-08-01")))
+(sales >>
+  add(date = to_date(col.date)) >>
+  keep(col.date >= to_date("2026-08-01")))
 ```
 
 ### Julia

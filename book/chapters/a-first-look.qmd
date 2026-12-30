@@ -39,9 +39,9 @@ Five rows are enough to see what the table holds. Each row is one order. It has 
 date, a region, a product, the number of items, the money it brought in, and what
 it cost.
 
-The other ten orders were not deleted. `sales` still holds all fifteen, and the
-sentence made a new, smaller table. Every verb in this grammar works that way, so
-no step can damage a table you still need.
+The other ten orders were not deleted. `sales` still holds all fifteen, and the sentence
+made a new, smaller table. Every verb works this way, so no step changes the table that you
+began with.
 
 ## Rows and columns
 
@@ -146,5 +146,5 @@ collect(sales |> take("five"))
 :::
 
 `take(2.5)` is refused in the same way, because no table has half a row. The next
-chapter, [Choosing columns](choosing-columns.qmd), makes the table narrower
+chapter, [Picking columns](choosing-columns.qmd), makes the table narrower
 instead of shorter.

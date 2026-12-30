@@ -18,8 +18,8 @@ value in this part is written the same way, as a plain named function inside
 `add`, `keep` or `summarize`, taking columns and giving a column. The words are
 few and closed on purpose. There are a handful of text repairs and words for
 text by position, and four conversions that say what they give. There are words
-for rounding, powers, roots and logarithms, five date parts and two words for
-days, a conditional, and a lookup. When they are not enough, the answer is the
+for rounding, remainders, powers, roots and logarithms, five date parts and two
+words for days, a conditional, and a lookup. When they are not enough, the answer is the
 exit shown in the [What it wrote](../chapters/what-it-wrote.qmd) chapter, not a
 pattern language brought in through a cell.
 

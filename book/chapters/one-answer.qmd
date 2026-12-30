@@ -19,9 +19,9 @@ peek(sales)
 
 ```{r}
 run("
-  sales
-    then summarize [orders] as row_count(),
-         [total_revenue] as total([revenue])
+  sales then
+    summarize [orders] as row_count(),
+              [total_revenue] as total([revenue])
 ")
 ```
 
@@ -35,9 +35,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(orders = row_count(),
-               total_revenue = total(col.revenue)))
+(sales >>
+  summarize(orders = row_count(),
+            total_revenue = total(col.revenue)))
 ```
 
 ### Julia
@@ -80,11 +80,12 @@ One `summarize` can ask several of them:
 
 ```{r}
 run("
-  sales
-    then summarize [usual] as average([revenue]),
-         [middle] as median([revenue]),
-         [low] as smallest([revenue]), [high] as largest([revenue]),
-         [products] as unique_count([product])
+  sales then
+    summarize [usual] as average([revenue]),
+              [middle] as median([revenue]),
+              [low] as smallest([revenue]),
+              [high] as largest([revenue]),
+              [products] as unique_count([product])
 ")
 ```
 
@@ -100,12 +101,12 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> summarize(usual = average(col.revenue),
-               middle = median(col.revenue),
-               low = smallest(col.revenue),
-               high = largest(col.revenue),
-               products = unique_count(col.product)))
+(sales >>
+  summarize(usual = average(col.revenue),
+            middle = median(col.revenue),
+            low = smallest(col.revenue),
+            high = largest(col.revenue),
+            products = unique_count(col.product)))
 ```
 
 ### Julia
@@ -138,9 +139,9 @@ How much did the West bring in? Keep its rows first, and then ask:
 
 ```{r}
 run('
-  sales
-    then keep where [region] is "West"
-    then summarize [total_revenue] as total([revenue])
+  sales then
+    keep where [region] is "West" then
+    summarize [total_revenue] as total([revenue])
 ')
 ```
 
@@ -155,9 +156,9 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> keep(col.region == "West")
-  >> summarize(total_revenue = total(col.revenue)))
+(sales >>
+  keep(col.region == "West") >>
+  summarize(total_revenue = total(col.revenue)))
 ```
 
 ### Julia
@@ -183,8 +184,8 @@ What was left after the costs? An answer can be part of a calculation:
 
 ```{r}
 run("
-  sales
-    then summarize [margin] as total([revenue]) - total([cost])
+  sales then
+    summarize [margin] as total([revenue]) - total([cost])
 ")
 ```
 
@@ -223,11 +224,11 @@ median. `standard_deviation` says how far the values lie from their average:
 
 ```{r}
 run("
-  sales
-    then summarize [lower_quarter] as percentile([revenue], 25),
-         [upper_quarter] as percentile([revenue], 75),
-         [top_tenth] as percentile([revenue], 90),
-         [spread] as standard_deviation([revenue])
+  sales then
+    summarize [lower_quarter] as percentile([revenue], 25),
+              [upper_quarter] as percentile([revenue], 75),
+              [top_tenth] as percentile([revenue], 90),
+              [spread] as standard_deviation([revenue])
 ")
 ```
 
@@ -267,10 +268,12 @@ sales |> summarize(
 :::
 
 The answer can lie between two values of the table. Here the lower quarter is 85, which is
-between an order of 80 and one of 90. The `quantile` of R and of Julia, pandas, and
-polars' `"linear"` rule all count this way. They take a share between 0 and 1 where
-`percentile` takes a percentage, so their `0.9` is `90` here. The standard deviation is
-the sample one, as it is in R, Julia, pandas and polars.
+between an order of 80 and one of 90. No order brought in exactly 85.
+
+R, Julia, pandas and polars call this `quantile`, and they take a share between 0 and 1. So
+`0.9` there is `90` here. The answers are the same, except in polars. Its `quantile` gives
+the nearest value of the table, and it needs `"linear"` to answer as god does. The standard
+deviation is the one for a sample, as it is in all four.
 
 There are twelve aggregations altogether, and you have now met nine. `first` and
 `last` need the rows in an order, and the next chapter shows them. `join_rows` joins

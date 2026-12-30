@@ -20,9 +20,9 @@ that, by putting the rows in order:
 
 ```{r}
 run("
-  sales
-    then sort [revenue] descending
-    then take 3
+  sales then
+    sort [revenue] descending then
+    take 3
 ")
 ```
 
@@ -46,16 +46,16 @@ sales |> sort(col.revenue, desc = true) |> take(3)
 
 :::
 
-Without the `sort`, `take 3` would keep the first three rows in the order the table
-was saved. That is fine for a first look, and wrong for answering a question. The
-`sort` in front turns "some three rows" into "the three largest".
+Without the `sort`, `take 3` would keep the first three rows in the order the table was
+saved. That is enough for a first look, but it does not answer this question. With the
+`sort` in front, the first three rows are the three largest.
 
-Until a sentence sorts, each row stays where your table has it. `keep` takes rows out,
-and `add` gives them another column, but neither one moves a row.
+When a sentence has no `sort`, the rows stay in the order your table has them. `pick` and
+`rename` change the columns, and they never move a row.
 
 ## Why there is no ascending
 
-To put the largest value first, you say so:
+`sort` puts the smallest value first. To put the largest first, you say so:
 
 | Where | Largest first |
 |---|---|
@@ -64,13 +64,10 @@ To put the largest value first, you say so:
 | Python | `sort(col.revenue, desc = True)` |
 | Julia | `sort(col.revenue, desc = true)` |
 
-There is no matching word `ascending`, because ascending is what happens when
-you do not ask for anything. A word that means "do the default" is a second way
-to say the same thing, and every second way costs every reader a small doubt.
-If both spellings exist, do they differ? In this grammar, if two spellings
-existed they *would* differ, so the redundant one is absent. This is the
-smallest example of the rule that each thing has one way to say it, and the
-easiest place to learn it.
+god has no word `ascending`, because it would only say what `sort` already does. SQL has
+such a word, `ASC`, and a sort in SQL is the same with it and without it. In god, each thing
+has one way to say it. If you write `ascending` in the `run` tab, god refuses the sentence
+and shows you the `sort` without it.
 
 ## Several keys
 
@@ -83,8 +80,8 @@ the second one orders the rows that are equal on the first:
 
 ```{r}
 run("
-  sales
-    then sort [product], [revenue] descending
+  sales then
+    sort [product], [revenue] descending
 ")
 ```
 
@@ -126,10 +123,10 @@ R, and `desc = [col.product, col.revenue]` in Python and Julia.
 
 ```{r}
 run("
-  sales
-    then sort [revenue]
-    then take_last 3
-    then pick [product, revenue]
+  sales then
+    sort [revenue] then
+    take_last 3 then
+    pick [product, revenue]
 ")
 ```
 
@@ -145,10 +142,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.revenue)
-  >> take_last(3)
-  >> pick(col.product, col.revenue))
+(sales >>
+  sort(col.revenue) >>
+  take_last(3) >>
+  pick(col.product, col.revenue))
 ```
 
 ### Julia
@@ -178,10 +175,10 @@ even when the `pick` leaves out the column you sorted by:
 
 ```{r}
 run("
-  sales
-    then sort [date] descending
-    then pick [region, revenue]
-    then take 3
+  sales then
+    sort [date] descending then
+    pick [region, revenue] then
+    take 3
 ")
 ```
 
@@ -197,10 +194,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> sort(col.date, desc = True)
-  >> pick(col.region, col.revenue)
-  >> take(3))
+(sales >>
+  sort(col.date, desc = True) >>
+  pick(col.region, col.revenue) >>
+  take(3))
 ```
 
 ### Julia
@@ -214,20 +211,31 @@ sales |>
 
 :::
 
-These are the three newest orders, although no date is left in the table. The
-same is true when a `rename` gives the column another name.
+These are the three newest orders, although the answer has no date in it. The order also
+stays when a `rename` gives the column another name.
 
-## When the cut falls inside a tie
+## Rows that tie
 
-The first example in this chapter has such a tie. Its third and fourth largest
-orders are both 200, and `take 3` kept one of them. It kept the one that comes first
-in the table, because rows that are equal on every key stay in the order they were in.
-A table in a database has no such order, so there it can be either one. That is fine
-when you wanted three rows and wrong when you wanted every order with one of the three
-highest revenues. The `take_last` example has the same tie at its other end.
+Two rows **tie** when they are equal on every key. The first example in this chapter has a
+tie: the third and the fourth largest orders both brought in 200, and `take 3` kept only one
+of them, for a Widget. Rows that tie stay in the order your table has them, and the Widget
+comes first in `sales`. The `take_last` example has the same tie, and it kept the other one,
+for a Doohickey. A table in a database has no order of its own, so there it can be either
+one.
 
-`with ties` keeps every row that is equal to the last one taken. `scores` holds four
-people and their points, and two of them have 9 points:
+If you wanted three rows, one of the two is enough. If you wanted every order with one of
+the three highest revenues, you need both.
+
+You can ask `take` to keep every row that ties with the last one taken:
+
+| Where | Keep the ties |
+|---|---|
+| `run` | `take 2 with ties` |
+| R | `take(2, ties = TRUE)` |
+| Python | `take(2, ties = True)` |
+| Julia | `take(2, ties = true)` |
+
+The small table `scores` has four people and their points, and two of them have 9 points:
 
 ```{r}
 #| echo: false
@@ -241,9 +249,9 @@ peek(scores)
 
 ```{r}
 run("
-  scores
-    then sort [points] descending
-    then take 2 with ties
+  scores then
+    sort [points] descending then
+    take 2 with ties
 ", scores = god_table("scores"))
 ```
 
@@ -260,7 +268,7 @@ scores |> sort(points, desc = TRUE) |> take(2, ties = TRUE)
 ```{python}
 scores = god_table("scores")
 
-scores >> sort(col.points, desc = True) >> take(2, ties=True)
+scores >> sort(col.points, desc = True) >> take(2, ties = True)
 ```
 
 ### Julia
@@ -268,16 +276,16 @@ scores >> sort(col.points, desc = True) >> take(2, ties=True)
 ```{julia}
 scores = god_table("scores")
 
-scores |> sort(col.points, desc = true) |> take(2, ties=true)
+scores |> sort(col.points, desc = true) |> take(2, ties = true)
 ```
 
 :::
 
-Three rows came back from `take 2`. With ties, you can get more rows than the number
-you wrote, so you have to ask for them.
+Three rows came back from `take 2`. With ties, you can get more rows than the number you
+wrote, so you have to ask for them.
 
-It needs a `sort` in front of it, because "equal" has to mean equal on something.
-Without a `sort`, the sentence is refused:
+Ties need a `sort` in front, because two rows tie on the column you sort by. Without a
+`sort`, the sentence is refused:
 
 ::: {.panel-tabset}
 
@@ -293,7 +301,7 @@ collect(scores |> take(2, ties = TRUE))
 ```{python}
 #| classes: refusal
 try:
-    collect(scores >> take(2, ties=True))
+    collect(scores >> take(2, ties = True))
 except GodError as refusal:
     print(refusal)
 ```
@@ -302,30 +310,28 @@ except GodError as refusal:
 
 ```{julia}
 #| error: true
-collect(scores |> take(2, ties=true))
+collect(scores |> take(2, ties = true))
 ```
 
 :::
 
-`take_last` takes it too, and means the same thing at the other end.
+`take_last` can keep ties too, at the other end.
 
-If you are arriving from dplyr, its default here is the opposite of this one.
-`slice_max(points, n = 2)` keeps ties unless you tell it not to, and `take 2`
-drops them unless you tell it to keep them.
+If you know dplyr, note the difference. `slice_max(points, n = 2)` keeps the ties unless you
+tell it not to. `take 2` keeps two rows unless you ask for the ties.
 
 ## What travels with it
 
-- You can ask for the largest first in every place that gives an order, and not only in
-  `sort`.
-- A `sort` in front of `take` answers "which are the largest?" for the whole table.
-  The chapter [The first of each group](the-first-of-each-group.qmd) asks it for
-  each region.
+- You can ask for the largest first in every place that gives an order. Later you will meet
+  `rank`, which gives each row its place in one.
+- A `sort` in front of `take` answers "which are the largest?" for the whole table. The
+  chapter [The first of each group](the-first-of-each-group.qmd) asks it for each region.
 
 ## What it refuses
 
-`take` works on a table with no order, because looking at a few rows is a real thing
-to want. `take_last` does not. A table has no end until something gives it an
-order, so without a `sort` it is refused:
+`take` does not need a `sort`, because sometimes you only want to look at a few rows.
+`take_last` does need one. Until a `sort` puts the rows in order, god does not know which
+ones are the last, so this is refused:
 
 ::: {.panel-tabset}
 
@@ -355,8 +361,8 @@ collect(sales |> take_last(3))
 
 :::
 
-The message names `take` as the word that needs no sort. Wanting a few rows to
-look at is the common reason to arrive here, and that is the verb for it.
+The message shows the sentence with a `sort` in it. It also says that `take` needs no
+`sort`, so use `take` when you want to see any few rows.
 
 `desc = TRUE` is for a sort by one key. With two keys it does not say which one
 to reverse, so R, Python and Julia ask for the name:
@@ -389,6 +395,9 @@ sales |> sort(col.product, col.revenue, desc = true)
 
 :::
 
-In some tools a single setting reverses every key, so a reader who wants only
-the largest revenue first also gets the products from Z to A. Here the sentence
-names the key, and no order changes unless you ask for it.
+In pandas, one setting, `ascending=False`, reverses every key. If you wanted only the
+largest revenue first, you also get the products from Z to A. god asks for the name of the
+key, and reverses only that one.
+
+The next chapter, [Keeping rows](keeping-rows.qmd), asks a question of every row, and keeps
+the rows where the answer is yes.

@@ -4,16 +4,15 @@ title: "Adding a column"
 
 {{< include ../_setup.qmd >}}
 
-What did each order actually earn, and what was the price per unit?
+How much was left of each order after its cost, and what was the price of one item?
 
 ```{r}
 #| echo: false
 peek(sales)
 ```
 
-Neither number is in the table, but the columns needed to compute them are. `add`
-makes a column from the ones already there, and one `add` can make several at
-once.
+Neither number is in the table, but you can calculate both from columns that are. `add`
+makes a new column, and one `add` can make several:
 
 ::: {.panel-tabset}
 
@@ -21,10 +20,10 @@ once.
 
 ```{r}
 run("
-  sales
-    then add [margin] as ([revenue] - [cost]),
-         [price] as ([revenue] / [quantity])
-    then pick [product, quantity, margin, price]
+  sales then
+    add [margin] as ([revenue] - [cost]),
+        [price] as ([revenue] / [quantity]) then
+    pick [product, quantity, margin, price]
 ")
 ```
 
@@ -39,10 +38,10 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost,
-         price = col.revenue / col.quantity)
-  >> pick(col.product, col.quantity, col.margin, col.price))
+(sales >>
+  add(margin = col.revenue - col.cost,
+      price = col.revenue / col.quantity) >>
+  pick(col.product, col.quantity, col.margin, col.price))
 ```
 
 ### Julia
@@ -56,10 +55,9 @@ sales |>
 
 :::
 
-Read the price column down and it repeats by product. Each product sells at
-one price all year in this table, which makes its totals easy to check by
-eye. The new columns are ordinary columns from here on: pickable, keepable,
-sortable, and summable like anything the table arrived with.
+Each product has one price all year, so the price is 25 for every Widget and 60 for every
+Gadget. The new columns are ordinary columns. The steps after the `add` can sort by them,
+add them up, or use them in a `keep`, as they can with any other column.
 
 ## The name goes first
 
@@ -67,9 +65,8 @@ When you make a column, its new name comes first, and then its value. In the `ru
 word between them is `as`. In the other tabs, it is `=`. `rename` and `summarize` use the
 same order, so there is one direction to remember across the whole grammar.
 
-In English you might say it in the other order, "total revenue as sold", and SQL writes it
-that way: `SUM(revenue) AS sold`. god puts the name first because R, Python and Julia do, so
-the order is the same in all four tabs.
+SQL uses the other order: `revenue - cost AS margin`. god puts the name first because R,
+Python and Julia do, so the order is the same in all four tabs.
 
 ## Columns made in one step
 
@@ -84,11 +81,11 @@ that table yet. So give the second column an `add` of its own. Here the first `a
 
 ```{r}
 run("
-  sales
-    then add [margin] as ([revenue] - [cost])
-    then add [doubled] as ([margin] * 2)
-    then keep where ([margin] > 50)
-    then sort [margin] descending
+  sales then
+    add [margin] as ([revenue] - [cost]) then
+    add [doubled] as ([margin] * 2) then
+    keep where ([margin] > 50) then
+    sort [margin] descending
 ")
 ```
 
@@ -105,11 +102,11 @@ sales |>
 ### Python
 
 ```{python}
-(sales
-  >> add(margin = col.revenue - col.cost)
-  >> add(doubled = col.margin * 2)
-  >> keep(col.margin > 50)
-  >> sort(col.margin, desc = True))
+(sales >>
+  add(margin = col.revenue - col.cost) >>
+  add(doubled = col.margin * 2) >>
+  keep(col.margin > 50) >>
+  sort(col.margin, desc = True))
 ```
 
 ### Julia
@@ -128,9 +125,9 @@ If you know dplyr or pandas, this is different. In `mutate` and `assign`, a colu
 another one that the same call makes. Write that in god, and it stops and shows you the
 two steps, as in the section [What it refuses](#what-it-refuses) at the end of this chapter.
 
-The reason is that a step is one step, as in standard SQL. The order of the values inside
-it never matters, so you do not have to look for hidden steps in a line. A second `add`
-costs nothing. No step runs until you ask for the answer, and then the two become one
+god follows standard SQL here. The order of the values inside one step never matters, so you
+do not have to look for a second step hidden inside the first. A second `add` does not make
+the sentence slower. No step runs until you ask for the answer, and then the two become one
 query, as the chapter [Nothing runs until you ask](nothing-runs-yet.qmd) shows.
 
 ## Replacing a column
@@ -146,9 +143,9 @@ doubles `revenue`:
 
 ```{r}
 run("
-  sales
-    then add [revenue] as ([revenue] * 2)
-    then take 3
+  sales then
+    add [revenue] as ([revenue] * 2) then
+    take 3
 ")
 ```
 
@@ -172,282 +169,24 @@ sales |> add(revenue = col.revenue * 2) |> take(3)
 
 :::
 
-A replaced column keeps its place, so `revenue` is still the fifth column, and a
-new column goes after all of them. The doubled `revenue` exists only in the
-sentence's answer. The `sales` your session holds is unchanged, the way every
-verb leaves its table.
-
-Another value in the same step reads the old column too. Suppose one `add` doubles
-`revenue`, and also makes `margin` from `revenue` and `cost`. The margin then comes from the
-revenue before it was doubled. A note tells you so, and shows
-the two steps that read the new one.
-
-## `remainder`: what is left after dividing
-
-Everything so far was written with the four arithmetic signs. One operation
-needs a word of its own. `remainder` divides and hands back what did not
-divide evenly. It is how you ask whether a number is even. These are the orders for
-an even number of items:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run("
-  sales
-    then keep where remainder([quantity], 2) is 0
-    then pick [product, quantity]
-")
-```
-
-### R
-
-```{r}
-sales |>
-  keep(remainder(quantity, 2) == 0) |>
-  pick(product, quantity)
-```
-
-### Python
-
-```{python}
-(sales
-  >> keep(remainder(col.quantity, 2) == 0)
-  >> pick(col.product, col.quantity))
-```
-
-### Julia
-
-```{julia}
-sales |>
-  keep(remainder(col.quantity, 2) == 0) |>
-  pick(col.product, col.quantity)
-```
-
-:::
-
-The answer takes the sign of what you divided by, so a negative number still
-gives a remainder between 0 and one less than the divisor. The table below
-shows it, because this is the half of `remainder` people get wrong.
-
-The small table `steps` has numbers on both sides of zero:
-
-```{r}
-#| echo: false
-steps <- god_table("steps")
-peek(steps)
-```
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run("steps then add [left_over] as remainder([n], 3)",
-    steps = god_table("steps"))
-```
-
-### R
-
-```{r}
-steps <- god_table("steps")
-
-steps |> add(left_over = remainder(n, 3))
-```
-
-### Python
-
-```{python}
-steps = god_table("steps")
-
-steps >> add(left_over = remainder(col.n, 3))
-```
-
-### Julia
-
-```{julia}
-steps = god_table("steps")
-
-steps |> add(left_over = remainder(col.n, 3))
-```
-
-:::
-
-That is the answer of R, of Python and of Julia's `mod`. SQL engines give -1
-where these give 2, and the grammar names which one it means, so the same
-sentence cannot come back two ways depending on where it ran. It is the same
-decision [`weekday`](dates.qmd) needed, for the same reason: a difference that
-never announces itself is worse than one that stops you.
-
-Integer division has no word of its own. It is `round_below(n / 3)`, using a
-word the next section introduces.
-
-You do not have to write either one. R's `%%` and `%/%` are read as `remainder`
-and as `round_below` of a division. So are Python's `%` and `//`, and Julia's
-`mod` and `fld`. They give the same answers, signs included, so the sentence is
-the same:
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run("
-  steps
-    then add [left_over] as remainder([n], 3),
-         [thirds] as round_below([n] / 3)
-", steps = steps)
-```
-
-### R
-
-```{r}
-steps |> add(left_over = n %% 3, thirds = n %/% 3)
-```
-
-### Python
-
-```{python}
-steps >> add(left_over = col.n % 3, thirds = col.n // 3)
-```
-
-### Julia
-
-```{julia}
-steps |> add(left_over = mod(col.n, 3), thirds = fld(col.n, 3))
-```
-
-:::
-
-A value of -7 gives -3 thirds, because the whole number below -2.33 is -3. R's
-`%/%`, Python's `//` and Julia's `fld` answer the same. Julia's `÷` gives -2
-there, and its `%` gives -1 for the remainder. So god refuses those two, and
-names the word to use.
-
-## `round_below` and `round_above`
-
-Dividing rarely comes out even. `round_below` gives the whole number below the
-answer and `round_above` gives the one above, and a value that is already whole
-does not move under either.
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run("
-  sales
-    then add [each] as round_below([revenue] / 7),
-         [pages] as round_above([revenue] / 7)
-    then pick [revenue, each, pages]
-    then take 4
-")
-```
-
-### R
-
-```{r}
-sales |>
-  add(each = round_below(revenue / 7),
-      pages = round_above(revenue / 7)) |>
-  pick(revenue, each, pages) |>
-  take(4)
-```
-
-### Python
-
-```{python}
-(sales
-  >> add(each = round_below(col.revenue / 7),
-         pages = round_above(col.revenue / 7))
-  >> pick(col.revenue, col.each, col.pages)
-  >> take(4))
-```
-
-### Julia
-
-```{julia}
-sales |>
-  add(each = round_below(col.revenue / 7),
-      pages = round_above(col.revenue / 7)) |>
-  pick(col.revenue, col.each, col.pages) |>
-  take(4)
-```
-
-:::
-
-The words say `below` and `above` rather than down and up, and the reason is
-negative numbers. `round_below(-5.5)` is -6, the smaller of the two whole
-numbers beside it. Spreadsheets round "down" the other way, toward zero. That
-gives one word two opposite meanings on two screens, and nobody notices a
-difference like that until an invoice is wrong.
-
-The small table `edges` has numbers on both sides of zero, and two of them are halves:
-
-```{r}
-#| echo: false
-edges <- god_table("edges")
-peek(edges)
-```
-
-::: {.panel-tabset}
-
-### run
-
-```{r}
-run("
-  edges
-    then add [below] as round_below([n]),
-         [above] as round_above([n])
-", edges = god_table("edges"))
-```
-
-### R
-
-```{r}
-edges <- god_table("edges")
-
-edges |> add(below = round_below(n), above = round_above(n))
-```
-
-### Python
-
-```{python}
-edges = god_table("edges")
-
-edges >> add(below = round_below(col.n), above = round_above(col.n))
-```
-
-### Julia
-
-```{julia}
-edges = god_table("edges")
-
-edges |> add(below = round_below(col.n), above = round_above(col.n))
-```
-
-:::
-
-Both can stand around an aggregation too. In a `summarize`,
-`round_below(average(revenue))` is the average without its decimal places.
-
-For the nearest whole number, or a number kept to a given number of decimal
-places, the word is `round_to`. It has a chapter of its own,
-[Numbers](numbers.qmd), in the part on values, beside the words for a number's
-sign, its powers, its roots and its logarithms.
+A replaced column keeps its place, so `revenue` is still the fifth column. A new column goes
+after all the others.
+
+Every value in the same step reads the old column too. If one `add` doubles `revenue` and
+also makes `margin` from `revenue` and `cost`, the margin comes from the revenue before it
+was doubled. god gives you a note that says so, and shows the two steps to write if you want
+the new revenue.
 
 ## What travels with it
 
-- The new name comes first, exactly as it does in `rename` and in `summarize`.
-- The whole expression language works inside `add`: arithmetic here, and, in the
-  part [What goes in a column](../parts/values.qmd), the text repairs,
-  conversions, rounding and powers, dates, and conditionals, all written in this
-  same seat.
-- `by` can follow an `add` whose value summarizes a group, which turns a
-  collapse into a broadcast: the group's one answer written onto every row of
-  the group. The chapter [The words that repeat](words-that-repeat.qmd) shows
-  it, and share-of-group is the idiom it exists for.
+- The new name comes first, as it does in `rename` and in `summarize`.
+- `add` can do more than arithmetic. The part [What goes in a column](../parts/values.qmd)
+  teaches the words for text, dates, numbers and choices between values, and you write all of
+  them inside `add`. To round a price or a share, for example, see the
+  [Numbers](numbers.qmd) chapter.
+- `add` can take a `by` too. An aggregation inside it, such as `total(revenue)`, then gives
+  every row the answer of its group. The chapter [The words that
+  repeat](words-that-repeat.qmd) uses this to give each order its share of a total.
 
 ## What it refuses
 
@@ -468,9 +207,9 @@ collect(sales |>
 ```{python}
 #| classes: refusal
 try:
-    collect(sales
-      >> add(margin = col.revenue - col.cost,
-             doubled = col.margin * 2))
+    collect(sales >>
+      add(margin = col.revenue - col.cost,
+          doubled = col.margin * 2))
 except GodError as refusal:
     print(refusal)
 ```
@@ -486,18 +225,14 @@ collect(sales |>
 
 :::
 
-The message does more than refuse: it names the two-step spelling that works.
-The same law refuses a second mistake, one that R and the text form can spell
-and Python and Julia cannot: making one name twice in a single step. It is
-refused just as directly, because a column silently thrown away is work silently
-thrown away. If you remember that a step is one step, you will never meet either
-message again.
+The message shows the two steps to write.
 
-The third refusal is about the name. `Revenue` and `revenue` are two names to
-the grammar and one to DuckDB and Spark, which read a name without regard to
-case. A table holding both would answer with whichever column the engine found
-first, and say nothing. So a new column whose name differs from an existing
-one only in case is refused:
+One `add` also cannot make two columns with the same name, because one of the two would be
+thrown away. god refuses that in R and in the `run` tab. In Python and Julia, the language
+itself stops you first.
+
+Nor can a new name differ from an old one only in its capital letters. To DuckDB and Spark,
+`Revenue` and `revenue` are the same name, so one table cannot have both:
 
 ::: {.panel-tabset}
 
@@ -527,7 +262,10 @@ collect(sales |> add(Revenue = col.revenue * 2))
 
 :::
 
-The message gives both fixes: a name of its own, or the existing name, written
-as the table writes it, to replace that column. A table that arrives already
-holding two such names is refused before any step runs. There the fix is outside
-the sentence: rename one before you pass the table in.
+The message gives you two choices. Use another name for the new column, or write `revenue`
+as the table does, and replace that column. If your own table already has two such names,
+god refuses it before any step runs. Rename one of them first, with the tools of your
+language.
+
+The next chapter, [Dropping repeats](dropping-repeats.qmd), is about rows that are in a
+table more than once.
