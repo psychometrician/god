@@ -81,12 +81,18 @@ local({
   same <- function(d) isTRUE(all.equal(d[order(d$g), ], by_dplyr, check.attributes = FALSE))
   by_god <- stats::setNames(run("df then summarize [total_x] as total([x]) by [g]", df = df), c("g", "total"))
   stopifnot(nrow(by_dplyr) == 2L, same(by_dt), same(by_sql), same(by_god))
+  # The row for the total of everything, which SQL can add, and god's second sentence for it.
+  rolled <- DBI::dbGetQuery(con, "SELECT g, SUM(x) AS total FROM df GROUP BY ROLLUP (g) ORDER BY g NULLS LAST")
+  all_of_it <- as.data.frame(run("df then summarize [total_x] as total([x])", df = df))
+  stopifnot(identical(as.numeric(rolled$total), c(35, 28, 63)), nrow(all_of_it) == 1L, all_of_it$total_x == 63)
 })
 ```
 
 Every one of those is a fine tool and none of them is the problem. The problem
 is that there are five, and that each has collected rules that have to be
-memorized one by one. Here are a few of those rules.
+memorized one by one. If you forget a rule, one of two things happens. You get an error,
+or you get a result that is not the one you wanted, and no error tells you so. Here are a
+few of those rules, first from pandas and then from dplyr.
 
 pandas has three common ways to keep the rows where `x` is more than 10. All three
 give the same two rows, the ones with 20 and 30:
@@ -127,27 +133,63 @@ print(totals)
 
 The numbers are gone, and `a` and `b` stand in their place. pandas moved `g` out of the
 columns and made it the index, so this table has one column, `x`. If you now ask for
-`totals['g']`, as you would for any column, you get an error. This is why the pandas line
-at the top ends in `.reset_index()`. It makes `g` a column again, and you have to remember
-to write it.
+`totals['g']`, as you would for any column, pandas stops with an error: `KeyError: 'g'`.
+This is why the pandas line at the top ends in `.reset_index()`. It makes `g` a column
+again, and you have to remember to write it.
 
 The index has its uses: pandas can find a row quickly by its label, as in `totals.loc['a']`.
 And you can keep `g` as a column from the start, with `df.groupby('g', as_index=False)`. It is
 one more rule to know.
 
-dplyr has two ways to group:
+dplyr has a rule about groups, and if you forget it, you get no error. In dplyr, `mutate`
+adds a column. The code below is meant to add two: the total of `x` in each group, and then
+the total of `x` in the whole table, which is 63.
+
+```{r}
+#| include: false
+# These three words alone, because all of dplyr would hide god's own `summarize`.
+group_by <- dplyr::group_by
+mutate <- dplyr::mutate
+ungroup <- dplyr::ungroup
+```
+
+```{r}
+df |>
+  group_by(g) |>
+  mutate(group_total = sum(x)) |>
+  mutate(table_total = sum(x))
+```
+
+The code runs, but `table_total` is 35 and 28, and not 63. The groups of `group_by` were
+still there in the last step, so dplyr added up each group again. To get 63, you have to
+remember to write `ungroup()` before the last step:
+
+```{r}
+df |>
+  group_by(g) |>
+  mutate(group_total = sum(x)) |>
+  ungroup() |>
+  mutate(table_total = sum(x))
+```
+
+Groups that stay are useful when the next step needs them too. dplyr also has a second way
+to group, `.by`. Its groups are for one step only, so there is nothing to ungroup. But the
+dot is part of the name, and without it you get another result:
 
 ```
-df |> group_by(g) |> summarise(total = sum(x))
-df |> summarise(total = sum(x), .by = g)
+mutate(total = sum(x), .by = g)    35 and 28, the total of each group
+mutate(total = sum(x), by = g)     63 in every row, and a new column named by
 ```
 
-The totals are the same. But the groups of `.by` are for one step only, and the groups of
-`group_by` can stay for the steps after it. SQL has a rule of another kind, about the
-order of its lines, and the next section shows it.
+Neither line gives an error. The dot has a reason: in `mutate`, a plain name such as `by`
+makes a new column. But `slice_max`, which keeps the rows with the largest values, takes
+`by` without the dot. There, dplyr tells you if you write the wrong one.
+
+Each of these details is small, and you need all of them to get the right answer.
 
 In god, a condition goes in `keep`, the groups go in `by`, and a column is always a
-column. Here is the same operation again, now in god:
+column. The groups of `by` are for one step only, so there is nothing to ungroup. Here is
+the same operation again, now in god:
 
 ::: {.panel-tabset}
 
@@ -193,46 +235,61 @@ assert "g" not in totals.columns and totals.index.name == "g" and "g" in totals.
 assert totals.loc["a"]["x"] == 35 and df.groupby("g", as_index=False)["x"].sum().equals(by_pandas)
 try:
     totals["g"]
-except KeyError:
-    pass
+except KeyError as error:
+    assert str(error) == "'g'"
 else:
     raise AssertionError("pandas finds a grouped column in square brackets now, and the page says it does not")
 ```
 
 ```{r}
 #| include: false
-# And the same of dplyr.
+# And the same of dplyr, and of god where the page says that nothing is left to ungroup.
 local({
-  d <- data.frame(g = c("a", "b", "a"), x = c(1, 2, 3))
-  stays <- dplyr::mutate(dplyr::group_by(d, g), m = mean(x))
-  one_step <- dplyr::mutate(d, m = mean(x), .by = g)
+  kept <- mutate(group_by(df, g), group_total = sum(x))
+  once <- mutate(df, group_total = sum(x), .by = g)
+  after <- function(d) as.numeric(mutate(d, table_total = sum(x))$table_total)
+  by_god <- run("df then add [group_total] as total([x]) by [g] then add [table_total] as total([x])", df = df)
   stopifnot(
-    identical(dplyr::group_vars(stays), "g"), length(dplyr::group_vars(one_step)) == 0L,
-    isTRUE(all.equal(as.data.frame(dplyr::summarise(dplyr::group_by(d, g), total = sum(x))),
-                     as.data.frame(dplyr::summarise(d, total = sum(x), .by = g)))))
+    identical(after(kept), c(35, 28, 35, 28)), all(after(ungroup(kept)) == 63), all(after(once) == 63),
+    all(as.data.frame(by_god)$table_total == 63))
+  # `.by` and `by`: one dot, and another result.
+  dot <- mutate(df, total = sum(x), .by = g)
+  no_dot <- mutate(df, total = sum(x), by = g)
+  told <- tryCatch(dplyr::slice_max(df, x, n = 1, .by = g), error = conditionMessage)
+  stopifnot(
+    identical(as.numeric(dot$total), c(35, 28, 35, 28)), identical(names(dot), c("g", "x", "total")),
+    all(no_dot$total == 63), identical(names(no_dot), c("g", "x", "total", "by")),
+    nrow(dplyr::slice_max(df, x, n = 1, by = g)) == 2L, is.character(told), grepl("use `by`", told, fixed = TRUE))
 })
 ```
 
-The rules are what you have to memorize, such as `.reset_index()` in pandas, and each tool
-has its own. The ideas behind them are the same in all five tools: keep some of the rows,
-put the rows in order, add up a number for each group. Each of these ideas is an
-**operation**. There are only about fifteen of them, and you probably know most of them
-already.
+The rules are what you have to memorize, such as `.reset_index()` in pandas, `ungroup()` in
+dplyr, and when dplyr takes `.by` and when `by`. There are many of them, some are easy to
+miss, and each tool has its own. The ideas behind the rules are the same in all five tools:
+keep some of the rows, put the rows in order, add up a number for each group. Each of these
+ideas is an **operation**. There are only about fifteen operations, and you probably know
+most of them already.
 
-These operations are old. E. F. Codd described choosing rows, choosing columns and joining
-tables in 1970 [@codd1970]. Each one takes a table and gives a table back, so you can put
-one after another, as many as you need. The first version of SQL, in 1974, set out to write
-them in English, and it had groups and totals too [@chamberlin1974]. Little has been added
-since. What changes every few years is how you write the operations, not what they do. So
-god does not bring new ones. It brings one way to write the old ones in three languages.
+These operations are old. In 1970, E. F. Codd, a computer scientist at IBM, wrote a paper
+with a new idea: a database should keep its data in tables [@codd1970]. The same paper
+describes how to choose rows, choose columns and join two tables. Each of these operations
+takes a table and gives a table back, so you can put one after another, as many as you need.
 
-The main additions since 1974 are two. **Window functions** give each row an answer that
-depends on other rows, such as a total so far. **Reshaping** turns columns into rows, and
-rows into columns. Some of the ideas have also been given names. To split a table into
-groups, calculate an answer for each and put the answers together is called
+Two other people at IBM, Donald Chamberlin and Raymond Boyce, invented SQL for databases of
+this kind. Its first version, in 1974, set out to write the operations in English, and it
+had groups and totals too [@chamberlin1974].
+
+Little has been added since. The main additions are two. **Window functions** give each row
+an answer that depends on other rows, such as a total so far. **Reshaping** turns columns
+into rows, and rows into columns. Some of the ideas have also been given names. To split a
+table into groups, calculate an answer for each and put the answers together is called
 split-apply-combine [@wickham2011], and god writes it `summarize ... by`. A table with one
 row for each observation and one column for each variable is called *tidy data*
-[@wickham2014tidy]. god's words were chosen with the users of two tools in mind, pandas
+[@wickham2014tidy].
+
+What changes every few years is how you write the operations, not what they do. So god does
+not bring new ones. It brings one way to write the old ones, as similar as possible in R, in
+Python and in Julia. god's words were chosen with the users of two tools in mind, pandas
 [@mckinney2010] and dplyr [@wickham2023dplyr; @wickham2019tidyverse].
 
 ## The order of the steps
@@ -319,10 +376,18 @@ this book, shows four everyday questions of that kind.
 SQL has this order for a reason. The paper of 1974 on its first version begins its examples
 with a request in English: *Find the names of employees in the toy department*
 [@chamberlin1974]. The query keeps the order of those words: first the names, then the
-employees, then the department. So SQL is written in the order in which you ask for
-something, and god in the order in which you would do it. For a short request, the order of
-asking is easy to read. With groups, conditions and a sort, it is harder to follow, because
-the work has more steps and the query hides their order.
+employees, then the department.
+
+SQL is often called a **declarative** language. You say what result you want, and the
+database decides how to get it. So a query begins with the goal, the columns of the answer,
+and it does not have to show the steps. god is written as steps, because you probably think
+of the work that way. But god also leaves the "how" to the database: DuckDB may do your
+steps in another order, when that is faster and the answer is the same.
+
+So SQL is written in the order in which you ask for something, and god in the order in which
+you would do it. For a short request, the order of asking is easy to read. With groups,
+conditions and a sort, it is harder to follow, because the work has more steps and the query
+hides their order.
 
 People who build SQL see the problem too. In 2024, a group at Google published a paper on
 the problems of SQL, and the order of its parts is the first one they describe
@@ -342,13 +407,14 @@ own database, reads SQL in this form [@chen2024pipe], and so does Spark. Many ot
 databases do not. DuckDB, which this book runs on, lets a query begin with `FROM`, but it
 does not read the pipe.
 
-SQL did not take this pipe from R. The paper names Unix first, and then other tools for
-data. Unix is an operating system, as Windows and macOS are, and it has joined its commands
-with pipes since 1972 [@ritchie1984unix]. In the 1980s, a database for Unix called /rdb
-already joined its steps on tables with pipes [@manis1988rdb]. The sign `|>` is older than
-R's pipe too: it was invented in 1994 for another programming language, and a later one, F#,
-made it popular [@syme2020fsharp]. R's first well-known pipe, `%>%`, came in 2014, and its makers say that F#
-and Unix gave them the idea [@bache2014magrittr].
+SQL did not take this pipe from R. The Google paper lists pipes that people knew already:
+first the ones of Unix, and then those of other tools for data [@shute2024pipe]. Unix is an
+operating system, as Windows and macOS are, and it has joined its commands with pipes since
+1972 [@ritchie1984unix]. In the 1980s, a database for Unix called /rdb already joined its
+steps on tables with pipes [@manis1988rdb]. The sign `|>` is older than R's pipe too: it was
+invented in 1994 for another programming language, and a later one, F#, made it popular
+[@syme2020fsharp]. R's first well-known pipe, `%>%`, came in 2014 with the package `magrittr`
+[@bache2014magrittr]. Its makers say that F# and Unix gave them the idea.
 
 So god invented neither the order nor the pipe. dplyr used both years before, and god keeps
 them, because a sentence that follows your thinking is easier to write and easier to
@@ -371,11 +437,16 @@ began with one operation written five ways, and god is a sixth. It is worth lear
 because it is the same in R, in Python and in Julia.
 
 SQL works in every language too. It is the language of databases, and a database is a
-program that stores tables. In R, Python and Julia, you can write a question in SQL as text
-and send it to a database. If you know SQL well, it is a good choice. But you have to write
-the steps in SQL's order, and not in the order in which you think of them, as the section
-[The order of the steps](#the-order-of-the-steps) shows. With god, you write them in your
-own order, in R, in Python or in Julia. god then writes the SQL for you, and DuckDB runs it.
+program that stores tables. In a sense, SQL is the *lingua franca* of data: the common
+language of people and programs that otherwise use different ones. In R, Python and Julia,
+you can write a question in SQL as text and send it to a database. If you know SQL well, it
+is a good choice.
+
+But you have to write the steps in SQL's order, and not in the order in which you think of
+them, as the section [The order of the steps](#the-order-of-the-steps) shows. With god, you
+write them in your own order, in R, in Python or in Julia. god then writes the SQL for you,
+and DuckDB runs it. So god uses the common language too, and you do not have to write it
+yourself.
 
 ## Where god came from
 
@@ -390,10 +461,10 @@ around them.
 The difficulty starts when I leave R. Some of my work has to be done in Python, and some in
 Databricks, an online service for storing large tables and working with them.
 
-I have tried to learn pandas more than once. I have also tried PySpark more than once, which is
-the way to use Spark from Python. Each time I learned it, and about a week later most of the
-syntax was gone again. The ideas stayed, because they are the same in every tool. What I lost
-was how to write them: which word, in which order, with what inside the parentheses.
+I have tried to learn pandas more than once. I have also tried PySpark more than once, which
+is the way to use Spark from Python. Each time I learned it, and about a week later I had
+forgotten most of the syntax. The ideas stayed, because they are the same in every tool. What
+I lost was how to write them: which word, in which order, with what inside the parentheses.
 
 This has gone on for twenty years. I learn a tool, I move to another language, and I cannot
 keep what I learned. It happened with pandas, data.table, polars and every other package I
@@ -413,10 +484,10 @@ So the reason is not the language.
 data.table is fast, its code is short, and people who work with large tables every day admire
 it. I tried to learn it, and I lost it as quickly as I lost pandas.
 
-The reason is how the code reads. In data.table you write `df[, .(total = sum(x)), by = g]`, and in pandas
-`df.groupby('g')['x'].sum()`. Both are short, and people who use them every day read them
-easily. I could not, after some time away from them. The two tools that I did keep read like a
-sentence to me.
+The reason is how the code reads. In data.table you write `df[, .(total = sum(x)), by = g]`,
+and in pandas `df.groupby('g')['x'].sum()`. Both are short, and people who use them every day
+read them easily. I could not, after some time away from them. dplyr and tidyr, the two tools
+that I did keep, read like a sentence to me.
 
 This is only my preference. Other people find data.table or pandas easier to keep.
 
@@ -466,20 +537,23 @@ What I had left after a week was a row of dots, and no memory of the order they 
 
 `|>` works better for me. It points at the next step, and I can read it as *then*.
 
-So what I wanted was small: the sentence of dplyr and tidyr, in Python and for tables in a
-database, with as little changed as the languages allow.
+What I wanted was simple: to write in Python, and later in Julia, the way I write in R with
+dplyr and tidyr. The words and their order should stay the same. Something should change only
+when Python or Julia cannot write it as R does. I also wanted the same sentences to work
+wherever the table is: in the memory of my own computer, in a database on a server, or in
+Databricks.
 
-There are two main changes: `>>` where R writes `|>`, and `col.revenue` where R writes
-`revenue`. The verbs, the small words and the order of everything are the same in both. `>>` was
-chosen because it points the same way as `|>`. Python cannot have `|>` itself, and the chapter
+Python has two main changes: `>>` where R writes `|>`, and `col.revenue` where R writes
+`revenue`. Julia has only the second one, because it writes `|>` as R does. The verbs, the
+small words and the order of everything are the same in all three. `>>` was chosen because it
+points the same way as `|>`. Python cannot have `|>` itself, and the chapter
 [Writing it in Python](../languages/python.qmd) says why.
 
-Julia came later, and it needed nothing new. It writes `|>` as R does, and `col.revenue` as
-Python does.
-
-So god is not a better dplyr, and it is not trying to be. It reads like dplyr, and it also works
-in Python and in Julia, where dplyr does not. The price is that god has far fewer words than dplyr. You can judge for yourself
-whether that is worth it: the chapter [All of it at once](all-of-it-at-once.qmd) shows them all.
+So god is not a better dplyr or tidyr, and it is not trying to be. It reads like them, and it
+also works in Python and in Julia, where they do not. The price is that god has far fewer
+words, so dplyr and tidyr can do things that god cannot. You can judge for yourself whether
+that is worth it: the chapter [All of it at once](all-of-it-at-once.qmd) shows all of god's
+words.
 
 ### What god has to do well
 
@@ -489,13 +563,18 @@ That does not mean remembering that god exists. It means writing a sentence afte
 without it, and without opening this book.
 
 People keep a skill like riding a bicycle in that way, and they usually do not keep a syntax. So
-god has a short list of words, and a word means the same thing in every sentence. That is also
-why several useful things are missing on purpose, such as rows of subtotals inside an answer.
+god has a short list of words, and a word means the same thing in every sentence.
 
-So success is not a long list of features. No list of words this short covers everything that
-people do with data, and god does not try to. It tries to cover enough, in a form that you can
-keep. The appendix [What this grammar does not do](../appendices/e-coverage.qmd) says what to do
-when you need more.
+To keep the list short, some useful things are left out on purpose. One example is a row for
+the total of everything. The first answer in this chapter has a row for `a`, with 35, and a
+row for `b`, with 28. SQL can add a third row below them, with the total of both, 63. god has
+no word for that. You get the 63 with a second sentence, one without `by`.
+
+So success is not a long list of features. god has only a few words, so it cannot do every
+task that people have with data, and it does not try to. It tries to do the common tasks, with
+words that you can remember. The appendix
+[What this grammar does not do](../appendices/e-coverage.qmd) says what to do when you need
+more.
 
 ## What this grammar borrows, and from where
 
@@ -521,6 +600,6 @@ In each language, god should have one way to say each thing. If you find two, on
 a mistake in god. Please report it on the [page for problems with
 god](https://github.com/psychometrician/god/issues).
 
-Those are the reasons. The words come next, in the part [The six
-verbs](../parts/six-verbs.qmd), and its first chapter answers a whole question with
-one sentence.
+Those are the reasons why god exists. Its words come next, in the part
+[The six verbs](../parts/six-verbs.qmd), and the first chapter there answers a whole question
+with one sentence.
