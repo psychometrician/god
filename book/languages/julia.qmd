@@ -179,7 +179,7 @@ built, and the right column is what god wrote for it:
 """The sentence's own words for one spelling, handed to `add`."""
 function as_written(spelling)
     sentence = show_as(Core.eval(Main, Meta.parse("sales |> add(x = $spelling)")), "god")
-    return split(string(sentence), r"then\s+add \[x\] as "; limit = 2)[2]
+    return split(String(sentence), r"then\s+add \[x\] as "; limit = 2)[2]
 end
 spellings = split(strip(raw"""
 col.region == "West"
