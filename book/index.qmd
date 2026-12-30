@@ -346,6 +346,9 @@ install.packages("god",
             "https://packagemanager.posit.co/cran/latest"))
 ```
 
+Keep both addresses: the first has god, and the second has `DBI` and `duckdb`, which god
+needs.
+
 With R 4.5 or newer, that is all. `R.version.string` shows which R you have. If yours is
 older, the easiest way is to install a new R first. To keep the older one, follow the
 section [Installing god and checking the version](languages/r.qmd#installing-god-and-checking-the-version)
@@ -361,9 +364,9 @@ install.packages("god",
   repos = c("https://psychometrician.r-universe.dev", linux))
 ```
 
-The first address has god. The second has the two packages that god uses: `duckdb`, which
-has the database DuckDB inside it, and `DBI`, which R uses to talk to a database. On
-Linux, R also asks for a C compiler, which most computers with R have.
+Here too, the first address has god, and the second has the two packages that god needs.
+`duckdb` has the database DuckDB inside it, and `DBI` is what R uses to talk to a database.
+On Linux, R also asks for a C compiler, which most computers with R have.
 
 Then load god with `library(god)`, as you load any package in R. You do not need
 `library(duckdb)` or `library(DBI)`, because god uses these two by itself. With the book's

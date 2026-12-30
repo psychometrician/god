@@ -94,6 +94,8 @@ install.packages("god",
             "https://packagemanager.posit.co/cran/latest"))
 ```
 
+Keep both addresses: the first has god, and the second has DBI and duckdb, which god needs.
+
 With R 4.4 or older, R builds god on your computer, and it needs tools for that. `R.version.string` shows which R you
 have. Install the tools first: on Windows, [Rtools](https://cran.r-project.org/bin/windows/Rtools/) for your version of R. On
 a Mac, run `xcode-select --install` in a terminal, and wait until it is finished. Then start R again and run the line
