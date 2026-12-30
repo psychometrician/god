@@ -78,12 +78,12 @@ If you work only in R, dplyr and tidyr are a good choice. The chapter [Why god
 exists](chapters/why-god-exists.qmd), right after this preface, tells the whole
 story.
 
-Behind all of this is one promise:
+Behind all of this is one goal:
 
 > Anyone who works with data should be able to read a sentence of god aloud on day one,
 > write one themselves on day two, and still have it after a year away.
 
-That last clause is the hard one, and it is the reason this project exists.
+The last part is the hard one, and it is the reason that god exists.
 
 A sentence in god is a sequence of plain English verbs. You keep some rows, add a
 column, group and summarize, sort the result, and take the first ten. Each step

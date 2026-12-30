@@ -111,7 +111,7 @@ drawing is a different grammar with a different vocabulary.
 
 That grammar exists, and it is this project's sibling.
 [gog](https://psychometrician.github.io/gog-book/) is a grammar of graphics
-built on the same discipline, by the same author, with the same promise about
+built on the same discipline, by the same author, with the same goal for
 day one and day two. The two are designed to sit next to each other. A question
 usually starts as a table you have to reshape and ends as a picture, so you
 start in god and finish in gog.

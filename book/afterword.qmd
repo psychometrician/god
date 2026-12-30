@@ -1,6 +1,6 @@
 # Afterword {.unnumbered}
 
-The preface made one promise in three clauses: read a sentence of god aloud on day
+The preface set one goal, in three parts: read a sentence of god aloud on day
 one, write one on day two, and still have it after a year away. The
 [Practice](chapters/practice.qmd) chapter let you check the first two. No book can
 check the third, and this page is about that one.
@@ -43,8 +43,8 @@ has a link.
 The grammar is young, and its version number, which still begins with 0, means
 what it says. What it will not do is grow casually. Every word that enters
 answers to the laws, and the vocabulary you learned here is intended to be the
-vocabulary, not this year's draft of it. Stability is a feature you were
-promised, and it binds the road ahead.
+vocabulary, not this year's draft of it. The preface says what the author will try hard to
+keep: a sentence that works today should still work a year from now.
 
 ## Thanks
 

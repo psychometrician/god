@@ -35,8 +35,8 @@ do both would stop being small enough to hold in your head, which is the one
 thing this project will not trade.
 
 That other grammar exists. **gog** is this project's sibling: a grammar of
-graphics, by the same author, built on the same discipline and holding the same
-promise about day one and day two. Most real questions use both, because a
+graphics, by the same author, built on the same discipline, with the same goal
+for day one and day two. Most real questions use both, because a
 question usually starts as a table that is the wrong shape and ends as a picture.
 
 This chapter is one question answered end to end. Nothing else is loaded but

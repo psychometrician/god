@@ -208,9 +208,8 @@ engine, whose own tests check every cell of it.
 
 ## What the laws are for
 
-None of these laws is about data. They are about what a person can retain,
-which is the promise this book opened with. Only a grammar with no exceptions
-is still remembered after a year of not using it. The laws are how the promise
-is enforced against the vocabulary's own growth, and they bind the author
-before they bind you. A proposed word that would break a law is not added,
+None of these laws is about data. They are about what a person can remember, and that is
+the goal this book began with. A grammar with no exceptions is easier to remember after a
+year without it. The laws protect that goal when somebody wants to add a word, and they
+bind the author before they bind you. A proposed word that would break a law is not added,
 however useful it looks.

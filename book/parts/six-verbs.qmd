@@ -72,7 +72,7 @@ in the same order:
 
 So after a chapter or two, you know where to find each thing.
 
-The preface made a promise: read a sentence of god aloud on day one, write one on day
+The preface set a goal: read a sentence of god aloud on day one, write one on day
 two, and still have it after a year away. In this part you read, and you learn the
 words. The next part, [Your own data](your-own-data.qmd), lets you use them on a table of
 your own. After it, the part [From words to sentences](sentences.qmd) is about writing,

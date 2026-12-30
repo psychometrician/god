@@ -2,13 +2,16 @@
 
 {{< include ../_setup.qmd >}}
 
-god exists so that you can learn one set of words for work with tables, use it in
-R, in Python and in Julia, and still know it a year later.
+god exists so that you can learn one set of words for work with tables, and use it in R, in
+Python and in Julia. The hope is that you still know these words a year later.
 
-Getting an answer from a table was not the problem. Many tools do that well, and god
-uses one of them, DuckDB, for exactly that work. What was missing is a way for a person
-to say what they want: the same way in each language, and easy to remember. The rest of
-this chapter gives the reasons, and it begins with the tools that are here already.
+Many tools can already get an answer from a table, and they do it well. god uses one of
+them, DuckDB, for exactly that work. The problem is that there are too many, and each one
+has its own way to write the same thing. When you move to another tool, or to another
+language, you know what you want to do, but you have to learn again how to write it. What
+was missing is one way to say what you want: the same in each language, and easy to
+remember. The rest of this chapter gives the reasons, and it begins with the tools that
+are here already.
 
 ## One operation, five spellings
 
@@ -76,7 +79,8 @@ local({
   DBI::dbWriteTable(con, "df", df)
   by_sql <- DBI::dbGetQuery(con, "SELECT g, SUM(x) AS total FROM df GROUP BY g")
   same <- function(d) isTRUE(all.equal(d[order(d$g), ], by_dplyr, check.attributes = FALSE))
-  stopifnot(nrow(by_dplyr) == 2L, same(by_dt), same(by_sql))
+  by_god <- stats::setNames(run("df then summarize [total_x] as total([x]) by [g]", df = df), c("g", "total"))
+  stopifnot(nrow(by_dplyr) == 2L, same(by_dt), same(by_sql), same(by_god))
 })
 ```
 
@@ -143,7 +147,38 @@ The totals are the same. But the groups of `.by` are for one step only, and the 
 order of its lines, and the next section shows it.
 
 In god, a condition goes in `keep`, the groups go in `by`, and a column is always a
-column.
+column. Here is the same operation again, now in god:
+
+::: {.panel-tabset}
+
+### run
+
+```{r}
+run("df then summarize [total_x] as total([x]) by [g]")
+```
+
+### R
+
+```{r}
+df |> summarize(total_x = total(x), by = g)
+```
+
+### Python
+
+```{python}
+df >> summarize(total_x = total(col.x), by = col.g)
+```
+
+### Julia
+
+```{julia}
+df |> summarize(total_x = total(col.x), by = col.g)
+```
+
+:::
+
+The two totals are the same as before. The words are the same in every tab, and only small
+marks around them change.
 
 ```{python}
 #| include: false
@@ -229,6 +264,7 @@ sales
 
 `then` is the word you would use yourself, to explain the work to a colleague. In R and
 in Julia it is written `|>`, in Python it is written `>>`, and the order stays the same.
+Such a sign is called a **pipe**. It hands the table from one step to the next.
 
 SQL asks the same question in another order:
 
@@ -306,11 +342,12 @@ own database, reads SQL in this form [@chen2024pipe], and so does Spark. Many ot
 databases do not. DuckDB, which this book runs on, lets a query begin with `FROM`, but it
 does not read the pipe.
 
-SQL did not take this pipe from R. The paper names Unix first, which has had pipes since
-1972 [@ritchie1984unix], and then other tools for data. In the 1980s, a database for Unix
-called /rdb already joined its steps on tables with pipes [@manis1988rdb]. The sign `|>` is
-older than R's pipe too: it was invented in 1994 for another language, and F# made it popular
-[@syme2020fsharp]. R's first well-known pipe, `%>%`, came in 2014, and its makers say that F#
+SQL did not take this pipe from R. The paper names Unix first, and then other tools for
+data. Unix is an operating system, as Windows and macOS are, and it has joined its commands
+with pipes since 1972 [@ritchie1984unix]. In the 1980s, a database for Unix called /rdb
+already joined its steps on tables with pipes [@manis1988rdb]. The sign `|>` is older than
+R's pipe too: it was invented in 1994 for another programming language, and a later one, F#,
+made it popular [@syme2020fsharp]. R's first well-known pipe, `%>%`, came in 2014, and its makers say that F#
 and Unix gave them the idea [@bache2014magrittr].
 
 So god invented neither the order nor the pipe. dplyr used both years before, and god keeps
@@ -340,7 +377,7 @@ the steps in SQL's order, and not in the order in which you think of them, as th
 [The order of the steps](#the-order-of-the-steps) shows. With god, you write them in your
 own order, in R, in Python or in Julia. god then writes the SQL for you, and DuckDB runs it.
 
-## Where this one came from
+## Where god came from
 
 This section is different from the rest of the book. It is my own story, as the author, because
 the reason for building one more tool is a personal one.
@@ -393,8 +430,8 @@ means that it can wait until it knows all your steps, and then find a fast way t
 
 But I could not keep polars either. After a week, I had forgotten its words. In polars, you join the steps with dots, as in
 `pl.col('x').sum().alias('total')`, and many of its words come from programming, not from
-everyday English. That is a good design for people who work in it every day. But I could not
-still read it six months later.
+everyday English. That is a good design for people who work in it every day. But six months later, I could
+not read it any more.
 
 ### Other tools that come close
 
@@ -432,7 +469,7 @@ What I had left after a week was a row of dots, and no memory of the order they 
 So what I wanted was small: the sentence of dplyr and tidyr, in Python and for tables in a
 database, with as little changed as the languages allow.
 
-That turned out to be two changes: `>>` where R writes `|>`, and `col.revenue` where R writes
+There are two main changes: `>>` where R writes `|>`, and `col.revenue` where R writes
 `revenue`. The verbs, the small words and the order of everything are the same in both. `>>` was
 chosen because it points the same way as `|>`. Python cannot have `|>` itself, and the chapter
 [Writing it in Python](../languages/python.qmd) says why.
@@ -440,20 +477,20 @@ chosen because it points the same way as `|>`. Python cannot have `|>` itself, a
 Julia came later, and it needed nothing new. It writes `|>` as R does, and `col.revenue` as
 Python does.
 
-So god is not a better dplyr, and it is not trying to be. It reads like dplyr in the places where
-dplyr cannot go. The price is that god has far fewer words than dplyr. You can judge for yourself
+So god is not a better dplyr, and it is not trying to be. It reads like dplyr, and it also works
+in Python and in Julia, where dplyr does not. The price is that god has far fewer words than dplyr. You can judge for yourself
 whether that is worth it: the chapter [All of it at once](all-of-it-at-once.qmd) shows them all.
 
 ### What god has to do well
 
-The preface makes a promise: you can read a sentence of god on day one, and write one on day two.
+The preface sets a goal: you can read a sentence of god on day one, and write one on day two.
 There is a second half, and it is harder. You should still be able to do it after a year away.
 That does not mean remembering that god exists. It means writing a sentence after twelve months
 without it, and without opening this book.
 
 People keep a skill like riding a bicycle in that way, and they usually do not keep a syntax. So
 god has a short list of words, and a word means the same thing in every sentence. That is also
-why several useful things are missing on purpose.
+why several useful things are missing on purpose, such as rows of subtotals inside an answer.
 
 So success is not a long list of features. No list of words this short covers everything that
 people do with data, and god does not try to. It tries to cover enough, in a form that you can
@@ -462,11 +499,10 @@ when you need more.
 
 ## What this grammar borrows, and from where
 
-Its vocabulary and its working shape come from **dplyr** and **tidyr**, which
-solved this for R and are the reason the author still writes R. Its verbs, its
-grouping and its two reshaping directions are all recognizable from there, and
-where god differs it is usually because it had to say the same thing in two
-languages at once.
+Most of god's ideas come from **dplyr** and **tidyr**, which solved this problem for R. They
+are the reason the author still writes R. If you know them, you will recognize the verbs, the
+groups, and the two ways to change the shape of a table. Where god is different, the usual
+reason is that it has to say the same thing in more than one language.
 
 The other idea comes from **Hangeul** (한글), the Korean alphabet. King Sejong made its
 twenty-eight letters in 1443. The book that introduced them in 1446 ends with a text by
@@ -481,8 +517,9 @@ they can be used in endless ways. The hope for god is to be like that for work w
 tables. It has a small set of words, and a rule you learn for one task works the same in
 every other. So it should be quick to learn, and stay with you for a long time.
 
-One test checks the rules: if you can say something two ways, one of them is a bug.
-Report it.
+In each language, god should have one way to say each thing. If you find two, one of them is
+a mistake in god. Please report it on the [page for problems with
+god](https://github.com/psychometrician/god/issues).
 
 Those are the reasons. The words come next, in the part [The six
 verbs](../parts/six-verbs.qmd), and its first chapter answers a whole question with
