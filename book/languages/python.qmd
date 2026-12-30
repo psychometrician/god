@@ -18,7 +18,8 @@ The examples are in Python only, so this page has no tabs. Each one runs after
 loaded, and the appendix [The book's tables](../appendices/j-the-tables.qmd)
 lists them. The chapters [Writing it in R](r.qmd) and [Writing it in
 Julia](julia.qmd) follow the same order, for a reader who moves between the
-languages. The one on R does not need this chapter's extra section.
+languages. The one on R does not need this chapter's extra section, and the one on
+Julia has the section on shared names earlier.
 
 ## The pipe
 

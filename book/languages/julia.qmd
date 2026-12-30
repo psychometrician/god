@@ -8,17 +8,18 @@ What belongs to Julia rather than to the grammar? The verbs and the sentence
 they build are the grammar's. The code around them belongs to the **host
 language**, the language you type the sentence in, and here that language is
 Julia. This chapter collects Julia's part in one place. It covers the pipe, a
-column written `col.name`, and how Julia's values, operators and functions reach
-the grammar. Then it covers what DataFrames.jl writes differently, the words
-Julia evaluates before god sees them, and the names god shares with other
-packages. It ends with where a table comes from, DuckDB's own library, refusals,
-the written sentence, and installing.
+column written `col.name`, the names god shares with other packages, and how
+Julia's values, operators and functions reach the grammar. Then it covers what
+DataFrames.jl writes differently, and the words Julia evaluates before god sees
+them. It ends with where a table comes from, DuckDB's own library, refusals, the
+written sentence, and installing.
 
 The examples are in Julia only, so this page has no tabs. Each one runs after
 `using GrammarOfData, DataFrames`, with the book's tables already loaded, and the
 appendix [The book's tables](../appendices/j-the-tables.qmd) lists them. The
 chapters [Writing it in R](r.qmd) and [Writing it in Python](python.qmd) follow
-the same order, for a reader who moves between the languages.
+the same order, for a reader who moves between the languages. Only the section on
+names comes later there.
 
 ## The pipe
 
@@ -125,6 +126,91 @@ comma separates two names. So the name is written in quotes inside the bracket,
 and god writes the quotes for you. A quoted name cannot hold a double quote, so a
 column whose name needs both is renamed in Julia before the pipeline.
 
+## Names god shares with other packages
+
+`using GrammarOfData` is Julia's match for R's `library(god)`. It adds the
+vocabulary as bare names, so a line in Julia reads like the line in R. This book
+uses it, and it is the one to use in a notebook or a script.
+
+`import GrammarOfData as god` adds one name to your session, `god`, and you reach
+every word through it. It is longer to write, but god's words then never clash with
+another package's. So it suits a session with several packages for data, and a
+package that other people will use:
+
+```{julia}
+import GrammarOfData as god
+sales |> god.keep(god.col.region == "West") |> god.take(2)
+```
+
+Some of god's words are the names of functions that Julia already has. god does not
+hide them. It teaches each one to work on a column or a pipeline too, and the
+function goes on doing its own work for everything else. This list was made when the
+page was built:
+
+```{julia}
+#| include: false
+using Dates, LinearAlgebra
+said = unique([keys(GrammarOfData.SIGNATURES)..., :collect, :run])
+shared = [(string(home), join(["`$word`" for word in sort(said) if word in names(home) &&
+           getfield(home, word) === getfield(GrammarOfData, word)], ", "))
+          for home in (Base, Dates, Statistics, LinearAlgebra, DataFrames)]
+```
+
+```{r}
+#| echo: false
+# A table that Julia worked out, as R holds it.
+from_julia <- function(code) {
+  answer <- god_julia_run(code)
+  if (!is.null(answer$problem)) stop(answer$problem$text)
+  god_julia_table(answer$pieces[[1]])
+}
+made <- from_julia("DataFrame(home = first.(shared), words = last.(shared))")
+knitr::kable(data.frame(ifelse(made$home == "Base", "Julia itself", made$home), made$words),
+             col.names = c("Whose function", "god's word too"))
+```
+
+So these lines still do Julia's own work:
+
+```{julia}
+sort([3, 1, 2]), first([4, 5]), year(Date(2026, 1, 5))
+```
+
+### When two things have one name
+
+In Julia a name means one thing at a time. The usual cause of trouble is a variable
+of your own. After `total = 5`, `total` is a number and no longer god's word:
+
+```{julia}
+total = 5
+try
+  sales |> summarize(takings = total(col.revenue))
+catch problem
+  showerror(stdout, problem)
+end
+```
+
+"Not callable" is Julia's way to say that `total` is not a function, and the last
+lines are god's. Do what they say, and give your variable a longer name, such as
+`total_revenue`:
+
+```{julia}
+total = GrammarOfData.total
+total_revenue = 5
+sales |> summarize(takings = total(col.revenue))
+```
+
+The other cause is a package. Where two packages bring the same name, Julia uses
+neither. It stops at the first use with an `UndefVarError`, and its hint says that
+two modules export the name. Choose one with a line such as
+`using GrammarOfData: percentile`. Or say whose function you mean, with a dot, where
+R writes `package::name`:
+
+| Whose function | In R | In Julia |
+|---|---|---|
+| the language's own | `base::sort(x)` | `Base.sort(x)` |
+| another package's | `dplyr::pick(x)` | `Statistics.mean(x)`, after `using Statistics` |
+| god's | `god::keep(...)` | `GrammarOfData.keep(...)` |
+
 ## How values are written
 
 Julia's values keep their Julia spelling, and the verbs write each one in the
@@ -207,12 +293,6 @@ as_code <- function(x) {
   x <- gsub("<", "&lt;", x, fixed = TRUE)
   x <- gsub("|", "&#124;", x, fixed = TRUE)
   sprintf("<code>%s</code>", gsub(">", "&gt;", x, fixed = TRUE))
-}
-# A table that Julia worked out, as R holds it.
-from_julia <- function(code) {
-  answer <- god_julia_run(code)
-  if (!is.null(answer$problem)) stop(answer$problem$text)
-  god_julia_table(answer$pieces[[1]])
 }
 made <- from_julia("DataFrame(julia = String.(spellings), god = as_written.(spellings))")
 knitr::kable(data.frame(as_code(made$julia), as_code(made$god)),
@@ -467,74 +547,6 @@ shows.
 
 None of these is a rule of the grammar. Each one exists because Julia evaluates an
 expression before god sees it, so god can answer only what Julia asks.
-
-## Names god shares with other packages
-
-`using GrammarOfData` is Julia's match for R's `library(god)`. It adds the
-vocabulary as bare names, so a line in Julia reads like the line in R.
-
-Some of god's words are the names of functions that Julia already has. god does not
-hide them. It teaches each one to work on a column or a pipeline too, and the
-function goes on doing its own work for everything else. This list was made when the
-page was built:
-
-```{julia}
-#| include: false
-using Dates, LinearAlgebra
-said = [keys(GrammarOfData.SIGNATURES)..., :collect, :run]
-shared = [(string(home), join(["`$word`" for word in sort(said) if word in names(home) &&
-           getfield(home, word) === getfield(GrammarOfData, word)], ", "))
-          for home in (Base, Dates, Statistics, LinearAlgebra, DataFrames)]
-```
-
-```{r}
-#| echo: false
-made <- from_julia("DataFrame(home = first.(shared), words = last.(shared))")
-knitr::kable(data.frame(ifelse(made$home == "Base", "Julia itself", made$home), made$words),
-             col.names = c("Whose function", "god's word too"))
-```
-
-So these lines still do Julia's own work:
-
-```{julia}
-sort([3, 1, 2]), first([4, 5]), year(Date(2026, 1, 5))
-```
-
-### When two things have one name
-
-In Julia a name means one thing at a time. The usual cause of trouble is a variable
-of your own. After `total = 5`, `total` is a number and no longer god's word:
-
-```{julia}
-total = 5
-try
-  sales |> summarize(takings = total(col.revenue))
-catch problem
-  showerror(stdout, problem)
-end
-```
-
-"Not callable" is Julia's way to say that `total` is not a function, and the last
-lines are god's. Do what they say, and give your variable a longer name, such as
-`total_revenue`:
-
-```{julia}
-total = GrammarOfData.total
-total_revenue = 5
-sales |> summarize(takings = total(col.revenue))
-```
-
-The other cause is a package. Where two packages bring the same name, Julia uses
-neither. It stops at the first use with an `UndefVarError`, and its hint says that
-two modules export the name. Choose one with a line such as
-`using GrammarOfData: percentile`. Or say whose function you mean, with a dot, where
-R writes `package::name`:
-
-| Whose function | In R | In Julia |
-|---|---|---|
-| the language's own | `base::sort(x)` | `Base.sort(x)` |
-| another package's | `dplyr::pick(x)` | `Statistics.mean(x)`, after `using Statistics` |
-| god's | `god::keep(...)` | `GrammarOfData.keep(...)` |
 
 ## Where the table comes from
 

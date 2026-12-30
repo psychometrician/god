@@ -20,7 +20,8 @@ column is named, a bare `revenue` or `col.revenue`. Values and a few operators
 also take each language's own spelling, such as `TRUE`, `True` and `true`. If
 you have read the R tabs, you can read the others already.
 
-The three chapters follow the same order. The ones on Python and on Julia have
+The three chapters follow the same order, but for the section on shared names, which
+comes earlier in the one on Julia. The ones on Python and on Julia have
 an extra section, on what the language decides before god sees a sentence. You
 can read the chapter for your language alone, or read them side by side when
 you move between languages. Every verb and function keeps one spelling in all

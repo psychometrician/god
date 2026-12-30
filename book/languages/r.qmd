@@ -14,8 +14,9 @@ the sentence god wrote, and installing the package.
 
 Every example here is R alone, so this page has no tabs. The chapters [Writing
 it in Python](python.qmd) and [Writing it in Julia](julia.qmd) follow the same
-order. Each has one extra section, on what the language decides before god sees
-it, so you can read them side by side.
+order, so you can read them side by side. Each has one extra section, on what the
+language decides before god sees it, and the one on Julia has the section on shared
+names earlier.
 
 ## The pipe
 
