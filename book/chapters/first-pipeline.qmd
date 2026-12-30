@@ -4,9 +4,9 @@ title: "Your first sentence"
 
 {{< include ../_setup.qmd >}}
 
-You have a year of sales in front of you. Which product earned the most in
-the West, after costs? That is a real question, one of a hundred like it you
-will ask this year, and one sentence answers it.
+You have a table with a year of sales. Which product earned the most in the West, after
+costs? People ask such questions about a table every day, and one sentence of god answers
+this one.
 
 The sales are in a table named `sales`, with one row for each order:
 
@@ -73,18 +73,17 @@ sales |>
 :::
 
 Keep the West rows. Add a margin. Total the margin by product and count the
-orders. Sort by total margin, largest first. That is the whole sentence. The table
-under it is what the engine returned when this page was built, and its top
-row is the answer to the question you started with.
+orders. Sort by total margin, largest first. That is the whole sentence. The table under
+the code is the answer that god gave. Its first row is the product that earned the most in
+the West, and that is what you wanted to know.
 
 You will also see the word **pipeline**, in god's messages and later in this book.
 It means the same thing as *sentence*. If you have used another tool for tables, it
 may be the word you know.
 
-Notice what you did not have to know. No method names, no order of clauses to
-memorize. You read a sentence made of plain English words. If you can read this
-one, you can already read most of the examples in this book, including ones no
-page has shown you yet.
+You did not have to learn anything about god to read this sentence, because its words are
+plain English. If you can read this one, you can already read most of the examples in this
+book.
 
 ## How to read the four tabs
 
@@ -102,16 +101,17 @@ words. A few marks around those words are different:
 : {tbl-colwidths="[19,24,19,19,19]"}
 
 The `run` tab holds what this book calls the **text form**. Square brackets mark
-a column, so any name at all can be a column. Double quotes mark a text value.
+a column, so its name can have a space in it, as in `[unit cost]`. Double quotes mark a
+text value.
 `[region]` is the column called region, and `"West"` is the text to look for in
 it. The word `then` starts the next step.
 
 In R, a column is only its name, `region`. The next step starts with `|>`, which
 is called the **pipe**.
 
-In Python, a column has `col.` before its name, `col.region`. Python reads
-`region` alone as one of your own variables, and stops with an error if you have
-none called that. The pipe is `>>`. A sentence of several lines has parentheses around it,
+In Python, a column has `col.` before its name, `col.region`. Python reads `region` alone as
+the name of something that you saved before, and stops with an error if there is no such
+thing. The pipe is `>>`. A sentence of several lines has parentheses around it,
 because Python takes the end of a line as the end of the code, unless a parenthesis is
 still open.
 
@@ -128,6 +128,11 @@ and you do not need it yet.
 
 ## Who the `run` tab is for
 
+The `run` tab comes first because it has the sentence in god's own words. It reads like
+*pseudocode*, the plain notes that people write before the real code. But it is real code
+too, and god runs it. Read it aloud. A sentence that you can say is easier to remember, and
+the hope is that you still know god after a year away from it.
+
 You need only one of the four tabs to use god. The `run` tab is for you in any
 of these cases:
 
@@ -136,12 +141,15 @@ of these cases:
 - **You use more than one language.** The sentence is the same in R, Python and
   Julia, so you learn it once.
 - **You want to save or share a sentence.** It is plain text, so you can keep it in a
-  text file, and anyone can run it in R, Python or Julia.
+  text file. It is not tied to one language, so a colleague who writes Python can run the
+  one you wrote in R.
 
 The other three tabs are for readers who already write R, Python or Julia, and
 want each step to be code in that language. Such a step can use a value that you
 saved under a name, such as `limit` in `keep(revenue > limit)`. `run` holds only
 text, so there you write the number itself.
+
+## The quotes around the text form
 
 The sentence inside `run` never changes between the languages, but the quotes
 around it can. In R and in Julia, `run("…")` holds a sentence on one line or on
@@ -188,34 +196,18 @@ In Python and in Julia, three double quotes on each side are right for every sen
 so you can always write those. R does not have them. Under a `run` tab in this book, a
 small line says when Python or Julia needs other quotes than the tab shows.
 
-## The `run` tab, and why it comes first
-
-The `run` tab holds the sentence in the grammar's own words, and it is the tab to
-read aloud. Reading it aloud has a purpose: it practices the preface's promise
-that you will still know the grammar after a year away. A sentence you can say
-is a sentence you can still say after a year away.
-
-The text form reads like pseudocode, but it is real, and god runs it. It is the grammar's
-main spelling, the one `run` takes, and the one this book points a new reader at
-first. It is also the only spelling that is not tied to one language. A pipe written in R
-works only in R. A sentence in the text form works in all three, so a colleague who
-writes Python can run the one you wrote in R.
-
-Every `run` tab in this book was run when the page was built, as the other tabs were.
-
 ## The table
 
 Most examples in this book run on `sales`, the table at the top of this chapter. It is
 fifteen rows: three regions, four products, a year of dates, and for each order a
-quantity, the revenue, and the cost. That is small enough to check any total by hand,
-and you should.
+quantity, the revenue, and the cost. The table is small, so you can check an answer by
+hand. Try it with one or two.
 
-Each chapter shows the first rows of a table before it uses it. To see all of one, load it
-and write its name, `sales`. The section [The tables in the
-examples](../index.qmd#the-tables-in-the-examples) of the preface shows how to put the
-same rows in your session, and the appendix [The book's
-tables](../appendices/j-the-tables.qmd) lists every table. None of them changes shape
-from one chapter to the next.
+Each chapter shows the first rows of a table before it uses it. To see all the rows, load
+the table and write its name, `sales`. The section [The tables in the
+examples](../index.qmd#the-tables-in-the-examples) of the preface shows how to load it, and
+the appendix [The book's tables](../appendices/j-the-tables.qmd) lists every table. A table
+is the same in every chapter.
 
 ## What a step is
 
@@ -230,8 +222,9 @@ And you can learn one verb at a time, because a verb works on any table that it 
 
 ## Keeping the answer as a table
 
-When you print a sentence, god runs it and shows you the answer. To go on working with
-that answer, put `collect` around the sentence and save the result under a name:
+When you run a line that holds a sentence, god shows you the answer. To keep the answer, so
+that you can save it to a file or draw a chart of it, put `collect` around the sentence and
+give the result a name:
 
 ::: {.panel-tabset}
 
@@ -261,18 +254,18 @@ nrow(west)
 Now `west` is an ordinary table: a data frame in R, a pandas table in Python and a
 `DataFrame` in Julia. You can plot it, or give it to any other package.
 
-Without `collect`, `west` holds the sentence and not its answer. It looks like a table,
-because printing it runs it, but its class is `god_pipeline` in R, and `Pipeline` in
-Python and Julia. Ask it for a column, as in `west$revenue`, and god stops and tells you
-to use `collect`. The chapter [Nothing runs until you ask](nothing-runs-yet.qmd) says why
+Without `collect`, `west` holds the sentence and not its answer. It looks like a table on
+the screen, because god runs the sentence each time you show it. But if you ask it for a
+column, as in `west$revenue` in R, god stops and tells you to use `collect`. The chapter [Nothing runs until you ask](nothing-runs-yet.qmd) says why
 god waits.
 
 `run` does not wait. It gives you the table at once, so it needs no `collect`.
 
-## The first refusal, met on purpose
+## When god refuses a sentence
 
-You will mistype something soon, so see now what happens. A `keep` needs a
-question, and a column on its own is not one:
+Everybody makes mistakes when they write code, so see now what god does with one. `keep`
+needs a question that is either yes or no, such as "is the revenue above 100?". A column
+alone is not a question:
 
 ::: {.panel-tabset}
 
@@ -302,8 +295,8 @@ collect(sales |> keep(col.revenue))
 
 :::
 
-Nothing ran and nothing broke. The message says what stopped and what to write
-instead, and every refusal in this book is held to that standard. It shows your
+This book calls such a message a **refusal**. god checked the sentence, found the mistake,
+and did not run it. A refusal says what is wrong and what to write instead. It shows your
 step in the text form, whichever language you wrote it in.
 
 `collect` is here because it asks for the answer, and god checks the sentence then. In
@@ -313,12 +306,12 @@ that show a refusal, and you do not need them in your own work.
 
 ## How to read the rest
 
-Read the tab for the language you write. Glance at the others when you are
-curious. The explanation under a tabset is written once and covers every tab.
+Read the tab of the language you use, and look at the others when you are curious. The
+explanation is the same for all of them.
 
 The next page names the parts of a sentence. The one after it lays out the whole
 vocabulary at once, so you can see how little there is to meet. The teaching
 chapters after those take the verbs one or two at a time. They are short, and each one
-begins with a question and the verb that answers it. By the end of them you can answer
-real questions about a table. The [Practice](practice.qmd)
-chapter, at the end of the part after this one, asks you to prove it.
+begins with a question and the verb that answers it. After them you can answer real
+questions about a table. The [Practice](practice.qmd) chapter, at the end of the part
+[From words to sentences](../parts/sentences.qmd), has questions for you to try.
