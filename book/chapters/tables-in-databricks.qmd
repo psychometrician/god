@@ -344,8 +344,11 @@ and eleven dollars.
 
 `collect` brings the answer to your computer and gives it to you to keep. So `by_zip` is an
 ordinary data frame in R, an ordinary pandas table in Python, and an ordinary `DataFrame` in
-Julia. You can draw it, save it, or start another sentence from it. Which zip codes have at
-least ten rides, and an average fare above 40 dollars?
+Julia. You can draw it, save it, or start another sentence from it. The section [Save the
+answer](a-file-on-your-computer.qmd#save-the-answer) shows how to write it to a CSV file.
+
+For example, start another sentence. Which zip codes have at least ten rides, and an
+average fare above 40 dollars?
 
 ::: {.panel-tabset}
 

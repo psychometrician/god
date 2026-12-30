@@ -73,11 +73,18 @@ in Python, and an Arrow table in all three. To go back to the kind you had,
 convert the answer: `tibble::as_tibble(...)`, `data.table::as.data.table(...)`
 or `pl.from_pandas(...)`.
 
+This way of working is called **lazy evaluation**. Spark works like this too, and so do
+the LazyFrame of polars and dplyr with a table in a database.
+
 The plan buys you speed. Steps cost nothing until you ask, and then the whole
 sentence reaches the engine as one query. Six steps are not six passes over the
 table, because the engine sees the whole question first. The appendix [The
 machine underneath](../appendices/h-the-machine-underneath.qmd) shows a pipeline
 arriving whole.
+
+A pipeline does not keep its answer. If you show it twice, or collect it twice, it runs
+twice. So when an answer takes a long time, `collect` it once, give it a name, and use
+that name from then on.
 
 In R this matters for more than speed. `sort` and `keep` are names other
 packages use too, so a pipeline can reach some other package's `sort` by
