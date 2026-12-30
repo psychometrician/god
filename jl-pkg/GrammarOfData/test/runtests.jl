@@ -1231,7 +1231,7 @@ end
     end
     # The book's own table is said to be the book's, once: a reader's `orders.csv` lies elsewhere.
     empty!(G.SAID_FETCHED)
-    @test_logs (:info, "note: there is no `data/orders.csv` here, so this is the table `orders` from the book's website") G.note_fetched("orders")
+    @test_logs (:info, "note: `orders` is loaded from the book's website, because there is no file `data/orders.csv` here") G.note_fetched("orders")
     @test_logs G.note_fetched("orders")
 end
 

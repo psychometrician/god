@@ -86,7 +86,7 @@ const SAID_FETCHED = Set{String}()
 function note_fetched(name)
     name in SAID_FETCHED && return
     push!(SAID_FETCHED, name)
-    note("note: there is no `data/$name.csv` here, so this is the table `$name` from the book's website")
+    note("note: `$name` is loaded from the book's website, because there is no file `data/$name.csv` here")
 end
 
 """`god_table("shop.orders")`: the table of that name in the connection in use."""

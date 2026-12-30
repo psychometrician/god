@@ -243,5 +243,5 @@ god_table <- function(name, text = character()) {
 god_note_fetched <- function(name) {
   if (name %in% .god$fetched) return(invisible(NULL))
   .god$fetched <- c(.god$fetched, name)
-  message(sprintf("note: there is no `data/%s.csv` here, so this is the table `%s` from the book's website", name, name))
+  message(sprintf("note: `%s` is loaded from the book's website, because there is no file `data/%s.csv` here", name, name))
 }

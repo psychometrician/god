@@ -5731,7 +5731,7 @@ with _tempfile.TemporaryDirectory() as _nowhere:
             _twice = [len(god.god_table("orders")), len(god.god_table("orders"))]
         check("a table that came from the book's website is said to be the book's, once",
               [_twice, [str(each.message) for each in _said], {each.category.__name__ for each in _said}],
-              [[1, 1], ["note: there is no `data/orders.csv` here, so this is the table `orders` from the book's website"],
+              [[1, 1], ["note: `orders` is loaded from the book's website, because there is no file `data/orders.csv` here"],
                {"GodNote"}])
         god.tables.GOD_BOOK_DATA_URL = f"http://127.0.0.1:{_server.server_address[1]}/"
         check_error("and a name the book does not publish is told apart",

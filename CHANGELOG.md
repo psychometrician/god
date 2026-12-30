@@ -4,6 +4,14 @@ What changed in each version of god, for someone who uses it. One number is for
 all the packages: `god` in R, `grammar-of-data` on PyPI, and `GrammarOfData` in
 Julia. The commits have every detail.
 
+## 0.3.1 (unreleased)
+
+### Changed
+
+- **The note of `god_table` says first that it worked**: "`sales` is loaded from the
+  book's website, because there is no file `data/sales.csv` here". The old words
+  began with the missing file and looked like an error.
+
 ## 0.3.0 (2026-12-29)
 
 ### Changed

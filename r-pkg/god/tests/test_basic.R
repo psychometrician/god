@@ -4567,7 +4567,7 @@ local({
   lockBinding("god_book_data_url", state)
   unlink(web, recursive = TRUE)
   check("a table that came from the book's website is said to be the book's, once", list(twice, said),
-        list(c(1L, 1L), "note: there is no `data/orders.csv` here, so this is the table `orders` from the book's website\n"))
+        list(c(1L, 1L), "note: `orders` is loaded from the book's website, because there is no file `data/orders.csv` here\n"))
 
   # **One file is one table in both languages.** R's `read.csv` and pandas'
   # `read_csv` disagreed about this file in nearly every column: a repeated and

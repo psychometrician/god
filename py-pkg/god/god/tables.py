@@ -311,7 +311,7 @@ def _note_fetched(name: str) -> None:
 
     if name not in _said_fetched:
         _said_fetched.add(name)
-        _note(f"note: there is no `data/{name}.csv` here, so this is the table `{name}` from the book's website")
+        _note(f"note: `{name}` is loaded from the book's website, because there is no file `data/{name}.csv` here")
 
 
 # The one frame of the function the reader called (round 16): its refusals
